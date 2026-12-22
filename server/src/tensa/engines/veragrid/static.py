@@ -1,0 +1,574 @@
+"""VeraGrid's steady-state studies, answered in TENSA keys and ANDES units."""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+import numpy as np
+
+from tensa.core.errors import AndesAppError
+from tensa.engines.case_doc import CaseDocument
+from tensa.engines.matrix_answer import check_kind, matrix_answer
+from tensa.engines.reactive_split import split_evenly
+from tensa.engines.veragrid.keymap import KeyMap
+
+# Below this, in MW, a slack variable of the linear OPF is the solver's rounding.
+_OPF_SLACK_MW = 1e-3
+
+
+def _positions(devices: list[Any], mapping: dict[str, Any]) -> list[str]:
+    """Keys in a VeraGrid result array's order, matched by object identity."""
+    by_identity = {id(device): key for key, device in mapping.items()}
+    try:
+        return [by_identity[id(device)] for device in devices]
+    except KeyError as exc:
+        raise AndesAppError("a VeraGrid result names a device outside the loaded grid") from exc
+
+
+def _key_map(keys: KeyMap) -> dict[str, dict[str, str]]:
+    return {
+        "bus": {key: key for key in keys.buses},
+        "line": {key: key for key in keys.branches},
+        "generator": {key: key for key in keys.generators},
+        "load": {key: key for key in keys.loads},
+        "shunt": {key: key for key in keys.shunts},
+    }
+
+
+def _rate(branch: Any) -> float | None:
+    rate = float(getattr(branch, "rate", 0.0) or 0.0)
+    return rate if rate > 0 else None
+
+
+def _branch_flows(grid: Any, keys: KeyMap, sf: Any, st: Any, loading: Any) -> dict[str, Any]:
+    branches = grid.get_branches()
+    branch_keys = _positions(branches, keys.branches)
+    flows: dict[str, Any] = {}
+    for index, (key, branch) in enumerate(zip(branch_keys, branches, strict=True)):
+        from_power = complex(sf[index])
+        to_power = complex(st[index])
+        rate = _rate(branch)
+        flows[key] = {
+            "p": from_power.real,
+            "q": from_power.imag,
+            "from_idx": str(_number(branch.bus_from)),
+            "to_idx": str(_number(branch.bus_to)),
+            "p_to": to_power.real,
+            "q_to": to_power.imag,
+            "loss": (from_power + to_power).real,
+            "rate_a": rate,
+            "loading_pct": abs(float(loading[index])) * 100.0 if rate is not None else None,
+        }
+    return flows
+
+
+def _number(bus: Any) -> int:
+    """The bus number VeraGrid keeps as the code of a bus."""
+    return int(str(bus.code))
+
+
+def _case_angles(grid: Any, document: CaseDocument, voltage: Any) -> list[float]:
+    """The bus angles in radians, with each island's reference where the case has it.
+
+    VeraGrid puts the reference of an island at zero, whatever angle the case gives it.
+    """
+    angles = np.angle(np.asarray(voltage))
+    place = {id(bus): i for i, bus in enumerate(grid.buses)}
+    island = list(range(len(grid.buses)))
+
+    def root(i: int) -> int:
+        while island[i] != i:
+            island[i] = island[island[i]]
+            i = island[i]
+        return i
+
+    for branch in grid.get_branches():
+        if branch.active:
+            island[root(place[id(branch.bus_from)])] = root(place[id(branch.bus_to)])
+    given = {
+        bus.number: math.radians(bus.angle_deg or 0.0) for bus in document.buses if bus.type == "ref"
+    }
+    shift: dict[int, float] = {}
+    for i, bus in enumerate(grid.buses):
+        if _number(bus) in given:
+            shift.setdefault(root(i), given[_number(bus)] - float(angles[i]))
+    return [float(angle) + shift.get(root(i), 0.0) for i, angle in enumerate(angles)]
+
+
+def _shunt_powers(keys: KeyMap, magnitude: dict[int, float], *, dc: bool) -> dict[int, complex]:
+    """What the shunts of each bus take, by the identity of the bus, in MW and MVAr.
+
+    VeraGrid's DC power flow has no shunts, so none take anything there.
+    """
+    taken: dict[int, complex] = {}
+    if dc:
+        return taken
+    for shunt in keys.shunts.values():
+        if shunt.active:
+            square = magnitude[id(shunt.bus)] ** 2
+            taken[id(shunt.bus)] = taken.get(id(shunt.bus), 0j) + square * complex(
+                float(shunt.G), -float(shunt.B)
+            )
+    return taken
+
+
+def _bus_generation(
+    grid: Any, keys: KeyMap, flows: dict[str, Any], shunts: dict[int, complex]
+) -> dict[int, complex]:
+    """What is generated at each bus: what leaves it on the branches and is taken there.
+
+    It is read off the branch flows, because VeraGrid's own bus injection counts a shunt
+    in the AC power flow and not in the DC one.
+    """
+    total = {id(bus): shunts.get(id(bus), 0j) for bus in grid.buses}
+    for key, branch in keys.branches.items():
+        flow = flows[key]
+        total[id(branch.bus_from)] += complex(flow["p"], flow["q"] or 0.0)
+        total[id(branch.bus_to)] += complex(flow["p_to"], flow["q_to"] or 0.0)
+    for load in keys.loads.values():
+        if load.active:
+            total[id(load.bus)] += complex(float(load.P), float(load.Q))
+    return total
+
+
+def _generator_outputs(
+    keys: KeyMap,
+    document: CaseDocument,
+    generation: dict[int, complex],
+    magnitude: dict[int, float],
+    *,
+    dc: bool,
+    own_q: dict[str, float] | None,
+) -> tuple[dict[str, Any], dict[str, float]]:
+    """Each unit's output: the bus's total over its units, by ``reactive_split``'s rule.
+
+    Away from a reference bus a unit's active power is its scheduled one. ``own_q`` is
+    VeraGrid's own reactive power of every unit, for a run that holds them to their
+    limits.
+    """
+    reference = {bus.number for bus in document.buses if bus.type == "ref"}
+    records = {record.key: record for record in document.generators}
+    at_bus: dict[int, list[str]] = {}
+    for key, unit in keys.generators.items():
+        if unit.active:
+            at_bus.setdefault(id(unit.bus), []).append(key)
+    outputs: dict[str, Any] = {}
+    totals = {"p": 0.0, "q": 0.0, "slack_p": 0.0, "slack_q": 0.0}
+    for bus, unit_keys in at_bus.items():
+        is_reference = _number(keys.generators[unit_keys[0]].bus) in reference
+        scheduled = [float(keys.generators[key].P) for key in unit_keys]
+        active = split_evenly(generation[bus].real, scheduled) if is_reference else scheduled
+        if own_q is not None:
+            reactive = [own_q[key] for key in unit_keys]
+        else:
+            reactive = split_evenly(
+                generation[bus].imag, [float(records[key].q_mvar or 0.0) for key in unit_keys]
+            )
+        for key, p, q in zip(unit_keys, active, reactive, strict=True):
+            outputs[key] = {"p": p, "q": None if dc else q}
+        totals["p"] += sum(active)
+        totals["q"] += sum(reactive)
+        if is_reference:
+            totals["slack_p"] += sum(active)
+            totals["slack_q"] += sum(reactive)
+    answer: dict[str, Any] = {}
+    for key, unit in keys.generators.items():
+        output = outputs.get(key, {"p": 0.0, "q": None if dc else 0.0})
+        answer[key] = {
+            **output,
+            "v": magnitude[id(unit.bus)],
+            "bus": _number(unit.bus),
+            "q_min": float(unit.Qmin),
+            "q_max": float(unit.Qmax),
+        }
+    return answer, totals
+
+
+def _loads(keys: KeyMap, *, dc: bool) -> dict[str, Any]:
+    return {
+        key: {
+            "p": float(load.P) if load.active else 0.0,
+            "q": None if dc else (float(load.Q) if load.active else 0.0),
+            "bus": _number(load.bus),
+        }
+        for key, load in keys.loads.items()
+    }
+
+
+def _pflow_answer(
+    grid: Any,
+    keys: KeyMap,
+    document: CaseDocument,
+    result: Any,
+    flows: dict[str, Any],
+    *,
+    dc: bool,
+    own_q: dict[str, float] | None = None,
+) -> dict[str, Any]:
+    """The fields of ``PflowResult`` a solved AC or DC power flow has in common."""
+    voltage = np.asarray(result.voltage)
+    magnitude = {
+        id(bus): 1.0 if dc else abs(complex(voltage[i])) for i, bus in enumerate(grid.buses)
+    }
+    bus_keys = _positions(grid.buses, keys.buses)
+    shunts = _shunt_powers(keys, magnitude, dc=dc)
+    generation = _bus_generation(grid, keys, flows, shunts)
+    outputs, totals = _generator_outputs(
+        keys, document, generation, magnitude, dc=dc, own_q=own_q
+    )
+    loads = _loads(keys, dc=dc)
+    shunt_total = sum(shunts.values(), 0j)
+    summary: dict[str, Any] = {
+        "generation_p": totals["p"],
+        "generation_q": totals["q"],
+        "load_p": sum(load["p"] for load in loads.values()),
+        "load_q": sum(load["q"] or 0.0 for load in loads.values()),
+        "shunt_p": shunt_total.real,
+        "shunt_q": shunt_total.imag,
+        "loss_p": sum(flow["loss"] for flow in flows.values()),
+        "loss_q": sum((flow["q"] or 0.0) + (flow["q_to"] or 0.0) for flow in flows.values()),
+        "slack_p": totals["slack_p"],
+        "slack_q": totals["slack_q"],
+    }
+    if dc:
+        for name in ("generation_q", "load_q", "shunt_q", "loss_q", "slack_q"):
+            summary[name] = None
+    return {
+        "bus_voltages": {
+            key: magnitude[id(bus)] for key, bus in zip(bus_keys, grid.buses, strict=True)
+        },
+        "bus_angles": dict(zip(bus_keys, _case_angles(grid, document, voltage), strict=True)),
+        "line_flows": flows,
+        "generator_outputs": outputs,
+        "load_consumption": loads,
+        "settings": None,
+        "summary": summary,
+        "keys": _key_map(keys),
+    }
+
+
+def run_pflow(
+    grid: Any,
+    keys: KeyMap,
+    document: CaseDocument,
+    *,
+    tolerance: float | None = None,
+    max_iterations: int | None = None,
+    enforce_q_limits: bool = False,
+) -> dict[str, Any]:
+    """Solve the AC power flow and map positional arrays to keys by identity."""
+    import VeraGridEngine as vg
+
+    kwargs: dict[str, Any] = {"control_q": enforce_q_limits}
+    if tolerance is not None:
+        kwargs["tolerance"] = tolerance
+    if max_iterations is not None:
+        kwargs["max_iter"] = max_iterations
+    result = vg.power_flow(grid, vg.PowerFlowOptions(**kwargs))
+    converged = bool(result.converged)
+    if not converged:
+        return {
+            "converged": False,
+            "iterations": int(result.iterations),
+            "mismatch": float(result.error),
+            "bus_voltages": {},
+            "bus_angles": {},
+            "line_flows": {},
+            "generator_outputs": {},
+            "load_consumption": {},
+            "settings": None,
+            "summary": None,
+            "keys": {},
+            "message": (
+                f"the VeraGrid power flow did not converge after {int(result.iterations)} "
+                f"iterations; its final mismatch is {float(result.error)}"
+            ),
+        }
+    own_q = None
+    if enforce_q_limits:
+        names = _positions(grid.get_generators(), keys.generators)
+        own_q = {key: float(result.gen_q[i]) for i, key in enumerate(names)}
+    flows = _branch_flows(grid, keys, result.Sf, result.St, result.loading)
+    return {
+        "converged": True,
+        "iterations": int(result.iterations),
+        "mismatch": float(result.error),
+        **_pflow_answer(grid, keys, document, result, flows, dc=False, own_q=own_q),
+    }
+
+
+def run_dcpf(grid: Any, keys: KeyMap, document: CaseDocument) -> dict[str, Any]:
+    """Solve VeraGrid's linear DC flow; reactive quantities are null, not zero.
+
+    The linear solver of its power flow is used, because the result of its linear study
+    (``linear_power_flow``) holds no bus angles.
+    """
+    import VeraGridEngine as vg
+
+    result = vg.power_flow(grid, vg.PowerFlowOptions(solver_type=vg.SolverType.Linear))
+    branch_keys = _positions(grid.get_branches(), keys.branches)
+    flows: dict[str, Any] = {}
+    for i, (key, branch) in enumerate(zip(branch_keys, grid.get_branches(), strict=True)):
+        p = float(np.real(result.Sf[i]))
+        rate = _rate(branch)
+        flows[key] = {
+            "p": p,
+            "q": None,
+            "from_idx": str(_number(branch.bus_from)),
+            "to_idx": str(_number(branch.bus_to)),
+            "p_to": -p,
+            "q_to": None,
+            "loss": 0.0,
+            "rate_a": rate,
+            "loading_pct": abs(float(result.loading[i])) * 100.0 if rate is not None else None,
+        }
+    return {
+        "converged": True,
+        "iterations": 1,
+        "mismatch": 0.0,
+        **_pflow_answer(grid, keys, document, result, flows, dc=True),
+    }
+
+
+def _cost_usd_h(document: CaseDocument, dispatch: dict[str, float]) -> float:
+    """What the dispatch costs by the cost curves of the case."""
+    total = 0.0
+    for record in document.generators:
+        cost = record.op.cost if record.op is not None else None
+        if not record.in_service or cost is None:
+            continue
+        p = dispatch[record.key]
+        # Highest power first, as the case document has them.
+        total += sum(c * p**power for power, c in enumerate(reversed(cost.coefficients or [])))
+    return total
+
+
+def _check_costs(document: CaseDocument) -> bool:
+    """Whether any cost is quadratic; a curve VeraGrid's reader cannot hold is refused."""
+    quadratic = False
+    for record in document.generators:
+        cost = record.op.cost if record.op is not None else None
+        if not record.in_service or cost is None:
+            continue
+        if cost.kind != "polynomial" or len(cost.coefficients or []) > 3:
+            raise AndesAppError(
+                f"generator {record.key} has a cost that is not a polynomial of degree 2 or "
+                "less, which is what VeraGrid's optimal power flow takes"
+            )
+        coefficients = cost.coefficients or []
+        quadratic = quadratic or (len(coefficients) == 3 and coefficients[0] != 0.0)
+    return quadratic
+
+
+def run_opf(
+    grid: Any, keys: KeyMap, document: CaseDocument, *, network_model: str
+) -> dict[str, Any]:
+    """Run the requested OPF. The cost is worked out from the case's own curves.
+
+    VeraGrid's linear OPF answers in MW and its AC one in per unit of the system base.
+    """
+    import VeraGridEngine as vg
+
+    if network_model not in ("dc", "ac"):
+        raise AndesAppError("network_model must be 'dc' or 'ac'")
+    quadratic = _check_costs(document)
+    notes: list[str] = []
+    dc = network_model == "dc"
+    if dc:
+        result = vg.linear_opf(grid, scn_idx=0)
+        active, reactive = np.asarray(result.generator_power), None
+        flows, prices = np.real(result.Sf), result.bus_shadow_prices
+        if quadratic:
+            notes.append(
+                "VeraGrid's DC optimal power flow takes a quadratic cost in four straight "
+                "pieces, so its dispatch can cost slightly more than the least there is and "
+                "its prices are the slopes of those pieces."
+            )
+        shed = float(np.sum(np.abs(np.asarray(result.load_shedding))))
+        over = float(np.max(np.abs(np.asarray(result.overloads)), initial=0.0))
+        if shed > _OPF_SLACK_MW:
+            notes.append(f"{shed:.4g} MW of load is not served: the limits leave no other way.")
+        if over > _OPF_SLACK_MW:
+            notes.append(f"A branch is over its rating by {over:.4g} MW: the limits leave no other way.")
+    else:
+        result = vg.nonlinear_opf(grid, scn_idx=0)
+        base = float(grid.Sbase)
+        active, reactive = np.asarray(result.Pg) * base, np.asarray(result.Qg) * base
+        flows, prices = np.real(result.Sf) * base, result.lam_p
+    if not bool(result.converged):
+        return {
+            "converged": False,
+            "status": "not converged",
+            "objective_usd_h": None,
+            "network_model": network_model,
+            "generators": [],
+            "buses": [],
+            "branches": [],
+            "notes": notes,
+        }
+    generator_keys = _positions(grid.get_generators(), keys.generators)
+    voltage = np.asarray(result.voltage)
+    branches = grid.get_branches()
+    angles = _case_angles(grid, document, voltage)
+    dispatch = {key: float(active[i]) for i, key in enumerate(generator_keys)}
+    return {
+        "converged": True,
+        "status": "converged",
+        "objective_usd_h": _cost_usd_h(document, dispatch),
+        "network_model": network_model,
+        "generators": [
+            {
+                "key": key,
+                "p_mw": dispatch[key],
+                "q_mvar": None if reactive is None else float(reactive[i]),
+            }
+            for i, key in enumerate(generator_keys)
+        ],
+        "buses": [
+            {
+                "key": key,
+                "v_pu": 1.0 if dc else abs(complex(voltage[i])),
+                "angle_rad": angles[i],
+                "price_usd_mwh": float(prices[i]),
+            }
+            for i, key in enumerate(_positions(grid.buses, keys.buses))
+        ],
+        "branches": [
+            {
+                "key": key,
+                "p_from_mw": float(flows[i]),
+                "loading_pct": None
+                if _rate(branches[i]) is None
+                else abs(float(np.real(result.loading[i]))) * 100.0,
+            }
+            for i, key in enumerate(_positions(branches, keys.branches))
+        ],
+        "notes": notes,
+    }
+
+
+def run_short_circuit(
+    grid: Any,
+    keys: KeyMap,
+    document: CaseDocument,
+    *,
+    buses: list[str] | None = None,
+    r_fault_pu: float = 0.0,
+    x_fault_pu: float = 0.0,
+) -> dict[str, Any]:
+    """Solve a three-phase fault at each requested bus from the solved power flow."""
+    import VeraGridEngine as vg
+    from VeraGridEngine.Devices.Events.short_cirtcuit_event import ShortCircuitEvent
+    from VeraGridEngine.enumerations import MethodShortCircuit, PhasesShortCircuit
+    from VeraGridEngine.Simulations.ShortCircuitStudies.short_circuit_driver import (
+        ShortCircuitDriver,
+        ShortCircuitOptions,
+    )
+
+    selected = buses if buses else list(keys.buses)
+    unknown = [key for key in selected if key not in keys.buses]
+    if unknown:
+        raise AndesAppError(f"unknown short-circuit bus key {unknown[0]}")
+    base_mva = float(grid.Sbase)
+    records = {record.key: record for record in document.generators}
+    for key, generator in keys.generators.items():
+        record = records[key]
+        if not generator.active:
+            continue
+        if record.x_subtransient_pu is None or not record.mbase_mva:
+            raise AndesAppError(f"generator {key} has no subtransient reactance or MVA base")
+        # The case has them on the machine's base, VeraGrid on the system's.
+        generator.R1 = float(record.r_source_pu or 0.0) * base_mva / float(record.mbase_mva)
+        generator.X1 = float(record.x_subtransient_pu) * base_mva / float(record.mbase_mva)
+    options = vg.PowerFlowOptions()
+    solved = vg.power_flow(grid, options)
+    if not solved.converged:
+        return {
+            "converged": False,
+            "fault_type": "three_phase",
+            "method": _FAULT_METHOD,
+            "prefault": "power flow",
+            "buses": [],
+            "message": "the power flow before the fault did not converge, so there is no "
+            "fault current",
+        }
+    # One event is one fault of its own: they come back as columns, in this order.
+    for event in list(grid.short_circuit_event):
+        grid.delete_short_circuit_event(event)
+    for key in selected:
+        grid.add_short_circuit_event(
+            ShortCircuitEvent(
+                device=keys.buses[key],
+                fault_type=vg.FaultType.LLL,
+                method=MethodShortCircuit.sequences,
+                phases=PhasesShortCircuit.abc,
+                r_fault=r_fault_pu,
+                x_fault=x_fault_pu,
+            )
+        )
+    driver = ShortCircuitDriver(
+        grid=grid,
+        options=ShortCircuitOptions(),
+        pf_options=options,
+        pf_results=solved,
+        pf_results3ph=None,
+    )
+    driver.run()
+    currents = np.abs(np.asarray(driver.results.ICurrent))
+    position = {id(bus): i for i, bus in enumerate(grid.buses)}
+    answers = []
+    for column, key in enumerate(selected):
+        bus = keys.buses[key]
+        current_ka = float(currents[position[id(bus)], column])
+        if not math.isfinite(current_ka) or current_ka == 0.0:
+            raise AndesAppError(f"VeraGrid could not solve the three-phase fault at {key}")
+        answers.append(
+            {
+                "key": key,
+                "ik_ka": current_ka,
+                "sk_mva": math.sqrt(3.0) * float(bus.Vnom) * current_ka,
+            }
+        )
+    return {
+        "fault_type": "three_phase",
+        "method": _FAULT_METHOD,
+        "prefault": "power flow",
+        "buses": answers,
+    }
+
+
+_FAULT_METHOD = "three-phase fault on the solved power flow"
+
+
+def network_matrix(
+    grid: Any, keys: KeyMap, document: CaseDocument, kind: object
+) -> dict[str, Any]:
+    """PTDF, LODF or Ybus, in the shape every engine answers."""
+    import VeraGridEngine as vg
+
+    name = check_kind(kind)
+    if name == "ybus":
+        from VeraGridEngine.Compilers.circuit_to_data import compile_numerical_circuit_at
+
+        circuit = compile_numerical_circuit_at(circuit=grid, scn_idx=0, t_idx=None)
+        matrix: Any = circuit.get_admittance_matrices().Ybus.toarray()
+    else:
+        result = vg.linear_power_flow(grid, scn_idx=0)
+        matrix = result.PTDF if name == "ptdf" else result.LODF
+    return matrix_answer(
+        document,
+        name,
+        matrix,
+        bus_keys=_positions(grid.buses, keys.buses),
+        branch_keys=_positions(grid.get_branches(), keys.branches),
+    )
+
+
+__all__ = [
+    "network_matrix",
+    "run_dcpf",
+    "run_opf",
+    "run_pflow",
+    "run_short_circuit",
+]

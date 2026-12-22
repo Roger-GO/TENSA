@@ -1,0 +1,277 @@
+"""Build a VeraGrid grid from an exchange and name its devices by TENSA key."""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+from tensa.core.errors import AndesAppError
+from tensa.engines.case_doc import CaseDocument, validate_case_document
+from tensa.engines.doc_raw import charging_shunts, on_system_base
+from tensa.engines.keys import branch_key, bus_key, generator_key, load_key, shunt_key
+from tensa.engines.veragrid.keymap import KeyMap
+
+
+def _logger_sentences(logger: Any, severity: str) -> list[str]:
+    """Read one severity from VeraGrid's file logger without relying on column order."""
+    try:
+        records = logger.to_df().to_dict(orient="records")
+    except (AttributeError, TypeError, ValueError):
+        return []
+    sentences: list[str] = []
+    for record in records:
+        level = str(record.get("Severity", record.get("severity", ""))).lower()
+        if severity not in level:
+            continue
+        text = str(record.get("Comment", record.get("Message", record))).strip()
+        device = str(record.get("Device", "")).strip()
+        if device and device not in text:
+            text = f"{device}: {text}"
+        if text:
+            sentences.append(text)
+    return sentences
+
+
+def _number(code: object) -> int:
+    """The integer bus number held by a VeraGrid bus code."""
+    try:
+        return int(str(code).strip())
+    except ValueError as exc:
+        raise AndesAppError(f"VeraGrid returned a non-numeric bus code {code!r}") from exc
+
+
+def _device_id(device: Any) -> str:
+    """The final id component of the code VeraGrid gives a PSS/E device."""
+    code = str(getattr(device, "code", "")).strip()
+    if not code:
+        raise AndesAppError(f"VeraGrid gave {device!r} no device id")
+    return code.replace("-", "_").split("_")[-1]
+
+
+def _put(mapping: dict[str, Any], key: str, device: Any) -> None:
+    if key in mapping:
+        raise AndesAppError(f"two VeraGrid devices have the key {key}")
+    mapping[key] = device
+
+
+def _check_document(document: CaseDocument, keys: KeyMap) -> None:
+    """Refuse a translation that lost an element, naming the first missing key."""
+    for key in [bus.key for bus in document.buses]:
+        if key not in keys.buses:
+            raise AndesAppError(f"the VeraGrid grid has no bus for document key {key}")
+    branch_records: list[Any] = [*document.lines, *document.transformers]
+    for record in branch_records:
+        if record.key not in keys.branches:
+            raise AndesAppError(f"the VeraGrid grid has no branch for document key {record.key}")
+    for kind, records, mapping in (
+        ("generator", document.generators, keys.generators),
+        ("load", document.loads, keys.loads),
+        ("shunt", document.shunts, keys.shunts),
+    ):
+        for record in records:
+            if record.key not in mapping:
+                raise AndesAppError(
+                    f"the VeraGrid grid has no {kind} for document key {record.key}"
+                )
+
+
+def _map_branches_in_order(document: CaseDocument, grid: Any, keys: KeyMap) -> None:
+    """Match the branches of a MATPOWER file, which names no circuit, by their order.
+
+    The file has the branches between two buses in the order of the document. VeraGrid
+    keeps lines and transformers in lists of their own, so a device is first looked for
+    among the records of its kind.
+    """
+    records: list[tuple[Any, str]] = [(record, "Line") for record in document.lines]
+    records += [(record, "Transformer") for record in document.transformers]
+    waiting = dict(enumerate(records))
+    for branch in grid.get_branches():
+        ends = (_number(branch.bus_from.code), _number(branch.bus_to.code))
+        found = [
+            (type(branch).__name__.startswith(kind), -place)
+            for place, (record, kind) in waiting.items()
+            if (record.from_bus, record.to_bus) == ends
+        ]
+        if not found:
+            raise AndesAppError(
+                f"VeraGrid has a branch from bus {ends[0]} to bus {ends[1]} the case does not have"
+            )
+        record, _kind = waiting.pop(-max(found)[1])
+        _put(keys.branches, record.key, branch)
+
+
+def _map_injections(
+    records: list[Any],
+    devices: list[Any],
+    mapping: dict[str, Any],
+    key_of: Any,
+    kind: str,
+    in_order: bool,
+) -> None:
+    """Match bus injections to the document's ids, allowing for per-bus renumbering.
+
+    VeraGrid can number devices sequentially on a bus instead of retaining the PSS/E id.
+    Its id is used when it agrees with the document. A single remaining device on the bus
+    is unambiguous otherwise; an ambiguous mismatch is refused rather than misnamed. A
+    MATPOWER file has no ids, and ``in_order`` takes the devices of a bus in the order of
+    the document, which is the order the file was written in.
+    """
+    for device in devices:
+        number = _number(device.bus.code)
+        parsed_key = None if in_order else key_of(number, _device_id(device))
+        candidates = [
+            record
+            for record in records
+            if record.bus == number and record.key not in mapping
+        ]
+        record = next((item for item in candidates if item.key == parsed_key), None)
+        if candidates and (in_order or (record is None and len(candidates) == 1)):
+            record = candidates[0]
+        if record is None:
+            named = "" if in_order else f" with device id {_device_id(device)!r}"
+            raise AndesAppError(
+                f"VeraGrid has a {kind} on bus {number}{named} that the case does not have"
+            )
+        _put(mapping, record.key, device)
+
+
+def _drop_charging_shunts(document: CaseDocument, grid: Any) -> None:
+    """Take out the shunts that stand for the charging of transformers in the RAW file.
+
+    VeraGrid has a place for that charging on the transformer, which
+    :func:`_hold_branches` fills.
+    """
+    standing = {(bus, ident) for _key, bus, ident, _mvar, _on in charging_shunts(document)}
+    if not standing:
+        return
+    for shunt in list(grid.get_shunts()):
+        if (_number(shunt.bus.code), _device_id(shunt)) in standing:
+            grid.delete_shunt(shunt)
+
+
+def _hold_branches(document: CaseDocument, grid: Any, keys: KeyMap) -> None:
+    """Give every branch the impedance, charging, ratio and rating the case has.
+
+    VeraGrid makes a transformer of a line between two buses of different nominal
+    voltages, with a ratio of its own, and a RAW transformer record has no place for
+    charging. A phase shift is only checked: one that came in differently is refused.
+    """
+    buses = {bus.number: bus for bus in document.buses}
+    base_mva = document.base_mva or 100.0
+    values: dict[str, tuple[Any, float, float, float]] = {
+        line.key: (line, 1.0, 1.0, 0.0) for line in document.lines
+    }
+    for record in document.transformers:
+        scale, ratio = on_system_base(record, buses, base_mva)
+        values[record.key] = (record, scale, ratio, record.shift_deg or 0.0)
+    for key, branch in list(keys.branches.items()):
+        held, scale, ratio, shift_deg = values[key]
+        if held.x_pu is None:
+            raise AndesAppError(f"branch {key} has no reactance in the case")
+        branch.R = (held.r_pu or 0.0) * scale
+        branch.X = held.x_pu * scale
+        branch.B = (held.b_pu or 0.0) / scale
+        branch.rate = held.rate_a_mva or 0.0
+        if (
+            not hasattr(branch, "delete_virtual_taps")
+            and branch.bus_from.Vnom != branch.bus_to.Vnom
+        ):
+            # A line between buses of different nominal voltages has a ratio in VeraGrid,
+            # which only a transformer lets be set.
+            made = grid.convert_line_to_transformer(branch)
+            if made is None:
+                raise AndesAppError(f"VeraGrid cannot hold branch {key} between its buses")
+            made.code = branch.code
+            branch = keys.branches[key] = made
+        if hasattr(branch, "delete_virtual_taps"):
+            branch.delete_virtual_taps()
+            branch.tap_module = ratio
+            phase = float(branch.tap_phase)
+        else:
+            phase = 0.0
+            if abs(ratio - 1.0) > 1e-9:
+                raise AndesAppError(f"VeraGrid took branch {key} for a line; its ratio is {ratio:g}")
+        if abs(phase - math.radians(shift_deg)) > 1e-6:
+            raise AndesAppError(
+                f"VeraGrid read the phase shift of branch {key} as {math.degrees(phase):g} "
+                f"degrees; the case has {shift_deg:g}"
+            )
+
+
+def build_grid(
+    exchange: dict[str, Any], *, for_opf: bool = False
+) -> tuple[Any, KeyMap, list[str]]:
+    """Read the exchange into a new grid and check its identity against the document.
+
+    An OPF reads the MATPOWER file because that is where the exchange carries costs.
+    Other studies read PSS/E, with the dynamic file supplied through FileOpenOptions.
+    File-open errors are refusals rather than a partially identified grid.
+    """
+    document = validate_case_document(exchange["document"])
+    if for_opf:
+        filename = exchange.get("matpower")
+        if filename is None:
+            raise AndesAppError("this exchange has no MATPOWER file, so VeraGrid cannot run an OPF")
+        options = None
+    else:
+        filename = exchange.get("raw")
+        if filename is None:
+            raise AndesAppError("the exchange has no PSS/E raw file")
+        from VeraGridEngine.IO.file_open import FileOpenOptions
+
+        options = FileOpenOptions(psse_dyr_file=str(exchange.get("dyr") or ""))
+
+    from VeraGridEngine.IO.file_open import FileOpen
+
+    opener = FileOpen(str(filename), options=options)
+    grid = opener.open()
+    if grid is None:
+        raise AndesAppError(f"VeraGrid could not open {filename}")
+    errors = _logger_sentences(opener.logger, "error")
+    if errors:
+        raise AndesAppError("VeraGrid refused the case: " + "; ".join(errors))
+    # A tap that falls between two steps of a tap changer the case does not describe is
+    # kept as it is, and _hold_branches undoes what the other remark is about, so neither
+    # tells a user anything.
+    remarks = [
+        text
+        for text in _logger_sentences(opener.logger, "warning")
+        if "tap position is not integer" not in text
+        and "due to excessive nominal voltage difference" not in text
+    ]
+    notes = [*exchange.get("notes", []), *remarks]
+
+    controlled_buses = {bus.number for bus in document.buses if bus.type in ("pv", "ref")}
+    for generator in grid.get_generators():
+        if _number(generator.bus.code) in controlled_buses:
+            # Equal reactive limits otherwise make VeraGrid treat the unit as fixed Q.
+            generator.is_controlled = True
+
+    if not for_opf:
+        _drop_charging_shunts(document, grid)
+    keys = KeyMap()
+    for bus in grid.buses:
+        _put(keys.buses, bus_key(_number(bus.code)), bus)
+    if for_opf:
+        _map_branches_in_order(document, grid, keys)
+    else:
+        for branch in grid.get_branches():
+            key = branch_key(
+                _number(branch.bus_from.code), _number(branch.bus_to.code), _device_id(branch)
+            )
+            _put(keys.branches, key, branch)
+    _map_injections(document.generators, grid.get_generators(), keys.generators, generator_key, "generator", for_opf)
+    _map_injections(document.loads, grid.get_loads(), keys.loads, load_key, "load", for_opf)
+    _map_injections(document.shunts, grid.get_shunts(), keys.shunts, shunt_key, "shunt", for_opf)
+
+    _check_document(document, keys)
+    _hold_branches(document, grid, keys)
+    conductance = sum(shunt.g_mw or 0.0 for shunt in document.shunts if shunt.in_service)
+    if conductance:
+        notes.append(
+            f"VeraGrid's DC power flow leaves out the {conductance:.4g} MW the shunts draw."
+        )
+    return grid, keys, notes
+
+
+__all__ = ["build_grid"]

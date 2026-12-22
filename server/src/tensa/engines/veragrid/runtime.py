@@ -1,0 +1,178 @@
+"""The VeraGrid engine runtime: a handler table over VeraGridState."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Any
+
+from tensa.core.errors import AndesAppError
+from tensa.engines.base import EngineRuntime
+from tensa.engines.routines import run_routine
+from tensa.engines.veragrid.state import VeraGridState
+from tensa.engines.veragrid.static import (
+    network_matrix,
+    run_dcpf,
+    run_opf,
+    run_pflow,
+    run_short_circuit,
+)
+
+log = logging.getLogger("tensa.veragrid")
+
+
+def _handle_load_exchange(state: VeraGridState, args: dict[str, Any]) -> Any:
+    return state.load_exchange(args)
+
+
+def _handle_list_keys(state: VeraGridState, args: dict[str, Any]) -> Any:
+    del args
+    if state.keys is None:
+        return {"keys": [], "problems": []}
+    rows: list[dict[str, str]] = []
+    for bucket, mapping in (
+        ("bus", state.keys.buses),
+        ("branch", state.keys.branches),
+        ("generator", state.keys.generators),
+        ("load", state.keys.loads),
+        ("shunt", state.keys.shunts),
+    ):
+        rows.extend(
+            {"key": key, "bucket": bucket, "model": bucket, "idx": key, "source": "file"}
+            for key in mapping
+        )
+    return {"keys": rows, "problems": []}
+
+
+def _handle_run_pflow(state: VeraGridState, args: dict[str, Any]) -> Any:
+    _exchange, document, grid, keys = state.require()
+    return run_pflow(
+        grid,
+        keys,
+        document,
+        tolerance=args.get("tolerance"),
+        max_iterations=args.get("max_iterations"),
+        enforce_q_limits=bool(args.get("enforce_q_limits", False)),
+    )
+
+
+def _handle_run_dcpf(state: VeraGridState, args: dict[str, Any]) -> Any:
+    del args
+    _exchange, document, grid, keys = state.require()
+    return run_dcpf(grid, keys, document)
+
+
+def _handle_run_opf(state: VeraGridState, args: dict[str, Any]) -> Any:
+    _exchange, document, _grid, _keys = state.require()
+    grid, keys = state.fresh_grid(for_opf=True)
+    return run_opf(grid, keys, document, network_model=str(args.get("network_model", "dc")))
+
+
+def _handle_run_short_circuit(state: VeraGridState, args: dict[str, Any]) -> Any:
+    _exchange, document, _grid, _keys = state.require()
+    # A grid of its own: the study writes source impedances and faults on it.
+    grid, keys = state.fresh_grid()
+    return run_short_circuit(
+        grid,
+        keys,
+        document,
+        buses=args.get("buses"),
+        r_fault_pu=float(args.get("r_fault_pu", 0.0)),
+        x_fault_pu=float(args.get("x_fault_pu", 0.0)),
+    )
+
+
+def _handle_network_matrix(state: VeraGridState, args: dict[str, Any]) -> Any:
+    _exchange, document, grid, keys = state.require()
+    return network_matrix(grid, keys, document, args.get("kind"))
+
+
+def _handle_run_eig(state: VeraGridState, args: dict[str, Any]) -> Any:
+    return state.run_eig(load_model=str(args.get("load_model") or "impedance"))
+
+
+def _handle_run_tds(state: VeraGridState, args: dict[str, Any], abort_event: Any) -> Any:
+    t_end = args.get("t_end", args.get("tf"))
+    step = args.get("step", args.get("h"))
+    if t_end is None or step is None:
+        raise AndesAppError("VeraGrid run_tds needs t_end (or tf) and step (or h)")
+    disturbances = args.get("disturbances")
+    return state.run_tds(
+        t_end=float(t_end),
+        step=float(step),
+        disturbances=list(disturbances or []),
+        load_model=str(args.get("load_model") or "impedance"),
+        abort_event=abort_event,
+    )
+
+
+def _handle_export_case(state: VeraGridState, args: dict[str, Any]) -> Any:
+    import VeraGridEngine as vg
+
+    _exchange, _document, grid, _keys = state.require()
+    requested = Path(args["path"])
+    path = requested if requested.suffix == ".veragrid" else requested.with_suffix(".veragrid")
+    vg.save_file(grid, str(path))
+    return {"path": str(path), "notes": list(state.notes)}
+
+
+_HANDLERS: dict[str, Any] = {
+    "load_exchange": _handle_load_exchange,
+    "list_keys": _handle_list_keys,
+    "run_pflow": _handle_run_pflow,
+    "run_dcpf": _handle_run_dcpf,
+    "run_opf": _handle_run_opf,
+    "run_short_circuit": _handle_run_short_circuit,
+    "network_matrix": _handle_network_matrix,
+    "run_eig": _handle_run_eig,
+    "export_case": _handle_export_case,
+    "run_routine": lambda state, args: run_routine("veragrid", state, args),
+}
+
+
+def _dispatch(
+    state: Any,
+    op: str,
+    args: dict[str, Any],
+    abort_event: Any,
+    data: Any,
+    seq: Any,
+) -> Any:
+    """Dispatch one op; only TDS needs the worker's abort event."""
+    del data, seq
+    if op == "run_tds":
+        return _handle_run_tds(state, args, abort_event)
+    return _HANDLERS[op](state, args)
+
+
+def _warm_up() -> None:
+    """Compile VeraGrid's first power-flow path on an in-memory two-bus grid."""
+    try:
+        import VeraGridEngine as vg
+
+        grid = vg.MultiCircuit()
+        first = vg.Bus(name="warmup slack", Vnom=110.0)
+        second = vg.Bus(name="warmup load", Vnom=110.0)
+        grid.add_bus(first)
+        grid.add_bus(second)
+        grid.add_line(vg.Line(bus_from=first, bus_to=second, r=0.01, x=0.1, b=0.02, rate=100.0))
+        grid.add_generator(first, vg.Generator(name="warmup generator", P=50.0, Vset=1.0))
+        grid.add_load(second, vg.Load(name="warmup load", P=50.0, Q=10.0))
+        vg.power_flow(grid)
+    except Exception as exc:  # noqa: BLE001 - warm-up is best effort
+        log.warning("VeraGrid warm-up failed (%s: %s); the first study will compile it", type(exc).__name__, exc)
+
+
+def veragrid_runtime() -> EngineRuntime:
+    """A VeraGridState per side session and the analysis handler table."""
+    return EngineRuntime(
+        name="veragrid",
+        make_state=lambda workspace, session_id, owner_pid: VeraGridState(
+            workspace=workspace, session_id=session_id, owner_pid=owner_pid
+        ),
+        dispatch=_dispatch,
+        warm_up=_warm_up,
+    )
+
+
+__all__ = ["veragrid_runtime"]

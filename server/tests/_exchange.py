@@ -72,7 +72,7 @@ def andes_power_flow(folder: Path, *names: str) -> dict[str, dict[str, Any]]:
     files = _copy(folder / "andes", names)
     wrapper = Wrapper(workspace=folder)
     wrapper.load_case(files[0], files[1:] or None)
-    result = wrapper.run_pflow()
+    result = wrapper.run_pflow(tolerance=1e-8)
     assert result.converged
     key = {bucket: {str(i): k for i, k in found.items()} for bucket, found in result.keys.items()}
     return {

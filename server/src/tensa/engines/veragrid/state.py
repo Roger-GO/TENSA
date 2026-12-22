@@ -1,0 +1,87 @@
+"""The case held by one VeraGrid side session."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from importlib import import_module
+from typing import Any, cast
+
+from tensa.core.errors import NoCaseLoadedError
+from tensa.engines.case_doc import CaseDocument, validate_case_document
+from tensa.engines.veragrid.grid import build_grid
+from tensa.engines.veragrid.keymap import KeyMap
+
+
+@dataclass
+class VeraGridState:
+    """One exchange, its document and the reusable steady-state grid.
+
+    Eigenvalue and time-domain runs receive fresh grids because their RMS setup and
+    events mutate the grid. A side session holds no user-facing open case.
+    """
+
+    workspace: str | None = None
+    session_id: str | None = None
+    owner_pid: int | None = None
+    exchange: dict[str, Any] | None = None
+    document: CaseDocument | None = None
+    grid: Any = None
+    keys: KeyMap | None = None
+    notes: list[str] = field(default_factory=list)
+
+    def load_exchange(self, exchange: dict[str, Any]) -> dict[str, Any]:
+        """Replace the held exchange and build its first steady-state grid."""
+        grid, keys, notes = build_grid(exchange)
+        self.exchange = exchange
+        self.document = validate_case_document(exchange["document"])
+        self.grid = grid
+        self.keys = keys
+        self.notes = notes
+        return {"notes": list(notes)}
+
+    def require(self) -> tuple[dict[str, Any], CaseDocument, Any, KeyMap]:
+        if self.exchange is None or self.document is None or self.grid is None or self.keys is None:
+            raise NoCaseLoadedError("no exchange has been loaded in this VeraGrid session")
+        return self.exchange, self.document, self.grid, self.keys
+
+    def fresh_grid(self, *, for_opf: bool = False) -> tuple[Any, KeyMap]:
+        exchange, _document, _grid, _keys = self.require()
+        grid, keys, notes = build_grid(exchange, for_opf=for_opf)
+        self.notes = notes
+        return grid, keys
+
+    def run_eig(self, *, load_model: str) -> dict[str, Any]:
+        """Linearise a fresh grid, leaving the steady-state grid untouched."""
+        rms = import_module("tensa.engines.veragrid.rms")
+
+        grid, keys = self.fresh_grid()
+        return cast(dict[str, Any], rms.run_eig(grid, keys, load_model=load_model))
+
+    def run_tds(
+        self,
+        *,
+        t_end: float,
+        step: float,
+        disturbances: list[dict[str, Any]],
+        load_model: str,
+        abort_event: Any = None,
+    ) -> dict[str, Any]:
+        """Integrate a fresh grid so its events cannot affect a later study."""
+        rms = import_module("tensa.engines.veragrid.rms")
+
+        exchange, document, _grid, _keys = self.require()
+        del exchange
+        grid, keys = self.fresh_grid()
+        return cast(dict[str, Any], rms.run_tds(
+            grid,
+            keys,
+            document=document,
+            t_end=t_end,
+            step=step,
+            disturbances=disturbances,
+            load_model=load_model,
+            abort_event=abort_event,
+        ))
+
+
+__all__ = ["VeraGridState"]

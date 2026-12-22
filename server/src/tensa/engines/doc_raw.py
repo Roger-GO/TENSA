@@ -11,6 +11,10 @@ from pathlib import Path
 
 from tensa.engines.case_doc import BusRecord, CaseDocument, GeneratorRecord, TransformerRecord
 
+# The four owners that close a generator and a branch record. PSS/E lets a file leave
+# them out and VeraGrid does not: it reads these two records in full only.
+_OWNERS = ("1", "1.0", "0", "1.0", "0", "1.0", "0", "1.0")
+
 
 def _number(value: float | None, default: float = 0.0) -> str:
     """A round-trippable RAW number, with an explicit format default."""
@@ -102,7 +106,7 @@ def _transformer_lines(
     ]
 
 
-def _on_system_base(
+def on_system_base(
     transformer: TransformerRecord, buses: dict[int, BusRecord], base_mva: float
 ) -> tuple[float, float]:
     """The factor that takes the impedance to the system base and the bus voltage, and
@@ -125,6 +129,35 @@ def _charged_as_branch(ratio: float, transformer: TransformerRecord) -> bool:
     """
     nominal = abs(ratio - 1.0) < 1e-9 and not transformer.shift_deg
     return bool(transformer.b_pu) and nominal
+
+
+def charging_shunts(document: CaseDocument) -> list[tuple[str, int, str, float, bool]]:
+    """The fixed shunts that stand for the charging of transformers in a RAW file.
+
+    Two for each transformer with charging that a branch record cannot hold: its key, the
+    bus, the shunt's id (one no shunt of the case has), its MVAr and whether it is in
+    service. A reader that has a place for the charging takes these out again.
+    """
+    base_mva = document.base_mva or 100.0
+    buses = {bus.number: bus for bus in document.buses}
+    taken = {(s.bus, _document_id(s.key, s.bus, s.id)) for s in document.shunts}
+    answer: list[tuple[str, int, str, float, bool]] = []
+    for transformer in document.transformers:
+        scale, ratio = on_system_base(transformer, buses, base_mva)
+        if not transformer.b_pu or _charged_as_branch(ratio, transformer):
+            continue
+        half = transformer.b_pu / scale / 2.0 * base_mva
+        # The charging stands behind the ideal ratio, which is on the first winding.
+        for number, mvar in ((transformer.from_bus, half / ratio**2), (transformer.to_bus, half)):
+            ident = next(
+                f"{a}{b}"
+                for a in "CDEFGH"
+                for b in "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                if (number, f"{a}{b}") not in taken
+            )
+            taken.add((number, ident))
+            answer.append((transformer.key, number, ident, mvar, transformer.in_service))
+    return answer
 
 
 def _branch_line(
@@ -153,6 +186,9 @@ def _branch_line(
             "0.0",
             "0.0",
             "1" if in_service else "0",
+            "1",
+            "0.0",
+            *_OWNERS,
         ]
     )
 
@@ -181,6 +217,9 @@ def _generator_line(generator: GeneratorRecord, base_mva: float) -> str:
             "100.0",
             _number(p_max, 9999.0),
             _number(p_min),
+            *_OWNERS,
+            "0",
+            "1.0",
         ]
     )
 
@@ -253,25 +292,10 @@ def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
                 ]
             )
         )
-    shunt_ids = {(s.bus, _document_id(s.key, s.bus, s.id)) for s in document.shunts}
-    charged: list[str] = []
-    for transformer in document.transformers:
-        scale, ratio = _on_system_base(transformer, buses, base_mva)
-        if not transformer.b_pu or _charged_as_branch(ratio, transformer):
-            continue
-        charged.append(transformer.key)
-        half = transformer.b_pu / scale / 2.0 * base_mva
-        # The charging stands behind the ideal ratio, which is on the first winding.
-        for number, mvar in ((transformer.from_bus, half / ratio**2), (transformer.to_bus, half)):
-            ident = next(
-                f"{a}{b}"
-                for a in "CDEFGH"
-                for b in "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-                if (number, f"{a}{b}") not in shunt_ids
-            )
-            shunt_ids.add((number, ident))
-            status = "1" if transformer.in_service else "0"
-            lines.append(f"{number}, '{ident}', {status}, 0.0, {mvar!r}")
+    charging = charging_shunts(document)
+    charged = list(dict.fromkeys(key for key, *_rest in charging))
+    for _key, number, ident, mvar, in_service in charging:
+        lines.append(f"{number}, '{ident}', {1 if in_service else 0}, 0.0, {mvar!r}")
     lines.append("0 / END OF FIXED SHUNT DATA, BEGIN GENERATOR DATA")
     lines.extend(_generator_line(generator, base_mva) for generator in document.generators)
     lines.append("0 / END OF GENERATOR DATA, BEGIN BRANCH DATA")
@@ -289,7 +313,7 @@ def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
             )
         )
     for transformer in document.transformers:
-        scale, ratio = _on_system_base(transformer, buses, base_mva)
+        scale, ratio = on_system_base(transformer, buses, base_mva)
         if transformer.x_pu is not None and _charged_as_branch(ratio, transformer):
             lines.append(
                 _branch_line(
@@ -303,7 +327,7 @@ def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
             )
     lines.append("0 / END OF BRANCH DATA, BEGIN TRANSFORMER DATA")
     for transformer in document.transformers:
-        if not _charged_as_branch(_on_system_base(transformer, buses, base_mva)[1], transformer):
+        if not _charged_as_branch(on_system_base(transformer, buses, base_mva)[1], transformer):
             lines.extend(_transformer_lines(transformer, buses, base_mva))
     lines.extend(
         [
