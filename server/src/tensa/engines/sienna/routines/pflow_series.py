@@ -120,7 +120,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             for idx, value in result.bus_voltages.items()
             if result.keys.get("bus", {}).get(str(idx)) is not None
         }
-        v_min_key = min(voltages, key=voltages.get) if voltages else None
+        v_min_key = min(voltages, key=lambda key: voltages[key]) if voltages else None
         flows = result.line_flows
         loss_mw = sum(float(flow.loss) for flow in flows.values())
         energy_loss_mwh += loss_mw * step_h

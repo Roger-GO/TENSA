@@ -923,8 +923,20 @@ def _check_rows(option: Option, value: Any) -> None:
                 raise ElementValidationError(f"{column.name} in row {place} of {option.name} must be a number")
 
 
+RATED_POWER_FACTOR = Option(
+    "rated_power_factor",
+    "Rated power factor of the machines",
+    "number",
+    minimum=0.01,
+    maximum=1.0,
+    help="IEC 60909 corrects a machine's impedance by it. Left out, each machine's largest "
+    "active power over its rating, so it is needed where the case does not give both.",
+)
+
 #: What only one engine can be asked in a study, beside the options every engine of it takes.
-STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {}
+STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
+    ("pandapower", "protection"): (RATED_POWER_FACTOR,),
+}
 
 
 def check_options(

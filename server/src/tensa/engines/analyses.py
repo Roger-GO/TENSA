@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from tensa.engines.case_doc import CaseDocument
-from tensa.engines.routines import ROUTINES, STUDY_ENGINE_OPTIONS, Option
+from tensa.engines.routines import RATED_POWER_FACTOR, ROUTINES, STUDY_ENGINE_OPTIONS, Option
 
 
 @dataclass(frozen=True)
@@ -200,17 +200,7 @@ for _engine in ("pandapower", "veragrid"):
             help="Every generator in service covers a part of the losses, not the reference alone.",
         ),
     )
-ENGINE_OPTIONS[("pandapower", "short_circuit")] = (
-    Option(
-        "rated_power_factor",
-        "Rated power factor of the machines",
-        "number",
-        minimum=0.01,
-        maximum=1.0,
-        help="IEC 60909 corrects a machine's impedance by it. Left out, each machine's "
-        "largest active power over its rating.",
-    ),
-)
+ENGINE_OPTIONS[("pandapower", "short_circuit")] = (RATED_POWER_FACTOR,)
 ENGINE_OPTIONS.update(STUDY_ENGINE_OPTIONS)
 ENGINE_OPTIONS.update(
     {
