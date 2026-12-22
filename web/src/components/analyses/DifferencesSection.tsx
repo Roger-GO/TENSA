@@ -1,0 +1,294 @@
+/** Inline differences from the first engine that ran, open by default. */
+import { useState } from 'react';
+import type { AnalysisComparison, AnalysisOutcome, AnalysisRoutine } from '@/api/analysisTypes';
+import type { TableRowDifferenceOut } from '@/api/queries/compare';
+import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
+import { Button } from '@/components/ui/button';
+import { engineLabel } from '@/lib/engines';
+import { differenceSentences, outsideRows } from './differences';
+import { cellText } from './tables';
+import { ResultsTds } from './ResultsTds';
+
+const tableColumns = (base: string, other: string): ColumnConfig<TableRowDifferenceOut>[] => [
+  { key: 'quantity', label: 'Quantity', minWidth: 88, accessor: (row) => row.quantity },
+  { key: 'key', label: 'Element', minWidth: 112, accessor: (row) => row.key },
+  {
+    key: 'base',
+    label: base,
+    minWidth: 96,
+    numeric: true,
+    accessor: (row) => row.reference,
+    format: cellText,
+  },
+  {
+    key: 'other',
+    label: other,
+    minWidth: 96,
+    numeric: true,
+    accessor: (row) => row.value,
+    format: cellText,
+  },
+  {
+    key: 'diff',
+    label: 'Difference',
+    minWidth: 96,
+    numeric: true,
+    accessor: (row) => row.diff,
+    format: cellText,
+  },
+  {
+    key: 'tolerance',
+    label: 'Tolerance',
+    minWidth: 88,
+    numeric: true,
+    accessor: (row) => row.tolerance,
+    format: cellText,
+  },
+];
+
+function ComparisonPart({
+  comparison,
+  base,
+  routine,
+}: {
+  comparison: AnalysisComparison;
+  base: string;
+  routine: AnalysisRoutine;
+}) {
+  const [showAll, setShowAll] = useState(false);
+  const outside = outsideRows(comparison);
+  const other = engineLabel(comparison.engine);
+  const tableRows = showAll ? (comparison.power_flow?.rows ?? []) : outside.table;
+  const seriesRows = showAll ? comparison.series : outside.series;
+  const modeRows = showAll ? comparison.eigenvalues : outside.modes;
+  const unmatched: string[] = [];
+  const pf = comparison.power_flow?.unmatched;
+  if ((pf?.missing_in_comparison.length ?? 0) > 0) {
+    unmatched.push(`Only ${base} has ${pf?.missing_in_comparison.length ?? 0} elements.`);
+  }
+  if ((pf?.missing_in_reference.length ?? 0) > 0) {
+    unmatched.push(`Only ${other} has ${pf?.missing_in_reference.length ?? 0} elements.`);
+  }
+  if (comparison.unmatched_series_reference.length > 0) {
+    unmatched.push(`Only ${base} has ${comparison.unmatched_series_reference.length} series.`);
+  }
+  if (comparison.unmatched_series_comparison.length > 0) {
+    unmatched.push(`Only ${other} has ${comparison.unmatched_series_comparison.length} series.`);
+  }
+  if (comparison.unmatched_eigenvalues_reference.length > 0) {
+    unmatched.push(`Only ${base} has ${comparison.unmatched_eigenvalues_reference.length} modes.`);
+  }
+  if (comparison.unmatched_eigenvalues_comparison.length > 0) {
+    unmatched.push(
+      `Only ${other} has ${comparison.unmatched_eigenvalues_comparison.length} modes.`,
+    );
+  }
+  return (
+    <section
+      data-testid={`analysis-difference-${comparison.engine}`}
+      className="flex flex-col gap-2"
+    >
+      <h3 className="text-foreground text-xs font-semibold">
+        {other} compared with {base}
+      </h3>
+      {tableRows.length > 0 ? (
+        <DataGrid
+          columns={tableColumns(base, other)}
+          rows={tableRows}
+          rowIdAccessor={(row) => `${row.quantity}|${row.key}`}
+          emptyState="No table differences."
+          testId={`analysis-difference-table-${comparison.engine}`}
+          ariaLabel={`${other} table differences compared with ${base}`}
+          filterable
+          copyable
+          className="max-h-72"
+        />
+      ) : null}
+      {seriesRows.length > 0 ? (
+        <DataGrid
+          columns={[
+            { key: 'quantity', label: 'Quantity', minWidth: 88, accessor: (row) => row.quantity },
+            { key: 'key', label: 'Element', minWidth: 112, accessor: (row) => row.key },
+            {
+              key: 'max',
+              label: 'Largest difference',
+              minWidth: 120,
+              numeric: true,
+              accessor: (row) => row.max_diff,
+              format: cellText,
+            },
+            {
+              key: 'rms',
+              label: 'RMS difference',
+              minWidth: 112,
+              numeric: true,
+              accessor: (row) => row.rms_diff,
+              format: cellText,
+            },
+            {
+              key: 'tolerance',
+              label: 'Tolerance',
+              minWidth: 88,
+              numeric: true,
+              accessor: (row) => row.tolerance,
+              format: cellText,
+            },
+          ]}
+          rows={seriesRows}
+          rowIdAccessor={(row) => `${row.quantity}|${row.key}`}
+          emptyState="No series differences."
+          testId={`analysis-difference-series-${comparison.engine}`}
+          ariaLabel={`${other} series differences compared with ${base}`}
+          filterable
+          copyable
+          className="max-h-72"
+        />
+      ) : null}
+      {modeRows.length > 0 ? (
+        <DataGrid
+          columns={[
+            {
+              key: 'baseMode',
+              label: `${base} mode`,
+              minWidth: 88,
+              numeric: true,
+              accessor: (row) => row.index_ref,
+            },
+            {
+              key: 'otherMode',
+              label: `${other} mode`,
+              minWidth: 88,
+              numeric: true,
+              accessor: (row) => row.index_new,
+            },
+            {
+              key: 'baseFrequency',
+              label: `${base} frequency (Hz)`,
+              minWidth: 128,
+              numeric: true,
+              accessor: (row) => row.frequency_hz_ref,
+              format: cellText,
+            },
+            {
+              key: 'otherFrequency',
+              label: `${other} frequency (Hz)`,
+              minWidth: 128,
+              numeric: true,
+              accessor: (row) => row.frequency_hz_new,
+              format: cellText,
+            },
+            {
+              key: 'baseDamping',
+              label: `${base} damping (%)`,
+              minWidth: 120,
+              numeric: true,
+              accessor: (row) => row.damping_ratio_ref * 100,
+              format: cellText,
+            },
+            {
+              key: 'otherDamping',
+              label: `${other} damping (%)`,
+              minWidth: 120,
+              numeric: true,
+              accessor: (row) => row.damping_ratio_new * 100,
+              format: cellText,
+            },
+            {
+              key: 'distance',
+              label: 'Difference (1/s)',
+              minWidth: 104,
+              numeric: true,
+              accessor: (row) => row.distance,
+              format: cellText,
+            },
+          ]}
+          rows={modeRows}
+          rowIdAccessor={(row) => `${row.index_ref}|${row.index_new}`}
+          emptyState="No mode differences."
+          testId={`analysis-difference-modes-${comparison.engine}`}
+          ariaLabel={`${other} mode pairs compared with ${base}`}
+          filterable
+          copyable
+          className="max-h-72"
+        />
+      ) : null}
+      {unmatched.map((line) => (
+        <p key={line} className="text-muted-foreground text-xs">
+          {line}
+        </p>
+      ))}
+      {comparison.not_comparable.map((row) => (
+        <p key={`${row.quantity}|${row.key}`} className="text-muted-foreground text-xs">
+          {row.quantity} at {row.key} cannot be compared: {row.reason}
+        </p>
+      ))}
+      {comparison.errors.map((error) => (
+        <p key={error} className="text-muted-foreground text-xs">
+          {error}
+        </p>
+      ))}
+      {outside.table.length > 0 || outside.series.length > 0 || outside.modes.length > 0 ? (
+        <div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setShowAll((value) => !value)}
+          >
+            {showAll ? 'Show only outside the tolerances' : 'Show all'}
+          </Button>
+        </div>
+      ) : null}
+      {routine === 'tds' ? (
+        <p className="text-muted-foreground text-xs">
+          The plot below draws each element in one colour and each engine in its own line style. The
+          legend names both.
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+export function DifferencesSection({
+  routine,
+  outcomes,
+  comparisons,
+}: {
+  routine: AnalysisRoutine;
+  outcomes: readonly AnalysisOutcome[];
+  comparisons: readonly AnalysisComparison[];
+}) {
+  const ran = outcomes.filter((outcome) => outcome.ran && outcome.document !== null);
+  const base = ran[0];
+  if (ran.length <= 1 || base === undefined || comparisons.length === 0) return null;
+  const baseLabel = engineLabel(base.engine);
+  return (
+    <details open data-testid="analysis-differences" className="border-border rounded border p-2">
+      <summary className="text-foreground cursor-pointer text-sm font-semibold focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none">
+        Differences
+      </summary>
+      <div className="mt-2 flex flex-col gap-3">
+        {differenceSentences(comparisons, base.engine).map((sentence) => (
+          <p
+            key={sentence}
+            className="text-foreground text-xs"
+            data-testid="analysis-difference-sentence"
+          >
+            {sentence}
+          </p>
+        ))}
+        {comparisons.map((comparison) => (
+          <ComparisonPart
+            key={comparison.engine}
+            comparison={comparison}
+            base={baseLabel}
+            routine={routine}
+          />
+        ))}
+        {routine === 'tds' ? (
+          <ResultsTds outcomes={ran} comparison testId="analysis-difference-tds" />
+        ) : null}
+      </div>
+    </details>
+  );
+}

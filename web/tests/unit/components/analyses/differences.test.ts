@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+import type { AnalysisComparison, AnalysisDocument } from '@/api/analysisTypes';
+import {
+  buildComparisonPlot,
+  differenceSentences,
+  outsideRows,
+} from '@/components/analyses/differences';
+
+function comparison(overrides: Partial<AnalysisComparison> = {}): AnalysisComparison {
+  return {
+    engine: 'veragrid',
+    engine_reference: { name: 'andes', versions: {} },
+    engine_comparison: { name: 'veragrid', versions: {} },
+    operating_point_differs: false,
+    power_flow: null,
+    series: [],
+    not_comparable: [],
+    unmatched_series_reference: [],
+    unmatched_series_comparison: [],
+    eigenvalues: [],
+    unmatched_eigenvalues_reference: [],
+    unmatched_eigenvalues_comparison: [],
+    errors: [],
+    ...overrides,
+  } as AnalysisComparison;
+}
+
+describe('analysis differences', () => {
+  it('names every engine that agrees with the first that ran', () => {
+    expect(
+      differenceSentences([comparison(), comparison({ engine: 'pandapower' })], 'andes'),
+    ).toEqual(['pandapower and VeraGrid agree with ANDES within the tolerances.']);
+  });
+
+  it('counts differing buses and reports the largest difference', () => {
+    const answer = comparison({
+      power_flow: {
+        converged_reference: true,
+        converged_comparison: true,
+        rows: [
+          {
+            quantity: 'voltage',
+            key: 'bus:9',
+            unit: 'pu',
+            reference: 1,
+            value: 1.012,
+            diff: 0.012,
+            within_tolerance: false,
+            tolerance: 0.001,
+          },
+          {
+            quantity: 'voltage',
+            key: 'bus:8',
+            unit: 'pu',
+            reference: 1,
+            value: 1,
+            diff: 0,
+            within_tolerance: true,
+            tolerance: 0.001,
+          },
+        ],
+        unmatched: { missing_in_comparison: [], missing_in_reference: [] },
+      },
+    });
+    expect(differenceSentences([answer], 'andes')[0]).toBe(
+      'VeraGrid differs from ANDES at 1 of 2 elements. The largest is 0.012 pu at bus:9.',
+    );
+    expect(outsideRows(answer).table).toHaveLength(1);
+  });
+
+  it('aligns independent time axes, converts angles, and leaves nulls as gaps', () => {
+    const document = (engine: string, t: number[], y: (number | null)[]): AnalysisDocument => ({
+      tensa_results: 1,
+      engine: { name: engine, versions: {} },
+      status: 'completed',
+      series: [{ quantity: 'angle', of: 'bus:1', unit: 'rad', t, y }],
+      tables: {},
+    });
+    const plot = buildComparisonPlot(
+      [
+        { engine: 'andes', document: document('andes', [0, 1], [0, Math.PI]) },
+        { engine: 'veragrid', document: document('veragrid', [0.5, 1], [null, Math.PI / 2]) },
+      ],
+      'angle',
+      ['bus:1'],
+    );
+    expect([...plot.data[0]]).toEqual([0, 0.5, 1]);
+    expect([...(plot.data[1] as Float64Array)]).toEqual([0, NaN, 180]);
+    expect([...(plot.data[2] as Float64Array)]).toEqual([NaN, NaN, 90]);
+    expect(plot.series.map((series) => series.label)).toEqual(['ANDES: bus:1', 'VeraGrid: bus:1']);
+  });
+});

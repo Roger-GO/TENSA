@@ -1,0 +1,210 @@
+/** Results of the selected analysis, with engine outcomes and inline differences. */
+import { useState } from 'react';
+import type { AnalysisOutcome, AnalysisRoutine } from '@/api/analysisTypes';
+import type { AnalysisRun } from '@/store/analyses';
+import { useAnalysesStore } from '@/store/analyses';
+import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { engineLabel } from '@/lib/engines';
+import { DifferencesSection } from './DifferencesSection';
+import { ResultsTables } from './ResultsTables';
+import { ResultsTds } from './ResultsTds';
+
+const ROUTINE_LABELS: Record<AnalysisRoutine, string> = {
+  pflow: 'Power flow',
+  dcpf: 'DC power flow',
+  eig: 'Eigenvalue analysis',
+  tds: 'Time-domain simulation',
+  opf: 'Optimal power flow',
+  short_circuit: 'Short circuit',
+  matrices: 'Network matrices',
+  cpf: 'Continuation power flow',
+  se: 'State estimation',
+  uc: 'Unit commitment',
+  sim: 'Day simulation',
+};
+
+function didNotConverge(outcome: AnalysisOutcome): boolean {
+  return (
+    outcome.document?.tables?.pflow?.converged === false || outcome.document?.status === 'failed'
+  );
+}
+
+function EngineStatus({ outcome }: { outcome: AnalysisOutcome }) {
+  if (!outcome.ran || outcome.problem !== null) return <span>failed</span>;
+  if (didNotConverge(outcome)) return <span>did not converge</span>;
+  return null;
+}
+
+function installCommand(recovery: unknown): string | null {
+  if (typeof recovery === 'string') return recovery;
+  if (recovery === null || typeof recovery !== 'object') return null;
+  const value = recovery as Record<string, unknown>;
+  for (const key of ['install_command', 'install', 'command']) {
+    if (typeof value[key] === 'string') return value[key];
+  }
+  return null;
+}
+
+function OutcomeBody({
+  routine,
+  outcome,
+  prefix,
+}: {
+  routine: AnalysisRoutine;
+  outcome: AnalysisOutcome;
+  prefix: string;
+}) {
+  const command = installCommand(outcome.problem?.recovery);
+  return (
+    <div className="flex flex-col gap-3">
+      {!outcome.ran || outcome.problem !== null ? (
+        <div role="alert" className="text-danger flex flex-col gap-1 text-xs">
+          <p>
+            {outcome.problem?.detail ?? `${engineLabel(outcome.engine)} did not return a result.`}
+          </p>
+          {command !== null ? (
+            <code className="text-foreground bg-muted w-fit rounded px-1 py-0.5">{command}</code>
+          ) : null}
+        </div>
+      ) : outcome.document === null ? (
+        <p className="text-muted-foreground text-xs">This engine returned no results.</p>
+      ) : routine === 'tds' ? (
+        <ResultsTds outcomes={[outcome]} />
+      ) : (
+        <ResultsTables routine={routine} document={outcome.document} prefix={prefix} />
+      )}
+      {outcome.notes.length > 0 ? (
+        <section aria-label="Run notes">
+          <h4 className="text-foreground text-xs font-semibold">Notes</h4>
+          <ul className="text-muted-foreground list-disc pl-5 text-xs">
+            {outcome.notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function EngineResults({ routine, run }: { routine: AnalysisRoutine; run: AnalysisRun }) {
+  const outcomes = run.response.outcomes;
+  const [selected, setSelected] = useState(outcomes[0]?.engine ?? '');
+  const active = outcomes.find((outcome) => outcome.engine === selected) ?? outcomes[0];
+  if (active === undefined) {
+    return <p className="text-muted-foreground text-xs">The run returned no engine outcomes.</p>;
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      <DifferencesSection
+        routine={routine}
+        outcomes={outcomes}
+        comparisons={run.response.comparisons}
+      />
+      {outcomes.length === 1 ? (
+        <div className="flex flex-col gap-2">
+          <h3 className="text-foreground flex flex-wrap items-center gap-2 text-xs font-semibold">
+            <span>{engineLabel(active.engine)}</span>
+            <span className="text-muted-foreground font-normal">{active.seconds.toFixed(2)} s</span>
+            <EngineStatus outcome={active} />
+          </h3>
+          <OutcomeBody routine={routine} outcome={active} prefix={`${routine}-${active.engine}`} />
+        </div>
+      ) : (
+        <Tabs value={active.engine} onValueChange={setSelected}>
+          <TabsList aria-label="Engines" className="max-w-full overflow-x-auto">
+            {outcomes.map((outcome) => (
+              <TabsTrigger
+                key={outcome.engine}
+                value={outcome.engine}
+                data-testid={`analysis-engine-tab-${outcome.engine}`}
+                onClick={() => setSelected(outcome.engine)}
+                className="text-xs"
+              >
+                {engineLabel(outcome.engine)} {outcome.seconds.toFixed(2)} s{' '}
+                <EngineStatus outcome={outcome} />
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          {outcomes.map((outcome) => (
+            <TabsContent key={outcome.engine} value={outcome.engine}>
+              <OutcomeBody
+                routine={routine}
+                outcome={outcome}
+                prefix={`${routine}-${outcome.engine}`}
+              />
+            </TabsContent>
+          ))}
+        </Tabs>
+      )}
+    </div>
+  );
+}
+
+export function AnalysisResultsPanel() {
+  const runs = useAnalysesStore((state) => state.runs);
+  const shown = useAnalysesStore((state) => state.shown);
+  const show = useAnalysesStore((state) => state.show);
+  const openDialog = useAnalysesStore((state) => state.openDialog);
+  const routines = Object.keys(runs) as AnalysisRoutine[];
+  const routine = shown !== null && runs[shown] !== undefined ? shown : routines[0];
+  const run = routine === undefined ? undefined : runs[routine];
+  if (routine === undefined || run === undefined) {
+    return (
+      <EmptyState
+        title="No analysis results yet"
+        description="Run an analysis to see its results here."
+        action={{ label: 'Run an analysis', onClick: () => openDialog() }}
+        emptyStateKey="analysis-results"
+      />
+    );
+  }
+  return (
+    <section
+      aria-label="Analysis results"
+      data-testid="analysis-results"
+      className="flex h-full min-h-0 flex-col gap-2 overflow-auto p-2"
+    >
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+        {routines.length > 1 ? (
+          <>
+            <label htmlFor="analysis-results-routine" className="text-muted-foreground">
+              Analysis
+            </label>
+            <select
+              id="analysis-results-routine"
+              data-testid="analysis-results-routine"
+              value={routine}
+              onChange={(event) => show(event.target.value as AnalysisRoutine)}
+              className="border-border bg-background text-foreground h-7 rounded border px-1.5 text-xs focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none"
+            >
+              {routines.map((entry) => (
+                <option key={entry} value={entry}>
+                  {ROUTINE_LABELS[entry]}
+                </option>
+              ))}
+            </select>
+          </>
+        ) : null}
+        <span className="text-muted-foreground">Ran {new Date(run.at).toLocaleString()}</span>
+        {run.stale ? (
+          <span className="text-danger" data-testid="analysis-stale">
+            The case was edited after this run
+          </span>
+        ) : null}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => openDialog(routine)}
+          data-testid="analysis-run-again"
+        >
+          Run again
+        </Button>
+      </header>
+      <EngineResults key={`${routine}:${run.at}`} routine={routine} run={run} />
+    </section>
+  );
+}
