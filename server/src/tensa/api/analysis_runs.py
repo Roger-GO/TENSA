@@ -573,7 +573,7 @@ def case_files(
     return _CaseFiles("load_case", arguments, mark, native is None)
 
 
-async def _load_side_case(
+async def load_side_case(
     manager: SessionManager,
     home_id: str,
     engine: str,
@@ -598,7 +598,8 @@ async def _load_side_case(
         said = answer.get("notes") if isinstance(answer, dict) else None
         side.notes = [str(note) for note in said] if isinstance(said, list) else []
         if files.exchanged:
-            side.notes = [*(str(note) for note in exchange.get("notes", [])), *side.notes]
+            wrote = "matpower_notes" if str(files.arguments.get("path", "")).endswith(".m") else "notes"
+            side.notes = [*(str(note) for note in exchange.get(wrote, [])), *side.notes]
         side.loaded = files.mark
     return list(side.notes)
 
@@ -883,7 +884,7 @@ async def run_on_engine(
             if spends_system:
                 side.loaded = None
             try:
-                notes.extend(await _load_side_case(manager, home_id, engine, request, exchange, side))
+                notes.extend(await load_side_case(manager, home_id, engine, request, exchange, side))
                 document, said = await _document_for_run(manager, engine, request, exchange, side)
                 notes.extend(said)
             finally:
@@ -916,6 +917,7 @@ __all__ = [
     "add_disturbances",
     "case_files",
     "finite_json",
+    "load_side_case",
     "operation_args",
     "operation_for",
     "run_on_engine",
