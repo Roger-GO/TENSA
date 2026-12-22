@@ -43,6 +43,11 @@ if TYPE_CHECKING:
 # static ones; they are machines, listed under ``dynamics``.
 _MACHINE_KINDS = frozenset({"GENROU", "GENCLS", "GENSAL", "GENSAE", "GENROE"})
 
+#: The models that feed a unit's current into the network where it has no machine.
+CONVERTER_MODELS = frozenset(
+    {"REGCA1", "REGCP1", "REGCV1", "REGCV2", "REGF1", "REGF2", "REGF3", "PVD1", "ESD1", "EV1", "EV2"}
+)
+
 
 def _number(value: Any) -> float | None:
     """``value`` as a finite float, or ``None``."""
@@ -142,82 +147,95 @@ def _device_id(
     return str(ordinal)
 
 
-def _neutral_event(
-    event: CaseEvent,
-    wrapper: Wrapper,
-    ss: Any,
-    notes: list[str],
-    toggle_action: str | None = None,
-) -> dict[str, Any] | None:
-    """One case event as a neutral event of spec section 6.4, or ``None``.
+def neutral_events(
+    events: list[CaseEvent], wrapper: Wrapper, ss: Any, notes: list[str]
+) -> list[tuple[CaseEvent, dict[str, Any]]]:
+    """Each timed event with its neutral form of spec section 6.4, in time order.
 
-    A ``Toggle`` on a line is a ``branch_trip``, on a generator a
-    ``gen_trip``; a ``Fault`` is a ``bus_fault``; an ``Alter`` is a ``set``.
-    Anything else is listed in ``notes`` and left out.
+    A ``Toggle`` on a line opens or closes the branch, one on a machine, a plant
+    or a static generator trips the unit, and one on a load is a load step to
+    nothing or back; on anything else, and for a unit that comes back, it is a
+    ``set`` of the device's status ``u``. A ``Fault`` is a ``bus_fault``. An
+    ``Alter`` of the power a load draws is a ``load_step``, with the load's other
+    power as it stands by then, and any other ``Alter`` a ``set`` with its
+    method. What cannot be told that way is named in ``notes``.
     """
-    book = wrapper.keys()
-    if event.kind == "fault":
-        bus = event.dev_idx
-        key = book.key_of("Bus", bus) if bus is not None else None
+    ordered = sorted(events, key=lambda event: event.t)
+    actions = _toggle_actions(ordered, ss)
+    base = _system_base_mva(ss)
+    loads: dict[str, tuple[float, float]] = {}
+    answer: list[tuple[CaseEvent, dict[str, Any]]] = []
+
+    def drawn(idx: Any) -> tuple[float, float]:
+        name = str(idx)
+        if name not in loads:
+            loads[name] = (
+                (_model_column(ss, "PQ", "p0").get(name) or 0.0) * base,
+                (_model_column(ss, "PQ", "q0").get(name) or 0.0) * base,
+            )
+        return loads[name]
+
+    for event in ordered:
+        if not _event_in_service(ss, event):
+            continue
+        told: dict[str, Any] = {"t": event.t, "source": event.source}
+        model = "Bus" if event.kind == "fault" else event.model or ""
+        key = wrapper.keys().key_of(model, event.dev_idx) if event.dev_idx is not None else None
         if key is None:
-            key = bus_key(int(bus)) if isinstance(bus, int) else f"bus:{bus}"
-        neutral: dict[str, Any] = {
-            "kind": "bus_fault",
-            "bus": key,
-            "t_on": event.t,
-            "source": event.source,
-        }
-        if event.tc is not None:
-            neutral["t_clear"] = event.tc
-        neutral["r_pu"] = _model_column(ss, "Fault", "rf").get(str(event.name))
-        neutral["x_pu"] = _model_column(ss, "Fault", "xf").get(str(event.name))
-        return neutral
-    if event.kind == "toggle":
-        model = event.model or ""
-        dev_idx = event.dev_idx
-        key = book.key_of(model, dev_idx) if dev_idx is not None else None
-        if model == "Line":
-            return {
-                "kind": "branch_close" if toggle_action == "close" else "branch_trip",
-                "target": key if key is not None else str(dev_idx),
-                "t": event.t,
-                "source": event.source,
-            }
-        if model in ("PV", "Slack", "GENROU", "GENCLS"):
-            if toggle_action == "close":
-                notes.append(
-                    f"case event {event.name!r}: putting generator {dev_idx} back "
-                    "in service has no neutral kind and is left out of the document"
-                )
-                return None
-            return {
-                "kind": "gen_trip",
-                "target": key if key is not None else str(dev_idx),
-                "t": event.t,
-                "source": event.source,
-            }
-        notes.append(
-            f"case event {event.name!r}: a Toggle on {model} has no neutral "
-            "kind and is left out of the document"
-        )
-        return None
-    if event.kind == "alter":
-        model = event.model or ""
-        dev_idx = event.dev_idx
-        key = book.key_of(model, dev_idx) if dev_idx is not None else None
-        return {
-            "kind": "set",
-            "target": key if key is not None else str(dev_idx),
-            "param": event.src,
-            "value": event.amount,
-            "t": event.t,
-            "source": event.source,
-        }
-    notes.append(
-        f"case event {event.name!r} of kind {event.kind!r} has no neutral "
-        "kind and is left out of the document"
-    )
-    return None
+            notes.append(
+                f"the event at {event.t:g} s acts on {model} {event.dev_idx}, which the case "
+                "has no key for, and is left out"
+            )
+            continue
+        if event.kind == "fault":
+            del told["t"]
+            told.update(kind="bus_fault", bus=key, t_on=event.t)
+            if event.tc is not None:
+                told["t_clear"] = event.tc
+            told["r_pu"] = _model_column(ss, "Fault", "rf").get(str(event.name))
+            told["x_pu"] = _model_column(ss, "Fault", "xf").get(str(event.name))
+        elif event.kind == "toggle":
+            opens = actions[id(event)] == "open"
+            if model == "Line":
+                told.update(kind="branch_trip" if opens else "branch_close", target=key)
+            elif opens and (
+                model in ("PV", "Slack")
+                or role_of_model(model) == "machine"
+                or model in CONVERTER_MODELS
+            ):
+                told.update(kind="gen_trip", target=key.split("/", 1)[0])
+            elif model == "PQ":
+                p_mw, q_mvar = (0.0, 0.0) if opens else drawn(event.dev_idx)
+                told.update(kind="load_step", target=key, p_mw=p_mw, q_mvar=q_mvar)
+            else:
+                told.update(kind="set", target=key, param="u", value=0.0 if opens else 1.0)
+        elif model == "PQ" and event.src in ("Ppf", "Qpf") and event.amount is not None:
+            p_mw, q_mvar = drawn(event.dev_idx)
+            method = event.method or "="
+            if event.src == "Ppf":
+                p_mw = altered(p_mw, method, event.amount, base)
+            else:
+                q_mvar = altered(q_mvar, method, event.amount, base)
+            loads[str(event.dev_idx)] = (p_mw, q_mvar)
+            told.update(kind="load_step", target=key, p_mw=p_mw, q_mvar=q_mvar)
+        else:
+            told.update(kind="set", target=key, param=event.src, value=event.amount)
+            if event.method not in (None, "="):
+                told["method"] = event.method
+        answer.append((event, told))
+    return answer
+
+
+def altered(value: float, method: str, amount: float, base: float) -> float:
+    """A power in MW after ANDES's ``Alter``, whose operand is per unit of ``base``
+    when it is added and a plain number when it scales."""
+    if method == "=":
+        return amount * base
+    if method == "+":
+        return value + amount * base
+    if method == "-":
+        return value - amount * base
+    return value * amount if method == "*" else value / amount
 
 
 def _event_in_service(ss: Any, event: CaseEvent) -> bool:
@@ -715,15 +733,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
     if unread_costs is not None:
         notes.append(unread_costs)
     case_events = [event for event in snapshot.events if event.source == "case"]
-    toggle_actions = _toggle_actions(case_events, ss)
-    for event in case_events:
-        if not _event_in_service(ss, event):
-            continue
-        neutral = _neutral_event(
-            event, wrapper, ss, notes, toggle_actions.get(id(event))
-        )
-        if neutral is not None:
-            events.append(neutral)
+    events.extend(neutral for _, neutral in neutral_events(case_events, wrapper, ss, notes))
     if dynamics:
         notes.append(DYNAMICS_NOTE)
 
@@ -756,4 +766,4 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
     )
 
 
-__all__ = ["build_case_document"]
+__all__ = ["CONVERTER_MODELS", "build_case_document", "neutral_events"]

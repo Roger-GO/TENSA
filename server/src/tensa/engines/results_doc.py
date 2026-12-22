@@ -59,6 +59,7 @@ __all__ = [
     "opf_document",
     "pflow_document",
     "short_circuit_document",
+    "study_document",
     "tds_document",
     "validate_results_document",
 ]
@@ -400,6 +401,9 @@ class ResultsTables(BaseModel):
         default=None, description="The short-circuit table."
     )
     matrix: MatrixTable | None = Field(default=None, description="The network matrix table.")
+    study: dict[str, Any] | None = Field(
+        default=None, description="The finished answer of a study run through run_routine."
+    )
 
 
 class ResultsDocument(BaseModel):
@@ -653,6 +657,8 @@ def opf_document(
     quantities are retained because DC and AC models report different values.
     """
     payload = dict(result)
+    payload.pop("notes", None)
+    payload.pop("versions", None)
     if not bool(payload.pop("converged", True)):
         raise ResultsDocError("the optimal power flow did not converge; it has no results table")
     try:
@@ -675,8 +681,13 @@ def short_circuit_document(
     study: dict[str, Any] | None,
 ) -> ResultsDocument:
     """Build the document of a worker ``run_short_circuit`` answer."""
+    payload = {
+        name: value
+        for name, value in result.items()
+        if name not in ("notes", "versions")
+    }
     try:
-        table = ShortCircuitTable.model_validate(dict(result))
+        table = ShortCircuitTable.model_validate(payload)
     except ValidationError as exc:
         raise ResultsDocError(f"invalid short-circuit answer: {exc}") from exc
     return ResultsDocument(
@@ -770,6 +781,22 @@ def matrix_document(
         study=study,
         status="completed",
         tables=ResultsTables(matrix=table),
+    )
+
+
+def study_document(
+    result: Mapping[str, Any],
+    *,
+    engine: EngineBlock,
+    study: dict[str, Any] | None,
+) -> ResultsDocument:
+    """Build the document of a ``run_routine`` answer, kept in ``tables.study``."""
+    return ResultsDocument(
+        tensa_results=1,
+        engine=engine,
+        study=study,
+        status="completed",
+        tables=ResultsTables(study=dict(result)),
     )
 
 

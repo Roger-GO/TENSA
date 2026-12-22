@@ -158,4 +158,4 @@ def test_the_options_of_one_engine_belong_to_a_routine_it_has() -> None:
         shared = {option.name for option in row.options}
         assert not shared & {option.name for option in options}
         for option in options:
-            assert option.default in option.choices
+            assert option.kind != "choice" or option.default in option.choices

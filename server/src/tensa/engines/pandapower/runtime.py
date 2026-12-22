@@ -7,8 +7,9 @@ module in the server process does not import an engine or pandas' solver stack.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -16,6 +17,7 @@ from tensa.core.errors import AndesAppError, ElementValidationError
 from tensa.core.worker import _serialize_dataclass
 from tensa.engines.base import EngineRuntime
 from tensa.engines.case_doc import validate_case_document
+from tensa.engines.distributed_slack import share_the_slack
 from tensa.engines.keys import KeyBook, KeyEntry
 from tensa.engines.matrix_answer import check_kind, matrix_answer
 from tensa.engines.pandapower.convert import failed_pflow, opf_result, pflow_result
@@ -86,9 +88,6 @@ def _handle_list_keys(state: PandapowerState, args: dict[str, Any]) -> Any:
 
 
 def _handle_run_pflow(state: PandapowerState, args: dict[str, Any]) -> Any:
-    import pandapower as pp
-    from pandapower.powerflow import LoadflowNotConverged
-
     built = state.require_built()
     method = str(args.get("method") or "newton")
     if method not in _PFLOW_ALGORITHMS:
@@ -96,8 +95,33 @@ def _handle_run_pflow(state: PandapowerState, args: dict[str, Any]) -> Any:
             f"unknown pandapower power-flow method {method!r}; choose one of "
             + ", ".join(_PFLOW_ALGORITHMS)
         )
+
+    def solve(schedule: Mapping[str, float]) -> dict[str, Any]:
+        for row in built.generators:
+            if row.key in schedule and row.table != "ext_grid":
+                built.net[row.table].at[row.index, "p_mw"] = schedule[row.key]
+        return _solve_pflow(built, method, args)
+
+    if not args.get("distributed_slack"):
+        payload = solve({})
+    else:
+        before = {row.key: row.p_mw for row in built.generators}
+        try:
+            payload = share_the_slack(built.document, solve)
+        finally:
+            for row in built.generators:
+                if row.table != "ext_grid":
+                    built.net[row.table].at[row.index, "p_mw"] = before[row.key]
+    state.last_run = payload
+    return payload
+
+
+def _solve_pflow(built: BuiltNetwork, method: str, args: Mapping[str, Any]) -> dict[str, Any]:
+    """One power flow of the network as it stands, as the wire has it."""
+    import pandapower as pp
+    from pandapower.powerflow import LoadflowNotConverged
+
     limits = bool(args.get("enforce_q_limits", False))
-    tolerance = float(args.get("tolerance") or 1.0e-8)
     max_iterations = args.get("max_iterations")
     try:
         pp.runpp(
@@ -106,14 +130,14 @@ def _handle_run_pflow(state: PandapowerState, args: dict[str, Any]) -> Any:
             init="auto",
             calculate_voltage_angles=True,
             # pandapower compares this with a mismatch in pu, whatever its name says.
-            tolerance_mva=tolerance,
+            tolerance_mva=float(args.get("tolerance") or 1.0e-8),
             max_iteration="auto" if max_iterations is None else int(max_iterations),
             enforce_q_lims=limits,
             trafo_model="pi",
             numba=False,
         )
     except LoadflowNotConverged:
-        payload = _serialize_dataclass(failed_pflow(built))
+        payload = cast(dict[str, Any], _serialize_dataclass(failed_pflow(built)))
         payload["notes"] = [
             f"The {method} power flow did not converge; no previous solution is returned."
         ]
@@ -122,11 +146,8 @@ def _handle_run_pflow(state: PandapowerState, args: dict[str, Any]) -> Any:
                 "The backward and forward sweep is made for radial networks and those with "
                 "few loops. Try another method on a meshed one."
             )
-        state.last_run = payload
         return payload
-    payload = _serialize_dataclass(pflow_result(built, limits=limits))
-    state.last_run = payload
-    return payload
+    return cast(dict[str, Any], _serialize_dataclass(pflow_result(built, limits=limits)))
 
 
 def _handle_run_dcpf(state: PandapowerState, args: dict[str, Any]) -> Any:

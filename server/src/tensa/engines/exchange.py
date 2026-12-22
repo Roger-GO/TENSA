@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +20,13 @@ from tensa.engines.case_doc import CaseDocument
 
 @dataclass(frozen=True)
 class Exchange:
-    """The files and document one home engine hands to another engine."""
+    """The files and document one home engine hands to another engine.
+
+    ``acting`` is what a time-domain run of the open case would go through: the
+    case's own events and the disturbances added in the session, each as a
+    disturbance of the study document. ``acting_notes`` names what is not in it.
+    Neither counts for ``fingerprint``, since no engine loads them with the case.
+    """
 
     document: dict[str, Any]
     raw: str
@@ -29,6 +35,8 @@ class Exchange:
     native: dict[str, Any] | None
     fingerprint: str
     notes: list[str]
+    acting: list[dict[str, Any]] = field(default_factory=list)
+    acting_notes: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         """The wire shape of the exchange."""
@@ -50,6 +58,20 @@ def fingerprint(document: CaseDocument, dyr_bytes: bytes) -> str:
     digest.update(b"\0dyr\0")
     digest.update(dyr_bytes)
     return digest.hexdigest()
+
+
+#: When a fault that is never cleared is told to clear, long after any run ends.
+NEVER_CLEARS_S = 1.0e6
+
+
+def as_disturbance(event: dict[str, Any]) -> dict[str, Any]:
+    """A neutral event as a study disturbance: no ``source``, no field left empty."""
+    told = {name: value for name, value in event.items() if name != "source" and value is not None}
+    if told["kind"] == "bus_fault":
+        told.setdefault("t_clear", told["t_on"] + NEVER_CLEARS_S)
+        told.setdefault("r_pu", 0.0)
+        told.setdefault("x_pu", 0.0)
+    return told
 
 
 def exchange_directory(

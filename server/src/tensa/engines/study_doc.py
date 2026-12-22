@@ -68,6 +68,9 @@ class Disturbance(BaseModel):
     )
     param: str | None = Field(default=None, max_length=100, description="The parameter a ``set`` changes.")
     value: float | None = Field(default=None, description="The value a setpoint or a ``set`` takes.")
+    method: Literal["=", "+", "-", "*", "/"] | None = Field(
+        default=None, description="How a ``set`` applies its value; left out, the value replaces the old one."
+    )
 
     @model_validator(mode="after")
     def _check_fields(self) -> Disturbance:
@@ -84,10 +87,12 @@ class Disturbance(BaseModel):
                 raise StudyDocError(
                     "a bus_fault clears after it starts: t_clear must be greater than t_on"
                 )
-            for name in ("t", "p_mw", "q_mvar", "signal", "param", "value"):
+            for name in ("t", "p_mw", "q_mvar", "signal", "param", "value", "method"):
                 if getattr(self, name) is not None:
                     raise StudyDocError(f"disturbance bus_fault takes no field '{name}'")
             return self
+        if self.method is not None and self.kind != "set":
+            raise StudyDocError(f"disturbance {self.kind} takes no field 'method'")
         if self.target is None or not is_key(self.target):
             raise StudyDocError(f"disturbance {self.kind} needs a target key")
         if self.bus is not None:
