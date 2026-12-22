@@ -945,6 +945,13 @@ STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
                help="For ptdf_projected: every bus that holds a voltage takes a part of the "
                     "difference between generation and load, not the reference alone."),
     ),
+    ("veragrid", "sigma"): (
+        Option("embedding", "Embedding", "choice", default="dpr", choices=("dpr", "classical"),
+               help="dpr starts the series again on its way and follows remote voltage control; "
+                    "classical is one series from the start."),
+        Option("enforce_q_limits", "Hold generators to their reactive limits", "flag",
+               default=False),
+    ),
     ("veragrid", "sddp"): (
         Option("scenarios", "Scenarios", "rows",
                help="What the load can turn out to be in a stage. Left out, it is the profile.",
