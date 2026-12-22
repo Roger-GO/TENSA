@@ -191,7 +191,7 @@ export function PflowOptionsForm({ className }: PflowOptionsFormProps) {
         uses the case&apos;s own settings.
       </p>
 
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(15rem,1fr))] items-start gap-x-4 gap-y-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(15rem,100%),1fr))] items-start gap-x-4 gap-y-3">
         <FieldRow
           id="pflow-tolerance"
           label="Tolerance (pu)"

@@ -130,7 +130,7 @@ export function CpfDirectionEditor({
       className={cn('border-border/60 flex flex-col gap-2 rounded border p-2', className)}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <span className="text-muted-foreground flex min-w-0 flex-1 basis-80 flex-col gap-1 text-[10px] leading-snug">
+        <span className="text-muted-foreground flex min-w-0 flex-1 basis-full flex-col gap-1 text-[10px] leading-snug sm:basis-80">
           <span>
             What each device gains for one unit of λ. Blank is no change, and a negative number
             takes power off. The slack generator supplies whatever the rest leaves.
@@ -143,7 +143,7 @@ export function CpfDirectionEditor({
             from.
           </span>
         </span>
-        <span className="flex gap-1">
+        <span className="flex flex-wrap gap-1">
           <Button
             type="button"
             variant="outline"
@@ -167,7 +167,7 @@ export function CpfDirectionEditor({
         </span>
       </div>
 
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(17rem,1fr))] items-start gap-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(17rem,100%),1fr))] items-start gap-3">
         <IncreaseTable
           caption="Loads (PQ)"
           empty="The case has no PQ load."

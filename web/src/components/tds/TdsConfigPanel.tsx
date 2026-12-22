@@ -328,7 +328,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
     <section
       data-testid="tds-config-panel"
       aria-label="TDS run configuration"
-      className={cn('flex h-full flex-col gap-3 p-3', className)}
+      className={cn('flex h-full min-w-0 flex-col gap-3 p-3', className)}
     >
       <header className="flex items-center justify-between">
         <h2 className="text-foreground text-sm font-semibold">TDS configuration</h2>
@@ -654,7 +654,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
                   className="flex flex-col gap-1"
                   data-testid={`tds-config-override-${idx}`}
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Input
                       list="tds-config-override-keys"
                       aria-label={`Override key ${idx + 1}`}
@@ -662,7 +662,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
                       value={row.key}
                       onChange={(t) => updateOverrideRow(idx, { key: t })}
                       placeholder="key"
-                      className="h-7 flex-1 font-mono text-xs"
+                      className="h-7 min-w-0 flex-1 font-mono text-xs"
                     />
                     <Input
                       inputMode="decimal"

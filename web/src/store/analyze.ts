@@ -30,6 +30,9 @@
  *   ``/se/measurements/generate`` endpoint. ``null`` until the user
  *   clicks "Generate Measurements"; once populated, the "Run SE"
  *   button is enabled. Cleared with ``seResult``.
+ * - ``seForm`` — the options shared by the SE setup and its results.
+ * - ``seRunStatus`` and ``seLastRunOptions`` — which run the bad-data
+ *   test belongs to, and whether that run is still under way or failed.
  *
  * Lifecycle: not persisted across tabs. EIG / CPF / SE results are
  * cleared on case change OR (for EIG) when ``selectedModeId`` would
@@ -81,6 +84,35 @@ export const DEFAULT_EIG_FILTER: EigFilter = {
   dampingMax: 0.05,
   realAbsMax: 5,
 };
+
+export type SeAlgorithm = 'wls' | 'lav';
+
+/** The text and choices of the SE form, shared by its setup and results. */
+export interface SeFormState {
+  noiseSeedText: string;
+  algorithm: SeAlgorithm;
+  tolText: string;
+  maxIterText: string;
+  runNoiseSeedText: string;
+}
+
+export const DEFAULT_SE_FORM: SeFormState = {
+  noiseSeedText: '',
+  algorithm: 'wls',
+  tolText: '',
+  maxIterText: '',
+  runNoiseSeedText: '',
+};
+
+/** The options of the SE run that made the current result. */
+export interface SeRunOptionsSnapshot {
+  algorithm?: SeAlgorithm;
+  tol?: number;
+  maxIter?: number;
+  noiseSeed?: number;
+}
+
+export type SeRunStatus = 'idle' | 'pending' | 'success' | 'error';
 
 export interface AnalyzeState {
   subMode: AnalyzeSubMode;
@@ -144,6 +176,15 @@ export interface AnalyzeState {
    */
   seMeasurementsCount: number | null;
   setSeMeasurementsCount: (count: number | null) => void;
+
+  seForm: SeFormState;
+  setSeForm: (next: Partial<SeFormState>) => void;
+  resetSeForm: () => void;
+
+  seRunStatus: SeRunStatus;
+  seLastRunOptions: SeRunOptionsSnapshot | null;
+  startSeRun: (options: SeRunOptionsSnapshot) => void;
+  finishSeRun: (status: 'success' | 'error') => void;
 }
 
 export const useAnalyzeStore = create<AnalyzeState>((set) => ({
@@ -185,11 +226,34 @@ export const useAnalyzeStore = create<AnalyzeState>((set) => ({
   setActiveCpfSubMode: (next) => set({ activeCpfSubMode: next }),
 
   seResult: null,
-  setSeResult: (result) => set({ seResult: result }),
-  clearSeResult: () => set({ seResult: null, seMeasurementsCount: null }),
+  setSeResult: (result) =>
+    set((s) => ({
+      seResult: result,
+      // A result is the answer of a successful run. Keep the run marker in
+      // step with it, including when a result is restored on its own.
+      seRunStatus: result === null ? s.seRunStatus : 'success',
+    })),
+  clearSeResult: () =>
+    set({
+      seResult: null,
+      seMeasurementsCount: null,
+      seRunStatus: 'idle',
+      seLastRunOptions: null,
+    }),
 
   seMeasurementsCount: null,
   setSeMeasurementsCount: (count) => set({ seMeasurementsCount: count }),
+
+  seForm: { ...DEFAULT_SE_FORM },
+  setSeForm: (next) => set((s) => ({ seForm: { ...s.seForm, ...next } })),
+  // A freshly mounted setup has no run of its own yet. Drop any options left
+  // by an earlier setup so they cannot hide a restored result's bad-data test.
+  resetSeForm: () => set({ seForm: { ...DEFAULT_SE_FORM }, seLastRunOptions: null }),
+
+  seRunStatus: 'idle',
+  seLastRunOptions: null,
+  startSeRun: (options) => set({ seRunStatus: 'pending', seLastRunOptions: options }),
+  finishSeRun: (status) => set({ seRunStatus: status }),
 }));
 
 /**
