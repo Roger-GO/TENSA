@@ -16,7 +16,8 @@ import { useRunsStore } from '@/store/runs';
 import { useSessionStore } from '@/store/session';
 import { AnalysisList } from './AnalysisList';
 import { AnalysisSetup } from './AnalysisSetup';
-import { sessionAnalyses } from './liveSetups';
+import { sessionAnalyses, withSessionEngine } from './liveSetups';
+import { canRun } from './options';
 
 export function AnalysisPanel() {
   const selection = useCaseStore((s) => s.selection);
@@ -50,11 +51,12 @@ export function AnalysisPanel() {
     );
   }
 
-  const listed = list.data?.analyses ?? [];
-  const analyses =
-    listed.length > 0
-      ? listed
-      : sessionAnalyses(engine, engineRoutines(engineList ?? undefined, engine));
+  const routines = engineRoutines(engineList ?? undefined, engine);
+  const listed = withSessionEngine(list.data?.analyses ?? [], engine, routines);
+  // Until the list is here the picked analysis can be run in the open session. The
+  // rows wait for it: one put in the place of another takes the click meant for it.
+  const waiting = listed.length === 0 && !list.isError;
+  const analyses = listed.length > 0 ? listed : sessionAnalyses(engine, routines);
   const analysis = analyses.find((entry) => entry.routine === picked) ?? null;
   const pick = (routine: AnalysisRoutine) => selectRoutine(routine);
 
@@ -70,8 +72,8 @@ export function AnalysisPanel() {
         <div className="flex items-center justify-between gap-2">
           <span className="text-muted-foreground text-[11px]">
             {listed.length > 0
-              ? `${listed.filter((entry) => entry.ready).length} of ${listed.length} ready for this case`
-              : list.isFetching
+              ? `${listed.filter(canRun).length} of ${listed.length} ready for this case`
+              : waiting
                 ? 'Checking what the case is ready for…'
                 : 'Analyses of the open session'}
           </span>
@@ -96,7 +98,7 @@ export function AnalysisPanel() {
             </Button>
           </div>
         ) : null}
-        {listOpen ? (
+        {listOpen && !waiting ? (
           <AnalysisList
             analyses={analyses}
             picked={picked}

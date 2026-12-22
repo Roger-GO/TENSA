@@ -4,7 +4,7 @@ import type { AnalysisEngine } from '@/api/analysisTypes';
 import { Button } from '@/components/ui/button';
 import { engineLabel } from '@/lib/engines';
 import { toast } from '@/lib/toast';
-import { installCommandIn } from './options';
+import { installCommandIn, onlyInSession } from './options';
 
 async function copyCommand(command: string): Promise<void> {
   try {
@@ -33,7 +33,8 @@ export function EngineChoice({
       <legend className="text-foreground mb-1 text-xs font-medium">
         {available.length > 1 ? 'Run on (choose several to compare them)' : 'Run on'}
       </legend>
-      {engines.map(({ engine, available: installed, reason }) => {
+      {engines.map((entry) => {
+        const { engine, available: installed, reason } = entry;
         const command = installed || reason === null ? null : installCommandIn(reason);
         const describe = `${id}-${engine}`;
         return (
@@ -50,7 +51,7 @@ export function EngineChoice({
                     // The order of the list, so a comparison starts from the same one each time.
                     onChange(
                       engines
-                        .map((entry) => entry.engine)
+                        .map((other) => other.engine)
                         .filter((name) =>
                           name === engine ? event.target.checked : chosen.includes(name),
                         ),
@@ -62,7 +63,13 @@ export function EngineChoice({
                 </span>
               </label>
               <span id={describe} className="text-muted-foreground">
-                {installed ? (engine === sessionEngine ? 'open session' : '') : 'not available'}
+                {!installed
+                  ? 'not available'
+                  : onlyInSession(entry)
+                    ? 'open session, by itself'
+                    : engine === sessionEngine
+                      ? 'open session'
+                      : ''}
               </span>
             </div>
             {!installed && reason !== null ? (

@@ -118,15 +118,18 @@ export function neutralDisturbances(
         ]
           .flatMap((entries) => entries ?? [])
           .find((entry) => entry.kind === spec.model && String(entry.idx) === idx)?.key ?? null;
-      if (key === null || spec.method !== '=') {
-        problems.push(
-          key === null
-            ? `The case has no ${spec.model} ${idx} for the change of ${spec.src}.`
-            : `The change of ${spec.src} on ${spec.model} ${idx} cannot be sent to these engines: they take the value it is set to, not an amount to add or multiply by.`,
-        );
+      if (key === null) {
+        problems.push(`The case has no ${spec.model} ${idx} for the change of ${spec.src}.`);
         continue;
       }
-      out.push({ kind: 'set', target: key, param: spec.src, value: spec.amount, t: spec.t });
+      out.push({
+        kind: 'set',
+        target: key,
+        param: spec.src,
+        value: spec.amount,
+        t: spec.t,
+        method: spec.method,
+      });
     }
   }
   if (withCase) {

@@ -24,7 +24,13 @@ import { useSessionStore } from '@/store/session';
 import { EngineChoice } from './EngineChoice';
 import { LIVE_SETUPS, runsLive } from './liveSetups';
 import { FIELD_CONTROL, Field, OptionFields } from './OptionFields';
-import { needLabel, readOptions, startingEngines, type OptionDrafts } from './options';
+import {
+  needLabel,
+  onlyInSession,
+  readOptions,
+  startingEngines,
+  type OptionDrafts,
+} from './options';
 import { TAKES_DISTURBANCES, TAKES_LOAD_MODEL } from './special';
 import { neutralDisturbances } from './studyDisturbances';
 import { TOLERANCE_FIELDS, readTolerances } from './tolerances';
@@ -144,13 +150,18 @@ function GenericSetup({
     Object.keys(tolerances.errors).length;
 
   const running = activity?.state === 'running';
+  const alone = analysis.engines.find(
+    (entry) => engines.includes(entry.engine) && onlyInSession(entry),
+  );
   const held = !analysis.ready
     ? 'Add what the case still needs first.'
     : engines.length === 0
       ? analysis.engines.some((entry) => entry.available)
         ? 'Choose an engine to run it on.'
-        : 'None of its engines is installed.'
-      : null;
+        : 'None of its engines can run it here.'
+      : alone !== undefined
+        ? `${engineLabel(alone.engine)} runs this in the open session only. Choose it by itself, or leave it out.`
+        : null;
 
   const onRun = () => {
     setTried(true);
