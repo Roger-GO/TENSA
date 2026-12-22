@@ -72,9 +72,11 @@ def sequence_matrices(
         scale = base / unit["rate_mva"]
         series = 1.0 / (complex(unit["r_pu"], unit["x_pu"]) * scale * kt(unit["x_pu"]))
         tap = unit.get("tap") or 1.0
+        # The charging of a transformer is no path to earth for the zero sequence.
+        own = 1j * (unit.get("b_pu") or 0.0) / scale / 2.0 if charging else 0.0
         for matrix in (y1, y2):
-            matrix[i, i] += series / tap**2
-            matrix[j, j] += series
+            matrix[i, i] += (series + own) / tap**2
+            matrix[j, j] += series + own
             matrix[i, j] -= series / tap
             matrix[j, i] -= series / tap
         series /= options["transformer_x0_x1"]
