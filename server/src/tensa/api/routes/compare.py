@@ -20,10 +20,15 @@ from tensa.api.schemas import (
     CompareRequest,
     CompareResponse,
     EigenvaluePairOut,
+    MatrixComparisonOut,
+    MatrixEntryDifferenceOut,
     NotComparableOut,
+    ObjectiveDifferenceOut,
+    OpfComparisonOut,
     PflowComparisonOut,
     ProblemDetails,
     SeriesDifferenceOut,
+    ShortCircuitComparisonOut,
     TableRowDifferenceOut,
     UnmatchedKeysOut,
 )
@@ -178,6 +183,37 @@ async def compare_results(body: CompareRequest) -> CompareResponse:
                 missing_in_comparison=result.power_flow.unmatched.missing_in_comparison,
                 missing_in_reference=result.power_flow.unmatched.missing_in_reference,
             ),
+            not_comparable=[NotComparableOut(quantity=row.quantity, key=row.key, reason=row.reason) for row in result.power_flow.not_comparable],
+        )
+    opf: OpfComparisonOut | None = None
+    if result.opf is not None:
+        objective = None
+        if result.opf.objective is not None:
+            objective = ObjectiveDifferenceOut(**vars(result.opf.objective))
+        opf = OpfComparisonOut(
+            rows=[_row_out(row) for row in result.opf.rows],
+            unmatched=UnmatchedKeysOut(**vars(result.opf.unmatched)),
+            not_comparable=[NotComparableOut(quantity=row.quantity, key=row.key, reason=row.reason) for row in result.opf.not_comparable],
+            objective=objective,
+            notes=result.opf.notes,
+        )
+    short_circuit: ShortCircuitComparisonOut | None = None
+    if result.short_circuit is not None:
+        short_circuit = ShortCircuitComparisonOut(
+            rows=[_row_out(row) for row in result.short_circuit.rows],
+            unmatched=UnmatchedKeysOut(**vars(result.short_circuit.unmatched)),
+            notes=result.short_circuit.notes,
+        )
+    matrix: MatrixComparisonOut | None = None
+    if result.matrix is not None:
+        matrix = MatrixComparisonOut(
+            kind=result.matrix.kind,
+            differences=[MatrixEntryDifferenceOut(**vars(row)) for row in result.matrix.differences],
+            outside_tolerance=result.matrix.outside_tolerance,
+            compared_entries=result.matrix.compared_entries,
+            unmatched_rows=UnmatchedKeysOut(**vars(result.matrix.unmatched_rows)),
+            unmatched_cols=UnmatchedKeysOut(**vars(result.matrix.unmatched_cols)),
+            notes=result.matrix.notes,
         )
     return CompareResponse(
         engine_reference=result.engine_reference,
@@ -195,4 +231,7 @@ async def compare_results(body: CompareRequest) -> CompareResponse:
         unmatched_eigenvalues_reference=result.unmatched_eigenvalues_reference,
         unmatched_eigenvalues_comparison=result.unmatched_eigenvalues_comparison,
         errors=result.errors,
+        opf=opf,
+        short_circuit=short_circuit,
+        matrix=matrix,
     )

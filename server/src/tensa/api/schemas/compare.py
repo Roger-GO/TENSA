@@ -56,11 +56,17 @@ __all__ = [
     "MAX_COMPARE_SAMPLES_TOTAL",
     "MAX_COMPARE_SERIES",
     "MAX_COMPARE_TABLE_ROWS",
+    "MAX_MATRIX_DIFFERENCES_OUT",
     "CompareRequest",
     "CompareResponse",
     "EigenvaluePairOut",
     "NotComparableOut",
     "PflowComparisonOut",
+    "MatrixComparisonOut",
+    "MatrixEntryDifferenceOut",
+    "ObjectiveDifferenceOut",
+    "OpfComparisonOut",
+    "ShortCircuitComparisonOut",
     "SeriesDifferenceOut",
     "TableRowDifferenceOut",
     "Tolerances",
@@ -81,6 +87,9 @@ MAX_COMPARE_SAMPLES_TOTAL = 2_000_000
 
 # Buses, branches and modes of the largest case TENSA opens.
 MAX_COMPARE_TABLE_ROWS = 20_000
+
+
+MAX_MATRIX_DIFFERENCES_OUT = 50
 
 
 class Tolerances(BaseModel):
@@ -268,6 +277,63 @@ class PflowComparisonOut(BaseModel):
     unmatched: UnmatchedKeysOut = Field(
         ..., description="Keys present on one side only."
     )
+    not_comparable: list[NotComparableOut] = Field(
+        default_factory=list, description="Values with a null on either side."
+    )
+
+
+class ObjectiveDifferenceOut(BaseModel):
+    """The OPF objective compared with a relative tolerance."""
+
+    reference: float
+    value: float
+    diff: float
+    relative_diff: float
+    within_tolerance: bool
+    tolerance: float
+
+
+class OpfComparisonOut(BaseModel):
+    """The optimal power flow comparison."""
+
+    rows: list[TableRowDifferenceOut]
+    unmatched: UnmatchedKeysOut
+    not_comparable: list[NotComparableOut] = Field(default_factory=list)
+    objective: ObjectiveDifferenceOut | None = None
+    notes: list[str] = Field(default_factory=list)
+
+
+class ShortCircuitComparisonOut(BaseModel):
+    """The short-circuit comparison."""
+
+    rows: list[TableRowDifferenceOut]
+    unmatched: UnmatchedKeysOut
+    notes: list[str] = Field(default_factory=list)
+
+
+class MatrixEntryDifferenceOut(BaseModel):
+    """One matrix entry difference."""
+
+    row_key: str
+    col_key: str
+    part: str
+    reference: float
+    value: float
+    diff: float
+    within_tolerance: bool
+    tolerance: float
+
+
+class MatrixComparisonOut(BaseModel):
+    """The bounded matrix comparison."""
+
+    kind: str
+    differences: list[MatrixEntryDifferenceOut]
+    outside_tolerance: int
+    compared_entries: int
+    unmatched_rows: UnmatchedKeysOut
+    unmatched_cols: UnmatchedKeysOut
+    notes: list[str] = Field(default_factory=list)
 
 
 class CompareResponse(BaseModel):
@@ -314,4 +380,11 @@ class CompareResponse(BaseModel):
             "Per-series problems (times that run backwards, too few samples, no "
             "overlap); one bad series does not fail the request."
         ),
+    )
+    opf: OpfComparisonOut | None = Field(default=None, description="The OPF comparison, when both sides have one.")
+    short_circuit: ShortCircuitComparisonOut | None = Field(
+        default=None, description="The short-circuit comparison, when both sides have one."
+    )
+    matrix: MatrixComparisonOut | None = Field(
+        default=None, description="The matrix comparison, when both sides have one."
     )

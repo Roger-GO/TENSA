@@ -6,10 +6,10 @@ client sends back. Pure Python; imports no engine.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from tensa.core.eig_result import EigResult
 from tensa.core.wrapper.results import PflowResult
@@ -37,6 +37,13 @@ __all__ = [
     "OptimizationSlackRow",
     "OptimizationTable",
     "OptimizationVariableTable",
+    "MatrixTable",
+    "OpfBranchRow",
+    "OpfBusRow",
+    "OpfGeneratorRow",
+    "OpfTable",
+    "ShortCircuitBusRow",
+    "ShortCircuitTable",
     "PflowBranchRow",
     "PflowBusRow",
     "PflowGeneratorRow",
@@ -48,7 +55,10 @@ __all__ = [
     "Series",
     "SkippedSeries",
     "eig_document",
+    "matrix_document",
+    "opf_document",
     "pflow_document",
+    "short_circuit_document",
     "tds_document",
     "validate_results_document",
 ]
@@ -292,10 +302,89 @@ class OptimizationTable(BaseModel):
     )
 
 
+class OpfGeneratorRow(BaseModel):
+    """One generator of an optimal power flow."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str = Field(..., description="The generator's key.")
+    p_mw: float = Field(..., description="Active power injected, in MW.")
+    q_mvar: float | None = Field(default=None, description="Reactive power injected, in MVAr.")
+
+
+class OpfBusRow(BaseModel):
+    """One bus of an optimal power flow, including its locational price."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str = Field(..., description="The bus's key.")
+    v_pu: float | None = Field(default=None, description="Voltage magnitude, per unit.")
+    angle_rad: float | None = Field(default=None, description="Voltage angle, in radians.")
+    price_usd_mwh: float | None = Field(default=None, description="Locational price, in $/MWh.")
+
+
+class OpfBranchRow(BaseModel):
+    """One branch of an optimal power flow."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str = Field(..., description="The branch's key.")
+    p_from_mw: float = Field(..., description="Active power into the from end, in MW.")
+    loading_pct: float | None = Field(default=None, description="Loading, in percent.")
+
+
+class OpfTable(BaseModel):
+    """The optimal power flow table; values a network model lacks are null."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: str = Field(..., description="The solver's termination status.")
+    objective_usd_h: float | None = Field(default=None, description="Objective, in $/h.")
+    network_model: str = Field(..., description="The network model that was solved, dc or ac.")
+    generators: list[OpfGeneratorRow] = Field(default_factory=list)
+    buses: list[OpfBusRow] = Field(default_factory=list)
+    branches: list[OpfBranchRow] = Field(default_factory=list)
+
+
+class ShortCircuitBusRow(BaseModel):
+    """The initial symmetrical three-phase fault quantities at one bus."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str = Field(..., description="The bus's key.")
+    ik_ka: float = Field(..., description="Initial symmetrical short-circuit current, in kA.")
+    sk_mva: float = Field(..., description="Initial short-circuit power, in MVA.")
+
+
+class ShortCircuitTable(BaseModel):
+    """The short-circuit table, with the calculation assumptions recorded."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    fault_type: str = Field(..., description="The fault type; three_phase for these analyses.")
+    method: str = Field(..., description="The calculation method the engine used.")
+    prefault: str = Field(..., description="The prefault voltage assumption.")
+    buses: list[ShortCircuitBusRow] = Field(default_factory=list)
+
+
+class MatrixTable(BaseModel):
+    """A network matrix on key axes. Dense kinds use ``values``; ybus uses
+    equally shaped ``re`` and ``im`` matrices, including explicit zeroes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str = Field(..., description="ptdf, lodf, ybus or incidence.")
+    row_keys: list[str] = Field(..., description="Keys of the row axis, in matrix order.")
+    col_keys: list[str] = Field(..., description="Keys of the column axis, in matrix order.")
+    values: list[list[float]] | None = Field(default=None, description="Dense values, row by row.")
+    re: list[list[float]] | None = Field(default=None, description="Real parts for a complex matrix.")
+    im: list[list[float]] | None = Field(default=None, description="Imaginary parts for a complex matrix.")
+
+
 class ResultsTables(BaseModel):
-    """The tables of a results document: a power flow under ``pflow``, the
-    eigenvalues under ``eig``; either, both or neither. Each name holds its own
-    table only, and no other name is taken."""
+    """The optional tables of a results document. Each name holds its own
+    table only, and readers of older documents see null for a table added
+    later."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -304,6 +393,11 @@ class ResultsTables(BaseModel):
     optimization: OptimizationTable | None = Field(
         default=None, description="The operations table of a dispatch, uc or sim run."
     )
+    opf: OpfTable | None = Field(default=None, description="The optimal power flow table.")
+    short_circuit: ShortCircuitTable | None = Field(
+        default=None, description="The short-circuit table."
+    )
+    matrix: MatrixTable | None = Field(default=None, description="The network matrix table.")
 
 
 class ResultsDocument(BaseModel):
@@ -545,6 +639,138 @@ def eig_document(
     )
 
 
+def opf_document(
+    result: Mapping[str, Any],
+    *,
+    engine: EngineBlock,
+    study: dict[str, Any] | None,
+) -> ResultsDocument:
+    """Build the document of a worker ``run_opf`` answer.
+
+    A failed optimization has no table of made-up values and is refused. Null
+    quantities are retained because DC and AC models report different values.
+    """
+    payload = dict(result)
+    if not bool(payload.pop("converged", True)):
+        raise ResultsDocError("the optimal power flow did not converge; it has no results table")
+    try:
+        table = OpfTable.model_validate(payload)
+    except ValidationError as exc:
+        raise ResultsDocError(f"invalid optimal power flow answer: {exc}") from exc
+    return ResultsDocument(
+        tensa_results=1,
+        engine=engine,
+        study=study,
+        status="completed",
+        tables=ResultsTables(opf=table),
+    )
+
+
+def short_circuit_document(
+    result: Mapping[str, Any],
+    *,
+    engine: EngineBlock,
+    study: dict[str, Any] | None,
+) -> ResultsDocument:
+    """Build the document of a worker ``run_short_circuit`` answer."""
+    try:
+        table = ShortCircuitTable.model_validate(dict(result))
+    except ValidationError as exc:
+        raise ResultsDocError(f"invalid short-circuit answer: {exc}") from exc
+    return ResultsDocument(
+        tensa_results=1,
+        engine=engine,
+        study=study,
+        status="completed",
+        tables=ResultsTables(short_circuit=table),
+    )
+
+
+def _axis_keys(entries: Any, axis: str) -> list[str]:
+    """Read the keys of a Sienna matrix axis without dropping its order."""
+    if not isinstance(entries, list):
+        raise ResultsDocError(f"network matrix {axis} axis is not a list")
+    keys: list[str] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ResultsDocError(f"network matrix {axis} axis has a malformed entry")
+        key = entry.get("key")
+        if isinstance(key, str):
+            keys.append(key)
+            continue
+        arc_keys = entry.get("keys")
+        if (
+            isinstance(arc_keys, list)
+            and arc_keys
+            and all(isinstance(arc_key, str) for arc_key in arc_keys)
+        ):
+            # An arc names every parallel branch. Keep them all in one axis
+            # label rather than silently dropping all but the first circuit.
+            keys.append("|".join(arc_keys))
+            continue
+        raise ResultsDocError(f"network matrix {axis} axis has an entry without a key")
+    return keys
+
+
+def matrix_document(
+    result: Mapping[str, Any],
+    *,
+    engine: EngineBlock,
+    study: dict[str, Any] | None,
+) -> ResultsDocument:
+    """Build a matrix document from the Sienna ``network_matrix`` answer.
+
+    Sparse ybus entries are expanded into dense real and imaginary matrices.
+    This changes only their representation: every number and both key axes are
+    retained, and an entry outside the declared shape is refused.
+    """
+    kind = result.get("kind")
+    n_rows = result.get("n_rows")
+    n_cols = result.get("n_cols")
+    if not isinstance(kind, str) or not isinstance(n_rows, int) or not isinstance(n_cols, int):
+        raise ResultsDocError("network matrix answer lacks kind, n_rows or n_cols")
+    row_keys = _axis_keys(result.get("rows"), "row")
+    col_keys = _axis_keys(result.get("cols"), "column")
+    if len(row_keys) != n_rows or len(col_keys) != n_cols:
+        raise ResultsDocError("network matrix axes disagree with n_rows or n_cols")
+    values: list[list[float]] | None = None
+    re: list[list[float]] | None = None
+    im: list[list[float]] | None = None
+    if bool(result.get("complex", False)):
+        re = [[0.0 for _ in range(n_cols)] for _ in range(n_rows)]
+        im = [[0.0 for _ in range(n_cols)] for _ in range(n_rows)]
+        entries = result.get("entries")
+        if not isinstance(entries, list):
+            raise ResultsDocError("complex network matrix has no entries")
+        for entry in entries:
+            if not isinstance(entry, dict):
+                raise ResultsDocError("complex network matrix has a malformed entry")
+            row, col = entry.get("row"), entry.get("col")
+            if not isinstance(row, int) or not isinstance(col, int):
+                raise ResultsDocError("complex network matrix entry has no integer row and col")
+            if not 0 <= row < n_rows or not 0 <= col < n_cols:
+                raise ResultsDocError("complex network matrix entry lies outside the matrix")
+            re[row][col] = float(entry["re"])
+            im[row][col] = float(entry["im"])
+    else:
+        raw_values = result.get("values")
+        if not isinstance(raw_values, list) or len(raw_values) != n_rows:
+            raise ResultsDocError("dense network matrix values disagree with n_rows")
+        values = []
+        for raw_row in raw_values:
+            if not isinstance(raw_row, list) or len(raw_row) != n_cols:
+                raise ResultsDocError("dense network matrix values disagree with n_cols")
+            values.append([float(value) for value in raw_row])
+    table = MatrixTable(kind=kind, row_keys=row_keys, col_keys=col_keys, values=values, re=re, im=im)
+    return ResultsDocument(
+        tensa_results=1,
+        engine=engine,
+        study=study,
+        status="completed",
+        tables=ResultsTables(matrix=table),
+    )
+
+
 def _key_prefix(of: str) -> str:
     """The kind part of a key: the text before the first colon."""
     return of.split(":", 1)[0]
@@ -623,6 +849,31 @@ def validate_results_document(doc: ResultsDocument) -> list[str]:
             for row in kind_rows:
                 if is_key(row.key) and _key_prefix(row.key) != kind:
                     problems.append(f"tables.pflow: {row.key!r} is not a {kind} key")
+
+    opf = doc.tables.opf
+    if opf is not None:
+        for kind, opf_rows in (
+            ("gen", opf.generators),
+            ("bus", opf.buses),
+            ("branch", opf.branches),
+        ):
+            for opf_row in opf_rows:
+                if not is_key(opf_row.key) or _key_prefix(opf_row.key) != kind:
+                    problems.append(f"tables.opf: {opf_row.key!r} is not a {kind} key")
+    short_circuit = doc.tables.short_circuit
+    if short_circuit is not None:
+        for sc_row in short_circuit.buses:
+            if not is_key(sc_row.key) or _key_prefix(sc_row.key) != "bus":
+                problems.append(f"tables.short_circuit: {sc_row.key!r} is not a bus key")
+    matrix = doc.tables.matrix
+    if matrix is not None:
+        components = (("re", matrix.re), ("im", matrix.im)) if matrix.kind == "ybus" else (("values", matrix.values),)
+        for name, component in components:
+            if component is None or len(component) != len(matrix.row_keys):
+                problems.append(f"tables.matrix: {name} does not match the row axis")
+                continue
+            if any(len(row) != len(matrix.col_keys) for row in component):
+                problems.append(f"tables.matrix: {name} does not match the column axis")
 
     # Validate optimization table
     opt_table = doc.tables.optimization

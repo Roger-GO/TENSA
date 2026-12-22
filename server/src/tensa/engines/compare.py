@@ -86,9 +86,12 @@ if TYPE_CHECKING:
     from tensa.engines.results_doc import (
         EigenvalueRow,
         EngineBlock,
+        MatrixTable,
+        OpfTable,
         PflowTable,
         ResultsDocument,
         Series,
+        ShortCircuitTable,
     )
 
 _Array = NDArray[np.float64]
@@ -119,6 +122,13 @@ DEFAULT_MAX_MODE_DISTANCE = 0.05
 
 MIN_SAMPLES = 2  # a difference of two points is defined
 
+OPF_GENERATOR_P_TOLERANCE_MW = 1.0
+OPF_PRICE_TOLERANCE_USD_MWH = 0.1
+OPF_OBJECTIVE_RELATIVE_TOLERANCE = 1e-3
+SHORT_CIRCUIT_RELATIVE_TOLERANCE = 0.05
+MATRIX_ABSOLUTE_TOLERANCE = 1e-4
+MAX_MATRIX_DIFFERENCES = 50
+
 __all__ = [
     "DEFAULT_DAMPING_TOLERANCE",
     "DEFAULT_FREQ_TOLERANCE_HZ",
@@ -129,8 +139,13 @@ __all__ = [
     "ComparisonInput",
     "ComparisonResult",
     "EigenvaluePair",
+    "MatrixComparison",
+    "MatrixEntryDifference",
     "NotComparable",
+    "ObjectiveDifference",
+    "OpfComparison",
     "PflowComparison",
+    "ShortCircuitComparison",
     "SeriesDifference",
     "TableRowDifference",
     "UnmatchedKeys",
@@ -567,12 +582,13 @@ class ComparisonInput:
     series: list[Series] = field(default_factory=list)
     pflow: PflowTable | None = None
     eigenvalues: list[EigenvalueRow] | None = None
+    opf: OpfTable | None = None
+    short_circuit: ShortCircuitTable | None = None
+    matrix: MatrixTable | None = None
 
     @classmethod
     def from_document(cls, doc: ResultsDocument) -> ComparisonInput:
-        """The comparison input of a landed results document: the series as
-        they are, the ``pflow`` table (``None`` when absent) and the rows of
-        the ``eig`` table (``None`` when absent)."""
+        """Read every comparable table without requiring the newer tables."""
         return cls(
             engine=doc.engine,
             series=list(doc.series),
@@ -582,7 +598,19 @@ class ComparisonInput:
                 if doc.tables.eig is None
                 else list(doc.tables.eig.eigenvalues)
             ),
+            opf=doc.tables.opf,
+            short_circuit=doc.tables.short_circuit,
+            matrix=doc.tables.matrix,
         )
+
+
+@dataclass(frozen=True)
+class NotComparable:
+    """A pair of values that cannot be compared, with the reason."""
+
+    quantity: str
+    key: str
+    reason: str
 
 
 @dataclass(frozen=True)
@@ -593,15 +621,66 @@ class PflowComparison:
     converged_comparison: bool
     rows: list[TableRowDifference]
     unmatched: UnmatchedKeys
+    not_comparable: list[NotComparable] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
-class NotComparable:
-    """A pair of series that cannot be compared, with the reason."""
+class ObjectiveDifference:
+    """The OPF objective difference, relative to the reference objective."""
 
-    quantity: str
-    key: str
-    reason: str
+    reference: float
+    value: float
+    diff: float
+    relative_diff: float | None
+    within_tolerance: bool
+    tolerance: float
+
+
+@dataclass(frozen=True)
+class OpfComparison:
+    """The OPF values compared by key, with nulls reported separately."""
+
+    rows: list[TableRowDifference]
+    unmatched: UnmatchedKeys
+    not_comparable: list[NotComparable]
+    objective: ObjectiveDifference | None
+    notes: list[str]
+
+
+@dataclass(frozen=True)
+class ShortCircuitComparison:
+    """The short-circuit currents and powers compared by bus key."""
+
+    rows: list[TableRowDifference]
+    unmatched: UnmatchedKeys
+    notes: list[str]
+
+
+@dataclass(frozen=True)
+class MatrixEntryDifference:
+    """One real or imaginary matrix entry difference."""
+
+    row_key: str
+    col_key: str
+    part: str
+    reference: float
+    value: float
+    diff: float
+    within_tolerance: bool
+    tolerance: float
+
+
+@dataclass(frozen=True)
+class MatrixComparison:
+    """A matrix comparison bounded to the largest entry differences."""
+
+    kind: str
+    differences: list[MatrixEntryDifference]
+    outside_tolerance: int
+    compared_entries: int
+    unmatched_rows: UnmatchedKeys
+    unmatched_cols: UnmatchedKeys
+    notes: list[str]
 
 
 @dataclass(frozen=True)
@@ -620,48 +699,332 @@ class ComparisonResult:
     unmatched_eigenvalues_reference: list[int]
     unmatched_eigenvalues_comparison: list[int]
     errors: list[str]
+    opf: OpfComparison | None = None
+    short_circuit: ShortCircuitComparison | None = None
+    matrix: MatrixComparison | None = None
 
 
 def _pflow_mappings(
     table: PflowTable,
-) -> list[tuple[str, str, str, dict[str, float]]]:
-    """The table as ``(part, quantity, unit, mapping)`` per value kind.
-
-    ``part`` names the section of the table the mapping comes from (``buses``,
-    ``branches``, ``generators``, ``loads``): a part is only ever compared
-    with the same part, because a generator and a load share the quantities
-    ``p`` and ``q`` in the same units.
-    """
-    buses_v = {row.key: row.v_pu for row in table.buses}
-    buses_a = {row.key: row.angle_rad for row in table.buses}
-    branches_p: dict[str, float] = {}
-    branches_q: dict[str, float] = {}
-    for row in table.branches:
-        branches_p[row.key] = row.p_from_mw
-        if row.q_from_mvar is not None:
-            branches_q[row.key] = row.q_from_mvar
-    gens_p: dict[str, float] = {}
-    gens_q: dict[str, float] = {}
-    for gen_row in table.generators:
-        gens_p[gen_row.key] = gen_row.p_mw
-        if gen_row.q_mvar is not None:
-            gens_q[gen_row.key] = gen_row.q_mvar
-    loads_p: dict[str, float] = {}
-    loads_q: dict[str, float] = {}
-    for load_row in table.loads:
-        loads_p[load_row.key] = load_row.p_mw
-        if load_row.q_mvar is not None:
-            loads_q[load_row.key] = load_row.q_mvar
+) -> list[tuple[str, str, str, dict[str, float | None]]]:
+    """The table as nullable mappings, retaining DC rows whose Q is null."""
     return [
-        ("buses", "voltage", "pu", buses_v),
-        ("buses", "angle", "rad", buses_a),
-        ("branches", "p_from", "MW", branches_p),
-        ("branches", "q_from", "MVAr", branches_q),
-        ("generators", "p", "MW", gens_p),
-        ("generators", "q", "MVAr", gens_q),
-        ("loads", "p", "MW", loads_p),
-        ("loads", "q", "MVAr", loads_q),
+        ("buses", "voltage", "pu", {row.key: row.v_pu for row in table.buses}),
+        ("buses", "angle", "rad", {row.key: row.angle_rad for row in table.buses}),
+        ("branches", "p_from", "MW", {row.key: row.p_from_mw for row in table.branches}),
+        ("branches", "q_from", "MVAr", {row.key: row.q_from_mvar for row in table.branches}),
+        ("generators", "p", "MW", {row.key: row.p_mw for row in table.generators}),
+        ("generators", "q", "MVAr", {row.key: row.q_mvar for row in table.generators}),
+        ("loads", "p", "MW", {row.key: row.p_mw for row in table.loads}),
+        ("loads", "q", "MVAr", {row.key: row.q_mvar for row in table.loads}),
     ]
+
+
+def _compare_nullable_rows(
+    quantity: str,
+    unit: str,
+    reference: Mapping[str, float | None],
+    value: Mapping[str, float | None],
+    *,
+    tolerance: float | None,
+) -> tuple[list[TableRowDifference], UnmatchedKeys, list[NotComparable]]:
+    """Compare present numbers and list a null on either side separately.
+
+    Key sets are compared before nulls are removed, so a DC reactive value is
+    not misreported as an unmatched generator, branch or load.
+    """
+    unmatched = UnmatchedKeys(
+        missing_in_comparison=sorted(reference.keys() - value.keys()),
+        missing_in_reference=sorted(value.keys() - reference.keys()),
+    )
+    comparable_ref: dict[str, float] = {}
+    comparable_new: dict[str, float] = {}
+    not_comparable: list[NotComparable] = []
+    for key in sorted(reference.keys() & value.keys()):
+        ref_value = reference[key]
+        new_value = value[key]
+        if ref_value is None or new_value is None:
+            not_comparable.append(
+                NotComparable(
+                    quantity=quantity,
+                    key=key,
+                    reason="a null on either side is not a difference and cannot be compared",
+                )
+            )
+        else:
+            comparable_ref[key] = ref_value
+            comparable_new[key] = new_value
+    rows, _ = compare_rows(
+        quantity, unit, comparable_ref, comparable_new, tolerance=tolerance
+    )
+    return rows, unmatched, not_comparable
+
+
+def _opf_comparison(
+    reference: OpfTable,
+    comparison: OpfTable,
+    tolerances: Mapping[str, float],
+) -> OpfComparison:
+    """Compare OPF rows with the analysis-specific P, price and objective bands."""
+    mappings_ref: list[tuple[str, str, str, dict[str, float | None]]] = [
+        ("generators", "p", "MW", {row.key: row.p_mw for row in reference.generators}),
+        ("generators", "q", "MVAr", {row.key: row.q_mvar for row in reference.generators}),
+        ("buses", "voltage", "pu", {row.key: row.v_pu for row in reference.buses}),
+        ("buses", "angle", "rad", {row.key: row.angle_rad for row in reference.buses}),
+        ("buses", "price", "$/MWh", {row.key: row.price_usd_mwh for row in reference.buses}),
+        ("branches", "p_from", "MW", {row.key: row.p_from_mw for row in reference.branches}),
+        ("branches", "loading", "%", {row.key: row.loading_pct for row in reference.branches}),
+    ]
+    mappings_new: list[tuple[str, str, str, dict[str, float | None]]] = [
+        ("generators", "p", "MW", {row.key: row.p_mw for row in comparison.generators}),
+        ("generators", "q", "MVAr", {row.key: row.q_mvar for row in comparison.generators}),
+        ("buses", "voltage", "pu", {row.key: row.v_pu for row in comparison.buses}),
+        ("buses", "angle", "rad", {row.key: row.angle_rad for row in comparison.buses}),
+        ("buses", "price", "$/MWh", {row.key: row.price_usd_mwh for row in comparison.buses}),
+        ("branches", "p_from", "MW", {row.key: row.p_from_mw for row in comparison.branches}),
+        ("branches", "loading", "%", {row.key: row.loading_pct for row in comparison.branches}),
+    ]
+    rows: list[TableRowDifference] = []
+    not_comparable: list[NotComparable] = []
+    missing_in_comparison: list[str] = []
+    missing_in_reference: list[str] = []
+    for (part, quantity, unit, ref_map), (_, _, _, new_map) in zip(
+        mappings_ref, mappings_new, strict=True
+    ):
+        default = DEFAULT_TOLERANCES.get(quantity)
+        if part == "generators" and quantity == "p":
+            default = OPF_GENERATOR_P_TOLERANCE_MW
+        elif quantity == "price":
+            default = OPF_PRICE_TOLERANCE_USD_MWH
+        part_rows, unmatched, part_nulls = _compare_nullable_rows(
+            quantity,
+            unit,
+            ref_map,
+            new_map,
+            tolerance=tolerances.get(quantity, default),
+        )
+        rows.extend(part_rows)
+        not_comparable.extend(part_nulls)
+        missing_in_comparison.extend(unmatched.missing_in_comparison)
+        missing_in_reference.extend(unmatched.missing_in_reference)
+
+    objective: ObjectiveDifference | None = None
+    ref_objective = reference.objective_usd_h
+    new_objective = comparison.objective_usd_h
+    if ref_objective is None or new_objective is None:
+        not_comparable.append(
+            NotComparable(
+                quantity="objective",
+                key="opf",
+                reason="a null objective on either side cannot be compared",
+            )
+        )
+    else:
+        diff = new_objective - ref_objective
+        relative: float | None
+        if ref_objective == 0.0:
+            # No ratio to a zero objective: only an equal one is within it.
+            relative = 0.0 if diff == 0.0 else None
+        else:
+            relative = abs(diff) / abs(ref_objective)
+        tolerance = tolerances.get("objective", OPF_OBJECTIVE_RELATIVE_TOLERANCE)
+        objective = ObjectiveDifference(
+            reference=ref_objective,
+            value=new_objective,
+            diff=diff,
+            relative_diff=relative,
+            within_tolerance=relative is not None and relative <= tolerance,
+            tolerance=tolerance,
+        )
+    notes: list[str] = []
+    if reference.network_model != comparison.network_model:
+        notes.append(
+            "OPF network models differ: "
+            f"{reference.network_model} and {comparison.network_model}"
+        )
+    if reference.status != comparison.status:
+        notes.append(f"OPF statuses differ: {reference.status} and {comparison.status}")
+    return OpfComparison(
+        rows=rows,
+        unmatched=UnmatchedKeys(
+            missing_in_comparison=sorted(set(missing_in_comparison)),
+            missing_in_reference=sorted(set(missing_in_reference)),
+        ),
+        not_comparable=not_comparable,
+        objective=objective,
+        notes=notes,
+    )
+
+
+def _short_circuit_comparison(
+    reference: ShortCircuitTable, comparison: ShortCircuitTable
+) -> ShortCircuitComparison:
+    """Compare fault currents to five percent of each reference current."""
+    ref_buses = {row.key: row for row in reference.buses}
+    new_buses = {row.key: row for row in comparison.buses}
+    rows: list[TableRowDifference] = []
+    for key in sorted(ref_buses.keys() & new_buses.keys()):
+        ref_row = ref_buses[key]
+        new_row = new_buses[key]
+        current_diff = new_row.ik_ka - ref_row.ik_ka
+        current_tolerance = SHORT_CIRCUIT_RELATIVE_TOLERANCE * abs(ref_row.ik_ka)
+        rows.append(
+            TableRowDifference(
+                quantity="ik",
+                key=key,
+                unit="kA",
+                reference=ref_row.ik_ka,
+                value=new_row.ik_ka,
+                diff=current_diff,
+                within_tolerance=abs(current_diff) <= current_tolerance,
+                tolerance=current_tolerance,
+            )
+        )
+        power_diff = new_row.sk_mva - ref_row.sk_mva
+        rows.append(
+            TableRowDifference(
+                quantity="sk",
+                key=key,
+                unit="MVA",
+                reference=ref_row.sk_mva,
+                value=new_row.sk_mva,
+                diff=power_diff,
+                within_tolerance=None,
+                tolerance=None,
+            )
+        )
+    notes: list[str] = []
+    if reference.method != comparison.method:
+        notes.append(
+            f"short-circuit methods differ: {reference.method} and {comparison.method}"
+        )
+    return ShortCircuitComparison(
+        rows=rows,
+        unmatched=UnmatchedKeys(
+            missing_in_comparison=sorted(ref_buses.keys() - new_buses.keys()),
+            missing_in_reference=sorted(new_buses.keys() - ref_buses.keys()),
+        ),
+        notes=notes,
+    )
+
+
+def _matrix_components(table: MatrixTable) -> list[tuple[str, list[list[float]]]]:
+    """The numeric components of a matrix, real and imaginary for ybus."""
+    if table.kind == "ybus":
+        if table.re is None or table.im is None:
+            return []
+        return [("re", table.re), ("im", table.im)]
+    return [] if table.values is None else [("values", table.values)]
+
+
+def _ptdf_zero_column(table: MatrixTable) -> str | None:
+    """The first all-zero PTDF column, which identifies its reference bus."""
+    if table.values is None:
+        return None
+    for col, key in enumerate(table.col_keys):
+        if all(abs(row[col]) <= 1e-12 for row in table.values):
+            return key
+    return None
+
+
+def _matrix_comparison(reference: MatrixTable, comparison: MatrixTable) -> MatrixComparison:
+    """Compare shared matrix entries and return only the fifty largest differences."""
+    unmatched_rows = UnmatchedKeys(
+        missing_in_comparison=sorted(set(reference.row_keys) - set(comparison.row_keys)),
+        missing_in_reference=sorted(set(comparison.row_keys) - set(reference.row_keys)),
+    )
+    unmatched_cols = UnmatchedKeys(
+        missing_in_comparison=sorted(set(reference.col_keys) - set(comparison.col_keys)),
+        missing_in_reference=sorted(set(comparison.col_keys) - set(reference.col_keys)),
+    )
+    notes: list[str] = []
+    if reference.kind != comparison.kind:
+        notes.append(f"matrix kinds differ: {reference.kind} and {comparison.kind}")
+        return MatrixComparison(
+            kind=reference.kind,
+            differences=[],
+            outside_tolerance=0,
+            compared_entries=0,
+            unmatched_rows=unmatched_rows,
+            unmatched_cols=unmatched_cols,
+            notes=notes,
+        )
+    ref_components = _matrix_components(reference)
+    new_components = _matrix_components(comparison)
+    if not ref_components or not new_components:
+        notes.append("a matrix component is absent, so its entries cannot be compared")
+        return MatrixComparison(
+            kind=reference.kind,
+            differences=[],
+            outside_tolerance=0,
+            compared_entries=0,
+            unmatched_rows=unmatched_rows,
+            unmatched_cols=unmatched_cols,
+            notes=notes,
+        )
+
+    common_rows = [key for key in reference.row_keys if key in set(comparison.row_keys)]
+    common_cols = [key for key in reference.col_keys if key in set(comparison.col_keys)]
+    ref_row_indices = {key: i for i, key in enumerate(reference.row_keys)}
+    new_row_indices = {key: i for i, key in enumerate(comparison.row_keys)}
+    ref_col_indices = {key: i for i, key in enumerate(reference.col_keys)}
+    new_col_indices = {key: i for i, key in enumerate(comparison.col_keys)}
+    rebase_col: str | None = None
+    if reference.kind == "ptdf" and common_cols:
+        ref_zero = _ptdf_zero_column(reference)
+        new_zero = _ptdf_zero_column(comparison)
+        if ref_zero is not None and new_zero is not None and ref_zero != new_zero:
+            rebase_col = common_cols[0]
+            notes.append(
+                f"PTDF reference buses differ: {ref_zero} and {new_zero}; "
+                f"each row is compared less its value at common column {rebase_col}, "
+                "because a PTDF is defined only up to the reference bus"
+            )
+
+    differences: list[MatrixEntryDifference] = []
+    outside = 0
+    for (part, ref_values), (_, new_values) in zip(
+        ref_components, new_components, strict=True
+    ):
+        for row_key in common_rows:
+            ref_i = ref_row_indices[row_key]
+            new_i = new_row_indices[row_key]
+            for col_key in common_cols:
+                ref_j = ref_col_indices[col_key]
+                new_j = new_col_indices[col_key]
+                ref_value = ref_values[ref_i][ref_j]
+                new_value = new_values[new_i][new_j]
+                if rebase_col is not None:
+                    ref_base = ref_values[ref_i][ref_col_indices[rebase_col]]
+                    new_base = new_values[new_i][new_col_indices[rebase_col]]
+                    ref_value -= ref_base
+                    new_value -= new_base
+                diff = new_value - ref_value
+                within = abs(diff) <= MATRIX_ABSOLUTE_TOLERANCE
+                if not within:
+                    outside += 1
+                differences.append(
+                    MatrixEntryDifference(
+                        row_key=row_key,
+                        col_key=col_key,
+                        part=part,
+                        reference=ref_value,
+                        value=new_value,
+                        diff=diff,
+                        within_tolerance=within,
+                        tolerance=MATRIX_ABSOLUTE_TOLERANCE,
+                    )
+                )
+    differences.sort(key=lambda row: (-abs(row.diff), row.row_key, row.col_key, row.part))
+    return MatrixComparison(
+        kind=reference.kind,
+        differences=differences[:MAX_MATRIX_DIFFERENCES],
+        outside_tolerance=outside,
+        compared_entries=len(differences),
+        unmatched_rows=unmatched_rows,
+        unmatched_cols=unmatched_cols,
+        notes=notes,
+    )
 
 
 def compare_documents(
@@ -689,18 +1052,20 @@ def compare_documents(
         rows: list[TableRowDifference] = []
         missing_in_comparison: list[str] = []
         missing_in_reference: list[str] = []
+        pflow_not_comparable: list[NotComparable] = []
         comparison_mappings = _pflow_mappings(comparison.pflow)
         for part, quantity, unit, ref_map in _pflow_mappings(reference.pflow):
-            new_map: dict[str, float] = {}
+            new_map: dict[str, float | None] = {}
             for new_part, q, u, m in comparison_mappings:
                 if new_part == part and q == quantity and u == unit:
                     new_map = m
                     break
             tolerance = tolerances.get(quantity, DEFAULT_TOLERANCES.get(quantity))
-            part_rows, unmatched = compare_rows(
+            part_rows, unmatched, part_nulls = _compare_nullable_rows(
                 quantity, unit, ref_map, new_map, tolerance=tolerance
             )
             rows.extend(part_rows)
+            pflow_not_comparable.extend(part_nulls)
             missing_in_comparison.extend(unmatched.missing_in_comparison)
             missing_in_reference.extend(unmatched.missing_in_reference)
         power_flow = PflowComparison(
@@ -711,6 +1076,7 @@ def compare_documents(
                 missing_in_comparison=sorted(set(missing_in_comparison)),
                 missing_in_reference=sorted(set(missing_in_reference)),
             ),
+            not_comparable=pflow_not_comparable,
         )
         operating_point_differs = any(
             row.within_tolerance is False for row in rows
@@ -782,6 +1148,18 @@ def compare_documents(
             damping_ratio_new=[row.damping_ratio for row in comparison.eigenvalues],
         )
 
+    opf: OpfComparison | None = None
+    if reference.opf is not None and comparison.opf is not None:
+        opf = _opf_comparison(reference.opf, comparison.opf, tolerances)
+    short_circuit: ShortCircuitComparison | None = None
+    if reference.short_circuit is not None and comparison.short_circuit is not None:
+        short_circuit = _short_circuit_comparison(
+            reference.short_circuit, comparison.short_circuit
+        )
+    matrix: MatrixComparison | None = None
+    if reference.matrix is not None and comparison.matrix is not None:
+        matrix = _matrix_comparison(reference.matrix, comparison.matrix)
+
     return ComparisonResult(
         engine_reference=reference.engine,
         engine_comparison=comparison.engine,
@@ -795,4 +1173,7 @@ def compare_documents(
         unmatched_eigenvalues_reference=unmatched_eig_ref,
         unmatched_eigenvalues_comparison=unmatched_eig_new,
         errors=errors,
+        opf=opf,
+        short_circuit=short_circuit,
+        matrix=matrix,
     )
