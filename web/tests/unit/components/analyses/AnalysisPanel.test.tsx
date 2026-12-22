@@ -15,7 +15,7 @@ import { useCaseStore } from '@/store/case';
 import { useDisturbanceStore } from '@/store/disturbance';
 import { useRunSlotStore } from '@/store/runSlot';
 import { useSessionStore } from '@/store/session';
-import { ANALYSES, RING, answerOf } from '../../helpers/analyses';
+import { ANALYSES, PFLOW, RING, answerOf } from '../../helpers/analyses';
 
 const get = vi.spyOn(andesClient, 'get');
 const post = vi.spyOn(andesClient, 'post');
@@ -103,6 +103,18 @@ describe('the list', () => {
     expect(screen.getByText('No analysis matches.')).toBeInTheDocument();
   });
 
+  it('sets up the picked analysis while the list is on its way', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    get.mockImplementation(() => new Promise((resolve) => (answer = resolve as never)));
+    renderPanel();
+    expect(screen.getByText('Checking what the case is ready for…')).toBeInTheDocument();
+    expect(screen.getByTestId('analysis-setup-pflow')).toBeInTheDocument();
+    expect(screen.queryByTestId('analysis-list')).toBeNull();
+    await waitFor(() => expect(get).toHaveBeenCalled());
+    answer({ analyses: ANALYSES });
+    expect(await screen.findByTestId('analysis-option-contingency')).toBeInTheDocument();
+  });
+
   it('offers what the open session runs when the list cannot be read, and tries again', async () => {
     serve(new Error('offline'));
     renderPanel();
@@ -185,6 +197,44 @@ describe('the engines', () => {
     await userEvent.click(screen.getByTestId('analysis-engine-sienna'));
     expect(runButton()).toBeDisabled();
     expect(runButton()).toHaveAccessibleDescription('Choose an engine to run it on.');
+  });
+});
+
+describe('what the open session runs by itself', () => {
+  const SE: AnalysisReadiness = {
+    ...PFLOW,
+    routine: 'se',
+    label: 'State estimation',
+    engines: [
+      {
+        engine: 'andes',
+        available: false,
+        reason: 'This study is not part of this version yet.',
+        options: [],
+      },
+      { engine: 'pandapower', available: true, reason: null, options: [] },
+    ],
+  };
+
+  it('is offered for its engine alone, and held beside another', async () => {
+    serve([SE]);
+    renderPanel();
+    await pick('se');
+    expect(screen.getByTestId('analysis-engine-andes')).toBeChecked();
+    expect(screen.getByTestId('analysis-live-setup')).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('analysis-engine-pandapower'));
+    expect(runButton()).toBeDisabled();
+    expect(runButton()).toHaveAccessibleDescription(/ANDES runs this in the open session only/);
+    await userEvent.click(screen.getByTestId('analysis-engine-andes'));
+    expect(runButton()).toBeEnabled();
+  });
+
+  it('is not offered for the engine of another session', async () => {
+    openCase('pandapower');
+    serve([SE]);
+    renderPanel();
+    await pick('se');
+    expect(screen.getByTestId('analysis-engine-andes')).toBeDisabled();
   });
 });
 
@@ -305,20 +355,17 @@ describe('a time-domain run on chosen engines', () => {
 
   it('does not start with a disturbance these engines cannot take', async () => {
     useDisturbanceStore.getState().addDisturbance({
-      kind: 'alter',
+      kind: 'toggle',
       model: 'PQ',
       dev_idx: 'PQ_1',
-      src: 'Ppf',
       t: 2,
-      method: '*',
-      amount: 1.5,
     });
     useAnalysesStore.setState({ engines: { tds: ['sienna'] } });
     renderPanel();
     await pick('tds');
     await userEvent.click(runButton());
     expect(post).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert')).toHaveTextContent('Ppf on PQ PQ_1');
+    expect(screen.getByRole('alert')).toHaveTextContent('PQ PQ_1');
   });
 });
 

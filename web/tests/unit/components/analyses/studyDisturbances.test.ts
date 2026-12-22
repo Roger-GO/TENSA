@@ -60,9 +60,11 @@ describe('neutralDisturbances', () => {
 
   it('sets a value, and says what these engines cannot be sent', () => {
     expect(neutralDisturbances(RING, [alter('=')], true).disturbances).toEqual([
-      { kind: 'set', target: 'load:3-1', param: 'Ppf', value: 0.5, t: 2 },
+      { kind: 'set', target: 'load:3-1', param: 'Ppf', value: 0.5, t: 2, method: '=' },
     ]);
-    expect(neutralDisturbances(RING, [alter('+')], true).problems[0]).toContain('Ppf on PQ PQ_1');
+    expect(neutralDisturbances(RING, [alter('+')], true).disturbances).toMatchObject([
+      { value: 0.5, method: '+' },
+    ]);
     expect(neutralDisturbances(RING, [toggle('PQ', 'PQ_1', 1)], true).problems[0]).toContain(
       'PQ PQ_1',
     );

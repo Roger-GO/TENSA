@@ -4,7 +4,7 @@ import type { AnalysisReadiness, AnalysisRoutine } from '@/api/analysisTypes';
 import { Input } from '@/components/ui/Input';
 import { cn } from '@/lib/cn';
 import { engineLabel } from '@/lib/engines';
-import { groupedAnalyses, readinessText } from './options';
+import { canRun, groupedAnalyses, readinessText } from './options';
 
 export function AnalysisList({
   analyses,
@@ -86,7 +86,7 @@ export function AnalysisList({
               {group}
             </div>
             {rows.map((analysis) => {
-              const can = analysis.ready && analysis.engines.some((entry) => entry.available);
+              const can = canRun(analysis);
               return (
                 <div
                   key={analysis.routine}

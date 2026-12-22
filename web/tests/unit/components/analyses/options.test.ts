@@ -97,7 +97,7 @@ describe('the words of the form', () => {
     expect(readinessText(CONTINGENCY)).toBe('Ready');
     expect(readinessText(UNBALANCED)).toBe('Needs machine impedance');
     expect(readinessText({ ...PFLOW, engines: [engineOf('andes', { available: false })] })).toBe(
-      'No engine installed',
+      'Not available here',
     );
   });
 

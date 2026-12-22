@@ -163,9 +163,23 @@ export function needLabel(need: string): string {
   return need.replaceAll('-', ' ');
 }
 
+/** Whether the case is ready for an analysis and an engine here can run it. */
+export function canRun(analysis: AnalysisReadiness): boolean {
+  return analysis.ready && analysis.engines.some((entry) => entry.available);
+}
+
+/**
+ * Whether an engine runs an analysis in the open session alone: it can be chosen
+ * (`withSessionEngine`), and the reason the server gave is why it cannot be run
+ * beside another engine.
+ */
+export function onlyInSession(entry: AnalysisEngine): boolean {
+  return entry.available && entry.reason !== null;
+}
+
 /** Whether an analysis can run now, in a few words. */
 export function readinessText(analysis: AnalysisReadiness): string {
-  if (!analysis.engines.some((entry) => entry.available)) return 'No engine installed';
+  if (!analysis.engines.some((entry) => entry.available)) return 'Not available here';
   if (analysis.ready) return 'Ready';
   const needs = analysis.missing.map((entry) => needLabel(entry.need));
   return needs.length === 0 ? 'Not ready' : `Needs ${needs.join(', ')}`;

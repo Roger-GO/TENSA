@@ -106,6 +106,29 @@ export function runsLive(
 }
 
 /**
+ * The server's list with what the open session runs itself added: the list says
+ * which engines run an analysis on a copy of the case, and the engine of the open
+ * session can have one it runs only there. That one can be chosen, by itself.
+ */
+export function withSessionEngine(
+  analyses: readonly AnalysisReadiness[],
+  sessionEngine: string | null,
+  sessionRoutines: readonly string[] | null,
+): AnalysisReadiness[] {
+  return analyses.map((analysis) =>
+    sessionEngine !== null &&
+    runsLive(analysis.routine, [sessionEngine], sessionEngine, sessionRoutines)
+      ? {
+          ...analysis,
+          engines: analysis.engines.map((entry) =>
+            entry.engine === sessionEngine ? { ...entry, available: true } : entry,
+          ),
+        }
+      : analysis,
+  );
+}
+
+/**
  * The analyses of the open session alone, for when the server's list of analyses
  * cannot be read: what the session runs itself needs nothing of that list.
  */
