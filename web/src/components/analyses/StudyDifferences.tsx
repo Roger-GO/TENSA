@@ -1,0 +1,209 @@
+/** Where the answers of several engines to one study differ, shown above the answers. */
+import { useMemo } from 'react';
+import type {
+  AnalysisReadiness,
+  StudyComparison,
+  StudyEngineComparison,
+} from '@/api/analysisTypes';
+import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
+import { engineLabel } from '@/lib/engines';
+import { StudyPlot } from './StudyPlot';
+import { studyShape, valueText } from './study';
+import type { EngineAnswer } from './studyCurves';
+
+type Quantity = StudyComparison['quantities'][number];
+type Disagreement = StudyComparison['disagreements'][number];
+
+/** The table, summary or curves a quantity is of, and its column, in the server's words. */
+function quantityName(quantity: string, analysis: AnalysisReadiness | null): string {
+  const dot = quantity.indexOf('.');
+  const [part, name] = [quantity.slice(0, dot), quantity.slice(dot + 1)];
+  if (part === 'summary') {
+    return analysis?.summary.find((column) => column.name === name)?.label ?? name;
+  }
+  if (part === 'curves') {
+    return analysis?.curves.find((entry) => entry.name === name)?.label ?? name;
+  }
+  const table = analysis?.tables.find((entry) => entry.name === part);
+  const column = table?.columns.find((entry) => entry.name === name);
+  return `${table?.label ?? part}, ${(column?.label ?? name).toLowerCase()}`;
+}
+
+function sentence(study: StudyComparison, other: string, base: string): string {
+  const differing = study.quantities.filter((entry) => entry.largest !== 0).length;
+  const missing = study.only.reference.length + study.only.other.length;
+  const apart = study.disagreements.length;
+  if (differing + missing + apart === 0) return `${other} gives the same values as ${base}.`;
+  const parts = [
+    differing > 0
+      ? `differs from ${base} in ${differing} of ${study.quantities.length} quantities`
+      : `gives the same numbers as ${base}`,
+    ...(apart > 0 ? [`answers ${apart} ${apart === 1 ? 'entry' : 'entries'} differently`] : []),
+    ...(missing > 0
+      ? [`${missing} ${missing === 1 ? 'row is' : 'rows are'} in one of them only`]
+      : []),
+  ];
+  return `${other} ${parts.join('; ')}.`;
+}
+
+function EngineDifference({
+  comparison: { engine, study },
+  base,
+  analysis,
+}: {
+  comparison: StudyEngineComparison;
+  base: string;
+  analysis: AnalysisReadiness | null;
+}) {
+  const other = engineLabel(engine);
+  const quantityColumns: ColumnConfig<Quantity>[] = [
+    {
+      key: 'quantity',
+      label: 'Quantity',
+      minWidth: 180,
+      accessor: (row) => quantityName(row.quantity, analysis),
+    },
+    {
+      key: 'largest',
+      label: 'Largest difference',
+      minWidth: 128,
+      numeric: true,
+      accessor: (row) => row.largest,
+      format: valueText,
+    },
+    {
+      key: 'rms',
+      label: 'RMS difference',
+      minWidth: 112,
+      numeric: true,
+      accessor: (row) => row.rms,
+      format: valueText,
+    },
+    {
+      key: 'unit',
+      label: 'Unit',
+      minWidth: 64,
+      accessor: (row) => (row.unit === '1' ? '' : row.unit),
+    },
+    { key: 'at', label: 'Largest at', minWidth: 140, accessor: (row) => row.at },
+    {
+      key: 'compared',
+      label: 'Values compared',
+      minWidth: 112,
+      numeric: true,
+      accessor: (row) => row.compared,
+      format: valueText,
+    },
+  ];
+  const text = (value: Disagreement['other']) => (value === null ? 'none' : valueText(value));
+  const disagreementColumns: ColumnConfig<Disagreement>[] = [
+    {
+      key: 'quantity',
+      label: 'Quantity',
+      minWidth: 180,
+      accessor: (row) => quantityName(row.quantity, analysis),
+    },
+    { key: 'at', label: 'At', minWidth: 140, accessor: (row) => row.at },
+    { key: 'base', label: base, minWidth: 112, accessor: (row) => text(row.reference) },
+    { key: 'other', label: other, minWidth: 112, accessor: (row) => text(row.other) },
+  ];
+  return (
+    <section
+      aria-label={`${other} compared with ${base}`}
+      data-testid={`study-difference-${engine}`}
+      className="flex flex-col gap-2"
+    >
+      <p className="text-foreground text-xs" data-testid="study-difference-sentence">
+        {sentence(study, other, base)}
+      </p>
+      {study.quantities.length > 0 ? (
+        <DataGrid
+          columns={quantityColumns}
+          rows={study.quantities}
+          rowIdAccessor={(row) => row.quantity}
+          emptyState="No differences."
+          testId={`study-difference-quantities-${engine}`}
+          ariaLabel={`${other} differences compared with ${base}`}
+          filterable
+          copyable
+          className="max-h-72"
+        />
+      ) : null}
+      {study.disagreements.length > 0 ? (
+        <DataGrid
+          columns={disagreementColumns}
+          rows={study.disagreements}
+          rowIdAccessor={(row) => `${row.quantity}|${row.at}`}
+          emptyState="Nothing answered differently."
+          testId={`study-difference-disagreements-${engine}`}
+          ariaLabel={`What ${other} and ${base} answer differently`}
+          filterable
+          copyable
+          className="max-h-72"
+        />
+      ) : null}
+      {(
+        [
+          [base, study.only.reference],
+          [other, study.only.other],
+        ] as const
+      ).map(([name, rows]) =>
+        rows.length === 0 ? null : (
+          <details key={name} className="text-muted-foreground text-xs">
+            <summary className="cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none">
+              Only {name} has {rows.length} {rows.length === 1 ? 'row' : 'rows'}
+            </summary>
+            <ul className="max-h-40 overflow-auto pl-4">
+              {rows.map((row) => (
+                <li key={row}>{row}</li>
+              ))}
+            </ul>
+          </details>
+        ),
+      )}
+    </section>
+  );
+}
+
+export function StudyDifferences({
+  answers,
+  comparisons,
+  analysis,
+}: {
+  /** The engines that answered, in the order they were asked. */
+  answers: readonly EngineAnswer[];
+  comparisons: readonly StudyEngineComparison[];
+  analysis: AnalysisReadiness | null;
+}) {
+  const base = answers[0];
+  const curves = useMemo(
+    () => (base === undefined ? [] : studyShape(base.answer, analysis).curves),
+    [analysis, base],
+  );
+  if (base === undefined || answers.length < 2) return null;
+  return (
+    <details open data-testid="study-differences" className="border-border rounded border p-2">
+      <summary className="text-foreground cursor-pointer text-sm font-semibold focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none">
+        Differences
+      </summary>
+      <div className="mt-2 flex flex-col gap-3">
+        {comparisons.map((comparison) => (
+          <EngineDifference
+            key={comparison.engine}
+            comparison={comparison}
+            base={engineLabel(base.engine)}
+            analysis={analysis}
+          />
+        ))}
+        {curves.map((entry) => (
+          <StudyPlot
+            key={entry.name}
+            curves={entry}
+            answers={answers}
+            testId={`study-difference-curves-${entry.name}`}
+          />
+        ))}
+      </div>
+    </details>
+  );
+}

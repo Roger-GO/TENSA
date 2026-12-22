@@ -1,7 +1,10 @@
 /** Results of the selected analysis, with engine outcomes and inline differences. */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   isDocumentComparison,
+  type AnalysisComparison,
+  type AnalysisReadiness,
+  type StudyEngineComparison,
   type AnalysisOutcome,
   type AnalysisRoutine,
 } from '@/api/analysisTypes';
@@ -11,27 +14,27 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { engineLabel } from '@/lib/engines';
+import { openAnalysis } from '@/lib/selectRoutine';
 import { DifferencesSection } from './DifferencesSection';
 import { ResultsTables } from './ResultsTables';
 import { ResultsTds } from './ResultsTds';
+import { StudyDifferences } from './StudyDifferences';
+import { StudyResults } from './StudyResults';
 
-const ROUTINE_LABELS: Record<AnalysisRoutine, string> = {
-  pflow: 'Power flow',
-  dcpf: 'DC power flow',
-  eig: 'Eigenvalue analysis',
-  tds: 'Time-domain simulation',
-  opf: 'Optimal power flow',
-  short_circuit: 'Short circuit',
-  matrices: 'Network matrices',
-  cpf: 'Continuation power flow',
-  se: 'State estimation',
-  uc: 'Unit commitment',
-  sim: 'Day simulation',
-};
+/** What the server calls the analysis of a run. */
+function runLabel(run: AnalysisRun | undefined, routine: AnalysisRoutine): string {
+  return run?.analysis?.label ?? routine.replaceAll('_', ' ');
+}
+
+function isStudyComparison(comparison: AnalysisComparison): comparison is StudyEngineComparison {
+  return !isDocumentComparison(comparison);
+}
 
 function didNotConverge(outcome: AnalysisOutcome): boolean {
   return (
-    outcome.document?.tables?.pflow?.converged === false || outcome.document?.status === 'failed'
+    outcome.document?.tables?.pflow?.converged === false ||
+    outcome.document?.tables?.study?.converged === false ||
+    outcome.document?.status === 'failed'
   );
 }
 
@@ -53,14 +56,17 @@ function installCommand(recovery: unknown): string | null {
 
 function OutcomeBody({
   routine,
+  analysis,
   outcome,
   prefix,
 }: {
   routine: AnalysisRoutine;
+  analysis: AnalysisReadiness | null;
   outcome: AnalysisOutcome;
   prefix: string;
 }) {
   const command = installCommand(outcome.problem?.recovery);
+  const study = outcome.document?.tables?.study ?? null;
   return (
     <div className="flex flex-col gap-3">
       {!outcome.ran || outcome.problem !== null ? (
@@ -74,6 +80,8 @@ function OutcomeBody({
         </div>
       ) : outcome.document === null ? (
         <p className="text-muted-foreground text-xs">This engine returned no results.</p>
+      ) : study !== null ? (
+        <StudyResults engine={outcome.engine} answer={study} analysis={analysis} prefix={prefix} />
       ) : routine === 'tds' ? (
         <ResultsTds outcomes={[outcome]} />
       ) : (
@@ -96,17 +104,33 @@ function OutcomeBody({
 function EngineResults({ routine, run }: { routine: AnalysisRoutine; run: AnalysisRun }) {
   const outcomes = run.response.outcomes;
   const [selected, setSelected] = useState(outcomes[0]?.engine ?? '');
+  const answers = useMemo(
+    () =>
+      outcomes.flatMap((outcome) => {
+        const answer = outcome.ran ? (outcome.document?.tables?.study ?? null) : null;
+        return answer === null ? [] : [{ engine: outcome.engine, answer }];
+      }),
+    [outcomes],
+  );
   const active = outcomes.find((outcome) => outcome.engine === selected) ?? outcomes[0];
   if (active === undefined) {
     return <p className="text-muted-foreground text-xs">The run returned no engine outcomes.</p>;
   }
   return (
     <div className="flex flex-col gap-3">
-      <DifferencesSection
-        routine={routine}
-        outcomes={outcomes}
-        comparisons={run.response.comparisons.filter(isDocumentComparison)}
-      />
+      {answers.length > 0 ? (
+        <StudyDifferences
+          answers={answers}
+          comparisons={run.response.comparisons.filter(isStudyComparison)}
+          analysis={run.analysis}
+        />
+      ) : (
+        <DifferencesSection
+          routine={routine}
+          outcomes={outcomes}
+          comparisons={run.response.comparisons.filter(isDocumentComparison)}
+        />
+      )}
       {outcomes.length === 1 ? (
         <div className="flex flex-col gap-2">
           <h3 className="text-foreground flex flex-wrap items-center gap-2 text-xs font-semibold">
@@ -114,7 +138,12 @@ function EngineResults({ routine, run }: { routine: AnalysisRoutine; run: Analys
             <span className="text-muted-foreground font-normal">{active.seconds.toFixed(2)} s</span>
             <EngineStatus outcome={active} />
           </h3>
-          <OutcomeBody routine={routine} outcome={active} prefix={`${routine}-${active.engine}`} />
+          <OutcomeBody
+            routine={routine}
+            analysis={run.analysis}
+            outcome={active}
+            prefix={`${routine}-${active.engine}`}
+          />
         </div>
       ) : (
         <Tabs value={active.engine} onValueChange={setSelected}>
@@ -136,6 +165,7 @@ function EngineResults({ routine, run }: { routine: AnalysisRoutine; run: Analys
             <TabsContent key={outcome.engine} value={outcome.engine}>
               <OutcomeBody
                 routine={routine}
+                analysis={run.analysis}
                 outcome={outcome}
                 prefix={`${routine}-${outcome.engine}`}
               />
@@ -186,12 +216,14 @@ export function AnalysisResultsPanel() {
             >
               {routines.map((entry) => (
                 <option key={entry} value={entry}>
-                  {ROUTINE_LABELS[entry]}
+                  {runLabel(runs[entry], entry)}
                 </option>
               ))}
             </select>
           </>
-        ) : null}
+        ) : (
+          <h2 className="text-foreground font-semibold">{runLabel(run, routine)}</h2>
+        )}
         <span className="text-muted-foreground">Ran {new Date(run.at).toLocaleString()}</span>
         {run.stale ? (
           <span className="text-danger" data-testid="analysis-stale">
@@ -202,7 +234,7 @@ export function AnalysisResultsPanel() {
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => openSetup(routine)}
+          onClick={() => openAnalysis(routine)}
           data-testid="analysis-run-again"
         >
           Run again
