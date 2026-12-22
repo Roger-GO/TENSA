@@ -639,6 +639,14 @@ def _handle_add_disturbance(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     return wrapper.add_disturbance(spec)
 
 
+def _handle_in_service_at(wrapper: Wrapper, args: dict[str, Any]) -> Any:
+    return wrapper.in_service_at(str(args["model"]), args["dev_idx"], float(args["t"]))
+
+
+def _handle_setpoint_target(wrapper: Wrapper, args: dict[str, Any]) -> Any:
+    return wrapper.setpoint_target(str(args["key"]), str(args["signal"]))
+
+
 def _handle_list_disturbances(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     """Return the current ``_disturbance_log`` as JSON-serialisable dicts.
 
@@ -2276,6 +2284,8 @@ HANDLERS: dict[str, Callable[..., Any]] = {
     "case_document": _handle_case_document,
     "export_exchange": _handle_export_exchange,
     "add_disturbance": _handle_add_disturbance,
+    "in_service_at": _handle_in_service_at,
+    "setpoint_target": _handle_setpoint_target,
     "list_disturbances": _handle_list_disturbances,
     "replay_disturbances": _handle_replay_disturbances,
     "clear_disturbances": _handle_clear_disturbances,

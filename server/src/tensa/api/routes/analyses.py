@@ -39,7 +39,7 @@ from tensa.api.schemas.analyses import (
 )
 from tensa.core.errors import ElementValidationError
 from tensa.core.session import SessionExpiredError, SessionManager, WorkerError
-from tensa.engines import engine_unavailable_reason
+from tensa.engines import routine_unavailable_reason
 from tensa.engines.analyses import ANALYSES, ENGINE_OPTIONS, Analysis, analysis, readiness
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.compare import CompareError, ComparisonInput, ComparisonResult, compare_documents
@@ -83,7 +83,7 @@ def _study_available(engine: str, routine: str) -> bool:
 
 
 def _engine_out(item: Analysis, engine: str) -> AnalysisEngine:
-    reason = engine_unavailable_reason(engine)
+    reason = routine_unavailable_reason(engine, item.routine)
     available = reason is None
     if available and item.study and not _study_available(engine, item.routine):
         available = False
