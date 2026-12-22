@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { AnalysisComparison, AnalysisDocument } from '@/api/analysisTypes';
+import type { DocumentComparison, AnalysisDocument } from '@/api/analysisTypes';
 import {
   buildComparisonPlot,
   differenceSentences,
   outsideRows,
 } from '@/components/analyses/differences';
 
-function comparison(overrides: Partial<AnalysisComparison> = {}): AnalysisComparison {
+function comparison(overrides: Partial<DocumentComparison> = {}): DocumentComparison {
   return {
     engine: 'veragrid',
     engine_reference: { name: 'andes', versions: {} },
@@ -22,7 +22,7 @@ function comparison(overrides: Partial<AnalysisComparison> = {}): AnalysisCompar
     unmatched_eigenvalues_comparison: [],
     errors: [],
     ...overrides,
-  } as AnalysisComparison;
+  } as DocumentComparison;
 }
 
 describe('analysis differences', () => {

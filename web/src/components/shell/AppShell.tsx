@@ -17,6 +17,7 @@ import { useLayoutStore } from '@/store/layout';
 import { useSldStore } from '@/store/sld';
 import { useHotkeys } from '@/lib/useHotkeys';
 import { GlobalShortcuts } from '@/lib/useGlobalShortcuts';
+import { useResultsArrival } from '@/lib/useResultsArrival';
 import { useTheme } from '@/lib/useTheme';
 
 // The palette (with ``cmdk``) and the cheatsheet are fetched the first time
@@ -29,8 +30,8 @@ const ShortcutCheatsheet = lazyNamed(
 );
 
 /**
- * AppShell. Top-level v3 IDE-style 4-pane layout (Unit 1 of the v3 IDE
- * layout plan).
+ * AppShell. The top bar, the two sidebars and, between them, the diagram over
+ * the Results bar and the System bar. Each of the four can be closed.
  *
  * Layout:
  *
@@ -38,18 +39,19 @@ const ShortcutCheatsheet = lazyNamed(
  * ┌──────────────────────────────────────────────────────────────────┐
  * │ TopBar (44px, slots: left | center | right)                      │
  * ├────────────┬─────────────────────────────────────┬───────────────┤
- * │ LeftSidebar│      Canvas (SldCanvas)             │RightInspector │
- * │            │                                     │               │
- * │            ├─────────────────────────────────────┴───────────────┤
- * │            │      BottomDrawer                                   │
- * └────────────┴─────────────────────────────────────────────────────┘
+ * │ LeftSidebar│      Canvas (SldCanvas)             │ RightSidebar  │
+ * │            ├─────────────────────────────────────┤ (Analysis,    │
+ * │            │      Results bar (ResultsDrawer)    │  Properties)  │
+ * │            ├─────────────────────────────────────┤               │
+ * │            │      System bar (BottomDrawer)      │               │
+ * └────────────┴─────────────────────────────────────┴───────────────┘
  * ```
  *
  * Implementation notes:
  *
- * - Three nested ``Group``s of ``react-resizable-panels`` per the v3 plan
- *   KTD-1: outer horizontal (LeftSidebar | RightSide); right-side vertical
- *   (TopRow | BottomDrawer); top-row horizontal (Canvas | RightInspector).
+ * - Three nested ``Group``s of ``react-resizable-panels``: outer horizontal
+ *   (LeftSidebar | the rest); the rest horizontal (the middle | RightSidebar);
+ *   the middle vertical (Canvas | Results bar | System bar).
  *   Sizes are given in percent of the group (``"20%"``): a bare number is
  *   pixels to the library.
  * - Layout state (collapse + sizes + active tabs) lives on
@@ -60,12 +62,10 @@ const ShortcutCheatsheet = lazyNamed(
  *   the inspector the user dragged to are kept by the library
  *   (``useDefaultLayout``, under the keys they always had); the height of
  *   the drawer is the store's, which the drawer's group starts from.
- * - Inspector visibility model: per the F-DESIGN-2 resolution, the
- *   inspector panel collapses to size=0 when no element is selected AND
- *   the user explicitly toggled it closed. The user can manually open
- *   the panel via Unit 2's TopBar toggle even with no selection — in
- *   that case the panel renders an EmptyState. The visibility predicate
- *   is ``selectedNodeId !== null OR rightInspectorCollapsed === false``.
+ * - The right sidebar shows its Analysis tab with nothing selected and its
+ *   Properties tab for a selected element or draft. It collapses to size=0
+ *   when no element is selected AND the user closed it: the visibility
+ *   predicate is ``selectedNodeId !== null OR rightInspectorCollapsed === false``.
  *   When the predicate is true, ``panelRef.expand()`` runs in an effect;
  *   when false, ``panelRef.collapse()`` runs.
  * - The ``dockOverlay`` slot is positioned absolutely over the right
@@ -144,8 +144,10 @@ export interface AppShellProps {
   canvas?: ReactNode;
   /** Right inspector content (Unit 7 supplies the populated accordion). */
   rightInspector?: ReactNode;
-  /** Bottom drawer content (Unit 11 supplies the tab strip + grid bodies). */
+  /** The System bar. */
   bottomDrawer?: ReactNode;
+  /** The Results bar, above the System bar. */
+  resultsDrawer?: ReactNode;
   /**
    * Full-space results page (v3.1). When ``useLayoutStore.resultsViewActive``
    * is true the shell short-circuits the canvas/inspector/drawer chassis and
@@ -174,6 +176,7 @@ export function AppShell({
   canvas,
   rightInspector,
   bottomDrawer,
+  resultsDrawer,
   resultsView,
   dockOverlay,
   modal,
@@ -181,6 +184,7 @@ export function AppShell({
   // Theme bridge (Unit 12). Mounts once at AppShell so the matchMedia
   // listener that tracks `prefers-color-scheme` is single-mounted.
   useTheme();
+  useResultsArrival();
 
   // ⌘K / Ctrl+K opens the command palette (Unit 9). Per AGENTS.md this
   // is one of the rare global shortcuts that fires inside form tags.
@@ -243,6 +247,7 @@ export function AppShell({
           canvas={canvas}
           rightInspector={rightInspector}
           bottomDrawer={bottomDrawer}
+          resultsDrawer={resultsDrawer}
           dockOverlay={dockOverlay}
         />
       )}
@@ -273,11 +278,12 @@ const PANEL = {
   canvas: 'app-shell-canvas-panel',
   inspector: 'app-shell-right-inspector-panel',
   drawer: 'app-shell-bottom-drawer-panel',
+  results: 'app-shell-results-drawer-panel',
 } as const;
 
 type ShellPanelsProps = Pick<
   AppShellProps,
-  'leftSidebar' | 'canvas' | 'rightInspector' | 'bottomDrawer' | 'dockOverlay'
+  'leftSidebar' | 'canvas' | 'rightInspector' | 'bottomDrawer' | 'resultsDrawer' | 'dockOverlay'
 >;
 
 /**
@@ -292,12 +298,18 @@ function ShellPanels({
   canvas,
   rightInspector,
   bottomDrawer,
+  resultsDrawer,
   dockOverlay,
 }: ShellPanelsProps) {
   // Layout state — driven by useLayoutStore (NOT useUiStore) per F-FEAS-1.
   const leftSidebarCollapsed = useLayoutStore((s) => s.leftSidebarCollapsed);
   const bottomDrawerCollapsed = useLayoutStore((s) => s.bottomDrawerCollapsed);
+  const bottomDrawerHeightPct = useLayoutStore((s) => s.bottomDrawerHeightPct);
+  const resultsCollapsed = useLayoutStore((s) => s.resultsCollapsed);
+  const resultsHeightPct = useLayoutStore((s) => s.resultsHeightPct);
   const rightInspectorCollapsed = useLayoutStore((s) => s.rightInspectorCollapsed);
+  const setResultsHeightPct = useLayoutStore((s) => s.setResultsHeightPct);
+  const setResultsCollapsed = useLayoutStore((s) => s.setResultsCollapsed);
   const setBottomDrawerHeightPct = useLayoutStore((s) => s.setBottomDrawerHeightPct);
   const setBottomDrawerCollapsed = useLayoutStore((s) => s.setBottomDrawerCollapsed);
   const setLeftSidebarWidthPct = useLayoutStore((s) => s.setLeftSidebarWidthPct);
@@ -312,6 +324,7 @@ function ShellPanels({
   const leftSidebarPanelRef = useRef<PanelImperativeHandle>(null);
   const rightInspectorPanelRef = useRef<PanelImperativeHandle>(null);
   const bottomDrawerPanelRef = useRef<PanelImperativeHandle>(null);
+  const resultsPanelRef = useRef<PanelImperativeHandle>(null);
 
   // The widths the sidebar and the inspector were dragged to, as the
   // library keeps them, under the keys of the groups' ``autoSaveId`` of
@@ -332,7 +345,7 @@ function ShellPanels({
   // as the library kept them, or, when it kept them shut, as they were last
   // open; the drawer is as high as the store keeps it, or at its tab strip.
   const [initial] = useState(() => {
-    const { leftSidebarWidthPct, rightInspectorWidthPct, bottomDrawerHeightPct } =
+    const { leftSidebarWidthPct, rightInspectorWidthPct, bottomDrawerHeightPct, resultsHeightPct } =
       useLayoutStore.getState();
     const sidebar = leftSidebarCollapsed
       ? 0
@@ -341,10 +354,15 @@ function ShellPanels({
       ? openWidth(topRowLayout.defaultLayout?.[PANEL.inspector], rightInspectorWidthPct)
       : 0;
     const drawer = bottomDrawerCollapsed ? bottomDrawerSizes(0).strip : bottomDrawerHeightPct;
+    const results = resultsCollapsed ? bottomDrawerSizes(0).strip : resultsHeightPct;
     return {
       outer: { [PANEL.sidebar]: sidebar, [PANEL.rightSide]: 100 - sidebar } satisfies Layout,
       topRow: { [PANEL.canvas]: 100 - inspector, [PANEL.inspector]: inspector } satisfies Layout,
-      rightSide: { [PANEL.topRow]: 100 - drawer, [PANEL.drawer]: drawer } satisfies Layout,
+      rightSide: {
+        [PANEL.topRow]: Math.max(20, 100 - drawer - results),
+        [PANEL.results]: results,
+        [PANEL.drawer]: drawer,
+      } satisfies Layout,
     };
   });
 
@@ -404,13 +422,21 @@ function ShellPanels({
   // it has by default.
   useEffect(() => {
     if (firstMountRef.current) return;
-    syncPanel(
-      bottomDrawerPanelRef.current,
-      bottomDrawerCollapsed,
-      useLayoutStore.getState().bottomDrawerHeightPct,
-    );
-    if (!bottomDrawerCollapsed) openEnough(bottomDrawerPanelRef.current, drawerSizesRef.current);
-  }, [bottomDrawerCollapsed]);
+    syncPanel(bottomDrawerPanelRef.current, bottomDrawerCollapsed, bottomDrawerHeightPct);
+    if (!bottomDrawerCollapsed) {
+      openEnough(bottomDrawerPanelRef.current, drawerSizesRef.current);
+      resizeTo(bottomDrawerPanelRef.current, bottomDrawerHeightPct);
+    }
+  }, [bottomDrawerCollapsed, bottomDrawerHeightPct]);
+
+  useEffect(() => {
+    if (firstMountRef.current) return;
+    syncPanel(resultsPanelRef.current, resultsCollapsed, resultsHeightPct);
+    if (!resultsCollapsed) {
+      openEnough(resultsPanelRef.current, drawerSizesRef.current);
+      resizeTo(resultsPanelRef.current, resultsHeightPct);
+    }
+  }, [resultsCollapsed, resultsHeightPct]);
 
   // Keep the RightInspector panel in sync with the visibility predicate.
   // Per spike finding (a): expand() then resize() in the same tick
@@ -485,60 +511,67 @@ function ShellPanels({
           minSize="60%"
           className="flex min-w-0 flex-col"
         >
-          {/* Right-side vertical split: TopRow | BottomDrawer */}
+          {/* Right-side horizontal split: the diagram over its bars | the right sidebar, which is as
+              high as the window: the forms of an analysis need the height */}
           <Group
-            orientation="vertical"
-            defaultLayout={initial.rightSide}
-            className="flex h-full w-full"
-            onLayoutChange={(layout) => {
-              // Persist the drawer's size whenever the user drags. The
-              // persist middleware batches writes so this is safe
-              // per-pointer-move.
-              const drawerPct = layout[PANEL.drawer];
-              if (typeof drawerPct !== 'number') return;
-              // Collapsed is what the drawer is while it is down at its
-              // tab strip, however it got there: dragged down (it snaps
-              // there from under the least height it has open) as well
-              // as toggled. Only the strip is drawn then, and a click on
-              // a tab opens it again; dragged up from there it is open,
-              // and shows its content. The strip is no height to come
-              // back to, so it is not kept as one.
-              // Read as they are now, not as they were when this was
-              // handed over: the drawer is sized again as soon as the
-              // height of its strip in percent changes, before the
-              // panels have this callback of the same render.
-              const atStrip = drawerPct <= drawerSizesRef.current.strip + 0.5;
-              if (atStrip !== useLayoutStore.getState().bottomDrawerCollapsed) {
-                setBottomDrawerCollapsed(atStrip);
+            orientation="horizontal"
+            defaultLayout={initial.topRow}
+            onLayoutChanged={(layout, meta) => {
+              topRowLayout.onLayoutChanged(layout, meta);
+              // The width the inspector opens to again, as for the sidebar.
+              const inspector = layout[PANEL.inspector];
+              if (inspector !== undefined && inspector > 0) {
+                setRightInspectorWidthPct(inspector);
               }
-              if (!atStrip) setBottomDrawerHeightPct(drawerPct);
             }}
+            className="flex h-full w-full"
           >
             <Panel
-              id={PANEL.topRow}
-              // The diagram keeps a height it can be used at, in pixels
-              // (`CANVAS_MIN_PX`), whatever the drawer was left at.
-              minSize={`${drawerSizes.canvasMin}%`}
+              id={PANEL.canvas}
+              defaultSize="75%"
+              minSize="30%"
               className="flex min-w-0 flex-col"
             >
-              {/* Top-row horizontal split: Canvas | RightInspector */}
+              {/* Vertical split: the diagram | the Results bar | the System bar */}
               <Group
-                orientation="horizontal"
-                defaultLayout={initial.topRow}
-                onLayoutChanged={(layout, meta) => {
-                  topRowLayout.onLayoutChanged(layout, meta);
-                  // The width the inspector opens to again, as for the sidebar.
-                  const inspector = layout[PANEL.inspector];
-                  if (inspector !== undefined && inspector > 0) {
-                    setRightInspectorWidthPct(inspector);
-                  }
-                }}
+                orientation="vertical"
+                defaultLayout={initial.rightSide}
                 className="flex h-full w-full"
+                onLayoutChange={(layout) => {
+                  // Persist the drawer's size whenever the user drags. The
+                  // persist middleware batches writes so this is safe
+                  // per-pointer-move.
+                  const drawerPct = layout[PANEL.drawer];
+                  const resultsPct = layout[PANEL.results];
+                  if (typeof drawerPct !== 'number' || typeof resultsPct !== 'number') return;
+                  // Collapsed is what the drawer is while it is down at its
+                  // tab strip, however it got there: dragged down (it snaps
+                  // there from under the least height it has open) as well
+                  // as toggled. Only the strip is drawn then, and a click on
+                  // a tab opens it again; dragged up from there it is open,
+                  // and shows its content. The strip is no height to come
+                  // back to, so it is not kept as one.
+                  // Read as they are now, not as they were when this was
+                  // handed over: the drawer is sized again as soon as the
+                  // height of its strip in percent changes, before the
+                  // panels have this callback of the same render.
+                  const atStrip = drawerPct <= drawerSizesRef.current.strip + 0.5;
+                  if (atStrip !== useLayoutStore.getState().bottomDrawerCollapsed) {
+                    setBottomDrawerCollapsed(atStrip);
+                  }
+                  if (!atStrip) setBottomDrawerHeightPct(drawerPct);
+                  const resultsAtStrip = resultsPct <= drawerSizesRef.current.strip + 0.5;
+                  if (resultsAtStrip !== useLayoutStore.getState().resultsCollapsed) {
+                    setResultsCollapsed(resultsAtStrip);
+                  }
+                  if (!resultsAtStrip) setResultsHeightPct(resultsPct);
+                }}
               >
                 <Panel
-                  id={PANEL.canvas}
-                  defaultSize="75%"
-                  minSize="30%"
+                  id={PANEL.topRow}
+                  // The diagram keeps a height it can be used at, in pixels
+                  // (`CANVAS_MIN_PX`), whatever the drawer was left at.
+                  minSize={`${Math.max(20, drawerSizes.canvasMin)}%`}
                   className="flex min-w-0 flex-col"
                 >
                   <main
@@ -550,78 +583,99 @@ function ShellPanels({
                   </main>
                 </Panel>
 
-                <ResizeHandle direction="horizontal" label="Resize canvas and inspector" />
+                <ResizeHandle direction="vertical" label="Resize Results bar" />
 
                 <Panel
-                  panelRef={rightInspectorPanelRef}
-                  id={PANEL.inspector}
+                  panelRef={resultsPanelRef}
+                  id={PANEL.results}
                   collapsible
-                  defaultSize={`${initial.topRow[PANEL.inspector]}%`}
-                  collapsedSize="0%"
-                  minSize="18%"
-                  maxSize="45%"
+                  collapsedSize={`${drawerSizes.strip}%`}
+                  minSize={`${drawerSizes.openMin}%`}
+                  maxSize="80%"
                   className="flex min-w-0 flex-col"
                 >
-                  <aside
-                    aria-label="Inspector"
-                    data-testid="app-shell-right-inspector"
-                    data-collapsed={inspectorVisible ? 'false' : 'true'}
+                  <section
+                    aria-label="Results bar"
+                    data-testid="app-shell-results-drawer"
+                    data-collapsed={resultsCollapsed ? 'true' : 'false'}
+                    className="border-border bg-background flex h-full min-h-0 min-w-0 flex-col border-t"
+                  >
+                    {resultsDrawer}
+                  </section>
+                </Panel>
+
+                <ResizeHandle direction="vertical" label="Resize System bar" />
+
+                <Panel
+                  panelRef={bottomDrawerPanelRef}
+                  id={PANEL.drawer}
+                  collapsible
+                  // Collapsed, it is as high as its tab strip (KTD-7: a
+                  // 32px collapsed bar), whatever that is in percent of
+                  // the column at the height the window has.
+                  collapsedSize={`${drawerSizes.strip}%`}
+                  // Open, it is never lower than a table needs for its
+                  // bar, its heading and a row or two: dragged below
+                  // that it snaps down to its tab strip.
+                  minSize={`${drawerSizes.openMin}%`}
+                  // No higher than leaves the diagram its least height.
+                  maxSize={`${Math.min(75, 100 - drawerSizes.canvasMin)}%`}
+                  className="flex min-w-0 flex-col"
+                >
+                  <section
+                    ref={setDrawerSection}
+                    aria-label="System bar"
+                    data-testid="app-shell-bottom-drawer"
+                    data-collapsed={bottomDrawerCollapsed ? 'true' : 'false'}
                     className={cn(
                       'flex h-full min-h-0 min-w-0 flex-col',
-                      'border-border bg-background border-l',
+                      'border-border bg-background border-t',
                     )}
                   >
-                    {/* Per spike finding (b), gate children behind the
+                    {bottomDrawer}
+                  </section>
+                </Panel>
+              </Group>
+            </Panel>
+
+            <ResizeHandle direction="horizontal" label="Resize right sidebar" />
+
+            <Panel
+              panelRef={rightInspectorPanelRef}
+              id={PANEL.inspector}
+              collapsible
+              defaultSize={`${initial.topRow[PANEL.inspector]}%`}
+              collapsedSize="0%"
+              minSize="18%"
+              maxSize="45%"
+              className="flex min-w-0 flex-col"
+            >
+              <aside
+                aria-label="Right sidebar"
+                data-testid="app-shell-right-inspector"
+                data-collapsed={inspectorVisible ? 'false' : 'true'}
+                className={cn(
+                  'flex h-full min-h-0 min-w-0 flex-col',
+                  'border-border bg-background border-l',
+                )}
+              >
+                {/* Per spike finding (b), gate children behind the
                       visibility predicate. When inspectorVisible is
                       true but no rightInspector content was supplied
                       AND no element is selected, render an
                       EmptyState (the F-DESIGN-2 "manually opened
                       with no selection" case). */}
-                    {inspectorVisible
-                      ? (rightInspector ?? (
-                          <EmptyState
-                            icon={<CursorIcon />}
-                            title="Nothing selected"
-                            description="Select an element on the canvas or a row in the data grid to inspect its properties."
-                            emptyStateKey="app-shell-right-inspector"
-                          />
-                        ))
-                      : null}
-                  </aside>
-                </Panel>
-              </Group>
-            </Panel>
-
-            <ResizeHandle direction="vertical" label="Resize bottom drawer" />
-
-            <Panel
-              panelRef={bottomDrawerPanelRef}
-              id={PANEL.drawer}
-              collapsible
-              // Collapsed, it is as high as its tab strip (KTD-7: a
-              // 32px collapsed bar), whatever that is in percent of
-              // the column at the height the window has.
-              collapsedSize={`${drawerSizes.strip}%`}
-              // Open, it is never lower than a table needs for its
-              // bar, its heading and a row or two: dragged below
-              // that it snaps down to its tab strip.
-              minSize={`${drawerSizes.openMin}%`}
-              // No higher than leaves the diagram its least height.
-              maxSize={`${Math.min(75, 100 - drawerSizes.canvasMin)}%`}
-              className="flex min-w-0 flex-col"
-            >
-              <section
-                ref={setDrawerSection}
-                aria-label="Bottom drawer"
-                data-testid="app-shell-bottom-drawer"
-                data-collapsed={bottomDrawerCollapsed ? 'true' : 'false'}
-                className={cn(
-                  'flex h-full min-h-0 min-w-0 flex-col',
-                  'border-border bg-background border-t',
-                )}
-              >
-                {bottomDrawer}
-              </section>
+                {inspectorVisible
+                  ? (rightInspector ?? (
+                      <EmptyState
+                        icon={<CursorIcon />}
+                        title="Nothing selected"
+                        description="Select an element on the canvas or a row in the data grid to inspect its properties."
+                        emptyStateKey="app-shell-right-inspector"
+                      />
+                    ))
+                  : null}
+              </aside>
             </Panel>
           </Group>
         </Panel>
@@ -702,6 +756,16 @@ function syncPanel(
     // Pre-layout call. The group picks up its layout on first paint,
     // which already matches the persisted state. Subsequent store
     // updates re-fire this effect once the group has a layout.
+  }
+}
+
+/** Apply a height the layout store changed, including one bar making room for the other. */
+function resizeTo(panel: PanelImperativeHandle | null, pct: number): void {
+  if (!panel) return;
+  try {
+    if (Math.abs(panel.getSize().asPercentage - pct) > 0.1) panel.resize(`${pct}%`);
+  } catch {
+    // Not registered yet: see `syncPanel`.
   }
 }
 

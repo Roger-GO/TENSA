@@ -1,6 +1,10 @@
 /** Results of the selected analysis, with engine outcomes and inline differences. */
 import { useState } from 'react';
-import type { AnalysisOutcome, AnalysisRoutine } from '@/api/analysisTypes';
+import {
+  isDocumentComparison,
+  type AnalysisOutcome,
+  type AnalysisRoutine,
+} from '@/api/analysisTypes';
 import type { AnalysisRun } from '@/store/analyses';
 import { useAnalysesStore } from '@/store/analyses';
 import { Button } from '@/components/ui/button';
@@ -101,7 +105,7 @@ function EngineResults({ routine, run }: { routine: AnalysisRoutine; run: Analys
       <DifferencesSection
         routine={routine}
         outcomes={outcomes}
-        comparisons={run.response.comparisons}
+        comparisons={run.response.comparisons.filter(isDocumentComparison)}
       />
       {outcomes.length === 1 ? (
         <div className="flex flex-col gap-2">
@@ -147,7 +151,7 @@ export function AnalysisResultsPanel() {
   const runs = useAnalysesStore((state) => state.runs);
   const shown = useAnalysesStore((state) => state.shown);
   const show = useAnalysesStore((state) => state.show);
-  const openDialog = useAnalysesStore((state) => state.openDialog);
+  const openSetup = useAnalysesStore((state) => state.openSetup);
   const routines = Object.keys(runs) as AnalysisRoutine[];
   const routine = shown !== null && runs[shown] !== undefined ? shown : routines[0];
   const run = routine === undefined ? undefined : runs[routine];
@@ -156,7 +160,7 @@ export function AnalysisResultsPanel() {
       <EmptyState
         title="No analysis results yet"
         description="Run an analysis to see its results here."
-        action={{ label: 'Run an analysis', onClick: () => openDialog() }}
+        action={{ label: 'Run an analysis', onClick: () => openSetup() }}
         emptyStateKey="analysis-results"
       />
     );
@@ -198,7 +202,7 @@ export function AnalysisResultsPanel() {
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => openDialog(routine)}
+          onClick={() => openSetup(routine)}
           data-testid="analysis-run-again"
         >
           Run again

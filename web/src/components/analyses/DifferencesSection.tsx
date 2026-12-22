@@ -1,6 +1,6 @@
 /** Inline differences from the first engine that ran, open by default. */
 import { useState } from 'react';
-import type { AnalysisComparison, AnalysisOutcome, AnalysisRoutine } from '@/api/analysisTypes';
+import type { DocumentComparison, AnalysisOutcome, AnalysisRoutine } from '@/api/analysisTypes';
 import type { TableRowDifferenceOut } from '@/api/queries/compare';
 import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
 import { Button } from '@/components/ui/button';
@@ -51,7 +51,7 @@ function ComparisonPart({
   base,
   routine,
 }: {
-  comparison: AnalysisComparison;
+  comparison: DocumentComparison;
   base: string;
   routine: AnalysisRoutine;
 }) {
@@ -256,7 +256,7 @@ export function DifferencesSection({
 }: {
   routine: AnalysisRoutine;
   outcomes: readonly AnalysisOutcome[];
-  comparisons: readonly AnalysisComparison[];
+  comparisons: readonly DocumentComparison[];
 }) {
   const ran = outcomes.filter((outcome) => outcome.ran && outcome.document !== null);
   const base = ran[0];

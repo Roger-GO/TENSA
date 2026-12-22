@@ -203,8 +203,8 @@ describe('<RunMenu /> — selection effects', () => {
     await user.click(await screen.findByTestId('topbar-menu-run-pflow'));
     expect(useRunModeStore.getState().activeRoutine).toBe('pflow');
     // The PF sub-tab holds the power-flow options and the system summary.
-    expect(useLayoutStore.getState().activeBottomDrawerTab).toBe('analysis');
-    expect(useLayoutStore.getState().activeAnalysisSubTab).toBe('pf');
+    expect(useLayoutStore.getState().rightSidebarTab).toBe('analysis');
+    expect(useLayoutStore.getState().rightInspectorCollapsed).toBe(false);
   });
 
   it('selecting EIG flips activeRoutine + analyze.subMode + opens the Analyze sub-tab', async () => {
@@ -214,8 +214,8 @@ describe('<RunMenu /> — selection effects', () => {
     await user.click(await screen.findByTestId('topbar-menu-run-eig'));
     expect(useRunModeStore.getState().activeRoutine).toBe('eig');
     expect(useAnalyzeStore.getState().subMode).toBe('eig');
-    expect(useLayoutStore.getState().activeBottomDrawerTab).toBe('analysis');
-    expect(useLayoutStore.getState().activeAnalysisSubTab).toBe('eig');
+    expect(useLayoutStore.getState().rightSidebarTab).toBe('analysis');
+    expect(useLayoutStore.getState().rightInspectorCollapsed).toBe(false);
   });
 
   it('selecting CPF routes to the CPF Analyze sub-mode', async () => {
@@ -224,8 +224,8 @@ describe('<RunMenu /> — selection effects', () => {
     await user.click(screen.getByTestId('topbar-menu-run-trigger'));
     await user.click(await screen.findByTestId('topbar-menu-run-cpf'));
     expect(useAnalyzeStore.getState().subMode).toBe('cpf');
-    expect(useLayoutStore.getState().activeBottomDrawerTab).toBe('analysis');
-    expect(useLayoutStore.getState().activeAnalysisSubTab).toBe('cpf');
+    expect(useLayoutStore.getState().rightSidebarTab).toBe('analysis');
+    expect(useLayoutStore.getState().rightInspectorCollapsed).toBe(false);
   });
 
   it('selecting SE routes to the SE Analyze sub-mode', async () => {

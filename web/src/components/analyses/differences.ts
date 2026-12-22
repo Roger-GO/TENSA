@@ -1,6 +1,6 @@
 /** Pure sentence, row and multi-engine plot builders for analysis differences. */
 import type uPlot from 'uplot';
-import type { AnalysisComparison, AnalysisDocument } from '@/api/analysisTypes';
+import type { DocumentComparison, AnalysisDocument } from '@/api/analysisTypes';
 import type {
   EigenvaluePairOut,
   SeriesDifferenceOut,
@@ -15,7 +15,7 @@ export interface DifferenceRows {
   modes: EigenvaluePairOut[];
 }
 
-export function outsideRows(comparison: AnalysisComparison): DifferenceRows {
+export function outsideRows(comparison: DocumentComparison): DifferenceRows {
   return {
     table: (comparison.power_flow?.rows ?? []).filter((row) => row.within_tolerance === false),
     series: comparison.series.filter((row) => row.within_tolerance === false),
@@ -36,7 +36,7 @@ function names(labels: readonly string[]): string {
   return `${ordered.slice(0, -1).join(', ')} and ${ordered[ordered.length - 1] ?? ''}`;
 }
 
-function tableSentence(comparison: AnalysisComparison, base: string): string {
+function tableSentence(comparison: DocumentComparison, base: string): string {
   const label = engineLabel(comparison.engine);
   const rows = comparison.power_flow?.rows ?? [];
   const outside = rows.filter((row) => row.within_tolerance === false);
@@ -51,7 +51,7 @@ function tableSentence(comparison: AnalysisComparison, base: string): string {
   return sentence;
 }
 
-function seriesSentence(comparison: AnalysisComparison, base: string): string {
+function seriesSentence(comparison: DocumentComparison, base: string): string {
   const label = engineLabel(comparison.engine);
   const outside = comparison.series.filter((row) => row.within_tolerance === false);
   const largest = [...outside].sort((a, b) => b.max_diff - a.max_diff)[0];
@@ -62,14 +62,14 @@ function seriesSentence(comparison: AnalysisComparison, base: string): string {
   return sentence;
 }
 
-function modeSentence(comparison: AnalysisComparison, base: string): string {
+function modeSentence(comparison: DocumentComparison, base: string): string {
   const outside = comparison.eigenvalues.filter((row) => !row.within_tolerance);
   return `${engineLabel(comparison.engine)} differs from ${base} in ${outside.length} of ${comparison.eigenvalues.length} mode pairs.`;
 }
 
 /** One short verdict per other engine, or one shared verdict when all agree. */
 export function differenceSentences(
-  comparisons: readonly AnalysisComparison[],
+  comparisons: readonly DocumentComparison[],
   baseEngine: string,
 ): string[] {
   const base = engineLabel(baseEngine);

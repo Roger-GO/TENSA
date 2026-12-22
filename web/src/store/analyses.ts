@@ -1,5 +1,6 @@
 /**
- * The Run analysis dialog and the results of analyses run on chosen engines.
+ * The analysis being set up in the right sidebar and the results of analyses run
+ * on chosen engines.
  *
  * One result is kept per analysis: running it again replaces it. A result
  * belongs to one session and one state of its case, so `stale` marks what an
@@ -7,6 +8,7 @@
  */
 import { create } from 'zustand';
 import type { AnalysisRoutine, RunAnalysisRequest, RunAnalysisResponse } from '@/api/analysisTypes';
+import { useLayoutStore } from '@/store/layout';
 
 export interface AnalysisRun {
   request: RunAnalysisRequest;
@@ -18,11 +20,12 @@ export interface AnalysisRun {
 }
 
 export interface AnalysesState {
-  /** The analysis the dialog is open on, `'pick'` for none chosen yet, or null when closed. */
-  dialog: AnalysisRoutine | 'pick' | null;
-  openDialog: (routine?: AnalysisRoutine) => void;
-  closeDialog: () => void;
-  /** The engines last chosen for an analysis, which the dialog starts from. */
+  /** The analysis picked in the Analysis tab. */
+  routine: AnalysisRoutine;
+  setRoutine: (routine: AnalysisRoutine) => void;
+  /** Open the Analysis tab, on `routine` when one is named. */
+  openSetup: (routine?: AnalysisRoutine) => void;
+  /** The engines last chosen for an analysis, which the tab starts from. */
   engines: Partial<Record<AnalysisRoutine, string[]>>;
   setEngines: (routine: AnalysisRoutine, engines: string[]) => void;
   runs: Partial<Record<AnalysisRoutine, AnalysisRun>>;
@@ -35,9 +38,12 @@ export interface AnalysesState {
 }
 
 export const useAnalysesStore = create<AnalysesState>((set) => ({
-  dialog: null,
-  openDialog: (routine) => set({ dialog: routine ?? 'pick' }),
-  closeDialog: () => set({ dialog: null }),
+  routine: 'pflow',
+  setRoutine: (routine) => set({ routine }),
+  openSetup: (routine) => {
+    if (routine !== undefined) set({ routine });
+    useLayoutStore.getState().showRightSidebarTab('analysis');
+  },
   engines: {},
   setEngines: (routine, engines) => set((s) => ({ engines: { ...s.engines, [routine]: engines } })),
   runs: {},
@@ -54,7 +60,9 @@ export const useAnalysesStore = create<AnalysesState>((set) => ({
   markStale: () =>
     set((s) => ({
       runs: Object.fromEntries(
-        Object.entries(s.runs).map(([routine, run]) => [routine, { ...run, stale: true }]),
+        Object.entries(s.runs).flatMap(([routine, run]) =>
+          run === undefined ? [] : [[routine, { ...run, stale: true }]],
+        ),
       ),
     })),
   clear: () => set({ runs: {}, shown: null }),

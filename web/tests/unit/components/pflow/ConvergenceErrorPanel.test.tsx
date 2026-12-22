@@ -400,7 +400,7 @@ describe('<ConvergenceErrorPanel /> adjusted retries', () => {
   });
 
   it('Adjust options opens the PF tab with the drawer open', async () => {
-    useLayoutStore.setState({ bottomDrawerCollapsed: true });
+    useLayoutStore.setState({ rightInspectorCollapsed: true, rightSidebarTab: 'properties' });
     failedRun();
     const { Wrapper } = makeWrapper();
     render(<ConvergenceErrorPanel />, { wrapper: Wrapper });
@@ -408,9 +408,8 @@ describe('<ConvergenceErrorPanel /> adjusted retries', () => {
     await userEvent.click(screen.getByTestId('convergence-adjust-options'));
 
     const layout = useLayoutStore.getState();
-    expect(layout.activeBottomDrawerTab).toBe('analysis');
-    expect(layout.activeAnalysisSubTab).toBe('pf');
-    expect(layout.bottomDrawerCollapsed).toBe(false);
+    expect(layout.rightSidebarTab).toBe('analysis');
+    expect(layout.rightInspectorCollapsed).toBe(false);
   });
 
   it('lists the settings the run used among its details', async () => {

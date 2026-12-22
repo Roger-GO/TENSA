@@ -60,10 +60,10 @@ const CASES: ReadonlyArray<{
     other: 'Ctrl+\\',
   },
   {
-    name: 'bottom drawer',
+    name: 'System bar',
     testId: 'top-bar-toggle-drawer',
     ui: () => <BottomDrawerToggle />,
-    text: 'Hide bottom drawer',
+    text: 'Hide System',
     mac: '⌘J',
     other: 'Ctrl+J',
   },

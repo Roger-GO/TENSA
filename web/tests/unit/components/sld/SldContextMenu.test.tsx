@@ -355,9 +355,9 @@ describe('Plot voltage', () => {
     startRun(['Bus_1_v', 'Bus_1_a', 'Bus_2_v']);
     usePlotStore.getState().setSelection('run-1', new Set(['Bus_2_v']));
     useLayoutStore.setState({
-      bottomDrawerCollapsed: true,
+      resultsCollapsed: true,
       drawerHasUnreadResults: true,
-      activeAnalysisSubTab: 'eig',
+      activeResultsTab: 'eig',
     });
     await openMenu(BUS);
     const item = screen.getByTestId('sld-context-plot-voltage');
@@ -370,9 +370,8 @@ describe('Plot voltage', () => {
       'Bus_2_v',
     ]);
     const layout = useLayoutStore.getState();
-    expect(layout.activeBottomDrawerTab).toBe('analysis');
-    expect(layout.activeAnalysisSubTab).toBe('plot');
-    expect(layout.bottomDrawerCollapsed).toBe(false);
+    expect(layout.activeResultsTab).toBe('plot');
+    expect(layout.resultsCollapsed).toBe(false);
     expect(layout.drawerHasUnreadResults).toBe(false);
   });
 

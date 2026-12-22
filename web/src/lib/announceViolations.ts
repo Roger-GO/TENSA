@@ -12,12 +12,11 @@ import { toast } from '@/lib/toast';
 import { collectViolations, summarizeViolations } from '@/lib/violations';
 import { useLayoutStore } from '@/store/layout';
 
-/** Open the bottom drawer on the Violations tab, leaving the full-space results view if it is up. */
+/** Open the Results bar on Violations, leaving the whole-window view if it is up. */
 export function showViolations(): void {
   const layout = useLayoutStore.getState();
   layout.setResultsViewActive(false);
-  layout.setActiveBottomDrawerTab('violations');
-  layout.setBottomDrawerCollapsed(false);
+  layout.showResultsTab('violations');
 }
 
 export function announceViolations(

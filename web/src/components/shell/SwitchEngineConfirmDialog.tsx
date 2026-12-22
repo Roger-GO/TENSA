@@ -10,12 +10,12 @@ import { engineLabel } from '@/lib/engines';
 
 /**
  * SwitchEngineConfirmDialog. Destructive-confirmation modal shown when the
- * user picks another engine in the top-bar engine picker with a case open: a
+ * user opens the case with another engine from the workspace menu: a
  * session belongs to one engine, so switching ends the session and closes the
  * case with it, as Change case does. Sibling of `ChangeCaseConfirmDialog`,
  * same markup and wiring, and like it the dialog says what goes besides the
  * case: the runs in History and the power flows kept for comparison. It owns
- * no logic beyond cancel / confirm; the caller (`EnginePicker`) runs the
+ * no logic beyond cancel / confirm; the caller (`WorkspaceMenu`) runs the
  * switch on confirm, and says where the focus goes back to.
  */
 export interface SwitchEngineConfirmDialogProps {

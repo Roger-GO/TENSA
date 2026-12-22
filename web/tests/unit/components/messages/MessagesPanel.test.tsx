@@ -529,12 +529,12 @@ describe('<MessagesPanel /> generators past a limit that no warning names', () =
     const user = userEvent.setup();
     fill([message({ seq: 1 })]);
     powerFlow(false);
-    useLayoutStore.setState({ activeBottomDrawerTab: 'messages', activeAnalysisSubTab: 'eig' });
+    useLayoutStore.setState({ activeResultsTab: 'messages', rightSidebarTab: 'properties' });
     render(<MessagesPanel />);
 
     await user.click(screen.getByRole('button', { name: 'Power flow options' }));
-    expect(useLayoutStore.getState().activeBottomDrawerTab).toBe('analysis');
-    expect(useLayoutStore.getState().activeAnalysisSubTab).toBe('pf');
+    expect(useLayoutStore.getState().rightSidebarTab).toBe('analysis');
+    expect(useLayoutStore.getState().rightInspectorCollapsed).toBe(false);
     expect(usePflowOptionsStore.getState().options).toEqual(DEFAULT_PFLOW_OPTIONS);
   });
 

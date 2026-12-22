@@ -249,10 +249,10 @@ describe('<TopBar /> — v3 Unit 2 pane toggles', () => {
     expect(drawerIdx).toBeLessThan(themeIdx);
   });
 
-  it('drawer toggle surfaces the unread dot when drawerHasUnreadResults is set', () => {
+  it('the toggle of the Results bar surfaces the unread dot when drawerHasUnreadResults is set', () => {
     useLayoutStore.setState({ drawerHasUnreadResults: true });
     render(<TopBar />);
-    expect(screen.getByTestId('top-bar-toggle-drawer-unread-dot')).toBeInTheDocument();
+    expect(screen.getByTestId('top-bar-toggle-results-unread-dot')).toBeInTheDocument();
   });
 });
 

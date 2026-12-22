@@ -313,7 +313,7 @@ describe('AppShell — layout state persistence', () => {
     useLayoutStore.setState({ bottomDrawerHeightPct: 40, bottomDrawerCollapsed: false });
     render(<AppShell />);
     expect(share('app-shell-bottom-drawer-panel')).toBe(40);
-    expect(share('app-shell-top-row-panel')).toBe(60);
+    expect(share('app-shell-top-row-panel')).toBe(56);
   });
 
   it('opens a drawer the store keeps shut at its tab strip', () => {
@@ -337,7 +337,7 @@ describe('AppShell — layout state persistence', () => {
           ...DEFAULT_LAYOUT,
           bottomDrawerCollapsed: true,
           bottomDrawerHeightPct: 50,
-          activeBottomDrawerTab: 'analysis',
+          activeBottomDrawerTab: 'generators',
         },
         version: 0,
       }),
@@ -345,7 +345,7 @@ describe('AppShell — layout state persistence', () => {
     await useLayoutStore.persist.rehydrate();
     expect(useLayoutStore.getState().bottomDrawerCollapsed).toBe(true);
     expect(useLayoutStore.getState().bottomDrawerHeightPct).toBe(50);
-    expect(useLayoutStore.getState().activeBottomDrawerTab).toBe('analysis');
+    expect(useLayoutStore.getState().activeBottomDrawerTab).toBe('generators');
   });
 
   it('falls back to defaults when localStorage holds malformed JSON', async () => {
@@ -419,8 +419,8 @@ describe('AppShell — the panels after the results view', () => {
     render(<AppShell />);
     expect(shareOf('app-shell-bottom-drawer-panel')).toBe(30);
     // Dragged up two steps of the keyboard, which the store keeps.
-    step('Resize bottom drawer', 'ArrowUp');
-    step('Resize bottom drawer', 'ArrowUp');
+    step('Resize System bar', 'ArrowUp');
+    step('Resize System bar', 'ArrowUp');
     expect(shareOf('app-shell-bottom-drawer-panel')).toBe(40);
     expect(useLayoutStore.getState().bottomDrawerHeightPct).toBe(40);
 
@@ -494,7 +494,7 @@ describe('AppShell — the width a hidden panel opens to', () => {
     layOutPanels();
     render(<AppShell />);
     step('Resize left sidebar', 'ArrowRight');
-    step('Resize canvas and inspector', 'ArrowLeft');
+    step('Resize right sidebar', 'ArrowLeft');
     expect(useLayoutStore.getState().leftSidebarWidthPct).toBe(25);
     expect(useLayoutStore.getState().rightInspectorWidthPct).toBe(30);
     // Hidden, they are no width to come back to.
@@ -551,13 +551,15 @@ describe('AppShell — dividers between the panels', () => {
     const dividers = screen.getAllByRole('separator');
     expect(dividers.map((d) => d.getAttribute('aria-label'))).toEqual([
       'Resize left sidebar',
-      'Resize canvas and inspector',
-      'Resize bottom drawer',
+      'Resize Results bar',
+      'Resize System bar',
+      'Resize right sidebar',
     ]);
     expect(dividers.map((d) => d.getAttribute('aria-orientation'))).toEqual([
       'vertical',
-      'vertical',
       'horizontal',
+      'horizontal',
+      'vertical',
     ]);
     for (const divider of dividers) expect(divider.tabIndex).toBe(0);
   });

@@ -94,14 +94,14 @@ describe('<InFlightChip />', () => {
 
   it('clicking the chip opens the Activity panel', async () => {
     const user = userEvent.setup();
-    useLayoutStore.setState({ bottomDrawerCollapsed: true });
+    useLayoutStore.setState({ resultsCollapsed: true });
     seedJob({ id: 'j1', kind: 'pflow', status: 'running' });
     render(<InFlightChip />);
 
     await user.click(screen.getByTestId('in-flight-chip'));
     const layout = useLayoutStore.getState();
-    expect(layout.activeBottomDrawerTab).toBe('activity');
+    expect(layout.activeResultsTab).toBe('activity');
     expect(layout.activityPanelTab).toBe('active');
-    expect(layout.bottomDrawerCollapsed).toBe(false);
+    expect(layout.resultsCollapsed).toBe(false);
   });
 });

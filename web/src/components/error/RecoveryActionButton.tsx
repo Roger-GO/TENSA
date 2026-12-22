@@ -88,8 +88,8 @@ function useRecoveryHandler(
   });
   const setActiveRoutine = useRunModeStore((s) => s.setActiveRoutine);
   const setSubMode = useAnalyzeStore((s) => s.setSubMode);
-  const setActiveBottomDrawerTab = useLayoutStore((s) => s.setActiveBottomDrawerTab);
-  const setBottomDrawerCollapsed = useLayoutStore((s) => s.setBottomDrawerCollapsed);
+  const showRightSidebarTab = useLayoutStore((s) => s.showRightSidebarTab);
+  const showResultsTab = useLayoutStore((s) => s.showResultsTab);
   const showLeftSidebarTab = useLayoutStore((s) => s.showLeftSidebarTab);
   const setActivityPanelCollapsed = useLayoutStore((s) => s.setActivityPanelCollapsed);
   const setActivityPanelTab = useLayoutStore((s) => s.setActivityPanelTab);
@@ -119,6 +119,7 @@ function useRecoveryHandler(
         onActivate: () => {
           setActiveRoutine('pflow');
           setSubMode('pflow');
+          showRightSidebarTab('analysis');
           runPflow();
         },
         pending: pflowRunning,
@@ -139,8 +140,7 @@ function useRecoveryHandler(
       return {
         onActivate: () => {
           setSubMode('se');
-          setActiveBottomDrawerTab('analysis');
-          setBottomDrawerCollapsed(false);
+          showRightSidebarTab('analysis');
         },
         pending: false,
       };
@@ -162,6 +162,7 @@ function useRecoveryHandler(
         onActivate: () => {
           setActivityPanelCollapsed(false);
           setActivityPanelTab('active');
+          showResultsTab('activity');
           if (jobId !== undefined) setSelectedJobId(jobId);
         },
         pending: false,

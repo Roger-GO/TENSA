@@ -668,16 +668,31 @@ describe('useCommandRegistry — v3 Unit 2 view commands', () => {
     expect(useLayoutStore.getState().rightInspectorCollapsed).toBe(true);
   });
 
-  it('view.toggleBottomDrawer action toggles AND clears the unread bit', () => {
+  it('opens and closes the System bar, and leaves the Results bar as it was', () => {
     useLayoutStore.setState({
       drawerHasUnreadResults: true,
+      resultsCollapsed: true,
       bottomDrawerCollapsed: true,
     });
     const { result } = renderHook(() => useCommandRegistry(), { wrapper });
     const cmd = result.current.find((c) => c.id === 'view.toggleBottomDrawer');
     cmd?.action();
     expect(useLayoutStore.getState().bottomDrawerCollapsed).toBe(false);
+    expect(useLayoutStore.getState().resultsCollapsed).toBe(true);
+    expect(useLayoutStore.getState().drawerHasUnreadResults).toBe(true);
+    cmd?.action();
+    expect(useLayoutStore.getState().bottomDrawerCollapsed).toBe(true);
+  });
+
+  it('opens and closes the Results bar, and opening it clears its unread mark', () => {
+    useLayoutStore.setState({ drawerHasUnreadResults: true, resultsCollapsed: true });
+    const { result } = renderHook(() => useCommandRegistry(), { wrapper });
+    const cmd = result.current.find((c) => c.id === 'view.toggleResults');
+    cmd?.action();
+    expect(useLayoutStore.getState().resultsCollapsed).toBe(false);
     expect(useLayoutStore.getState().drawerHasUnreadResults).toBe(false);
+    cmd?.action();
+    expect(useLayoutStore.getState().resultsCollapsed).toBe(true);
   });
 });
 
@@ -828,19 +843,19 @@ describe('useCommandRegistry: Open Messages command', () => {
     expect(cmd?.keywords).toEqual(expect.arrayContaining(['warnings', 'errors', 'log']));
   });
 
-  it('opens the drawer on the Messages tab, from the results view or a collapsed drawer', () => {
+  it('opens the Results bar on the Messages tab, from the results view or a closed bar', () => {
     useLayoutStore.setState({
-      bottomDrawerCollapsed: true,
+      resultsCollapsed: true,
       resultsViewActive: true,
-      activeBottomDrawerTab: 'buses',
+      activeResultsTab: 'plot',
       drawerHasUnreadResults: true,
     });
     const { result } = renderHook(() => useCommandRegistry(), { wrapper });
     result.current.find((c) => c.id === 'view.openMessages')?.action();
 
     const layout = useLayoutStore.getState();
-    expect(layout.activeBottomDrawerTab).toBe('messages');
-    expect(layout.bottomDrawerCollapsed).toBe(false);
+    expect(layout.activeResultsTab).toBe('messages');
+    expect(layout.resultsCollapsed).toBe(false);
     expect(layout.resultsViewActive).toBe(false);
     expect(layout.drawerHasUnreadResults).toBe(false);
   });
@@ -899,12 +914,11 @@ describe('useCommandRegistry: Compare power flows command', () => {
     expect(result.current.find((c) => c.id === 'view.comparePflow')).toBeUndefined();
   });
 
-  it('opens the drawer on the Compare sub-tab once there is a result', () => {
+  it('opens the Results bar on the comparison once there is a result', () => {
     usePflowHistoryStore.getState().record(PF, { caseName: 'ieee14', names: NO_ELEMENT_NAMES });
     useLayoutStore.setState({
-      bottomDrawerCollapsed: true,
-      activeBottomDrawerTab: 'buses',
-      activeAnalysisSubTab: 'plot',
+      resultsCollapsed: true,
+      activeResultsTab: 'plot',
       drawerHasUnreadResults: true,
     });
     const { result } = renderHook(() => useCommandRegistry(), { wrapper });
@@ -915,9 +929,9 @@ describe('useCommandRegistry: Compare power flows command', () => {
     cmd?.action();
 
     const layout = useLayoutStore.getState();
-    expect(layout.activeBottomDrawerTab).toBe('analysis');
-    expect(layout.activeAnalysisSubTab).toBe('compare');
-    expect(layout.bottomDrawerCollapsed).toBe(false);
+    expect(layout.activeResultsTab).toBe('pf');
+    expect(layout.pflowCompareOpen).toBe(true);
+    expect(layout.resultsCollapsed).toBe(false);
     expect(layout.drawerHasUnreadResults).toBe(false);
   });
 });
@@ -1048,81 +1062,27 @@ describe('useCommandRegistry — v3 Unit 14 auto-route on Run', () => {
     });
   }
 
-  it('Run EIG sets activeBottomDrawerTab=analysis + activeAnalysisSubTab=eig', () => {
-    withConvergedPf();
-    const { result } = renderHook(() => useCommandRegistry(), { wrapper });
-    const cmd = result.current.find((c) => c.id === 'run.eig');
-    expect(cmd).toBeDefined();
-    act(() => cmd?.action());
-    const layout = useLayoutStore.getState();
-    expect(layout.activeBottomDrawerTab).toBe('analysis');
-    expect(layout.activeAnalysisSubTab).toBe('eig');
-  });
-
-  it('Run TDS sets the analysis sub-tab to tds', () => {
-    withConvergedPf();
-    const { result } = renderHook(() => useCommandRegistry(), { wrapper });
-    const cmd = result.current.find((c) => c.id === 'run.tds');
-    act(() => cmd?.action());
-    const layout = useLayoutStore.getState();
-    expect(layout.activeBottomDrawerTab).toBe('analysis');
-    expect(layout.activeAnalysisSubTab).toBe('tds');
-  });
-
-  it('with drawer NOT collapsed, drawerHasUnreadResults stays false', () => {
-    withConvergedPf();
-    useLayoutStore.setState({ bottomDrawerCollapsed: false });
-    const { result } = renderHook(() => useCommandRegistry(), { wrapper });
-    const cmd = result.current.find((c) => c.id === 'run.eig');
-    act(() => cmd?.action());
-    const layout = useLayoutStore.getState();
-    expect(layout.activeBottomDrawerTab).toBe('analysis');
-    expect(layout.activeAnalysisSubTab).toBe('eig');
-    expect(layout.drawerHasUnreadResults).toBe(false);
-    expect(layout.bottomDrawerCollapsed).toBe(false);
-  });
-
-  it('with drawer COLLAPSED, a run from the top bar leaves it collapsed and flips the unread bit', () => {
-    withConvergedPf();
-    useLayoutStore.setState({ bottomDrawerCollapsed: true });
-    const { result } = renderHook(() => useCommandRegistry(), { wrapper });
-    const cmd = result.current.find((c) => c.id === 'run.tds');
-    act(() => cmd?.action());
-    const layout = useLayoutStore.getState();
-    expect(layout.activeBottomDrawerTab).toBe('analysis');
-    expect(layout.activeAnalysisSubTab).toBe('tds');
-    expect(layout.drawerHasUnreadResults).toBe(true);
-    // Critical: the drawer stays collapsed — the badge replaces the
-    // auto-expand per F-DESIGN-5.
-    expect(layout.bottomDrawerCollapsed).toBe(true);
-  });
-
-  it('with drawer COLLAPSED, a routine that runs from its tab of the drawer opens the drawer', () => {
-    // EIG, CPF and SE are started by the Run button of their tab, which is
-    // also where the result shows: a drawer at its tabs would show neither.
-    withConvergedPf();
-    useLayoutStore.setState({ bottomDrawerCollapsed: true });
-    const { result } = renderHook(() => useCommandRegistry(), { wrapper });
-    const cmd = result.current.find((c) => c.id === 'run.cpf');
-    act(() => cmd?.action());
-    const layout = useLayoutStore.getState();
-    expect(layout.activeBottomDrawerTab).toBe('analysis');
-    expect(layout.activeAnalysisSubTab).toBe('cpf');
-    expect(layout.bottomDrawerCollapsed).toBe(false);
-    expect(layout.drawerHasUnreadResults).toBe(false);
-  });
-
-  it('Run PFlow sets activeBottomDrawerTab=analysis + activeAnalysisSubTab=pf', () => {
-    useLayoutStore.setState({ activeAnalysisSubTab: 'eig' });
-    const { result } = renderHook(() => useCommandRegistry(), { wrapper });
-    const cmd = result.current.find((c) => c.id === 'run.pflow');
-    act(() => cmd?.action());
-    const layout = useLayoutStore.getState();
-    // The PF sub-tab holds the power-flow options and the system summary,
-    // so choosing PF opens it the way choosing TDS opens the TDS one.
-    expect(layout.activeBottomDrawerTab).toBe('analysis');
-    expect(layout.activeAnalysisSubTab).toBe('pf');
-  });
+  it.each(['run.pflow', 'run.tds', 'run.eig', 'run.cpf'])(
+    '%s opens the Analysis tab of a closed right sidebar and moves neither bar',
+    (id) => {
+      withConvergedPf();
+      useLayoutStore.setState({
+        rightInspectorCollapsed: true,
+        rightSidebarTab: 'properties',
+        resultsCollapsed: true,
+        bottomDrawerCollapsed: true,
+      });
+      const { result } = renderHook(() => useCommandRegistry(), { wrapper });
+      const cmd = result.current.find((c) => c.id === id);
+      expect(cmd).toBeDefined();
+      act(() => cmd?.action());
+      const layout = useLayoutStore.getState();
+      expect(layout.rightSidebarTab).toBe('analysis');
+      expect(layout.rightInspectorCollapsed).toBe(false);
+      expect(layout.resultsCollapsed).toBe(true);
+      expect(layout.bottomDrawerCollapsed).toBe(true);
+    },
+  );
 
   it('Run PFlow leaves the Analyze sub-mode alone (the PF tab is layout-only)', () => {
     useAnalyzeStore.setState({ subMode: 'eig' });
@@ -1192,14 +1152,15 @@ describe('useCommandRegistry: the Run commands run', () => {
   ] as const)('%s opens its tab and asks the Run button there to start it', (id, routine) => {
     convergedPf();
     run(id);
-    expect(useLayoutStore.getState().activeAnalysisSubTab).toBe(routine);
+    expect(useLayoutStore.getState().rightSidebarTab).toBe('analysis');
+    expect(useAnalyzeStore.getState().subMode).toBe(routine);
     expect(useRunModeStore.getState().runRequest).toEqual({ routine });
   });
 
   it('does not start a routine that cannot run, and says why', () => {
     // No converged power flow: CPF has no operating point to start from.
     const warning = vi.spyOn(toast, 'warning').mockReturnValue('id');
-    useLayoutStore.setState({ bottomDrawerCollapsed: true });
+    useLayoutStore.setState({ rightInspectorCollapsed: true, rightSidebarTab: 'properties' });
     run('run.cpf');
     expect(useRunModeStore.getState().runRequest).toBeNull();
     expect(warning).toHaveBeenCalledWith('Continuation power flow (CPF) was not started', {
@@ -1207,8 +1168,9 @@ describe('useCommandRegistry: the Run commands run', () => {
       duration: 8000,
     });
     // Its tab is opened all the same: the reason and the way out of it are there.
-    expect(useLayoutStore.getState().bottomDrawerCollapsed).toBe(false);
-    expect(useLayoutStore.getState().activeAnalysisSubTab).toBe('cpf');
+    expect(useLayoutStore.getState().rightInspectorCollapsed).toBe(false);
+    expect(useLayoutStore.getState().rightSidebarTab).toBe('analysis');
+    expect(useAnalyzeStore.getState().subMode).toBe('cpf');
   });
 
   it('says why a power flow cannot start after a time-domain run, and asks for none', () => {

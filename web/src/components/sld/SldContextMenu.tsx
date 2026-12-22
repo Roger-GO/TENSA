@@ -219,11 +219,7 @@ function PlotVoltageItem({ busIdx }: { busIdx: string }) {
     if (runId === null) return;
     const selected = usePlotStore.getState().selectedByRun[runId] ?? new Set<string>();
     usePlotStore.getState().setSelection(runId, new Set([...selected, column]));
-    const layout = useLayoutStore.getState();
-    layout.setActiveBottomDrawerTab('analysis');
-    layout.setActiveAnalysisSubTab('plot');
-    layout.setBottomDrawerCollapsed(false);
-    layout.clearDrawerUnread();
+    useLayoutStore.getState().showResultsTab('plot');
   };
 
   return (

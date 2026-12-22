@@ -28,12 +28,28 @@
  * command that gives an `unavailableReason`, which the menu keeps,
  * greyed out with the reason under it (`useMenuCommands()`).
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { TopBarMenu, TopBarMenuItem, TopBarMenuSeparator } from './TopBarMenu';
 import { LazyMount } from '@/components/ui/Lazy';
 import { lazyNamed } from '@/lib/lazyNamed';
 import { BundleImportDialog } from '@/components/bundle/BundleImportDialog';
 import { useMenuCommands, subscribePaletteDialog } from '@/lib/commands';
+import { startSessionOver } from '@/api/useSessionRecovery';
+import { useSessionStore } from '@/store/session';
+import { useCaseStore } from '@/store/case';
+import { usePflowStore } from '@/store/pflow';
+import { useRunsStore } from '@/store/runs';
+import { useSweepStore } from '@/store/sweep';
+import { hasUnsavedEdits, useEditJournalStore } from '@/store/editJournal';
+import { engineLabel } from '@/lib/engines';
+import { toast } from '@/lib/toast';
+
+const SwitchEngineConfirmDialog = lazyNamed(
+  () => import('@/components/shell/SwitchEngineConfirmDialog'),
+  'SwitchEngineConfirmDialog',
+  'overlay',
+);
 
 // The save, PMU and profile-import dialogs are separate chunks, fetched the
 // first time each opens.
@@ -74,8 +90,101 @@ const TESTID_BY_ID: Record<string, string> = {
   'clone.save-as': 'topbar-menu-workspace-clone-save-as',
 };
 
+/** Items for opening the current case with another home engine. */
+function useOpenCaseWithEngine(): { items: ReactNode[]; dialog: ReactNode } {
+  const engines = useSessionStore((s) => s.engines);
+  const engine = useSessionStore((s) => s.engine);
+  const caseOpen = useCaseStore((s) => s.selection !== null);
+  const live = useSessionStore(
+    (s) => s.sessionId !== null && !s.recoveryInProgress && !s.recoveryFailed,
+  );
+  const awaiting = useSessionStore((s) => s.previousEngine !== null);
+  const pflowRunning = usePflowStore((s) => s.isRunning);
+  const cloneEdits = useCaseStore((s) => s.cloneUndoDepth > 0 || s.cloneRedoDepth > 0);
+  const journalEdits = useEditJournalStore(() => hasUnsavedEdits());
+  const runStreaming = useRunsStore((s) =>
+    Object.values(s.runs).some((r) => r.state === 'starting' || r.state === 'streaming'),
+  );
+  const sweepRunning = useSweepStore((s) =>
+    Object.values(s.sweeps).some((w) => w.state === 'pending' || w.state === 'running'),
+  );
+  const [pending, setPending] = useState<string | null>(null);
+  const [releasing, setReleasing] = useState(false);
+  const anchor = useRef<HTMLSpanElement>(null);
+  const blocked =
+    releasing || awaiting
+      ? 'Switching engine. Wait for the new session.'
+      : !live
+        ? 'Waiting for a session to start.'
+        : pflowRunning
+          ? 'Wait for power flow to finish.'
+          : null;
+
+  const release = (name: string) => {
+    setReleasing(true);
+    void startSessionOver(name).finally(() => setReleasing(false));
+  };
+  const stillAvailable = (name: string): boolean => {
+    const entry = useSessionStore.getState().engines?.engines.find((e) => e.name === name);
+    if (entry?.available === true) return true;
+    toast.error(`Could not switch to ${engineLabel(name)}`, {
+      description: entry?.unavailable_reason ?? 'The server no longer lists this engine.',
+    });
+    return false;
+  };
+  const choose = (name: string) => {
+    if (blocked !== null || !stillAvailable(name)) return;
+    setPending(name);
+  };
+  const items = caseOpen
+    ? (engines?.engines ?? [])
+        .filter(
+          (entry) =>
+            entry.available && entry.name !== engine && (entry as { home?: boolean }).home === true,
+        )
+        .map((entry) => (
+          <TopBarMenuItem
+            key={entry.name}
+            testId={`topbar-menu-workspace-open-with-${entry.name}`}
+            title="Open this case with another engine. This is needed only for editing and for the routines that engine alone has."
+            note="Needed only for editing and for the routines this engine alone has."
+            unavailableReason={blocked ?? undefined}
+            onClick={() => choose(entry.name)}
+          >
+            {`Open this case with ${engineLabel(entry.name)}...`}
+          </TopBarMenuItem>
+        ))
+    : [];
+  return {
+    items,
+    dialog: (
+      <span ref={anchor} className="contents">
+        <LazyMount when={pending !== null} onLoadFailed={() => setPending(null)}>
+          <SwitchEngineConfirmDialog
+            engine={pending}
+            unsavedEdits={cloneEdits || journalEdits}
+            runUnderWay={runStreaming || sweepRunning}
+            onCancel={() => setPending(null)}
+            onConfirm={() => {
+              const name = pending;
+              setPending(null);
+              if (name !== null && stillAvailable(name)) release(name);
+            }}
+            returnFocus={() =>
+              anchor.current?.ownerDocument
+                .querySelector<HTMLButtonElement>('[data-testid="topbar-menu-workspace-trigger"]')
+                ?.focus()
+            }
+          />
+        </LazyMount>
+      </span>
+    ),
+  };
+}
+
 export function WorkspaceMenu() {
   const commands = useMenuCommands();
+  const openWith = useOpenCaseWithEngine();
   const workspaceCommands = commands.filter((c) => c.group === 'workspace');
   // Save parameter edits as case is declared in the Edit group, because it follows the
   // edits made in Edit mode, but it is a save, and the Workspace menu is where a
@@ -144,7 +253,9 @@ export function WorkspaceMenu() {
             </TopBarMenuItem>,
           ];
         })}
+        {openWith.items}
       </TopBarMenu>
+      {openWith.dialog}
       <LazyMount
         when={saveOpen || exportOpen}
         onLoadFailed={() => {

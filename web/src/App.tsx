@@ -17,6 +17,8 @@ import { RunMenu } from '@/components/shell/RunMenu';
 import { ExportMenu } from '@/components/shell/ExportMenu';
 import { SldLayoutSkeleton } from '@/components/sld/SldLayoutSkeleton';
 import { BottomDrawer } from '@/components/shell/BottomDrawer';
+import { ResultsDrawer } from '@/components/shell/ResultsDrawer';
+import { RightSidebar } from '@/components/shell/RightSidebar';
 import { ResultsView } from '@/components/shell/ResultsView';
 import { EmptyState, FolderIcon } from '@/components/ui/EmptyState';
 import { KeptResultsNote } from '@/components/history/KeptResultsNote';
@@ -49,7 +51,7 @@ import { useNetworkMatrixStore } from '@/store/networkMatrix';
 import { useModelDocStore } from '@/store/modelDoc';
 import { CompareViewHost } from '@/components/compare/CompareViewHost';
 import { ComponentDropZone } from '@/components/sld/ComponentDropZone';
-import { LazyMount, LoadingPanel } from '@/components/ui/Lazy';
+import { LazyMount } from '@/components/ui/Lazy';
 import { lazyNamed } from '@/lib/lazyNamed';
 
 // Code split out of the first load: the diagram (React Flow and the layout
@@ -58,10 +60,6 @@ import { lazyNamed } from '@/lib/lazyNamed';
 // Add element panel when an element is first added, and the snapshot and Example
 // cases dialogs when one is first opened.
 const SldCanvas = lazyNamed(() => import('@/components/sld/SldCanvas'), 'SldCanvas');
-const RightInspector = lazyNamed(
-  () => import('@/components/inspector/RightInspector'),
-  'RightInspector',
-);
 const AddElementPanel = lazyNamed(
   () => import('@/components/elements/AddElementPanel'),
   'AddElementPanel',
@@ -431,12 +429,9 @@ export function App() {
           }
           leftSidebar={<LeftSidebar />}
           canvas={<CanvasSlot />}
-          rightInspector={
-            <Suspense fallback={<LoadingPanel />}>
-              <RightInspector />
-            </Suspense>
-          }
+          rightInspector={<RightSidebar />}
           bottomDrawer={<BottomDrawer />}
+          resultsDrawer={<ResultsDrawer />}
           resultsView={<ResultsView />}
           dockOverlay={
             <>

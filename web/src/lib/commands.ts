@@ -48,6 +48,7 @@ import { usePflowHistoryStore } from '@/store/pflowHistory';
 import { useRunModeStore } from '@/store/runMode';
 import { useRunsStore } from '@/store/runs';
 import { useAnalyzeStore } from '@/store/analyze';
+import { useAnalysesStore } from '@/store/analyses';
 import { useSweepStore } from '@/store/sweep';
 import { useCommandPaletteStore } from '@/store/commandPalette';
 import { useExampleCasesStore } from '@/store/exampleCases';
@@ -230,6 +231,12 @@ function useCommandSets(): CommandSets {
   // kept), a time-domain run or the eigenvalues. Booleans, so a streamed frame
   // does not re-render consumers.
   const hasRuns = useRunsStore((s) => Object.keys(s.runs).length > 0);
+  const tdsRunCount = useRunsStore(
+    (s) =>
+      Object.values(s.runs).filter((run) => run.state !== 'starting' && run.state !== 'streaming')
+        .length,
+  );
+  const analysisRunCount = useAnalysesStore((s) => Object.keys(s.runs).length);
   const hasEigResult = useAnalyzeStore((s) => s.eigResult !== null);
   const hasReportContent = lastPfRun !== null || hasPflowHistory || hasRuns || hasEigResult;
   const activeRoutine = useRunModeStore((s) => s.activeRoutine);
@@ -389,40 +396,13 @@ function useCommandSets(): CommandSets {
   return useMemo<CommandSets>(() => {
     const handleSelectRoutine = (routine: RunRoutine, opts?: { cpfSubMode?: 'nose' | 'qv' }) => {
       setActiveRoutine(routine);
-      if (routine === 'eig') {
-        setAnalyzeSubMode('eig');
-      } else if (routine === 'cpf') {
+      if (routine === 'eig') setAnalyzeSubMode('eig');
+      else if (routine === 'cpf') {
         setAnalyzeSubMode('cpf');
-        // Default the CPF sub-tab to the nose-curve flow unless the
-        // caller asked for the QV variant (``run.cpfQv``).
         setActiveCpfSubMode(opts?.cpfSubMode ?? 'nose');
-      } else if (routine === 'se') {
-        setAnalyzeSubMode('se');
-      }
-      // v3 Unit 14 auto-route — every Run command also points the
-      // BottomDrawer at the matching Analysis sub-tab. Per the
-      // F-DESIGN-5 resolution: write the layout fields unconditionally
-      // (so opening the drawer later lands on the right sub-tab) but
-      // ONLY auto-expand the drawer if it's already open. If it's
-      // collapsed, flip the unread bit so the BottomDrawerToggle
-      // badges a dot — the user opens the drawer at their pace and
-      // the click clears the badge atomically.
-      const layout = useLayoutStore.getState();
-      layout.setActiveBottomDrawerTab('analysis');
-      // ``sweep`` isn't an AnalysisSubTab value: it is a dialog. For it
-      // we leave activeAnalysisSubTab alone (its last-set value will
-      // surface when the user opens the drawer) but still flip the
-      // unread bit so the user knows results arrived. The power flow's
-      // tab is ``pf`` (its options and the system summary); for
-      // tds/eig/cpf/se the routine name maps 1:1 to the AnalysisSubTab id.
-      if (routine === 'pflow') {
-        layout.setActiveAnalysisSubTab('pf');
-      } else if (routine === 'tds' || routine === 'eig' || routine === 'cpf' || routine === 'se') {
-        layout.setActiveAnalysisSubTab(routine);
-      }
-      if (layout.bottomDrawerCollapsed) {
-        layout.setDrawerHasUnreadResults(true);
-      }
+      } else if (routine === 'se') setAnalyzeSubMode('se');
+      // Every routine with options is set up in the right sidebar.
+      useLayoutStore.getState().showRightSidebarTab('analysis');
     };
 
     // Select a routine and start it, which is what "Run ..." says. The run is
@@ -431,16 +411,7 @@ function useCommandSets(): CommandSets {
     // notice, with its tab opened on the reason and the way out of it.
     const runRoutine = (routine: RunRoutine, opts?: { cpfSubMode?: 'nose' | 'qv' }) => {
       handleSelectRoutine(routine, opts);
-      const layout = useLayoutStore.getState();
-      // EIG, CPF and SE are run from their tab of the drawer, which is also
-      // where the result shows: a drawer at its tabs is opened for them. PF
-      // and TDS run from the top bar and leave the drawer as it is.
-      const inDrawer = routine === 'eig' || routine === 'cpf' || routine === 'se';
-      const showTab = () => {
-        if (!inDrawer || !layout.bottomDrawerCollapsed) return;
-        layout.setBottomDrawerCollapsed(false);
-        layout.clearDrawerUnread();
-      };
+      const showTab = () => useLayoutStore.getState().showRightSidebarTab('analysis');
       const readiness = runReadinessNow(routine);
       if (!readiness.ready) {
         showTab();
@@ -848,14 +819,7 @@ function useCommandSets(): CommandSets {
           'Opens Analysis, then CPF, on the QV curve. Pick the bus there and press Run: nothing is run before that.',
         group: 'run',
         keywords: ['cpf', 'qv', 'qv curve', 'reactive', 'voltage stability', 'bus', 'q margin'],
-        action: () => {
-          handleSelectRoutine('cpf', { cpfSubMode: 'qv' });
-          const layout = useLayoutStore.getState();
-          if (layout.bottomDrawerCollapsed) {
-            layout.setBottomDrawerCollapsed(false);
-            layout.clearDrawerUnread();
-          }
-        },
+        action: () => handleSelectRoutine('cpf', { cpfSubMode: 'qv' }),
       },
       // Esc. Stops the streaming time-domain run the way the Abort button does.
       // Only offered while a run can be stopped, so Esc does nothing otherwise,
@@ -1017,18 +981,29 @@ function useCommandSets(): CommandSets {
       },
       {
         id: 'view.toggleBottomDrawer',
-        label: 'Toggle bottom drawer',
+        label: 'Toggle System bar',
         group: 'view',
         keywords: ['drawer', 'bottom', 'panel', 'toggle', 'show', 'hide', 'results', 'data'],
-        action: () => {
-          // Toggle + clear unread atomically so opening the drawer
-          // via ⌘J dismisses the unread-results dot the same way a
-          // mouse click on the BottomDrawerToggle does.
-          const { toggleBottomDrawer, clearDrawerUnread } = useLayoutStore.getState();
-          toggleBottomDrawer();
-          clearDrawerUnread();
-        },
+        action: () => useLayoutStore.getState().toggleBottomDrawer(),
         shortcut: SHORTCUTS.toggleBottomDrawer,
+      },
+      {
+        id: 'view.toggleResults',
+        label: 'Toggle Results bar',
+        group: 'view',
+        keywords: ['results', 'bar', 'panel', 'toggle', 'show', 'hide'],
+        action: () => useLayoutStore.getState().toggleResults(),
+        shortcut: 'ctrl+shift+j, meta+shift+j',
+      },
+      {
+        id: 'view.openAnalysis',
+        label: 'Analysis: choose the analysis and the engines',
+        description:
+          'Opens the Analysis tab of the right sidebar, where an analysis is set up and run.',
+        group: 'view',
+        keywords: ['analysis', 'engines', 'setup', 'run', 'sidebar'],
+        action: () => useLayoutStore.getState().showRightSidebarTab('analysis'),
+        focusAfter: () => document.querySelector('[data-testid="right-sidebar-tab-analysis"]'),
       },
       {
         id: 'view.toggleRightInspector',
@@ -1053,12 +1028,9 @@ function useCommandSets(): CommandSets {
         keywords: ['activity', 'jobs', 'running', 'progress', 'panel', 'drawer', 'tasks'],
         action: () => {
           const layout = useLayoutStore.getState();
-          layout.setActiveBottomDrawerTab('activity');
           layout.setActivityPanelTab('active');
-          layout.setBottomDrawerCollapsed(false);
-          layout.clearDrawerUnread();
+          layout.showResultsTab('activity');
         },
-        shortcut: 'meta+shift+j, ctrl+shift+j',
       },
       // What ANDES said while a command ran: opens the BottomDrawer onto the
       // Messages tab (warnings and errors first). Always opens, like Activity.
@@ -1070,9 +1042,7 @@ function useCommandSets(): CommandSets {
         action: () => {
           const layout = useLayoutStore.getState();
           layout.setResultsViewActive(false);
-          layout.setActiveBottomDrawerTab('messages');
-          layout.setBottomDrawerCollapsed(false);
-          layout.clearDrawerUnread();
+          layout.showResultsTab('messages');
         },
       },
       // Two of the power flows kept, side by side: opens the BottomDrawer onto
@@ -1146,6 +1116,7 @@ function useCommandSets(): CommandSets {
           'a vs b',
         ],
         action: () => useCompareViewStore.getState().openCompareView(),
+        when: () => tdsRunCount + analysisRunCount >= 2,
       },
       // v3.1 — full-space results view. Toggles
       // ``useLayoutStore.resultsViewActive``, which makes the AppShell
@@ -1627,6 +1598,8 @@ function useCommandSets(): CommandSets {
     reloadDisabled,
     eigBlocked,
     hasPflowHistory,
+    tdsRunCount,
+    analysisRunCount,
     hasReportContent,
     hasEigResult,
     activeRoutineHasRun,

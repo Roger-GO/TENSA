@@ -517,14 +517,11 @@ export function RunButton({ className, defaultVars, defaultTf, defaultH }: RunBu
       onStart: () => {
         // ``RunStream`` already populated the runs slice via
         // ``startRun``. What is left is to show the run where it is plotted,
-        // so the user does not have to find the Plot tab while it streams.
-        // Like the Run menu's commands: a collapsed drawer stays collapsed
-        // and gets the unread dot instead.
+        // so the user does not have to find the Plot tab while it streams:
+        // the user asked for this run, so the Results bar opens on it.
         setTdsStarting(false);
         const layout = useLayoutStore.getState();
-        layout.setActiveBottomDrawerTab('analysis');
-        layout.setActiveAnalysisSubTab('plot');
-        if (layout.bottomDrawerCollapsed) layout.setDrawerHasUnreadResults(true);
+        layout.showResultsTab('plot');
       },
       onDone: (event) => {
         // RunStream marked the run done in the slice; cleanup the stream

@@ -50,6 +50,8 @@ import { useAnalyzeStore } from './analyze';
 import { useUiStore } from './ui';
 import { useReloadedCaseStore } from './reloadedCase';
 import { useExternalOverlaysStore } from './externalOverlays';
+import { useAnalysesStore } from './analyses';
+import { useLayoutStore } from './layout';
 
 // Re-export slices so consumers have one import surface.
 export { useSessionStore } from './session';
@@ -58,12 +60,12 @@ export { usePflowStore } from './pflow';
 export { usePflowOptionsStore } from './pflowOptions';
 export { useRunsStore } from './runs';
 export { useLayoutStore, DEFAULT_LAYOUT, LAYOUT_STORAGE_KEY } from './layout';
-export { BOTTOM_DRAWER_TABS, ANALYSIS_SUB_TABS } from './layout';
+export { BOTTOM_DRAWER_TABS, RESULTS_TABS, RIGHT_SIDEBAR_TABS } from './layout';
 export type { SessionState } from './session';
 export type { CaseState, CaseSelection } from './case';
 export type { PflowState } from './pflow';
 export type { RunsState, RunRecord, RunState, RunConnectionStatus } from './runs';
-export type { LayoutState, BottomDrawerTab, AnalysisSubTab } from './layout';
+export type { LayoutState, BottomDrawerTab, ResultsTab, RightSidebarTab } from './layout';
 export { useExternalOverlaysStore } from './externalOverlays';
 export type { ExternalOverlayTrace, ExternalOverlaysState } from './externalOverlays';
 
@@ -107,6 +109,7 @@ export function wireStoreCascade(): void {
       useJobsStore.getState().clearJobs();
       // The messages are the server session's log; a new session starts with none.
       useMessagesStore.getState().reset();
+      useAnalysesStore.getState().clear();
       if (!state.recoveryInProgress) {
         useCaseStore.getState().clearCase();
         usePflowStore.getState().clearPflow();
@@ -139,6 +142,7 @@ export function wireStoreCascade(): void {
   useCaseStore.subscribe((state) => {
     const next = state.selection;
     if (prevSelection !== next) {
+      useAnalysesStore.getState().clear();
       usePflowStore.getState().clearPflow();
       usePflowOptionsStore.getState().resetForNewCase();
       clearAnalysisResults();
@@ -167,6 +171,20 @@ export function wireStoreCascade(): void {
   // clear them on this transition only do so while they are mounted).
   usePflowStore.subscribe((state, prev) => {
     if (prev.lastRun !== null && state.lastRun === null) clearAnalysisResults();
+  });
+
+  // A finished multi-engine analysis opens on its results. The analysis setup
+  // and the Run button both record their runs here. Marking runs stale after an
+  // edit also replaces this object, but it is not a new result and opens nothing.
+  let previousAnalysisRuns = useAnalysesStore.getState().runs;
+  useAnalysesStore.subscribe((state) => {
+    const finished = Object.entries(state.runs).some(
+      ([routine, run]) =>
+        run !== undefined &&
+        previousAnalysisRuns[routine as keyof typeof state.runs]?.at !== run.at,
+    );
+    if (finished) useLayoutStore.getState().showResultsTab('engines');
+    previousAnalysisRuns = state.runs;
   });
 }
 

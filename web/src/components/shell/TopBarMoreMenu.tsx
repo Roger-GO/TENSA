@@ -38,6 +38,7 @@ const MORE_ITEMS: ReadonlyArray<{ id: string; pane?: true }> = [
   { id: 'view.toggleLeftSidebar', pane: true },
   { id: 'view.toggleRightInspector', pane: true },
   { id: 'view.toggleBottomDrawer', pane: true },
+  { id: 'view.toggleResults', pane: true },
   { id: 'view.toggle-results-view', pane: true },
 ];
 

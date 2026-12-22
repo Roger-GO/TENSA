@@ -18,6 +18,7 @@
  */
 import { Button } from '@/components/ui/button';
 import { useLayoutStore } from '@/store/layout';
+import { useAnalysesStore } from '@/store/analyses';
 import { SHORTCUTS } from '@/lib/shortcuts';
 import { withShortcut } from '@/lib/shortcutFormatter';
 import { cn } from '@/lib/cn';
@@ -29,6 +30,7 @@ export interface ResultsViewToggleProps {
 export function ResultsViewToggle({ className }: ResultsViewToggleProps) {
   const active = useLayoutStore((s) => s.resultsViewActive);
   const toggle = useLayoutStore((s) => s.toggleResultsView);
+  const hasAnalysisResults = useAnalysesStore((s) => Object.keys(s.runs).length > 0);
 
   const tooltip = withShortcut(
     active ? 'Exit results view' : 'Maximize results',
@@ -43,6 +45,7 @@ export function ResultsViewToggle({ className }: ResultsViewToggleProps) {
       onClick={toggle}
       data-testid="top-bar-toggle-results-view"
       data-active={active ? 'true' : 'false'}
+      data-has-analysis-results={hasAnalysisResults ? 'true' : 'false'}
       aria-label={tooltip}
       aria-pressed={active}
       title={tooltip}

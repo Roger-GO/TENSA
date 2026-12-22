@@ -155,8 +155,8 @@ describe('TimeSeriesPlot', () => {
     const user = userEvent.setup();
     useLayoutStore.setState({
       activeBottomDrawerTab: 'buses',
-      activeAnalysisSubTab: 'plot',
-      bottomDrawerCollapsed: true,
+      rightSidebarTab: 'properties',
+      rightInspectorCollapsed: true,
     });
     try {
       const { getByTestId } = render(<TimeSeriesPlot />);
@@ -167,14 +167,13 @@ describe('TimeSeriesPlot', () => {
       await user.click(screen.getByRole('button', { name: 'Open TDS settings' }));
 
       const layout = useLayoutStore.getState();
-      expect(layout.activeBottomDrawerTab).toBe('analysis');
-      expect(layout.activeAnalysisSubTab).toBe('tds');
-      expect(layout.bottomDrawerCollapsed).toBe(false);
+      expect(layout.rightSidebarTab).toBe('analysis');
+      expect(layout.rightInspectorCollapsed).toBe(false);
     } finally {
       useLayoutStore.setState({
         activeBottomDrawerTab: 'buses',
-        activeAnalysisSubTab: 'plot',
-        bottomDrawerCollapsed: false,
+        rightSidebarTab: 'analysis',
+        rightInspectorCollapsed: false,
       });
     }
   });

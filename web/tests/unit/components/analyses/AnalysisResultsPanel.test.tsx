@@ -1,8 +1,9 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AnalysisOutcome, RunAnalysisRequest } from '@/api/analysisTypes';
-import type { AnalysisComparison } from '@/api/analysisTypes';
+import type { DocumentComparison } from '@/api/analysisTypes';
 import { AnalysisResultsPanel } from '@/components/analyses/AnalysisResultsPanel';
+import { useLayoutStore } from '@/store/layout';
 import { useAnalysesStore } from '@/store/analyses';
 import type { AnalysisRun } from '@/store/analyses';
 
@@ -17,6 +18,7 @@ const request: RunAnalysisRequest = {
   routine: 'pflow',
   engines: ['andes'],
   options: {},
+  engine_options: {},
   load_model: null,
   disturbances: null,
   tolerances: {},
@@ -48,7 +50,7 @@ function outcome(engine: string, overrides: Partial<AnalysisOutcome> = {}): Anal
   };
 }
 
-function emptyComparison(engine: string): AnalysisComparison {
+function emptyComparison(engine: string): DocumentComparison {
   return {
     engine,
     engine_reference: { name: 'andes', versions: {} },
@@ -63,18 +65,18 @@ function emptyComparison(engine: string): AnalysisComparison {
     unmatched_eigenvalues_reference: [],
     unmatched_eigenvalues_comparison: [],
     errors: [],
-  } as AnalysisComparison;
+  } as DocumentComparison;
 }
 
 function seed(run: AnalysisRun | null) {
   useAnalysesStore.setState({
     runs: run === null ? {} : { pflow: run },
     shown: run === null ? null : 'pflow',
-    dialog: null,
+    routine: 'pflow',
   });
 }
 
-function runWith(outcomes: AnalysisOutcome[], comparisons: AnalysisComparison[] = []): AnalysisRun {
+function runWith(outcomes: AnalysisOutcome[], comparisons: DocumentComparison[] = []): AnalysisRun {
   return {
     request,
     response: { routine: 'pflow', outcomes, comparisons },
@@ -93,7 +95,7 @@ describe('AnalysisResultsPanel', () => {
   it('offers to run an analysis when there is no run', () => {
     render(<AnalysisResultsPanel />);
     fireEvent.click(screen.getByRole('button', { name: 'Run an analysis' }));
-    expect(useAnalysesStore.getState().dialog).toBe('pick');
+    expect(useLayoutStore.getState().rightSidebarTab).toBe('analysis');
   });
 
   it('shows the run header, stale warning, tables in degrees, and Run again', () => {
@@ -106,7 +108,7 @@ describe('AnalysisResultsPanel', () => {
       '90',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Run again' }));
-    expect(useAnalysesStore.getState().dialog).toBe('pflow');
+    expect(useAnalysesStore.getState().routine).toBe('pflow');
   });
 
   it('shows a failure with its recovery command without hiding the other engine', () => {

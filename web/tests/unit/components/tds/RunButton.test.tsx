@@ -1303,11 +1303,13 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
       useLayoutStore.setState({ ...DEFAULT_LAYOUT });
     });
 
-    it('opens Analysis, then Plot, in the drawer when a run starts, as the Run menu does', async () => {
+    it('opens the Results bar on Plot when a run starts, and leaves the System bar alone', async () => {
       seedReady();
       useLayoutStore.setState({
-        activeBottomDrawerTab: 'buses',
-        activeAnalysisSubTab: 'tds',
+        activeBottomDrawerTab: 'lines',
+        activeResultsTab: 'pf',
+        resultsCollapsed: true,
+        bottomDrawerCollapsed: true,
       });
       serveRun('run-route');
 
@@ -1320,28 +1322,10 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
       });
 
       const layout = useLayoutStore.getState();
-      expect(layout.activeBottomDrawerTab).toBe('analysis');
-      expect(layout.activeAnalysisSubTab).toBe('plot');
-      expect(layout.drawerHasUnreadResults).toBe(false);
-    });
-
-    it('leaves a collapsed drawer collapsed and marks it unread instead', async () => {
-      seedReady();
-      useLayoutStore.setState({ bottomDrawerCollapsed: true });
-      serveRun('run-collapsed');
-
-      const { Wrapper } = makeWrapper();
-      render(<RunButton />, { wrapper: Wrapper });
-      await userEvent.click(screen.getByTestId('run-mode-tds'));
-      await userEvent.click(screen.getByTestId('run-tds-button'));
-      await waitFor(() => {
-        expect(useRunsStore.getState().runs['run-collapsed']?.state).toBe('done');
-      });
-
-      const layout = useLayoutStore.getState();
+      expect(layout.activeResultsTab).toBe('plot');
+      expect(layout.resultsCollapsed).toBe(false);
+      expect(layout.activeBottomDrawerTab).toBe('lines');
       expect(layout.bottomDrawerCollapsed).toBe(true);
-      expect(layout.drawerHasUnreadResults).toBe(true);
-      expect(layout.activeBottomDrawerTab).toBe('analysis');
     });
 
     it('does not move the drawer for a run that never started', async () => {

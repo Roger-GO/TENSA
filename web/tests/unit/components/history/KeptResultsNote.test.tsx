@@ -102,12 +102,12 @@ describe('<KeptResultsNote />', () => {
   it('Open the Compare tab brings the comparison into view, with the drawer open', async () => {
     const user = userEvent.setup();
     seedKeptPflow('pf-1');
-    useLayoutStore.setState({ bottomDrawerCollapsed: true, activeBottomDrawerTab: 'buses' });
+    useLayoutStore.setState({ resultsCollapsed: true, activeResultsTab: 'plot' });
     render(<KeptResultsNote />);
     await user.click(screen.getByTestId('kept-results-open-compare'));
     const layout = useLayoutStore.getState();
-    expect(layout.activeBottomDrawerTab).toBe('analysis');
-    expect(layout.activeAnalysisSubTab).toBe('compare');
-    expect(layout.bottomDrawerCollapsed).toBe(false);
+    expect(layout.activeResultsTab).toBe('pf');
+    expect(layout.pflowCompareOpen).toBe(true);
+    expect(layout.resultsCollapsed).toBe(false);
   });
 });

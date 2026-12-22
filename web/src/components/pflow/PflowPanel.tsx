@@ -3,6 +3,7 @@ import { PflowOptionsForm } from './PflowOptionsForm';
 import { PflowSummary } from './PflowSummary';
 import { PflowComparePanel } from './PflowComparePanel';
 import { usePflowHistoryStore } from '@/store/pflowHistory';
+import { useLayoutStore } from '@/store/layout';
 
 /**
  * PflowPanel keeps the setup above the results while the shell moves them to
@@ -23,12 +24,16 @@ export function PflowSetup({ className }: PflowPanelProps) {
 
 export function PflowResults({ className }: PflowPanelProps) {
   const comparable = usePflowHistoryStore((s) => s.snapshots.length > 1);
+  const compareOpen = useLayoutStore((s) => s.pflowCompareOpen);
+  const setCompareOpen = useLayoutStore((s) => s.setPflowCompareOpen);
   return (
     <div data-testid="pflow-results" className={cn('flex min-w-0 flex-col gap-5', className)}>
       <PflowSummary className="min-w-0" />
       {comparable ? (
         <details
           data-testid="pflow-results-compare"
+          open={compareOpen}
+          onToggle={(event) => setCompareOpen(event.currentTarget.open)}
           className="border-border min-w-0 rounded border"
         >
           <summary

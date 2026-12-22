@@ -21,8 +21,8 @@ const reloadMutateMock = vi.fn();
 const pflowMutateMock = vi.fn();
 const setActiveRoutineMock = vi.fn();
 const setSubModeMock = vi.fn();
-const setActiveBottomDrawerTabMock = vi.fn();
-const setBottomDrawerCollapsedMock = vi.fn();
+const showRightSidebarTabMock = vi.fn();
+const showResultsTabMock = vi.fn();
 const showLeftSidebarTabMock = vi.fn();
 const setActivityPanelCollapsedMock = vi.fn();
 const setActivityPanelTabMock = vi.fn();
@@ -54,8 +54,8 @@ vi.mock('@/store/analyze', () => ({
 vi.mock('@/store/layout', () => ({
   useLayoutStore: (
     selector: (s: {
-      setActiveBottomDrawerTab: typeof setActiveBottomDrawerTabMock;
-      setBottomDrawerCollapsed: typeof setBottomDrawerCollapsedMock;
+      showRightSidebarTab: typeof showRightSidebarTabMock;
+      showResultsTab: typeof showResultsTabMock;
       showLeftSidebarTab: typeof showLeftSidebarTabMock;
       setActivityPanelCollapsed: typeof setActivityPanelCollapsedMock;
       setActivityPanelTab: typeof setActivityPanelTabMock;
@@ -63,8 +63,8 @@ vi.mock('@/store/layout', () => ({
     }) => unknown,
   ) =>
     selector({
-      setActiveBottomDrawerTab: setActiveBottomDrawerTabMock,
-      setBottomDrawerCollapsed: setBottomDrawerCollapsedMock,
+      showRightSidebarTab: showRightSidebarTabMock,
+      showResultsTab: showResultsTabMock,
       showLeftSidebarTab: showLeftSidebarTabMock,
       setActivityPanelCollapsed: setActivityPanelCollapsedMock,
       setActivityPanelTab: setActivityPanelTabMock,
@@ -161,12 +161,12 @@ describe('<RecoveryActionButton />', () => {
     expect(reloadMutateMock).not.toHaveBeenCalled();
   });
 
-  it('add-measurements → opens SE sub-mode + analysis drawer', async () => {
+  it('add-measurements → opens the state estimation in the Analysis tab', async () => {
     render(<RecoveryActionButton recovery={desc('add-measurements', 'Add more measurements')} />);
     await userEvent.click(screen.getByTestId('recovery-action'));
     expect(setSubModeMock).toHaveBeenCalledWith('se');
-    expect(setActiveBottomDrawerTabMock).toHaveBeenCalledWith('analysis');
-    expect(setBottomDrawerCollapsedMock).toHaveBeenCalledWith(false);
+    expect(showRightSidebarTabMock).toHaveBeenCalledWith('analysis');
+    expect(showResultsTabMock).not.toHaveBeenCalled();
   });
 
   it('load-case → reveals the left sidebar on its Project tab (case picker)', async () => {
@@ -183,7 +183,7 @@ describe('<RecoveryActionButton />', () => {
       />,
     );
     await userEvent.click(screen.getByTestId('recovery-action'));
-    expect(setActivityPanelCollapsedMock).toHaveBeenCalledWith(false);
+    expect(showResultsTabMock).toHaveBeenCalledWith('activity');
     expect(setActivityPanelTabMock).toHaveBeenCalledWith('active');
     expect(setSelectedJobIdMock).toHaveBeenCalledWith('job-42');
   });
@@ -193,7 +193,7 @@ describe('<RecoveryActionButton />', () => {
       <RecoveryActionButton recovery={desc('wait-for-sweep', 'Wait for the sweep to finish')} />,
     );
     await userEvent.click(screen.getByTestId('recovery-action'));
-    expect(setActivityPanelCollapsedMock).toHaveBeenCalledWith(false);
+    expect(showResultsTabMock).toHaveBeenCalledWith('activity');
     expect(setActivityPanelTabMock).toHaveBeenCalledWith('active');
     expect(setSelectedJobIdMock).not.toHaveBeenCalled();
   });
@@ -214,6 +214,6 @@ describe('<RecoveryActionButton />', () => {
     await userEvent.click(text);
     expect(reloadMutateMock).not.toHaveBeenCalled();
     expect(setActiveRoutineMock).not.toHaveBeenCalled();
-    expect(setActivityPanelCollapsedMock).not.toHaveBeenCalled();
+    expect(showResultsTabMock).not.toHaveBeenCalled();
   });
 });

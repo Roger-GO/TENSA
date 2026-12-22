@@ -247,15 +247,15 @@ describe('<PflowSummary />', () => {
       keep('run-1');
       keep('run-2');
       usePflowStore.setState({ lastRun: result() });
-      useLayoutStore.setState({ bottomDrawerCollapsed: true, activeAnalysisSubTab: 'pf' });
+      useLayoutStore.setState({ resultsCollapsed: true, activeResultsTab: 'plot' });
       render(<PflowSummary />);
 
       await user.click(screen.getByTestId('pflow-summary-compare'));
 
       const layout = useLayoutStore.getState();
-      expect(layout.activeBottomDrawerTab).toBe('analysis');
-      expect(layout.activeAnalysisSubTab).toBe('compare');
-      expect(layout.bottomDrawerCollapsed).toBe(false);
+      expect(layout.activeResultsTab).toBe('pf');
+      expect(layout.pflowCompareOpen).toBe(true);
+      expect(layout.resultsCollapsed).toBe(false);
     });
   });
 

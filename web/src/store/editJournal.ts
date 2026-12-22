@@ -54,6 +54,7 @@ import { create } from 'zustand';
 import type { ParamValue } from '@/api/types';
 import { pageIsLeaving } from '@/lib/pageLeaving';
 import { useCaseStore } from './case';
+import { useAnalysesStore } from './analyses';
 
 /** One recorded operation, in the terms of the endpoint that performed it. */
 export type JournalOp =
@@ -251,6 +252,7 @@ const INITIAL = {
 export const useEditJournalStore = create<EditJournalState>((set, get) => ({
   ...INITIAL,
   record: (op) => {
+    if (isWorkOp(op)) useAnalysesStore.getState().markStale();
     const state = get();
     const rev = state.revision + 1;
     // A reload is the open file again, whatever replaced the system before it.

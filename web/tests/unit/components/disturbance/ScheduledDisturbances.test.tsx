@@ -154,8 +154,8 @@ describe('<ScheduledDisturbances />', () => {
     const user = userEvent.setup();
     useLayoutStore.setState({
       activeBottomDrawerTab: 'buses',
-      activeAnalysisSubTab: 'plot',
-      bottomDrawerCollapsed: true,
+      rightSidebarTab: 'properties',
+      rightInspectorCollapsed: true,
     });
     try {
       render(withQueryClient(<ScheduledDisturbances />));
@@ -163,14 +163,13 @@ describe('<ScheduledDisturbances />', () => {
       await user.click(screen.getByRole('button', { name: 'Change the end time' }));
 
       const layout = useLayoutStore.getState();
-      expect(layout.activeBottomDrawerTab).toBe('analysis');
-      expect(layout.activeAnalysisSubTab).toBe('tds');
-      expect(layout.bottomDrawerCollapsed).toBe(false);
+      expect(layout.rightSidebarTab).toBe('analysis');
+      expect(layout.rightInspectorCollapsed).toBe(false);
     } finally {
       useLayoutStore.setState({
         activeBottomDrawerTab: 'buses',
-        activeAnalysisSubTab: 'plot',
-        bottomDrawerCollapsed: false,
+        rightSidebarTab: 'analysis',
+        rightInspectorCollapsed: false,
       });
     }
   });

@@ -97,7 +97,8 @@ describe('<TopBarMoreMenu />', () => {
       'Toggle dark mode' + 'Ctrl+Shift+L',
       'Toggle left sidebar' + 'Ctrl+B',
       'Toggle inspector' + 'Ctrl+\\',
-      'Toggle bottom drawer' + 'Ctrl+J',
+      'Toggle System bar' + 'Ctrl+J',
+      'Toggle Results bar' + 'Ctrl+Shift+J',
       'Toggle results view' + 'Ctrl+Shift+M',
       'Hide labels',
       'Actual units',
@@ -111,6 +112,7 @@ describe('<TopBarMoreMenu />', () => {
       'view.toggleLeftSidebar',
       'view.toggleRightInspector',
       'view.toggleBottomDrawer',
+      'view.toggleResults',
       'view.toggle-results-view',
     ]) {
       expect(classOf(id)).toContain(MORE_BELOW_MEDIUM);

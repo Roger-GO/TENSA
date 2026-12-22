@@ -73,7 +73,8 @@ function reachableFromEntry(includeDynamic: boolean, start: string = ENTRY): Rea
 
 /** Modules that must stay out of the entry chunk. */
 const LAZY_MODULES = [
-  'components/data-grid/AnalysisTab.tsx',
+  'components/analyses/AnalysisPanel.tsx',
+  'components/plots/PlotPanelContent.tsx',
   'components/data-grid/DataGrid.tsx',
   'components/data-grid/BusesGrid.tsx',
   'components/data-grid/LinesGrid.tsx',
