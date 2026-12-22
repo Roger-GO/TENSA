@@ -3,7 +3,7 @@
  *
  * The QV panel drives the EXISTING ``useCpfQvRun`` hook from a bus
  * picker + Run button and renders the QV-curve via the shared
- * ``CPFCurveChart``. We mock ``useCpfQvRun`` + ``useCurrentTopology``
+ * ``CPFCurveChart`` of the CPF results. We mock ``useCpfQvRun`` + ``useCurrentTopology``
  * (the bus picker's data source) so the tests stay synchronous. We
  * test:
  *
@@ -41,6 +41,7 @@ vi.mock('@/api/queries', async () => {
   };
 });
 
+import { CpfResults } from '@/components/analyze/AnalyzePanel';
 import { CpfQvCurvePanel } from '@/components/analyze/CpfQvCurvePanel';
 import { useSessionStore } from '@/store/session';
 import { useAnalyzeStore } from '@/store/analyze';
@@ -99,7 +100,7 @@ beforeEach(() => {
     recoveryFailed: false,
     recoveryAttempts: [],
   });
-  useAnalyzeStore.setState({ subMode: 'cpf', activeCpfSubMode: 'qv' });
+  useAnalyzeStore.setState({ subMode: 'cpf', activeCpfSubMode: 'qv', cpfResult: null });
   useRunModeStore.setState({ activeRoutine: 'cpf' });
   // CPF (incl. its QV mode) is PF-dependent. Seed the readiness inputs to a
   // happy-path baseline (case + converged PF) so the Run button is
@@ -181,12 +182,15 @@ describe('<CpfQvCurvePanel />', () => {
     expect(screen.getByTestId('cpf-qv-run')).not.toHaveAttribute('aria-describedby');
   });
 
-  it('renders the QV chart for a result', () => {
-    mockMutationState = { mutate, isPending: false, data: QV_RESULT, error: null };
-    render(withQueryClient(<CpfQvCurvePanel />));
-    const chart = screen.getByTestId('cpf-curve');
-    expect(chart).toBeInTheDocument();
-    expect(chart).toHaveAttribute('data-mode', 'qv');
+  it('leaves the curve to the results, which draw it from the store', () => {
+    useAnalyzeStore.setState({ cpfResult: QV_RESULT });
+    const setup = render(withQueryClient(<CpfQvCurvePanel />));
+    expect(screen.queryByTestId('cpf-curve')).not.toBeInTheDocument();
+    setup.unmount();
+
+    render(withQueryClient(<CpfResults />));
+    expect(screen.getByTestId('cpf-summary')).toHaveTextContent('QV-curve');
+    expect(screen.getByTestId('cpf-curve')).toHaveAttribute('data-mode', 'qv');
     // The single requested bus's polyline renders.
     expect(screen.getByTestId('cpf-curve-line-5')).toBeInTheDocument();
   });
@@ -266,8 +270,8 @@ describe('<CpfQvCurvePanel />', () => {
         { step: 2, lam: 2, idx: '1', model: 'Slack', bus: '1', limit: 'qmax', at_nose: true },
       ],
     };
-    mockMutationState = { mutate, isPending: false, data: withGenerators, error: null };
-    render(withQueryClient(<CpfQvCurvePanel />));
+    useAnalyzeStore.setState({ cpfResult: withGenerators });
+    render(withQueryClient(<CpfResults />));
     expect(screen.getByTestId('cpf-generators-nose')).toHaveTextContent(
       'The nose is where Slack 1 (bus 1) reached Qmax, at Q = 2.0000.',
     );
