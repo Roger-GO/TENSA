@@ -142,6 +142,8 @@ def engine_capabilities(name: str) -> dict[str, Any]:
             "pflow": {
                 "methods": list(METHODS),
             },
+            "eig": {"options": {"load_model": ["impedance", "power"]}},
+            "tds": {"options": {"load_model": ["impedance", "power"]}},
         },
         "ops": sorted(ENGINE_OPS[name]),
         "models": models_map(name),

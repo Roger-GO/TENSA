@@ -803,8 +803,8 @@ def run_analysis(
 
     For 'tds', disturbances replaces what acts in the open case; left out, the case's own
     events and the session's disturbances act. Each has a kind and its fields, targets
-    being keys (get_keys): {"kind": "bus_fault", "target": "bus:7", "t": 1.0,
-    "t_clear": 1.1}, {"kind": "branch_trip", "target": "branch:7-8-1", "t": 1.0},
+    being keys (get_keys): {"kind": "bus_fault", "bus": "bus:7",
+    "t_on": 1.0, "t_clear": 1.1, "r_pu": 0, "x_pu": 0.0001}, {"kind": "branch_trip", "target": "branch:7-8-1", "t": 1.0},
     {"kind": "load_step", "target": "load:7-1", "t": 1.0, "p_mw": 100, "q_mvar": 20},
     {"kind": "gen_trip", "target": "gen:2-1", "t": 1.0}. load_model ('impedance' or
     'power') is what loads are in 'tds' and 'eig'.
