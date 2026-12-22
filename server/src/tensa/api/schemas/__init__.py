@@ -16,6 +16,16 @@ importable from here.
 
 from __future__ import annotations
 
+from tensa.api.schemas.analyses import (
+    AnalysisEngine,
+    AnalysisListEntry,
+    AnalysisListResponse,
+    AnalysisMissing,
+    AnalysisOption,
+    AnalysisOutcome,
+    AnalysisRunRequest,
+    AnalysisRunResponse,
+)
 from tensa.api.schemas.cases import (
     AlterableParamsResponse,
     BlankSystemResponse,
@@ -256,6 +266,14 @@ __all__ = [
     "AddedExample",
     "AddedExampleFile",
     "AlterSpec",
+    "AnalysisEngine",
+    "AnalysisListEntry",
+    "AnalysisListResponse",
+    "AnalysisMissing",
+    "AnalysisOption",
+    "AnalysisOutcome",
+    "AnalysisRunRequest",
+    "AnalysisRunResponse",
     "AlterableParamsResponse",
     "BlankSystemResponse",
     "BusCoord",

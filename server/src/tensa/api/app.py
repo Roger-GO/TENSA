@@ -40,6 +40,7 @@ from starlette.types import Scope
 from tensa import __version__
 from tensa.api.error_mapping import recovery_for
 from tensa.api.request_log import make_request_log_middleware
+from tensa.api.routes.analyses import router as analyses_router
 from tensa.api.routes.bundle import router as bundle_import_router
 from tensa.api.routes.case_document import router as case_document_router
 from tensa.api.routes.cases import router as cases_router
@@ -390,6 +391,7 @@ def make_app(
     app.include_router(results_doc_router, prefix="/api", tags=["results"])
     app.include_router(compare_router, prefix="/api", tags=["results"])
     app.include_router(studies_router, prefix="/api", tags=["results"])
+    app.include_router(analyses_router, prefix="/api", tags=["analyses"])
     app.include_router(external_results_router, prefix="/api", tags=["external-results"])
     app.include_router(comtrade_router, prefix="/api", tags=["tds"])
     app.include_router(workspace_router, prefix="/api", tags=["workspace"])

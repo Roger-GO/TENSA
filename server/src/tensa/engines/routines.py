@@ -922,9 +922,17 @@ def _check_rows(option: Option, value: Any) -> None:
                 raise ElementValidationError(f"{column.name} in row {place} of {option.name} must be a number")
 
 
-def check_options(item: Routine, given: Mapping[str, Any]) -> dict[str, Any]:
-    """``given`` checked against the study's options, with the defaults filled in."""
-    return check_values(item.label, item.options, given)
+#: What only one engine can be asked in a study, beside the options every engine of it takes.
+STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {}
+
+
+def check_options(
+    item: Routine, given: Mapping[str, Any], engine: str | None = None
+) -> dict[str, Any]:
+    """``given`` checked against the study's options, and those ``engine`` alone takes,
+    with the defaults filled in."""
+    own = STUDY_ENGINE_OPTIONS.get((engine, item.routine), ()) if engine is not None else ()
+    return check_values(item.label, (*item.options, *own), given)
 
 
 def check_values(
@@ -1067,7 +1075,7 @@ def run_routine(engine: str, state: Any, args: Mapping[str, Any]) -> dict[str, A
     item = routine(str(args.get("routine")))
     if engine not in item.engines:
         raise ElementValidationError(f"{item.label} is not a study of {engine}")
-    options = check_options(item, args.get("options") or {})
+    options = check_options(item, args.get("options") or {}, engine)
     module = import_module(f"tensa.engines.{engine}.routines.{item.routine}")
     answer = module.run(state, options)
     if not isinstance(answer, Answer):

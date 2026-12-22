@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from tensa.engines.case_doc import CaseDocument
-from tensa.engines.routines import ROUTINES, Option
+from tensa.engines.routines import ROUTINES, STUDY_ENGINE_OPTIONS, Option
 
 
 @dataclass(frozen=True)
@@ -173,19 +173,42 @@ ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
         ),
         "veragrid": (
             "newton",
-            "newton_predictor_corrector",
             "iwamoto",
             "levenberg_marquardt",
             "powell_dog_leg",
-            "gauss_newton",
             "fast_decoupled",
-            "decoupled_lu",
             "gauss_seidel",
             "holomorphic_embedding",
             "linear_ac",
         ),
     }.items()
 }
+
+for _engine in ("pandapower", "veragrid"):
+    ENGINE_OPTIONS[(_engine, "pflow")] += (
+        Option(
+            "distributed_slack",
+            "Share the slack among the generators",
+            "flag",
+            default=False,
+            help="Every generator in service covers a part of the losses, not the reference alone.",
+        ),
+    )
+ENGINE_OPTIONS.update(STUDY_ENGINE_OPTIONS)
+ENGINE_OPTIONS.update(
+    {
+        ("sienna", routine): (
+            Option(
+                "leave_out_unsupported",
+                "Leave out models Sienna lacks",
+                "flag",
+                default=False,
+                help="Off, a case with a dynamic model Sienna does not have is refused by name.",
+            ),
+        )
+        for routine in ("eig", "tds")
+    }
+)
 
 _BY_ROUTINE = {item.routine: item for item in ANALYSES}
 

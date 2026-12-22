@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
 
-from tensa.core.errors import AndesAppError
+from tensa.core.errors import AndesAppError, ElementValidationError
 from tensa.engines.case_doc import CaseDocument
+from tensa.engines.distributed_slack import share_the_slack
 from tensa.engines.loading import loading_pct
 from tensa.engines.matrix_answer import check_kind, matrix_answer
 from tensa.engines.reactive_split import split_evenly
@@ -16,6 +18,20 @@ from tensa.engines.veragrid.keymap import KeyMap
 
 # Below this, in MW, a slack variable of the linear OPF is the solver's rounding.
 _OPF_SLACK_MW = 1e-3
+
+#: The solution methods VeraGrid's power flow has, by the name of its ``SolverType``.
+#: The others of that enumeration raise in a power flow (``NR_PC``, ``Decoupled_LU``,
+#: ``GN``, ``CONTINUATION_NR``, ``BFS`` and its relations).
+_SOLVERS = {
+    "newton": "NR",
+    "iwamoto": "IWAMOTO",
+    "levenberg_marquardt": "LM",
+    "powell_dog_leg": "PowellDogLeg",
+    "fast_decoupled": "FASTDECOUPLED",
+    "gauss_seidel": "GAUSS",
+    "holomorphic_embedding": "HELM",
+    "linear_ac": "LACPF",
+}
 
 
 def _positions(devices: list[Any], mapping: dict[str, Any]) -> list[str]:
@@ -259,11 +275,51 @@ def run_pflow(
     tolerance: float | None = None,
     max_iterations: int | None = None,
     enforce_q_limits: bool = False,
+    method: str | None = None,
+    distributed_slack: bool = False,
 ) -> dict[str, Any]:
-    """Solve the AC power flow and map positional arrays to keys by identity."""
+    """Solve the AC power flow by the method asked for, and by no other."""
+    if distributed_slack:
+        units = [(key, unit) for key, unit in keys.generators.items() if unit.active]
+        before = {key: float(unit.P) for key, unit in units}
+
+        def solve(schedule: Mapping[str, float]) -> dict[str, Any]:
+            for key, unit in units:
+                unit.P = schedule[key]
+            return run_pflow(
+                grid,
+                keys,
+                document,
+                tolerance=tolerance,
+                max_iterations=max_iterations,
+                enforce_q_limits=enforce_q_limits,
+                method=method,
+            )
+
+        try:
+            return share_the_slack(document, solve)
+        finally:
+            for key, unit in units:
+                unit.P = before[key]
+
     import VeraGridEngine as vg
 
-    kwargs: dict[str, Any] = {"control_q": enforce_q_limits}
+    name = method or "newton"
+    if name not in _SOLVERS:
+        raise ElementValidationError(
+            f"unknown VeraGrid power-flow method {name!r}; choose one of " + ", ".join(_SOLVERS)
+        )
+    if name == "linear_ac" and enforce_q_limits:
+        raise ElementValidationError(
+            "the linear AC power flow is one step without a reactive power to hold to a limit; "
+            "choose another method or leave enforce_q_limits off"
+        )
+    kwargs: dict[str, Any] = {
+        "solver_type": getattr(vg.SolverType, _SOLVERS[name]),
+        # Off, or a method that fails would be answered for by another.
+        "retry_with_other_methods": False,
+        "control_q": enforce_q_limits,
+    }
     if tolerance is not None:
         kwargs["tolerance"] = tolerance
     if max_iterations is not None:
@@ -298,6 +354,14 @@ def run_pflow(
         "iterations": int(result.iterations),
         "mismatch": float(result.error),
         **_pflow_answer(grid, keys, document, result, flows, dc=False, own_q=own_q),
+        "notes": (
+            [
+                "The linear AC method solves the equations linearised around the flat start, so "
+                "its voltages and flows are an approximation."
+            ]
+            if name == "linear_ac"
+            else []
+        ),
     }
 
 

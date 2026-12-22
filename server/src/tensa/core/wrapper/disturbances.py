@@ -136,6 +136,26 @@ class DisturbanceMixin(WrapperBase):
         """
         self._disturbance_log = []
 
+    def silence_events(self) -> int:
+        """Take every timed event out of service, and answer how many there were.
+
+        For a System that is to go through a list of disturbances and nothing
+        else: the ``Fault``, ``Toggle`` and ``Alter`` devices its file holds stay
+        in it and do nothing. The disturbances added so far are among them, so the
+        log is emptied.
+        """
+        if self._ss is None:
+            raise NoCaseLoadedError("no case has been loaded")
+        if self._ss.is_setup:
+            raise DisturbanceCommitError()
+        silenced = 0
+        for name in ("Fault", "Toggle", "Alter"):
+            status = getattr(self._ss, name).u
+            silenced += sum(1 for value in status.v if value)
+            status.v = [0.0] * len(status.v)
+        self._disturbance_log = []
+        return silenced
+
     def replay_disturbances(self) -> int:
         """Re-add every spec in ``self._disturbance_log`` to the current System.
 

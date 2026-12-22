@@ -674,6 +674,12 @@ def _handle_clear_disturbances(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     return None
 
 
+def _handle_silence_events(wrapper: Wrapper, args: dict[str, Any]) -> Any:
+    """Switch off what the case's own file has happen in time, before a run is set up."""
+    del args
+    return {"silenced": wrapper.silence_events()}
+
+
 def _handle_add_element(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     return _serialize_dataclass(
         wrapper.add_element(args["model"], args["params"])
@@ -2298,6 +2304,7 @@ HANDLERS: dict[str, Callable[..., Any]] = {
     "list_disturbances": _handle_list_disturbances,
     "replay_disturbances": _handle_replay_disturbances,
     "clear_disturbances": _handle_clear_disturbances,
+    "silence_events": _handle_silence_events,
     "add_element": _handle_add_element,
     "edit_element": _handle_edit_element,
     "create_blank": _handle_create_blank,

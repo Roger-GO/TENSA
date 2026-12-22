@@ -49,6 +49,7 @@ JobKind = Literal[
     "se",
     "se-measurements",
     "sweep",
+    "analysis",
     # state ops
     "snapshot-save",
     "snapshot-restore",
