@@ -83,7 +83,6 @@ from tensa.core.disturbance import AlterSpec, FaultSpec, ToggleSpec
 from tensa.core.errors import (
     AndesAppError,
     DisturbanceCommitError,
-    EigComputationError,
     ElementHasDependentsError,
     EngineUnsupportedError,
     NoCaseLoadedError,
@@ -528,16 +527,8 @@ def _install_strict_fs_audit_hook(
 
 def _run_eig_andes(wrapper: Any, args: dict[str, Any]) -> Any:
     """The ANDES ``run_eig`` handler: ``EIG.run()`` takes no public arguments,
-    so a ``load_model`` that is not ``None`` is refused as an option the ANDES
-    engine does not have (it converts loads to constant impedance for the
-    analysis, which is what ``impedance`` asks for; the other two it cannot
-    do)."""
-    load_model = args.get("load_model")
-    if load_model is not None and load_model != "impedance":
-        raise EigComputationError(
-            "the ANDES engine converts loads to constant impedance for the "
-            f"eigenvalue analysis; load_model {load_model} is not available with it"
-        )
+    and ``load_model`` says what the loads are in it."""
+    wrapper.set_load_model(args.get("load_model"))
     return wrapper.run_eig()
 
 
@@ -646,6 +637,14 @@ def _handle_case_document(wrapper: Wrapper, args: dict[str, Any]) -> Any:
 def _handle_add_disturbance(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     spec = _disturbance_from_dict(args["spec"])
     return wrapper.add_disturbance(spec)
+
+
+def _handle_in_service_at(wrapper: Wrapper, args: dict[str, Any]) -> Any:
+    return wrapper.in_service_at(str(args["model"]), args["dev_idx"], float(args["t"]))
+
+
+def _handle_setpoint_target(wrapper: Wrapper, args: dict[str, Any]) -> Any:
+    return wrapper.setpoint_target(str(args["key"]), str(args["signal"]))
 
 
 def _handle_list_disturbances(wrapper: Wrapper, args: dict[str, Any]) -> Any:
@@ -868,18 +867,9 @@ def _handle_run_eig(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     into ``{real, imag}`` pairs, damping ratios, frequencies, mode
     count, state names, ``tds_initialized`` flag).
 
-    ANDES's ``EIG.run()`` takes no public arguments, so a ``load_model``
-    that is not ``None`` and not ``impedance`` is refused as an option the
-    ANDES engine does not have: it converts loads to constant impedance
-    for the analysis, which is what ``impedance`` asks for, and the other
-    two it cannot do.
+    ``load_model`` says what the loads are in it (``impedance`` or ``power``).
     """
-    load_model = args.get("load_model")
-    if load_model is not None and load_model != "impedance":
-        raise EigComputationError(
-            "the ANDES engine converts loads to constant impedance for the "
-            f"eigenvalue analysis; load_model {load_model} is not available with it"
-        )
+    wrapper.set_load_model(args.get("load_model"))
     return _serialize_dataclass(wrapper.run_eig())
 
 
@@ -2046,14 +2036,7 @@ def _handle_run_tds(
     # client then sees fail, nor leave a bridge thread polling (a refusal sets
     # no ``abort_flag``). The route layers validate ``h`` and the integrator
     # too; the worker does not rely on that.
-    # ANDES turns loads into constant impedance for a time-domain run
-    # (PQ.config.p2z), which is what ``impedance`` asks for; it has no other.
-    load_model = args.get("load_model")
-    if load_model is not None and load_model != "impedance":
-        raise TdsRequestError(
-            "the ANDES engine converts loads to constant impedance for a "
-            f"time-domain run; load_model {load_model} is not available with it"
-        )
+    wrapper.set_load_model(args.get("load_model"))
     stream = bool(args.get("stream"))
     prep: _AndesStreamPrep | None = None
     if stream:
@@ -2301,6 +2284,8 @@ HANDLERS: dict[str, Callable[..., Any]] = {
     "case_document": _handle_case_document,
     "export_exchange": _handle_export_exchange,
     "add_disturbance": _handle_add_disturbance,
+    "in_service_at": _handle_in_service_at,
+    "setpoint_target": _handle_setpoint_target,
     "list_disturbances": _handle_list_disturbances,
     "replay_disturbances": _handle_replay_disturbances,
     "clear_disturbances": _handle_clear_disturbances,

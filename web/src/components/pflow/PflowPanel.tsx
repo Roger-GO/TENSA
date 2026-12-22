@@ -14,10 +14,16 @@ export interface PflowPanelProps {
   className?: string;
 }
 
-export function PflowSetup({ className }: PflowPanelProps) {
+export function PflowSetup({
+  className,
+  runButton = true,
+}: PflowPanelProps & {
+  /** False where the run control of the page is drawn beside the options. */
+  runButton?: boolean;
+}) {
   return (
     <div data-testid="pflow-setup" className={cn('min-w-0', className)}>
-      <PflowOptionsForm className="w-full max-w-full shrink-0" />
+      <PflowOptionsForm className="w-full max-w-full shrink-0" runButton={runButton} />
     </div>
   );
 }

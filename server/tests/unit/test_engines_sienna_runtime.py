@@ -55,7 +55,7 @@ class FakeBridge:
         self._note()
         return self._sample(session["case"], "topology")
 
-    def pflow(self, session: Any, tolerance: Any = None, max_iterations: Any = None) -> dict[str, Any]:
+    def pflow(self, session: Any, **options: Any) -> dict[str, Any]:
         self._note()
         return self._sample(session["case"], "pflow")
 

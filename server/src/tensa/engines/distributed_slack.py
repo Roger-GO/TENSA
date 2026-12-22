@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from tensa.engines.case_doc import CaseDocument
+from tensa.engines.case_doc import CaseDocument, LineRecord, TransformerRecord, system_base
 
 #: Below this part of the system base the reference units are on their schedule.
 _SETTLED_PU = 1e-9
@@ -44,7 +44,8 @@ def islands(document: CaseDocument) -> dict[int, int]:
             bus = parent[bus]
         return bus
 
-    for branch in (*document.lines, *document.transformers):
+    branches: list[LineRecord | TransformerRecord] = [*document.lines, *document.transformers]
+    for branch in branches:
         if branch.in_service:
             parent[root(branch.from_bus)] = root(branch.to_bus)
     return {bus: root(bus) for bus in parent}
@@ -71,7 +72,7 @@ def share_the_slack(
             members.setdefault(island[unit.bus], []).append(unit.key)
             if unit.bus in reference:
                 references.setdefault(island[unit.bus], []).append(unit.key)
-    settled = _SETTLED_PU * document.base_mva
+    settled = _SETTLED_PU * system_base(document)
     for _round in range(_MOST_ROUNDS):
         answer = solve(schedule)
         if not answer["converged"]:

@@ -64,6 +64,7 @@ _SIENNA_OPS = [
     "delete_element",
     "edit_element",
     "eig_participation",
+    "export_exchange",
     "fidelity",
     "init_tds",
     "list_disturbances",
@@ -76,6 +77,7 @@ _SIENNA_OPS = [
     "run_dispatch",
     "run_eig",
     "run_pflow",
+    "run_routine",
     "run_sim",
     "run_tds",
     "run_uc",
@@ -437,7 +439,7 @@ async def test_failure_paths(world: World) -> None:
     # A failed load leaves the case held before, as under ANDES.
     assert len((await _ok(c.get(f"/api/sessions/{sid}/topology")))["buses"]) == 10
 
-    for option, value in (("flat_start", True), ("flat_start", False), ("enforce_q_limits", True)):
+    for option, value in (("flat_start", True), ("flat_start", False)):
         resp = await c.post(f"/api/sessions/{sid}/pflow", json={option: value})
         assert resp.status_code == 422, (option, resp.text)
         assert option in resp.json()["detail"]
@@ -446,7 +448,8 @@ async def test_failure_paths(world: World) -> None:
     resp = await c.post(f"/api/sessions/{sid}/pflow", json={"method": "NR"})
     assert resp.status_code == 422, resp.text
     assert resp.json()["detail"] == (
-        "the Sienna engine does not have method 'NR'; it has ac, dc and ptdf-dc"
+        "the Sienna engine does not have method 'NR'; it has ac, newton, trust_region, "
+        "levenberg_marquardt, robust_homotopy, gradient_descent, dc, ptdf-dc"
     )
 
     await _ok(_load(c, sid, "ieee39.raw"))

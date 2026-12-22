@@ -319,10 +319,12 @@ def run_pflow(
     looser tolerance. A converged result has a summary of generation, load,
     losses and slack output.
     method is the solver: an ANDES session takes NR (the default), dishonest
-    or NK; a Sienna session takes ac (the default), or dc and ptdf-dc for a
-    DC power flow, whose reactive power fields are null. Under Sienna the AC
-    power flow takes tolerance and max_iterations only, and a DC one neither;
-    the others are refused 422. Engines: andes, sienna.
+    or NK; a Sienna session takes ac or newton (the default), trust_region,
+    levenberg_marquardt, robust_homotopy, gradient_descent (slow, give it many
+    iterations), or dc and ptdf-dc for a DC power flow, whose reactive power
+    fields are null. Under Sienna the AC power flow takes tolerance,
+    max_iterations and enforce_q_limits, and a DC one none of them; the others
+    are refused 422. Engines: andes, sienna.
     """
     body = {
         key: value
@@ -803,8 +805,8 @@ def run_analysis(
 
     For 'tds', disturbances replaces what acts in the open case; left out, the case's own
     events and the session's disturbances act. Each has a kind and its fields, targets
-    being keys (get_keys): {"kind": "bus_fault", "target": "bus:7", "t": 1.0,
-    "t_clear": 1.1}, {"kind": "branch_trip", "target": "branch:7-8-1", "t": 1.0},
+    being keys (get_keys): {"kind": "bus_fault", "bus": "bus:7",
+    "t_on": 1.0, "t_clear": 1.1, "r_pu": 0, "x_pu": 0.0001}, {"kind": "branch_trip", "target": "branch:7-8-1", "t": 1.0},
     {"kind": "load_step", "target": "load:7-1", "t": 1.0, "p_mw": 100, "q_mvar": 20},
     {"kind": "gen_trip", "target": "gen:2-1", "t": 1.0}. load_model ('impedance' or
     'power') is what loads are in 'tds' and 'eig'.

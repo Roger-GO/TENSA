@@ -191,11 +191,12 @@ def _bus_rows(net: Any, built: BuiltNetwork) -> list[dict[str, Any]]:
         values = [_finite(net.res_bus_3ph.at[number, f"vm_{phase}_pu"]) for phase in "abc"]
         angles = [_finite(net.res_bus_3ph.at[number, f"va_{phase}_degree"]) for phase in "abc"]
         unbalance = None
-        if all(value is not None for value in values + angles):
-            phasors = [
-                cmath.rect(float(value), math.radians(float(angle)))
-                for value, angle in zip(values, angles, strict=True)
-            ]
+        phasors = [
+            cmath.rect(value, math.radians(angle))
+            for value, angle in zip(values, angles, strict=True)
+            if value is not None and angle is not None
+        ]
+        if len(phasors) == 3:
             unbalance = _unbalance(phasors[0], phasors[1], phasors[2])
         rows.append(
             {

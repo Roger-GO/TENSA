@@ -10,7 +10,7 @@
  *
  * - `reload-case` / `SetupFailed` → `useReloadCase().mutate(sessionId)`.
  * - `run-pflow` / `open-pf` → select the PF run mode (`useRunModeStore`),
- *   surface the Analyze panel's PF sub-mode (`useAnalyzeStore`), AND run the
+ *   open the Analysis tab on it (`openSessionAnalysis`), AND run the
  *   power flow, so the one click does what the label says.
  * - `retry` → re-run the failed mutation. The variables live on the
  *   `JobRecord.request_summary` (Unit 6); the caller wires the actual
@@ -18,7 +18,7 @@
  *   mutation produced the failed job). With no `onRetry` the button is a
  *   no-op affordance.
  * - `add-measurements` → open the SE measurements affordance
- *   (`useAnalyzeStore().setSubMode('se')` + reveal the analysis drawer).
+ *   (the Analysis tab on the state estimation).
  * - `load-case` → focus the case picker (reveal the left sidebar where the
  *   workspace file picker lives).
  * - `wait-for-job` / `wait-for-sweep` → focus / open the Activity panel for
@@ -37,7 +37,7 @@ import { usePflowRunAction } from '@/lib/usePflowRunAction';
 import { useSessionStore } from '@/store/session';
 import { usePflowStore } from '@/store/pflow';
 import { useRunModeStore } from '@/store/runMode';
-import { useAnalyzeStore } from '@/store/analyze';
+import { openSessionAnalysis } from '@/lib/selectRoutine';
 import { useLayoutStore } from '@/store/layout';
 import { isKnownRecoveryKind, type RecoveryDescriptor } from '@/lib/recovery';
 
@@ -87,8 +87,6 @@ function useRecoveryHandler(
     if (sessionId !== null) reloadCase.mutate(sessionId);
   });
   const setActiveRoutine = useRunModeStore((s) => s.setActiveRoutine);
-  const setSubMode = useAnalyzeStore((s) => s.setSubMode);
-  const showRightSidebarTab = useLayoutStore((s) => s.showRightSidebarTab);
   const showResultsTab = useLayoutStore((s) => s.showResultsTab);
   const showLeftSidebarTab = useLayoutStore((s) => s.showLeftSidebarTab);
   const setActivityPanelCollapsed = useLayoutStore((s) => s.setActivityPanelCollapsed);
@@ -118,8 +116,7 @@ function useRecoveryHandler(
       return {
         onActivate: () => {
           setActiveRoutine('pflow');
-          setSubMode('pflow');
-          showRightSidebarTab('analysis');
+          openSessionAnalysis('pflow');
           runPflow();
         },
         pending: pflowRunning,
@@ -139,8 +136,7 @@ function useRecoveryHandler(
       // "Generate measurements" control lives.
       return {
         onActivate: () => {
-          setSubMode('se');
-          showRightSidebarTab('analysis');
+          openSessionAnalysis('se');
         },
         pending: false,
       };

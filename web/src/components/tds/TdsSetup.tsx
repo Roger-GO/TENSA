@@ -1,18 +1,13 @@
 import { cn } from '@/lib/cn';
-import { RunStatusBadge } from './RunStatusBadge';
 import { TdsConfigPanel } from './TdsConfigPanel';
 
-/** The TDS status and run options in one narrow, vertically scrolling column. */
+/** The options of a time-domain run in one narrow column. How a run goes is in the top bar. */
 export function TdsSetup({ className }: { className?: string }) {
   return (
     <div
       data-testid="tds-setup"
-      className={cn(
-        'flex h-full min-w-0 flex-col gap-2 overflow-x-hidden overflow-y-auto',
-        className,
-      )}
+      className={cn('h-full min-w-0 overflow-x-hidden overflow-y-auto', className)}
     >
-      <RunStatusBadge className="self-start" />
       <TdsConfigPanel className="min-w-0" />
     </div>
   );

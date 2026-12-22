@@ -45,8 +45,9 @@ def _bridges(grid: Any) -> set[int]:
 
     graph = nx.MultiGraph()
     for branch in grid.get_branches():
-        if branch.active and branch.bus_from is not branch.bus_to:
-            graph.add_edge(id(branch.bus_from), id(branch.bus_to), key=id(branch))
+        first, second = branch.bus_from, branch.bus_to
+        if branch.active and first.active and second.active and first is not second:
+            graph.add_edge(id(first), id(second), key=id(branch))
     simple = nx.Graph(graph)
     return {
         next(iter(graph[first][second]))

@@ -42,7 +42,7 @@ class FakeBridge:
         self.calls.append("topology")
         return {"buses": [], "lines": [], "transformers": [], "generators": [], "loads": [], "shunts": []}
 
-    def pflow(self, session: Any, tolerance: Any = None, max_iterations: Any = None) -> dict[str, Any]:
+    def pflow(self, session: Any, **options: Any) -> dict[str, Any]:
         self.calls.append("pflow")
         return {"converged": True, "notes": [], "buses": [], "branches": [], "injectors": []}
 
@@ -162,7 +162,7 @@ def test_warmup_failure_after_start_is_swallowed(
     calls: list[str] = []
 
     class BadPflow(FakeBridge):
-        def pflow(self, session: Any, tolerance: Any = None, max_iterations: Any = None) -> dict[str, Any]:
+        def pflow(self, session: Any, **options: Any) -> dict[str, Any]:
             raise RuntimeError("no solve")
 
     monkeypatch.setattr(sienna_runtime_module, "JuliaBridge", lambda: BadPflow(calls))

@@ -35,7 +35,7 @@ const LABELS: Record<ResultsTab, string> = {
   eig: 'Eigenvalues',
   cpf: 'CPF',
   se: 'State estimation',
-  engines: 'By engine',
+  engines: 'Analyses',
   violations: 'Violations',
   activity: 'Activity',
   messages: 'Messages',

@@ -261,6 +261,7 @@ def test_the_steps_come_in_order_and_the_run_calls_are_exact(
         str(environment.dynamics_module_path()),
         str(environment.network_module_path()),
         str(environment.ops_module_path()),
+        str(environment.powermodels_module_path()),
     ]
     # Julia's output of the install reaches the console; the check's is read.
     assert install_kwargs["check"] is False and install_kwargs["text"] is True

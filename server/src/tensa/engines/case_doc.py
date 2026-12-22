@@ -500,6 +500,15 @@ def upgrade_case_document(data: Mapping[str, Any]) -> dict[str, Any]:
     return dict(data)
 
 
+def system_base(document: CaseDocument) -> float:
+    """The MVA the case's per-unit values are on. A case without one has no impedances."""
+    if document.base_mva is None or not document.base_mva > 0.0:
+        raise CaseDocumentError(
+            "the case has no system MVA base, so its per-unit values cannot be read"
+        )
+    return document.base_mva
+
+
 __all__ = [
     "BusRecord",
     "CaseDocument",
@@ -518,6 +527,7 @@ __all__ = [
     "TENSA_CASE_VERSION",
     "TransformerRecord",
     "ZipFractions",
+    "system_base",
     "upgrade_case_document",
     "validate_case_document",
 ]

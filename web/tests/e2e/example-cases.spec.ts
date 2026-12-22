@@ -365,7 +365,7 @@ test('the steady-state gallery case is added and opened as a static case, and a 
   await expect(page.getByText('Static-only')).toBeVisible();
 
   await page.getByTestId('run-pflow-button').click();
-  await expect(page.getByTestId('bottom-drawer-tab-violations')).toContainText('6', {
+  await expect(page.getByTestId('results-drawer-tab-violations')).toContainText('6', {
     timeout: 60_000,
   });
 });
@@ -416,7 +416,7 @@ test('a steady-state case bundled with TENSA credits its library, is added from 
   // Line 1-2 over its rating, the slack below its reactive minimum and three generators above
   // their maximum: what the entry's caveats list.
   await page.getByTestId('run-pflow-button').click();
-  await expect(page.getByTestId('bottom-drawer-tab-violations')).toHaveText(/Violations\s*5$/, {
+  await expect(page.getByTestId('results-drawer-tab-violations')).toHaveText(/Violations\s*5$/, {
     timeout: 60_000,
   });
 });
@@ -489,7 +489,7 @@ test('the RTS-GMLC case links its data use agreement, is listed with the whole n
   // The 21 generators above their reactive maximum and the one below its minimum, which a power
   // flow that does not enforce limits leaves: what the entry's caveats list.
   await page.getByTestId('run-pflow-button').click();
-  await expect(page.getByTestId('bottom-drawer-tab-violations')).toHaveText(/Violations\s*22$/, {
+  await expect(page.getByTestId('results-drawer-tab-violations')).toHaveText(/Violations\s*22$/, {
     timeout: 60_000,
   });
 });

@@ -17,6 +17,7 @@
 import { readFile } from 'node:fs/promises';
 import { crc32 } from 'node:zlib';
 import { test, expect, type Page } from './fixtures';
+import { openAnalysis, startTds } from './workbench';
 
 const CASE_FILE = 'kundur_full.xlsx';
 const TF_SECONDS = 2;
@@ -205,11 +206,9 @@ test('an imported TSAT export is drawn over the run, read at its own samples, an
 
   await page.goto('/');
   await openCase(page, CASE_FILE);
-  await page.getByRole('tab', { name: 'Analysis' }).click();
-  await page.getByTestId('analysis-sub-tab-tds').click();
+  await openAnalysis(page, 'tds');
   await page.locator('#tds-config-tf').fill(String(TF_SECONDS));
-  await page.getByTestId('run-mode-tds').click();
-  await page.getByTestId('run-tds-button').click();
+  await startTds(page);
   await expect(page.getByTestId('tds-run-status-badge')).toContainText(/done/i, {
     timeout: 120_000,
   });

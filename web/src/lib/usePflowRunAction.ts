@@ -28,7 +28,7 @@ function convergedNote(runId: string | undefined): string {
   // The hook that ran it has recorded it by now (`useRunPflow`).
   const kept = usePflowHistoryStore.getState().snapshots.find((s) => s.id === runId);
   const where =
-    kept === undefined ? '' : `Kept as ${snapshotLabel(kept)} under Analysis > Compare. `;
+    kept === undefined ? '' : `Kept as ${snapshotLabel(kept)} in the Power flow results. `;
   return `${where}${PFLOW_LOCKS_NOTE}`;
 }
 

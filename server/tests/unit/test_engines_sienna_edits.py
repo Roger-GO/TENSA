@@ -145,7 +145,7 @@ class FakeBridge:
                 self._shunts = [row for row in self._shunts if row["name"] != op["name"]]
         return {"applied": applied, "refused": refused}
 
-    def pflow(self, session: Any, tolerance: Any = None, max_iterations: Any = None) -> dict[str, Any]:
+    def pflow(self, session: Any, **options: Any) -> dict[str, Any]:
         return dict(_PFLOW)
 
 
