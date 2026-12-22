@@ -65,6 +65,8 @@ import { useWriteLayoutSidecar } from '@/lib/useSaveOpenCase';
 export interface SaveSystemDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Close this dialog and open the export dialog in the same host. */
+  onExport?: () => void;
 }
 
 const EXT_BY_FORMAT: Record<SaveFormat, string> = {
@@ -90,7 +92,11 @@ function ensureExtension(filename: string, format: SaveFormat): string {
   return stripped + ext;
 }
 
-export function SaveSystemDialog({ open: modalOpen, onOpenChange }: SaveSystemDialogProps) {
+export function SaveSystemDialog({
+  open: modalOpen,
+  onOpenChange,
+  onExport,
+}: SaveSystemDialogProps) {
   const sessionId = useSessionStore((s) => s.sessionId);
   const engine = useSessionStore((s) => s.engine);
   // Store mirror of the engines query (kept in sync by `useEnginesSync`), so
@@ -370,6 +376,18 @@ export function SaveSystemDialog({ open: modalOpen, onOpenChange }: SaveSystemDi
               ) : null}
             </div>
             <DialogFooter className="mt-4">
+              {onExport !== undefined ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="mr-auto"
+                  onClick={onExport}
+                  disabled={saveMutation.isPending}
+                >
+                  Export for another engine...
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 variant="ghost"

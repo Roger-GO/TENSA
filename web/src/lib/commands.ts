@@ -568,6 +568,16 @@ function useCommandSets(): CommandSets {
         when: () => sessionId !== null && topology !== null,
       },
       {
+        id: 'workspace.export-case',
+        label: 'Export for another engine...',
+        description:
+          'Writes the open case into the workspace in a format another engine reads, and lists anything that format leaves out.',
+        group: 'workspace',
+        keywords: ['export', 'engine', 'psse', 'matpower', 'pandapower', 'veragrid', 'case'],
+        action: () => __requestPaletteDialog('export-case'),
+        when: () => sessionId !== null && topology !== null,
+      },
+      {
         id: 'workspace.save-snapshot',
         label: 'Save snapshot…',
         group: 'workspace',
@@ -1760,6 +1770,7 @@ export type PaletteDialogKey =
   | 'pmu'
   | 'profile'
   | 'save-system'
+  | 'export-case'
   | 'import-bundle'
   | 'reload-confirm'
   | 'sweep'
