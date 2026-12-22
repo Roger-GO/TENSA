@@ -25,6 +25,7 @@ import logging
 import math
 import os
 from collections.abc import Mapping
+from copy import deepcopy
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -665,6 +666,34 @@ class SiennaState:
             self._edit_log,
             keep_disturbances=False,
         )
+
+    def study_copy(self) -> SiennaState:
+        """A state of its own for a study that changes the System as it goes.
+
+        It holds the same files read again with the session's edits applied, under
+        the same keys, on the same Julia. What a study does to it (a scaled load, a
+        branch out of service, a power flow) leaves the session's System, its pending
+        disturbances and its solved power flow as they were.
+        """
+        self._require_session()
+        assert self._case_path is not None  # noqa: S101 - a session has a case
+        copy = SiennaState(
+            workspace=str(self._workspace) if self._workspace is not None else None,
+            session_id=self._session_id,
+            owner_pid=self._owner_pid,
+            bridge=self._require_bridge(),
+        )
+        copy._key_book = deepcopy(self._key_book)
+        copy._keyed_case = self._keyed_case
+        copy._load(
+            self._case_path,
+            self._addfiles,
+            self._on_unsupported,
+            list(self._edit_log),
+            keep_disturbances=False,
+        )
+        copy._edit_log = list(self._edit_log)
+        return copy
 
     def run_pflow(
         self,

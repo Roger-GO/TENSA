@@ -264,7 +264,10 @@ def _impedance_missing(document: CaseDocument) -> Missing | None:
 
 def _ratings_missing(document: CaseDocument) -> Missing | None:
     """A limit study needs the rating of at least one branch in service."""
-    if any(b.in_service and b.rate_a_mva for b in (*document.lines, *document.transformers)):
+    if any(line.in_service and line.rate_a_mva for line in document.lines) or any(
+        transformer.in_service and transformer.rate_a_mva
+        for transformer in document.transformers
+    ):
         return None
     return Missing(
         "ratings",

@@ -9,6 +9,7 @@ import numpy as np
 
 from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import CaseDocument
+from tensa.engines.loading import loading_pct
 from tensa.engines.matrix_answer import check_kind, matrix_answer
 from tensa.engines.reactive_split import split_evenly
 from tensa.engines.veragrid.keymap import KeyMap
@@ -41,7 +42,7 @@ def _rate(branch: Any) -> float | None:
     return rate if rate > 0 else None
 
 
-def _branch_flows(grid: Any, keys: KeyMap, sf: Any, st: Any, loading: Any) -> dict[str, Any]:
+def _branch_flows(grid: Any, keys: KeyMap, sf: Any, st: Any) -> dict[str, Any]:
     branches = grid.get_branches()
     branch_keys = _positions(branches, keys.branches)
     flows: dict[str, Any] = {}
@@ -58,7 +59,9 @@ def _branch_flows(grid: Any, keys: KeyMap, sf: Any, st: Any, loading: Any) -> di
             "q_to": to_power.imag,
             "loss": (from_power + to_power).real,
             "rate_a": rate,
-            "loading_pct": abs(float(loading[index])) * 100.0 if rate is not None else None,
+            "loading_pct": loading_pct(
+                rate, from_power.real, from_power.imag, to_power.real, to_power.imag
+            ),
         }
     return flows
 
@@ -289,7 +292,7 @@ def run_pflow(
     if enforce_q_limits:
         names = _positions(grid.get_generators(), keys.generators)
         own_q = {key: float(result.gen_q[i]) for i, key in enumerate(names)}
-    flows = _branch_flows(grid, keys, result.Sf, result.St, result.loading)
+    flows = _branch_flows(grid, keys, result.Sf, result.St)
     return {
         "converged": True,
         "iterations": int(result.iterations),
@@ -321,7 +324,7 @@ def run_dcpf(grid: Any, keys: KeyMap, document: CaseDocument) -> dict[str, Any]:
             "q_to": None,
             "loss": 0.0,
             "rate_a": rate,
-            "loading_pct": abs(float(result.loading[i])) * 100.0 if rate is not None else None,
+            "loading_pct": loading_pct(rate, p, None, -p, None),
         }
     return {
         "converged": True,
@@ -378,7 +381,8 @@ def run_opf(
     if dc:
         result = vg.linear_opf(grid, scn_idx=0)
         active, reactive = np.asarray(result.generator_power), None
-        flows, prices = np.real(result.Sf), result.bus_shadow_prices
+        s_from = np.real(result.Sf) + 0j
+        s_to, prices = -s_from, result.bus_shadow_prices
         if quadratic:
             notes.append(
                 "VeraGrid's DC optimal power flow takes a quadratic cost in four straight "
@@ -395,7 +399,8 @@ def run_opf(
         result = vg.nonlinear_opf(grid, scn_idx=0)
         base = float(grid.Sbase)
         active, reactive = np.asarray(result.Pg) * base, np.asarray(result.Qg) * base
-        flows, prices = np.real(result.Sf) * base, result.lam_p
+        s_from, s_to = np.asarray(result.Sf) * base, np.asarray(result.St) * base
+        prices = result.lam_p
     if not bool(result.converged):
         return {
             "converged": False,
@@ -437,10 +442,14 @@ def run_opf(
         "branches": [
             {
                 "key": key,
-                "p_from_mw": float(flows[i]),
-                "loading_pct": None
-                if _rate(branches[i]) is None
-                else abs(float(np.real(result.loading[i]))) * 100.0,
+                "p_from_mw": float(s_from[i].real),
+                "loading_pct": loading_pct(
+                    _rate(branches[i]),
+                    float(s_from[i].real),
+                    float(s_from[i].imag),
+                    float(s_to[i].real),
+                    float(s_to[i].imag),
+                ),
             }
             for i, key in enumerate(_positions(branches, keys.branches))
         ],

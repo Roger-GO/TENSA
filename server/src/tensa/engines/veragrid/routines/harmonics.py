@@ -1,0 +1,187 @@
+"""Harmonic voltages caused by harmonic load currents, solved by VeraGrid."""
+
+from __future__ import annotations
+
+import cmath
+import math
+from typing import Any
+
+import numpy as np
+
+from tensa.core.errors import ElementValidationError
+from tensa.engines.routines import Answer
+from tensa.engines.veragrid.grid import _logger_sentences
+from tensa.engines.veragrid.static import _positions
+
+_METHOD = (
+    "VeraGrid solves a three-phase fundamental power flow and a phase-domain linear "
+    "network at each harmonic order, with an ideal voltage source at every reference bus."
+)
+
+
+class _Spectrum:
+    """The small spectrum interface VeraGrid's harmonic worker reads from a device."""
+
+    def __init__(self, orders: list[float], values: list[complex]) -> None:
+        self._orders = np.asarray(orders, dtype=float)
+        self._values = np.asarray(values, dtype=complex)
+
+    def get_values(self) -> tuple[Any, Any]:
+        """Orders and their complex current multipliers, in the same order."""
+        return self._orders, self._values
+
+
+def _row_number(row: dict[str, Any], name: str, place: int) -> float:
+    value = row.get(name)
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        raise ElementValidationError(f"{name} in row {place} of sources must be a number")
+    return float(value)
+
+
+def _sources(grid: Any, keys: Any, rows: list[dict[str, Any]]) -> tuple[list[float], list[str]]:
+    """Attach the requested phasors to their loads and return the sorted orders."""
+    del grid
+    spectra: dict[str, dict[float, complex]] = {}
+    notes: list[str] = []
+    for place, row in enumerate(rows, start=1):
+        key = row.get("key")
+        if not isinstance(key, str) or key not in keys.loads:
+            raise ElementValidationError(f"unknown harmonic-source load key {key!r}")
+        load = keys.loads[key]
+        if not load.active or load.bus is None or not load.bus.active:
+            raise ElementValidationError(
+                f"harmonic source {key} is out of service, so it cannot inject a current"
+            )
+        order = _row_number(row, "order", place)
+        if not math.isfinite(order) or order <= 1.0:
+            raise ElementValidationError(
+                f"order in row {place} of sources must be greater than one"
+            )
+        percent = _row_number(row, "percent", place)
+        angle = math.radians(_row_number(row, "angle_deg", place))
+        phasor = percent / 100.0 * cmath.exp(1j * angle)
+        by_order = spectra.setdefault(key, {})
+        by_order[order] = by_order.get(order, 0j) + phasor
+        if float(load.P) == 0.0 and float(load.Q) == 0.0:
+            notes.append(f"{key} has no fundamental current, so its harmonic current is zero.")
+    for key, by_order in spectra.items():
+        orders = sorted(by_order)
+        keys.loads[key].harmonic_spectrum = _Spectrum(orders, [by_order[h] for h in orders])
+    return sorted({order for by_order in spectra.values() for order in by_order}), notes
+
+
+def _sequence_data(grid: Any, keys: Any, document: Any, options: dict[str, Any]) -> None:
+    """Put the case and the requested sequence ratios on VeraGrid's devices."""
+    from VeraGridEngine.enumerations import ShuntConnectionType, WindingType
+
+    transformer_keys = {record.key for record in document.transformers}
+    connections = {
+        "YNyn": (WindingType.GroundedStar, WindingType.GroundedStar),
+        "Dyn": (WindingType.Delta, WindingType.GroundedStar),
+        "YNd": (WindingType.GroundedStar, WindingType.Delta),
+        "Yy": (WindingType.FloatingStar, WindingType.FloatingStar),
+    }
+    for key, branch in keys.branches.items():
+        branch.R0 = float(branch.R) * float(options["line_r0_r1"])
+        branch.X0 = float(branch.X) * float(options["line_x0_x1"])
+        branch.B0 = float(branch.B) * float(options["line_b0_b1"])
+        if key in transformer_keys:
+            branch.R0 = float(branch.R)
+            branch.X0 = float(branch.X) * float(options["transformer_x0_x1"])
+            branch.B0 = float(branch.B)
+            branch.conn_f, branch.conn_t = connections[str(options["transformer_connection"])]
+    records = {record.key: record for record in document.generators}
+    base_mva = float(grid.Sbase)
+    for key, generator in keys.generators.items():
+        record = records[key]
+        if not generator.active:
+            continue
+        if record.x_subtransient_pu is None or not record.mbase_mva:
+            raise ElementValidationError(
+                f"generator {key} has no subtransient reactance or MVA base, which "
+                "VeraGrid's three-phase harmonic study needs"
+            )
+        scale = base_mva / float(record.mbase_mva)
+        generator.R1 = float(record.r_source_pu or 0.0) * scale
+        generator.X1 = float(record.x_subtransient_pu) * scale
+        generator.R2 = generator.R1
+        generator.X2 = generator.X1 * float(options["machine_x2_x1"])
+        generator.R0 = generator.R1
+        generator.X0 = generator.X1 * float(options["machine_x0_x1"])
+        generator.conn = ShuntConnectionType.GroundedStar
+
+
+def _percent(value: complex, fundamental: complex) -> float | None:
+    denominator = abs(fundamental)
+    if denominator <= 1e-12 or not math.isfinite(abs(value)):
+        return None
+    return 100.0 * abs(value) / denominator
+
+
+def run(state: Any, options: dict[str, Any]) -> Answer:
+    """Solve the requested harmonic currents on a fresh grid."""
+    import VeraGridEngine as vg
+    from VeraGridEngine.Simulations.Harmonics3phase.harmonic_driver import (
+        Harmonics3phaseDriver,
+    )
+
+    _exchange, document, _held_grid, _held_keys = state.require()
+    grid, keys = state.fresh_grid()
+    orders, notes = _sources(grid, keys, list(options["sources"]))
+    _sequence_data(grid, keys, document, options)
+    driver = Harmonics3phaseDriver(
+        grid=grid,
+        options=vg.PowerFlowOptions(),
+        selected_orders=np.asarray(orders, dtype=float),
+    )
+    try:
+        driver.run()
+    except (ValueError, RuntimeError) as exc:
+        errors = _logger_sentences(driver.logger, "error")
+        detail = "; ".join(errors) if errors else str(exc)
+        return Answer(method=_METHOD, converged=False, status=detail)
+    errors = _logger_sentences(driver.logger, "error")
+    if errors:
+        return Answer(method=_METHOD, converged=False, status="; ".join(errors))
+
+    result = driver.results
+    bus_keys = _positions(grid.buses, keys.buses)
+    voltage = np.asarray(result.voltage).reshape(len(orders), len(bus_keys), 4)
+    fundamental = np.asarray(result.fundamental)
+    distortion: list[dict[str, Any]] = []
+    voltages: list[dict[str, Any]] = []
+    integer_orders = np.asarray(
+        [h >= 2.0 and math.isclose(h, round(h), abs_tol=1e-9) for h in orders], dtype=bool
+    )
+    for bus_index, key in enumerate(bus_keys):
+        thd: dict[str, float | None] = {}
+        for phase, name in enumerate(("thd_a_pct", "thd_b_pct", "thd_c_pct"), start=1):
+            base = fundamental[bus_index, phase]
+            if integer_orders.any() and abs(base) > 1e-12:
+                numerator = math.sqrt(
+                    sum(abs(voltage[i, bus_index, phase]) ** 2 for i in np.flatnonzero(integer_orders))
+                )
+                thd[name] = _percent(complex(numerator), base)
+            else:
+                thd[name] = None
+        distortion.append({"key": key, **thd})
+        for order_index, order in enumerate(orders):
+            row: dict[str, Any] = {"key": key, "order": order}
+            for phase, name in enumerate(("va_pct", "vb_pct", "vc_pct"), start=1):
+                row[name] = _percent(
+                    complex(voltage[order_index, bus_index, phase]),
+                    complex(fundamental[bus_index, phase]),
+                )
+            voltages.append(row)
+    notes.append(
+        "Line and machine resistances stay constant with frequency, their reactances scale "
+        "with harmonic order, and every machine neutral is treated as grounded."
+    )
+    return Answer(
+        method=_METHOD,
+        tables={"distortion": distortion, "voltages": voltages},
+        notes=notes,
+    )
+
+
+__all__ = ["run"]

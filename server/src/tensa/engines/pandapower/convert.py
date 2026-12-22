@@ -14,6 +14,7 @@ from tensa.core.wrapper.results import (
     PflowResult,
     PflowSummary,
 )
+from tensa.engines.loading import loading_pct
 from tensa.engines.pandapower.network import BranchRow, BuiltNetwork
 from tensa.engines.reactive_split import split_evenly
 
@@ -65,12 +66,10 @@ def _branch_flow(net: Any, row: BranchRow, *, dc: bool) -> LineFlow:
         p_from, p_to = result["p_from_mw"], result["p_to_mw"]
         q_from = None if dc else result["q_from_mvar"]
         q_to = None if dc else result["q_to_mvar"]
-        loading = result.get("loading_percent")
     else:
         result = net.res_trafo.loc[row.index]
         p_from, p_to = result["p_hv_mw"], result["p_lv_mw"]
         q_from = q_to = None
-        loading = result.get("loading_percent")
         if not dc:
             v_from = float(net.res_bus.at[row.from_bus, "vm_pu"])
             v_to = float(net.res_bus.at[row.to_bus, "vm_pu"])
@@ -78,16 +77,18 @@ def _branch_flow(net: Any, row: BranchRow, *, dc: bool) -> LineFlow:
             q_to = result["q_lv_mvar"] - row.charging_mvar[1] * v_to**2
     p = _finite(p_from) or 0.0
     p_other = _finite(p_to) or 0.0
+    q = None if q_from is None else _finite(q_from)
+    q_other = None if q_to is None else _finite(q_to)
     return LineFlow(
         p=p,
-        q=_finite(q_from) if q_from is not None else None,
+        q=q,
         from_idx=str(row.from_bus),
         to_idx=str(row.to_bus),
         p_to=p_other,
-        q_to=_finite(q_to) if q_to is not None else None,
+        q_to=q_other,
         loss=p + p_other,
         rate_a=row.rate_a_mva,
-        loading_pct=_finite(loading) if row.rate_a_mva is not None else None,
+        loading_pct=loading_pct(row.rate_a_mva, p, q, p_other, q_other),
     )
 
 

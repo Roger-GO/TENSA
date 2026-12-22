@@ -25,6 +25,16 @@ from tensa.engines.routines import run_routine
 
 _SHORT_CIRCUIT_METHOD = "IEC 60909 initial symmetrical current, voltage factor c"
 
+#: The public method names and the algorithm pandapower is asked to run.
+_PFLOW_ALGORITHMS = {
+    "newton": "nr",
+    "iwamoto": "iwamoto_nr",
+    "backward_forward_sweep": "bfsw",
+    "gauss_seidel": "gs",
+    "fast_decoupled_bx": "fdbx",
+    "fast_decoupled_xb": "fdxb",
+}
+
 
 def _handle_load_exchange(state: PandapowerState, args: dict[str, Any]) -> Any:
     document = validate_case_document(args["document"])
@@ -80,26 +90,39 @@ def _handle_run_pflow(state: PandapowerState, args: dict[str, Any]) -> Any:
     from pandapower.powerflow import LoadflowNotConverged
 
     built = state.require_built()
+    method = str(args.get("method") or "newton")
+    if method not in _PFLOW_ALGORITHMS:
+        raise ElementValidationError(
+            f"unknown pandapower power-flow method {method!r}; choose one of "
+            + ", ".join(_PFLOW_ALGORITHMS)
+        )
+    limits = bool(args.get("enforce_q_limits", False))
     tolerance = float(args.get("tolerance") or 1.0e-8)
     max_iterations = args.get("max_iterations")
     try:
         pp.runpp(
             built.net,
-            algorithm="nr",
+            algorithm=_PFLOW_ALGORITHMS[method],
             init="auto",
             calculate_voltage_angles=True,
             tolerance_mva=tolerance * built.base_mva,
             max_iteration="auto" if max_iterations is None else int(max_iterations),
-            enforce_q_lims=bool(args.get("enforce_q_limits", False)),
+            enforce_q_lims=limits,
             trafo_model="pi",
             numba=False,
         )
     except LoadflowNotConverged:
         payload = _serialize_dataclass(failed_pflow(built))
-        payload["notes"] = ["The Newton power flow did not converge; no previous solution is returned."]
+        payload["notes"] = [
+            f"The {method} power flow did not converge; no previous solution is returned."
+        ]
+        if method == "backward_forward_sweep":
+            payload["notes"].append(
+                "The backward and forward sweep is made for radial networks and those with "
+                "few loops. Try another method on a meshed one."
+            )
         state.last_run = payload
         return payload
-    limits = bool(args.get("enforce_q_limits", False))
     payload = _serialize_dataclass(pflow_result(built, limits=limits))
     state.last_run = payload
     return payload
