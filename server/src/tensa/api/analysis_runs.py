@@ -147,7 +147,9 @@ def _sienna_opf(options: Mapping[str, Any], load_model: str | None) -> dict[str,
 
 def _opf_arguments(options: Mapping[str, Any], load_model: str | None) -> dict[str, Any]:
     del load_model
-    return {"network_model": options["network_model"]}
+    return _without_none(
+        {name: options.get(name) for name in ("network_model", "v_min_pu", "v_max_pu")}
+    )
 
 
 def _short_circuit_arguments(
@@ -159,6 +161,7 @@ def _short_circuit_arguments(
             "buses": options.get("buses"),
             "r_fault_pu": options.get("r_fault_pu"),
             "x_fault_pu": options.get("x_fault_pu"),
+            "rated_power_factor": options.get("rated_power_factor"),
         }
     )
 

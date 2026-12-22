@@ -17,6 +17,7 @@ from __future__ import annotations
 import atexit
 import http.client
 import json
+import re
 import socket
 import subprocess
 import sys
@@ -24,6 +25,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
+from collections import OrderedDict
 from typing import TYPE_CHECKING, Any
 
 from tensa import __version__
@@ -34,18 +37,24 @@ if TYPE_CHECKING:
 _BASE_URL = "http://127.0.0.1:8000"
 
 
-def _api(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+def _api(
+    method: str,
+    path: str,
+    body: dict[str, Any] | None = None,
+    timeout: float = 330,
+    root: str = "/api",
+) -> Any:
     """Call the TENSA HTTP API; raise a readable error on ProblemDetails, and when the
     server does not answer."""
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(
-        f"{_BASE_URL}/api{path}",
+        f"{_BASE_URL}{root}{path}",
         data=data,
         method=method,
         headers={"Content-Type": "application/json"} if data else {},
     )
     try:
-        with urllib.request.urlopen(req, timeout=330) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read()
     except urllib.error.HTTPError as e:
         try:
@@ -69,21 +78,23 @@ def _api(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
         return json.loads(raw) if raw else {"status": "ok"}
     except ValueError:
         raise _ToolError(
-            f"TENSA at {_BASE_URL} answered {method} /api{path} with a body that is not JSON"
+            f"TENSA at {_BASE_URL} answered {method} {root}{path} with a body that is not JSON"
         ) from None
 
 
 _INSTRUCTIONS = (
-    "Tools for the TENSA power-system simulators (ANDES and Sienna). Typical flow: "
-    "list_workspace_files (list_examples and add_example put a ready-made case "
-    "in the workspace first) -> create_session -> load_case -> "
-    "add_fault/add_toggle/add_alter (optional, pre-setup only) -> run_pflow "
-    "-> run_tds -> get_operating_point -> close_session. After the first "
-    "run the session is 'setup'; call reload_case before adding more "
-    "disturbances or elements. A session has one engine, chosen at "
-    "create_session (default andes); list_engines says what each engine can "
-    "do, and each tool's description says which engines have it. An op an "
-    "engine lacks answers with the engines that have it."
+    "Tools for TENSA, a power-system platform that runs several engines: ANDES, Sienna, "
+    "pandapower and VeraGrid. Typical flow: list_workspace_files (list_examples and "
+    "add_example put a ready-made case in the workspace first) -> create_session -> "
+    "load_case -> list_analyses -> run_analysis -> close_session. list_analyses says what "
+    "can be calculated from the case as it stands, what is missing for the rest, and which "
+    "engines do each analysis. run_analysis runs one on one engine or on several at once "
+    "and compares their answers; it leaves the open case alone, so editing goes on after "
+    "it. A session is opened with ANDES or Sienna, which hold the case; the other engines "
+    "get it translated when they run an analysis. The tools run_pflow, run_tds, run_eig "
+    "and run_dispatch act on the session's own engine instead: after the first run the "
+    "session is 'setup', and reload_case comes before adding more disturbances or "
+    "elements. list_api and call_api reach the rest of TENSA's HTTP API."
 )
 
 
@@ -183,9 +194,10 @@ def add_example(example_id: str, overwrite: bool = False) -> Any:
 def create_session(engine: str | None = None) -> Any:
     """Create a simulation session (an isolated engine worker). Returns session_id.
 
-    engine is 'andes' (the default when it is left out) or 'sienna';
-    list_engines says what each can do and whether it is available on this
-    server. A session keeps its engine for its whole life. An op the
+    engine is 'andes' (what a session gets when it is left out) or 'sienna', the engines
+    that hold and edit a case; list_engines says whether each is available on this
+    server. A session keeps its engine for its whole life, and run_analysis runs the
+    others on its case. An op the
     session's engine lacks is refused with 409, and the message names the
     engines that have it. Engines: andes, sienna.
     """
@@ -695,6 +707,186 @@ def undo_last_edit(session_id: str) -> Any:
 def redo_edit(session_id: str) -> Any:
     """Put back the edit undo_last_edit took back. A delete put back is refused with 422 and the list if anything else has come to depend on the element. Engines: andes, sienna."""
     return _api("POST", f"/sessions/{session_id}/redo-edit", {})
+
+
+# The most seconds an analysis is waited for: a little over the server's own limit, which
+# then answers with what happened.
+_ANALYSIS_WAIT = 6 * 3600 + 60
+
+# The answers of the last analyses, whole, for ``read_analysis_result``.
+_RESULTS: OrderedDict[str, Any] = OrderedDict()
+_MOST_RESULTS = 8
+
+
+def _excerpt(value: Any, rows: int, path: str, cut: dict[str, int]) -> Any:
+    """``value`` with no list longer than ``rows``; ``cut`` gets the length of each that was.
+
+    The samples of a series or a curve are thinned over their whole length, all in the
+    same places, so that a shortened curve still has its shape and its end. Any other list
+    keeps its first entries.
+    """
+    if isinstance(value, dict):
+        return {
+            name: _excerpt(item, rows, f"{path}.{name}" if path else name, cut)
+            for name, item in value.items()
+        }
+    if not isinstance(value, list):
+        return value
+    kept: range | list[int] = range(len(value))
+    if len(value) > rows:
+        cut[path] = len(value)
+        samples = all(item is None or isinstance(item, (int, float)) for item in value)
+        if samples and rows > 1:
+            kept = _thinned(len(value), -(-(len(value) - 1) // (rows - 1)))
+        else:
+            kept = range(rows)
+    return [_excerpt(value[i], rows, f"{path}[{i}]", cut) for i in kept]
+
+
+@mcp.tool()
+def list_analyses(session_id: str, ready_only: bool = False) -> Any:
+    """List every analysis TENSA has, and whether the open case has the data for it.
+
+    Per analysis: routine (the name run_analysis takes), label, group, description, ready,
+    missing (what the case lacks and how to add it), engines (those that can run it here),
+    unavailable (the others, with the reason) and comparable (whether two engines' answers
+    can be compared). describe_analysis gives one's options and result tables.
+    """
+    entries = _api("GET", f"/sessions/{session_id}/analyses")["analyses"]
+    return [
+        {
+            **{name: entry[name] for name in ("routine", "label", "group", "description", "ready")},
+            "missing": [item["detail"] for item in entry["missing"]],
+            "engines": [item["engine"] for item in entry["engines"] if item["available"]],
+            "unavailable": {
+                item["engine"]: item["reason"] for item in entry["engines"] if not item["available"]
+            },
+            "comparable": entry["comparable"],
+        }
+        for entry in entries
+        if entry["ready"] or not ready_only
+    ]
+
+
+@mcp.tool()
+def describe_analysis(session_id: str, routine: str) -> Any:
+    """Describe one analysis: every option with its unit, default, range and choices, the
+    options only one engine takes (under engines), and the columns of its result tables."""
+    entries = _api("GET", f"/sessions/{session_id}/analyses")["analyses"]
+    for entry in entries:
+        if entry["routine"] == routine:
+            return entry
+    known = ", ".join(entry["routine"] for entry in entries)
+    raise _ToolError(f"no analysis {routine!r}; the analyses are: {known}")
+
+
+@mcp.tool()
+def run_analysis(
+    session_id: str,
+    routine: str,
+    engines: list[str],
+    options: dict[str, Any] | None = None,
+    engine_options: dict[str, dict[str, Any]] | None = None,
+    load_model: str | None = None,
+    disturbances: list[dict[str, Any]] | None = None,
+    tolerances: dict[str, float] | None = None,
+    max_rows: int = 40,
+) -> Any:
+    """Run one analysis of the open case on one engine, or on several and compare them.
+
+    routine and engines are names list_analyses gives; options go to every engine and
+    engine_options to one ({"pandapower": {"method": "iwamoto"}}), as describe_analysis
+    lists them. The case is taken as it stands, edits included, and the session is not
+    changed. One engine's failure hides no other's answer: each outcome says whether it
+    ran, with its results document or its problem, and notes that say what the engine
+    could not represent. comparisons hold every further engine against the first that ran.
+
+    For 'tds', disturbances replaces what acts in the open case; left out, the case's own
+    events and the session's disturbances act. Each has a kind and its fields, targets
+    being keys (get_keys): {"kind": "bus_fault", "target": "bus:7", "t": 1.0,
+    "t_clear": 1.1}, {"kind": "branch_trip", "target": "branch:7-8-1", "t": 1.0},
+    {"kind": "load_step", "target": "load:7-1", "t": 1.0, "p_mw": 100, "q_mvar": 20},
+    {"kind": "gen_trip", "target": "gen:2-1", "t": 1.0}. load_model ('impedance' or
+    'power') is what loads are in 'tds' and 'eig'.
+
+    A long table comes with its first max_rows rows and a long series thinned to as many
+    samples; "cut" gives the place and the full length of each. read_analysis_result reads
+    the rest with the result_id, without running again.
+    """
+    if max_rows < 1:
+        raise _ToolError("max_rows has to be 1 or more")
+    body: dict[str, Any] = {"routine": routine, "engines": engines}
+    for name, value in (
+        ("options", options),
+        ("engine_options", engine_options),
+        ("load_model", load_model),
+        ("disturbances", disturbances),
+        ("tolerances", tolerances),
+    ):
+        if value is not None:
+            body[name] = value
+    answer = _api("POST", f"/sessions/{session_id}/analyses", body, timeout=_ANALYSIS_WAIT)
+    result_id = uuid.uuid4().hex[:12]
+    _RESULTS[result_id] = answer
+    while len(_RESULTS) > _MOST_RESULTS:
+        _RESULTS.popitem(last=False)
+    cut: dict[str, int] = {}
+    return {"result_id": result_id, **_excerpt(answer, max_rows, "", cut), "cut": cut}
+
+
+@mcp.tool()
+def read_analysis_result(result_id: str, path: str, offset: int = 0, limit: int = 200) -> Any:
+    """Read a part of an earlier run_analysis answer that was cut, without running again.
+
+    path is one of the places its "cut" named, or any other place in the answer, such as
+    "outcomes[0].document.tables.pflow.buses" or "comparisons[0]". A list is answered from
+    offset on, at most limit entries, with its full length. The last 8 results are kept.
+    """
+    if result_id not in _RESULTS:
+        raise _ToolError(
+            f"no result {result_id!r}: the last {_MOST_RESULTS} are kept; run the analysis again"
+        )
+    if offset < 0 or limit < 1:
+        raise _ToolError("offset has to be 0 or more and limit 1 or more")
+    value = _RESULTS[result_id]
+    for name, index in re.findall(r"([^.\[\]]+)|\[(\d+)\]", path):
+        try:
+            value = value[name] if name else value[int(index)]
+        except (KeyError, IndexError, TypeError):
+            raise _ToolError(f"the result has nothing at {path!r}") from None
+    if not isinstance(value, list):
+        return {"path": path, "value": value}
+    return {
+        "path": path,
+        "length": len(value),
+        "offset": offset,
+        "value": value[offset : offset + limit],
+    }
+
+
+@mcp.tool()
+def list_api(search: str | None = None) -> Any:
+    """List the routes of TENSA's HTTP API, for what no other tool does (snapshots, reports,
+    sweeps, bundles, saving under another name). search keeps the routes with that text in
+    the path or the summary. call_api calls one.
+    """
+    wanted = (search or "").lower()
+    return [
+        {"method": method.upper(), "path": path.removeprefix("/api"), "summary": item.get("summary", "")}
+        for path, methods in _api("GET", "/openapi.json", root="")["paths"].items()
+        for method, item in methods.items()
+        if wanted in f"{path} {item.get('summary', '')}".lower()
+    ]
+
+
+@mcp.tool()
+def call_api(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+    """Call one route of TENSA's HTTP API by the method and path list_api gives, with the
+    ids filled in ("/sessions/<id>/snapshots"). Only routes that answer JSON can be read.
+    """
+    if not path.startswith("/") or method.upper() not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+        raise _ToolError("method is GET, POST, PUT, PATCH or DELETE, and path starts with '/'")
+    return _api(method.upper(), path, body)
 
 
 def _free_port() -> int:

@@ -251,6 +251,10 @@ def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
                     "1",
                     _number(bus.v_pu, 1.0),
                     _number(bus.angle_deg),
+                    _number(bus.v_max_pu, 1.1),
+                    _number(bus.v_min_pu, 0.9),
+                    _number(bus.v_max_pu, 1.1),
+                    _number(bus.v_min_pu, 0.9),
                 ]
             )
         )
@@ -350,6 +354,15 @@ def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
     notes: list[str] = []
+    without_limits = sum(
+        bus.v_min_pu is None or bus.v_max_pu is None for bus in document.buses
+    )
+    if without_limits:
+        notes.append(
+            f"{without_limits} buses have no voltage limits in the case. RAW requires the fields, "
+            "so NVHI, NVLO, EVHI and EVLO are written with the format defaults 1.1 and 0.9 pu. "
+            "Reading this file back shows those defaults as stated limits; they were not in the case."
+        )
     if charged:
         notes.append(
             "A RAW transformer record holds no charging, so that of these transformers is "

@@ -15,6 +15,7 @@ from tensa.engines.loading import loading_pct
 from tensa.engines.matrix_answer import check_kind, matrix_answer
 from tensa.engines.reactive_split import split_evenly
 from tensa.engines.veragrid.keymap import KeyMap
+from tensa.engines.voltage_limits import opf_voltage_limits
 
 # Below this, in MW, a slack variable of the linear OPF is the solver's rounding.
 _OPF_SLACK_MW = 1e-3
@@ -411,8 +412,12 @@ def _cost_usd_h(document: CaseDocument, dispatch: dict[str, float]) -> float:
     return total
 
 
-def _check_costs(document: CaseDocument) -> bool:
-    """Whether any cost is quadratic; a curve VeraGrid's reader cannot hold is refused."""
+def _put_costs(document: CaseDocument, keys: KeyMap) -> bool:
+    """Give the generators the case's costs, and say whether any is quadratic.
+
+    VeraGrid's reader of MATPOWER files takes a cost of two coefficients for another curve.
+    A curve VeraGrid cannot hold is refused.
+    """
     quadratic = False
     for record in document.generators:
         cost = record.op.cost if record.op is not None else None
@@ -423,13 +428,21 @@ def _check_costs(document: CaseDocument) -> bool:
                 f"generator {record.key} has a cost that is not a polynomial of degree 2 or "
                 "less, which is what VeraGrid's optimal power flow takes"
             )
-        coefficients = cost.coefficients or []
-        quadratic = quadratic or (len(coefficients) == 3 and coefficients[0] != 0.0)
+        coefficients = [0.0, 0.0, 0.0, *(cost.coefficients or [])][-3:]
+        unit = keys.generators[record.key]
+        unit.Cost2, unit.Cost, unit.Cost0 = coefficients
+        quadratic = quadratic or coefficients[0] != 0.0
     return quadratic
 
 
 def run_opf(
-    grid: Any, keys: KeyMap, document: CaseDocument, *, network_model: str
+    grid: Any,
+    keys: KeyMap,
+    document: CaseDocument,
+    *,
+    network_model: str,
+    v_min_pu: float | None = None,
+    v_max_pu: float | None = None,
 ) -> dict[str, Any]:
     """Run the requested OPF. The cost is worked out from the case's own curves.
 
@@ -439,7 +452,7 @@ def run_opf(
 
     if network_model not in ("dc", "ac"):
         raise AndesAppError("network_model must be 'dc' or 'ac'")
-    quadratic = _check_costs(document)
+    quadratic = _put_costs(document, keys)
     notes: list[str] = []
     dc = network_model == "dc"
     if dc:
@@ -460,6 +473,10 @@ def run_opf(
         if over > _OPF_SLACK_MW:
             notes.append(f"A branch is over its rating by {over:.4g} MW: the limits leave no other way.")
     else:
+        limits, notes = opf_voltage_limits(document, v_min_pu, v_max_pu)
+        for bus in document.buses:
+            device = keys.buses[bus.key]
+            device.Vmin, device.Vmax = limits[bus.number]
         result = vg.nonlinear_opf(grid, scn_idx=0)
         base = float(grid.Sbase)
         active, reactive = np.asarray(result.Pg) * base, np.asarray(result.Qg) * base
