@@ -61,6 +61,11 @@ def _session(
         client.delete(f"/api/sessions/{session_id}")
 
 
+def _all_ran(outcomes: list[dict[str, Any]]) -> None:
+    problems = [(row["engine"], row["problem"], row["notes"]) for row in outcomes if not row["ran"]]
+    assert problems == []
+
+
 def _run(
     client: TestClient,
     session_id: str,
@@ -134,7 +139,7 @@ def test_pflow_agrees_edits_reload_and_home_session_stays_usable(
     with _session(client) as session_id:
         first = _run(client, session_id, "pflow", list(_ENGINES))
         assert [row["engine"] for row in first["outcomes"]] == list(_ENGINES)
-        assert all(row["ran"] for row in first["outcomes"]), first["outcomes"]
+        _all_ran(first["outcomes"])
         reference = _voltages(first["outcomes"][0])
         for outcome in first["outcomes"][1:]:
             other = _voltages(outcome)
@@ -157,7 +162,7 @@ def test_pflow_agrees_edits_reload_and_home_session_stays_usable(
             manager.invoke,
             session_id,
             "edit_element",
-            {"model": "PQ", "idx": 1, "params": {"p0": 0.217 * 1.01}},
+            {"model": "PQ", "idx": "PQ_1", "params": {"p0": 0.217 * 1.01}},
         )
         assert edited is not None
         disturbance = client.portal.call(
@@ -185,6 +190,7 @@ def test_pflow_agrees_edits_reload_and_home_session_stays_usable(
         try:
             changed = _run(client, session_id, "pflow", list(_ENGINES))
             assert len(loads) == 2
+            loads.clear()
             again = _run(client, session_id, "pflow", list(_ENGINES))
             assert loads == []
         finally:
@@ -200,7 +206,7 @@ def test_pflow_agrees_edits_reload_and_home_session_stays_usable(
 def test_eigenvalues_and_short_time_domain_on_two_engines(client: TestClient) -> None:
     with _session(client, "kundur.raw", "kundur_gencls.dyr") as session_id:
         eig = _run(client, session_id, "eig", ["andes", "veragrid"])
-        assert all(row["ran"] for row in eig["outcomes"]), eig["outcomes"]
+        _all_ran(eig["outcomes"])
         assert eig["outcomes"][0]["document"]["tables"]["eig"]["eigenvalues"]
         assert eig["outcomes"][1]["document"]["tables"]["eig"]["eigenvalues"]
         assert eig["comparisons"][0]["eigenvalues"]
@@ -225,7 +231,7 @@ def test_eigenvalues_and_short_time_domain_on_two_engines(client: TestClient) ->
                 }
             ],
         )
-        assert all(row["ran"] for row in tds["outcomes"]), tds["outcomes"]
+        _all_ran(tds["outcomes"])
         for outcome in tds["outcomes"]:
             assert outcome["document"]["series"]
             assert max(series["t"][-1] for series in outcome["document"]["series"]) >= 0.49
@@ -248,7 +254,11 @@ def test_a_run_goes_through_what_acts_in_the_open_case_and_nothing_else(client: 
         assert _run(client, session_id, "pflow", ["andes"])["outcomes"][0]["ran"]
         added = client.post(
             f"/api/sessions/{session_id}/disturbances",
-            json={"kind": "fault", "bus_idx": 4, "tf": 0.2, "tc": 0.25, "xf": 0.05, "rf": 0.0},
+            json={
+                "disturbances": [
+                    {"kind": "fault", "bus_idx": 4, "tf": 0.2, "tc": 0.25, "xf": 0.05, "rf": 0.0}
+                ]
+            },
         )
         assert added.status_code == 200, added.text
         options = {"t_end": 1.5, "step": 1 / 120}
@@ -261,13 +271,13 @@ def test_a_run_goes_through_what_acts_in_the_open_case_and_nothing_else(client: 
             ("branch_close", 1.1),
         ]
         assert told[0]["bus"] == "bus:4" and told[0]["x_pu"] == 0.05
-        t, v = _series(own, "bus_v", "bus:4")
+        t, v = _series(own, "voltage", "bus:4")
         steady = v[0]
         assert min(y for x, y in zip(t, v, strict=True) if 0.2 < x < 0.25) < 0.8 * steady
 
         # An empty list is a run in which nothing happens, whatever the file holds.
         still = _run(client, session_id, "tds", ["andes"], options=options, disturbances=[])
-        t, v = _series(still["outcomes"][0], "bus_v", "bus:4")
+        t, v = _series(still["outcomes"][0], "voltage", "bus:4")
         assert max(v) - min(v) < 1e-6
 
 
@@ -292,10 +302,10 @@ def test_a_load_step_draws_the_power_it_names(client: TestClient, load_model: st
             )["outcomes"][0]
             for p in (load["p_mw"], load["p_mw"] + 200.0)
         ]
-        assert all(row["ran"] for row in runs), runs
+        _all_ran(runs)
         # A step to what the load draws already moves nothing.
-        _, unmoved = _series(runs[0], "bus_v", "bus:7")
-        _, moved = _series(runs[1], "bus_v", "bus:7")
+        _, unmoved = _series(runs[0], "voltage", "bus:7")
+        _, moved = _series(runs[1], "voltage", "bus:7")
         assert max(unmoved) - min(unmoved) < 1e-5
         assert moved[0] - moved[-1] > 1e-3
 

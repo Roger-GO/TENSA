@@ -26,10 +26,10 @@ _TABLE_ALIASES = {
 def _key_lookup(built: BuiltNetwork) -> dict[tuple[str, int], str]:
     """Map pandapower table indices to keys without relying on row positions."""
     lookup = {( "bus", number): bus.key for number, bus in built.buses.items()}
-    for row in built.branches:
-        lookup[(row.table, row.index)] = row.key
-    for row in built.generators:
-        lookup[(row.table, row.index)] = row.key
+    for branch in built.branches:
+        lookup[(branch.table, branch.index)] = branch.key
+    for generator in built.generators:
+        lookup[(generator.table, generator.index)] = generator.key
     for key, index in built.loads.items():
         lookup[("load", index)] = key
     for key, index in built.shunts.items():

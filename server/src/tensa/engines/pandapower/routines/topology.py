@@ -130,7 +130,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         table, index = edge_key
         row = built.branch_at(str(table), int(index))
         bridge_rows.append({"key": row.key, "buses_cut_off": cut_off})
-    bridge_rows.sort(key=lambda row: row["key"])
+    bridge_rows.sort(key=lambda row: str(row["key"]))
 
     return Answer(
         method=(

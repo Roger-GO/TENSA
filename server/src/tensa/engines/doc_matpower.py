@@ -11,7 +11,8 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from tensa.engines.case_doc import BusRecord, CaseDocument, TransformerRecord
+from tensa.engines.case_doc import BusRecord, CaseDocument, TransformerRecord, system_base
+from tensa.engines.doc_raw import format_defaults
 
 
 def _number(value: float | int) -> str:
@@ -63,10 +64,10 @@ def write_matpower_document(document: CaseDocument, path: Path) -> list[str]:
     ``gencost`` is written only when every in-service generator has a cost.
     A missing branch reactance raises ``ValueError`` naming its key.
     """
-    base_mva = 100.0 if document.base_mva is None else document.base_mva
+    base_mva = system_base(document)
     buses = {bus.number: bus for bus in document.buses}
     demand = {number: [0.0, 0.0, 0.0, 0.0] for number in buses}
-    notes: list[str] = []
+    notes = format_defaults(document, "MATPOWER")
     for load in document.loads:
         if not load.in_service:
             notes.append(f"Load {load.key} is out of service and is not included in its MATPOWER bus demand.")
@@ -99,10 +100,19 @@ def write_matpower_document(document: CaseDocument, path: Path) -> list[str]:
                 bus.angle_deg or 0.0,
                 bus.vn_kv if bus.vn_kv is not None else 1.0,
                 bus.zone if bus.zone is not None else 1,
-                1.1,
-                0.9,
+                bus.v_max_pu if bus.v_max_pu is not None else 1.1,
+                bus.v_min_pu if bus.v_min_pu is not None else 0.9,
             ]
         )
+    without_limits = sum(
+        bus.v_min_pu is None or bus.v_max_pu is None for bus in document.buses
+    )
+    if without_limits:
+        notes.append(
+            f"{without_limits} buses have no voltage limits in the case; MATPOWER cannot omit them, "
+            "so 0.9 and 1.1 pu are written for Vmin and Vmax."
+        )
+
     gen_rows: list[list[float | int]] = []
     for generator in document.generators:
         op = generator.op
@@ -173,16 +183,21 @@ def write_matpower_document(document: CaseDocument, path: Path) -> list[str]:
     active = [generator for generator in document.generators if generator.in_service]
     if all(generator.op is not None and generator.op.cost is not None for generator in active):
         cost_rows: list[list[float | int]] = []
-        for generator in active:
-            assert generator.op is not None and generator.op.cost is not None
-            cost = generator.op.cost
-            if cost.kind == "polynomial":
-                assert cost.coefficients is not None
-                cost_rows.append([2, 0.0, 0.0, len(cost.coefficients), *cost.coefficients])
+        # One row per row of the gen table, those of generators out of service included,
+        # and all of one length: that is what the format asks for.
+        for generator in document.generators:
+            cost = generator.op.cost if generator.op is not None else None
+            if cost is None:
+                cost_rows.append([2, 0.0, 0.0, 1, 0.0])
+            elif cost.kind == "polynomial":
+                coefficients = cost.coefficients or [0.0]
+                cost_rows.append([2, 0.0, 0.0, len(coefficients), *coefficients])
             else:
-                assert cost.points is not None
-                points = [coordinate for point in cost.points for coordinate in point]
-                cost_rows.append([1, 0.0, 0.0, len(cost.points), *points])
+                points = [coordinate for point in cost.points or [] for coordinate in point]
+                cost_rows.append([1, 0.0, 0.0, len(points) // 2, *points])
+        width = max((len(row) for row in cost_rows), default=0)
+        for row in cost_rows:
+            row.extend([0.0] * (width - len(row)))
         output.extend(_matrix("gencost", cost_rows))
     elif active:
         notes.append("The MATPOWER gencost table is omitted because at least one in-service generator has no cost.")

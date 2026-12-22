@@ -7,10 +7,11 @@ be answered by the server process without starting a worker.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 
 from tensa.engines.case_doc import CaseDocument
-from tensa.engines.routines import ROUTINES, STUDY_ENGINE_OPTIONS, Option
+from tensa.engines.routines import RATED_POWER_FACTOR, ROUTINES, STUDY_ENGINE_OPTIONS, Option
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,9 @@ class Analysis:
     options: tuple[Option, ...] = ()
     #: Whether it is a study of ``engines/routines.py``, which the op ``run_routine`` runs.
     study: bool = False
+    #: What the analysis needs on the machine beside an engine's own package, by engine
+    #: (``registry.routine_unavailable_reason`` checks it).
+    requires: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -104,7 +108,13 @@ _BUILT_IN: tuple[Analysis, ...] = (
         True,
         "Operation",
         "The cheapest output of the generators that the network allows.",
-        (Option("network_model", "Network model", "choice", default="dc", choices=("dc", "ac")),),
+        (
+            Option("network_model", "Network model", "choice", default="dc", choices=("dc", "ac")),
+            Option("v_min_pu", "Lowest voltage where the case gives none", "number", "pu",
+                   minimum=0.0, help="For an AC network. The case's own limits come first."),
+            Option("v_max_pu", "Highest voltage where the case gives none", "number", "pu",
+                   minimum=0.0, help="For an AC network. The case's own limits come first."),
+        ),
     ),
     Analysis(
         "short_circuit",
@@ -145,6 +155,7 @@ ANALYSES: tuple[Analysis, ...] = _BUILT_IN + tuple(
         item.description,
         item.options,
         study=True,
+        requires=item.requires,
     )
     for item in ROUTINES
 )
@@ -194,6 +205,7 @@ for _engine in ("pandapower", "veragrid"):
             help="Every generator in service covers a part of the losses, not the reference alone.",
         ),
     )
+ENGINE_OPTIONS[("pandapower", "short_circuit")] = (RATED_POWER_FACTOR,)
 ENGINE_OPTIONS.update(STUDY_ENGINE_OPTIONS)
 ENGINE_OPTIONS.update(
     {

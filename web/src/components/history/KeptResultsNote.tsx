@@ -45,7 +45,7 @@ export function KeptResultsNote() {
             Open run history
           </Button>
         ) : null}
-        {pflowCount > 0 ? (
+        {pflowCount > 1 ? (
           <Button
             type="button"
             variant="outline"
@@ -53,7 +53,7 @@ export function KeptResultsNote() {
             onClick={openPflowComparePanel}
             data-testid="kept-results-open-compare"
           >
-            Open the Compare tab
+            Compare the power flows
           </Button>
         ) : null}
       </div>

@@ -48,7 +48,7 @@ describe('usePflowRunAction', () => {
     runAndAnswer(SOLVED);
     expect(success).toHaveBeenCalledExactlyOnceWith('PF converged in 3 iterations.', {
       description:
-        'Kept as PF #1 under Analysis > Compare. The run has fixed the system: elements cannot be added or changed until Reset run, which keeps this result.',
+        'Kept as PF #1 in the Power flow results. The run has fixed the system: elements cannot be added or changed until Reset run, which keeps this result.',
       duration: 8000,
     });
   });

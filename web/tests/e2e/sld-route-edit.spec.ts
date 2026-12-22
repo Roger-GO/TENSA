@@ -550,9 +550,7 @@ test('IEEE 14: every line is picked by a click on the middle of its element, a c
   await page.keyboard.press('Escape');
 
   // ---- a drawer dragged down to its tab strip opens again on a tab ----
-  const handle = (await page
-    .getByRole('separator', { name: 'Resize bottom drawer' })
-    .boundingBox())!;
+  const handle = (await page.getByRole('separator', { name: 'Resize System bar' }).boundingBox())!;
   const viewport = page.viewportSize()!;
   await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
   await page.mouse.down();
@@ -647,12 +645,12 @@ test.describe('in a short window', () => {
     await openCase(page, 'ieee14_full.xlsx');
     await settled(page);
     const drawer = page.getByTestId('bottom-drawer');
-    const strip = page.getByRole('tablist', { name: 'Bottom drawer tabs' });
+    const strip = page.getByRole('tablist', { name: 'System bar tabs' });
     const viewport = page.viewportSize()!;
 
     // ---- dragged down, it is the strip, all of it ----
     const handle = (await page
-      .getByRole('separator', { name: 'Resize bottom drawer' })
+      .getByRole('separator', { name: 'Resize System bar' })
       .boundingBox())!;
     await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
     await page.mouse.down();
@@ -665,11 +663,11 @@ test.describe('in a short window', () => {
     expect((await drawer.boundingBox())!.height).toBeLessThan(40);
 
     // ---- the button at the end of the strip opens it ----
-    const toggle = page.getByRole('button', { name: 'Open the drawer' });
+    const toggle = page.getByRole('button', { name: 'Open the System bar' });
     await toggle.click();
     await expect(drawer).toHaveAttribute('data-collapsed', 'false');
     await expect(
-      page.getByRole('button', { name: 'Collapse the drawer to its tabs' }),
+      page.getByRole('button', { name: 'Collapse the System bar to its tabs' }),
     ).toBeVisible();
     await page.getByRole('tab', { name: 'Lines' }).click();
     // Two rows under the bar of the table, neither behind it nor off the window.

@@ -25,6 +25,7 @@ from tensa.core.errors import ElementValidationError, EngineUnavailableError
 from tensa.core.session import SessionExpiredError, SessionManager, WorkerError
 from tensa.core.session.side import SideSessionsFullError
 from tensa.core.stream import decode_batch
+from tensa.engines import routine_unavailable_reason
 from tensa.engines.analyses import analysis
 from tensa.engines.andes.case_doc import CONVERTER_MODELS
 from tensa.engines.capabilities import engine_capabilities
@@ -147,7 +148,9 @@ def _sienna_opf(options: Mapping[str, Any], load_model: str | None) -> dict[str,
 
 def _opf_arguments(options: Mapping[str, Any], load_model: str | None) -> dict[str, Any]:
     del load_model
-    return {"network_model": options["network_model"]}
+    return _without_none(
+        {name: options.get(name) for name in ("network_model", "v_min_pu", "v_max_pu")}
+    )
 
 
 def _short_circuit_arguments(
@@ -159,6 +162,7 @@ def _short_circuit_arguments(
             "buses": options.get("buses"),
             "r_fault_pu": options.get("r_fault_pu"),
             "x_fault_pu": options.get("x_fault_pu"),
+            "rated_power_factor": options.get("rated_power_factor"),
         }
     )
 
@@ -294,17 +298,16 @@ def _andes_load_step(
     ]
 
 
-def _disturbance_specs(
+def _andes_spec(
     disturbance: Disturbance,
-    engine: str,
     keys: list[dict[str, Any]],
     load_model: str = "impedance",
     voltages: Mapping[str, tuple[float, float]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Translate one neutral disturbance into the home worker's specs.
+    """One neutral disturbance as the specs ANDES takes.
 
     ``voltages`` holds, by load, the voltage of its bus before the run and the
-    system base, which a load step on ANDES is worked out from.
+    system base, which a load step is worked out from.
     """
     if disturbance.kind == "bus_fault":
         assert disturbance.bus is not None
@@ -329,7 +332,7 @@ def _disturbance_specs(
     if entry is None:
         raise StudyDocError(
             f"disturbance target {disturbance.target!r} is not an element of "
-            f"the case as {engine} holds it"
+            "the case as ANDES holds it"
         )
     model = str(entry["model"])
     idx = entry["idx"]
@@ -357,29 +360,11 @@ def _disturbance_specs(
                 }
             ]
         return [{"kind": "toggle", "model": model, "dev_idx": idx, "t": disturbance.t}]
-    if disturbance.kind == "load_step" and engine == "andes":
+    if disturbance.kind == "load_step":
         return _andes_load_step(disturbance, model, idx, load_model, voltages)
-    if disturbance.kind == "setpoint" and engine == "andes":
-        raise StudyDocError(
-            f"setpoint {disturbance.signal!r} on {disturbance.target!r} has no "
-            "verified mapping on the ANDES engine; a parameter change "
-            "(kind 'param', naming the model's parameter) can be studied instead"
-        )
     if disturbance.kind == "set" and disturbance.param == "u":
         # A status changes by the engine's own switch, which brings what hangs on it along.
         return [{"kind": "toggle", "model": model, "dev_idx": idx, "t": disturbance.t}]
-    if disturbance.kind in ("load_step", "setpoint"):
-        return [
-            {
-                "kind": "alter",
-                "model": model,
-                "dev_idx": idx,
-                "src": "p0" if disturbance.kind == "load_step" else str(disturbance.signal),
-                "t": disturbance.t,
-                "method": "=",
-                "amount": disturbance.p_mw if disturbance.kind == "load_step" else disturbance.value,
-            }
-        ]
     return [
         {
             "kind": "alter",
@@ -588,7 +573,7 @@ def case_files(
     return _CaseFiles("load_case", arguments, mark, native is None)
 
 
-async def _load_side_case(
+async def load_side_case(
     manager: SessionManager,
     home_id: str,
     engine: str,
@@ -613,7 +598,8 @@ async def _load_side_case(
         said = answer.get("notes") if isinstance(answer, dict) else None
         side.notes = [str(note) for note in said] if isinstance(said, list) else []
         if files.exchanged:
-            side.notes = [*(str(note) for note in exchange.get("notes", [])), *side.notes]
+            wrote = "matpower_notes" if str(files.arguments.get("path", "")).endswith(".m") else "notes"
+            side.notes = [*(str(note) for note in exchange.get(wrote, [])), *side.notes]
         side.loaded = files.mark
     return list(side.notes)
 
@@ -658,35 +644,74 @@ async def load_voltages(
     return found
 
 
-async def _home_keys(manager: SessionManager, side: Any) -> list[dict[str, Any]]:
-    answer = await _invoke(manager, side.session_id, "list_keys", {})
+async def _home_keys(manager: SessionManager, session_id: str) -> list[dict[str, Any]]:
+    answer = await _invoke(manager, session_id, "list_keys", {})
     entries = answer.get("keys", answer) if isinstance(answer, dict) else answer
     if not isinstance(entries, list):
         raise ResultsDocError("the engine did not answer with its list of keys")
     return cast(list[dict[str, Any]], entries)
 
 
-async def _add_disturbances(
+async def add_disturbances(
     manager: SessionManager,
     engine: str,
-    side: Any,
+    session_id: str,
     acting: list[Disturbance],
     load_model: str,
+    *,
+    alone: bool,
 ) -> list[dict[str, Any]]:
-    """Hold a home engine's side session to ``acting`` alone, and answer its keys."""
-    keys = await _home_keys(manager, side)
+    """Give a home engine's session ``acting`` for its next run, and answer its keys.
+
+    With ``alone`` nothing else acts in the run; otherwise what the case's own files
+    schedule does too.
+    """
+    keys = await _home_keys(manager, session_id)
+    if engine != "andes":
+        if alone:
+            await _invoke(manager, session_id, "clear_disturbances", {})
+        for item in acting:
+            neutral = item.model_dump(mode="json", exclude_none=True)
+            await _invoke(manager, session_id, "add_disturbance", {"neutral": neutral})
+        return keys
     voltages: dict[str, tuple[float, float]] = {}
-    if engine == "andes":
-        if any(item.kind == "load_step" for item in acting):
-            voltages = await load_voltages(manager, side.session_id, keys)
-            # The power flow closed the System to disturbances.
-            await _invoke(manager, side.session_id, "reload_case", {})
-        await _invoke(manager, side.session_id, "silence_events", {})
-    else:
-        await _invoke(manager, side.session_id, "clear_disturbances", {})
-    for item in acting:
-        for spec in _disturbance_specs(item, engine, keys, load_model, voltages):
-            await _invoke(manager, side.session_id, "add_disturbance", {"spec": spec})
+    if any(item.kind == "load_step" for item in acting):
+        voltages = await load_voltages(manager, session_id, keys)
+        # The power flow closed the System to disturbances.
+        await _invoke(manager, session_id, "reload_case", {})
+    if alone:
+        await _invoke(manager, session_id, "silence_events", {})
+    specs: list[dict[str, Any]]
+    # In the order they happen: what a switch does depends on those before it.
+    for item in sorted(acting, key=lambda item: item.t if item.t is not None else item.t_on or 0.0):
+        if item.kind == "setpoint":
+            found = await _invoke(
+                manager,
+                session_id,
+                "setpoint_target",
+                {"key": item.target, "signal": item.signal},
+            )
+            per_unit = found.pop("per_unit")
+            method, amount = item.method or "=", item.value
+            if per_unit is not None:
+                if method not in ("+", "-"):
+                    raise StudyDocError(
+                        f"the {item.signal} of {item.target} is a flow in {found['model']}, so only "
+                        "a step of it can be told (method + or -)"
+                    )
+                assert amount is not None
+                amount *= per_unit
+            change = {"t": item.t, "method": method, "amount": amount}
+            specs = [{"kind": "alter", **found, **change}]
+        else:
+            specs = _andes_spec(item, keys, load_model, voltages)
+        for one in specs:
+            if one["kind"] == "toggle":
+                where = {name: one[name] for name in ("model", "dev_idx", "t")}
+                wanted = item.kind == "branch_close" or (item.kind == "set" and bool(item.value))
+                if await _invoke(manager, session_id, "in_service_at", where) == wanted:
+                    continue
+            await _invoke(manager, session_id, "add_disturbance", {"spec": one})
     return keys
 
 
@@ -724,12 +749,13 @@ async def _document_for_run(
         told = [item.model_dump(mode="json", exclude_none=True) for item in acting]
         study["disturbances"] = told
         if engine in HOME_ENGINES:
-            keys = await _add_disturbances(
+            keys = await add_disturbances(
                 manager,
                 engine,
-                side,
+                side.session_id,
                 acting,
                 request.load_model or "impedance",
+                alone=True,
             )
         else:
             args["disturbances"] = told
@@ -850,12 +876,15 @@ async def run_on_engine(
     document: ResultsDocument | None = None
     problem: dict[str, Any] | None = None
     try:
+        reason = routine_unavailable_reason(engine, request.routine)
+        if reason is not None:
+            raise EngineUnavailableError(engine, reason)
         side = await manager.side_session(home_id, engine)
         async with side.lock:
             if spends_system:
                 side.loaded = None
             try:
-                notes.extend(await _load_side_case(manager, home_id, engine, request, exchange, side))
+                notes.extend(await load_side_case(manager, home_id, engine, request, exchange, side))
                 document, said = await _document_for_run(manager, engine, request, exchange, side)
                 notes.extend(said)
             finally:
@@ -885,8 +914,10 @@ async def run_on_engine(
 __all__ = [
     "ANALYSIS_TIMEOUT",
     "EngineAnalysisOutcome",
+    "add_disturbances",
     "case_files",
     "finite_json",
+    "load_side_case",
     "operation_args",
     "operation_for",
     "run_on_engine",

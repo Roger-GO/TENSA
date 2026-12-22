@@ -65,3 +65,28 @@ def engine_unavailable_reason(name: str) -> str | None:
                 f'pip install "tensa[{name}]"'
             )
     return None
+
+
+def routine_unavailable_reason(engine: str, routine: str) -> str | None:
+    """Why ``engine`` cannot run the analysis ``routine`` here, or ``None`` when it can.
+
+    An engine that can start may still lack what one of its analyses needs: pandapower's
+    optimisations beyond the optimal power flow run in Julia, which its Python package
+    does not bring. The analyses table says which (``Analysis.requires``); the reason
+    says how to install it. Nothing is started to find out.
+    """
+    from tensa.engines.analyses import analysis
+
+    item = analysis(routine)
+    if engine not in item.engines:
+        raise ValueError(f"{item.label} is not an analysis of {engine}")
+    reason = engine_unavailable_reason(engine)
+    if reason is not None:
+        return reason
+    if item.requires.get(engine) == "julia":
+        from tensa.engines.sienna.environment import sienna_unavailable_reason
+
+        reason = sienna_unavailable_reason()
+        if reason is not None:
+            return f"{item.label} of {engine} runs in the Julia environment TENSA ships: {reason}"
+    return None

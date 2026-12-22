@@ -3,11 +3,12 @@
  * its export to the file formats of each (`/export-formats`,
  * `/sessions/{id}/export`).
  */
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { andesClient, TIMEOUTS } from '@/api/client';
 import type {
   AnalysesResponse,
+  AnalysisReadiness,
   ExportCaseRequest,
   ExportCaseResponse,
   ExportFormatsResponse,
@@ -25,37 +26,62 @@ function sessionPath(sessionId: string | null, path: string): string {
   return `/sessions/${encodeURIComponent(sessionId)}${path}`;
 }
 
-/** Which analyses the open case is ready for, read afresh whenever it is shown. */
-export function useAnalyses(enabled: boolean): UseQueryResult<AnalysesResponse, Error> {
+/**
+ * Which analyses the open case is ready for. `revision` names the state of the
+ * case the answer is for (its file and the edits made since): another one is
+ * asked for afresh, with the last answer shown until it is there.
+ */
+export function useAnalyses(
+  enabled: boolean,
+  revision: string,
+): UseQueryResult<AnalysesResponse, Error> {
   const sessionId = useSessionStore((s) => s.sessionId);
   return useQuery({
-    queryKey: ['analyses', sessionId],
+    queryKey: ['analyses', sessionId, revision],
     enabled: enabled && sessionId !== null,
     queryFn: async () =>
+      // The session's worker reads the case for it, after what it is doing now.
       await andesClient.get<AnalysesResponse>(sessionPath(sessionId, '/analyses'), {
-        timeoutMs: TIMEOUTS.workspace,
+        timeoutMs: TIMEOUTS.caseLoad,
       }),
-    staleTime: 0,
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
   });
 }
 
-/** Run one analysis on the engines of the request; the answer goes to the analyses store. */
-export function useRunAnalysis(): UseMutationResult<
-  RunAnalysisResponse,
-  Error,
-  RunAnalysisRequest
-> {
+export interface RunAnalysisVars {
+  request: RunAnalysisRequest;
+  /** The analysis as it was listed, kept with the result to read its columns by. */
+  analysis: AnalysisReadiness | null;
+}
+
+/**
+ * Run one analysis on the engines of the request. That it runs, the answer and an
+ * error all go to the analyses store, so they outlive the form it was asked from.
+ */
+export function useRunAnalysis(): UseMutationResult<RunAnalysisResponse, Error, RunAnalysisVars> {
   const sessionId = useSessionStore((s) => s.sessionId);
+  // An answer that arrives after the session was replaced is of another case.
+  const sameSession = () => useSessionStore.getState().sessionId === sessionId;
   return useMutation({
-    mutationFn: async (body: RunAnalysisRequest) =>
+    mutationFn: async ({ request }: RunAnalysisVars) =>
       await andesClient.post<RunAnalysisResponse>(sessionPath(sessionId, '/analyses'), {
-        body,
+        body: request,
         timeoutMs: RUN_ANALYSIS_TIMEOUT_MS,
       }),
-    onSuccess: (response, request) => {
-      // An answer that arrives after the session was replaced is of another case.
-      if (useSessionStore.getState().sessionId !== sessionId) return;
-      useAnalysesStore.getState().setRun(request, response);
+    onMutate: ({ request }) => {
+      useAnalysesStore
+        .getState()
+        .setActivity(request.routine, { state: 'running', engines: request.engines });
+    },
+    onSuccess: (response, { request, analysis }) => {
+      if (!sameSession()) return;
+      useAnalysesStore.getState().setRun(request, response, analysis);
+      useAnalysesStore.getState().setActivity(request.routine, undefined);
+    },
+    onError: (error, { request }) => {
+      if (!sameSession()) return;
+      useAnalysesStore.getState().setActivity(request.routine, { state: 'failed', error });
     },
   });
 }

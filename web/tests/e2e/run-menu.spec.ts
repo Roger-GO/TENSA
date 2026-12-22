@@ -106,7 +106,7 @@ test('an entry of the Run menu starts its routine, or says why it cannot', async
     timeout: 60_000,
   });
   await expect(toast(page, /PF converged in \d+ iterations/)).toContainText(
-    'Kept as PF #1 under Analysis > Compare. The run has fixed the system',
+    'Kept as PF #1 in the Power flow results. The run has fixed the system',
   );
 
   // ---- The palette runs too, and gives the keyboard focus back ---------------

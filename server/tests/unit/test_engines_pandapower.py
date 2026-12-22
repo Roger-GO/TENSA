@@ -167,10 +167,12 @@ def _two_bus_document() -> dict[str, Any]:
 
 def test_short_circuit_against_iec_formula() -> None:
     exchange = {"document": _two_bus_document()}
-    answer = _dispatch_from_exchange(exchange, "run_short_circuit")
+    answer = _dispatch_from_exchange(
+        exchange, "run_short_circuit", {"rated_power_factor": 0.85}
+    )
     row = answer["buses"][0]
     # IEC 60909, a fault at the terminals: Ik = c Un / (sqrt(3) KG Xd''), with the
-    # correction KG = c / (1 + xd'' sin(phi)) at the power factor of 0.85 that is taken.
+    # correction KG = c / (1 + xd'' sin(phi)) at the request's power factor of 0.85.
     generator = exchange["document"]["generators"][0]
     x_pu = generator["x_subtransient_pu"]
     correction = 1.1 / (1.0 + x_pu * math.sqrt(1.0 - 0.85**2))

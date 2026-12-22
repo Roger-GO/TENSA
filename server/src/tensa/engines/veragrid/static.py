@@ -15,6 +15,7 @@ from tensa.engines.loading import loading_pct
 from tensa.engines.matrix_answer import check_kind, matrix_answer
 from tensa.engines.reactive_split import split_evenly
 from tensa.engines.veragrid.keymap import KeyMap
+from tensa.engines.voltage_limits import opf_voltage_limits
 
 # Below this, in MW, a slack variable of the linear OPF is the solver's rounding.
 _OPF_SLACK_MW = 1e-3
@@ -115,6 +116,18 @@ def _case_angles(grid: Any, document: CaseDocument, voltage: Any) -> list[float]
     return [float(angle) + shift.get(root(i), 0.0) for i, angle in enumerate(angles)]
 
 
+def _load_power(load: Any, size: float) -> complex:
+    """What a load takes at a voltage of ``size`` pu, in MW and MVAr: its constant power,
+    current and admittance parts, and nothing at a bus without a voltage."""
+    if not load.active or size <= 0.0:
+        return 0j
+    return (
+        complex(float(load.P), float(load.Q))
+        + size * complex(float(load.Ir), -float(load.Ii))
+        + size**2 * complex(float(load.G), -float(load.B))
+    )
+
+
 def _shunt_powers(keys: KeyMap, magnitude: dict[int, float], *, dc: bool) -> dict[int, complex]:
     """What the shunts of each bus take, by the identity of the bus, in MW and MVAr.
 
@@ -133,7 +146,11 @@ def _shunt_powers(keys: KeyMap, magnitude: dict[int, float], *, dc: bool) -> dic
 
 
 def _bus_generation(
-    grid: Any, keys: KeyMap, flows: dict[str, Any], shunts: dict[int, complex]
+    grid: Any,
+    keys: KeyMap,
+    flows: dict[str, Any],
+    shunts: dict[int, complex],
+    magnitude: dict[int, float],
 ) -> dict[int, complex]:
     """What is generated at each bus: what leaves it on the branches and is taken there.
 
@@ -146,8 +163,7 @@ def _bus_generation(
         total[id(branch.bus_from)] += complex(flow["p"], flow["q"] or 0.0)
         total[id(branch.bus_to)] += complex(flow["p_to"], flow["q_to"] or 0.0)
     for load in keys.loads.values():
-        if load.active:
-            total[id(load.bus)] += complex(float(load.P), float(load.Q))
+        total[id(load.bus)] += _load_power(load, magnitude[id(load.bus)])
     return total
 
 
@@ -204,15 +220,16 @@ def _generator_outputs(
     return answer, totals
 
 
-def _loads(keys: KeyMap, *, dc: bool) -> dict[str, Any]:
-    return {
-        key: {
-            "p": float(load.P) if load.active else 0.0,
-            "q": None if dc else (float(load.Q) if load.active else 0.0),
+def _loads(keys: KeyMap, magnitude: dict[int, float], *, dc: bool) -> dict[str, Any]:
+    answer: dict[str, Any] = {}
+    for key, load in keys.loads.items():
+        taken = _load_power(load, magnitude[id(load.bus)])
+        answer[key] = {
+            "p": taken.real,
+            "q": None if dc else taken.imag,
             "bus": _number(load.bus),
         }
-        for key, load in keys.loads.items()
-    }
+    return answer
 
 
 def _pflow_answer(
@@ -232,11 +249,11 @@ def _pflow_answer(
     }
     bus_keys = _positions(grid.buses, keys.buses)
     shunts = _shunt_powers(keys, magnitude, dc=dc)
-    generation = _bus_generation(grid, keys, flows, shunts)
+    generation = _bus_generation(grid, keys, flows, shunts, magnitude)
     outputs, totals = _generator_outputs(
         keys, document, generation, magnitude, dc=dc, own_q=own_q
     )
-    loads = _loads(keys, dc=dc)
+    loads = _loads(keys, magnitude, dc=dc)
     shunt_total = sum(shunts.values(), 0j)
     summary: dict[str, Any] = {
         "generation_p": totals["p"],
@@ -411,8 +428,12 @@ def _cost_usd_h(document: CaseDocument, dispatch: dict[str, float]) -> float:
     return total
 
 
-def _check_costs(document: CaseDocument) -> bool:
-    """Whether any cost is quadratic; a curve VeraGrid's reader cannot hold is refused."""
+def _put_costs(document: CaseDocument, keys: KeyMap) -> bool:
+    """Give the generators the case's costs, and say whether any is quadratic.
+
+    VeraGrid's reader of MATPOWER files takes a cost of two coefficients for another curve.
+    A curve VeraGrid cannot hold is refused.
+    """
     quadratic = False
     for record in document.generators:
         cost = record.op.cost if record.op is not None else None
@@ -423,13 +444,21 @@ def _check_costs(document: CaseDocument) -> bool:
                 f"generator {record.key} has a cost that is not a polynomial of degree 2 or "
                 "less, which is what VeraGrid's optimal power flow takes"
             )
-        coefficients = cost.coefficients or []
-        quadratic = quadratic or (len(coefficients) == 3 and coefficients[0] != 0.0)
+        coefficients = [0.0, 0.0, 0.0, *(cost.coefficients or [])][-3:]
+        unit = keys.generators[record.key]
+        unit.Cost2, unit.Cost, unit.Cost0 = coefficients
+        quadratic = quadratic or coefficients[0] != 0.0
     return quadratic
 
 
 def run_opf(
-    grid: Any, keys: KeyMap, document: CaseDocument, *, network_model: str
+    grid: Any,
+    keys: KeyMap,
+    document: CaseDocument,
+    *,
+    network_model: str,
+    v_min_pu: float | None = None,
+    v_max_pu: float | None = None,
 ) -> dict[str, Any]:
     """Run the requested OPF. The cost is worked out from the case's own curves.
 
@@ -439,7 +468,7 @@ def run_opf(
 
     if network_model not in ("dc", "ac"):
         raise AndesAppError("network_model must be 'dc' or 'ac'")
-    quadratic = _check_costs(document)
+    quadratic = _put_costs(document, keys)
     notes: list[str] = []
     dc = network_model == "dc"
     if dc:
@@ -460,6 +489,10 @@ def run_opf(
         if over > _OPF_SLACK_MW:
             notes.append(f"A branch is over its rating by {over:.4g} MW: the limits leave no other way.")
     else:
+        limits, notes = opf_voltage_limits(document, v_min_pu, v_max_pu)
+        for bus in document.buses:
+            device = keys.buses[bus.key]
+            device.Vmin, device.Vmax = limits[bus.number]
         result = vg.nonlinear_opf(grid, scn_idx=0)
         base = float(grid.Sbase)
         active, reactive = np.asarray(result.Pg) * base, np.asarray(result.Qg) * base

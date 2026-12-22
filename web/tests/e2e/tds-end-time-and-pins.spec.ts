@@ -21,6 +21,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { test, expect, type Page, reloadWithCase } from './fixtures';
+import { openAnalysis, startTds } from './workbench';
 
 const CASE_FILE = 'kundur_full.xlsx';
 
@@ -56,8 +57,7 @@ async function openCase(page: Page, caseFile: string): Promise<void> {
 
 /** Run a time-domain simulation with the settings as they are, to its end. */
 async function runTds(page: Page, tf: number): Promise<void> {
-  await page.getByTestId('run-mode-tds').click();
-  await page.getByTestId('run-tds-button').click();
+  await startTds(page);
   await expect(page.getByTestId('tds-run-status-badge')).toContainText(`Done at t=${tf}.00`, {
     timeout: 120_000,
   });
@@ -99,13 +99,10 @@ test('a run ends where it was told to, and is drawn beside the runs pinned befor
   await openCase(page, CASE_FILE);
 
   // ---- the end time, from where a run is set up ----------------------------------
-  const runEnd = page.getByTestId('scheduled-disturbances-run-end');
-  await expect(runEnd).toContainText('A TDS run ends at 10 s.');
-  await page.getByRole('button', { name: 'Change the end time' }).click();
+  await openAnalysis(page, 'tds');
   await expect(page.getByTestId('tds-config-panel')).toBeVisible();
   await expect(page.getByLabel('tf — end time (s)')).toHaveValue('10');
   await page.getByLabel('tf — end time (s)').fill('2');
-  await expect(runEnd).toContainText('A TDS run ends at 2 s.');
 
   // ---- the record ends at 2 s, not at the mean of its last steps -------------------
   await runTds(page, 2);
@@ -125,7 +122,7 @@ test('a run ends where it was told to, and is drawn beside the runs pinned befor
   await expect(page.getByTestId('history-drawer')).toBeHidden();
   await page.getByTestId('run-tds-button').click();
   await expect(page.getByTestId('run-tds-button')).toHaveText(/run tds/i, { timeout: 60_000 });
-  await page.getByTestId('analysis-sub-tab-tds').click();
+  await openAnalysis(page, 'tds');
   await page.getByLabel('tf — end time (s)').fill('3');
   await runTds(page, 3);
 
@@ -173,7 +170,7 @@ test('a run ends where it was told to, and is drawn beside the runs pinned befor
     .toBe(2);
   // The page opens the case again by itself.
   await reloadWithCase(page);
-  await page.getByRole('button', { name: 'Change the end time' }).click();
+  await openAnalysis(page, 'tds');
   await page.getByLabel('tf — end time (s)').fill('1');
   await runTds(page, 1);
 

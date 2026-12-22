@@ -381,9 +381,9 @@ describe('a diagram that opens too small to read under the bottom drawer', () =>
     await open();
     await waitFor(() => expect(useLayoutStore.getState().bottomDrawerCollapsed).toBe(true));
     expect(info).toHaveBeenCalledExactlyOnceWith(
-      'The bottom drawer was lowered to its tabs',
+      'The System bar was lowered to its tabs',
       expect.objectContaining({
-        description: expect.stringContaining('Click a tab of the drawer'),
+        description: expect.stringContaining('Click a tab of the bar'),
       }),
     );
     // Kept, so the next case that opens small leaves the drawer as the user has it.

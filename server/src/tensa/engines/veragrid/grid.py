@@ -6,7 +6,7 @@ import math
 from typing import Any
 
 from tensa.core.errors import AndesAppError
-from tensa.engines.case_doc import CaseDocument, validate_case_document
+from tensa.engines.case_doc import CaseDocument, system_base, validate_case_document
 from tensa.engines.doc_raw import charging_shunts, on_system_base
 from tensa.engines.keys import branch_key, bus_key, generator_key, load_key, shunt_key
 from tensa.engines.veragrid.keymap import KeyMap
@@ -157,7 +157,7 @@ def _hold_branches(document: CaseDocument, grid: Any, keys: KeyMap) -> None:
     charging. A phase shift is only checked: one that came in differently is refused.
     """
     buses = {bus.number: bus for bus in document.buses}
-    base_mva = document.base_mva or 100.0
+    base_mva = system_base(document)
     values: dict[str, tuple[Any, float, float, float]] = {
         line.key: (line, 1.0, 1.0, 0.0) for line in document.lines
     }

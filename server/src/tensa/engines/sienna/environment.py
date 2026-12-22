@@ -65,6 +65,12 @@ def ops_module_path() -> Path:
     return Path(__file__).resolve().parent / "julia" / "TensaSiennaOps.jl"
 
 
+def powermodels_module_path() -> Path:
+    """The Julia module of the pandapower engine's optimisation studies, which run in
+    the same Julia project."""
+    return Path(__file__).resolve().parents[1] / "pandapower" / "julia" / "TensaPowerModels.jl"
+
+
 def _juliacall_found() -> bool:
     """Whether ``juliacall`` can be imported, found without importing it.
 

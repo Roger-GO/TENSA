@@ -20,7 +20,9 @@ GET /api/version and tensa --version say which version is running.
                                              Julia is not set up; the worker's first request waits a minute or two
                                              while Julia starts). A Sienna session reads .raw (+ one .dyr) and .m,
                                              and answers POST /case, POST /reload, GET /topology, GET /keys,
-                                             POST /pflow (method ac, the default, with tolerance and max_iterations;
+                                             POST /pflow (method ac or newton, the default, trust_region,
+                                             levenberg_marquardt, robust_homotopy or gradient_descent, with
+                                             tolerance, max_iterations and enforce_q_limits;
                                              method dc or ptdf-dc, a DC power flow whose reactive fields are null;
                                              any other setting is 422) and GET /operating-point; every other session route answers 409
                                              naming the engines that have it. A Sienna session also answers

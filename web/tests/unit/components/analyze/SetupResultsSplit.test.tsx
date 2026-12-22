@@ -61,7 +61,8 @@ vi.mock('@/components/analyze/EIGDampingChart', () => ({
   EIGDampingChart: () => <div data-testid="eig-damping-result" />,
 }));
 vi.mock('@/components/analyze/EigSweepPanel', () => ({
-  EigSweepPanel: () => <div data-testid="eig-sweep-result" />,
+  EigSweepSetup: () => <div data-testid="eig-sweep-setup" />,
+  EigSweepResults: () => <div data-testid="eig-sweep-result" />,
 }));
 vi.mock('@/components/analyze/CPFCurveChart', () => ({
   CPFCurveChart: () => <div data-testid="cpf-curve-result" />,
@@ -134,6 +135,7 @@ describe('routine setup and results split', () => {
     expect(screen.queryByTestId('eig-sweep-result')).not.toBeInTheDocument();
     unmount();
     renderWithClient(<EigResults />);
+    expect(screen.queryByTestId('eig-sweep-setup')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /run eig/i })).not.toBeInTheDocument();
   });
 
