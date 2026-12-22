@@ -115,6 +115,18 @@ def _case_angles(grid: Any, document: CaseDocument, voltage: Any) -> list[float]
     return [float(angle) + shift.get(root(i), 0.0) for i, angle in enumerate(angles)]
 
 
+def _load_power(load: Any, size: float) -> complex:
+    """What a load takes at a voltage of ``size`` pu, in MW and MVAr: its constant power,
+    current and admittance parts, and nothing at a bus without a voltage."""
+    if not load.active or size <= 0.0:
+        return 0j
+    return (
+        complex(float(load.P), float(load.Q))
+        + size * complex(float(load.Ir), -float(load.Ii))
+        + size**2 * complex(float(load.G), -float(load.B))
+    )
+
+
 def _shunt_powers(keys: KeyMap, magnitude: dict[int, float], *, dc: bool) -> dict[int, complex]:
     """What the shunts of each bus take, by the identity of the bus, in MW and MVAr.
 
@@ -133,7 +145,11 @@ def _shunt_powers(keys: KeyMap, magnitude: dict[int, float], *, dc: bool) -> dic
 
 
 def _bus_generation(
-    grid: Any, keys: KeyMap, flows: dict[str, Any], shunts: dict[int, complex]
+    grid: Any,
+    keys: KeyMap,
+    flows: dict[str, Any],
+    shunts: dict[int, complex],
+    magnitude: dict[int, float],
 ) -> dict[int, complex]:
     """What is generated at each bus: what leaves it on the branches and is taken there.
 
@@ -146,8 +162,7 @@ def _bus_generation(
         total[id(branch.bus_from)] += complex(flow["p"], flow["q"] or 0.0)
         total[id(branch.bus_to)] += complex(flow["p_to"], flow["q_to"] or 0.0)
     for load in keys.loads.values():
-        if load.active:
-            total[id(load.bus)] += complex(float(load.P), float(load.Q))
+        total[id(load.bus)] += _load_power(load, magnitude[id(load.bus)])
     return total
 
 
@@ -204,15 +219,16 @@ def _generator_outputs(
     return answer, totals
 
 
-def _loads(keys: KeyMap, *, dc: bool) -> dict[str, Any]:
-    return {
-        key: {
-            "p": float(load.P) if load.active else 0.0,
-            "q": None if dc else (float(load.Q) if load.active else 0.0),
+def _loads(keys: KeyMap, magnitude: dict[int, float], *, dc: bool) -> dict[str, Any]:
+    answer: dict[str, Any] = {}
+    for key, load in keys.loads.items():
+        taken = _load_power(load, magnitude[id(load.bus)])
+        answer[key] = {
+            "p": taken.real,
+            "q": None if dc else taken.imag,
             "bus": _number(load.bus),
         }
-        for key, load in keys.loads.items()
-    }
+    return answer
 
 
 def _pflow_answer(
@@ -232,11 +248,11 @@ def _pflow_answer(
     }
     bus_keys = _positions(grid.buses, keys.buses)
     shunts = _shunt_powers(keys, magnitude, dc=dc)
-    generation = _bus_generation(grid, keys, flows, shunts)
+    generation = _bus_generation(grid, keys, flows, shunts, magnitude)
     outputs, totals = _generator_outputs(
         keys, document, generation, magnitude, dc=dc, own_q=own_q
     )
-    loads = _loads(keys, dc=dc)
+    loads = _loads(keys, magnitude, dc=dc)
     shunt_total = sum(shunts.values(), 0j)
     summary: dict[str, Any] = {
         "generation_p": totals["p"],
