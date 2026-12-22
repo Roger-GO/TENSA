@@ -78,6 +78,14 @@ class BusRecord(BaseModel):
     angle_deg: float | None = Field(
         default=None, description="The voltage angle the case stores, in degrees."
     )
+    v_max_pu: float | None = Field(
+        default=None,
+        description="The upper voltage limit the case gives, per unit of vn_kv; null when it gives none.",
+    )
+    v_min_pu: float | None = Field(
+        default=None,
+        description="The lower voltage limit the case gives, per unit of vn_kv; null when it gives none.",
+    )
     area: int | None = Field(default=None, description="The area number, when the case has one.")
     zone: int | None = Field(default=None, description="The zone number, when the case has one.")
     area_slack: bool | None = Field(
@@ -346,6 +354,16 @@ def validate_case_document(data: Mapping[str, Any]) -> CaseDocument:
             if record.key in seen:
                 raise CaseDocumentError(f"duplicate key {record.key!r} in {list_name}")
             seen.add(record.key)
+
+    for bus in document.buses:
+        if (
+            bus.v_min_pu is not None
+            and bus.v_max_pu is not None
+            and bus.v_min_pu > bus.v_max_pu
+        ):
+            raise CaseDocumentError(
+                f"bus {bus.key!r} has v_min_pu {bus.v_min_pu} above v_max_pu {bus.v_max_pu}"
+            )
 
     bus_numbers = {bus.number for bus in document.buses}
     generator_keys = {generator.key for generator in document.generators}

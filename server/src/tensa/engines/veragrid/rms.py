@@ -192,23 +192,17 @@ def run_eig(grid: Any, keys: KeyMap, *, load_model: str) -> dict[str, Any]:
     # decomposition, so keep the solver's paired eigenvalues and factors.
     values = [complex(value) for value in driver.results.eigenvalues]
     factors = np.asarray(driver.results.participation_factors, dtype=float).T.tolist()
-    modes: list[dict[str, float]] = []
-    for value in values:
-        settled = _settle_axis(_settle_zero(value, 1e-6))
-        modes.append(
-            {
-                "real": float(settled.real),
-                "imag": float(settled.imag),
-                "frequency_hz": _compute_frequency_hz(settled),
-                "damping_ratio": _compute_damping_ratio(settled),
-            }
-        )
+    modes = [_settle_axis(_settle_zero(value, 1e-6)) for value in values]
     notes.append(
         "Eigenvalues and participation factors come from VeraGrid's paired "
         "decomposition; TENSA's shared zero-eigenvalue rules are applied."
     )
     return {
-        "eigenvalues": modes,
+        "eigenvalues": [{"real": float(z.real), "imag": float(z.imag)} for z in modes],
+        "damping_ratios": [_compute_damping_ratio(z) for z in modes],
+        "frequencies_hz": [_compute_frequency_hz(z) for z in modes],
+        "mode_count": len(modes),
+        "state_count": len(modes),
         "participation_factors": factors,
         "state_names": [str(name) for name in driver.results.stat_vars_array],
         "load_model": load_model,
