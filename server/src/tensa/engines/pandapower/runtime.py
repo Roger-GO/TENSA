@@ -21,6 +21,7 @@ from tensa.engines.matrix_answer import check_kind, matrix_answer
 from tensa.engines.pandapower.convert import failed_pflow, opf_result, pflow_result
 from tensa.engines.pandapower.network import BuiltNetwork, build_network
 from tensa.engines.pandapower.state import PandapowerState
+from tensa.engines.routines import run_routine
 
 _SHORT_CIRCUIT_METHOD = "IEC 60909 initial symmetrical current, voltage factor c"
 
@@ -301,6 +302,7 @@ _HANDLERS: dict[str, Any] = {
     "run_short_circuit": _handle_run_short_circuit,
     "network_matrix": _handle_network_matrix,
     "export_case": _handle_export_case,
+    "run_routine": lambda state, args: run_routine("pandapower", state, args),
 }
 
 

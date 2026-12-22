@@ -34,6 +34,7 @@ from tensa.core.stream import run_tds_stream
 from tensa.core.worker import _serialize_dataclass
 from tensa.core.wrapper.results import TopologyEntry, TopologySnapshot
 from tensa.engines.base import EngineRuntime, TdsStreamPlan
+from tensa.engines.routines import run_routine
 from tensa.engines.series_names import build_name
 from tensa.engines.sienna.bridge import JuliaBridge
 from tensa.engines.sienna.ext import SiennaExtSpec
@@ -518,6 +519,13 @@ def _handle_fidelity(state: SiennaState, args: dict[str, Any]) -> Any:
     )
 
 
+def _handle_export_exchange(state: SiennaState, args: dict[str, Any]) -> Any:
+    """Write the exchange without rebuilding the System or touching its logs."""
+    from tensa.engines.sienna.exchange import export_exchange
+
+    return export_exchange(state, str(args["directory"]))
+
+
 def _handle_case_document(state: SiennaState, args: dict[str, Any]) -> Any:
     """The neutral case document of the loaded case. With no case loaded the
     state's :class:`NoCaseLoadedError` propagates, as ``topology``'s does."""
@@ -570,6 +578,7 @@ _HANDLERS: dict[str, Any] = {
     "clear_disturbances": _handle_clear_disturbances,
     "init_tds": _handle_init_tds,
     "case_document": _handle_case_document,
+    "export_exchange": _handle_export_exchange,
     "add_element": _handle_add_element,
     "edit_element": _handle_edit_element,
     "delete_element": _handle_delete_element,
@@ -578,6 +587,7 @@ _HANDLERS: dict[str, Any] = {
     "run_dispatch": _handle_run_dispatch,
     "run_uc": _handle_run_uc,
     "run_sim": _handle_run_sim,
+    "run_routine": lambda state, args: run_routine("sienna", state, args),
 }
 
 

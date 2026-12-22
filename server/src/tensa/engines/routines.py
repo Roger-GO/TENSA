@@ -1,0 +1,838 @@
+"""The studies an engine answers in one shared shape, whichever engine it is.
+
+Each study is a row of :data:`ROUTINES`: what it asks (its options), what it needs of a
+case, and what it answers (a summary, tables and curves, with their columns and units).
+An engine that has the study fills that shape in ``engines/<engine>/routines/<routine>.py``,
+a module with one function ``run(state, options) -> dict``. Nothing else of an engine
+knows about the study, so two engines that have it can stand in for each other, one
+screen shows every study, and one comparison (:func:`compare_answers`) serves them all.
+
+An option without a default that the case cannot supply is ``required``: the study asks for
+it. No engine makes a value up for one.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable, Mapping
+from dataclasses import asdict, dataclass, field
+from importlib import import_module
+from typing import Any, Literal
+
+from tensa.core.errors import AndesAppError, ElementValidationError
+
+ColumnKind = Literal["key", "text", "number", "flag"]
+OptionKind = Literal["number", "integer", "flag", "choice", "text", "key", "keys", "numbers", "rows"]
+
+
+@dataclass(frozen=True)
+class Column:
+    """A column of an answer's table, or a value of its summary."""
+
+    name: str
+    label: str
+    kind: ColumnKind = "number"
+    unit: str = ""
+
+
+@dataclass(frozen=True)
+class Table:
+    """A table of an answer. ``by`` names the columns that tell its rows apart."""
+
+    name: str
+    label: str
+    by: tuple[str, ...]
+    columns: tuple[Column, ...]
+
+
+@dataclass(frozen=True)
+class Curves:
+    """Curves over one common axis, a line for each key (or name)."""
+
+    name: str
+    label: str
+    x: str
+    x_unit: str
+    unit: str
+
+
+@dataclass(frozen=True)
+class Option:
+    """One thing a study can be asked. ``columns`` are those of a ``rows`` option."""
+
+    name: str
+    label: str
+    kind: OptionKind
+    unit: str = ""
+    default: Any = None
+    required: bool = False
+    minimum: float | None = None
+    maximum: float | None = None
+    choices: tuple[str, ...] = ()
+    help: str = ""
+    columns: tuple[Column, ...] = ()
+
+
+@dataclass(frozen=True)
+class Routine:
+    """One study: its engines, needs, options and the answer they all give."""
+
+    routine: str
+    label: str
+    group: str
+    engines: tuple[str, ...]
+    needs: tuple[str, ...]
+    description: str
+    options: tuple[Option, ...] = ()
+    summary: tuple[Column, ...] = ()
+    tables: tuple[Table, ...] = ()
+    curves: tuple[Curves, ...] = ()
+
+    @property
+    def comparable(self) -> bool:
+        """Whether more than one engine answers it."""
+        return len(self.engines) > 1
+
+    def as_dict(self) -> dict[str, Any]:
+        """The row as the API lists it."""
+        return {**asdict(self), "comparable": self.comparable}
+
+
+def _key(label: str = "Element") -> Column:
+    return Column("key", label, "key")
+
+
+_SEQUENCE_OPTIONS = (
+    Option("line_r0_r1", "Lines, R0/R1", "number", required=True, minimum=0.0,
+           help="Zero-sequence over positive-sequence resistance of the lines."),
+    Option("line_x0_x1", "Lines, X0/X1", "number", required=True, minimum=0.0,
+           help="Zero-sequence over positive-sequence reactance of the lines."),
+    Option("line_b0_b1", "Lines, B0/B1", "number", required=True, minimum=0.0,
+           help="Zero-sequence over positive-sequence charging of the lines."),
+    Option("transformer_connection", "Transformer connection", "choice", required=True,
+           choices=("YNyn", "Dyn", "YNd", "Yy"),
+           help="The winding connection of every transformer, from side first."),
+    Option("transformer_x0_x1", "Transformers, X0/X1", "number", required=True, minimum=0.0,
+           help="Zero-sequence over positive-sequence impedance of the transformers."),
+    Option("machine_x2_x1", "Machines, X2/X''d", "number", required=True, minimum=0.0,
+           help="Negative-sequence over subtransient reactance of the machines."),
+    Option("machine_x0_x1", "Machines, X0/X''d", "number", required=True, minimum=0.0,
+           help="Zero-sequence over subtransient reactance of the machines."),
+)
+_PROFILE_OPTIONS = (
+    Option("load_profile", "Load profile", "numbers", "pu", required=True, minimum=0.0,
+           help="What every load is multiplied by at each step."),
+    Option("step_min", "Step length", "number", "min", default=60.0, minimum=0.01),
+)
+_VOLTAGE_LIMITS = (
+    Option("v_min_pu", "Lowest voltage", "number", "pu", minimum=0.0,
+           help="For the buses the case gives no limit. Left out, they are not checked."),
+    Option("v_max_pu", "Highest voltage", "number", "pu", minimum=0.0,
+           help="For the buses the case gives no limit. Left out, they are not checked."),
+)
+
+ROUTINES: tuple[Routine, ...] = (
+    Routine(
+        "cpf", "Continuation power flow", "Voltage stability", ("andes", "veragrid"), ("network",),
+        "Raises the loads until the power flow has no solution and traces the voltages.",
+        options=(
+            Option("direction", "What rises", "choice", default="load",
+                   choices=("load", "load_and_generation"),
+                   help="The loads alone, met by the reference bus, or the generators with them."),
+            Option("enforce_q_limits", "Hold reactive limits", "flag", default=False),
+        ),
+        summary=(
+            Column("max_loading", "Highest loading factor", unit="1"),
+            Column("nose_found", "Nose found", "flag"),
+            Column("load_margin_mw", "Load margin", unit="MW"),
+        ),
+        tables=(Table("buses", "Buses at the nose", ("key",), (
+            _key("Bus"), Column("v_pu", "Voltage", unit="pu"), Column("v_base_pu", "Voltage before", unit="pu"))),),
+        curves=(Curves("voltage", "Voltage against loading", "Loading factor", "1", "pu"),),
+    ),
+    Routine(
+        "se", "State estimation", "Operation", ("andes", "pandapower", "veragrid"), ("network",),
+        "Finds the voltages that fit a set of measurements best and tests them for bad data.",
+        options=(
+            Option("measurements", "Measurements", "rows",
+                   help="Left out, they are made from the power flow of the case with the noise below.",
+                   columns=(
+                       Column("type", "Quantity (v, p_inj, q_inj, p_flow, q_flow)", "text"),
+                       Column("key", "Bus or branch", "key"),
+                       Column("end", "Branch end (from, to)", "text"),
+                       Column("value", "Value (pu, MW, MVAr)"),
+                       Column("sigma", "Standard deviation"),
+                   )),
+            Option("sigma_v_pu", "Voltage noise", "number", "pu", default=0.004, minimum=1e-9),
+            Option("sigma_power_mw", "Power noise", "number", "MW", default=1.0, minimum=1e-9),
+            Option("noise", "Add noise", "flag", default=True),
+            Option("seed", "Random seed", "integer", default=1, minimum=0),
+        ),
+        summary=(
+            Column("objective", "Weighted sum of squares", unit="1"),
+            Column("degrees_of_freedom", "Degrees of freedom", unit="1"),
+            Column("chi2_limit", "Chi-square limit at 95 %", unit="1"),
+            Column("bad_data", "Bad data suspected", "flag"),
+        ),
+        tables=(
+            Table("buses", "Estimated voltages", ("key",), (
+                _key("Bus"), Column("v_pu", "Voltage", unit="pu"), Column("angle_deg", "Angle", unit="deg"))),
+            Table("measurements", "Measurements", ("type", "key", "end"), (
+                Column("type", "Quantity", "text"), _key(), Column("end", "End", "text"),
+                Column("value", "Measured"), Column("estimate", "Estimated"),
+                Column("normalised_residual", "Difference over its deviation", unit="1"))),
+        ),
+    ),
+    Routine(
+        "contingency", "Contingency analysis", "Security", ("sienna", "pandapower", "veragrid"),
+        ("network", "ratings"),
+        "Takes the elements out one at a time and lists what goes past a limit.",
+        options=(
+            Option("outages", "Elements to take out", "keys",
+                   help="Branches and generators. Left out, every branch in service."),
+            Option("method", "Network model", "choice", default="dc", choices=("dc", "ac")),
+            Option("loading_limit_pct", "Loading limit", "number", "%", default=100.0, minimum=1.0),
+            *_VOLTAGE_LIMITS,
+        ),
+        summary=(
+            Column("studied", "Outages studied", unit="1"),
+            Column("with_violations", "Outages past a limit", unit="1"),
+            Column("not_solved", "Outages with no solution", unit="1"),
+        ),
+        tables=(
+            Table("outages", "Outages", ("key",), (
+                _key("Taken out"), Column("solved", "Solved", "flag"),
+                Column("max_loading_pct", "Highest loading", unit="%"),
+                Column("max_loading_key", "On", "key"),
+                Column("v_min_pu", "Lowest voltage", unit="pu"), Column("v_min_key", "At", "key"),
+                Column("v_max_pu", "Highest voltage", unit="pu"), Column("v_max_key", "At", "key"),
+                Column("violations", "Violations", unit="1"))),
+            Table("violations", "Violations", ("outage", "key", "quantity"), (
+                Column("outage", "Taken out", "key"), _key(),
+                Column("quantity", "Quantity (loading, v_min, v_max)", "text"),
+                Column("value", "Value"), Column("limit", "Limit"))),
+        ),
+    ),
+    Routine(
+        "unbalanced_fault", "Unbalanced short circuit", "Faults", ("pandapower", "veragrid"),
+        ("network", "machine-impedance"),
+        "The current of a fault to ground or between phases at each bus.",
+        options=(
+            Option("fault_type", "Fault", "choice", default="line_to_ground",
+                   choices=("line_to_ground", "line_to_line", "double_line_to_ground")),
+            Option("buses", "Buses", "keys", help="Left out, every bus."),
+            Option("r_fault_pu", "Fault resistance", "number", "pu", default=0.0, minimum=0.0),
+            Option("x_fault_pu", "Fault reactance", "number", "pu", default=0.0, minimum=0.0),
+            *_SEQUENCE_OPTIONS,
+        ),
+        tables=(Table("buses", "Fault currents", ("key",), (
+            _key("Bus"), Column("ik_ka", "Current of the faulted phase", unit="kA"))),),
+    ),
+    Routine(
+        "pflow_3ph", "Three-phase power flow", "Power flow", ("pandapower", "veragrid"), ("network",),
+        "The power flow of each phase, for loads that are not the same on all three.",
+        options=(
+            Option("load_shares", "Load by phase", "rows", required=True,
+                   help="The part of a load on each phase. A load not listed is balanced.",
+                   columns=(Column("key", "Load", "key"), Column("a", "Phase a"),
+                            Column("b", "Phase b"), Column("c", "Phase c"))),
+            *_SEQUENCE_OPTIONS,
+        ),
+        summary=(Column("max_unbalance_pct", "Highest voltage unbalance (V2/V1)", unit="%"),
+                 Column("loss_mw", "Losses", unit="MW")),
+        tables=(
+            Table("buses", "Voltages", ("key",), (
+                _key("Bus"), Column("va_pu", "Phase a", unit="pu"), Column("vb_pu", "Phase b", unit="pu"),
+                Column("vc_pu", "Phase c", unit="pu"), Column("unbalance_pct", "V2/V1", unit="%"))),
+            Table("branches", "Flows at the from end", ("key",), (
+                _key("Branch"), Column("pa_mw", "P, phase a", unit="MW"), Column("pb_mw", "P, phase b", unit="MW"),
+                Column("pc_mw", "P, phase c", unit="MW"), Column("qa_mvar", "Q, phase a", unit="MVAr"),
+                Column("qb_mvar", "Q, phase b", unit="MVAr"), Column("qc_mvar", "Q, phase c", unit="MVAr"))),
+        ),
+    ),
+    Routine(
+        "pflow_series", "Power flow over time", "Power flow", ("sienna", "pandapower", "veragrid"), ("network",),
+        "A power flow at every step of a load profile.",
+        options=(
+            *_PROFILE_OPTIONS,
+            Option("generation_follows", "Generators follow the load", "flag", default=True,
+                   help="Off, the reference bus alone meets the change."),
+        ),
+        summary=(Column("steps", "Steps", unit="1"), Column("not_solved", "Steps with no solution", unit="1"),
+                 Column("energy_loss_mwh", "Energy lost", unit="MWh")),
+        tables=(Table("steps", "Steps", ("step",), (
+            Column("step", "Step", unit="1"), Column("solved", "Solved", "flag"),
+            Column("load_mw", "Load", unit="MW"), Column("loss_mw", "Losses", unit="MW"),
+            Column("v_min_pu", "Lowest voltage", unit="pu"), Column("v_min_key", "At", "key"),
+            Column("max_loading_pct", "Highest loading", unit="%"), Column("max_loading_key", "On", "key"))),),
+        curves=(Curves("voltage", "Bus voltages", "Time", "h", "pu"),
+                Curves("flow", "Active power at the from end", "Time", "h", "MW")),
+    ),
+    Routine(
+        "uc", "Unit commitment", "Operation", ("sienna", "veragrid"), ("network", "costs"),
+        "Which units run at each step of a load profile, and at what output, at least cost.",
+        options=(
+            *_PROFILE_OPTIONS,
+            Option("network_model", "Network model", "choice", default="dc", choices=("copper_plate", "dc")),
+        ),
+        summary=(Column("cost_usd", "Cost", unit="$"), Column("unserved_mwh", "Load not served", unit="MWh")),
+        tables=(Table("units", "Units", ("key", "step"), (
+            _key("Generator"), Column("step", "Step", unit="1"), Column("on", "On", "flag"),
+            Column("p_mw", "Output", unit="MW"))),),
+        curves=(Curves("dispatch", "Output of the units", "Time", "h", "MW"),),
+    ),
+    Routine(
+        "transfer_capacity", "Available transfer capacity", "Security", ("veragrid",),
+        ("network", "ratings", "areas"),
+        "How much more one area can send to another before a branch is full.",
+        options=(
+            Option("from_area", "From area", "integer", required=True),
+            Option("to_area", "To area", "integer", required=True),
+            Option("consider_contingencies", "With one branch out", "flag", default=True),
+        ),
+        summary=(Column("base_exchange_mw", "Exchange now", unit="MW"),
+                 Column("capacity_mw", "Capacity left", unit="MW"),
+                 Column("limiting_key", "Limiting branch", "key"),
+                 Column("contingency_key", "With this one out", "key")),
+        tables=(Table("limits", "Limiting branches", ("key", "contingency"), (
+            _key("Branch"), Column("contingency", "Taken out", "key"),
+            Column("alpha", "Sensitivity", unit="1"), Column("capacity_mw", "Capacity left", unit="MW"))),),
+    ),
+    Routine(
+        "optimal_transfer_capacity", "Optimal transfer capacity", "Security", ("veragrid",),
+        ("network", "ratings", "areas"),
+        "The most one area can send to another when the generators are dispatched for it.",
+        options=(
+            Option("from_area", "From area", "integer", required=True),
+            Option("to_area", "To area", "integer", required=True),
+            Option("consider_contingencies", "With one branch out", "flag", default=False),
+        ),
+        summary=(Column("exchange_mw", "Highest exchange", unit="MW"),
+                 Column("limiting_key", "Limiting branch", "key")),
+        tables=(
+            Table("branches", "Flows", ("key",), (
+                _key("Branch"), Column("p_mw", "Active power", unit="MW"), Column("loading_pct", "Loading", unit="%"))),
+            Table("generators", "Dispatch", ("key",), (
+                _key("Generator"), Column("p_mw", "Output", unit="MW"), Column("change_mw", "Change", unit="MW"))),
+        ),
+    ),
+    Routine(
+        "stochastic_pflow", "Probabilistic power flow", "Power flow", ("veragrid",), ("network",),
+        "The spread of the voltages and flows when the loads are not known exactly.",
+        options=(
+            Option("method", "Sampling", "choice", default="latin_hypercube",
+                   choices=("latin_hypercube", "monte_carlo")),
+            Option("samples", "Samples", "integer", default=500, minimum=10, maximum=100000),
+            Option("load_sigma_pct", "Standard deviation of every load", "number", "%", required=True, minimum=0.0),
+            Option("seed", "Random seed", "integer", default=1, minimum=0),
+        ),
+        summary=(Column("samples", "Samples solved", unit="1"),),
+        tables=(
+            Table("buses", "Voltages", ("key",), (
+                _key("Bus"), Column("v_mean_pu", "Mean", unit="pu"), Column("v_std_pu", "Deviation", unit="pu"),
+                Column("v_p05_pu", "5 % below", unit="pu"), Column("v_p95_pu", "95 % below", unit="pu"))),
+            Table("branches", "Flows", ("key",), (
+                _key("Branch"), Column("p_mean_mw", "Mean", unit="MW"), Column("p_std_mw", "Deviation", unit="MW"),
+                Column("p_p05_mw", "5 % below", unit="MW"), Column("p_p95_mw", "95 % below", unit="MW"),
+                Column("overload_probability", "Chance of overload", unit="1"))),
+        ),
+    ),
+    Routine(
+        "reliability", "Reliability", "Security", ("veragrid",), ("network",),
+        "How often and how long load is not served, from the failure rates of the elements.",
+        options=(
+            Option("mode", "Study", "choice", default="generation_adequacy",
+                   choices=("generation_adequacy", "grid")),
+            Option("generator_mttf_h", "Generators, mean time to failure", "number", "h", required=True, minimum=0.001),
+            Option("generator_mttr_h", "Generators, mean time to repair", "number", "h", required=True, minimum=0.001),
+            Option("branch_mttf_h", "Branches, mean time to failure", "number", "h", required=True, minimum=0.001),
+            Option("branch_mttr_h", "Branches, mean time to repair", "number", "h", required=True, minimum=0.001),
+            Option("samples", "Simulations", "integer", default=10000, minimum=100),
+            Option("seed", "Random seed", "integer", default=1, minimum=0),
+        ),
+        summary=(Column("lole_h", "Expected hours of loss of load in a year", unit="h"),
+                 Column("ens_mwh", "Expected energy not served in a year", unit="MWh"),
+                 Column("lolf", "Expected losses of load in a year", unit="1")),
+        curves=(Curves("convergence", "The estimate as the simulations go on", "Simulation", "1", "MWh"),),
+    ),
+    Routine(
+        "cascade", "Cascading outages", "Security", ("veragrid",), ("network", "ratings"),
+        "Trips what is overloaded after an outage, again and again, until nothing is.",
+        options=(
+            Option("outages", "First elements out", "keys", required=True),
+            Option("trip_loading_pct", "A branch trips at", "number", "%", default=100.0, minimum=1.0),
+        ),
+        summary=(Column("stages", "Stages", unit="1"), Column("load_lost_mw", "Load lost", unit="MW"),
+                 Column("islands", "Islands at the end", unit="1")),
+        tables=(Table("trips", "What tripped", ("key",), (
+            _key("Branch"), Column("stage", "Stage", unit="1"), Column("loading_pct", "Loading before", unit="%"))),),
+    ),
+    Routine(
+        "nodal_capacity", "Hosting capacity", "Planning", ("veragrid",), ("network", "ratings"),
+        "How much more generation or load each bus can take before a limit is met.",
+        options=(
+            Option("kind", "What is added", "choice", default="generation", choices=("generation", "load")),
+            Option("buses", "Buses", "keys", help="Left out, every bus."),
+        ),
+        tables=(Table("buses", "Capacity", ("key",), (
+            _key("Bus"), Column("capacity_mw", "Capacity", unit="MW"))),),
+    ),
+    Routine(
+        "sigma", "Sigma analysis", "Voltage stability", ("veragrid",), ("network",),
+        "How near each bus is to voltage collapse, from the holomorphic embedding.",
+        summary=(Column("critical_key", "Nearest to collapse", "key"),),
+        tables=(Table("buses", "Sigma", ("key",), (
+            _key("Bus"), Column("sigma_re", "Sigma, real part", unit="1"),
+            Column("sigma_im", "Sigma, imaginary part", unit="1"),
+            Column("distance", "Distance to the limit", unit="1"))),),
+    ),
+    Routine(
+        "harmonics", "Harmonic power flow", "Power quality", ("veragrid",), ("network",),
+        "The harmonic voltages the given harmonic currents cause.",
+        options=(
+            Option("sources", "Harmonic currents", "rows", required=True,
+                   columns=(Column("key", "Load", "key"), Column("order", "Order", unit="1"),
+                            Column("percent", "Percent of its fundamental current", unit="%"),
+                            Column("angle_deg", "Angle", unit="deg"))),
+            *_SEQUENCE_OPTIONS,
+        ),
+        tables=(
+            Table("distortion", "Distortion", ("key",), (
+                _key("Bus"), Column("thd_a_pct", "THD, phase a", unit="%"),
+                Column("thd_b_pct", "THD, phase b", unit="%"), Column("thd_c_pct", "THD, phase c", unit="%"))),
+            Table("voltages", "Harmonic voltages", ("key", "order"), (
+                _key("Bus"), Column("order", "Order", unit="1"), Column("va_pct", "Phase a", unit="%"),
+                Column("vb_pct", "Phase b", unit="%"), Column("vc_pct", "Phase c", unit="%"))),
+        ),
+    ),
+    Routine(
+        "emt", "Electromagnetic transients", "Dynamics", ("veragrid",), ("network", "machine-impedance"),
+        "The waveforms of the phases through a fault or a switching.",
+        options=(
+            Option("t_end", "End time", "number", "s", default=0.1, minimum=1e-4),
+            Option("step", "Step", "number", "s", default=2e-5, minimum=1e-9),
+            Option("fault_bus", "Faulted bus", "key", help="Left out, nothing acts."),
+            Option("fault_start", "Fault at", "number", "s", default=0.02, minimum=0.0),
+            Option("fault_end", "Cleared at", "number", "s", default=0.06, minimum=0.0),
+            Option("record_buses", "Buses to record", "keys", help="Left out, every bus."),
+            *_SEQUENCE_OPTIONS,
+        ),
+        summary=(Column("final_t", "Reached", unit="s"),),
+        curves=(Curves("voltage", "Phase voltages", "Time", "s", "pu"),),
+    ),
+    Routine(
+        "emt_eig", "Small-signal analysis of the EMT model", "Dynamics", ("veragrid",),
+        ("network", "machine-impedance"),
+        "The modes of the network with its electromagnetic states.",
+        options=_SEQUENCE_OPTIONS,
+        summary=(Column("states", "States", unit="1"), Column("unstable", "Unstable modes", unit="1")),
+        tables=(Table("modes", "Modes", ("mode",), (
+            Column("mode", "Mode", unit="1"), Column("real", "Real part", unit="1/s"),
+            Column("imag", "Imaginary part", unit="rad/s"), Column("frequency_hz", "Frequency", unit="Hz"),
+            Column("damping_pct", "Damping", unit="%"))),),
+    ),
+    Routine(
+        "inputs_analysis", "Balance of the case", "Data", ("veragrid",), ("network",),
+        "Generation, load and their limits by area and zone, before anything is solved.",
+        options=(Option("by", "Group by", "choice", default="area", choices=("area", "zone")),),
+        tables=(Table("groups", "Groups", ("group",), (
+            Column("group", "Group", "text"), Column("generation_mw", "Generation", unit="MW"),
+            Column("load_mw", "Load", unit="MW"), Column("balance_mw", "Balance", unit="MW"),
+            Column("p_min_mw", "Lowest generation", unit="MW"), Column("p_max_mw", "Highest generation", unit="MW"))),),
+    ),
+    Routine(
+        "investments", "Investment evaluation", "Planning", ("veragrid",), ("network", "ratings"),
+        "Which of the candidate lines are worth building, cost against overloads and losses.",
+        options=(
+            Option("candidates", "Candidate lines", "rows", required=True,
+                   columns=(Column("name", "Name", "text"), Column("from_key", "From bus", "key"),
+                            Column("to_key", "To bus", "key"), Column("r_pu", "R", unit="pu"),
+                            Column("x_pu", "X", unit="pu"), Column("b_pu", "B", unit="pu"),
+                            Column("rate_mva", "Rating", unit="MVA"), Column("capex", "Cost", unit="M$"))),
+            Option("evaluations", "Most evaluations", "integer", default=100, minimum=1),
+        ),
+        summary=(Column("best", "Best combination", "text"),),
+        tables=(Table("combinations", "Combinations", ("names",), (
+            Column("names", "Built", "text"), Column("capex", "Cost", unit="M$"),
+            Column("overload_score", "Overload score", unit="1"), Column("voltage_score", "Voltage score", unit="1"),
+            Column("loss_mw", "Losses", unit="MW"), Column("total_score", "Total score", unit="1"))),),
+    ),
+    Routine(
+        "sddp", "Multi-stage stochastic dispatch", "Operation", ("veragrid",), ("network", "costs"),
+        "Dispatch over a horizon with storage, by stochastic dual dynamic programming.",
+        options=(
+            *_PROFILE_OPTIONS,
+            Option("storage", "Storage", "rows", required=True,
+                   columns=(Column("name", "Name", "text"), Column("bus", "Bus", "key"),
+                            Column("p_max_mw", "Power", unit="MW"), Column("energy_mwh", "Energy", unit="MWh"),
+                            Column("start_pct", "Charge at the start", unit="%"),
+                            Column("efficiency_pct", "Efficiency", unit="%"))),
+            Option("iterations", "Most iterations", "integer", default=20, minimum=1),
+        ),
+        summary=(Column("cost_usd", "Expected cost", unit="$"), Column("lower_bound_usd", "Lower bound", unit="$"),
+                 Column("gap_pct", "Gap", unit="%")),
+        curves=(Curves("dispatch", "Output of the units", "Time", "h", "MW"),
+                Curves("energy", "Energy stored", "Time", "h", "MWh")),
+    ),
+    Routine(
+        "protection", "Overcurrent protection", "Faults", ("pandapower", "veragrid"),
+        ("network", "machine-impedance"),
+        "When each overcurrent relay trips for a three-phase fault at a bus.",
+        options=(
+            Option("relays", "Relays", "rows", required=True,
+                   columns=(Column("key", "Branch", "key"), Column("end", "End (from, to)", "text"),
+                            Column("curve", "IEC curve (standard, very, extremely)", "text"),
+                            Column("pickup_ka", "Pickup current", unit="kA"),
+                            Column("time_multiplier", "Time multiplier", unit="1"))),
+            Option("fault_bus", "Faulted bus", "key", required=True),
+        ),
+        tables=(Table("relays", "Relays", ("key", "end"), (
+            _key("Branch"), Column("end", "End", "text"), Column("current_ka", "Current", unit="kA"),
+            Column("trips", "Trips", "flag"), Column("trip_time_s", "Trips after", unit="s"))),),
+    ),
+    Routine(
+        "topology", "Network structure", "Data", ("pandapower", "veragrid"), ("network",),
+        "The islands of the network, the branches that would split it and what feeds what.",
+        summary=(Column("islands", "Islands", unit="1"), Column("bridges", "Branches that split it", unit="1")),
+        tables=(
+            Table("buses", "Buses", ("key",), (
+                _key("Bus"), Column("island", "Island", unit="1"), Column("supplied", "Has a reference", "flag"),
+                Column("branches", "Branches", unit="1"), Column("distance", "Branches to the reference", unit="1"))),
+            Table("bridges", "Branches that split the network", ("key",), (
+                _key("Branch"), Column("buses_cut_off", "Buses cut off", unit="1"))),
+        ),
+    ),
+    Routine(
+        "diagnostic", "Case diagnosis", "Data", ("pandapower",), (),
+        "What in the data is likely to be wrong or to keep the power flow from solving.",
+        tables=(Table("findings", "Findings", ("check", "key"), (
+            Column("check", "Check", "text"), _key(), Column("detail", "What was found", "text"))),),
+    ),
+    Routine(
+        "equivalent", "Network equivalent", "Data", ("pandapower", "veragrid"), ("network",),
+        "Replaces the part of the network outside the chosen buses with a smaller one.",
+        options=(
+            Option("keep", "Buses to keep", "keys", required=True),
+            Option("method", "Equivalent", "choice", default="ward", choices=("ward",)),
+        ),
+        summary=(Column("buses_before", "Buses before", unit="1"), Column("buses_after", "Buses after", unit="1")),
+        tables=(
+            Table("branches", "Branches of the equivalent", ("from_key", "to_key"), (
+                Column("from_key", "From", "key"), Column("to_key", "To", "key"),
+                Column("r_pu", "R", unit="pu"), Column("x_pu", "X", unit="pu"))),
+            Table("buses", "Kept buses", ("key",), (
+                _key("Bus"), Column("p_mw", "Added load", unit="MW"), Column("q_mvar", "Added reactive load", unit="MVAr"),
+                Column("v_pu", "Voltage", unit="pu"), Column("v_before_pu", "Voltage before", unit="pu"))),
+        ),
+    ),
+    Routine(
+        "clustering", "Representative steps", "Data", ("veragrid",), ("network",),
+        "Picks the steps of a load profile that stand for the rest, with their weights.",
+        options=(*_PROFILE_OPTIONS, Option("points", "Steps to keep", "integer", required=True, minimum=1)),
+        tables=(Table("steps", "Steps kept", ("step",), (
+            Column("step", "Step", unit="1"), Column("probability", "Weight", unit="1"),
+            Column("load_mw", "Load", unit="MW"))),),
+    ),
+)
+
+_BY_NAME = {item.routine: item for item in ROUTINES}
+
+
+def routine(name: str) -> Routine:
+    """The row of ``name``; an unknown one is refused by its name."""
+    try:
+        return _BY_NAME[name]
+    except KeyError:
+        raise ElementValidationError(f"there is no study {name!r}") from None
+
+
+def _finite(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _check_number(option: Option, value: Any) -> None:
+    if not _finite(value) or (option.kind == "integer" and int(value) != value):
+        kind = "a whole number" if option.kind == "integer" else "a number"
+        raise ElementValidationError(f"{option.name} must be {kind}, got {value!r}")
+    if option.minimum is not None and value < option.minimum:
+        raise ElementValidationError(f"{option.name} must be {option.minimum:g} or more, got {value:g}")
+    if option.maximum is not None and value > option.maximum:
+        raise ElementValidationError(f"{option.name} must be {option.maximum:g} or less, got {value:g}")
+
+
+def _check_rows(option: Option, value: Any) -> None:
+    names = {column.name for column in option.columns}
+    if not isinstance(value, list) or not all(isinstance(row, dict) for row in value):
+        raise ElementValidationError(f"{option.name} must be a list of rows")
+    for place, row in enumerate(value, start=1):
+        if set(row) - names:
+            raise ElementValidationError(
+                f"row {place} of {option.name} has {sorted(set(row) - names)[0]!r}, which is not a column of it"
+            )
+        for column in option.columns:
+            if column.kind == "number" and row.get(column.name) is not None and not _finite(row[column.name]):
+                raise ElementValidationError(f"{column.name} in row {place} of {option.name} must be a number")
+
+
+def check_options(item: Routine, given: Mapping[str, Any]) -> dict[str, Any]:
+    """``given`` checked against the study's options, with the defaults filled in."""
+    known = {option.name for option in item.options}
+    unknown = sorted(set(given) - known)
+    if unknown:
+        raise ElementValidationError(f"{item.label} has no option {unknown[0]!r}")
+    answer: dict[str, Any] = {}
+    for option in item.options:
+        value = given.get(option.name)
+        if value is None:
+            value = option.default
+        if value is None or (option.required and value == []):
+            if option.required:
+                raise ElementValidationError(
+                    f"{item.label} needs {option.name} ({option.label}); the case does not have it"
+                )
+            answer[option.name] = None
+            continue
+        if option.kind in ("number", "integer"):
+            _check_number(option, value)
+            value = int(value) if option.kind == "integer" else float(value)
+        elif option.kind == "flag" and not isinstance(value, bool):
+            raise ElementValidationError(f"{option.name} must be true or false, got {value!r}")
+        elif option.kind == "choice" and value not in option.choices:
+            raise ElementValidationError(f"{option.name} must be one of {', '.join(option.choices)}, got {value!r}")
+        elif option.kind in ("text", "key") and not isinstance(value, str):
+            raise ElementValidationError(f"{option.name} must be a text, got {value!r}")
+        elif option.kind == "keys" and not (isinstance(value, list) and all(isinstance(v, str) for v in value)):
+            raise ElementValidationError(f"{option.name} must be a list of keys")
+        elif option.kind == "numbers":
+            if not isinstance(value, list):
+                raise ElementValidationError(f"{option.name} must be a list of numbers")
+            for number in value:
+                _check_number(option, number)
+            value = [float(number) for number in value]
+        elif option.kind == "rows":
+            _check_rows(option, value)
+        answer[option.name] = value
+    return answer
+
+
+@dataclass
+class Answer:
+    """What a study answers, being filled in by an engine."""
+
+    method: str
+    converged: bool = True
+    status: str = "solved"
+    summary: dict[str, Any] = field(default_factory=dict)
+    tables: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    curves: dict[str, dict[str, Any]] = field(default_factory=dict)
+    notes: list[str] = field(default_factory=list)
+
+
+def _cell(column: Column, value: Any, where: str) -> Any:
+    """A value as JSON has it. A number that is not finite is a value the study lacks."""
+    if value is None:
+        return None
+    if hasattr(value, "item"):
+        value = value.item()
+    if column.kind == "number":
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise AndesAppError(f"{where} must be a number, got {value!r}")
+        return value if math.isfinite(value) else None
+    if column.kind == "flag":
+        if not isinstance(value, bool):
+            raise AndesAppError(f"{where} must be true or false, got {value!r}")
+        return value
+    if not isinstance(value, str):
+        raise AndesAppError(f"{where} must be a text, got {value!r}")
+    return value
+
+
+def _cells(columns: Iterable[Column], row: Mapping[str, Any], where: str) -> dict[str, Any]:
+    names = [column.name for column in columns]
+    if set(row) != set(names):
+        odd = sorted(set(row) ^ set(names))
+        raise AndesAppError(f"{where} differs from its columns in {', '.join(odd)}")
+    return {column.name: _cell(column, row[column.name], f"{where}.{column.name}") for column in columns}
+
+
+def finish(item: Routine, answer: Answer) -> dict[str, Any]:
+    """``answer`` held to the study's shape, ready for the wire.
+
+    A study that did not converge has empty tables; one that did has all of them.
+    """
+    if set(answer.tables) - {table.name for table in item.tables}:
+        raise AndesAppError(f"{item.routine} answered a table it does not declare")
+    if set(answer.curves) - {curves.name for curves in item.curves}:
+        raise AndesAppError(f"{item.routine} answered curves it does not declare")
+    summary = {
+        column.name: _cell(column, answer.summary.get(column.name), f"summary.{column.name}")
+        for column in item.summary
+    }
+    tables: dict[str, list[dict[str, Any]]] = {}
+    for table in item.tables:
+        if answer.converged and table.name not in answer.tables:
+            raise AndesAppError(f"{item.routine} left out its table {table.name}")
+        rows = [_cells(table.columns, row, table.name) for row in answer.tables.get(table.name, [])]
+        marks = [tuple(row[name] for name in table.by) for row in rows]
+        if len(set(marks)) != len(marks):
+            raise AndesAppError(f"{item.routine} has two rows of {table.name} for the same element")
+        tables[table.name] = rows
+    curves: dict[str, dict[str, Any]] = {}
+    for declared in item.curves:
+        if declared.name not in answer.curves:
+            if answer.converged:
+                raise AndesAppError(f"{item.routine} left out its curves {declared.name}")
+            curves[declared.name] = {"x": [], "lines": {}}
+            continue
+        given = answer.curves[declared.name]
+        number = Column(declared.name, declared.label)
+        x = [_cell(number, value, f"{declared.name}.x") for value in given["x"]]
+        lines = {
+            str(name): [_cell(number, value, f"{declared.name}.{name}") for value in values]
+            for name, values in given["lines"].items()
+        }
+        if any(len(values) != len(x) for values in lines.values()):
+            raise AndesAppError(f"a curve of {declared.name} is not as long as its axis")
+        curves[declared.name] = {"x": x, "lines": lines}
+    return {
+        "routine": item.routine,
+        "method": answer.method,
+        "converged": answer.converged,
+        "status": answer.status,
+        "summary": summary,
+        "tables": tables,
+        "curves": curves,
+        "notes": list(dict.fromkeys(answer.notes)),
+    }
+
+
+def run_routine(engine: str, state: Any, args: Mapping[str, Any]) -> dict[str, Any]:
+    """The worker op of every engine: ``{"routine", "options"}`` to a finished answer."""
+    item = routine(str(args.get("routine")))
+    if engine not in item.engines:
+        raise ElementValidationError(f"{item.label} is not a study of {engine}")
+    options = check_options(item, args.get("options") or {})
+    module = import_module(f"tensa.engines.{engine}.routines.{item.routine}")
+    answer = module.run(state, options)
+    if not isinstance(answer, Answer):
+        raise AndesAppError(f"{engine} answered {item.routine} in another shape")
+    return finish(item, answer)
+
+
+def _difference(rows: list[dict[str, Any]], label: str, unit: str) -> dict[str, Any] | None:
+    compared = [row for row in rows if row["difference"] is not None]
+    if not compared:
+        return None
+    worst = max(compared, key=lambda row: abs(row["difference"]))
+    rms = math.sqrt(sum(row["difference"] ** 2 for row in compared) / len(compared))
+    return {"label": label, "unit": unit, "largest": worst["difference"], "at": worst["at"],
+            "rms": rms, "compared": len(compared)}
+
+
+def compare_answers(reference: Mapping[str, Any], other: Mapping[str, Any]) -> dict[str, Any]:
+    """``other`` minus ``reference``, value by value, for two answers of one study.
+
+    Rows are matched by the columns that tell them apart. A row only one of them has, and
+    a flag or a name the two give differently, is listed and never passed over.
+    """
+    if reference["routine"] != other["routine"]:
+        raise ElementValidationError("two answers of different studies cannot be compared")
+    item = routine(str(reference["routine"]))
+    quantities: list[dict[str, Any]] = []
+    only: dict[str, list[str]] = {"reference": [], "other": []}
+    disagreements: list[dict[str, Any]] = []
+
+    def pair(name: str, column: Column, sides: list[tuple[str, Any, Any]]) -> None:
+        if column.kind != "number":
+            disagreements.extend(
+                {"quantity": name, "at": at, "reference": a, "other": b} for at, a, b in sides if a != b
+            )
+            return
+        disagreements.extend(
+            {"quantity": name, "at": at, "reference": a, "other": b}
+            for at, a, b in sides if (a is None) != (b is None)
+        )
+        found = _difference(
+            [{"at": at, "difference": None if a is None or b is None else b - a} for at, a, b in sides],
+            column.label, column.unit,
+        )
+        if found is not None:
+            quantities.append({"quantity": name, **found})
+
+    for column in item.summary:
+        pair(f"summary.{column.name}", column,
+             [("", reference["summary"][column.name], other["summary"][column.name])])
+    for table in item.tables:
+        sides = [
+            {tuple(row[name] for name in table.by): row for row in answer["tables"][table.name]}
+            for answer in (reference, other)
+        ]
+        for side, mine, theirs in (("reference", sides[0], sides[1]), ("other", sides[1], sides[0])):
+            only[side].extend(
+                f"{table.name}: {', '.join(str(part) for part in mark)}" for mark in mine if mark not in theirs
+            )
+        common = [mark for mark in sides[0] if mark in sides[1]]
+        for column in table.columns:
+            if column.name not in table.by:
+                pair(f"{table.name}.{column.name}", column, [
+                    (", ".join(str(part) for part in mark), sides[0][mark][column.name], sides[1][mark][column.name])
+                    for mark in common
+                ])
+    for declared in item.curves:
+        left, right = reference["curves"][declared.name], other["curves"][declared.name]
+        for side, mine, theirs in (("reference", left, right), ("other", right, left)):
+            only[side].extend(f"{declared.name}: {name}" for name in mine["lines"] if name not in theirs["lines"])
+        pair(f"curves.{declared.name}", Column(declared.name, declared.label, unit=declared.unit), [
+            (f"{name} at {x:g} {declared.x_unit}", a, b)
+            for name, line in left["lines"].items() if name in right["lines"]
+            for x, a, b in _on_common_axis(left["x"], line, right["x"], right["lines"][name])
+        ])
+    return {"routine": item.routine, "quantities": quantities, "only": only, "disagreements": disagreements}
+
+
+def _on_common_axis(
+    x: list[float], line: list[float | None], other_x: list[float], other: list[float | None]
+) -> list[tuple[float, float | None, float | None]]:
+    """The points of ``line`` with ``other`` read at the same place, where both have values.
+
+    An axis that turns back (the lower half of a nose curve) is read up to where it turns.
+    """
+    points: list[tuple[float, float]] = []
+    for place, value in zip(other_x, other, strict=True):
+        if points and place <= points[-1][0]:
+            break
+        if value is not None:
+            points.append((place, value))
+    answer: list[tuple[float, float | None, float | None]] = []
+    last = -math.inf
+    index = 0
+    for place, value in zip(x, line, strict=True):
+        if place <= last:
+            break
+        last = place
+        while index + 1 < len(points) and points[index + 1][0] < place:
+            index += 1
+        if value is None or not points or place < points[0][0] or place > points[-1][0]:
+            continue
+        if len(points) == 1 or place == points[index][0]:
+            answer.append((place, value, points[index][1]))
+            continue
+        (x0, y0), (x1, y1) = points[index], points[index + 1]
+        answer.append((place, value, y0 + (y1 - y0) * (place - x0) / (x1 - x0)))
+    return answer
+
+
+__all__ = [
+    "ROUTINES",
+    "Answer",
+    "Column",
+    "Curves",
+    "Option",
+    "Routine",
+    "Table",
+    "check_options",
+    "compare_answers",
+    "finish",
+    "routine",
+    "run_routine",
+]

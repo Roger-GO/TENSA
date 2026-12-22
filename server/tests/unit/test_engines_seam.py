@@ -62,7 +62,7 @@ def test_engines_with_op() -> None:
     assert list(ENGINE_NAMES) == ["andes", "sienna", "pandapower", "veragrid"]
 
 
-def test_sienna_ops_are_the_literal_twenty_three() -> None:
+def test_sienna_ops_are_the_literal_set() -> None:
     """The Sienna set is held to the literal ops the engine has."""
     assert ENGINE_OPS["sienna"] == frozenset(
         {
@@ -81,6 +81,7 @@ def test_sienna_ops_are_the_literal_twenty_three() -> None:
             "clear_disturbances",
             "init_tds",
             "case_document",
+            "export_exchange",
             "add_element",
             "edit_element",
             "delete_element",
@@ -89,6 +90,7 @@ def test_sienna_ops_are_the_literal_twenty_three() -> None:
             "run_dispatch",
             "run_uc",
             "run_sim",
+            "run_routine",
             "run_tds",
         }
     )
@@ -104,6 +106,10 @@ def test_case_document_is_an_op_of_both_engines() -> None:
     assert "case_document" in ENGINE_OPS["andes"]
     assert "case_document" in ENGINE_OPS["sienna"]
     assert engines_with_op("case_document") == ["andes", "sienna"]
+
+
+def test_export_exchange_is_an_op_of_both_engines() -> None:
+    assert engines_with_op("export_exchange") == ["andes", "sienna"]
 
 
 def test_engines_with_op_lists_engines_in_engine_names_order(
@@ -335,7 +341,7 @@ def _loads_snapshot(loads: list[str]) -> Any:
     )
 
 
-def test_every_sienna_op_has_a_dispatch_path() -> None:
+def test_every_sienna_op_has_a_dispatch_path(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each op of the Sienna set reaches a handler; an op outside it is a
     KeyError, which the worker's dispatch refuses before the engine sees it."""
     from tensa.engines.sienna.runtime import sienna_runtime
@@ -411,6 +417,7 @@ def test_every_sienna_op_has_a_dispatch_path() -> None:
         "run_tds": {"tf": 1.0, "stream": True},
         "eig_participation": {"mode_idx": "0"},
         "network_matrix": {"kind": "ptdf"},
+        "export_exchange": {"directory": "out"},
         "add_disturbance": {
             "spec": {
                 "kind": "fault",
@@ -427,6 +434,12 @@ def test_every_sienna_op_has_a_dispatch_path() -> None:
     }
     import threading
 
+    from tensa.engines.sienna import exchange
+
+    monkeypatch.setattr(exchange, "export_exchange", lambda state, directory: {})
+    from tensa.engines.sienna import runtime as sienna_module
+
+    monkeypatch.setattr(sienna_module, "run_routine", lambda engine, state, args: {})
     for op in ENGINE_OPS["sienna"]:
         runtime.dispatch(
             _Stub(), op, args_by_op.get(op, {}), threading.Event(), _NullPipe(), 1

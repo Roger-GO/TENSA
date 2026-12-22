@@ -57,6 +57,7 @@ import importlib
 import logging
 import math
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -254,7 +255,12 @@ def _machine_of(ss: System, model_obj: Any, position: int) -> Any:
     return None
 
 
-def _bus_and_id(ss: System, model_obj: Any, position: int) -> tuple[Any, Any] | None:
+def _bus_and_id(
+    ss: System,
+    model_obj: Any,
+    position: int,
+    generator_ids: Mapping[Any, str] | None,
+) -> tuple[Any, Any] | None:
     """The ``BUS`` and ``ID`` of the record of device ``position``: the bus
     and ``subidx`` of the static generator the device's machine names (the
     machine itself for a machine model)."""
@@ -273,8 +279,12 @@ def _bus_and_id(ss: System, model_obj: Any, position: int) -> tuple[Any, Any] | 
         bus = ss.StaticGen.get(src="bus", idx=gen_idx, attr="v")
     except Exception:  # noqa: BLE001 - no static generator means no record
         return None
-    # The id the .raw gives this generator, so the two files name one machine.
-    machine_id = raw_generator_ids(ss).get(gen_idx)
+    # The document's id wins; otherwise use the id the .raw writer gives.
+    machine_id = (
+        generator_ids.get(gen_idx)
+        if generator_ids is not None and gen_idx in generator_ids
+        else raw_generator_ids(ss).get(gen_idx)
+    )
     if machine_id is None:
         return None
     return bus, machine_id
@@ -357,10 +367,11 @@ def _record_tokens(
     entry: dict[str, Any],
     model_obj: Any,
     position: int,
+    generator_ids: Mapping[Any, str] | None,
 ) -> list[str] | None:
     """The tokens of one record (bus, model, id, values), or ``None`` when
     the device has no static generator to name."""
-    found = _bus_and_id(ss, model_obj, position)
+    found = _bus_and_id(ss, model_obj, position, generator_ids)
     if found is None:
         return None
     bus, subidx = found
@@ -378,7 +389,17 @@ def _record_tokens(
         if value is None:
             value = 0
         values.append(_number(value))
-    return [_number(bus), f"'{psse_model}'", _number(subidx), *values]
+    return [_number(bus), f"'{psse_model}'", _id_token(subidx), *values]
+
+
+def _id_token(value: Any) -> str:
+    """A generator id as a PSS/E token, keeping an alphanumeric id as text."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        text = str(value).replace("'", " ")
+        return f"'{text}'"
+    return _number(number) if math.isfinite(number) else f"'{value}'"
 
 
 def _record_lines(tokens: list[str]) -> list[str]:
@@ -396,10 +417,15 @@ def _record_lines(tokens: list[str]) -> list[str]:
     return lines
 
 
-def write_dyr(ss: System, path: str | Path) -> DyrWriteReport:
+def write_dyr(
+    ss: System,
+    path: str | Path,
+    generator_ids: Mapping[Any, str] | None = None,
+) -> DyrWriteReport:
     """Write the dynamic models of ``ss`` as a PSS/E ``.dyr`` file at
-    ``path``, as the exact inverse of ANDES's reader. See the module
-    docstring for the rules. Returns the report of what was written."""
+    ``path``, as the exact inverse of ANDES's reader. ``generator_ids`` maps a
+    static generator idx to the id an exchange document gives it and wins over
+    ``raw_generator_ids``. See the module docstring for the other rules."""
     yaml_spec = _dyr_yaml()
     # The PSS/E models whose destination is a model of the System, in the
     # write order: the listed models first, then any other reader entry.
@@ -447,7 +473,9 @@ def write_dyr(ss: System, path: str | Path) -> DyrWriteReport:
             noted.add(andes_model)
         written = 0
         for position in range(n):
-            tokens = _record_tokens(ss, psse_model, entry, model_obj, position)
+            tokens = _record_tokens(
+                ss, psse_model, entry, model_obj, position, generator_ids
+            )
             if tokens is None:
                 idx = model_obj.idx.v[position] if hasattr(model_obj, "idx") else str(position)
                 report.skipped.append(DyrSkipped(model=andes_model, idx=str(idx)))

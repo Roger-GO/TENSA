@@ -126,6 +126,7 @@ from tensa.engines import frames
 from tensa.engines.base import EngineRuntime, TdsStreamPlan
 from tensa.engines.ops import ENGINE_OPS, engines_with_op
 from tensa.engines.registry import load_runtime
+from tensa.engines.routines import run_routine
 from tensa.engines.series_names import (
     build_name,
     neutral_name_andes,
@@ -624,6 +625,13 @@ def _handle_fidelity(wrapper: Wrapper, args: dict[str, Any]) -> Any:
 
     wrapper.topology_snapshot()
     return fidelity_entries("andes", [], [])
+
+
+def _handle_export_exchange(wrapper: Wrapper, args: dict[str, Any]) -> Any:
+    """Write the exchange without setting up or otherwise changing the case."""
+    from tensa.engines.andes.exchange import export_exchange
+
+    return export_exchange(wrapper, str(args["directory"]))
 
 
 def _handle_case_document(wrapper: Wrapper, args: dict[str, Any]) -> Any:
@@ -2285,6 +2293,7 @@ HANDLERS: dict[str, Callable[..., Any]] = {
     "operating_point": _handle_operating_point,
     "fidelity": _handle_fidelity,
     "case_document": _handle_case_document,
+    "export_exchange": _handle_export_exchange,
     "add_disturbance": _handle_add_disturbance,
     "list_disturbances": _handle_list_disturbances,
     "replay_disturbances": _handle_replay_disturbances,
@@ -2349,6 +2358,8 @@ HANDLERS: dict[str, Callable[..., Any]] = {
     # below, it needs the abort event) ``run_sweep_iteration``.
     "sweep_plan": _handle_sweep_plan,
     "adopt_sweep_source": _handle_adopt_sweep_source,
+    # A study that every engine answers in one shape (engines/routines.py).
+    "run_routine": lambda state, args: run_routine("andes", state, args),
     # run_tds is special-cased — it needs the abort_event. Dispatched separately.
 }
 
