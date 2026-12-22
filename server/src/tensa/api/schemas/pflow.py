@@ -185,8 +185,9 @@ class PflowSettings(BaseModel):
             "Jacobian after the first ``n_factorize`` iterations) or ``NK`` "
             "(Newton-Krylov from SciPy, which stops by SciPy's own rule: it "
             "reads neither ``tolerance`` nor ``max_iterations`` and keeps no "
-            "iteration count). For a Sienna session: ``NR`` for the AC power "
-            "flow, ``dc`` or ``ptdf-dc`` for a DC power flow."
+            "iteration count). For a Sienna session: ``NR``, ``trust_region``, "
+            "``levenberg_marquardt``, ``robust_homotopy`` or ``gradient_descent`` "
+            "for the AC power flow, ``dc`` or ``ptdf-dc`` for a DC power flow."
         ),
     )
     n_factorize: int | None = Field(
@@ -442,7 +443,9 @@ class PflowRunRequest(BaseModel):
             "three, case-sensitively. ``NK`` stops by SciPy's own rule, so "
             "``tolerance``, ``max_iterations`` and ``linesearch`` do not apply "
             "to it, and its result reports ``iterations`` as 0. A Sienna "
-            "session takes ``\"ac\"`` (the default), ``\"dc\"`` or "
+            "session takes ``\"ac\"`` or ``\"newton\"`` (the default), "
+            "``\"trust_region\"``, ``\"levenberg_marquardt\"``, "
+            "``\"robust_homotopy\"``, ``\"gradient_descent\"``, ``\"dc\"`` or "
             "``\"ptdf-dc\"``; a DC method takes neither ``tolerance`` nor "
             "``max_iterations``. Left out, the case's own setting stands."
         ),

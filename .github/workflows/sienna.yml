@@ -11,11 +11,13 @@ on:
   push:
     branches: [main, "improve/**"]
     paths:
-      # Every test marked sienna is an integration test, and the API, the
-      # session manager and the worker all sit between it and the engine, so
-      # any change to the server's code or its integration tests runs it.
+      # A test marked sienna is an integration test or the test of a study,
+      # and the API, the session manager and the worker all sit between it and
+      # the engine, so any change to the server's code or to those tests runs
+      # it.
       - "server/src/**"
       - "server/tests/integration/**"
+      - "server/tests/unit/routines/**"
       - "server/tests/julia/**"
       - "server/pyproject.toml"
       - "scripts/make_sienna_samples.py"
@@ -23,11 +25,13 @@ on:
       - ".github/workflows/sienna.yml"
   pull_request:
     paths:
-      # Every test marked sienna is an integration test, and the API, the
-      # session manager and the worker all sit between it and the engine, so
-      # any change to the server's code or its integration tests runs it.
+      # A test marked sienna is an integration test or the test of a study,
+      # and the API, the session manager and the worker all sit between it and
+      # the engine, so any change to the server's code or to those tests runs
+      # it.
       - "server/src/**"
       - "server/tests/integration/**"
+      - "server/tests/unit/routines/**"
       - "server/tests/julia/**"
       - "server/pyproject.toml"
       - "scripts/make_sienna_samples.py"
@@ -71,6 +75,7 @@ jobs:
           - part: others
             tests: >-
               tests/integration
+              tests/unit/routines
               --ignore=tests/integration/test_model_audits.py
               --ignore=tests/integration/test_known_differences.py
               --ignore=tests/integration/test_sienna_dispatch.py
@@ -113,7 +118,7 @@ jobs:
       - name: Install tensa with dev and sienna dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e "./server[dev,sienna]"
+          python -m pip install -e "./server[dev,sienna,pandapower]"
 
       # The project's own command: copies the shipped project, instantiates and
       # precompiles it, checks that the engine's module loads and writes the

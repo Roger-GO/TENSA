@@ -19,7 +19,11 @@ from tensa.engines.ops import (
     is_engine,
     is_home_engine,
 )
-from tensa.engines.registry import engine_unavailable_reason, load_runtime
+from tensa.engines.registry import (
+    engine_unavailable_reason,
+    load_runtime,
+    routine_unavailable_reason,
+)
 
 __all__ = [
     "DEFAULT_ENGINE",
@@ -34,4 +38,5 @@ __all__ = [
     "is_engine",
     "is_home_engine",
     "load_runtime",
+    "routine_unavailable_reason",
 ]

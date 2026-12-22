@@ -319,10 +319,12 @@ def run_pflow(
     looser tolerance. A converged result has a summary of generation, load,
     losses and slack output.
     method is the solver: an ANDES session takes NR (the default), dishonest
-    or NK; a Sienna session takes ac (the default), or dc and ptdf-dc for a
-    DC power flow, whose reactive power fields are null. Under Sienna the AC
-    power flow takes tolerance and max_iterations only, and a DC one neither;
-    the others are refused 422. Engines: andes, sienna.
+    or NK; a Sienna session takes ac or newton (the default), trust_region,
+    levenberg_marquardt, robust_homotopy, gradient_descent (slow, give it many
+    iterations), or dc and ptdf-dc for a DC power flow, whose reactive power
+    fields are null. Under Sienna the AC power flow takes tolerance,
+    max_iterations and enforce_q_limits, and a DC one none of them; the others
+    are refused 422. Engines: andes, sienna.
     """
     body = {
         key: value

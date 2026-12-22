@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import pytest
+
+from tensa.engines import registry
 from tensa.engines.analyses import ANALYSES, ENGINE_OPTIONS, analysis, readiness
 from tensa.engines.case_doc import (
     BusRecord,
@@ -11,6 +14,7 @@ from tensa.engines.case_doc import (
     LineRecord,
 )
 from tensa.engines.ops import ENGINE_OPS
+from tensa.engines.registry import routine_unavailable_reason
 
 _ROUTINE_OPS = {
     "pflow": "run_pflow",
@@ -159,3 +163,34 @@ def test_the_options_of_one_engine_belong_to_a_routine_it_has() -> None:
         assert not shared & {option.name for option in options}
         for option in options:
             assert option.kind != "choice" or option.default in option.choices
+
+
+def test_what_a_study_needs_beside_its_engine_is_data_with_an_install_hint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tensa.engines.sienna import environment
+
+    in_julia = {item.routine for item in ANALYSES if item.requires}
+    assert in_julia == {"opf_aims", "switching", "expansion", "storage_dispatch"}
+    for item in ANALYSES:
+        assert set(item.requires) <= set(item.engines)
+        assert set(item.requires.values()) <= {"julia"}
+    monkeypatch.setattr(registry, "engine_unavailable_reason", lambda name: None)
+    monkeypatch.setattr(environment, "sienna_unavailable_reason", lambda: "run: tensa warm-cache")
+    reason = routine_unavailable_reason("pandapower", "switching")
+    assert reason is not None
+    assert reason.startswith("Optimal transmission switching of pandapower runs in the Julia")
+    assert reason.endswith("run: tensa warm-cache")
+    # The same engine's other studies need no Julia, and with Julia there these go too.
+    assert routine_unavailable_reason("pandapower", "topology") is None
+    monkeypatch.setattr(environment, "sienna_unavailable_reason", lambda: None)
+    assert routine_unavailable_reason("pandapower", "switching") is None
+
+
+def test_an_engine_that_cannot_start_says_so_for_every_analysis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(registry, "engine_unavailable_reason", lambda name: f"no {name}")
+    assert routine_unavailable_reason("pandapower", "switching") == "no pandapower"
+    with pytest.raises(ValueError, match="is not an analysis of andes"):
+        routine_unavailable_reason("andes", "switching")

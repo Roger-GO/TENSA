@@ -736,8 +736,8 @@ def test_every_test_marked_sienna_is_in_exactly_one_part_of_the_sienna_matrix() 
     assert [entry["part"] for entry in include].count("julia") == 1
     marked = sorted(
         path.relative_to(REPO_ROOT / "server").as_posix()
-        for path in (REPO_ROOT / "server" / "tests" / "integration").glob("test_*.py")
-        if "pytest.mark.sienna" in path.read_text(encoding="utf-8")
+        for path in (REPO_ROOT / "server" / "tests").rglob("test_*.py")
+        if path.name != Path(__file__).name and "pytest.mark.sienna" in path.read_text(encoding="utf-8")
     )
     named: dict[str, int] = {}
     catch_all = None
@@ -750,8 +750,10 @@ def test_every_test_marked_sienna_is_in_exactly_one_part_of_the_sienna_matrix() 
             named[name] = named.get(name, 0) + 1
     assert catch_all is not None
     ignored = {w.removeprefix("--ignore=") for w in str(catch_all["tests"]).split() if w.startswith("--ignore=")}
+    folders = [w for w in str(catch_all["tests"]).split() if (REPO_ROOT / "server" / w).is_dir()]
     for name in marked:
         explicit = named.get(name, 0)
+        assert explicit or sum(name.startswith(f"{folder}/") for folder in folders) == 1, name
         if name in ignored:
             assert explicit >= 1, name
         else:
