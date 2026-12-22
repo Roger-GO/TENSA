@@ -53,6 +53,8 @@ def _handle_run_pflow(state: VeraGridState, args: dict[str, Any]) -> Any:
         tolerance=args.get("tolerance"),
         max_iterations=args.get("max_iterations"),
         enforce_q_limits=bool(args.get("enforce_q_limits", False)),
+        method=args.get("method"),
+        distributed_slack=bool(args.get("distributed_slack", False)),
     )
 
 

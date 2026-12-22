@@ -302,23 +302,23 @@ def _add_disturbances(
             if bus is None:
                 raise AndesAppError(f"bus_fault names unknown bus {bus_key!r}")
             _add_bus_fault(grid, bus, group, disturbance, number)
-        elif kind == "branch_trip":
+        elif kind in ("branch_trip", "branch_close"):
             target = str(disturbance.get("target"))
             branch = keys.branches.get(target)
             if branch is None:
-                raise AndesAppError(f"branch_trip names unknown branch {target!r}")
+                raise AndesAppError(f"{kind} names unknown branch {target!r}")
             parameter = _event_parameter(branch, "u")
             if parameter is None:
                 raise AndesAppError(
-                    f"branch_trip {target}: the branch's RMS model has no switchable "
-                    "status parameter and VeraGrid's event system cannot trip it"
+                    f"{kind} {target}: the branch's RMS model has no switchable "
+                    "status parameter and VeraGrid's event system cannot switch it"
                 )
             _add_event(
                 grid,
                 device=branch,
                 parameter=parameter,
                 time=float(disturbance["t"]),
-                value=0.0,
+                value=0.0 if kind == "branch_trip" else 1.0,
                 group=group,
             )
         else:

@@ -1,0 +1,407 @@
+"""List and run the analyses of an open case on any engines that have them."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import importlib.util
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import ValidationError
+
+from tensa.api._run_as_job import _run_as_job
+from tensa.api.analysis_runs import EngineAnalysisOutcome, finite_json, run_on_engine
+from tensa.api.error_mapping import map_worker_error
+from tensa.api.routes.compare import _pair_out, _row_out, _series_out
+from tensa.api.schemas import (
+    CompareResponse,
+    MatrixComparisonOut,
+    MatrixEntryDifferenceOut,
+    NotComparableOut,
+    ObjectiveDifferenceOut,
+    OpfComparisonOut,
+    PflowComparisonOut,
+    ProblemDetails,
+    ShortCircuitComparisonOut,
+    UnmatchedKeysOut,
+)
+from tensa.api.schemas.analyses import (
+    AnalysisEngine,
+    AnalysisListEntry,
+    AnalysisListResponse,
+    AnalysisMissing,
+    AnalysisOption,
+    AnalysisOutcome,
+    AnalysisRunRequest,
+    AnalysisRunResponse,
+)
+from tensa.core.errors import ElementValidationError
+from tensa.core.session import SessionExpiredError, SessionManager, WorkerError
+from tensa.engines import engine_unavailable_reason
+from tensa.engines.analyses import ANALYSES, ENGINE_OPTIONS, Analysis, analysis, readiness
+from tensa.engines.case_doc import CaseDocument
+from tensa.engines.compare import CompareError, ComparisonInput, ComparisonResult, compare_documents
+from tensa.engines.results_doc import ResultsDocument
+from tensa.engines.routines import check_values, compare_answers
+from tensa.engines.routines import routine as study_routine
+
+router = APIRouter()
+
+
+def _manager(request: Request) -> SessionManager:
+    manager = getattr(request.app.state, "session_manager", None)
+    if manager is None:
+        raise HTTPException(status_code=500, detail="session manager is not configured")
+    assert isinstance(manager, SessionManager)
+    return manager
+
+
+def _option_out(option: Any) -> AnalysisOption:
+    return AnalysisOption(
+        name=option.name,
+        label=option.label,
+        kind=option.kind,
+        unit=option.unit,
+        default=option.default,
+        required=option.required,
+        minimum=option.minimum,
+        maximum=option.maximum,
+        choices=option.choices,
+        help=option.help,
+        columns=tuple(column.__dict__ for column in option.columns),
+    )
+
+
+def _study_available(engine: str, routine: str) -> bool:
+    """Look for the module without importing the engine or the study itself."""
+    try:
+        return importlib.util.find_spec(f"tensa.engines.{engine}.routines.{routine}") is not None
+    except (ImportError, ModuleNotFoundError):
+        return False
+
+
+def _engine_out(item: Analysis, engine: str) -> AnalysisEngine:
+    reason = engine_unavailable_reason(engine)
+    available = reason is None
+    if available and item.study and not _study_available(engine, item.routine):
+        available = False
+        reason = "This study is not part of this version yet."
+    return AnalysisEngine(
+        engine=engine,
+        available=available,
+        reason=reason,
+        options=[_option_out(option) for option in ENGINE_OPTIONS.get((engine, item.routine), ())],
+    )
+
+
+def _listing(item: Analysis, document: CaseDocument) -> AnalysisListEntry:
+    state = next(row for row in readiness(document) if row.routine == item.routine)
+    study = study_routine(item.routine) if item.study else None
+    return AnalysisListEntry(
+        routine=item.routine,
+        label=item.label,
+        group=item.group,
+        description=item.description,
+        study=item.study,
+        ready=state.ready,
+        missing=[AnalysisMissing(need=row.need, detail=row.detail) for row in state.missing],
+        comparable=item.comparable,
+        options=[_option_out(option) for option in item.options],
+        engines=[_engine_out(item, engine) for engine in item.engines],
+        summary=[column.__dict__ for column in study.summary] if study is not None else [],
+        tables=[table.__dict__ for table in study.tables] if study is not None else [],
+        curves=[curve.__dict__ for curve in study.curves] if study is not None else [],
+    )
+
+
+async def _case_document(manager: SessionManager, session_id: str) -> CaseDocument:
+    try:
+        payload = await manager.invoke(session_id, "case_document", {})
+        return CaseDocument.model_validate(payload)
+    except SessionExpiredError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except WorkerError as exc:
+        raise map_worker_error(exc) from exc
+    except ValidationError as exc:
+        raise HTTPException(status_code=500, detail=f"invalid case document: {exc}") from exc
+
+
+@router.get(
+    "/sessions/{session_id}/analyses",
+    openapi_extra={"x-tensa-gui-location": "run-controls"},
+    operation_id="listAnalyses",
+    summary="List every analysis, its readiness and the engines that can run it.",
+    response_model=AnalysisListResponse,
+    responses={
+        404: {"model": ProblemDetails, "description": "Session not found or already closed."},
+        409: {"model": ProblemDetails, "description": "No case has been loaded into this session."},
+        422: {"model": ProblemDetails, "description": "The session id or request is malformed."},
+    },
+)
+async def list_analyses(session_id: str, request: Request) -> AnalysisListResponse:
+    """Read the home worker's case document; no exchange is written for a listing."""
+    document = await _case_document(_manager(request), session_id)
+    return AnalysisListResponse(analyses=[_listing(item, document) for item in ANALYSES])
+
+
+def _checked(body: AnalysisRunRequest) -> tuple[Analysis, AnalysisRunRequest]:
+    """The analysis and the request with every option checked, before anything starts."""
+    try:
+        item = analysis(body.routine)
+    except KeyError:
+        raise HTTPException(status_code=422, detail=f"unknown analysis {body.routine!r}") from None
+    for engine in body.engines:
+        if engine not in item.engines:
+            raise HTTPException(
+                status_code=422, detail=f"engine {engine!r} has no analysis {body.routine!r}"
+            )
+    try:
+        options = check_values(item.label, item.options, body.options)
+        engine_options = {
+            engine: check_values(
+                f"{item.label} on {engine}",
+                ENGINE_OPTIONS.get((engine, body.routine), ()),
+                body.engine_options.get(engine, {}),
+            )
+            for engine in body.engines
+        }
+    except ElementValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return item, body.model_copy(update={"options": options, "engine_options": engine_options})
+
+
+def _compared(
+    reference: ResultsDocument, other: ResultsDocument, body: AnalysisRunRequest
+) -> ComparisonResult:
+    return compare_documents(
+        ComparisonInput.from_document(reference),
+        ComparisonInput.from_document(other),
+        tolerances=body.tolerances.quantities,
+        freq_tolerance_hz=body.tolerances.frequency_hz,
+        damping_tolerance=body.tolerances.damping_ratio,
+        max_mode_distance=body.tolerances.max_mode_distance,
+    )
+
+
+def _comparison(reference: ResultsDocument, other: ResultsDocument, body: AnalysisRunRequest) -> dict[str, Any]:
+    """Compare with the same function and wire shape as POST /compare.
+
+    Two results that cannot be compared say why, beside the results themselves.
+    """
+    try:
+        result = _compared(reference, other, body)
+    except CompareError as exc:
+        nothing = CompareResponse(
+            engine_reference=reference.engine,
+            engine_comparison=other.engine,
+            operating_point_differs=False,
+            power_flow=None,
+            series=[],
+            not_comparable=[],
+            unmatched_series_reference=[],
+            unmatched_series_comparison=[],
+            eigenvalues=[],
+            unmatched_eigenvalues_reference=[],
+            unmatched_eigenvalues_comparison=[],
+            errors=[str(exc)],
+        )
+        return nothing.model_dump(mode="json")
+    power_flow = None
+    if result.power_flow is not None:
+        power_flow = PflowComparisonOut(
+            converged_reference=result.power_flow.converged_reference,
+            converged_comparison=result.power_flow.converged_comparison,
+            rows=[_row_out(row) for row in result.power_flow.rows],
+            unmatched=UnmatchedKeysOut(**vars(result.power_flow.unmatched)),
+            not_comparable=[NotComparableOut(**vars(row)) for row in result.power_flow.not_comparable],
+        )
+    opf = None
+    if result.opf is not None:
+        opf = OpfComparisonOut(
+            rows=[_row_out(row) for row in result.opf.rows],
+            unmatched=UnmatchedKeysOut(**vars(result.opf.unmatched)),
+            not_comparable=[NotComparableOut(**vars(row)) for row in result.opf.not_comparable],
+            objective=(
+                ObjectiveDifferenceOut(**vars(result.opf.objective))
+                if result.opf.objective is not None
+                else None
+            ),
+            notes=result.opf.notes,
+        )
+    short_circuit = None
+    if result.short_circuit is not None:
+        short_circuit = ShortCircuitComparisonOut(
+            rows=[_row_out(row) for row in result.short_circuit.rows],
+            unmatched=UnmatchedKeysOut(**vars(result.short_circuit.unmatched)),
+            notes=result.short_circuit.notes,
+        )
+    matrix = None
+    if result.matrix is not None:
+        matrix = MatrixComparisonOut(
+            kind=result.matrix.kind,
+            differences=[MatrixEntryDifferenceOut(**vars(row)) for row in result.matrix.differences],
+            outside_tolerance=result.matrix.outside_tolerance,
+            compared_entries=result.matrix.compared_entries,
+            unmatched_rows=UnmatchedKeysOut(**vars(result.matrix.unmatched_rows)),
+            unmatched_cols=UnmatchedKeysOut(**vars(result.matrix.unmatched_cols)),
+            notes=result.matrix.notes,
+        )
+    response = CompareResponse(
+        engine_reference=result.engine_reference,
+        engine_comparison=result.engine_comparison,
+        operating_point_differs=result.operating_point_differs,
+        power_flow=power_flow,
+        series=[_series_out(row) for row in result.series],
+        not_comparable=[NotComparableOut(**vars(row)) for row in result.not_comparable],
+        unmatched_series_reference=result.unmatched_series_reference,
+        unmatched_series_comparison=result.unmatched_series_comparison,
+        eigenvalues=[_pair_out(pair) for pair in result.eigenvalues],
+        unmatched_eigenvalues_reference=result.unmatched_eigenvalues_reference,
+        unmatched_eigenvalues_comparison=result.unmatched_eigenvalues_comparison,
+        errors=result.errors,
+        opf=opf,
+        short_circuit=short_circuit,
+        matrix=matrix,
+    )
+    return response.model_dump(mode="json")
+
+
+def _comparisons(item: Analysis, outcomes: list[AnalysisOutcome], body: AnalysisRunRequest) -> list[dict[str, Any]]:
+    ran = [outcome for outcome in outcomes if outcome.ran and outcome.document is not None]
+    if len(ran) < 2 or not item.comparable:
+        return []
+    reference = ran[0]
+    assert reference.document is not None
+    answer: list[dict[str, Any]] = []
+    for outcome in ran[1:]:
+        assert outcome.document is not None
+        if item.study:
+            assert reference.document.tables.study is not None
+            assert outcome.document.tables.study is not None
+            answer.append(
+                {
+                    "engine": outcome.engine,
+                    "study": compare_answers(
+                        reference.document.tables.study, outcome.document.tables.study
+                    ),
+                }
+            )
+        else:
+            answer.append(
+                {
+                    "engine": outcome.engine,
+                    **_comparison(reference.document, outcome.document, body),
+                }
+            )
+    return answer
+
+
+async def _stop_sides(manager: SessionManager, home_id: str, body: AnalysisRunRequest) -> None:
+    """Stop what the side workers are doing for this request, and start none."""
+    for engine in body.engines:
+        with contextlib.suppress(Exception):
+            await manager.stop_side_session(home_id, engine, cooperative=body.routine == "tds")
+
+
+async def _run_engines(
+    manager: SessionManager,
+    home_id: str,
+    body: AnalysisRunRequest,
+    exchange: dict[str, Any],
+    request: Request,
+    job_id: str,
+) -> list[EngineAnalysisOutcome]:
+    """Run the engines together, and stop them when the job is cancelled or the client left."""
+    runs = asyncio.gather(
+        *(run_on_engine(manager, home_id, engine, body, exchange) for engine in body.engines)
+    )
+    stopped = False
+    try:
+        while not runs.done():
+            await asyncio.wait([runs], timeout=0.25)
+            if stopped or runs.done():
+                continue
+            record = manager.session_job_registry(home_id).get_job(job_id)
+            if (record is not None and record.status == "cancelled") or await request.is_disconnected():
+                stopped = True
+                # The outcomes still come: each engine says it was stopped, and a
+                # time-domain run keeps what it had calculated.
+                await _stop_sides(manager, home_id, body)
+        return list(await runs)
+    except asyncio.CancelledError:
+        await _stop_sides(manager, home_id, body)
+        runs.cancel()
+        await asyncio.wait([runs])
+        raise
+
+
+@router.post(
+    "/sessions/{session_id}/analyses",
+    openapi_extra={"x-tensa-gui-location": "run-controls"},
+    operation_id="runAnalyses",
+    summary="Run one analysis on several side-session engines and compare their answers.",
+    response_model=AnalysisRunResponse,
+    responses={
+        404: {"model": ProblemDetails, "description": "Session not found or already closed."},
+        409: {"model": ProblemDetails, "description": "No case is loaded, or the home session is busy."},
+        422: {
+            "model": ProblemDetails,
+            "description": "Unknown routine or engine, invalid options, or an unready case; missing lists its needs.",
+        },
+    },
+)
+async def run_analyses(
+    session_id: str, body: AnalysisRunRequest, request: Request
+) -> AnalysisRunResponse:
+    """Write one exchange on the home worker, then run all side engines at once."""
+    manager = _manager(request)
+    item, checked = _checked(body)
+    document = await _case_document(manager, session_id)
+    state = next(row for row in readiness(document) if row.routine == body.routine)
+    if not state.ready:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "detail": f"the case is not ready for {item.label}",
+                "missing": [{"need": row.need, "detail": row.detail} for row in state.missing],
+            },
+        )
+    directory = (
+        Path(request.app.state.workspace) / ".sessions" / session_id / "analysis-exchange"
+    )
+    try:
+        async with _run_as_job(
+            manager,
+            session_id,
+            "analysis",
+            request_summary=body.model_dump(mode="json", exclude={"tolerances"}),
+            can_cancel=True,
+        ) as job_id:
+            exchange = await manager.invoke(
+                session_id, "export_exchange", {"directory": str(directory)}, timeout=600.0
+            )
+            raw_outcomes = await _run_engines(
+                manager, session_id, checked, dict(exchange), request, job_id
+            )
+    except SessionExpiredError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except WorkerError as exc:
+        raise map_worker_error(exc) from exc
+    outcomes = [
+        AnalysisOutcome(
+            engine=outcome.engine,
+            ran=outcome.ran,
+            seconds=outcome.seconds,
+            document=outcome.document,
+            problem=outcome.problem,
+            notes=outcome.notes,
+        )
+        for outcome in raw_outcomes
+    ]
+    answer = AnalysisRunResponse(
+        routine=body.routine, outcomes=outcomes, comparisons=_comparisons(item, outcomes, checked)
+    )
+    # In particular a VeraGrid dynamic answer can carry NaN after a failed step.
+    return AnalysisRunResponse.model_validate(finite_json(answer.model_dump(mode="json")))

@@ -27,6 +27,7 @@ ENGINE_OPS: dict[str, frozenset[str]] = {
             "list_disturbances",
             "replay_disturbances",
             "clear_disturbances",
+            "silence_events",
             "add_element",
             "edit_element",
             "create_blank",
