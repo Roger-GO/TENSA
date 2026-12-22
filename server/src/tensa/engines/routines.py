@@ -231,8 +231,11 @@ ROUTINES: tuple[Routine, ...] = (
             Option("fault_type", "Fault", "choice", default="line_to_ground",
                    choices=("line_to_ground", "line_to_line", "double_line_to_ground")),
             Option("buses", "Buses", "keys", help="Left out, every bus."),
-            Option("r_fault_pu", "Fault resistance", "number", "pu", default=0.0, minimum=0.0),
-            Option("x_fault_pu", "Fault reactance", "number", "pu", default=0.0, minimum=0.0),
+            Option("r_fault_pu", "Fault resistance", "number", "pu", default=0.0, minimum=0.0,
+                   help="From each faulted phase to earth, or between the two phases of a line-to-line "
+                        "fault. On the system base."),
+            Option("x_fault_pu", "Fault reactance", "number", "pu", default=0.0, minimum=0.0,
+                   help="As the fault resistance."),
             *_SEQUENCE_OPTIONS,
         ),
         tables=(Table("buses", "Fault currents", ("key",), (
@@ -957,6 +960,15 @@ RATED_POWER_FACTOR = Option(
 
 #: What only one engine can be asked in a study, beside the options every engine of it takes.
 STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
+    ("pandapower", "unbalanced_fault"): (
+        Option("method", "Method", "choice", default="iec_max",
+               choices=("iec_max", "iec_min", "power_flow"),
+               help="The largest or the smallest current of IEC 60909, or the fault on the voltages "
+                    "of the power flow, with no factor of the standard."),
+        RATED_POWER_FACTOR,
+        Option("conductor_end_temperature_c", "Conductors at the end of the fault", "number", "degC",
+               minimum=20.0, help="Needed for the smallest current."),
+    ),
     ("pandapower", "protection"): (RATED_POWER_FACTOR,),
     ("veragrid", "equivalent"): (
         Option("reduction", "Way of reducing", "choice", default="ward",
