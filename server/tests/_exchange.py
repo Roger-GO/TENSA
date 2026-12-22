@@ -26,9 +26,10 @@ def _copy(folder: Path, names: tuple[str, ...]) -> list[Path]:
 def make_exchange(folder: Path, *names: str) -> dict[str, Any]:
     """The exchange of the ANDES case ``names`` (the case file, then its ``.dyr``)."""
     from tensa.core.dyr_writer import write_dyr
-    from tensa.core.psse_writer import write_raw
     from tensa.core.wrapper import Wrapper
     from tensa.engines.andes.case_doc import build_case_document
+    from tensa.engines.doc_matpower import write_matpower_document
+    from tensa.engines.doc_raw import write_raw_document
 
     files = _copy(folder / "in", names)
     wrapper = Wrapper(workspace=folder)
@@ -36,13 +37,14 @@ def make_exchange(folder: Path, *names: str) -> dict[str, Any]:
     document = build_case_document(wrapper)
     raw, dyr = folder / "exchange.raw", folder / "exchange.dyr"
     system = wrapper._require_loaded()
-    write_raw(system, str(raw))
+    write_raw_document(document, raw)
+    write_matpower_document(document, folder / "exchange.m")
     records = write_dyr(system, dyr).records
     return {
         "document": document.model_dump(mode="json", by_alias=True),
         "raw": str(raw),
         "dyr": str(dyr) if records else None,
-        "matpower": None,
+        "matpower": str(folder / "exchange.m"),
         "native": None,
         "fingerprint": "test",
         "notes": [],
@@ -60,3 +62,27 @@ def andes_system(exchange: dict[str, Any]) -> Any:
         no_output=True,
         default_config=True,
     )
+
+
+def andes_power_flow(folder: Path, *names: str) -> dict[str, dict[str, Any]]:
+    """ANDES's power flow of the same case by key: ``bus`` (v, angle), ``branch`` (p, q,
+    p_to, q_to) and ``gen`` (p, q)."""
+    from tensa.core.wrapper import Wrapper
+
+    files = _copy(folder / "andes", names)
+    wrapper = Wrapper(workspace=folder)
+    wrapper.load_case(files[0], files[1:] or None)
+    result = wrapper.run_pflow()
+    assert result.converged
+    key = {bucket: {str(i): k for i, k in found.items()} for bucket, found in result.keys.items()}
+    return {
+        "bus": {
+            key["bus"][str(i)]: (v, result.bus_angles[i]) for i, v in result.bus_voltages.items()
+        },
+        "branch": {
+            key["line"][str(i)]: (f.p, f.q, f.p_to, f.q_to) for i, f in result.line_flows.items()
+        },
+        "gen": {
+            key["generator"][str(i)]: (g.p, g.q) for i, g in result.generator_outputs.items()
+        },
+    }

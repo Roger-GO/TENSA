@@ -376,7 +376,9 @@ class MatrixTable(BaseModel):
     kind: str = Field(..., description="ptdf, lodf, ybus or incidence.")
     row_keys: list[str] = Field(..., description="Keys of the row axis, in matrix order.")
     col_keys: list[str] = Field(..., description="Keys of the column axis, in matrix order.")
-    values: list[list[float]] | None = Field(default=None, description="Dense values, row by row.")
+    values: list[list[float | None]] | None = Field(
+        default=None, description="Dense values, row by row; null where a factor has no value."
+    )
     re: list[list[float]] | None = Field(default=None, description="Real parts for a complex matrix.")
     im: list[list[float]] | None = Field(default=None, description="Imaginary parts for a complex matrix.")
 
@@ -733,7 +735,7 @@ def matrix_document(
     col_keys = _axis_keys(result.get("cols"), "column")
     if len(row_keys) != n_rows or len(col_keys) != n_cols:
         raise ResultsDocError("network matrix axes disagree with n_rows or n_cols")
-    values: list[list[float]] | None = None
+    values: list[list[float | None]] | None = None
     re: list[list[float]] | None = None
     im: list[list[float]] | None = None
     if bool(result.get("complex", False)):
@@ -760,7 +762,7 @@ def matrix_document(
         for raw_row in raw_values:
             if not isinstance(raw_row, list) or len(raw_row) != n_cols:
                 raise ResultsDocError("dense network matrix values disagree with n_cols")
-            values.append([float(value) for value in raw_row])
+            values.append([None if value is None else float(value) for value in raw_row])
     table = MatrixTable(kind=kind, row_keys=row_keys, col_keys=col_keys, values=values, re=re, im=im)
     return ResultsDocument(
         tensa_results=1,

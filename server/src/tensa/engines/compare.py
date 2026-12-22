@@ -908,7 +908,9 @@ def _short_circuit_comparison(
     )
 
 
-def _matrix_components(table: MatrixTable) -> list[tuple[str, list[list[float]]]]:
+def _matrix_components(
+    table: MatrixTable,
+) -> list[tuple[str, Sequence[Sequence[float | None]]]]:
     """The numeric components of a matrix, real and imaginary for ybus."""
     if table.kind == "ybus":
         if table.re is None or table.im is None:
@@ -922,7 +924,7 @@ def _ptdf_zero_column(table: MatrixTable) -> str | None:
     if table.values is None:
         return None
     for col, key in enumerate(table.col_keys):
-        if all(abs(row[col]) <= 1e-12 for row in table.values):
+        if all(value is not None and abs(value) <= 1e-12 for value in (r[col] for r in table.values)):
             return key
     return None
 
@@ -982,7 +984,7 @@ def _matrix_comparison(reference: MatrixTable, comparison: MatrixTable) -> Matri
             )
 
     differences: list[MatrixEntryDifference] = []
-    outside = 0
+    outside = no_value = 0
     for (part, ref_values), (_, new_values) in zip(
         ref_components, new_components, strict=True
     ):
@@ -994,11 +996,15 @@ def _matrix_comparison(reference: MatrixTable, comparison: MatrixTable) -> Matri
                 new_j = new_col_indices[col_key]
                 ref_value = ref_values[ref_i][ref_j]
                 new_value = new_values[new_i][new_j]
+                if ref_value is None or new_value is None:
+                    # A factor with no value in one of them: said below, not compared.
+                    no_value += int((ref_value is None) != (new_value is None))
+                    continue
                 if rebase_col is not None:
                     ref_base = ref_values[ref_i][ref_col_indices[rebase_col]]
                     new_base = new_values[new_i][new_col_indices[rebase_col]]
-                    ref_value -= ref_base
-                    new_value -= new_base
+                    ref_value -= ref_base or 0.0
+                    new_value -= new_base or 0.0
                 diff = new_value - ref_value
                 within = abs(diff) <= MATRIX_ABSOLUTE_TOLERANCE
                 if not within:
@@ -1015,6 +1021,8 @@ def _matrix_comparison(reference: MatrixTable, comparison: MatrixTable) -> Matri
                         tolerance=MATRIX_ABSOLUTE_TOLERANCE,
                     )
                 )
+    if no_value:
+        notes.append(f"{no_value} entries have a value in one matrix only and are not compared")
     differences.sort(key=lambda row: (-abs(row.diff), row.row_key, row.col_key, row.part))
     return MatrixComparison(
         kind=reference.kind,
