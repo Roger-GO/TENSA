@@ -466,6 +466,7 @@ ROUTINES: tuple[Routine, ...] = (
                             Column("x_pu", "X", unit="pu"), Column("b_pu", "B", unit="pu"),
                             Column("rate_mva", "Rating", unit="MVA"), Column("capex", "Cost", unit="M$"))),
             Option("evaluations", "Most evaluations", "integer", default=100, minimum=1),
+            *_VOLTAGE_LIMITS,
         ),
         summary=(Column("best", "Best combination", "text"),),
         tables=(Table("combinations", "Combinations", ("names",), (
