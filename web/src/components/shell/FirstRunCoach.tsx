@@ -62,13 +62,13 @@ const STEP_COPY: Record<Exclude<CoachStep, null>, StepCopy> = {
   },
   2: {
     title: 'Run power flow',
-    body: 'Use the Run button at the top of the screen to compute the operating point. The Inspector and Results table populate when PF converges. To simulate a fault instead, add it under Disturbances in the left rail (Project tab) and switch the Run mode to TDS.',
+    body: 'In the Analysis tab on the right, pick Power flow, choose an engine and press Run. The diagram and the tables fill in when it converges. To simulate a fault, pick Time domain there and add it under Disturbances.',
     anchor: 'top-right',
     cta: 'Got it',
   },
   3: {
-    title: 'Open Analysis',
-    body: 'Open the Analysis tab in the bottom drawer to explore eigenvalues (EIG), continuation power flow (CPF), or state estimation (SE). Each needs the power flow you just ran.',
+    title: 'Look at the results',
+    body: 'Results open in the Results bar under the diagram. The Analysis tab lists every other analysis, and says which of them the case is ready for.',
     anchor: 'top-right',
     cta: 'Done',
   },

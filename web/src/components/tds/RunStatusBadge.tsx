@@ -45,7 +45,7 @@ interface BadgeAppearance {
 
 /** Where a finished run is played back, and what the diagram does while it plays. */
 const PLAYBACK_HINT =
-  'Open Analysis, then Plot, in the bottom drawer to play this run back. The diagram checks each bus against its voltage limits as it plays.';
+  'Open Plot in the Results bar to play this run back. The diagram checks each bus against its voltage limits as it plays.';
 
 function pickAppearance(run: RunRecord): BadgeAppearance {
   if (run.connection === 'reconnecting') {

@@ -1058,7 +1058,8 @@ export function TimeSeriesPlot({
         ) : (
           <EmptyPlotMessage message="Run a TDS to see results">
             <span className="text-xs">
-              How long the run goes, its step and what it records are set in the TDS tab.
+              How long the run goes, its step and what it records are set in the Analysis tab, under
+              Time domain.
             </span>
             <Button
               type="button"

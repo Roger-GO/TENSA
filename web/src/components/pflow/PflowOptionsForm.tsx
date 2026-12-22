@@ -53,6 +53,8 @@ import {
  */
 
 export interface PflowOptionsFormProps {
+  /** Whether the form has a Run button of its own under the options. */
+  runButton?: boolean;
   className?: string;
 }
 
@@ -101,7 +103,7 @@ function methodLabel(value: string): string {
 /** The methods listed while the engine's capabilities have not arrived: the ANDES list. */
 const FALLBACK_METHODS: readonly string[] = ['NR', 'dishonest', 'NK'];
 
-export function PflowOptionsForm({ className }: PflowOptionsFormProps) {
+export function PflowOptionsForm({ className, runButton = true }: PflowOptionsFormProps) {
   const options = usePflowOptionsStore((s) => s.options);
   const caseSettings = usePflowOptionsStore((s) => s.caseSettings);
   const setOptions = usePflowOptionsStore((s) => s.setOptions);
@@ -339,22 +341,26 @@ export function PflowOptionsForm({ className }: PflowOptionsFormProps) {
         ) : null}
       </div>
 
-      <div className="flex flex-col gap-2 pt-1">
-        <div>
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            disabled={runDisabled}
-            onClick={runPflow}
-            data-testid="pflow-options-run"
-            aria-describedby={readiness.disabledReason ? 'pflow-options-run-hint' : undefined}
-          >
-            {isRunning ? 'Running PF…' : 'Run PF'}
-          </Button>
+      {runButton ? (
+        <div className="flex flex-col gap-2 pt-1">
+          <div>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              disabled={runDisabled}
+              onClick={runPflow}
+              data-testid="pflow-options-run"
+              aria-describedby={readiness.disabledReason ? 'pflow-options-run-hint' : undefined}
+            >
+              {isRunning ? 'Running PF…' : 'Run PF'}
+            </Button>
+          </div>
+          <RunReadinessNote routine="pflow" testId="pflow-options-run" />
         </div>
+      ) : (
         <RunReadinessNote routine="pflow" testId="pflow-options-run" />
-      </div>
+      )}
     </section>
   );
 }

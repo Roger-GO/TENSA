@@ -91,6 +91,7 @@ import { TimeSeriesPlot } from '@/components/plots/TimeSeriesPlot';
 import * as alignModule from '@/components/plots/multiRunAlign';
 import { useRunsStore } from '@/store/runs';
 import { useHistoryStore } from '@/store/history';
+import { useAnalysesStore } from '@/store/analyses';
 import { useLayoutStore } from '@/store/layout';
 import * as plotModule from '@/store/plot';
 import { usePlotStore } from '@/store/plot';
@@ -151,7 +152,7 @@ describe('TimeSeriesPlot', () => {
     expect(constructSpy).not.toHaveBeenCalled();
   });
 
-  it('says where a first run is set up, and its button opens the TDS tab', async () => {
+  it('says where a first run is set up, and its button opens the time-domain setup', async () => {
     const user = userEvent.setup();
     useLayoutStore.setState({
       activeBottomDrawerTab: 'buses',
@@ -161,7 +162,7 @@ describe('TimeSeriesPlot', () => {
     try {
       const { getByTestId } = render(<TimeSeriesPlot />);
       expect(getByTestId('time-series-plot-empty')).toHaveTextContent(
-        'How long the run goes, its step and what it records are set in the TDS tab.',
+        'How long the run goes, its step and what it records are set in the Analysis tab, under Time domain.',
       );
 
       await user.click(screen.getByRole('button', { name: 'Open TDS settings' }));
@@ -169,6 +170,7 @@ describe('TimeSeriesPlot', () => {
       const layout = useLayoutStore.getState();
       expect(layout.rightSidebarTab).toBe('analysis');
       expect(layout.rightInspectorCollapsed).toBe(false);
+      expect(useAnalysesStore.getState().routine).toBe('tds');
     } finally {
       useLayoutStore.setState({
         activeBottomDrawerTab: 'buses',

@@ -415,7 +415,7 @@ export function AnalyzeCpfSubMode() {
 }
 
 /** Segmented control swapping the CPF nose / QV flow. */
-function CpfSubModePicker() {
+export function CpfSubModePicker({ className }: { className?: string }) {
   const activeCpfSubMode = useAnalyzeStore((s) => s.activeCpfSubMode);
   const setActiveCpfSubMode = useAnalyzeStore((s) => s.setActiveCpfSubMode);
   const options: ReadonlyArray<{ value: 'nose' | 'qv'; label: string; hint: string }> = [
@@ -434,6 +434,7 @@ function CpfSubModePicker() {
       className={cn(
         'inline-flex self-start overflow-hidden rounded-[var(--radius-md)]',
         'border-border border text-xs',
+        className,
       )}
     >
       {options.map((opt, idx) => {

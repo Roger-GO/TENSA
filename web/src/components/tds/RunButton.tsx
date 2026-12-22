@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import {
   Tooltip,
@@ -28,6 +29,7 @@ import {
   useResetRunAction,
 } from '@/lib/useResetRunAction';
 import { useCaseStore } from '@/store/case';
+import { useRunSlotStore } from '@/store/runSlot';
 import { useSessionStore } from '@/store/session';
 import { usePflowStore } from '@/store/pflow';
 import { disturbanceTime, useDisturbanceStore } from '@/store/disturbance';
@@ -130,6 +132,11 @@ const TdsInitResultDialog = lazyNamed(
 export type RunMode = 'pf' | 'tds';
 
 export interface RunButtonProps {
+  /**
+   * Draw the control in the setup of the analysis it runs (`store/runSlot.ts`)
+   * and not where the component is mounted.
+   */
+  slotted?: boolean;
   className?: string;
   /**
    * Override the default ``vars`` set forwarded to ``start_tds``. When
@@ -201,7 +208,17 @@ function RunActionsGlyph({ className }: { className?: string }) {
   );
 }
 
-export function RunButton({ className, defaultVars, defaultTf, defaultH }: RunButtonProps) {
+export function RunButton({
+  className,
+  defaultVars,
+  defaultTf,
+  defaultH,
+  slotted = false,
+}: RunButtonProps) {
+  // Drawn in the setup of the analysis it runs, the button does what that setup
+  // is for, and there is no mode to choose.
+  const slotElement = useRunSlotStore((s) => s.element);
+  const slotMode = useRunSlotStore((s) => s.mode);
   const sessionId = useSessionStore((s) => s.sessionId);
   const isPfRunning = usePflowStore((s) => s.isRunning);
   const disturbances = useDisturbanceStore((s) => s.disturbances);
@@ -242,7 +259,7 @@ export function RunButton({ className, defaultVars, defaultTf, defaultH }: RunBu
   // the same mode they're on (we just clear the override).
   const [manualMode, setManualMode] = useState<RunMode | null>(null);
   const autoMode: RunMode = disturbances.length > 0 ? 'tds' : 'pf';
-  const mode: RunMode = manualMode ?? autoMode;
+  const mode: RunMode = (slotted ? slotMode : null) ?? manualMode ?? autoMode;
 
   // Toasts route through the global surface (Unit 3 of the v2.0 polish
   // plan: see `@/lib/toast` + `<Toaster />` mounted in AppShell). The
@@ -414,14 +431,14 @@ export function RunButton({ className, defaultVars, defaultTf, defaultH }: RunBu
     // (a line trip in the file, or one a bundle or snapshot replayed) has
     // nothing to disturb it. Say so before the user wonders what is wrong, and
     // where the fault goes. With events from the case the run does move, and
-    // the sidebar lists them, so there is nothing to warn about.
+    // the setup lists them, so there is nothing to warn about.
     if (
       disturbances.length === 0 &&
       (useCaseStore.getState().topology?.events ?? []).length === 0
     ) {
       toast.info('No fault is set', {
         description:
-          'Neither the sidebar nor the case schedules a fault, a trip or a parameter change, so nothing disturbs this run. Add a fault under Disturbances in the left sidebar (Project tab) and run again.',
+          'Neither the list of disturbances nor the case schedules a fault, a trip or a parameter change, so nothing disturbs this run. Add a fault under Disturbances in the time-domain setup (Analysis tab) and run again.',
         duration: 8000,
       });
     }
@@ -694,6 +711,12 @@ export function RunButton({ className, defaultVars, defaultTf, defaultH }: RunBu
 
   // ---- label + state ------------------------------------------------------
 
+  const resetTitle =
+    "Reload the case so it can be run again. This run's results stay in History, where you can compare them with the next run or delete them. The disturbances stay in the list." +
+    (reloadDiscardsEdits
+      ? ' The elements you added, changed or deleted since the case was opened do not: the reload reads the case from its file again. Save the system first to keep them.'
+      : '');
+
   let primaryLabel: string;
   let primaryDisabled = false;
   let primaryShowSpinner = false;
@@ -715,11 +738,7 @@ export function RunButton({ className, defaultVars, defaultTf, defaultH }: RunBu
     if (isTdsTerminal) {
       primaryLabel = 'Reset run';
       primaryVariant = 'outline';
-      primaryTitle =
-        "Reload the case so it can be run again. This run's results stay in History, where you can compare them with the next run or delete them. The disturbances stay in the list." +
-        (reloadDiscardsEdits
-          ? ' The elements you added, changed or deleted since the case was opened do not: the reload reads the case from its file again. Save the system first to keep them.'
-          : '');
+      primaryTitle = resetTitle;
       primaryDisabled = resetRun.isPending;
     } else if (
       aborting ||
@@ -919,36 +938,67 @@ export function RunButton({ className, defaultVars, defaultTf, defaultH }: RunBu
 
   // ---- render -------------------------------------------------------------
 
+  const control = (
+    <div className="flex flex-wrap items-center gap-2">
+      {disabledReason ? (
+        <TooltipProvider delayDuration={150}>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span tabIndex={0} className="inline-block">
+                {primaryButton}
+              </span>
+            </TooltipTrigger>
+            <TooltipPortal>
+              <TooltipContent id="run-button-disabled-reason">{disabledReason}</TooltipContent>
+            </TooltipPortal>
+          </Tooltip>
+        </TooltipProvider>
+      ) : (
+        primaryButton
+      )}
+      {/* The tooltip above only exists while it is open, so the reason is also
+          kept in the page as text the button's aria-describedby can reach. */}
+      {disabledReason ? (
+        <span id="run-button-disabled-reason-text" className="sr-only">
+          {disabledReason}
+        </span>
+      ) : null}
+      {mode === 'tds' ? runActionsMenu : null}
+      {inlineRecovery}
+      {slotted ? null : modeSelector}
+    </div>
+  );
+
   return (
     <>
-      <div className="flex items-center gap-2">
-        {disabledReason ? (
-          <TooltipProvider delayDuration={150}>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span tabIndex={0} className="inline-block">
-                  {primaryButton}
-                </span>
-              </TooltipTrigger>
-              <TooltipPortal>
-                <TooltipContent id="run-button-disabled-reason">{disabledReason}</TooltipContent>
-              </TooltipPortal>
-            </Tooltip>
-          </TooltipProvider>
-        ) : (
-          primaryButton
-        )}
-        {/* The tooltip above only exists while it is open, so the reason is also
-          kept in the page as text the button's aria-describedby can reach. */}
-        {disabledReason ? (
-          <span id="run-button-disabled-reason-text" className="sr-only">
-            {disabledReason}
-          </span>
-        ) : null}
-        {mode === 'tds' ? runActionsMenu : null}
-        {inlineRecovery}
-        {modeSelector}
-      </div>
+      {!slotted ? control : slotElement === null ? null : createPortal(control, slotElement)}
+      {/* The setup can be closed or on another analysis while a run goes on or a
+          finished one holds the system, and the way out stays in the top bar. */}
+      {slotted && isTdsRunning ? (
+        <Button
+          type="button"
+          variant="danger"
+          size="sm"
+          data-testid="top-bar-abort"
+          disabled={aborting || abortRun.isPending || (activeRun?.abortedLocally ?? false)}
+          onClick={onAbort}
+        >
+          Stop run
+        </Button>
+      ) : null}
+      {slotted && isTdsTerminal ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="top-bar-reset-run"
+          title={resetTitle}
+          disabled={resetRun.isPending}
+          onClick={onReset}
+        >
+          Reset run
+        </Button>
+      ) : null}
       <LazyMount when={tdsInitOpen} onLoadFailed={() => setTdsInitOpen(false)}>
         <TdsInitResultDialog
           open={tdsInitOpen}
