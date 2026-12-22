@@ -11,7 +11,8 @@ from typing import Final
 
 DEFAULT_ENGINE: Final = "andes"
 
-ENGINE_NAMES: tuple[str, ...] = ("andes", "sienna")
+ENGINE_NAMES: tuple[str, ...] = ("andes", "sienna", "pandapower", "veragrid")
+HOME_ENGINES: tuple[str, ...] = ("andes", "sienna")
 
 ENGINE_OPS: dict[str, frozenset[str]] = {
     "andes": frozenset(
@@ -111,6 +112,32 @@ ENGINE_OPS: dict[str, frozenset[str]] = {
             "run_tds",
         }
     ),
+    "pandapower": frozenset(
+        {
+            "load_exchange",
+            "list_keys",
+            "run_pflow",
+            "run_dcpf",
+            "run_opf",
+            "run_short_circuit",
+            "network_matrix",
+            "export_case",
+        }
+    ),
+    "veragrid": frozenset(
+        {
+            "load_exchange",
+            "list_keys",
+            "run_pflow",
+            "run_dcpf",
+            "run_eig",
+            "run_tds",
+            "run_opf",
+            "run_short_circuit",
+            "network_matrix",
+            "export_case",
+        }
+    ),
 }
 
 
@@ -122,3 +149,8 @@ def engines_with_op(op: str) -> list[str]:
 def is_engine(name: str) -> bool:
     """Whether ``name`` is an engine the server knows, available or not."""
     return name in ENGINE_OPS
+
+
+def is_home_engine(name: str) -> bool:
+    """Whether ``name`` opens case files and holds a session's editable case."""
+    return name in HOME_ENGINES

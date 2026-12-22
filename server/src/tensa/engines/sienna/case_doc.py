@@ -240,6 +240,16 @@ def build_case_document(
                 if op_bus is not None and op_gen_id is not None:
                     gen_ops_map[(int(op_bus), str(op_gen_id))] = op_data
 
+    source_impedances: dict[tuple[int, str], tuple[float | None, float | None]] = {}
+    if document is not None:
+        for fact in document.get("source_impedances", []):
+            if isinstance(fact, list) and len(fact) >= 4:
+                bus_number = _int(fact[0])
+                resistance = _float(fact[2])
+                reactance = _float(fact[3])
+                if bus_number is not None and resistance is not None and reactance is not None:
+                    source_impedances[(bus_number, _text(fact[1]))] = (resistance, reactance)
+
     for row in _rows(topology, "generators"):
         name = _text(row.get("name"))
         bus = _int(row.get("bus"))
@@ -283,6 +293,7 @@ def build_case_document(
                 initial_status="on" if row.get("available", True) else "off",
             )
 
+        source_r, source_x = source_impedances.get((bus, device_id), (None, None))
         generators.append(
             GeneratorRecord(
                 key=book.key_of(kind, name) or generator_key(bus, device_id),
@@ -294,6 +305,8 @@ def build_case_document(
                 q_min_mvar=_float(row.get("q_min_mvar")),
                 q_max_mvar=_float(row.get("q_max_mvar")),
                 mbase_mva=_float(row.get("mbase_mva")),
+                r_source_pu=source_r,
+                x_source_pu=source_x,
                 op=op_block,
                 in_service=bool(row.get("available", True)),
             )
@@ -372,6 +385,11 @@ def build_case_document(
     events = _neutral_events(report, notes)
     if dynamics:
         notes.append(DYNAMICS_NOTE)
+        if any(record.role == "machine" for record in dynamics):
+            notes.append(
+                "machine subtransient reactances are not available from the "
+                "Sienna topology report and are null in this document"
+            )
 
     paths = [case_path, *(addfiles or [])] if case_path is not None else []
     source: CaseSource | None = None

@@ -525,6 +525,7 @@ def test_corrections_document_shape() -> None:
         "notes": [],
         # A PSS/E file has no operations data (no cost, no ramps).
         "generator_ops": [],
+        "source_impedances": [[2, "1", 0.0, 1.0]],
     }
 
 
@@ -1019,6 +1020,7 @@ def test_corrections_document_keeps_the_committed_keys(name: str) -> None:
     assert set(document) == set(committed) | {
         "ratings",
         "generator_ops",
+        "source_impedances",
         "transformer_charging",
     }, name
     assert document["transformer_charging"] == [], name

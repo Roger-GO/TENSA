@@ -90,7 +90,7 @@ def _parse_entry(raw: Any, index: int) -> KnownDifference:
     engines_raw = raw.get("engines")
     if (
         not isinstance(engines_raw, list)
-        or len(engines_raw) != 2
+        or len(engines_raw) < 2
         or not all(isinstance(name, str) for name in engines_raw)
         or len(set(engines_raw)) != 2
         or any(name not in ENGINE_NAMES for name in engines_raw)
@@ -98,7 +98,7 @@ def _parse_entry(raw: Any, index: int) -> KnownDifference:
         raise _register_error(
             index,
             "engines",
-            f"must be a list of exactly two distinct engine names of {list(ENGINE_NAMES)}",
+            f"must be a list of at least two distinct engine names of {list(ENGINE_NAMES)}",
         )
     small_signal = raw.get("small_signal")
     if not isinstance(small_signal, bool):
@@ -122,7 +122,7 @@ def load_known_differences(path: Path | None = None) -> tuple[KnownDifference, .
     """Parse the register. ``path`` defaults to ``known_differences.json`` beside
     this module. Raises ``ValueError`` naming the entry index and field for a
     missing or mistyped field, a duplicate ``id``, an ``engines`` list that does
-    not name two engines, or a ``model`` not in ``COMMON_MODELS``."""
+    not name at least two engines, or a ``model`` not in ``COMMON_MODELS``."""
     file = _REGISTER_PATH if path is None else path
     raw = json.loads(file.read_text(encoding="utf-8"))
     if not isinstance(raw, list):

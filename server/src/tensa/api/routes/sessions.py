@@ -27,7 +27,7 @@ from tensa.api.schemas import (
 )
 from tensa.core.errors import EngineUnavailableError
 from tensa.core.session import SessionExpiredError, SessionManager
-from tensa.engines.ops import DEFAULT_ENGINE
+from tensa.engines.ops import DEFAULT_ENGINE, HOME_ENGINES, is_home_engine
 
 router = APIRouter()
 
@@ -105,6 +105,14 @@ async def create_session(
                     f"validation errors: {exc.errors()}"
                 ),
             ) from exc
+    if not is_home_engine(engine):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                f"engine {engine!r} runs analyses on an open case and opens no case "
+                f"file; POST /sessions takes a home engine: {list(HOME_ENGINES)}"
+            ),
+        )
     mgr = _manager(request)
     try:
         session_id = await mgr.create_session(engine)

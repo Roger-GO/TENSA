@@ -144,6 +144,16 @@ def matpower_ramp_mw_per_min(gen_row: list[float]) -> float | None:
 
 
 @dataclass(frozen=True)
+class SourceImpedanceFact:
+    """The source impedance of one PSS/E generator record, on its MBASE."""
+
+    bus: int
+    gen_id: str
+    r: float
+    x: float
+
+
+@dataclass(frozen=True)
 class CaseFacts:
     """The facts of a case file an engine's reader can get wrong, in file order.
 
@@ -158,6 +168,7 @@ class CaseFacts:
     lines: tuple[LineFact, ...]
     ratings: tuple[RatingFact, ...] = ()
     generator_ops: tuple[GeneratorOpFact, ...] = ()
+    source_impedances: tuple[SourceImpedanceFact, ...] = ()
     notes: tuple[str, ...] = ()
 
 
@@ -283,6 +294,7 @@ def read_psse_raw_facts(text: str) -> CaseFacts:
     line_facts: list[LineFact] = []
     transformer_facts: list[TransformerFact] = []
     rating_facts: list[RatingFact] = []
+    source_impedances: list[SourceImpedanceFact] = []
     notes: list[str] = []
 
     block_idx = -1 if version >= 34 else 0
@@ -339,8 +351,20 @@ def read_psse_raw_facts(text: str) -> CaseFacts:
         if block == "bus":
             base_kv[_int_field(row[0])] = _number(row, 2, 0.0)
         elif block == "gen":
+            gen_bus = _int_field(row[0])
+            gen_id = row[1].strip() if len(row) > 1 and row[1].strip() else "1"
+            # ZR and ZX follow MBASE in every supported revision (revision 35
+            # puts another column before them). A blank ZX is 1.0 in PSS/E.
+            source_impedances.append(
+                SourceImpedanceFact(
+                    gen_bus,
+                    gen_id,
+                    _number(row, 9, 0.0),
+                    _number(row, 10, 1.0),
+                )
+            )
             if int(_number(row, 14, 1.0)) == 1:
-                _record_setpoint(v_setpoints, _int_field(row[0]), _number(row, 6, 1.0))
+                _record_setpoint(v_setpoints, gen_bus, _number(row, 6, 1.0))
         elif block == "branch":
             ckt = row[2] if len(row) > 2 and row[2] else "1"
             b_total = _number(row, 5, 0.0)
@@ -393,6 +417,7 @@ def read_psse_raw_facts(text: str) -> CaseFacts:
         transformers=tuple(transformer_facts),
         lines=tuple(line_facts),
         ratings=tuple(rating_facts),
+        source_impedances=tuple(source_impedances),
         notes=tuple(notes),
     )
 
@@ -583,6 +608,10 @@ def corrections_document(facts: CaseFacts) -> dict[str, object]:
             [rating.from_bus, rating.to_bus, rating.ckt, rating.rate_mva]
             for rating in facts.ratings
         ],
+        "source_impedances": [
+            [fact.bus, fact.gen_id, fact.r, fact.x]
+            for fact in facts.source_impedances
+        ],
         "generator_ops": [
             {
                 "bus": op.bus,
@@ -609,6 +638,7 @@ __all__ = [
     "CaseFactsError",
     "LineFact",
     "RatingFact",
+    "SourceImpedanceFact",
     "TransformerFact",
     "corrections_document",
     "matpower_ramp_mw_per_min",

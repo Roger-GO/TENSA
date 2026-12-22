@@ -10,18 +10,28 @@ server process never loads one.
 
 from tensa.engines.base import EngineRuntime
 from tensa.engines.capabilities import all_engine_capabilities, engine_capabilities
-from tensa.engines.ops import DEFAULT_ENGINE, ENGINE_NAMES, ENGINE_OPS, engines_with_op, is_engine
+from tensa.engines.ops import (
+    DEFAULT_ENGINE,
+    ENGINE_NAMES,
+    ENGINE_OPS,
+    HOME_ENGINES,
+    engines_with_op,
+    is_engine,
+    is_home_engine,
+)
 from tensa.engines.registry import engine_unavailable_reason, load_runtime
 
 __all__ = [
     "DEFAULT_ENGINE",
     "ENGINE_NAMES",
     "ENGINE_OPS",
+    "HOME_ENGINES",
     "EngineRuntime",
     "all_engine_capabilities",
     "engine_capabilities",
     "engine_unavailable_reason",
     "engines_with_op",
     "is_engine",
+    "is_home_engine",
     "load_runtime",
 ]

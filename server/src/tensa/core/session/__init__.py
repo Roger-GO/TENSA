@@ -34,6 +34,7 @@ it):
   transitions, cancelling a job, and the liveness sweeper.
 - ``registry``: spawning, closing and reaping sessions, and the requests to a
   session's worker.
+- ``side``: side sessions owned by a home session, one per analysis engine.
 - ``runs``: streaming runs that outlive their client.
 - ``sweeps``: sensitivity sweeps.
 
@@ -73,6 +74,7 @@ from tensa.core.session.jobs import (
 )
 from tensa.core.session.registry import IDLE_REAP_TICK, _absorb_log, _current_inflight_job
 from tensa.core.session.runs import RunsMixin, _streaming_request_summary
+from tensa.core.session.side import SideMixin, SideSession
 from tensa.core.session.sweeps import (
     SWEEP_WORKERS_LOST_CATEGORY,
     SweepsMixin,
@@ -80,7 +82,7 @@ from tensa.core.session.sweeps import (
 )
 
 
-class SessionManager(RunsMixin, SweepsMixin):
+class SessionManager(SideMixin, RunsMixin, SweepsMixin):
     """Owns the registry of live sessions and the reaper task.
 
     Public methods are async to integrate cleanly with FastAPI dependency
@@ -104,6 +106,7 @@ __all__ = [
     "SessionExpiredError",
     "SessionInvoke",
     "SessionManager",
+    "SideSession",
     "SweepInProgressError",
     "SweepState",
     "WORKER_DIED_CATEGORY",

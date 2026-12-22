@@ -19,7 +19,9 @@ from tensa.engines.case_doc import (
     BusRecord,
     CaseDocument,
     CaseSource,
+    CostCurveRecord,
     DynamicRecord,
+    GeneratorOp,
     GeneratorRecord,
     LineRecord,
     LoadRecord,
@@ -27,12 +29,14 @@ from tensa.engines.case_doc import (
     TransformerRecord,
     ZipFractions,
 )
+from tensa.engines.case_facts import CaseFactsError, read_matpower_facts
 from tensa.engines.keys import branch_key, bus_key, generator_key, load_key, shunt_key
 from tensa.engines.roles import role_of_model
 
 if TYPE_CHECKING:
     from tensa.core.wrapper import Wrapper
     from tensa.core.wrapper.results import TopologyEntry
+    from tensa.engines.case_facts import GeneratorOpFact
     from tensa.engines.identity import CaseIdentity, DeviceId
 
 # The dynamic kinds the snapshot's ``generators`` bucket can hold beside the
@@ -138,7 +142,13 @@ def _device_id(
     return str(ordinal)
 
 
-def _neutral_event(event: CaseEvent, wrapper: Wrapper, notes: list[str]) -> dict[str, Any] | None:
+def _neutral_event(
+    event: CaseEvent,
+    wrapper: Wrapper,
+    ss: Any,
+    notes: list[str],
+    toggle_action: str | None = None,
+) -> dict[str, Any] | None:
     """One case event as a neutral event of spec section 6.4, or ``None``.
 
     A ``Toggle`` on a line is a ``branch_trip``, on a generator a
@@ -159,6 +169,8 @@ def _neutral_event(event: CaseEvent, wrapper: Wrapper, notes: list[str]) -> dict
         }
         if event.tc is not None:
             neutral["t_clear"] = event.tc
+        neutral["r_pu"] = _model_column(ss, "Fault", "rf").get(str(event.name))
+        neutral["x_pu"] = _model_column(ss, "Fault", "xf").get(str(event.name))
         return neutral
     if event.kind == "toggle":
         model = event.model or ""
@@ -166,12 +178,18 @@ def _neutral_event(event: CaseEvent, wrapper: Wrapper, notes: list[str]) -> dict
         key = book.key_of(model, dev_idx) if dev_idx is not None else None
         if model == "Line":
             return {
-                "kind": "branch_trip",
+                "kind": "branch_close" if toggle_action == "close" else "branch_trip",
                 "target": key if key is not None else str(dev_idx),
                 "t": event.t,
                 "source": event.source,
             }
         if model in ("PV", "Slack", "GENROU", "GENCLS"):
+            if toggle_action == "close":
+                notes.append(
+                    f"case event {event.name!r}: putting generator {dev_idx} back "
+                    "in service has no neutral kind and is left out of the document"
+                )
+                return None
             return {
                 "kind": "gen_trip",
                 "target": key if key is not None else str(dev_idx),
@@ -199,6 +217,53 @@ def _neutral_event(event: CaseEvent, wrapper: Wrapper, notes: list[str]) -> dict
         f"case event {event.name!r} of kind {event.kind!r} has no neutral "
         "kind and is left out of the document"
     )
+    return None
+
+
+def _event_in_service(ss: Any, event: CaseEvent) -> bool:
+    """Whether the disturbance device itself is enabled in the case."""
+    model_name = {"fault": "Fault", "toggle": "Toggle", "alter": "Alter"}.get(event.kind)
+    if model_name is None:
+        return True
+    status = _model_column(ss, model_name, "u").get(str(event.name))
+    return status is None or status != 0.0
+
+
+def _toggle_actions(events: list[CaseEvent], ss: Any) -> dict[int, str]:
+    """The opening or closing action of each Toggle, keyed by object identity.
+
+    Toggles of one device are ordered by time and alternate from its initial
+    status, so a second toggle of an in-service branch closes it again.
+    """
+    grouped: dict[tuple[str, str], list[CaseEvent]] = {}
+    for event in events:
+        if event.kind == "toggle":
+            grouped.setdefault((event.model or "", str(event.dev_idx)), []).append(event)
+    actions: dict[int, str] = {}
+    for (model_name, dev_idx), toggles in grouped.items():
+        status = _model_column(ss, model_name, "u").get(dev_idx, 1.0)
+        for toggle in sorted(toggles, key=lambda item: item.t):
+            actions[id(toggle)] = "close" if status == 0.0 else "open"
+            status = 1.0 if status == 0.0 else 0.0
+    return actions
+
+
+def _cost_of(fact: GeneratorOpFact) -> CostCurveRecord | None:
+    """The cost curve of a MATPOWER generator fact, when it has one."""
+    if fact.cost_kind == "polynomial" and fact.cost_coefficients:
+        return CostCurveRecord(
+            kind="polynomial",
+            coefficients=list(fact.cost_coefficients),
+            startup_usd=fact.startup_usd,
+            shutdown_usd=fact.shutdown_usd,
+        )
+    if fact.cost_kind == "piecewise" and fact.cost_points:
+        return CostCurveRecord(
+            kind="piecewise",
+            points=[[point[0], point[1]] for point in fact.cost_points],
+            startup_usd=fact.startup_usd,
+            shutdown_usd=fact.shutdown_usd,
+        )
     return None
 
 
@@ -361,8 +426,16 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
     shunt_b = _input_column(ss, "Shunt", "b")
     shunt_ratio = _impedance_ratios(ss, "Shunt", "bus", "Vn", base_mva)
     gen_q0: dict[str, float] = {}
+    gen_pmin: dict[str, float] = {}
+    gen_pmax: dict[str, float] = {}
+    gen_ra: dict[str, float] = {}
+    gen_xs: dict[str, float] = {}
     for model_name in ("PV", "Slack"):
         gen_q0.update(_model_column(ss, model_name, "q0"))
+        gen_pmin.update(_input_column(ss, model_name, "pmin"))
+        gen_pmax.update(_input_column(ss, model_name, "pmax"))
+        gen_ra.update(_input_column(ss, model_name, "ra"))
+        gen_xs.update(_input_column(ss, model_name, "xs"))
 
     ref_buses: set[int] = set()
     pv_buses: set[int] = set()
@@ -465,6 +538,28 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
     # The document lists the units in bus order, as the file does; ANDES lists
     # the PV entries before the Slack wherever their buses fall.
     static_entries.sort(key=lambda entry: _int_or_none(entry.params.get("bus")) or 0)
+    machine_by_gen = {
+        str(entry.params.get("gen")): entry
+        for entry in machine_entries
+        if entry.params.get("gen") is not None
+    }
+    machine_values: dict[str, dict[str, float]] = {}
+    for kind in {entry.kind for entry in machine_entries}:
+        for param in ("ra", "xd1", "xd2"):
+            for idx, value in _input_column(ss, kind, param).items():
+                machine_values.setdefault(idx, {})[param] = value
+    op_facts: dict[tuple[int, str], GeneratorOpFact] = {}
+    unread_costs: str | None = None
+    case_path = wrapper._case_path  # noqa: SLF001
+    if case_path is not None and case_path.suffix.lower() == ".m":
+        try:
+            facts = read_matpower_facts(case_path.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, CaseFactsError) as exc:
+            # The case is open whatever became of its file since.
+            unread_costs = f"the costs in {case_path.name} could not be read: {type(exc).__name__}"
+        else:
+            for op_fact in facts.generator_ops:
+                op_facts[(op_fact.bus, op_fact.gen_id)] = op_fact
     for entry in static_entries:
         bus = _int_or_none(entry.params.get("bus"))
         if bus is None:
@@ -474,8 +569,34 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
         q0 = gen_q0.get(str(entry.idx))
         qmin = _number(entry.params.get("qmin"))
         qmax = _number(entry.params.get("qmax"))
-        # ANDES has no operations data (spec section 6.1: "ANDES has none of
-        # them"), so the op block stays None.
+        idx = str(entry.idx)
+        p_min = _scaled(gen_pmin.get(idx), base_mva)
+        p_max = _scaled(gen_pmax.get(idx), base_mva)
+        fact = op_facts.get((bus, device_id))
+        op: GeneratorOp | None = None
+        if fact is not None or p_min is not None or p_max is not None:
+            op = GeneratorOp(
+                p_min_mw=p_min,
+                p_max_mw=p_max,
+                ramp_up_mw_per_min=fact.ramp_up_mw_per_min if fact is not None else None,
+                ramp_down_mw_per_min=fact.ramp_down_mw_per_min if fact is not None else None,
+                cost=_cost_of(fact) if fact is not None else None,
+                initial_p_mw=p0 * base_mva if p0 is not None and base_mva is not None else None,
+                initial_status="on" if _number(entry.params.get("u")) != 0.0 else "off",
+            )
+        machine = machine_by_gen.get(idx)
+        machine_idx = str(machine.idx) if machine is not None else ""
+        values = machine_values.get(machine_idx, {})
+        classical = machine is not None and machine.kind == "GENCLS"
+        # A machine's own resistance where it has one: a case built in the app
+        # has it on the machine alone.
+        r_source = values.get("ra", gen_ra.get(idx))
+        x_source = values.get("xd1") if classical else gen_xs.get(idx)
+        x_subtransient: float | None = None
+        if machine is not None and machine.kind == "GENROU":
+            x_subtransient = values.get("xd2")
+        elif classical:
+            x_subtransient = values.get("xd1")
         generators.append(
             GeneratorRecord(
                 key=book.key_of(entry.kind, entry.idx) or generator_key(bus, device_id),
@@ -487,7 +608,10 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
                 q_min_mvar=qmin * base_mva if qmin is not None and base_mva is not None else None,
                 q_max_mvar=qmax * base_mva if qmax is not None and base_mva is not None else None,
                 mbase_mva=_number(entry.params.get("Sn")),
-                op=None,
+                r_source_pu=r_source,
+                x_source_pu=x_source,
+                x_subtransient_pu=x_subtransient,
+                op=op,
                 in_service=_number(entry.params.get("u")) != 0.0,
             )
         )
@@ -587,16 +711,21 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
 
     notes: list[str] = []
     events: list[dict[str, Any]] = []
-    for event in snapshot.events:
-        if event.source != "case":
+    if unread_costs is not None:
+        notes.append(unread_costs)
+    case_events = [event for event in snapshot.events if event.source == "case"]
+    toggle_actions = _toggle_actions(case_events, ss)
+    for event in case_events:
+        if not _event_in_service(ss, event):
             continue
-        neutral = _neutral_event(event, wrapper, notes)
+        neutral = _neutral_event(
+            event, wrapper, ss, notes, toggle_actions.get(id(event))
+        )
         if neutral is not None:
             events.append(neutral)
     if dynamics:
         notes.append(DYNAMICS_NOTE)
 
-    case_path = wrapper._case_path  # noqa: SLF001
     addfiles = wrapper._addfiles or []  # noqa: SLF001
     name = case_path.stem if case_path is not None else "case"
     source: CaseSource | None = None

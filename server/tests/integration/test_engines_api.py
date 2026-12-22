@@ -84,8 +84,8 @@ async def test_list_engines(client: httpx.AsyncClient) -> None:
     resp = await client.get("/api/engines")
     assert resp.status_code == 200, resp.text
     engines = resp.json()["engines"]
-    assert [e["name"] for e in engines] == ["andes", "sienna"]
-    andes, sienna = engines
+    assert [e["name"] for e in engines] == ["andes", "sienna", "pandapower", "veragrid"]
+    andes, sienna = engines[:2]
     assert andes["available"] is True
     assert andes["unavailable_reason"] is None
     assert andes["versions"]["andes"]
@@ -147,6 +147,14 @@ async def test_create_session_with_sienna_starts(client: httpx.AsyncClient) -> N
     body = resp.json()
     assert body["engine"] == "sienna"
     assert body["state"] == "live"
+
+
+async def test_create_session_with_an_analysis_engine_is_422(
+    client: httpx.AsyncClient,
+) -> None:
+    resp = await client.post("/api/sessions", json={"engine": "pandapower"})
+    assert resp.status_code == 422, resp.text
+    assert "runs analyses on an open case" in resp.json()["detail"]
 
 
 async def test_create_session_with_an_unknown_engine_is_422(

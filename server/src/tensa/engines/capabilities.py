@@ -16,7 +16,7 @@ from typing import Any
 
 from tensa.core.pflow_options import METHODS
 from tensa.engines.fidelity import models_map
-from tensa.engines.ops import ENGINE_NAMES, ENGINE_OPS
+from tensa.engines.ops import ENGINE_NAMES, ENGINE_OPS, HOME_ENGINES
 from tensa.engines.registry import engine_unavailable_reason
 
 
@@ -26,12 +26,44 @@ def engine_capabilities(name: str) -> dict[str, Any]:
     if reason is not None:
         return {
             "name": name,
+            "home": name in HOME_ENGINES,
             "available": False,
             "unavailable_reason": reason,
             "versions": {},
             "formats": {"read": [], "write": []},
             "routines": [],
             "ops": [],
+            "models": {},
+            "editing": False,
+        }
+    if name in ("pandapower", "veragrid"):
+        package = "pandapower" if name == "pandapower" else "VeraGridEngine"
+        routines = (
+            ["pflow", "dcpf", "opf", "short_circuit", "matrices"]
+            if name == "pandapower"
+            else [
+                "pflow",
+                "dcpf",
+                "eig",
+                "tds",
+                "opf",
+                "short_circuit",
+                "matrices",
+            ]
+        )
+        return {
+            "name": name,
+            "home": False,
+            "available": True,
+            "unavailable_reason": None,
+            "versions": {package: importlib.metadata.version(package)},
+            "formats": {
+                "read": [],
+                "write": ["pandapower-json" if name == "pandapower" else "veragrid"],
+            },
+            "routines": routines,
+            "routine_options": {},
+            "ops": sorted(ENGINE_OPS[name]),
             "models": {},
             "editing": False,
         }
@@ -44,6 +76,7 @@ def engine_capabilities(name: str) -> dict[str, Any]:
 
         return {
             "name": name,
+            "home": True,
             "available": True,
             "unavailable_reason": None,
             "versions": sienna_versions(),
@@ -96,6 +129,7 @@ def engine_capabilities(name: str) -> dict[str, Any]:
         }
     return {
         "name": name,
+        "home": True,
         "available": True,
         "unavailable_reason": None,
         "versions": {"andes": importlib.metadata.version("andes")},

@@ -47,19 +47,19 @@ def test_sienna_ops_match_the_handler_table() -> None:
 
 
 def test_engines_with_op() -> None:
-    assert engines_with_op("run_pflow") == ["andes", "sienna"]
-    assert engines_with_op("network_matrix") == ["sienna"]
-    assert engines_with_op("run_eig") == ["andes", "sienna"]
+    assert engines_with_op("run_pflow") == ["andes", "sienna", "pandapower", "veragrid"]
+    assert engines_with_op("network_matrix") == ["sienna", "pandapower", "veragrid"]
+    assert engines_with_op("run_eig") == ["andes", "sienna", "veragrid"]
     assert engines_with_op("eig_participation") == ["andes", "sienna"]
     assert engines_with_op("run_eig_sweep") == ["andes"]
     assert engines_with_op("eig_state_matrix") == ["andes"]
-    assert engines_with_op("run_tds") == ["andes", "sienna"]
+    assert engines_with_op("run_tds") == ["andes", "sienna", "veragrid"]
     assert engines_with_op("init_tds") == ["andes", "sienna"]
     assert engines_with_op("add_disturbance") == ["andes", "sienna"]
     assert engines_with_op("replay_disturbances") == ["andes"]
     assert engines_with_op("no-such-op") == []
     # ENGINE_NAMES order, in case a later engine shares an op.
-    assert list(ENGINE_NAMES) == ["andes", "sienna"]
+    assert list(ENGINE_NAMES) == ["andes", "sienna", "pandapower", "veragrid"]
 
 
 def test_sienna_ops_are_the_literal_twenty_three() -> None:
@@ -112,7 +112,7 @@ def test_engines_with_op_lists_engines_in_engine_names_order(
     """When two engines share an op, the list follows ``ENGINE_NAMES``: the error
     that names the engines with an op reads the same every time."""
     monkeypatch.setitem(ENGINE_OPS, "sienna", frozenset({"run_pflow"}))
-    assert engines_with_op("run_pflow") == ["andes", "sienna"]
+    assert engines_with_op("run_pflow") == ["andes", "sienna", "pandapower", "veragrid"]
 
 
 def test_every_engine_name_has_an_ops_entry() -> None:
@@ -206,6 +206,7 @@ def test_engine_capabilities_andes() -> None:
     caps = engine_capabilities("andes")
     assert set(caps) == {
         "name",
+        "home",
         "available",
         "unavailable_reason",
         "versions",
@@ -237,6 +238,7 @@ def test_engine_capabilities_sienna_unavailable(
     caps = engine_capabilities("sienna")
     assert set(caps) == {
         "name",
+        "home",
         "available",
         "unavailable_reason",
         "versions",

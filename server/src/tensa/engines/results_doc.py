@@ -67,7 +67,7 @@ class EngineBlock(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(..., description="The engine's registry name: ``andes`` or ``sienna``.")
+    name: str = Field(..., description="The engine's registry name.")
     versions: dict[str, str] = Field(
         default_factory=dict,
         description=(
@@ -434,13 +434,13 @@ def tds_document(
     ``notes`` reports a truncated result. A truncated run is ``completed``
     with its rows as they are.
 
-    For ``engine.name == "sienna"`` the column names are already neutral
+    For every engine other than ANDES the column names are already neutral
     (``<quantity>|<key>``). Otherwise they are ANDES column names, mapped with
     ``tensa.engines.series_names.neutral_name_andes``, which needs
     ``key_book``.
 
     Raises:
-        ResultsDocError: a Sienna name is not ``<quantity>|<key>``, or an
+        ResultsDocError: a neutral name is not ``<quantity>|<key>``, or an
             ANDES result came without a key book.
     """
     series: list[Series] = []
@@ -450,7 +450,7 @@ def tds_document(
         notes.append("the result was truncated; the series hold the rows that were kept")
     for variable in traces.variables:
         name = variable.name
-        if engine.name == "sienna":
+        if engine.name != "andes":
             quantity, separator, of = name.partition("|")
             if not separator:
                 raise ResultsDocError(f"series name {name!r} is not neutral (<quantity>|<key>)")

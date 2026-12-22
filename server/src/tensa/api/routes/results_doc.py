@@ -201,7 +201,7 @@ async def convert_result(body: ConvertResultRequest) -> ConvertResultResponse:
             return ConvertResultResponse(document=document, skipped=[], notes=[])
         if body.kind == "tds":
             traces = TdsTraces.model_validate(body.result)
-            book = None if body.engine == "sienna" else _key_book(body.keys)
+            book = None if body.engine != "andes" else _key_book(body.keys)
             document, skipped, notes = tds_document(
                 traces,
                 engine=engine,

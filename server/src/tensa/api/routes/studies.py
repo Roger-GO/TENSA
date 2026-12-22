@@ -400,7 +400,7 @@ async def _run_study(
             traces = TdsTraces.model_validate(payload["traces"])
         versions = payload.get("versions", {}) if isinstance(payload, dict) else {}
         block = EngineBlock(name=engine, versions=versions)
-        book = None if engine == "sienna" else _key_book(
+        book = None if engine != "andes" else _key_book(
             [KeyEntrySchema.model_validate(e) for e in keys]
         )
         document, _skipped, _notes = tds_document(

@@ -27,7 +27,14 @@ class EngineFormats(BaseModel):
 class EngineCapabilities(BaseModel):
     """What one engine can do, as ``GET /engines`` reports it (spec section 7)."""
 
-    name: str = Field(..., description="The engine's name (``andes``, ``sienna``).")
+    name: str = Field(
+        ...,
+        description="The engine's name (``andes``, ``sienna``, ``pandapower``, ``veragrid``).",
+    )
+    home: bool = Field(
+        ...,
+        description="Whether the engine opens case files and holds a session's editable case.",
+    )
     available: bool = Field(
         ...,
         description="Whether this build can start a session for the engine.",

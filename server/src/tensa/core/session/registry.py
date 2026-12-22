@@ -86,9 +86,18 @@ class RegistryMixin(JobsMixin):
     """Spawning, closing and reaping sessions, and the requests to a session's worker
     (``invoke`` for one reply, ``invoke_streaming`` for a stream of them)."""
 
+    async def _close_side_sessions(self, home_id: str) -> None:
+        """Close the side sessions of a home session; implemented by ``SideMixin``."""
+        raise NotImplementedError
+
+    def _close_side_sessions_after_death(self, home_id: str) -> None:
+        """Close side sessions after a home worker dies; implemented by ``SideMixin``."""
+        raise NotImplementedError
+
     async def start(self) -> None:
         """Clear abandoned scratch dirs, then start the background reaper +
         job-liveness sweeper tasks. Idempotent."""
+        self._loop = asyncio.get_running_loop()
         if not self._scratch_swept:
             self._scratch_swept = True
             await self._sweep_stale_scratch_dirs()
@@ -196,18 +205,28 @@ class RegistryMixin(JobsMixin):
         Raises ``RuntimeError`` if at the ``max_sessions`` cap (the API layer
         translates this to HTTP 429).
         """
+        self._loop = asyncio.get_running_loop()
         if not is_engine(engine):
             raise ValueError(f"unknown engine: {engine!r}")
         reason = engine_unavailable_reason(engine)
         if reason is not None:
             raise EngineUnavailableError(engine, reason)
         with self._registry_lock:
-            if len(self._sessions) >= self._max_sessions:
+            home_count = sum(
+                1 for sess in self._sessions.values() if sess.home_id is None
+            )
+            if home_count >= self._max_sessions:
                 raise RuntimeError(
                     f"max_sessions cap reached ({self._max_sessions} active)"
                 )
             session_id = uuid.uuid4().hex
+        sess = self._spawn_session(session_id, engine)
+        with self._registry_lock:
+            self._sessions[session_id] = sess
+        return session_id
 
+    def _spawn_session(self, session_id: str, engine: str) -> _Session:
+        """Spawn and wire one worker for either a home or a side session."""
         # Allocate the IPC primitives outside the lock — Pipe creation can be
         # slow on macOS. ``duplex=True`` so each end can both read and write;
         # we still use ctrl for parent→worker commands and data for
@@ -243,7 +262,7 @@ class RegistryMixin(JobsMixin):
         child_ctrl.close()
         child_data.close()
 
-        sess = _Session(
+        return _Session(
             session_id=session_id,
             process=process,
             ctrl=parent_ctrl,
@@ -251,9 +270,6 @@ class RegistryMixin(JobsMixin):
             abort_event=abort_event,
             engine=engine,
         )
-        with self._registry_lock:
-            self._sessions[session_id] = sess
-        return session_id
 
     def engine_of(self, session_id: str) -> str:
         """The engine of a live session. Raises ``SessionExpiredError`` for an
@@ -272,6 +288,12 @@ class RegistryMixin(JobsMixin):
     async def _close_session(self, sess: _Session, *, reason: str) -> None:
         if sess.closed:
             return
+        # Finish the side workers before the home becomes observably closed. In
+        # particular, the reaper keeps the home registered until this returns, so
+        # a caller that sees it reaped can also rely on every side process having
+        # ended.
+        if sess.home_id is None:
+            await self._close_side_sessions(sess.session_id)
         sess.closed = True
         # Wake any /jobs/events subscribers parked on ``consumer.get()`` with a
         # terminal sentinel so their generator unblocks and the WS closes,
@@ -363,7 +385,18 @@ class RegistryMixin(JobsMixin):
                 conn.close()
         # Clean up the per-session clone scratch dir (mirrors _close_session).
         self._cleanup_clone_dir(sess.session_id)
+        if sess.home_id is None:
+            self._close_side_sessions_after_death(sess.session_id)
         return err
+
+    def _stamp_home_activity(self, sess: _Session) -> None:
+        """Count work in a side session as activity of its home session."""
+        if sess.home_id is None:
+            return
+        with self._registry_lock:
+            home = self._sessions.get(sess.home_id)
+        if home is not None and not home.closed:
+            home.last_active = time.monotonic()
 
     async def invoke(
         self,
@@ -424,6 +457,7 @@ class RegistryMixin(JobsMixin):
             try:
                 sess.seq += 1
                 sess.last_active = time.monotonic()
+                self._stamp_home_activity(sess)
                 seq = sess.seq
                 try:
                     sess.ctrl.send({"op": op, "args": args or {}, "seq": seq})
@@ -450,6 +484,7 @@ class RegistryMixin(JobsMixin):
             finally:
                 sess.requests_in_flight -= 1
                 sess.last_active = time.monotonic()
+                self._stamp_home_activity(sess)
                 sess.lock.release()
 
         if timeout is not None:
@@ -500,6 +535,7 @@ class RegistryMixin(JobsMixin):
         with sess.lock:
             sess.seq += 1
             sess.last_active = time.monotonic()
+            self._stamp_home_activity(sess)
             seq = sess.seq
             try:
                 await loop.run_in_executor(
@@ -532,6 +568,7 @@ class RegistryMixin(JobsMixin):
                     # rather than letting an EOFError escape uncaught.
                     raise self._raise_worker_died(sess, exc) from exc
                 sess.last_active = time.monotonic()
+                self._stamp_home_activity(sess)
                 if not isinstance(msg, dict):
                     raise WorkerError("malformed", f"non-dict response: {msg!r}")
                 _absorb_log(sess, msg)
@@ -584,6 +621,7 @@ class RegistryMixin(JobsMixin):
             sess = self._sessions.get(session_id)
         if sess is None or sess.closed:
             raise self._session_expired_error(session_id, sess)
+        self._stamp_home_activity(sess)
         loop = asyncio.get_running_loop()
         await loop.run_in_executor(None, sess.abort_event.set)
 
@@ -595,9 +633,13 @@ class RegistryMixin(JobsMixin):
         return self._require_session(session_id).messages
 
     def list_sessions(self) -> list[str]:
-        """Return a snapshot of currently-active session IDs."""
+        """Return the active home session IDs, leaving side sessions out."""
         with self._registry_lock:
-            return [s for s, sess in self._sessions.items() if not sess.closed]
+            return [
+                session_id
+                for session_id, sess in self._sessions.items()
+                if sess.home_id is None and not sess.closed
+            ]
 
     def is_alive(self, session_id: str) -> bool:
         with self._registry_lock:
@@ -617,6 +659,7 @@ class RegistryMixin(JobsMixin):
         if sess is None or sess.closed:
             return False
         sess.last_active = time.monotonic()
+        self._stamp_home_activity(sess)
         return True
 
     async def _reap_loop(self) -> None:
@@ -634,16 +677,40 @@ class RegistryMixin(JobsMixin):
                 for sid, sess in list(self._sessions.items()):
                     if sess.closed:
                         del self._sessions[sid]
+                # A side session whose home has gone is closed at once. One with
+                # a live home is never idle-reaped on its own.
+                for sid, sess in list(self._sessions.items()):
+                    if sess.home_id is None:
                         continue
-                    # A request waiting for the worker is not idleness: the
-                    # worker is busy for it, and the client is waiting.
-                    if sess.requests_in_flight > 0:
-                        continue
-                    if now - sess.last_active > self._idle_timeout:
+                    home = self._sessions.get(sess.home_id)
+                    if home is None or home.closed:
                         del self._sessions[sid]
+                        stale.append(sess)
+                for sid, sess in list(self._sessions.items()):
+                    if sess.home_id is not None:
+                        continue
+                    sides = [
+                        side
+                        for side in self._sessions.values()
+                        if side.home_id == sid and not side.closed
+                    ]
+                    # A request waiting for either worker is not idleness.
+                    if sess.requests_in_flight > 0 or any(
+                        side.requests_in_flight > 0 for side in sides
+                    ):
+                        continue
+                    last_active = max(
+                        [sess.last_active, *(side.last_active for side in sides)]
+                    )
+                    if now - last_active > self._idle_timeout:
+                        # Keep a home visible as live while its side workers close.
+                        # ``_close_session`` marks it closed only after they end.
                         stale.append(sess)
             for sess in stale:
                 await self._close_session(sess, reason="idle-reaped")
+                with self._registry_lock:
+                    if self._sessions.get(sess.session_id) is sess:
+                        del self._sessions[sess.session_id]
 
             # Clean up run buffers whose retention window has elapsed.
             for run_id, run_buf in list(self._runs.items()):

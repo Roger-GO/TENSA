@@ -23,6 +23,10 @@ export function engineLabel(name: string): string {
       return 'ANDES';
     case 'sienna':
       return 'Sienna';
+    case 'pandapower':
+      return 'pandapower';
+    case 'veragrid':
+      return 'VeraGrid';
     default:
       return name;
   }

@@ -1,0 +1,152 @@
+"""Integration tests for side sessions, using real ANDES worker subprocesses."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from collections.abc import AsyncIterator
+
+import pytest
+
+from tensa.core.session import SessionManager
+from tensa.core.session import registry as registry_module
+
+
+@pytest.fixture
+async def manager() -> AsyncIterator[SessionManager]:
+    """Yield a started manager and close every worker at teardown."""
+    mgr = SessionManager(max_sessions=4, idle_timeout=180.0)
+    await mgr.start()
+    try:
+        yield mgr
+    finally:
+        await mgr.shutdown()
+
+
+@pytest.mark.integration
+async def test_side_session_is_made_once_and_reused(
+    manager: SessionManager,
+) -> None:
+    home_id = await manager.create_session("andes")
+
+    first = await manager.side_session(home_id, "andes")
+    first.loaded = "case-fingerprint"
+    second = await manager.side_session(home_id, "andes")
+
+    assert second is first
+    assert second.session_id == first.session_id
+    assert second.loaded == "case-fingerprint"
+    assert manager.is_alive(first.session_id)
+
+
+@pytest.mark.integration
+async def test_concurrent_first_calls_make_one_side_session(
+    manager: SessionManager,
+) -> None:
+    home_id = await manager.create_session("andes")
+
+    sides = await asyncio.gather(
+        *(manager.side_session(home_id, "andes") for _ in range(6))
+    )
+
+    assert len({side.session_id for side in sides}) == 1
+    assert all(side is sides[0] for side in sides)
+
+
+@pytest.mark.integration
+async def test_side_sessions_are_not_listed_and_do_not_use_home_slots() -> None:
+    mgr = SessionManager(max_sessions=1, idle_timeout=180.0)
+    await mgr.start()
+    try:
+        home_id = await mgr.create_session("andes")
+        side = await mgr.side_session(home_id, "andes")
+
+        assert mgr.list_sessions() == [home_id]
+        with pytest.raises(RuntimeError, match="max_sessions"):
+            await mgr.create_session("andes")
+        assert mgr.is_alive(side.session_id)
+    finally:
+        await mgr.shutdown()
+
+
+@pytest.mark.integration
+async def test_closing_home_closes_the_side_worker(
+    manager: SessionManager,
+) -> None:
+    home_id = await manager.create_session("andes")
+    side = await manager.side_session(home_id, "andes")
+    process = manager._sessions[side.session_id].process
+
+    await manager.close_session(home_id)
+
+    assert not process.is_alive()
+    assert side.session_id not in manager._sessions
+
+
+@pytest.mark.integration
+async def test_side_session_is_reaped_with_home_and_not_before(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(registry_module, "IDLE_REAP_TICK", 0.05)
+    mgr = SessionManager(max_sessions=2, idle_timeout=0.4)
+    await mgr.start()
+    try:
+        home_id = await mgr.create_session("andes")
+        side = await mgr.side_session(home_id, "andes")
+        side_process = mgr._sessions[side.session_id].process
+
+        # Keep only the home session active well past the side session's own
+        # last-activity stamp. The live home must protect it from the reaper.
+        deadline = time.monotonic() + 0.9
+        while time.monotonic() < deadline:
+            assert mgr.touch(home_id)
+            await asyncio.sleep(0.1)
+        assert mgr.is_alive(side.session_id)
+
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline and mgr.is_alive(home_id):
+            await asyncio.sleep(0.05)
+        assert not mgr.is_alive(home_id)
+        assert not side_process.is_alive()
+    finally:
+        await mgr.shutdown()
+
+
+@pytest.mark.integration
+async def test_dead_side_worker_is_replaced_unloaded(
+    manager: SessionManager,
+) -> None:
+    home_id = await manager.create_session("andes")
+    first = await manager.side_session(home_id, "andes")
+    first.loaded = "old-fingerprint"
+    process = manager._sessions[first.session_id].process
+
+    # Kill only the worker this test obtained from the manager.
+    process.kill()
+    loop = asyncio.get_running_loop()
+    await loop.run_in_executor(None, process.join, 5.0)
+
+    second = await manager.side_session(home_id, "andes")
+
+    assert second.session_id != first.session_id
+    assert second.loaded is None
+    assert manager.is_alive(second.session_id)
+
+
+@pytest.mark.integration
+async def test_side_session_cap_reports_how_many_are_running() -> None:
+    mgr = SessionManager(max_sessions=2, idle_timeout=180.0, max_side_sessions=1)
+    await mgr.start()
+    try:
+        first_home = await mgr.create_session("andes")
+        second_home = await mgr.create_session("andes")
+        first = await mgr.side_session(first_home, "andes")
+
+        with pytest.raises(RuntimeError, match=r"max_side_sessions.*1.*running"):
+            await mgr.side_session(second_home, "andes")
+
+        await mgr.drop_side_session(first_home, "andes")
+        second = await mgr.side_session(second_home, "andes")
+        assert second.session_id != first.session_id
+    finally:
+        await mgr.shutdown()

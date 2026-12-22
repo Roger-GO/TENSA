@@ -87,7 +87,7 @@ in service; `costs` is `op.cost`, `op.p_min_mw` and `op.p_max_mw` on every gener
 service; `machine-impedance` is a subtransient reactance for at least one generator in
 service (`GeneratorRecord.x_subtransient_pu`, on the machine base).
 
-`GET /sessions/{id}/analyses` answers, for each routine in the table's order:
+`GET /sessions/{id}/analyses` answers `{"analyses": [...]}`, for each routine in the table's order:
 
     {"routine", "label", "ready": bool, "missing": [{"need", "detail"}],
      "comparable": bool,
@@ -151,7 +151,7 @@ time it reached and a sentence that says so. It is never an empty result and nev
 
 ## 8. Saving and exporting
 
-`GET /export-formats` lists the formats: `{"format", "label", "extensions", "read_by":
+`GET /export-formats` answers `{"formats": [...]}`, each `{"format", "label", "extensions", "read_by":
 [engine], "available", "reason", "keeps": [str], "leaves_out": [str]}`.
 `POST /sessions/{id}/export` takes `{"format", "filename", "overwrite": false}`, writes
 into the workspace and answers `{"files": [str], "notes": [str]}`.

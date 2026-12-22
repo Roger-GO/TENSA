@@ -8,6 +8,7 @@ starts. An engine with no entry is declared but not part of this build.
 from __future__ import annotations
 
 import importlib
+import importlib.util
 
 from tensa.core.errors import EngineUnavailableError
 from tensa.engines.base import EngineRuntime
@@ -16,6 +17,8 @@ from tensa.engines.ops import ENGINE_NAMES
 _RUNTIME_PATHS = {
     "andes": "tensa.core.worker:andes_runtime",
     "sienna": "tensa.engines.sienna.runtime:sienna_runtime",
+    "pandapower": "tensa.engines.pandapower.runtime:pandapower_runtime",
+    "veragrid": "tensa.engines.veragrid.runtime:veragrid_runtime",
 }
 
 
@@ -54,4 +57,11 @@ def engine_unavailable_reason(name: str) -> str | None:
         from tensa.engines.sienna.environment import sienna_unavailable_reason
 
         return sienna_unavailable_reason()
+    if name in ("pandapower", "veragrid"):
+        package = "pandapower" if name == "pandapower" else "VeraGridEngine"
+        if importlib.util.find_spec(package) is None:
+            return (
+                f"{package} is not installed; run: "
+                f'pip install "tensa[{name}]"'
+            )
     return None

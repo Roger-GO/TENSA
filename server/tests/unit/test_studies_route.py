@@ -289,7 +289,7 @@ def test_unknown_engine_422(client: TestClient) -> None:
         json=_body({"tensa_study": 1, "routine": "pflow"}, engines=["andes", "pandapower"]),
     )
     assert response.status_code == 422
-    assert "unknown engine" in response.text
+    assert "home engines only" in response.text
 
 
 def test_duplicate_engine_422(client: TestClient) -> None:

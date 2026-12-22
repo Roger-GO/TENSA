@@ -7,7 +7,10 @@ import multiprocessing as mp
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from tensa.core.session.side import SideSession
 
 from tensa.core.jobs import _JobRegistry
 from tensa.core.messages import MessageLog
@@ -26,6 +29,8 @@ class _Session:
     data: Any
     abort_event: Any  # multiprocessing.synchronize.Event
     engine: str = "andes"
+    # The home session that owns this worker, or None for a home session.
+    home_id: str | None = None
     lock: threading.RLock = field(default_factory=threading.RLock)
     seq: int = 0
     last_active: float = field(default_factory=time.monotonic)
@@ -87,10 +92,12 @@ class SessionManagerBase:
         spawn_method: str = "spawn",
         workspace: str | None = None,
         sweep_workers: int | None = None,
+        max_side_sessions: int = 8,
     ) -> None:
         if sweep_workers is not None and sweep_workers < 1:
             raise ValueError(f"sweep_workers must be at least 1, got {sweep_workers}")
         self._max_sessions = max_sessions
+        self._max_side_sessions = max_side_sessions
         self._idle_timeout = idle_timeout
         self._workspace = workspace  # for the worker's strict-fs audit hook
         # The most sub-workers one sweep may spread its iterations over (see
@@ -99,6 +106,12 @@ class SessionManagerBase:
         self._sweep_workers = default_sweep_workers() if sweep_workers is None else sweep_workers
         self._sessions: dict[str, _Session] = {}
         self._registry_lock = threading.Lock()
+        # Side handles and their creation locks are keyed by home id and engine.
+        # ``_side_starting`` reserves cap slots while subprocesses are spawning.
+        self._side_sessions: dict[tuple[str, str], SideSession] = {}
+        self._side_locks: dict[tuple[str, str], asyncio.Lock] = {}
+        self._side_starting = 0
+        self._loop: asyncio.AbstractEventLoop | None = None
         self._reaper_task: asyncio.Task[None] | None = None
         # v3.1 Unit 5a: job-liveness sweeper task (KTD-18). Started alongside
         # the reaper in ``start`` and cancelled in ``shutdown``.

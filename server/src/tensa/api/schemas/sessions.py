@@ -16,12 +16,13 @@ class CreateSessionRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    engine: Literal["andes", "sienna"] = Field(
+    engine: Literal["andes", "sienna", "pandapower", "veragrid"] = Field(
         DEFAULT_ENGINE,
         description=(
             "The engine the session runs. A session is created for one engine and "
             "keeps it; a body that names none (or no body at all) creates an ANDES "
-            "session. An engine this build cannot start is refused with 409."
+            "session. An analysis engine runs analyses on an open case and is "
+            "refused with 422. An engine this build cannot start is refused with 409."
         ),
     )
 
@@ -56,7 +57,8 @@ class SessionDescriptor(BaseModel):
     engine: str = Field(
         ...,
         description=(
-            "The engine the session runs (``andes``, ``sienna``). A session is created "
+            "The engine the session runs (``andes``, ``sienna``, ``pandapower``, "
+            "``veragrid``). A session is created "
             "for one engine and keeps it; the capabilities of the engine are listed by "
             "``GET /engines``, not repeated here."
         ),

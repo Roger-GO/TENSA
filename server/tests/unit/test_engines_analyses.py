@@ -1,0 +1,115 @@
+"""The analysis table and its case-document readiness rules."""
+
+from __future__ import annotations
+
+from tensa.engines.analyses import ANALYSES, analysis, readiness
+from tensa.engines.case_doc import BusRecord, CaseDocument, DynamicRecord, GeneratorRecord
+from tensa.engines.ops import ENGINE_OPS
+
+_ROUTINE_OPS = {
+    "pflow": "run_pflow",
+    "dcpf": "run_dcpf",
+    "eig": "run_eig",
+    "tds": "run_tds",
+    "opf": "run_opf",
+    "short_circuit": "run_short_circuit",
+    "matrices": "network_matrix",
+    "cpf": "run_cpf",
+    "se": "run_se",
+    "uc": "run_uc",
+    "sim": "run_sim",
+}
+
+
+def _case(*, machine: bool = False, costs: bool = False) -> CaseDocument:
+    operation = (
+        {
+            "p_min_mw": 0.0,
+            "p_max_mw": 100.0,
+            "cost": {"kind": "polynomial", "coefficients": [0.0, 20.0, 0.01]},
+        }
+        if costs
+        else None
+    )
+    generator = GeneratorRecord.model_validate(
+        {
+            "key": "gen:1-1",
+            "bus": 1,
+            "id": "1",
+            "p_mw": 50.0,
+            "op": operation,
+        }
+    )
+    dynamics = (
+        [
+            DynamicRecord(
+                key="gen:1-1/machine",
+                unit="gen:1-1",
+                role="machine",
+                model="GENCLS",
+            )
+        ]
+        if machine
+        else []
+    )
+    return CaseDocument(
+        name="static",
+        buses=[BusRecord(key="bus:1", number=1, type="ref")],
+        generators=[generator],
+        dynamics=dynamics,
+    )
+
+
+def test_every_engine_of_every_row_has_the_worker_op() -> None:
+    for row in ANALYSES:
+        for engine in row.engines:
+            # Sienna runs DC power flow through run_pflow with its dc method,
+            # and optimal power flow through run_dispatch. The analysis engines
+            # expose run_dcpf and run_opf as separate worker ops.
+            op = _ROUTINE_OPS[row.routine]
+            if row.routine == "dcpf" and engine == "sienna":
+                op = "run_pflow"
+            elif row.routine == "opf" and engine == "sienna":
+                op = "run_dispatch"
+            assert op in ENGINE_OPS[engine], (row.routine, engine, op)
+
+
+def test_a_bare_bus_is_ready_for_nothing_and_says_why() -> None:
+    document = CaseDocument(
+        name="bare",
+        buses=[BusRecord(key="bus:1", number=1, type="pq")],
+    )
+    rows = readiness(document)
+    assert len(rows) == len(ANALYSES)
+    assert not any(row.ready for row in rows)
+    for row in rows:
+        assert row.missing
+        assert row.missing[0].need == "network"
+        assert "bare bus" in row.missing[0].detail
+
+
+def test_a_static_case_has_power_flow_but_not_eigenvalues() -> None:
+    rows = {row.routine: row for row in readiness(_case())}
+    assert rows["pflow"].ready
+    assert rows["pflow"].missing == ()
+    assert not rows["eig"].ready
+    assert [item.need for item in rows["eig"].missing] == ["dynamics"]
+
+
+def test_a_case_with_a_machine_is_ready_for_eigenvalues() -> None:
+    rows = {row.routine: row for row in readiness(_case(machine=True))}
+    assert rows["eig"].ready
+    assert rows["tds"].ready
+
+
+def test_costs_missing_on_one_generator_names_that_generator() -> None:
+    row = analysis("opf")
+    assert row.needs == ("network", "costs")
+    result = {item.routine: item for item in readiness(_case(costs=False))}["opf"]
+    assert not result.ready
+    costs = [item for item in result.missing if item.need == "costs"]
+    assert len(costs) == 1
+    assert "gen:1-1" in costs[0].detail
+    assert "no cost curve" in costs[0].detail
+    complete = {item.routine: item for item in readiness(_case(costs=True))}["opf"]
+    assert complete.ready
