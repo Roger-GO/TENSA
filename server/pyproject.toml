@@ -203,9 +203,17 @@ no_implicit_optional = true
 files = ["src"]
 
 [[tool.mypy.overrides]]
-# Installed with the extras of the same names, networkx with either; none ships usable types.
+# Installed with the extras of the same names, networkx and numba among what they need;
+# none ships usable types.
 module = [
-    "networkx", "networkx.*", "pandapower", "pandapower.*", "VeraGridEngine", "VeraGridEngine.*",
+    "pandapower",
+    "pandapower.*",
+    "VeraGridEngine",
+    "VeraGridEngine.*",
+    "networkx",
+    "networkx.*",
+    "numba",
+    "numba.*",
 ]
 ignore_missing_imports = true
 follow_imports = "skip"
