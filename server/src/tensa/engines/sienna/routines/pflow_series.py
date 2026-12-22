@@ -162,7 +162,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         summary={
             "steps": len(profile),
             "not_solved": not_solved,
-            "energy_loss_mwh": energy_loss_mwh,
+            "energy_loss_mwh": energy_loss_mwh if solved_steps else None,
         },
     )
     if solved_steps:

@@ -82,6 +82,27 @@ def _value(value: float | None, default: float = 0.0) -> float:
     return default if value is None else float(value)
 
 
+def _say_shared_loads(built: BuiltNetwork) -> None:
+    """Say where pandapower's voltage dependent loads are not those of the case.
+
+    It keeps one set of constant impedance and current parts for a bus, the plain mean of
+    those of its loads, and applies it to all the power taken there, less that of the units
+    that hold no voltage.
+    """
+    parts: dict[int, set[tuple[float, ...]]] = {}
+    for load in built.document.loads:
+        if load.in_service:
+            split = (*load.zip.p[:2], *load.zip.q[:2]) if load.zip else (0.0, 0.0, 0.0, 0.0)
+            parts.setdefault(load.bus, set()).add(split)
+    static = {row.bus for row in built.generators if row.table == "sgen" and row.in_service}
+    for bus, splits in parts.items():
+        if len(splits) > 1 or (bus in static and any(map(any, splits))):
+            built.notes.append(
+                f"pandapower gives all the power taken at {built.buses[bus].key} the mean voltage "
+                "dependence of its loads, so its solution there differs from the case."
+            )
+
+
 def _cost_segments(cost: CostCurveRecord) -> list[list[float]]:
     """Turn cost points into pandapower's interval/slope representation."""
     points = cost.points or []
@@ -536,5 +557,6 @@ def build_network(
                 name=shunt.key,
             )
         )
+    _say_shared_loads(built)
 
     return built
