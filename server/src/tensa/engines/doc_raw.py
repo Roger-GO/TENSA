@@ -1,0 +1,345 @@
+"""Write a neutral case document as PSS/E RAW version 33.
+
+The writer keeps the file's identifiers and electrical bases explicit so that
+reading the file reconstructs the same network and the same TENSA keys. Data
+that RAW cannot represent is reported in the returned notes.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from tensa.engines.case_doc import BusRecord, CaseDocument, GeneratorRecord, TransformerRecord
+
+
+def _number(value: float | None, default: float = 0.0) -> str:
+    """A round-trippable RAW number, with an explicit format default."""
+    return repr(default if value is None else value)
+
+
+def _quoted(value: str | None, length: int = 12) -> str:
+    """A single-quoted PSS/E string, truncated to its field width."""
+    return "'" + (value or "")[:length].replace("'", " ") + "'"
+
+
+def _base_mva(document: CaseDocument) -> float:
+    """The system base, defaulting only where the document leaves it null."""
+    return 100.0 if document.base_mva is None else document.base_mva
+
+
+def _bus_type(bus: BusRecord) -> int:
+    """The PSS/E IDE value of a neutral bus type."""
+    return {"pq": 1, "pv": 2, "ref": 3, "isolated": 4}[bus.type]
+
+
+def _document_id(key: str, bus: int, fallback: str) -> str:
+    """The id that rebuilds the document's key, including after id cleanup."""
+    prefix = f"{key.partition(':')[0]}:{bus}-"
+    return key[len(prefix) :] if key.startswith(prefix) else fallback
+
+
+def _transformer_lines(
+    transformer: TransformerRecord,
+    buses: dict[int, BusRecord],
+    base_mva: float,
+) -> list[str]:
+    """A four-line two-winding record with CZ=2 and CW=2.
+
+    The impedance stays on the transformer's own MVA and winding-voltage
+    bases. The winding voltages carry the off-nominal ratio, so a reader
+    reconstructs the same device without a conversion through the bus bases.
+    """
+    if transformer.x_pu is None:
+        raise ValueError(f"transformer {transformer.key} has no reactance")
+    from_bus = buses[transformer.from_bus]
+    to_bus = buses[transformer.to_bus]
+    rate = transformer.rate_mva if transformer.rate_mva is not None else base_mva
+    vn_from = transformer.vn_from_kv
+    vn_to = transformer.vn_to_kv
+    if vn_from is None:
+        vn_from = from_bus.vn_kv if from_bus.vn_kv is not None else 1.0
+    if vn_to is None:
+        vn_to = to_bus.vn_kv if to_bus.vn_kv is not None else 1.0
+    tap = 1.0 if transformer.tap is None else transformer.tap
+    rating = _number(transformer.rate_a_mva)
+    return [
+        ", ".join(
+            [
+                str(transformer.from_bus),
+                str(transformer.to_bus),
+                "0",
+                _quoted(transformer.ckt, 2),
+                "2",
+                "2",
+                "1.0",
+                "0.0",
+                "0.0",
+                "2",
+                _quoted(transformer.key),
+                "1" if transformer.in_service else "0",
+                "1",
+                "1.0",
+            ]
+        ),
+        ", ".join(
+            [
+                _number(transformer.r_pu),
+                repr(transformer.x_pu),
+                repr(rate),
+            ]
+        ),
+        ", ".join(
+            [
+                repr(tap * vn_from),
+                "0.0",
+                _number(transformer.shift_deg),
+                rating,
+                rating,
+                rating,
+            ]
+        ),
+        ", ".join([repr(vn_to), "0.0"]),
+    ]
+
+
+def _on_system_base(
+    transformer: TransformerRecord, buses: dict[int, BusRecord], base_mva: float
+) -> tuple[float, float]:
+    """The factor that takes the impedance to the system base and the bus voltage, and
+    the ratio between the two buses, per unit."""
+    from_vn = buses[transformer.from_bus].vn_kv or transformer.vn_from_kv or 1.0
+    to_vn = buses[transformer.to_bus].vn_kv or transformer.vn_to_kv or 1.0
+    vn_from = transformer.vn_from_kv or from_vn
+    vn_to = transformer.vn_to_kv or to_vn
+    scale = base_mva / (transformer.rate_mva or base_mva) * (vn_from / from_vn) ** 2
+    tap = 1.0 if transformer.tap is None else transformer.tap
+    return scale, tap * vn_from / from_vn * to_vn / vn_to
+
+
+def _charged_as_branch(ratio: float, transformer: TransformerRecord) -> bool:
+    """Whether a transformer with charging is a branch record in RAW.
+
+    A RAW transformer record has a magnetising branch at one winding and no
+    charging. At its nominal ratio the device is a pi branch, which is what a
+    branch record is, and is how such a case came in.
+    """
+    nominal = abs(ratio - 1.0) < 1e-9 and not transformer.shift_deg
+    return bool(transformer.b_pu) and nominal
+
+
+def _branch_line(
+    ends: tuple[int, int, str],
+    r_pu: float | None,
+    x_pu: float,
+    b_pu: float | None,
+    rate_a_mva: float | None,
+    in_service: bool,
+) -> str:
+    """One branch record, per unit on the system base."""
+    rating = _number(rate_a_mva)
+    return ", ".join(
+        [
+            str(ends[0]),
+            str(ends[1]),
+            _quoted(ends[2], 2),
+            _number(r_pu),
+            repr(x_pu),
+            _number(b_pu),
+            rating,
+            rating,
+            rating,
+            "0.0",
+            "0.0",
+            "0.0",
+            "0.0",
+            "1" if in_service else "0",
+        ]
+    )
+
+
+def _generator_line(generator: GeneratorRecord, base_mva: float) -> str:
+    """One generator record, including its source impedance on MBASE."""
+    p_max = generator.op.p_max_mw if generator.op is not None else None
+    p_min = generator.op.p_min_mw if generator.op is not None else None
+    return ", ".join(
+        [
+            str(generator.bus),
+            _quoted(_document_id(generator.key, generator.bus, generator.id), 2),
+            _number(generator.p_mw),
+            _number(generator.q_mvar),
+            _number(generator.q_max_mvar, 9999.0),
+            _number(generator.q_min_mvar, -9999.0),
+            _number(generator.v_set_pu, 1.0),
+            "0",
+            repr(generator.mbase_mva if generator.mbase_mva is not None else base_mva),
+            _number(generator.r_source_pu),
+            _number(generator.x_source_pu, 1.0),
+            "0.0",
+            "0.0",
+            "1.0",
+            "1" if generator.in_service else "0",
+            "100.0",
+            _number(p_max, 9999.0),
+            _number(p_min),
+        ]
+    )
+
+
+def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
+    """Write ``document`` as PSS/E RAW v33 and return its loss notes.
+
+    A missing branch reactance is refused because substituting zero would
+    silently create a different network. All other defaults are format
+    defaults for values the document does not carry.
+    """
+    base_mva = _base_mva(document)
+    buses = {bus.number: bus for bus in document.buses}
+    lines = [
+        f"0, {base_mva!r}, 33, 0, 0, {_number(document.freq_hz, 60.0)} / TENSA case document",
+        document.name,
+        "",
+    ]
+    for bus in document.buses:
+        lines.append(
+            ", ".join(
+                [
+                    str(bus.number),
+                    _quoted(bus.name),
+                    _number(bus.vn_kv, 1.0),
+                    str(_bus_type(bus) if bus.in_service else 4),
+                    str(bus.area if bus.area is not None else 1),
+                    str(bus.zone if bus.zone is not None else 1),
+                    "1",
+                    _number(bus.v_pu, 1.0),
+                    _number(bus.angle_deg),
+                ]
+            )
+        )
+    lines.append("0 / END OF BUS DATA, BEGIN LOAD DATA")
+    for load in document.loads:
+        fractions = load.zip
+        p_split = fractions.p if fractions is not None else [0.0, 0.0, 1.0]
+        q_split = fractions.q if fractions is not None else [0.0, 0.0, 1.0]
+        p_value = 0.0 if load.p_mw is None else load.p_mw
+        q_value = 0.0 if load.q_mvar is None else load.q_mvar
+        lines.append(
+            ", ".join(
+                [
+                    str(load.bus),
+                    _quoted(_document_id(load.key, load.bus, load.id), 2),
+                    "1" if load.in_service else "0",
+                    "1",
+                    "1",
+                    repr(p_value * p_split[2]),
+                    repr(q_value * q_split[2]),
+                    repr(p_value * p_split[1]),
+                    repr(q_value * q_split[1]),
+                    repr(p_value * p_split[0]),
+                    repr(-q_value * q_split[0]),
+                    "1",
+                ]
+            )
+        )
+    lines.append("0 / END OF LOAD DATA, BEGIN FIXED SHUNT DATA")
+    for shunt in document.shunts:
+        lines.append(
+            ", ".join(
+                [
+                    str(shunt.bus),
+                    _quoted(_document_id(shunt.key, shunt.bus, shunt.id), 2),
+                    "1" if shunt.in_service else "0",
+                    _number(shunt.g_mw),
+                    _number(shunt.b_mvar),
+                ]
+            )
+        )
+    shunt_ids = {(s.bus, _document_id(s.key, s.bus, s.id)) for s in document.shunts}
+    charged: list[str] = []
+    for transformer in document.transformers:
+        scale, ratio = _on_system_base(transformer, buses, base_mva)
+        if not transformer.b_pu or _charged_as_branch(ratio, transformer):
+            continue
+        charged.append(transformer.key)
+        half = transformer.b_pu / scale / 2.0 * base_mva
+        # The charging stands behind the ideal ratio, which is on the first winding.
+        for number, mvar in ((transformer.from_bus, half / ratio**2), (transformer.to_bus, half)):
+            ident = next(
+                f"{a}{b}"
+                for a in "CDEFGH"
+                for b in "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                if (number, f"{a}{b}") not in shunt_ids
+            )
+            shunt_ids.add((number, ident))
+            status = "1" if transformer.in_service else "0"
+            lines.append(f"{number}, '{ident}', {status}, 0.0, {mvar!r}")
+    lines.append("0 / END OF FIXED SHUNT DATA, BEGIN GENERATOR DATA")
+    lines.extend(_generator_line(generator, base_mva) for generator in document.generators)
+    lines.append("0 / END OF GENERATOR DATA, BEGIN BRANCH DATA")
+    for line in document.lines:
+        if line.x_pu is None:
+            raise ValueError(f"line {line.key} has no reactance")
+        lines.append(
+            _branch_line(
+                (line.from_bus, line.to_bus, line.ckt),
+                line.r_pu,
+                line.x_pu,
+                line.b_pu,
+                line.rate_a_mva,
+                line.in_service,
+            )
+        )
+    for transformer in document.transformers:
+        scale, ratio = _on_system_base(transformer, buses, base_mva)
+        if transformer.x_pu is not None and _charged_as_branch(ratio, transformer):
+            lines.append(
+                _branch_line(
+                    (transformer.from_bus, transformer.to_bus, transformer.ckt),
+                    (transformer.r_pu or 0.0) * scale,
+                    transformer.x_pu * scale,
+                    (transformer.b_pu or 0.0) / scale,
+                    transformer.rate_a_mva,
+                    transformer.in_service,
+                )
+            )
+    lines.append("0 / END OF BRANCH DATA, BEGIN TRANSFORMER DATA")
+    for transformer in document.transformers:
+        if not _charged_as_branch(_on_system_base(transformer, buses, base_mva)[1], transformer):
+            lines.extend(_transformer_lines(transformer, buses, base_mva))
+    lines.extend(
+        [
+            "0 / END OF TRANSFORMER DATA, BEGIN AREA DATA",
+            "0 / END OF AREA DATA, BEGIN TWO-TERMINAL DC DATA",
+            "0 / END OF TWO-TERMINAL DC DATA, BEGIN VSC DC LINE DATA",
+            "0 / END OF VSC DC LINE DATA, BEGIN IMPEDANCE CORRECTION TABLE DATA",
+            "0 / END OF IMPEDANCE CORRECTION TABLE DATA, BEGIN MULTI-TERMINAL DC DATA",
+            "0 / END OF MULTI-TERMINAL DC DATA, BEGIN MULTI-SECTION LINE DATA",
+            "0 / END OF MULTI-SECTION LINE DATA, BEGIN ZONE DATA",
+            "0 / END OF ZONE DATA, BEGIN INTER-AREA TRANSFER DATA",
+            "0 / END OF INTER-AREA TRANSFER DATA, BEGIN OWNER DATA",
+            "0 / END OF OWNER DATA, BEGIN FACTS DEVICE DATA",
+            "0 / END OF FACTS DEVICE DATA, BEGIN SWITCHED SHUNT DATA",
+            "0 / END OF SWITCHED SHUNT DATA, BEGIN GNE DATA",
+            "0 / END OF GNE DATA",
+            "Q",
+        ]
+    )
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+    notes: list[str] = []
+    if charged:
+        notes.append(
+            "A RAW transformer record holds no charging, so that of these transformers is "
+            "written as fixed shunts at their two buses: " + ", ".join(charged)
+        )
+    if document.dynamics:
+        notes.append("A RAW file holds no dynamic model records; the dynamics are not written.")
+    if document.events:
+        notes.append("A RAW file holds no time-domain events; the case events are not written.")
+    if document.series is not None:
+        notes.append("A RAW file holds no time series profiles; the series are not written.")
+    if any(generator.op is not None and generator.op.cost is not None for generator in document.generators):
+        notes.append("A RAW file holds no generator cost curves; the costs are not written.")
+    return notes
+
+
+__all__ = ["write_raw_document"]

@@ -1,0 +1,186 @@
+"""Round trips of the neutral document's RAW and MATPOWER writers."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tensa.engines.case_doc import (
+    BusRecord,
+    CaseDocument,
+    GeneratorRecord,
+    LineRecord,
+    LoadRecord,
+    TransformerRecord,
+    ZipFractions,
+)
+from tensa.engines.doc_matpower import write_matpower_document
+from tensa.engines.doc_raw import write_raw_document
+from tensa.engines.identity import read_identity
+from tensa.engines.keys import branch_key, bus_key, generator_key, load_key, shunt_key
+from tensa.engines.op_series import CostCurveRecord, GeneratorOp
+from tests._exchange import andes_case
+
+
+def _solution(path: Path) -> dict[int, tuple[float, float]]:
+    """Solve one case in ANDES and return voltage and angle by bus number."""
+    import andes
+
+    system = andes.load(str(path), setup=True, no_output=True, default_config=True)
+    assert system.PFlow.run()
+    return {
+        int(idx): (float(v), float(a))
+        for idx, v, a in zip(system.Bus.idx.v, system.Bus.v.v, system.Bus.a.v, strict=True)
+    }
+
+
+def _document(path: Path, workspace: Path) -> CaseDocument:
+    """Build the neutral document through the ANDES adapter."""
+    from tensa.core.wrapper import Wrapper
+    from tensa.engines.andes.case_doc import build_case_document
+
+    wrapper = Wrapper(workspace=workspace)
+    wrapper.load_case(path)
+    return build_case_document(wrapper)
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["ieee14/ieee14.raw", "kundur/kundur.raw", "npcc/npcc.raw", "wecc/wecc.raw", "matpower/case14.m"],
+)
+def test_example_cases_round_trip(case: str, tmp_path: Path) -> None:
+    """Both files solve to the original case's power flow at every bus."""
+    original = andes_case(case)
+    document = _document(original, tmp_path)
+    raw = tmp_path / "written.raw"
+    matpower = tmp_path / "written.m"
+    write_raw_document(document, raw)
+    write_matpower_document(document, matpower)
+    expected = _solution(original)
+    for written in (raw, matpower):
+        actual = _solution(written)
+        assert actual.keys() == expected.keys()
+        for number in expected:
+            assert actual[number][0] == pytest.approx(expected[number][0], abs=1e-6)
+            assert actual[number][1] == pytest.approx(expected[number][1], abs=1e-6)
+    identity = read_identity(raw)
+    assert {bus_key(number) for number in identity.buses} == {bus.key for bus in document.buses}
+    assert {generator_key(item.bus, item.id) for item in identity.generators} == {
+        generator.key for generator in document.generators
+    }
+    assert {load_key(item.bus, item.id) for item in identity.loads} == {load.key for load in document.loads}
+    assert {shunt_key(item.bus, item.id) for item in identity.fixed_shunts} == {
+        shunt.key for shunt in document.shunts
+    }
+    assert {branch_key(item.from_bus, item.to_bus, item.ckt) for item in identity.branches} == {
+        *(line.key for line in document.lines),
+        *(transformer.key for transformer in document.transformers),
+    }
+
+
+def _small_document() -> CaseDocument:
+    """Two buses with one generator, used by the hand-made records."""
+    return CaseDocument(
+        name="handmade",
+        base_mva=100.0,
+        buses=[
+            BusRecord(key="bus:1", number=1, name="A very long bus name", vn_kv=110.0, type="ref"),
+            BusRecord(key="bus:2", number=2, vn_kv=220.0, type="pq"),
+        ],
+        generators=[GeneratorRecord(key="gen:1-1", bus=1, id="1", p_mw=50.0, v_set_pu=1.0)],
+    )
+
+
+def test_off_nominal_transformer_uses_its_own_base(tmp_path: Path) -> None:
+    """CZ=2 and CW=2 retain the winding bases and off-nominal ratio."""
+    document = _small_document()
+    document.transformers = [
+        TransformerRecord(
+            key="branch:1-2-1",
+            **{"from": 1, "to": 2},
+            ckt="1",
+            r_pu=0.01,
+            x_pu=0.1,
+            rate_mva=50.0,
+            vn_from_kv=100.0,
+            vn_to_kv=200.0,
+            tap=1.05,
+        )
+    ]
+    raw = tmp_path / "transformer.raw"
+    matpower = tmp_path / "transformer.m"
+    write_raw_document(document, raw)
+    write_matpower_document(document, matpower)
+    text = matpower.read_text(encoding="utf-8")
+    # z = 0.1 * 100/50 * (100/110)^2; ratio = 1.05*100/110*220/200.
+    assert repr(0.1 * 100.0 / 50.0 * (100.0 / 110.0) ** 2) in text
+    assert repr(1.05 * 100.0 / 110.0 * 220.0 / 200.0) in text
+    assert _solution(raw)[2][0] == pytest.approx(_solution(matpower)[2][0], abs=1e-6)
+
+
+def test_zip_load_and_out_of_service_branch(tmp_path: Path) -> None:
+    """ZIP columns use PSS/E signs and an offline branch has STAT zero."""
+    document = _small_document()
+    document.loads = [
+        LoadRecord(
+            key="load:2-A1",
+            bus=2,
+            id="A1",
+            p_mw=60.0,
+            q_mvar=30.0,
+            zip=ZipFractions(p=[0.2, 0.3, 0.5], q=[0.1, 0.2, 0.7]),
+        )
+    ]
+    document.lines = [
+        LineRecord(key="branch:1-2-1", **{"from": 1, "to": 2}, ckt="1", x_pu=0.1, in_service=False)
+    ]
+    raw = tmp_path / "zip.raw"
+    write_raw_document(document, raw)
+    text = raw.read_text(encoding="utf-8")
+    assert "30.0, 21.0, 18.0, 6.0, 12.0, -3.0" in text
+    assert "'1', 0.0, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0" in text
+    notes = write_matpower_document(document, tmp_path / "zip.m")
+    assert any("constant-current or constant-impedance" in note for note in notes)
+
+
+def test_parallel_circuit_ids_survive(tmp_path: Path) -> None:
+    """Numeric and alphanumeric circuit ids produce distinct original keys."""
+    document = _small_document()
+    document.lines = [
+        LineRecord(key="branch:1-2-1", **{"from": 1, "to": 2}, ckt="1", x_pu=0.1),
+        LineRecord(key="branch:1-2-A1", **{"from": 1, "to": 2}, ckt="A1", x_pu=0.2),
+    ]
+    raw = tmp_path / "parallel.raw"
+    write_raw_document(document, raw)
+    assert {branch_key(item.from_bus, item.to_bus, item.ckt) for item in read_identity(raw).branches} == {
+        "branch:1-2-1",
+        "branch:1-2-A1",
+    }
+
+
+def test_piecewise_cost_and_missing_cost_note(tmp_path: Path) -> None:
+    """Piecewise points are flattened in order and incomplete costs omit the table."""
+    document = _small_document()
+    document.generators[0].op = GeneratorOp(
+        p_min_mw=0.0,
+        p_max_mw=100.0,
+        cost=CostCurveRecord(kind="piecewise", points=[[0.0, 0.0], [50.0, 600.0], [100.0, 1400.0]]),
+    )
+    target = tmp_path / "cost.m"
+    write_matpower_document(document, target)
+    assert "1.0 0.0 0.0 3.0 0.0 0.0 50.0 600.0 100.0 1400.0;" in target.read_text(encoding="utf-8")
+    document.generators[0].op = None
+    notes = write_matpower_document(document, target)
+    assert "mpc.gencost" not in target.read_text(encoding="utf-8")
+    assert any("at least one in-service generator has no cost" in note for note in notes)
+
+
+def test_missing_reactance_names_key(tmp_path: Path) -> None:
+    """A missing required reactance is never replaced by zero."""
+    document = _small_document()
+    document.lines = [LineRecord(key="branch:1-2-1", **{"from": 1, "to": 2}, ckt="1")]
+    with pytest.raises(ValueError, match="branch:1-2-1"):
+        write_raw_document(document, tmp_path / "bad.raw")
+    with pytest.raises(ValueError, match="branch:1-2-1"):
+        write_matpower_document(document, tmp_path / "bad.m")

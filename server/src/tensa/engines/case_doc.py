@@ -131,6 +131,11 @@ class TransformerRecord(BaseModel):
     x_pu: float | None = Field(
         default=None, description="The series reactance, per unit on rate_mva and vn_from_kv."
     )
+    b_pu: float | None = Field(
+        default=None,
+        description="The total charging susceptance, half at each winding, per unit on rate_mva "
+        "and vn_from_kv; null where the engine reports none.",
+    )
     rate_mva: float | None = Field(
         default=None, description="The MVA base the impedances are given on."
     )

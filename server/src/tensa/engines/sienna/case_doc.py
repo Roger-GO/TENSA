@@ -203,6 +203,7 @@ def build_case_document(
                     ckt=ckt,
                     r_pu=_float(row.get("r_pu")),
                     x_pu=_float(row.get("x_pu")),
+                    b_pu=_float(row.get("b_pu")),
                     # The Julia side writes r and x on the system base and the
                     # bus voltages (SYSTEM_BASE), so that is the base stated;
                     # the row's ``rate_mva`` is a flow rating, not this base.

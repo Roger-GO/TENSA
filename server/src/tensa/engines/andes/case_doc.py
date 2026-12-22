@@ -516,6 +516,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
                 # As the case gave them: on the transformer's Sn and Vn1.
                 r_pu=line_r.get(str(entry.idx)),
                 x_pu=line_x.get(str(entry.idx)),
+                b_pu=line_b.get(str(entry.idx)),
                 rate_mva=line_sn.get(str(entry.idx)),
                 vn_from_kv=line_vn1.get(str(entry.idx)),
                 vn_to_kv=line_vn2.get(str(entry.idx)),
