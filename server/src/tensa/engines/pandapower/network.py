@@ -317,6 +317,23 @@ def _add_charging(built: BuiltNetwork, row: BranchRow, at_from: float, at_to: fl
         )
 
 
+def leaves_with(built: BuiltNetwork, row: BranchRow | GeneratorRow) -> bool:
+    """Whether the network changes when an element is taken out of service.
+
+    It does not when the element is off already. Nor does it when it is one of several units
+    of a reference bus: the ``ext_grid`` that stands for the first of them holds the voltage and
+    meets the balance for whichever are left.
+    """
+    if not row.in_service:
+        return False
+    if not isinstance(row, GeneratorRow) or not row.is_ref:
+        return True
+    return not any(
+        other.in_service and other.bus == row.bus and other is not row
+        for other in built.generators
+    )
+
+
 def _share_correction(built: BuiltNetwork) -> None:
     """Make pandapower correct each machine of a bus by its own IEC 60909 factor.
 
