@@ -24,6 +24,7 @@
  * show without a fault being added.
  */
 import { test, expect, reloadWithCase, type BrowserContext, type Page } from './fixtures';
+import { openAnalysis, showResults, startTds } from './workbench';
 
 const CASE_FILE = 'kundur_full.xlsx';
 
@@ -135,20 +136,18 @@ test('a run and a power flow are still there after the page is reloaded', async 
 
   await page.goto('/');
   await openCase(page, CASE_FILE);
-  await page.getByRole('tab', { name: 'Analysis' }).click();
 
   // ---- a power flow, kept for comparison -------------------------------------
-  await page.getByTestId('analysis-sub-tab-pf').click();
-  await page.getByTestId('pflow-options-run').click();
+  await openAnalysis(page, 'pflow');
+  await page.getByTestId('run-pflow-button').click();
   await expect(
     page.locator('[data-sonner-toast]').filter({ hasText: /PF converged in \d+ iterations/ }),
   ).toBeVisible({ timeout: 90_000 });
 
   // ---- a short time-domain run -------------------------------------------------
-  await page.getByTestId('analysis-sub-tab-tds').click();
+  await openAnalysis(page, 'tds');
   await page.locator('#tds-config-tf').fill('3');
-  await page.getByTestId('run-mode-tds').click();
-  await page.getByTestId('run-tds-button').click();
+  await startTds(page);
   await expect(page.getByTestId('tds-run-status-badge')).toContainText(/done/i, {
     timeout: 120_000,
   });
@@ -194,7 +193,7 @@ test('a run and a power flow are still there after the page is reloaded', async 
   await page.bringToFront();
   // The Activity tab lists the jobs of this page load: the case that was
   // opened again, and no run. It says that this is no loss, and leads to the runs.
-  await page.getByRole('tab', { name: 'Activity' }).click();
+  await showResults(page, 'activity');
   await page.getByTestId('activity-panel-subtab-history').click();
   await expect(page.getByTestId('activity-panel-content-history')).toContainText('Load case');
   await expect(page.getByTestId('activity-panel-content-history')).not.toContainText('TDS');
@@ -208,8 +207,7 @@ test('a run and a power flow are still there after the page is reloaded', async 
   await page.getByTestId('topbar-menu-run-trigger').click();
   await expect(page.getByTestId('topbar-menu-run-history')).toHaveText('Run history (1)');
   await page.keyboard.press('Escape');
-  await page.getByRole('tab', { name: 'Analysis' }).click();
-  await page.getByTestId('analysis-sub-tab-plot').click();
+  await showResults(page, 'plot');
   await expect(page.getByTestId('time-series-plot-empty')).toContainText(
     '1 earlier run is kept in the run history',
   );
@@ -232,8 +230,7 @@ test('a run and a power flow are still there after the page is reloaded', async 
   // ---- pin it, and the plot draws it from what the browser kept ------------------
   await page.getByTestId(`history-run-row-pin-${runId}`).click();
   await page.keyboard.press('Escape');
-  await page.getByRole('tab', { name: 'Analysis' }).click();
-  await page.getByTestId('analysis-sub-tab-plot').click();
+  await showResults(page, 'plot');
   const restored = page.getByTestId('time-series-plot');
   await expect(restored).toBeVisible();
   await expect(restored).toHaveAttribute('data-run-id', runId!);
@@ -245,10 +242,12 @@ test('a run and a power flow are still there after the page is reloaded', async 
   await expect(voltages.locator('.u-legend .u-series').nth(1)).toHaveText(/^Bus_\d+_v[\d.]+$/);
 
   // ---- the power flow is still there to compare with ------------------------------
-  await page.getByTestId('analysis-sub-tab-compare').click();
-  await expect(page.getByTestId('pflow-compare-empty')).toContainText(
-    'One power flow is kept so far (PF #1 · kundur_full',
-  );
+  // One is no comparison: a second in the new session is, with the one kept before.
+  await openAnalysis(page, 'pflow');
+  await page.getByTestId('run-pflow-button').click();
+  await showResults(page, 'pf');
+  await page.getByTestId('pflow-summary-compare').click({ timeout: 90_000 });
+  await expect(page.getByTestId('pflow-compare-select-a')).toContainText('PF #1 · kundur_full');
 
   // ---- what is deleted from the list is deleted from the browser -----------------
   await openHistory(page);
@@ -261,8 +260,8 @@ test('a run and a power flow are still there after the page is reloaded', async 
   await openHistory(page);
   await expect(page.getByTestId(`history-run-row-${runId}`)).toHaveCount(0);
   await closeHistory(page);
-  // In a tab with no case History is off again, and says why. The power flow
-  // is still kept, so the note is there for it alone.
+  // In a tab with no case History is off again, and says why. The power flows
+  // are still kept, so the note is there for them alone.
   const empty = await tabWithNoCase(context);
   await empty.getByTestId('topbar-menu-more-trigger').click();
   await expect(empty.getByTestId('topbar-menu-more-navigation.history')).toBeDisabled();
@@ -271,7 +270,7 @@ test('a run and a power flow are still there after the page is reloaded', async 
   );
   await empty.keyboard.press('Escape');
   await expect(empty.getByTestId('kept-results-note')).toContainText(
-    'Kept in this browser: 1 power flow.',
+    'Kept in this browser: 2 power flows.',
   );
   await expect(empty.getByTestId('kept-results-open-history')).toHaveCount(0);
   await empty.close();
@@ -294,11 +293,9 @@ test('a tab asks before it is left once another tab has deleted its run', async 
 
   await page.goto('/');
   await openCase(page, CASE_FILE);
-  await page.getByRole('tab', { name: 'Analysis' }).click();
-  await page.getByTestId('analysis-sub-tab-tds').click();
+  await openAnalysis(page, 'tds');
   await page.locator('#tds-config-tf').fill('3');
-  await page.getByTestId('run-mode-tds').click();
-  await page.getByTestId('run-tds-button').click();
+  await startTds(page);
   await expect(page.getByTestId('tds-run-status-badge')).toContainText(/done/i, {
     timeout: 120_000,
   });

@@ -19,6 +19,7 @@
  * sweep is three points and the test has time for them.
  */
 import { test, expect, type Page } from './fixtures';
+import { openAnalysis } from './workbench';
 import { openCase } from './sldDrawing';
 
 const CASE_FILE = 'kundur_full.xlsx';
@@ -79,8 +80,7 @@ test('a parameter sweep draws the root locus the server answered', async ({ page
     ),
     page.getByTestId('run-pflow-button').click(),
   ]);
-  await page.getByTestId('bottom-drawer-tab-analysis').click();
-  await page.getByTestId('analysis-sub-tab-eig').click();
+  await openAnalysis(page, 'eig');
   const sweep = page.getByTestId('eig-sweep');
   await sweep.getByText('Parameter sweep', { exact: true }).click();
   await expect(page.getByTestId('eig-sweep-empty')).toHaveText(
