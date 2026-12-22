@@ -1,0 +1,177 @@
+# Analyses on any engine
+
+This is the contract for running an analysis on any engine that has it. It adds to
+`spec.md` and wins over it where the two differ.
+
+## 1. The idea
+
+A case is opened or built once, in one session. TENSA reads what the case holds and says
+which analyses it is ready for. Each analysis names the engines that can run it, and the
+user runs it on one of them or on several. When more than one engine ran the same
+analysis, the comparison is shown with the results. It is not a place of its own.
+
+The case has one neutral form, the case document (`engines/case_doc.py`), in which every
+element has a key. An engine gets the case translated from that form and answers in keys.
+
+## 2. Home engines and analysis engines
+
+- A **home engine** opens case files, holds the session's case and takes its edits:
+  `andes`, `sienna`. `HOME_ENGINES` in `engines/ops.py` lists them.
+- An **analysis engine** runs analyses on a translated case and opens no file for the user:
+  `pandapower`, `veragrid`. `POST /sessions` with one of these answers 422 and says so.
+
+`ENGINE_NAMES = ("andes", "sienna", "pandapower", "veragrid")`. No engine is a default, a
+reference or an add-on in anything a user reads.
+
+## 3. Side sessions
+
+An analysis asked for through `POST /sessions/{id}/analyses` never runs in the session that
+holds the case. It runs in a **side session**: a worker of its own for one engine, owned by
+the home session, loaded with a copy of the case as it stands with its edits. So an
+analysis neither changes nor locks the open case, and several engines run at once.
+
+- A home session has at most one side session per engine. It is made on first use, kept,
+  loaded again when the case has changed, and closed with its home session.
+- Side sessions are not in `list_sessions` and do not count towards `max_sessions`. The
+  idle reaper leaves one alone while its home session lives.
+- The case has changed when the fingerprint of the exchange (section 4) differs.
+
+## 4. The exchange
+
+The home worker's op `export_exchange` with args `{"directory": str}` writes the case for
+other engines into `directory` (a folder in the session's scratch folder) and answers
+
+    {"document": <case document>, "raw": "<path>", "dyr": "<path>" | null,
+     "matpower": "<path>" | null, "fingerprint": "<sha256 hex>", "notes": [str]}
+
+- `raw` is PSS/E v33 with the bus numbers, circuit ids and device ids that the keys are
+  made of, so an engine that reads it arrives at the same keys. `dyr` is null for a case
+  with no dynamic model.
+- `matpower` is the case's own `.m` file when it was opened from one and has no edit.
+- `fingerprint` covers the document without its `source`, and the bytes of `dyr`.
+
+How each engine takes it: `andes` and `sienna` through `load_case` (`path` = raw,
+`addfiles` = [dyr]); for `opf`, `uc` and `sim` Sienna takes `matpower`, which has the costs.
+`pandapower` and `veragrid` take the op `load_exchange` with the whole answer as its args.
+
+## 5. The analyses
+
+`engines/analyses.py` holds the table as data.
+
+| routine | engines | needs | compared |
+|---|---|---|---|
+| `pflow` | andes, sienna, pandapower, veragrid | network | yes |
+| `dcpf` | sienna, pandapower, veragrid | network | yes |
+| `eig` | andes, sienna, veragrid | network, dynamics | yes |
+| `tds` | andes, sienna, veragrid | network, dynamics | yes |
+| `opf` | sienna, pandapower, veragrid | network, costs | yes |
+| `short_circuit` | pandapower, veragrid | network, machine-impedance | yes |
+| `matrices` | sienna, pandapower, veragrid | network | yes |
+| `cpf` | andes | network | no |
+| `se` | andes | network | no |
+| `uc` | sienna | network, costs | no |
+| `sim` | sienna | network, costs | no |
+
+Needs: `network` is a bus, a branch or a generator beyond a bare bus, and one generator in
+service; `dynamics` is a dynamic record of role machine or plant for at least one generator
+in service; `costs` is `op.cost`, `op.p_min_mw` and `op.p_max_mw` on every generator in
+service; `machine-impedance` is a subtransient reactance for at least one generator in
+service (`GeneratorRecord.x_subtransient_pu`, on the machine base).
+
+`GET /sessions/{id}/analyses` answers, for each routine in the table's order:
+
+    {"routine", "label", "ready": bool, "missing": [{"need", "detail"}],
+     "comparable": bool,
+     "engines": [{"engine", "available": bool, "reason": str | null}]}
+
+`missing` is empty when `ready`. `detail` is one plain sentence that says what the case
+lacks and how to add it, for example "The case has no dynamic models. Open it with its
+.dyr file, or add a machine to a generator." An engine that is not installed is listed
+with `available: false` and the reason, which holds the command that installs it.
+
+## 6. Running
+
+`POST /sessions/{id}/analyses` takes
+
+    {"routine", "engines": [str, ...], "options": {}, "load_model": null | "impedance" | "power",
+     "disturbances": null | [study disturbance], "tolerances": {}}
+
+`disturbances: null` means the ones the home session holds. It answers
+
+    {"routine", "outcomes": [{"engine", "ran": bool, "seconds": float,
+       "document": <results document> | null, "problem": <problem document> | null,
+       "notes": [str]}],
+     "comparisons": [<comparison of outcome n with the first outcome that ran>]}
+
+The outcomes are in the order the engines were asked for. An engine that fails has its
+problem beside the others' results and never hides them. The status is 200 when the
+request was well formed, even if every engine failed; 422 for a routine or an engine that
+is not in the table, or for a case that is not ready, with the `missing` list.
+
+Options, the same for every engine: `pflow` `tolerance`, `max_iterations`,
+`enforce_q_limits` (default false); `tds` `t_end`, `step`; `opf` `network_model` (`dc` or
+`ac`); `short_circuit` `buses` (keys, all of them when left out), `r_fault_pu`,
+`x_fault_pu`; `matrices` `kind` (`ptdf`, `lodf`, `ybus`).
+
+## 7. Worker ops of the analysis engines
+
+Both answer `load_exchange`, `list_keys`, `run_pflow`, `run_dcpf`, `run_opf`,
+`run_short_circuit`, `network_matrix` and `export_case`. `veragrid` also answers `run_eig`
+and `run_tds`. In every answer the idx of an element **is its key**.
+
+- `run_pflow`, `run_dcpf`: the shape of `core.wrapper.results.PflowResult` as a dict, in
+  the same units and signs as ANDES's answer, with `keys` mapping each key to itself.
+- `run_eig`: the shape `run_eig` of the Sienna runtime answers.
+- `run_tds`: `{"converged", "final_t", "status", "message", "versions", "traces":
+  {"t": [...], "variables": [{"name", "values"}], "truncated": false}}`, named as in
+  `engines/series_names.py` (`bus_v|bus:7`, `rotor_speed|gen:1-1`).
+- `run_opf`: `{"converged", "status", "objective_usd_h", "network_model",
+  "generators": [{"key", "p_mw", "q_mvar"}],
+  "buses": [{"key", "v_pu", "angle_rad", "price_usd_mwh"}],
+  "branches": [{"key", "p_from_mw", "loading_pct"}]}`; null where the network model has no
+  such value.
+- `run_short_circuit`: `{"fault_type": "three_phase", "method": str, "prefault": str,
+  "buses": [{"key", "ik_ka", "sk_mva"}]}`: the initial symmetrical three-phase current.
+- `network_matrix`: the shape the Sienna runtime answers for the same `kind`.
+- `export_case` with `{"path": str}`: writes the engine's own file.
+
+A run that does not converge or that stops early is an answer with `converged: false`, the
+time it reached and a sentence that says so. It is never an empty result and never raises.
+
+## 8. Saving and exporting
+
+`GET /export-formats` lists the formats: `{"format", "label", "extensions", "read_by":
+[engine], "available", "reason", "keeps": [str], "leaves_out": [str]}`.
+`POST /sessions/{id}/export` takes `{"format", "filename", "overwrite": false}`, writes
+into the workspace and answers `{"files": [str], "notes": [str]}`.
+
+| format | files | read by |
+|---|---|---|
+| `xlsx` | .xlsx (what Save writes) | andes |
+| `andes-json` | .json | andes |
+| `psse` | .raw, and .dyr with dynamics | andes, sienna, veragrid |
+| `matpower` | .m | andes, sienna, pandapower, veragrid |
+| `pandapower` | .json | pandapower |
+| `veragrid` | .veragrid | veragrid |
+| `tensa-case` | .tensa.json (the case document) | none |
+
+## 9. What the trials found
+
+Measured with pandapower 3.5.6 and VeraGridEngine 7.0.4 against ANDES 2.0.0.
+
+- VeraGrid takes a `.dyr` only through `FileOpenOptions(psse_dyr_file=...)`, and refuses a
+  `.dyr` for a `.raw` older than version 33.
+- VeraGrid gives models to the machines only. Every line, transformer, load and shunt has
+  to be given its RMS model (`set_rms_model`), after every bus that has none was
+  initialised (`initialize_bus_rms`), or the eigenvalues are wrong and nothing raises.
+- VeraGrid takes a generator whose reactive limits are equal for one with fixed reactive
+  power. `is_controlled` is set to True again, or the power flow is another one.
+- A fault that is cleared in one step lands on a solution with zero voltages. The fault's
+  susceptance is taken away in twelve steps one microsecond apart, each a fixed fraction of
+  the last. `converged` is false after a run whose solver gave up, and the rest is NaN.
+- The columns of a VeraGrid run are found by `results.uid2idx[results.vars_glob_name2uid[name]]`,
+  never by the order of the names; a name with no entry in `uid2idx` has no column.
+- With these, the modes agree (Kundur classical to four digits, Kundur with GENROU, EXDC2
+  and TGOV1 0.6468 Hz against 0.6473, IEEE 14 within 0.03 rad/s) and so does a cleared
+  fault on Kundur (relative angles within 2 degrees at a 1/120 s step).
+- VeraGrid's first power flow takes about 20 s, while numba compiles.
