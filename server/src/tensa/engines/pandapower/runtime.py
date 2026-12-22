@@ -7,6 +7,7 @@ module in the server process does not import an engine or pandas' solver stack.
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
@@ -24,6 +25,7 @@ from tensa.engines.pandapower.convert import failed_pflow, opf_result, pflow_res
 from tensa.engines.pandapower.network import BuiltNetwork, build_network
 from tensa.engines.pandapower.state import PandapowerState
 from tensa.engines.routines import run_routine
+from tensa.engines.voltage_limits import opf_voltage_limits
 
 _SHORT_CIRCUIT_METHOD = "IEC 60909 initial symmetrical current, voltage factor c"
 
@@ -121,7 +123,10 @@ def _solve_pflow(built: BuiltNetwork, method: str, args: Mapping[str, Any]) -> d
     import pandapower as pp
     from pandapower.powerflow import LoadflowNotConverged
 
+    if method == "backward_forward_sweep":
+        _refuse_parallel_branches(built)
     limits = bool(args.get("enforce_q_limits", False))
+    tolerance = float(args.get("tolerance") or 1.0e-8)
     max_iterations = args.get("max_iterations")
     try:
         pp.runpp(
@@ -130,13 +135,13 @@ def _solve_pflow(built: BuiltNetwork, method: str, args: Mapping[str, Any]) -> d
             init="auto",
             calculate_voltage_angles=True,
             # pandapower compares this with a mismatch in pu, whatever its name says.
-            tolerance_mva=float(args.get("tolerance") or 1.0e-8),
+            tolerance_mva=tolerance,
             max_iteration="auto" if max_iterations is None else int(max_iterations),
             enforce_q_lims=limits,
             trafo_model="pi",
             numba=False,
         )
-    except LoadflowNotConverged:
+    except (LoadflowNotConverged, np.linalg.LinAlgError):
         payload = cast(dict[str, Any], _serialize_dataclass(failed_pflow(built)))
         payload["notes"] = [
             f"The {method} power flow did not converge; no previous solution is returned."
@@ -147,7 +152,31 @@ def _solve_pflow(built: BuiltNetwork, method: str, args: Mapping[str, Any]) -> d
                 "few loops. Try another method on a meshed one."
             )
         return payload
-    return cast(dict[str, Any], _serialize_dataclass(pflow_result(built, limits=limits)))
+    payload = cast(dict[str, Any], _serialize_dataclass(pflow_result(built, limits=limits)))
+    if payload["mismatch"] > max(100.0 * tolerance, 1.0e-5):
+        # A method that measures its own steps can stop away from the solution.
+        payload["converged"] = False
+        payload["notes"] = [
+            f"The {method} power flow stopped with {payload['mismatch']:.3g} pu left over at a "
+            "bus, so what it holds is not a solution."
+        ]
+    return payload
+
+
+def _refuse_parallel_branches(built: BuiltNetwork) -> None:
+    """pandapower's sweep knows a branch by its two buses, so of two between the same pair it
+    keeps one and answers for another network."""
+    ends = Counter(
+        frozenset((row.from_bus, row.to_bus)) for row in built.branches if row.in_service
+    )
+    between = [sorted(pair) for pair, count in ends.items() if count > 1]
+    if between:
+        shown = ", ".join("-".join(map(str, pair)) for pair in between[:5])
+        raise ElementValidationError(
+            "the backward and forward sweep cannot tell parallel branches apart, and the case "
+            f"has them between buses {shown}{' and others' if len(between) > 5 else ''}; choose "
+            "another method"
+        )
 
 
 def _handle_run_dcpf(state: PandapowerState, args: dict[str, Any]) -> Any:
@@ -187,10 +216,14 @@ def _handle_run_opf(state: PandapowerState, args: dict[str, Any]) -> Any:
     network_model = args.get("network_model", "dc")
     if network_model not in ("dc", "ac"):
         raise ElementValidationError(f"network_model must be 'dc' or 'ac', got {network_model!r}")
-    notes = [
-        "The case document has no bus voltage limits; OPF voltage limits are "
-        "0.9 to 1.1 pu on every bus."
-    ]
+    notes: list[str] = []
+    if network_model == "ac":
+        limits, notes = opf_voltage_limits(
+            built.document, args.get("v_min_pu"), args.get("v_max_pu")
+        )
+        numbers = list(limits)
+        built.net.bus.loc[numbers, "min_vm_pu"] = [limits[bus][0] for bus in numbers]
+        built.net.bus.loc[numbers, "max_vm_pu"] = [limits[bus][1] for bus in numbers]
     try:
         if network_model == "dc":
             pp.rundcopp(built.net, numba=False)
@@ -231,7 +264,12 @@ def _handle_run_short_circuit(state: PandapowerState, args: dict[str, Any]) -> A
 
     state.require_built()
     assert state.document is not None
-    built = build_network(state.document, short_circuit=True)
+    raw_factor = args.get("rated_power_factor")
+    built = build_network(
+        state.document,
+        short_circuit=True,
+        rated_power_factor=None if raw_factor is None else float(raw_factor),
+    )
     if not built.generators:
         raise ElementValidationError(
             "no generator has a subtransient reactance, so the fault current cannot be calculated"
@@ -271,11 +309,7 @@ def _handle_run_short_circuit(state: PandapowerState, args: dict[str, Any]) -> A
         "method": _SHORT_CIRCUIT_METHOD,
         "prefault": "IEC 60909 equivalent voltage source; no pre-fault load flow",
         "buses": rows,
-        "notes": [
-            *built.notes,
-            "The IEC impedance correction takes a rated power factor of 0.85 for every "
-            "machine, since the case has none.",
-        ],
+        "notes": built.notes,
     }
     state.last_run = payload
     return payload

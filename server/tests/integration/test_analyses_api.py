@@ -61,6 +61,11 @@ def _session(
         client.delete(f"/api/sessions/{session_id}")
 
 
+def _all_ran(outcomes: list[dict[str, Any]]) -> None:
+    problems = [(row["engine"], row["problem"], row["notes"]) for row in outcomes if not row["ran"]]
+    assert problems == []
+
+
 def _run(
     client: TestClient,
     session_id: str,
@@ -134,7 +139,7 @@ def test_pflow_agrees_edits_reload_and_home_session_stays_usable(
     with _session(client) as session_id:
         first = _run(client, session_id, "pflow", list(_ENGINES))
         assert [row["engine"] for row in first["outcomes"]] == list(_ENGINES)
-        assert all(row["ran"] for row in first["outcomes"]), first["outcomes"]
+        _all_ran(first["outcomes"])
         reference = _voltages(first["outcomes"][0])
         for outcome in first["outcomes"][1:]:
             other = _voltages(outcome)
@@ -200,7 +205,7 @@ def test_pflow_agrees_edits_reload_and_home_session_stays_usable(
 def test_eigenvalues_and_short_time_domain_on_two_engines(client: TestClient) -> None:
     with _session(client, "kundur.raw", "kundur_gencls.dyr") as session_id:
         eig = _run(client, session_id, "eig", ["andes", "veragrid"])
-        assert all(row["ran"] for row in eig["outcomes"]), eig["outcomes"]
+        _all_ran(eig["outcomes"])
         assert eig["outcomes"][0]["document"]["tables"]["eig"]["eigenvalues"]
         assert eig["outcomes"][1]["document"]["tables"]["eig"]["eigenvalues"]
         assert eig["comparisons"][0]["eigenvalues"]
@@ -225,7 +230,7 @@ def test_eigenvalues_and_short_time_domain_on_two_engines(client: TestClient) ->
                 }
             ],
         )
-        assert all(row["ran"] for row in tds["outcomes"]), tds["outcomes"]
+        _all_ran(tds["outcomes"])
         for outcome in tds["outcomes"]:
             assert outcome["document"]["series"]
             assert max(series["t"][-1] for series in outcome["document"]["series"]) >= 0.49
@@ -292,7 +297,7 @@ def test_a_load_step_draws_the_power_it_names(client: TestClient, load_model: st
             )["outcomes"][0]
             for p in (load["p_mw"], load["p_mw"] + 200.0)
         ]
-        assert all(row["ran"] for row in runs), runs
+        _all_ran(runs)
         # A step to what the load draws already moves nothing.
         _, unmoved = _series(runs[0], "bus_v", "bus:7")
         _, moved = _series(runs[1], "bus_v", "bus:7")

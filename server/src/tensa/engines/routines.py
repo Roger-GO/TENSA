@@ -923,7 +923,15 @@ def _check_rows(option: Option, value: Any) -> None:
 
 
 #: What only one engine can be asked in a study, beside the options every engine of it takes.
-STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {}
+STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
+    ("pandapower", "protection"): (
+        Option(
+            "rated_power_factor", "Rated power factor of the machines", "number", minimum=0.01,
+            maximum=1.0, help="IEC 60909 corrects a machine's impedance by it. Left out, each "
+            "machine's largest active power over its rating.",
+        ),
+    ),
+}
 
 
 def check_options(

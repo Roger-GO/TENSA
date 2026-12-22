@@ -132,7 +132,11 @@ def run(state: PandapowerState, options: dict[str, Any]) -> Answer:
 
     # The network of the short-circuit study: every machine behind its subtransient
     # impedance, the one on the reference bus among them.
-    built = build_network(state.require_built().document, short_circuit=True)
+    built = build_network(
+        state.require_built().document,
+        short_circuit=True,
+        rated_power_factor=options["rated_power_factor"],
+    )
     fault_bus = _fault_bus(built, str(options["fault_bus"]))
     relays = _check_relays(built, options["relays"])
     if not any(row.in_service for row in built.generators):
@@ -142,8 +146,6 @@ def run(state: PandapowerState, options: dict[str, Any]) -> Answer:
         )
     notes = [
         *built.notes,
-        "The IEC impedance correction takes a rated power factor of 0.85 for every machine, "
-        "since the case has none.",
         "The voltage before the fault is the IEC maximum voltage factor; the load current is "
         "not part of what a relay sees.",
         "The relays are not directional, and no breaker opens before another relay trips.",

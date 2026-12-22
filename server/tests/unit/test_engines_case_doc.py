@@ -151,12 +151,22 @@ def test_extra_fields_are_forbidden() -> None:
 def test_what_the_case_does_not_give_is_null_never_a_default() -> None:
     bus = BusRecord(key="bus:1", number=1, type="pq")
     assert bus.vn_kv is None
+    assert bus.v_min_pu is None
+    assert bus.v_max_pu is None
     assert bus.area is None
     assert bus.zone is None
     document = CaseDocument(name="x")
     assert document.base_mva is None
     assert document.freq_hz is None
     assert document.tensa_case == TENSA_CASE_VERSION
+
+
+def test_bus_voltage_limits_must_be_ordered() -> None:
+    data = _minimal_document()
+    data["buses"][0]["v_min_pu"] = 1.06
+    data["buses"][0]["v_max_pu"] = 0.94
+    with pytest.raises(CaseDocumentError, match="v_min_pu 1.06 above v_max_pu 0.94"):
+        validate_case_document(data)
 
 
 def test_upgrade_returns_other_versions_unchanged() -> None:

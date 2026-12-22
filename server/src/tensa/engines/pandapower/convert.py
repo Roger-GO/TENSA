@@ -24,20 +24,28 @@ def _finite(value: Any) -> float | None:
     return number if math.isfinite(number) else None
 
 
-def _mismatch(net: Any, base_mva: float) -> float:
-    """The largest nodal mismatch of the current internal solution, in pu."""
-    ppc = net._ppc  # noqa: SLF001 - pandapower exposes its solution here
-    internal = ppc.get("internal", {}) if isinstance(ppc, dict) else {}
-    try:
-        ybus = internal["Ybus"]
-        sbus = np.asarray(internal["Sbus"], dtype=complex)
-        vm = np.asarray(internal["vm"], dtype=float)
-        va = np.asarray(internal["va"], dtype=float)
-        voltage = vm * np.exp(1j * va)
-        residual = sbus - voltage * np.conj(ybus @ voltage)
-        return float(np.max(np.abs(residual)) * base_mva)
-    except (KeyError, TypeError, ValueError, IndexError):
-        return math.nan
+def _mismatch(net: Any) -> float:
+    """The largest power left over at a bus in the solution, in pu of the system base: the
+    active one where it is given, and the reactive one where the voltage is not held.
+
+    It is worked out from the voltages the run ended with, whatever method found them: what
+    pandapower keeps of the run itself is an earlier run's for some of its methods.
+    """
+    from pandapower.pypower.idx_bus import BUS_TYPE, VA, VM
+    from pandapower.pypower.makeSbus import makeSbus
+    from pandapower.pypower.makeYbus import makeYbus
+
+    ppc = net._ppc  # noqa: SLF001 - pandapower keeps the solved network here
+    base, bus, gen = ppc["baseMVA"], ppc["bus"], ppc["gen"]
+    solved = np.isfinite(bus[:, VM].astype(float)) & np.isfinite(bus[:, VA].astype(float))
+    magnitude = np.where(solved, bus[:, VM].real, 0.0)
+    voltage = magnitude * np.exp(1j * np.radians(np.where(solved, bus[:, VA].real, 0.0)))
+    ybus = makeYbus(base, bus, ppc["branch"])[0]
+    left = makeSbus(base, bus, gen, vm=magnitude) - voltage * np.conj(ybus @ voltage)
+    kind = bus[:, BUS_TYPE].real
+    active = left.real[solved & (kind < 3)]
+    reactive = left.imag[solved & (kind == 1)]
+    return float(max(np.max(np.abs(part), initial=0.0) for part in (active, reactive)))
 
 
 def _iterations(net: Any) -> int:
@@ -262,7 +270,7 @@ def pflow_result(
     return PflowResult(
         converged=True,
         iterations=_iterations(net),
-        mismatch=_mismatch(net, built.base_mva) if not dc else 0.0,
+        mismatch=_mismatch(net) if not dc else 0.0,
         bus_voltages=bus_voltages,
         bus_angles=bus_angles,
         line_flows=line_flows,
@@ -289,7 +297,7 @@ def failed_pflow(built: BuiltNetwork) -> PflowResult:
     return PflowResult(
         converged=False,
         iterations=_iterations(built.net),
-        mismatch=_mismatch(built.net, built.base_mva),
+        mismatch=_mismatch(built.net),
         bus_voltages={},
         bus_angles={},
     )

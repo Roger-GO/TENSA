@@ -77,7 +77,7 @@ def test_kundur_electromechanical_modes_match_andes(
 ) -> None:
     reference = _positive_modes(_andes_modes(kundur_exchange))
     assert reference
-    actual = np.asarray([mode["frequency_hz"] for mode in kundur_eig["eigenvalues"]])
+    actual = np.asarray(kundur_eig["frequencies_hz"])
     for mode in reference:
         frequency = mode.imag / (2.0 * math.pi)
         assert np.min(np.abs(actual - frequency)) == pytest.approx(0.0, abs=1e-3)

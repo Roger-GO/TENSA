@@ -146,6 +146,21 @@ def build_case_document(
     area_slack: dict[int, int] = identity.area_slack_buses if identity is not None else {}
     slack_marked = set(area_slack.values())
 
+    voltage_limits: dict[int, tuple[float, float]] = {}
+    if document is not None:
+        raw_limits = document.get("voltage_limits", {})
+        if isinstance(raw_limits, Mapping):
+            for raw_bus, raw_pair in raw_limits.items():
+                bus_number = _int(raw_bus)
+                if bus_number is None or not isinstance(raw_pair, list) or len(raw_pair) != 2:
+                    continue
+                minimum = _float(raw_pair[0])
+                maximum = _float(raw_pair[1])
+                if minimum is not None and maximum is not None:
+                    voltage_limits[bus_number] = (minimum, maximum)
+    file_backed = case_path is not None and case_path.suffix.lower() in (".raw", ".m")
+    file_buses = set(identity.buses) if identity is not None else set()
+
     buses: list[BusRecord] = []
     for row in _rows(topology, "buses"):
         number = _int(row.get("number"))
@@ -163,6 +178,11 @@ def build_case_document(
             bus_type = "pv"
         else:
             bus_type = "pq"
+        pair = voltage_limits.get(number)
+        if not file_backed or number not in file_buses:
+            current_min = _float(row.get("v_min_pu"))
+            current_max = _float(row.get("v_max_pu"))
+            pair = (current_min, current_max) if current_min is not None and current_max is not None else None
         buses.append(
             BusRecord(
                 key=book.key_of("Bus", number) or bus_key(number),
@@ -172,6 +192,8 @@ def build_case_document(
                 type=bus_type,  # type: ignore[arg-type]
                 v_pu=_float(row.get("v_pu")),
                 angle_deg=math.degrees(angle_rad) if angle_rad is not None else None,
+                v_max_pu=pair[1] if pair is not None else None,
+                v_min_pu=pair[0] if pair is not None else None,
                 area=None,
                 zone=None,
                 area_slack=True if number in slack_marked else None,

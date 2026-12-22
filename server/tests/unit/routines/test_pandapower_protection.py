@@ -15,7 +15,7 @@ from tensa.engines.pandapower.runtime import pandapower_runtime
 from tensa.engines.routines import run_routine
 from tests._exchange import make_exchange
 
-_SINE = math.sqrt(1.0 - 0.85**2)  # of the power factor TENSA takes for every machine
+_SINE = math.sqrt(1.0 - 0.85**2)  # of the rated power factor the tests give
 
 
 def _bus(number: int, kind: str = "pq", vn_kv: float = 110.0) -> dict[str, Any]:
@@ -69,16 +69,18 @@ def _relay(**changes: Any) -> dict[str, Any]:
             "time_multiplier": 0.5, **changes}
 
 
-def _run(state: Any, relays: list[dict[str, Any]], fault_bus: str = "bus:2") -> dict[str, Any]:
-    return run_routine(
-        "pandapower",
-        state,
-        {"routine": "protection", "options": {"relays": relays, "fault_bus": fault_bus}},
-    )
+def _run(
+    state: Any,
+    relays: list[dict[str, Any]],
+    fault_bus: str = "bus:2",
+    factor: float | None = 0.85,
+) -> dict[str, Any]:
+    options = {"relays": relays, "fault_bus": fault_bus, "rated_power_factor": factor}
+    return run_routine("pandapower", state, {"routine": "protection", "options": options})
 
 
-def _kg(x_pu: float) -> float:
-    return 1.1 / (1.0 + x_pu * _SINE)
+def _kg(x_pu: float, sine: float = _SINE) -> float:
+    return 1.1 / (1.0 + x_pu * sine)
 
 
 @pytest.fixture(scope="module")
@@ -186,9 +188,24 @@ def test_every_branch_end_of_ieee14(ieee14: dict[str, Any]) -> None:
             time = 0.2 * 80.0 / ((current / 0.05) ** 2 - 1.0)
             assert row["trip_time_s"] == pytest.approx(time, rel=1e-4)
     study = pandapower_runtime().dispatch(
-        state, "run_short_circuit", {"buses": ["bus:4"]}, None, None, None
+        state, "run_short_circuit", {"buses": ["bus:4"], "rated_power_factor": 0.85}, None, None, None
     )
     assert study["buses"][0]["ik_ka"] == pytest.approx(total, rel=1e-6)
+
+
+def test_the_power_factor_of_each_machine_comes_from_the_case() -> None:
+    document = _document()
+    document["generators"] = [_machine(1, 0.1, unit=1), _machine(1, 0.4, 60.0, unit=2)]
+    state = _state(document)
+    with pytest.raises(ElementValidationError, match="rated power factor is unknown"):
+        _run(state, [_relay()], factor=None)
+    # cos phi of 0.6 and 0.8, so sin phi of 0.8 and 0.6.
+    for unit, p_max in zip(document["generators"], (60.0, 48.0), strict=True):
+        unit["op"] = {"p_max_mw": p_max}
+    answer = _run(_state(document), [_relay()], factor=None)
+    together = 1.0 / (_kg(0.1, 0.8) * 0.1) + 0.6 / (_kg(0.4, 0.6) * 0.4)
+    expected = 1.1 / (1.0 / together + 0.1) * 100.0 / math.sqrt(3.0) / 110.0
+    assert answer["tables"]["relays"][0]["current_ka"] == pytest.approx(expected, rel=1e-6)
 
 
 def test_two_different_machines_on_one_bus_keep_their_own_correction() -> None:

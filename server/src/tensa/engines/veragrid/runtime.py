@@ -67,7 +67,14 @@ def _handle_run_dcpf(state: VeraGridState, args: dict[str, Any]) -> Any:
 def _handle_run_opf(state: VeraGridState, args: dict[str, Any]) -> Any:
     _exchange, document, _grid, _keys = state.require()
     grid, keys = state.fresh_grid(for_opf=True)
-    return run_opf(grid, keys, document, network_model=str(args.get("network_model", "dc")))
+    return run_opf(
+        grid,
+        keys,
+        document,
+        network_model=str(args.get("network_model", "dc")),
+        v_min_pu=args.get("v_min_pu"),
+        v_max_pu=args.get("v_max_pu"),
+    )
 
 
 def _handle_run_short_circuit(state: VeraGridState, args: dict[str, Any]) -> Any:

@@ -104,7 +104,13 @@ _BUILT_IN: tuple[Analysis, ...] = (
         True,
         "Operation",
         "The cheapest output of the generators that the network allows.",
-        (Option("network_model", "Network model", "choice", default="dc", choices=("dc", "ac")),),
+        (
+            Option("network_model", "Network model", "choice", default="dc", choices=("dc", "ac")),
+            Option("v_min_pu", "Lowest voltage where the case gives none", "number", "pu",
+                   minimum=0.0, help="For an AC network. The case's own limits come first."),
+            Option("v_max_pu", "Highest voltage where the case gives none", "number", "pu",
+                   minimum=0.0, help="For an AC network. The case's own limits come first."),
+        ),
     ),
     Analysis(
         "short_circuit",
@@ -194,6 +200,17 @@ for _engine in ("pandapower", "veragrid"):
             help="Every generator in service covers a part of the losses, not the reference alone.",
         ),
     )
+ENGINE_OPTIONS[("pandapower", "short_circuit")] = (
+    Option(
+        "rated_power_factor",
+        "Rated power factor of the machines",
+        "number",
+        minimum=0.01,
+        maximum=1.0,
+        help="IEC 60909 corrects a machine's impedance by it. Left out, each machine's "
+        "largest active power over its rating.",
+    ),
+)
 ENGINE_OPTIONS.update(STUDY_ENGINE_OPTIONS)
 ENGINE_OPTIONS.update(
     {
