@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from tensa.engines.case_doc import CaseDocument
+from tensa.engines.routines import ROUTINES, Option
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,11 @@ class Analysis:
     engines: tuple[str, ...]
     needs: tuple[str, ...]
     comparable: bool
+    group: str = ""
+    description: str = ""
+    options: tuple[Option, ...] = ()
+    #: Whether it is a study of ``engines/routines.py``, which the op ``run_routine`` runs.
+    study: bool = False
 
 
 @dataclass(frozen=True)
@@ -42,13 +48,22 @@ class Readiness:
     comparable: bool
 
 
-ANALYSES: tuple[Analysis, ...] = (
+_BUILT_IN: tuple[Analysis, ...] = (
     Analysis(
         "pflow",
         "Power flow",
         ("andes", "sienna", "pandapower", "veragrid"),
         ("network",),
         True,
+        "Power flow",
+        "The voltage of every bus and the flow of every branch.",
+        (
+            Option("enforce_q_limits", "Hold generators to their reactive limits", "flag", default=False),
+            Option("tolerance", "Tolerance", "number", "pu", minimum=1e-14, maximum=1.0,
+                   help="Left out, the engine's own."),
+            Option("max_iterations", "Most iterations", "integer", minimum=1, maximum=10000,
+                   help="Left out, the engine's own."),
+        ),
     ),
     Analysis(
         "dcpf",
@@ -56,6 +71,8 @@ ANALYSES: tuple[Analysis, ...] = (
         ("sienna", "pandapower", "veragrid"),
         ("network",),
         True,
+        "Power flow",
+        "Angles and active power alone, with every voltage at 1 per unit.",
     ),
     Analysis(
         "eig",
@@ -63,6 +80,8 @@ ANALYSES: tuple[Analysis, ...] = (
         ("andes", "sienna", "veragrid"),
         ("network", "dynamics"),
         True,
+        "Dynamics",
+        "The modes of the system around its power flow, with their damping.",
     ),
     Analysis(
         "tds",
@@ -70,6 +89,12 @@ ANALYSES: tuple[Analysis, ...] = (
         ("andes", "sienna", "veragrid"),
         ("network", "dynamics"),
         True,
+        "Dynamics",
+        "How the machines and voltages move through a disturbance.",
+        (
+            Option("t_end", "End time", "number", "s", default=10.0, minimum=1e-3),
+            Option("step", "Step", "number", "s", default=1 / 120, minimum=1e-6),
+        ),
     ),
     Analysis(
         "opf",
@@ -77,6 +102,9 @@ ANALYSES: tuple[Analysis, ...] = (
         ("sienna", "pandapower", "veragrid"),
         ("network", "costs"),
         True,
+        "Operation",
+        "The cheapest output of the generators that the network allows.",
+        (Option("network_model", "Network model", "choice", default="dc", choices=("dc", "ac")),),
     ),
     Analysis(
         "short_circuit",
@@ -84,6 +112,13 @@ ANALYSES: tuple[Analysis, ...] = (
         ("pandapower", "veragrid"),
         ("network", "machine-impedance"),
         True,
+        "Faults",
+        "The initial current of a three-phase fault at each bus.",
+        (
+            Option("buses", "Buses", "keys", help="Left out, every bus."),
+            Option("r_fault_pu", "Fault resistance", "number", "pu", default=0.0, minimum=0.0),
+            Option("x_fault_pu", "Fault reactance", "number", "pu", default=0.0, minimum=0.0),
+        ),
     ),
     Analysis(
         "matrices",
@@ -91,12 +126,66 @@ ANALYSES: tuple[Analysis, ...] = (
         ("sienna", "pandapower", "veragrid"),
         ("network",),
         True,
+        "Data",
+        "How a transfer or an outage moves the flows, or the bus admittances.",
+        (
+            Option("kind", "Matrix", "choice", default="ptdf", choices=("ptdf", "lodf", "ybus")),
+        ),
     ),
-    Analysis("cpf", "Continuation power flow", ("andes",), ("network",), False),
-    Analysis("se", "State estimation", ("andes",), ("network",), False),
-    Analysis("uc", "Unit commitment", ("sienna",), ("network", "costs"), False),
-    Analysis("sim", "Two-stage day", ("sienna",), ("network", "costs"), False),
 )
+
+ANALYSES: tuple[Analysis, ...] = _BUILT_IN + tuple(
+    Analysis(
+        item.routine,
+        item.label,
+        item.engines,
+        item.needs,
+        item.comparable,
+        item.group,
+        item.description,
+        item.options,
+        study=True,
+    )
+    for item in ROUTINES
+)
+
+#: What only one engine can be asked, beside the options every engine of a routine takes.
+ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
+    (engine, "pflow"): (
+        Option("method", "Solution method", "choice", default=methods[0], choices=methods),
+    )
+    for engine, methods in {
+        "andes": ("newton", "dishonest_newton", "newton_krylov"),
+        "sienna": (
+            "newton",
+            "trust_region",
+            "levenberg_marquardt",
+            "robust_homotopy",
+            "gradient_descent",
+        ),
+        "pandapower": (
+            "newton",
+            "iwamoto",
+            "backward_forward_sweep",
+            "gauss_seidel",
+            "fast_decoupled_bx",
+            "fast_decoupled_xb",
+        ),
+        "veragrid": (
+            "newton",
+            "newton_predictor_corrector",
+            "iwamoto",
+            "levenberg_marquardt",
+            "powell_dog_leg",
+            "gauss_newton",
+            "fast_decoupled",
+            "decoupled_lu",
+            "gauss_seidel",
+            "holomorphic_embedding",
+            "linear_ac",
+        ),
+    }.items()
+}
 
 _BY_ROUTINE = {item.routine: item for item in ANALYSES}
 
@@ -149,7 +238,9 @@ def _costs_missing(document: CaseDocument) -> Missing | None:
     ]
     if not incomplete:
         return None
-    names = ", ".join(incomplete)
+    names = ", ".join(incomplete[:5])
+    if len(incomplete) > 5:
+        names += f" and {len(incomplete) - 5} more"
     return Missing(
         "costs",
         f"These generators have no cost curve or no power limits: {names}. Open the case "
@@ -171,6 +262,27 @@ def _impedance_missing(document: CaseDocument) -> Missing | None:
     )
 
 
+def _ratings_missing(document: CaseDocument) -> Missing | None:
+    """A limit study needs the rating of at least one branch in service."""
+    if any(b.in_service and b.rate_a_mva for b in (*document.lines, *document.transformers)):
+        return None
+    return Missing(
+        "ratings",
+        "No branch in service has a rating, so there is no limit to study. Give the "
+        "branches their rating (rate_a).",
+    )
+
+
+def _areas_missing(document: CaseDocument) -> Missing | None:
+    """A transfer is between areas, so the buses have to be in two of them."""
+    if len({bus.area for bus in document.buses if bus.area is not None}) > 1:
+        return None
+    return Missing(
+        "areas",
+        "All buses are in one area, and a transfer is between two. Give the buses their areas.",
+    )
+
+
 def readiness(document: CaseDocument) -> list[Readiness]:
     """The readiness of every analysis, in the table's order.
 
@@ -182,6 +294,8 @@ def readiness(document: CaseDocument) -> list[Readiness]:
         "dynamics": _dynamics_missing,
         "costs": _costs_missing,
         "machine-impedance": _impedance_missing,
+        "ratings": _ratings_missing,
+        "areas": _areas_missing,
     }
     answer: list[Readiness] = []
     for item in ANALYSES:

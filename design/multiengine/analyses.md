@@ -76,22 +76,31 @@ document, VeraGrid reads `raw` and `dyr`, and `matpower` for `opf`.
 | `opf` | sienna, pandapower, veragrid | network, costs | yes |
 | `short_circuit` | pandapower, veragrid | network, machine-impedance | yes |
 | `matrices` | sienna, pandapower, veragrid | network | yes |
-| `cpf` | andes | network | no |
-| `se` | andes | network | no |
-| `uc` | sienna | network, costs | no |
-| `sim` | sienna | network, costs | no |
 
 Needs: `network` is a bus, a branch or a generator beyond a bare bus, and one generator in
 service; `dynamics` is a dynamic record of role machine or plant for at least one generator
 in service; `costs` is `op.cost`, `op.p_min_mw` and `op.p_max_mw` on every generator in
 service; `machine-impedance` is a subtransient reactance for at least one generator in
-service (`GeneratorRecord.x_subtransient_pu`, on the machine base).
+service (`GeneratorRecord.x_subtransient_pu`, on the machine base); `ratings` is a rating on
+at least one branch in service; `areas` is buses in two areas.
+
+These seven have an op of their own. Every other analysis is a **study**: a row of
+`ROUTINES` in `engines/routines.py`, answered by the one op `run_routine` (section 10). The
+list a user sees is both, in the order of `ANALYSES`.
 
 `GET /sessions/{id}/analyses` answers `{"analyses": [...]}`, for each routine in the table's order:
 
-    {"routine", "label", "ready": bool, "missing": [{"need", "detail"}],
-     "comparable": bool,
-     "engines": [{"engine", "available": bool, "reason": str | null}]}
+    {"routine", "label", "group", "description", "study": bool,
+     "ready": bool, "missing": [{"need", "detail"}], "comparable": bool,
+     "options": [<option>],
+     "engines": [{"engine", "available": bool, "reason": str | null, "options": [<option>]}],
+     "summary": [<column>], "tables": [<table>], "curves": [<curves>]}
+
+An option is `{"name", "label", "kind", "unit", "default", "required", "minimum", "maximum",
+"choices", "help", "columns"}` with the kinds of `OptionKind`; the client draws its form from
+them and knows no analysis by name. The options of an engine (`ENGINE_OPTIONS`, for example
+the solution method of its power flow) are the ones only that engine takes. `summary`,
+`tables` and `curves` say what a study answers, and are empty for the seven others.
 
 `missing` is empty when `ready`. `detail` is one plain sentence that says what the case
 lacks and how to add it, for example "The case has no dynamic models. Open it with its
@@ -102,7 +111,8 @@ with `available: false` and the reason, which holds the command that installs it
 
 `POST /sessions/{id}/analyses` takes
 
-    {"routine", "engines": [str, ...], "options": {}, "load_model": null | "impedance" | "power",
+    {"routine", "engines": [str, ...], "options": {}, "engine_options": {"<engine>": {}},
+     "load_model": null | "impedance" | "power",
      "disturbances": null | [study disturbance], "tolerances": {}}
 
 `disturbances: null` means what acts in the open case: the case's own events (the
@@ -119,10 +129,13 @@ problem beside the others' results and never hides them. The status is 200 when 
 request was well formed, even if every engine failed; 422 for a routine or an engine that
 is not in the table, or for a case that is not ready, with the `missing` list.
 
-Options, the same for every engine: `pflow` `tolerance`, `max_iterations`,
-`enforce_q_limits` (default false); `tds` `t_end`, `step`; `opf` `network_model` (`dc` or
-`ac`); `short_circuit` `buses` (keys, all of them when left out), `r_fault_pu`,
-`x_fault_pu`; `matrices` `kind` (`ptdf`, `lodf`, `ybus`).
+`options` hold for every engine and `engine_options` for one; both are checked with
+`check_values` before anything starts, and one that does not fit is a 422 that names it.
+`engine_options` of an engine that is not asked is a 422 as well.
+
+The document of a study has its answer in `tables.study`, as `finish` made it. Its
+comparison is `{"engine", "study": <answer of compare_answers>}` in place of the compare
+document of the seven others.
 
 ## 7. Worker ops of the analysis engines
 
@@ -186,3 +199,23 @@ Measured with pandapower 3.5.6 and VeraGridEngine 7.0.4 against ANDES 2.0.0.
   and TGOV1 0.6468 Hz against 0.6473, IEEE 14 within 0.03 rad/s) and so does a cleared
   fault on Kundur (relative angles within 2 degrees at a 1/120 s step).
 - VeraGrid's first power flow takes about 20 s, while numba compiles.
+
+## 10. The studies
+
+`engines/routines.py` holds them as data: `Routine` has the engines, needs, options and the
+summary, tables and curves of the answer. The op `run_routine` of every engine takes
+`{"routine", "options"}`, checks the options, calls `run(state, options) -> Answer` of
+`engines/<engine>/routines/<routine>.py` and holds the answer to the row with `finish`:
+
+    {"routine", "method", "converged", "status", "summary": {name: value},
+     "tables": {name: [{column: value}]},
+     "curves": {name: {"x": [], "lines": {<key>: []}}}, "notes": [str]}
+
+A value that is not finite, or that the engine does not give, is null. Engines that have the
+same study answer the same tables with the same units, so any of them can stand in for
+another, and `compare_answers` compares two of them: per quantity the largest and the RMS
+difference, the rows only one has, and what the two answer differently. Curves are read on
+the first one's axis.
+
+An option a study needs and the case cannot give (zero-sequence ratios, failure rates, a
+load profile) is `required`. No engine fills one in.

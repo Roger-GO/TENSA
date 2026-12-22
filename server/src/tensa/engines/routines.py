@@ -282,6 +282,22 @@ ROUTINES: tuple[Routine, ...] = (
         curves=(Curves("dispatch", "Output of the units", "Time", "h", "MW"),),
     ),
     Routine(
+        "sim", "Day-ahead and real-time operation", "Operation", ("sienna",), ("network", "costs"),
+        "A day-ahead unit commitment, then a dispatch every 15 minutes that is held to it.",
+        options=(
+            Option("load_profile", "Load profile", "numbers", "pu", required=True, minimum=0.0,
+                   help="96 values, one for each 15 minutes of the day."),
+            Option("network_model", "Network model", "choice", default="copper_plate",
+                   choices=("copper_plate", "dc", "ptdf")),
+        ),
+        summary=(Column("day_ahead_cost_usd", "Day-ahead cost", unit="$"),
+                 Column("real_time_cost_usd", "Real-time cost", unit="$")),
+        tables=(Table("commitment", "Day-ahead commitment", ("key", "hour"), (
+            _key("Generator"), Column("hour", "Hour", unit="1"), Column("on", "On", "flag"),
+            Column("p_mw", "Output", unit="MW"))),),
+        curves=(Curves("real_time", "Real-time output of the units", "Time", "h", "MW"),),
+    ),
+    Routine(
         "transfer_capacity", "Available transfer capacity", "Security", ("veragrid",),
         ("network", "ratings", "areas"),
         "How much more one area can send to another before a branch is full.",
@@ -576,19 +592,27 @@ def _check_rows(option: Option, value: Any) -> None:
 
 def check_options(item: Routine, given: Mapping[str, Any]) -> dict[str, Any]:
     """``given`` checked against the study's options, with the defaults filled in."""
-    known = {option.name for option in item.options}
+    return check_values(item.label, item.options, given)
+
+
+def check_values(
+    label: str, options: tuple[Option, ...], given: Mapping[str, Any]
+) -> dict[str, Any]:
+    """``given`` checked against ``options``, with the defaults filled in and null for what
+    was left out. ``label`` is what the options belong to, for the refusal."""
+    known = {option.name for option in options}
     unknown = sorted(set(given) - known)
     if unknown:
-        raise ElementValidationError(f"{item.label} has no option {unknown[0]!r}")
+        raise ElementValidationError(f"{label} has no option {unknown[0]!r}")
     answer: dict[str, Any] = {}
-    for option in item.options:
+    for option in options:
         value = given.get(option.name)
         if value is None:
             value = option.default
         if value is None or (option.required and value == []):
             if option.required:
                 raise ElementValidationError(
-                    f"{item.label} needs {option.name} ({option.label}); the case does not have it"
+                    f"{label} needs {option.name} ({option.label}); the case does not have it"
                 )
             answer[option.name] = None
             continue
@@ -831,6 +855,7 @@ __all__ = [
     "Routine",
     "Table",
     "check_options",
+    "check_values",
     "compare_answers",
     "finish",
     "routine",
