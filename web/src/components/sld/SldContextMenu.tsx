@@ -437,7 +437,7 @@ export function SldContextMenuBody({
     addDisturbance(spec);
     toast.success(disturbanceSummary(spec), {
       description:
-        'Added to Disturbances in the left sidebar (Project tab). It applies the next time you run TDS.',
+        'Added to Disturbances in the time-domain setup (Analysis tab). It applies in the next time-domain run.',
     });
   };
 

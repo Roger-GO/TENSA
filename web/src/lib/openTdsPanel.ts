@@ -1,6 +1,6 @@
-import { useLayoutStore } from '@/store/layout';
+import { openSessionAnalysis } from '@/lib/selectRoutine';
 
-/** Open the time-domain settings in the Analysis tab of the right sidebar. */
+/** Open the settings of a time-domain run in the Analysis tab. */
 export function openTdsPanel(): void {
-  useLayoutStore.getState().showRightSidebarTab('analysis');
+  openSessionAnalysis('tds');
 }

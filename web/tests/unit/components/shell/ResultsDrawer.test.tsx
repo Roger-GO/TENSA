@@ -35,16 +35,12 @@ vi.mock('@/components/plots/VariableTreePicker', () => ({
 vi.mock('@/components/plots/ResponseMetricsPanel', () => ({
   ResponseMetricsPanel: () => <div data-testid="metrics-stub" />,
 }));
-vi.mock('@/components/analyses/PflowResults', () => ({
+vi.mock('@/components/pflow/PflowPanel', () => ({
   PflowResults: () => <div data-testid="pflow-results-stub" />,
 }));
-vi.mock('@/components/analyses/EigResults', () => ({
+vi.mock('@/components/analyze/AnalyzePanel', () => ({
   EigResults: () => <div data-testid="eig-results-stub" />,
-}));
-vi.mock('@/components/analyses/CpfResults', () => ({
   CpfResults: () => <div data-testid="cpf-results-stub" />,
-}));
-vi.mock('@/components/analyses/SeResults', () => ({
   SeResults: () => <div data-testid="se-results-stub" />,
 }));
 
@@ -76,7 +72,7 @@ describe('Results bar', () => {
       'Eigenvalues',
       'CPF',
       'State estimation',
-      'By engine',
+      'Analyses',
       'Violations',
       'Activity',
       'Messages',

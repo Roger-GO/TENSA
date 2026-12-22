@@ -23,6 +23,7 @@
  * server there are no chunks to look at.
  */
 import { test, expect, type Page } from './fixtures';
+import { openAnalysis } from './workbench';
 
 const CASE_FILE = 'ieee14_full.xlsx';
 const BUS_COUNT = 14;
@@ -70,7 +71,7 @@ function watchAssets(page: Page): Map<string, AssetHeaders> {
   return assets;
 }
 
-test('the first load fetches the entry chunks; the diagram and the Analysis tab load when used', async ({
+test('the first load fetches the entry chunks; the diagram and the forms of the analyses load when used', async ({
   page,
 }) => {
   const assets = watchAssets(page);
@@ -88,8 +89,9 @@ test('the first load fetches the entry chunks; the diagram and the Analysis tab 
   for (const later of [
     'SldCanvas',
     'vendor-flow',
-    'AnalysisTab',
     'AnalyzePanel',
+    'PflowPanel',
+    'AnalysisResultsPanel',
     'arrow',
     'CommandPalette',
     'LinesGrid',
@@ -121,26 +123,18 @@ test('the first load fetches the entry chunks; the diagram and the Analysis tab 
   expect(assets.has('SldCanvas')).toBe(true);
   // React Flow is a chunk of its own, fetched with the diagram that draws with it.
   expect(assets.has('vendor-flow')).toBe(true);
-  expect(assets.has('AnalysisTab')).toBe(false);
 
   // ---- open another table: its chunk arrives ---------------------------------
   await page.getByTestId('bottom-drawer-tab-lines').click();
   await expect.poll(() => assets.has('LinesGrid')).toBe(true);
   expect(assets.has('ShuntsGrid')).toBe(false);
 
-  // ---- open the Analysis tab: its chunk arrives, the views inside wait ------
-  await page.getByTestId('bottom-drawer-tab-analysis').click();
-  await expect(page.getByTestId('analysis-tab')).toBeVisible();
-  expect(assets.has('AnalysisTab')).toBe(true);
-  expect(assets.has('AnalyzePanel')).toBe(false);
-
-  // The PF view (options and summary) is a chunk of its own, fetched with its sub-tab.
-  expect(assets.has('PflowPanel')).toBe(false);
-  await page.getByTestId('analysis-sub-tab-pf').click();
+  // ---- pick an analysis: the form of each arrives when it is picked ---------
+  await openAnalysis(page, 'pflow');
   await expect.poll(() => assets.has('PflowPanel')).toBe(true);
   expect(assets.has('AnalyzePanel')).toBe(false);
 
-  await page.getByTestId('analysis-sub-tab-eig').click();
+  await openAnalysis(page, 'eig');
   await expect.poll(() => assets.has('AnalyzePanel')).toBe(true);
 
   // ---- every asset is immutable, and the big scripts are compressed ---------
@@ -156,7 +150,7 @@ test('the first load fetches the entry chunks; the diagram and the Analysis tab 
     'vendor-panels',
     'SldCanvas',
     'vendor-flow',
-    'AnalysisTab',
+    'AnalyzePanel',
   ]) {
     expect(assets.get(name)?.contentEncoding, `${name} content-encoding`).toBe('gzip');
   }
