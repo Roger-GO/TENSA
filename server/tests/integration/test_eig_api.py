@@ -405,20 +405,24 @@ async def test_eig_load_model_impedance_is_what_andes_does(
 
 
 @pytest.mark.integration
-async def test_eig_load_model_power_is_refused_on_andes(
+async def test_eig_load_model_power_moves_the_modes_on_andes(
     client: httpx.AsyncClient,
 ) -> None:
+    """Constant power gives the loads no share in the damping, so the modes differ. A load
+    model that the PQ loads of ANDES have no parts for is refused."""
     sid = await _create_session_and_load(client, "ieee14.raw", "ieee14.dyr")
     pf = await client.post(f"/api/sessions/{sid}/pflow", json={})
     assert pf.status_code == 200, pf.text
-    for value in ("power", "as-case"):
+    modes = []
+    for value in ("impedance", "power", "impedance"):
         resp = await client.post(f"/api/sessions/{sid}/eig", json={"load_model": value})
-        assert resp.status_code == 422, resp.text
-        assert (
-            "the ANDES engine converts loads to constant impedance for the "
-            f"eigenvalue analysis; load_model {value} is not available with it"
-            in resp.json()["detail"]
-        )
+        assert resp.status_code == 200, resp.text
+        modes.append(sorted(z["real"] for z in resp.json()["eigenvalues"]))
+    assert modes[0] == pytest.approx(modes[2], abs=1e-6)
+    assert max(abs(a - b) for a, b in zip(modes[0], modes[1], strict=True)) > 1e-3
+    resp = await client.post(f"/api/sessions/{sid}/eig", json={"load_model": "as-case"})
+    assert resp.status_code == 422, resp.text
+    assert "'impedance' and 'power'" in resp.json()["detail"]
 
 
 @pytest.mark.integration
