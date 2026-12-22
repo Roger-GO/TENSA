@@ -37,12 +37,17 @@ class Column:
 
 @dataclass(frozen=True)
 class Table:
-    """A table of an answer. ``by`` names the columns that tell its rows apart."""
+    """A table of an answer. ``by`` names the columns that tell its rows apart.
+
+    An ``optional`` table is one that only some engines, or some methods, have rows for: an
+    answer that leaves it out has it empty.
+    """
 
     name: str
     label: str
     by: tuple[str, ...]
     columns: tuple[Column, ...]
+    optional: bool = False
 
 
 @dataclass(frozen=True)
@@ -539,6 +544,9 @@ ROUTINES: tuple[Routine, ...] = (
             Table("buses", "Kept buses", ("key",), (
                 _key("Bus"), Column("p_mw", "Added load", unit="MW"), Column("q_mvar", "Added reactive load", unit="MVAr"),
                 Column("v_pu", "Voltage", unit="pu"), Column("v_before_pu", "Voltage before", unit="pu"))),
+            Table("generators", "Units moved to a kept bus", ("key",), (
+                _key("Generator"), Column("bus", "Now at", "key"),
+                Column("p_mw", "Output", unit="MW")), optional=True),
         ),
     ),
     Routine(
@@ -923,7 +931,17 @@ def _check_rows(option: Option, value: Any) -> None:
 
 
 #: What only one engine can be asked in a study, beside the options every engine of it takes.
-STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {}
+STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
+    ("veragrid", "equivalent"): (
+        Option("reduction", "Way of reducing", "choice", default="ward",
+               choices=("ward", "di_shi", "ptdf", "ptdf_projected"),
+               help="ward adds branches and loads. di_shi adds them and moves the units to kept "
+                    "buses. The two of ptdf keep the DC flows with injections alone."),
+        Option("share_slack", "Share the imbalance", "flag", default=False,
+               help="For ptdf_projected: every bus that holds a voltage takes a part of the "
+                    "difference between generation and load, not the reference alone."),
+    ),
+}
 
 
 def check_options(
@@ -1034,7 +1052,7 @@ def finish(item: Routine, answer: Answer) -> dict[str, Any]:
     }
     tables: dict[str, list[dict[str, Any]]] = {}
     for table in item.tables:
-        if answer.converged and table.name not in answer.tables:
+        if answer.converged and table.name not in answer.tables and not table.optional:
             raise AndesAppError(f"{item.routine} left out its table {table.name}")
         rows = [_cells(table.columns, row, table.name) for row in answer.tables.get(table.name, [])]
         marks = [tuple(row[name] for name in table.by) for row in rows]
