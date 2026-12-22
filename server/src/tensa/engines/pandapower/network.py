@@ -178,20 +178,11 @@ def _add_generator(
             limits["max_p_mw"] = generator.op.p_max_mw
 
     if short_circuit:
-        # An ext_grid is an external network equivalent, not a synchronous
-        # machine. Every contributing IEC machine is therefore a gen or sgen.
-        if bus_type == "pq":
-            index = pp.create_sgen(net, q_mvar=q_mvar, **common, **machine)
-            table = "sgen"
-        else:
-            index = pp.create_gen(
-                net,
-                vm_pu=vm_pu,
-                slack=is_ref and first_ref,
-                **common,
-                **machine,
-            )
-            table = "gen"
+        # An ext_grid is an external network equivalent, not a synchronous machine, and an
+        # sgen a current source with data no case holds. A machine feeds a fault through its
+        # subtransient impedance whether or not it holds a voltage, so each one is a gen.
+        index = pp.create_gen(net, vm_pu=vm_pu, slack=is_ref and first_ref, **common, **machine)
+        table = "gen"
     elif is_ref and first_ref:
         index = pp.create_ext_grid(
             net,
@@ -285,6 +276,29 @@ def _add_charging(built: BuiltNetwork, row: BranchRow, at_from: float, at_to: fl
             in_service=row.in_service,
             name=f"{row.key} charging",
         )
+
+
+def _share_correction(built: BuiltNetwork) -> None:
+    """Make pandapower correct each machine of a bus by its own IEC 60909 factor.
+
+    It keeps one factor K_G for each bus, the last machine's, and divides the admittance of
+    them all by it, which is 12 % off for two equal machines of 0.1 and 0.4 pu. K_G is
+    proportional to 1 / (1 + x sin(phi)) on one bus, so the other machines' ratings are
+    scaled by the ratio of the factors, which gives the sum the standard asks for.
+    """
+    gens = built.net.gen
+    if gens.empty:
+        return
+    running = gens[gens["in_service"].astype(bool)]
+    sine = math.sqrt(1.0 - _RATED_COS_PHI**2)
+    for _bus, machines in running.groupby("bus"):
+        if len(machines) < 2:
+            continue
+        last = 1.0 + float(machines["xdss_pu"].iloc[-1]) * sine
+        for index, reactance in machines["xdss_pu"].items():
+            scale = (1.0 + float(reactance) * sine) / last
+            gens.at[index, "sn_mva"] *= scale
+            gens.at[index, "rdss_ohm"] /= scale
 
 
 def build_network(document: CaseDocument, *, short_circuit: bool = False) -> BuiltNetwork:
@@ -429,6 +443,8 @@ def build_network(document: CaseDocument, *, short_circuit: bool = False) -> Bui
         if built.buses[generator.bus].type == "ref":
             ref_seen.add(generator.bus)
         _add_generator(built, generator, first_ref=first_ref, short_circuit=short_circuit)
+    if short_circuit:
+        _share_correction(built)
 
     for load in document.loads:
         fractions = load.zip
