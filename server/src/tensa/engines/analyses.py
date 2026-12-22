@@ -7,7 +7,8 @@ be answered by the server process without starting a worker.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.routines import ROUTINES, Option
@@ -27,6 +28,9 @@ class Analysis:
     options: tuple[Option, ...] = ()
     #: Whether it is a study of ``engines/routines.py``, which the op ``run_routine`` runs.
     study: bool = False
+    #: What the analysis needs on the machine beside an engine's own package, by engine
+    #: (``registry.routine_unavailable_reason`` checks it).
+    requires: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -145,6 +149,7 @@ ANALYSES: tuple[Analysis, ...] = _BUILT_IN + tuple(
         item.description,
         item.options,
         study=True,
+        requires=item.requires,
     )
     for item in ROUTINES
 )

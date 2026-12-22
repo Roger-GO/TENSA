@@ -48,6 +48,7 @@ _WHEEL_FILES = {
     "tensa/engines/sienna/julia/TensaSiennaDyn.jl": "module TensaSiennaDyn end",
     "tensa/engines/sienna/julia/TensaSiennaNet.jl": "module TensaSiennaNet end",
     "tensa/engines/sienna/julia/TensaSiennaOps.jl": "module TensaSiennaOps end",
+    "tensa/engines/pandapower/julia/TensaPowerModels.jl": "module TensaPowerModels end",
     "tensa-{v}.dist-info/licenses/LICENSE": "license",
 }
 _SDIST_FILES = {
@@ -63,6 +64,7 @@ _SDIST_FILES = {
     "src/tensa/engines/sienna/julia/TensaSiennaDyn.jl": "module TensaSiennaDyn end",
     "src/tensa/engines/sienna/julia/TensaSiennaNet.jl": "module TensaSiennaNet end",
     "src/tensa/engines/sienna/julia/TensaSiennaOps.jl": "module TensaSiennaOps end",
+    "src/tensa/engines/pandapower/julia/TensaPowerModels.jl": "module TensaPowerModels end",
     "LICENSE": "license",
     "hatch_build.py": "",
     "pyproject.toml": "",
@@ -430,6 +432,7 @@ _SIENNA = (
     "engines/sienna/julia/TensaSiennaDyn.jl",
     "engines/sienna/julia/TensaSiennaNet.jl",
     "engines/sienna/julia/TensaSiennaOps.jl",
+    "engines/pandapower/julia/TensaPowerModels.jl",
 )
 
 

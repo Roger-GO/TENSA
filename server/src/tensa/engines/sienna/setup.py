@@ -47,10 +47,10 @@ STAMP = ".tensa-sienna-ready"
 # precompiling on its own, so it happens once, in the step that says so).
 INSTALL_CODE = "using Pkg; Pkg.instantiate(); Pkg.precompile()"
 # What the second runs: include each module named by the arguments, in order
-# (the first is TensaSienna, which the other three import), and print the
-# versions it reports, as one line of JSON. Every module is loaded, so a
-# stamp is never written where the dynamics, network or operations module
-# would fail at its first use.
+# (the first is TensaSienna, which the other Sienna modules import), and print
+# the versions it reports, as one line of JSON. Every module is loaded, the one
+# of the pandapower engine's optimisation studies too, so a stamp is never
+# written where one of them would fail at its first use.
 CHECK_CODE = "foreach(include, ARGS); print(TensaSienna.versions_json())"
 
 _JULIA_VERSION_LINE = re.compile(r'^\s*julia_version\s*=\s*"(\d+)\.(\d+)(?:\.\d+)?')
@@ -181,6 +181,7 @@ def setup_sienna(
         environment.dynamics_module_path(),
         environment.network_module_path(),
         environment.ops_module_path(),
+        environment.powermodels_module_path(),
     ]
 
     resolved = manifest_julia_version(packaged_manifest)
