@@ -294,7 +294,7 @@ describe('<DraftInspector />', () => {
     ]);
     // The sentence every place locked by a run has, and what becomes of the draft.
     expect(screen.getByTestId('form-blocked')).toHaveTextContent(
-      'A run has fixed the system. Reset run lets you edit again; the result stays in Analysis > Compare and in Run history. The draft is kept meanwhile.',
+      'A run has fixed the system. Reset run lets you edit again; the result stays in the Results bar and in Run history. The draft is kept meanwhile.',
     );
     expect(screen.getByRole('button', { name: 'Add to system' })).toBeDisabled();
     await user.click(screen.getByTestId('draft-inspector-reset-run'));

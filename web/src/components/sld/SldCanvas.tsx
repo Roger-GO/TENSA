@@ -2946,9 +2946,9 @@ function SldCanvasInner({
     if (!drawerKeepsTooSmall(pane, gained, rf.getNodesBounds(nodes))) return;
     layout.setDrawerLoweredForDiagram(true);
     layout.setBottomDrawerCollapsed(true);
-    toast.info('The bottom drawer was lowered to its tabs', {
+    toast.info('The System bar was lowered to its tabs', {
       description:
-        'The diagram was too small to read in the room it had. Click a tab of the drawer (Buses, Lines, Analysis) to open it again; it stays as you leave it from now on.',
+        'The diagram was too small to read in the room it had. Click a tab of the bar (Buses, Lines, Generators) to open it again; it stays as you leave it from now on.',
       duration: 10_000,
     });
     // Fitted again once the pane has the room.
