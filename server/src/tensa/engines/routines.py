@@ -92,6 +92,9 @@ class Routine:
     summary: tuple[Column, ...] = ()
     tables: tuple[Table, ...] = ()
     curves: tuple[Curves, ...] = ()
+    #: What the study needs on the machine beside the engine's own package, by engine: a
+    #: name ``registry.routine_unavailable_reason`` can check. An engine left out needs nothing.
+    requires: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def comparable(self) -> bool:
@@ -129,6 +132,8 @@ _PROFILE_OPTIONS = (
            help="What every load is multiplied by at each step."),
     Option("step_min", "Step length", "number", "min", default=60.0, minimum=0.01),
 )
+# pandapower gives these studies to PowerModels, a Julia package.
+_PANDAPOWER_IN_JULIA = {"pandapower": "julia"}
 _VOLTAGE_LIMITS = (
     Option("v_min_pu", "Lowest voltage", "number", "pu", minimum=0.0,
            help="For the buses the case gives no limit. Left out, they are not checked."),
@@ -471,6 +476,7 @@ ROUTINES: tuple[Routine, ...] = (
                             Column("x_pu", "X", unit="pu"), Column("b_pu", "B", unit="pu"),
                             Column("rate_mva", "Rating", unit="MVA"), Column("capex", "Cost", unit="M$"))),
             Option("evaluations", "Most evaluations", "integer", default=100, minimum=1),
+            *_VOLTAGE_LIMITS,
         ),
         summary=(Column("best", "Best combination", "text"),),
         tables=(Table("combinations", "Combinations", ("names",), (
@@ -809,7 +815,7 @@ ROUTINES: tuple[Routine, ...] = (
     ),
     Routine(
         "opf_aims", "Optimal power flow with another aim", "Operation", ("pandapower",),
-        ("network", "ratings"),
+        ("network",),
         "Sets the generators for the least losses, loading, voltage error or change of schedule.",
         options=(
             Option("aim", "Least", "choice", default="losses",
@@ -833,6 +839,7 @@ ROUTINES: tuple[Routine, ...] = (
                 _key("Branch"), Column("p_mw", "Active power", unit="MW"),
                 Column("loading_pct", "Loading", unit="%"))),
         ),
+        requires=_PANDAPOWER_IN_JULIA,
     ),
     Routine(
         "switching", "Optimal transmission switching", "Operation", ("pandapower",),
@@ -851,6 +858,7 @@ ROUTINES: tuple[Routine, ...] = (
                 Column("loading_pct", "Loading", unit="%"))),
             Table("generators", "Dispatch", ("key",), (_key("Generator"), Column("p_mw", "Output", unit="MW"))),
         ),
+        requires=_PANDAPOWER_IN_JULIA,
     ),
     Routine(
         "expansion", "Transmission expansion", "Planning", ("pandapower",), ("network", "ratings"),
@@ -873,6 +881,7 @@ ROUTINES: tuple[Routine, ...] = (
                 _key("Branch"), Column("p_mw", "Active power", unit="MW"),
                 Column("loading_pct", "Loading", unit="%"))),
         ),
+        requires=_PANDAPOWER_IN_JULIA,
     ),
     Routine(
         "storage_dispatch", "Dispatch with storage", "Operation", ("pandapower",), ("network", "costs"),
@@ -884,6 +893,7 @@ ROUTINES: tuple[Routine, ...] = (
                             Column("p_max_mw", "Power", unit="MW"), Column("energy_mwh", "Energy", unit="MWh"),
                             Column("start_pct", "Charge at the start", unit="%"),
                             Column("efficiency_pct", "Efficiency each way", unit="%"))),
+            Option("time_limit_s", "Longest search", "number", "s", default=60.0, minimum=1.0),
         ),
         summary=(Column("cost_usd", "Cost", unit="$"),
                  Column("cost_without_usd", "Cost without the storage", unit="$")),
@@ -892,6 +902,7 @@ ROUTINES: tuple[Routine, ...] = (
             Column("p_mw", "Output (negative when charging)", unit="MW"),
             Column("energy_mwh", "Energy held", unit="MWh"))),),
         curves=(Curves("dispatch", "Output of the units and the storage", "Time", "h", "MW"),),
+        requires=_PANDAPOWER_IN_JULIA,
     ),
 )
 
@@ -934,8 +945,19 @@ def _check_rows(option: Option, value: Any) -> None:
                 raise ElementValidationError(f"{column.name} in row {place} of {option.name} must be a number")
 
 
+RATED_POWER_FACTOR = Option(
+    "rated_power_factor",
+    "Rated power factor of the machines",
+    "number",
+    minimum=0.01,
+    maximum=1.0,
+    help="IEC 60909 corrects a machine's impedance by it. Left out, each machine's largest "
+    "active power over its rating, so it is needed where the case does not give both.",
+)
+
 #: What only one engine can be asked in a study, beside the options every engine of it takes.
 STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
+    ("pandapower", "protection"): (RATED_POWER_FACTOR,),
     ("veragrid", "equivalent"): (
         Option("reduction", "Way of reducing", "choice", default="ward",
                choices=("ward", "di_shi", "ptdf", "ptdf_projected"),

@@ -122,7 +122,7 @@ describe('<FirstRunCoach />', () => {
     expect(card).toHaveTextContent(/Project tab of the left rail to pick a case file/);
   });
 
-  it('step 2 says where a fault is added and which Run mode plays it, for a first run that is a TDS one', async () => {
+  it('step 2 says where a power flow is run and where a fault is added', async () => {
     const { FirstRunCoach } = await import('@/components/shell/FirstRunCoach');
     const { useFirstRunStore } = await import('@/store/firstRun');
     act(() => {
@@ -132,13 +132,14 @@ describe('<FirstRunCoach />', () => {
     const card = screen.getByTestId('first-run-coach');
     expect(card.getAttribute('data-step')).toBe('2');
     expect(card).toHaveTextContent(
-      /fault.*under Disturbances in the left rail \(Project tab\).*Run mode to TDS/i,
+      /Analysis tab.*Power flow.*fault.*Time domain.*under Disturbances/i,
     );
   });
 
-  it('keeps off the diagram once a case is open: steps 2 and 3 sit at the right', async () => {
+  it('keeps off the diagram and the Analysis tab once a case is open', async () => {
     // Step 2 used to sit under the Run button, on the top of the diagram, where
-    // it took the click or the drag meant for the first bus of the case.
+    // it took the click or the drag meant for the first bus of the case, and later
+    // at the top right, on the list of analyses it tells the user to pick from.
     const { FirstRunCoach } = await import('@/components/shell/FirstRunCoach');
     const { useFirstRunStore } = await import('@/store/firstRun');
     render(<FirstRunCoach />);
@@ -148,17 +149,17 @@ describe('<FirstRunCoach />', () => {
       useFirstRunStore.getState().nextStep();
     });
     expect(card.getAttribute('data-step')).toBe('2');
-    expect(card.getAttribute('data-anchor')).toBe('top-right');
-    expect(card.className).toContain('right-4');
-    expect(card.className).not.toContain('left-1/2');
+    expect(card.getAttribute('data-anchor')).toBe('bottom-left');
+    expect(card.className).toContain('bottom-4 left-4');
+    expect(card.className).not.toContain('right-');
     act(() => {
       useFirstRunStore.getState().nextStep();
     });
     expect(card.getAttribute('data-step')).toBe('3');
-    expect(card.getAttribute('data-anchor')).toBe('top-right');
+    expect(card.getAttribute('data-anchor')).toBe('bottom-left');
   });
 
-  it('step 3 points at the Analysis tab in the bottom drawer, where EIG / CPF / SE live', async () => {
+  it('step 3 points at the Results bar and at the list of analyses', async () => {
     const { FirstRunCoach } = await import('@/components/shell/FirstRunCoach');
     const { useFirstRunStore } = await import('@/store/firstRun');
     act(() => {
@@ -168,9 +169,8 @@ describe('<FirstRunCoach />', () => {
     render(<FirstRunCoach />);
     const card = screen.getByTestId('first-run-coach');
     expect(card.getAttribute('data-step')).toBe('3');
-    // There is no Analyze panel "on the right": the views sit in the drawer.
-    expect(card).toHaveTextContent(/Analysis tab in the bottom drawer/i);
-    expect(card).not.toHaveTextContent(/on the right/i);
+    expect(card).toHaveTextContent(/Results bar under the diagram/i);
+    expect(card).toHaveTextContent(/Analysis tab lists every other analysis/i);
   });
 
   it('clicking × dismisses the coach forever (persists)', async () => {

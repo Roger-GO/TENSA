@@ -1,0 +1,189 @@
+/** The answer of a study on one engine: its summary, its tables and its curves. */
+import { useMemo, useState } from 'react';
+import type { AnalysisReadiness, StudyAnswer, StudyTable, StudyValue } from '@/api/analysisTypes';
+import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
+import { selectKeyedElement, type KeyedElement } from '@/lib/elementKeys';
+import { useElementsByKey } from '@/lib/useElementsByKey';
+import { KeyText } from './ElementLink';
+import { StudyPlot } from './StudyPlot';
+import { columnLabel, studyShape, valueText } from './study';
+
+type Row = Record<string, StudyValue>;
+interface IndexedRow {
+  id: string;
+  row: Row;
+}
+
+/** What a cell sorts and filters by. A flag reads as its word. */
+function cell(value: StudyValue | undefined): string | number | null {
+  if (value === undefined || value === null) return null;
+  return typeof value === 'boolean' ? valueText(value) : value;
+}
+
+function StudyTableView({
+  table,
+  rows,
+  elements,
+  testId,
+}: {
+  table: StudyTable;
+  rows: readonly Row[];
+  elements: ReadonlyMap<string, KeyedElement>;
+  testId: string;
+}) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const indexed = useMemo<IndexedRow[]>(
+    () => rows.map((row, index) => ({ id: String(index), row })),
+    [rows],
+  );
+  // A column this engine gives nothing for is named under the table, not drawn empty.
+  const empty = table.columns.filter(
+    (column) => rows.length > 0 && rows.every((row) => (row[column.name] ?? null) === null),
+  );
+  const columns = table.columns
+    .filter((column) => !empty.includes(column))
+    .map((column): ColumnConfig<IndexedRow> => {
+      const label = columnLabel(column);
+      return {
+        key: column.name,
+        label,
+        minWidth: Math.max(80, Math.min(200, label.length * 7 + 24)),
+        numeric: column.kind === 'number',
+        accessor: ({ row }) => cell(row[column.name]),
+        format: valueText,
+      };
+    });
+  const elementsOf = (row: Row): KeyedElement[] =>
+    table.columns.flatMap((column) => {
+      const value = row[column.name];
+      const element = typeof value === 'string' ? elements.get(value) : undefined;
+      return element === undefined ? [] : [element];
+    });
+  const namesElements = rows.some((row) => elementsOf(row).length > 0);
+  const pickedRow = picked === null ? undefined : rows[Number(picked)];
+  const pickedElements = pickedRow === undefined ? [] : elementsOf(pickedRow);
+  return (
+    <section aria-label={table.label} className="flex flex-col gap-1">
+      <h4 className="text-foreground text-xs font-semibold">
+        {table.label}{' '}
+        <span className="text-muted-foreground font-normal">
+          {rows.length} {rows.length === 1 ? 'row' : 'rows'}
+        </span>
+      </h4>
+      <DataGrid
+        columns={columns}
+        rows={indexed}
+        rowIdAccessor={(row) => row.id}
+        emptyState="This table has no rows."
+        testId={testId}
+        ariaLabel={table.label}
+        filterable
+        copyable
+        className="max-h-80"
+        {...(namesElements
+          ? {
+              selectedRowId: picked,
+              onRowClick: (id: string) => {
+                setPicked(id);
+                const first = elementsOf(rows[Number(id)] ?? {})[0];
+                if (first !== undefined) selectKeyedElement(first);
+              },
+            }
+          : {})}
+      />
+      {pickedElements.length > 1 ? (
+        <p className="text-muted-foreground flex flex-wrap gap-2 text-xs">
+          <span>Elements of the picked row:</span>
+          {pickedElements.map((element, index) => (
+            <KeyText key={`${index}-${element.key}`} value={element.key} elements={elements} />
+          ))}
+        </p>
+      ) : null}
+      {empty.length > 0 ? (
+        <p className="text-muted-foreground text-xs">
+          Not given by this engine: {empty.map((column) => column.label).join(', ')}.
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+export function StudyResults({
+  engine,
+  answer,
+  analysis,
+  prefix,
+}: {
+  engine: string;
+  answer: StudyAnswer;
+  analysis: AnalysisReadiness | null;
+  prefix: string;
+}) {
+  const elements = useElementsByKey();
+  const shape = useMemo(() => studyShape(answer, analysis), [answer, analysis]);
+  const answers = useMemo(() => [{ engine, answer }], [engine, answer]);
+  return (
+    <div className="flex flex-col gap-4" data-testid={`study-${prefix}`}>
+      {!answer.converged ? (
+        <p role="alert" className="text-danger text-xs">
+          The analysis did not converge{answer.status === '' ? '' : `: ${answer.status}`}.
+        </p>
+      ) : null}
+      <dl
+        aria-label="Summary"
+        className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-4 gap-y-2 text-xs"
+      >
+        {answer.method !== '' ? (
+          <div>
+            <dt className="text-muted-foreground">Method</dt>
+            <dd className="text-foreground">{answer.method}</dd>
+          </div>
+        ) : null}
+        {shape.summary.map((column) => {
+          const value = answer.summary[column.name] ?? null;
+          return (
+            <div key={column.name}>
+              <dt className="text-muted-foreground">{columnLabel(column)}</dt>
+              <dd
+                className="text-foreground font-medium break-words"
+                data-testid={`study-${prefix}-summary-${column.name}`}
+              >
+                {value === null ? (
+                  <span className="text-muted-foreground font-normal">not given</span>
+                ) : column.kind === 'key' && typeof value === 'string' ? (
+                  <KeyText value={value} elements={elements} />
+                ) : (
+                  valueText(value)
+                )}
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+      {shape.curves.map((curves) => (
+        <StudyPlot
+          key={curves.name}
+          curves={curves}
+          answers={answers}
+          testId={`study-${prefix}-curves-${curves.name}`}
+        />
+      ))}
+      {shape.tables.map((table) => (
+        <StudyTableView
+          key={table.name}
+          table={table}
+          rows={answer.tables[table.name] ?? []}
+          elements={elements}
+          testId={`study-${prefix}-table-${table.name}`}
+        />
+      ))}
+      {answer.notes.length > 0 ? (
+        <ul aria-label="Notes" className="text-muted-foreground list-disc pl-5 text-xs">
+          {answer.notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}

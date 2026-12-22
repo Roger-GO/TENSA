@@ -4,7 +4,7 @@
  * disturbances it lists, read-only, the events the case defines.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -17,7 +17,6 @@ import {
   useDisturbanceStore,
 } from '@/store/disturbance';
 import { useCaseStore } from '@/store/case';
-import { useLayoutStore } from '@/store/layout';
 import { useUiStore } from '@/store/ui';
 import type { CaseEvent, TopologySummary } from '@/api/types';
 
@@ -116,62 +115,7 @@ describe('<ScheduledDisturbances />', () => {
     expect(within(list).getByText('Fault on bus 3 (idx 7)')).toBeInTheDocument();
     expect(within(list).getByText('Applied at 1 s, cleared at 1.1 s')).toBeInTheDocument();
     expect(screen.queryByTestId('scheduled-disturbances-empty')).toBeNull();
-    expect(screen.getByText('Applied the next time you run TDS.')).toBeInTheDocument();
-  });
-
-  it('says when the run ends, with or without a disturbance, and follows the TDS tab', () => {
-    render(withQueryClient(<ScheduledDisturbances />));
-    const line = screen.getByTestId('scheduled-disturbances-run-end');
-    expect(line).toHaveTextContent('A TDS run ends at 10 s.');
-
-    act(() => useUiStore.getState().setTdsConfig({ tf: 2 }));
-    expect(line).toHaveTextContent('A TDS run ends at 2 s.');
-
-    act(() => {
-      useDisturbanceStore.getState().addDisturbance({ ...blankFaultSpec(), bus_idx: '7' });
-    });
-    expect(screen.getByText('Applied the next time you run TDS.')).toBeInTheDocument();
-    expect(screen.getByTestId('scheduled-disturbances-run-end')).toHaveTextContent(
-      'A TDS run ends at 2 s.',
-    );
-  });
-
-  it('says so when the end time field is empty or not a time, and prints neither', () => {
-    useUiStore.getState().setTdsConfig({ tf: Number.NaN });
-    render(withQueryClient(<ScheduledDisturbances />));
-    const line = screen.getByTestId('scheduled-disturbances-run-end');
-    expect(line).toHaveTextContent('A TDS run has no valid end time.');
-    expect(line).not.toHaveTextContent('NaN');
-
-    act(() => useUiStore.getState().setTdsConfig({ tf: -1 }));
-    expect(line).toHaveTextContent('A TDS run has no valid end time.');
-    expect(line).not.toHaveTextContent('-1');
-    // The way to the field that needs fixing is still there.
-    expect(screen.getByRole('button', { name: 'Change the end time' })).toBeInTheDocument();
-  });
-
-  it('opens the TDS tab, where the end time is set, from the line that states it', async () => {
-    const user = userEvent.setup();
-    useLayoutStore.setState({
-      activeBottomDrawerTab: 'buses',
-      rightSidebarTab: 'properties',
-      rightInspectorCollapsed: true,
-    });
-    try {
-      render(withQueryClient(<ScheduledDisturbances />));
-
-      await user.click(screen.getByRole('button', { name: 'Change the end time' }));
-
-      const layout = useLayoutStore.getState();
-      expect(layout.rightSidebarTab).toBe('analysis');
-      expect(layout.rightInspectorCollapsed).toBe(false);
-    } finally {
-      useLayoutStore.setState({
-        activeBottomDrawerTab: 'buses',
-        rightSidebarTab: 'analysis',
-        rightInspectorCollapsed: false,
-      });
-    }
+    expect(screen.getByText('Applied in the next time-domain run.')).toBeInTheDocument();
   });
 
   it('names a bus once, when its name is its idx', () => {
@@ -278,7 +222,7 @@ describe('<ScheduledDisturbances />', () => {
       expect(row).toHaveTextContent('Set by the case (Toggler_1)');
       // The user cannot edit or delete what the file defines.
       expect(within(row).queryByRole('button')).toBeNull();
-      expect(screen.getByText('Applied the next time you run TDS.')).toBeInTheDocument();
+      expect(screen.getByText('Applied in the next time-domain run.')).toBeInTheDocument();
     });
 
     it('still offers Add fault while only the case sets events', () => {

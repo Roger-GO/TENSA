@@ -21,6 +21,7 @@
  * each of those steps against stand-ins; this one checks that they meet.
  */
 import { test, expect, type Page } from './fixtures';
+import { openAnalysis, showResults, startTds } from './workbench';
 
 /** Key under which the UI remembers that the first-run coach was dismissed. */
 const FIRST_RUN_COACH_KEY = 'tensa:first-run-coach-v1';
@@ -60,15 +61,14 @@ test('a power flow that holds generators at a limit leaves a warning to read', a
   await openCase(page, 'ieee14_full.xlsx');
 
   // Nothing has been said that needs a look: no count beside the tab.
-  const tab = page.getByTestId('bottom-drawer-tab-messages');
+  const tab = page.getByTestId('results-drawer-tab-messages');
   await expect(tab).toBeVisible();
   await expect(page.getByTestId('messages-tab-count')).toHaveCount(0);
 
   // ---- run a power flow with the generators' Q limits on --------------------
-  await page.getByRole('tab', { name: 'Analysis' }).click();
-  await page.getByTestId('analysis-sub-tab-pf').click();
+  await openAnalysis(page, 'pflow');
   await page.getByTestId('pflow-enforce-q-limits').check();
-  await page.getByTestId('pflow-options-run').click();
+  await page.getByTestId('run-pflow-button').click();
   await expect(
     page.locator('[data-sonner-toast]').filter({ hasText: /PF converged in \d+ iterations/ }),
   ).toBeVisible({ timeout: 90_000 });
@@ -125,14 +125,13 @@ test('the events of a time-domain run are listed once it has run', async ({ page
 
   await openCase(page, 'kundur_full.xlsx');
 
-  await page.getByTestId('run-mode-tds').click();
-  await page.getByTestId('run-tds-button').click();
+  await startTds(page);
   await expect(page.getByTestId('tds-run-status-badge')).toContainText(/done/i, {
     timeout: 120_000,
   });
 
   // Kundur's own case file trips a line at 2 s. ANDES reports it as information.
-  await page.getByTestId('bottom-drawer-tab-messages').click();
+  await showResults(page, 'messages');
   await page.getByTestId('messages-level-info').click();
   const trip = page.getByTestId('message-row').filter({ hasText: /status changed to 0 at t=2/ });
   await expect(trip).toHaveCount(1, { timeout: 30_000 });
@@ -160,7 +159,7 @@ test('a power flow that leaves generators past a limit says why no warning names
   await expect(page.getByTestId('violations-tab-count')).toBeVisible();
 
   // The Messages tab has no warning for them, and says why.
-  await page.getByTestId('bottom-drawer-tab-messages').click();
+  await showResults(page, 'messages');
   await expect(page.getByTestId('messages-tab-count')).toHaveCount(0);
   const note = page.getByTestId('messages-qlimit-note');
   await expect(note).toBeVisible();
@@ -183,10 +182,9 @@ test('opening another case leaves the old case’s messages behind', async ({ pa
   page.on('pageerror', (error) => uncaughtErrors.push(error.message));
 
   await openCase(page, 'ieee14_full.xlsx');
-  await page.getByRole('tab', { name: 'Analysis' }).click();
-  await page.getByTestId('analysis-sub-tab-pf').click();
+  await openAnalysis(page, 'pflow');
   await page.getByTestId('pflow-enforce-q-limits').check();
-  await page.getByTestId('pflow-options-run').click();
+  await page.getByTestId('run-pflow-button').click();
   await expect(page.getByTestId('messages-tab-count')).toHaveText('1', { timeout: 90_000 });
 
   // Open Kundur from the saved cases; the session stays, the case is replaced.
@@ -201,7 +199,7 @@ test('opening another case leaves the old case’s messages behind', async ({ pa
   ]);
   await expect(page.getByTestId('run-pflow-button')).toBeEnabled({ timeout: 90_000 });
 
-  await page.getByTestId('bottom-drawer-tab-messages').click();
+  await showResults(page, 'messages');
   await expect(page.getByTestId('messages-tab-count')).toHaveCount(0);
   await page.getByTestId('messages-level-info').click();
   await expect(

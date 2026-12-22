@@ -42,6 +42,9 @@ mutable struct Session
     applied::Vector{Dict{String, Any}}
     scratch::String
     pflow_solved::Bool
+    # The magnitude and angle of every bus before the first power flow, by bus
+    # number, which every power flow starts from (`_start_voltages!`).
+    start_voltages::Dict{Int, Tuple{Float64, Float64}}
 end
 
 # ---------------------------------------------------------------------------
@@ -570,6 +573,7 @@ function load_case(
         applied,
         String(scratch),
         false,
+        Dict{Int, Tuple{Float64, Float64}}(),
     )
 end
 
@@ -1089,8 +1093,100 @@ function _store_unit_powers!(sys, pf, data, max_iterations::Int, notes)
     return nothing
 end
 
+# The AC solvers of PowerFlows, by the name a request gives.
+const _AC_SOLVERS = Dict{String, DataType}(
+    "newton" => PF.NewtonRaphsonACPowerFlow,
+    "trust_region" => PF.TrustRegionACPowerFlow,
+    "levenberg_marquardt" => PF.LevenbergMarquardtACPowerFlow,
+    "robust_homotopy" => PF.RobustHomotopyPowerFlow,
+    "gradient_descent" => PF.GradientDescentACPowerFlow,
+)
+
 """
-    pflow_json(s::Session; tolerance = nothing, max_iterations = nothing) -> String
+    _start_voltages!(s)
+
+Give every bus the magnitude and angle of the case. A solve writes its answer
+into the System, so without this the next one would start from it: a method
+that cannot solve the case would seem to when another had just solved it, and
+a generator that was held at a reactive limit would have lost its setpoint,
+since the System holds one magnitude per bus. The case's own values are kept
+the first time a power flow is asked for.
+"""
+function _start_voltages!(s::Session)
+    first_time = isempty(s.start_voltages)
+    for b in PSY.get_components(PSY.ACBus, s.sys)
+        number = PSY.get_number(b)
+        if first_time
+            s.start_voltages[number] = (PSY.get_magnitude(b), PSY.get_angle(b))
+        else
+            magnitude, angle = s.start_voltages[number]
+            PSY.set_magnitude!(b, magnitude)
+            PSY.set_angle!(b, angle)
+        end
+    end
+    return nothing
+end
+
+"""
+    _solve_within_q_limits!(data; kwargs...) -> Bool
+
+Solve with PowerFlows' own reactive limits (`check_reactive_power_limits`: a
+PV bus whose units would pass their limits together becomes a PQ bus at the
+limit, and the case is solved again) until a solve moves no bus. PowerFlows
+stops after `MAX_REACTIVE_POWER_ITERATIONS` rounds and then answers a solution
+that does not yet hold the buses its last round moved; every call here goes on
+from the bus types of the one before, and a bus only ever goes from PV to PQ,
+so it ends.
+"""
+function _solve_within_q_limits!(data; kwargs...)
+    while true
+        before = copy(data.bus_type)
+        PF.solve_power_flow!(data; kwargs...) || return false
+        data.bus_type == before && return true
+    end
+end
+
+"""
+    _store_held_units!(s, data, setpoints, notes)
+
+Set the units of every bus the solve held at a reactive limit to that limit,
+note each, and keep the bus a PV bus of the System with the solved magnitude:
+its units give their limit at exactly that voltage, so whatever solves the
+System next (a simulation's start does) finds the same operating point. Must
+be called with the unit system at SYSTEM_BASE.
+"""
+function _store_held_units!(s::Session, data, setpoints::Dict{Int, Float64}, notes)
+    bus_lookup = PF.get_bus_lookup(data)
+    for b in collect(PSY.get_components(PSY.ACBus, s.sys))
+        number = PSY.get_number(b)
+        ix = get(bus_lookup, number, nothing)
+        ix === nothing && continue
+        q = Float64(data.bus_reactive_power_injections[ix, 1])
+        q_min, q_max = data.bus_reactive_power_bounds[ix, 1]
+        base = PSY.get_base_power(s.sys)
+        mvar(x) = round(x * base; digits = 2)
+        if haskey(setpoints, number)
+            PSY.set_bustype!(b, PSY.ACBusTypes.PV)
+            _share_q!(_bus_units(s.sys, b), q)
+            side = q >= q_max ? "upper" : "lower"
+            _note!(
+                notes,
+                "the generators of bus $(number) are held at their $(side) reactive limit ($(mvar(q)) MVAr), and its voltage is $(round(PSY.get_magnitude(b); digits = 4)) pu instead of the setpoint $(round(setpoints[number]; digits = 4)) pu",
+            )
+        elseif data.bus_type[ix, 1] == PSY.ACBusTypes.REF &&
+               !(q_min - PF.BOUNDS_TOLERANCE <= q <= q_max + PF.BOUNDS_TOLERANCE)
+            _note!(
+                notes,
+                "the reference bus $(number) gives $(mvar(q)) MVAr, past the reactive limits of its generators ($(mvar(q_min)) to $(mvar(q_max)) MVAr); a reference bus keeps its voltage and is not held",
+            )
+        end
+    end
+    return nothing
+end
+
+"""
+    pflow_json(s::Session; tolerance = nothing, max_iterations = nothing,
+               method = "newton", enforce_q_limits = false) -> String
 
 Solve the AC power flow as PowerFlows' `solve_and_store_power_flow!` does
 (`PowerFlowData`, `solve_power_flow!` with `tol` and `maxIterations` passed
@@ -1103,9 +1199,27 @@ powers, the power each load draws at its solved voltage, and both ends of
 every branch's flow (MW and MVAr leaving that end into the branch). What
 PowerFlows logs at warning level and above is returned as `notes`, not
 printed. When the solve does not converge the lists are empty.
+
+`method` is a name of `_AC_SOLVERS`; every one solves the same equations to
+the same tolerance (the largest mismatch, per unit), and `converged` is false
+where the one asked for does not reach it. `enforce_q_limits` holds the
+generators of a PV bus to their reactive limits (`_solve_within_q_limits!`).
 """
-function pflow_json(s::Session; tolerance = nothing, max_iterations = nothing)::String
+function pflow_json(
+    s::Session;
+    tolerance = nothing,
+    max_iterations = nothing,
+    method::AbstractString = "newton",
+    enforce_q_limits::Bool = false,
+)::String
     sys = s.sys
+    solver = get(_AC_SOLVERS, String(method), nothing)
+    solver === nothing && throw(
+        ArgumentError(
+            "no AC power flow method $(method); there are $(join(sort!(collect(keys(_AC_SOLVERS))), ", "))",
+        ),
+    )
+    _start_voltages!(s)
     base_mva = PSY.get_base_power(sys)
     tol = tolerance === nothing ? Float64(PF.DEFAULT_NR_TOL) : Float64(tolerance)
     maxiter = max_iterations === nothing ? Int(PF.DEFAULT_NR_MAX_ITER) : Int(max_iterations)
@@ -1117,15 +1231,42 @@ function pflow_json(s::Session; tolerance = nothing, max_iterations = nothing)::
     shared = Dict{String, Any}[]
     # What `solve_and_store_power_flow!` does, with the sharing of each bus's
     # power among its units left to `_store_unit_powers!`.
-    pf = ACPowerFlow(; skip_redistribution = true)
+    pf = ACPowerFlow{solver}(;
+        skip_redistribution = true,
+        check_reactive_power_limits = enforce_q_limits,
+    )
     converged = Logging.with_logger(logger) do
         solved = false
         PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
             data = PF.PowerFlowData(pf, sys)
-            solved = PF.solve_power_flow!(data; kwargs...)
+            types = copy(data.bus_type)
+            solved = try
+                enforce_q_limits ? _solve_within_q_limits!(data; kwargs...) :
+                PF.solve_power_flow!(data; kwargs...)
+            catch err
+                # A method can also give up by throwing (a singular matrix, a
+                # line search that finds no step): no solution either way.
+                err isa InterruptException && rethrow()
+                _note!(
+                    shared,
+                    "the $(method) method stopped without a solution: $(_first_line(sprint(showerror, err)))";
+                    level = "error",
+                )
+                false
+            end
             if solved
+                # The buses the solve took off their setpoint; the System says
+                # PQ while the solution is written, which writes their voltage.
+                setpoints = Dict{Int, Float64}()
+                for b in collect(PSY.get_components(PSY.ACBus, sys))
+                    ix = get(PF.get_bus_lookup(data), PSY.get_number(b), nothing)
+                    (ix === nothing || data.bus_type[ix, 1] == types[ix, 1]) && continue
+                    setpoints[PSY.get_number(b)] = PSY.get_magnitude(b)
+                    PSY.set_bustype!(b, data.bus_type[ix, 1])
+                end
                 PF.write_power_flow_solution!(sys, pf, data, maxiter)
                 _store_unit_powers!(sys, pf, data, maxiter, shared)
+                enforce_q_limits && _store_held_units!(s, data, setpoints, shared)
             end
         end
         solved
@@ -1133,7 +1274,7 @@ function pflow_json(s::Session; tolerance = nothing, max_iterations = nothing)::
     s.pflow_solved = converged
     notes = [
         Dict{String, Any}("level" => _level_name(l), "text" => _scrub(t, (s.raw, s.dyr))) for
-        (l, t) in logger.records
+        (l, t) in logger.records if !startswith(t, "could not enforce reactive power limits after")
     ]
     append!(notes, shared)
 
@@ -1442,6 +1583,11 @@ sends, so a refusal means the System and the log disagree, which the answer
 must say.
 """
 function apply_edits!(s::Session, edits_json::AbstractString)::String
+    if !isempty(s.start_voltages)
+        # The edits change the case, not the solution the System holds.
+        _start_voltages!(s)
+        empty!(s.start_voltages)
+    end
     sys = s.sys
     base_mva = PSY.get_base_power(sys)
     entries = JSON3.read(edits_json)

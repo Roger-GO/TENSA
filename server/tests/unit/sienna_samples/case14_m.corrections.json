@@ -256,6 +256,7 @@
    0.0
   ]
  ],
+ "source_impedances": [],
  "generator_ops": [
   {
    "bus": 1,

@@ -7,10 +7,11 @@ be answered by the server process without starting a worker.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 
 from tensa.engines.case_doc import CaseDocument
-from tensa.engines.routines import ROUTINES, STUDY_ENGINE_OPTIONS, Option
+from tensa.engines.routines import RATED_POWER_FACTOR, ROUTINES, STUDY_ENGINE_OPTIONS, Option
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,9 @@ class Analysis:
     options: tuple[Option, ...] = ()
     #: Whether it is a study of ``engines/routines.py``, which the op ``run_routine`` runs.
     study: bool = False
+    #: What the analysis needs on the machine beside an engine's own package, by engine
+    #: (``registry.routine_unavailable_reason`` checks it).
+    requires: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -151,6 +155,7 @@ ANALYSES: tuple[Analysis, ...] = _BUILT_IN + tuple(
         item.description,
         item.options,
         study=True,
+        requires=item.requires,
     )
     for item in ROUTINES
 )
@@ -200,17 +205,7 @@ for _engine in ("pandapower", "veragrid"):
             help="Every generator in service covers a part of the losses, not the reference alone.",
         ),
     )
-ENGINE_OPTIONS[("pandapower", "short_circuit")] = (
-    Option(
-        "rated_power_factor",
-        "Rated power factor of the machines",
-        "number",
-        minimum=0.01,
-        maximum=1.0,
-        help="IEC 60909 corrects a machine's impedance by it. Left out, each machine's "
-        "largest active power over its rating.",
-    ),
-)
+ENGINE_OPTIONS[("pandapower", "short_circuit")] = (RATED_POWER_FACTOR,)
 ENGINE_OPTIONS.update(STUDY_ENGINE_OPTIONS)
 ENGINE_OPTIONS.update(
     {

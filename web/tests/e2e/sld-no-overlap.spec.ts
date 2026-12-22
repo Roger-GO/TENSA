@@ -579,7 +579,7 @@ test('case118.m: a steady-state gallery case of 118 buses is drawn with nothing 
   expect(await labelProblems(page)).toEqual([]);
   // The six generators past a reactive limit that the catalog's entry names, and the buses near
   // a voltage limit it warns of, are what the Violations tab counts.
-  await expect(page.getByTestId('bottom-drawer-tab-violations')).toContainText('6');
+  await expect(page.getByTestId('results-drawer-tab-violations')).toContainText('6');
   // Opening a case, tidying a tidy diagram and running a power flow write nothing beside it.
   expect(written).toEqual([]);
 
@@ -650,7 +650,7 @@ for (const [id, file, slanted, violations] of STEADY_GALLERY) {
     expect(problems(shown)).toEqual([]);
     expect(await overlapsOnScreen(page)).toEqual([]);
     expect(await labelProblems(page)).toEqual([]);
-    await expect(page.getByTestId('bottom-drawer-tab-violations')).toHaveText(
+    await expect(page.getByTestId('results-drawer-tab-violations')).toHaveText(
       new RegExp(`^Violations\\s*${violations}$`),
     );
     // Opening a case, tidying a tidy diagram and running a power flow write nothing beside it.
@@ -707,7 +707,7 @@ for (const [id, file, violations] of SMALL_GALLERY) {
     expect(await overlapsOnScreen(page)).toEqual([]);
     expect(await labelProblems(page)).toEqual([]);
     if (violations !== undefined) {
-      await expect(page.getByTestId('bottom-drawer-tab-violations')).toContainText(violations);
+      await expect(page.getByTestId('results-drawer-tab-violations')).toContainText(violations);
     }
   });
 }

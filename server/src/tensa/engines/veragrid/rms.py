@@ -9,6 +9,7 @@ load VeraGrid.
 from __future__ import annotations
 
 import math
+import re
 import threading
 from importlib import metadata
 from typing import Any
@@ -44,6 +45,7 @@ def attach_rms(grid: Any, load_model: str) -> list[str]:
         )
 
     from VeraGridEngine.enumerations import VoltageDependentPowerModel
+    from VeraGridEngine.Templates.default_load_rms_template import get_load_rms_template
     from VeraGridEngine.Templates.Rms.buses.bus_rms_template import initialize_bus_rms
     from VeraGridEngine.Templates.Rms.buses.shunt_template import ShuntLoadBuild
     from VeraGridEngine.Templates.Rms.line.line_rms_template import get_line_rms_template
@@ -65,24 +67,24 @@ def attach_rms(grid: Any, load_model: str) -> list[str]:
         set_rms_model(line, get_line_rms_template(factory).block, factory)
     for transformer in grid.transformers2w:
         set_rms_model(transformer, get_transformer2w_rms(factory).block, factory)
-    voltage_model = (
-        VoltageDependentPowerModel.ConstantImpedance
-        if load_model == "impedance"
-        else VoltageDependentPowerModel.ConstantPower
-    )
     for load in grid.get_loads():
-        set_rms_model(
-            load,
-            get_voltage_dependent_power_rms_template(factory, voltage_model).block,
-            factory,
+        # The voltage-dependent template has a constant-current and a constant-impedance
+        # law only; constant power is VeraGrid's plain load template.
+        template = (
+            get_voltage_dependent_power_rms_template(
+                factory, VoltageDependentPowerModel.ConstantImpedance
+            )
+            if load_model == "impedance"
+            else get_load_rms_template(factory)
         )
+        set_rms_model(load, template.block, factory)
     for shunt in grid.get_shunts():
         set_rms_model(shunt, ShuntLoadBuild(factory).block, factory)
 
     model_name = "ConstantImpedance" if load_model == "impedance" else "ConstantPower"
     return [
         "Generator voltage control was restored after the PSS/E import.",
-        f"Loads use VeraGrid's {model_name} voltage-dependent RMS model.",
+        f"Loads use VeraGrid's {model_name} RMS model.",
     ]
 
 
@@ -98,6 +100,8 @@ def _machine_model(generator: Any) -> str:
 def _check_machines(keys: KeyMap) -> None:
     """Refuse a static-only generating unit before VeraGrid solves silently."""
     for key, generator in keys.generators.items():
+        if not generator.active:
+            continue
         model = _machine_model(generator)
         if model == "no dynamic model":
             raise AndesAppError(
@@ -210,12 +214,28 @@ def run_eig(grid: Any, keys: KeyMap, *, load_model: str) -> dict[str, Any]:
     }
 
 
-def _event_parameter(device: Any, name: str) -> Any | None:
-    """A switchable RMS parameter by name, or None when the model has none."""
+def _event_parameters(device: Any) -> list[tuple[str, Any]]:
+    """Every parameter of a device's RMS model that an event can change, with its block.
+
+    A model is a tree of blocks (a line is a template around one block, a unit
+    its machine, exciter, governor and stabiliser), and each block declares its
+    own parameters: ``event_dict`` the continuous ones, ``mode_dict`` the
+    switched ones. Two blocks of one unit can use one name (``T1``), so this is a
+    list and the caller refuses a name it cannot settle.
+    """
     rms_model = getattr(device, "rms_model", None)
     if rms_model is None:
-        return None
-    return {var.name: var for var in rms_model.mode_dict}.get(name)
+        return []
+    return [
+        (str(block.name), variable)
+        for block in rms_model.get_all_blocks()
+        for variable in (*block.event_dict, *block.mode_dict)
+    ]
+
+
+def _event_parameter(device: Any, name: str) -> Any | None:
+    """A switchable RMS parameter by name, or None when the model has none."""
+    return next((found for _block, found in _event_parameters(device) if found.name == name), None)
 
 
 def _add_event(grid: Any, **kwargs: Any) -> None:
@@ -280,14 +300,203 @@ def _add_bus_fault(
             )
 
 
+# What each signal of a ``setpoint`` is called in the RMS models VeraGrid builds from
+# a .dyr file. Only the names whose equation takes the signal itself are here: a
+# governor whose reference is a power times its droop is refused, and changed by ``set``.
+_SIGNAL_NAMES = {
+    "p_ref": re.compile(r"(gov\.)?(pref0|PmRefPu)(_|$)"),
+    "v_ref": re.compile(
+        r"(avr\.)?(vref0?|Vref|UsRefPu|URefPu|VRefPu|VrefPu|VoltageReferencePu)(_|$)"
+    ),
+    "omega_ref": re.compile(r"(gov\.)?(wref|omegaRefPu|OmegaRefPu)(_|$)"),
+}
+
+
+def _target(keys: KeyMap, kind: str, target: str) -> Any:
+    """The device a disturbance names, refusing a key of another sort by name."""
+    groups: dict[str, tuple[str, tuple[dict[str, Any], ...]]] = {
+        "branch_trip": ("branch", (keys.branches,)),
+        "branch_close": ("branch", (keys.branches,)),
+        "gen_trip": ("generator", (keys.generators,)),
+        "load_step": ("load", (keys.loads,)),
+        "setpoint": ("generator", (keys.generators,)),
+        "set": (
+            "element",
+            (keys.buses, keys.branches, keys.generators, keys.loads, keys.shunts),
+        ),
+    }
+    noun, maps = groups[kind]
+    for devices in maps:
+        if target in devices:
+            return devices[target]
+    raise AndesAppError(f"{kind} names unknown {noun} {target!r}")
+
+
+def _listed(names: list[str]) -> str:
+    """Names for a refusal, cut where a unit with every control has over a hundred."""
+    ordered = sorted(set(names))
+    more = f" and {len(ordered) - 60} more" if len(ordered) > 60 else ""
+    return (", ".join(ordered[:60]) or "none") + more
+
+
+def _full_name(block: str, variable: Any) -> str:
+    """A parameter's name, with its block's in front where the name does not hold it."""
+    name = str(variable.name)
+    return name if block in name else f"{block}.{name}"
+
+
+def _named_parameter(device: Any, kind: str, target: str, name: str) -> Any:
+    """The event parameter a ``set`` names.
+
+    VeraGrid ends most parameters of an imported unit with the record they came from
+    (``PmRefPu_PSSE_1_1_GENROU_IEEEG1_DYR_hold``). The whole name is taken, the name
+    before that ending, or either after the name of its block and a dot, whichever
+    leaves one parameter.
+    """
+    parameters = _event_parameters(device)
+    matches: list[tuple[str, Any]] = []
+    for ending in (None, re.compile(r"_PSSE_|_DYR_hold")):
+        for block, variable in parameters:
+            short = variable.name if ending is None else ending.split(variable.name)[0]
+            if name in (short, f"{block}.{short}"):
+                matches.append((block, variable))
+        if matches:
+            break
+    if len(matches) == 1:
+        return matches[0][1]
+    if matches:
+        raise AndesAppError(
+            f"{kind} {target}: {name!r} is the name of more than one parameter of VeraGrid's RMS "
+            f"model; name one of {_listed([_full_name(block, v) for block, v in matches])}"
+        )
+    raise AndesAppError(
+        f"{kind} {target}: VeraGrid's RMS model has no parameter {name!r} that an event can "
+        f"change; it has {_listed([v.name for _block, v in parameters])}"
+    )
+
+
+def _signal_parameter(device: Any, target: str, signal: str) -> Any:
+    """The reference of a unit's governor or exciter that a ``setpoint`` moves."""
+    parameters = _event_parameters(device)
+    pattern = _SIGNAL_NAMES.get(signal)
+    matches = [v for _block, v in parameters if pattern is not None and pattern.match(v.name)]
+    if len(matches) == 1:
+        return matches[0]
+    listed = _listed([v.name for _block, v in parameters if "ref" in v.name.lower()])
+    raise AndesAppError(
+        f"setpoint {target}: VeraGrid's RMS model {_machine_model(device)!r} has "
+        f"{'more than one' if matches else 'no'} reference known as {signal}; a disturbance of "
+        f"kind 'set' takes any parameter by name, and those with a reference in their name are "
+        f"{listed}"
+    )
+
+
+def _move_behind_breaker(grid: Any, generator: Any, key: str) -> Any:
+    """Put a breaker between a unit and its bus, and return it.
+
+    The machine models VeraGrid builds from a .dyr record have no status parameter,
+    so the unit gets a terminal bus of its own and an ideal connector to the bus it
+    was on, whose model is the engine's circuit breaker: closed, the two buses are
+    one point; open, no power crosses it and the machine runs on unloaded.
+
+    Opened on both sides at once, as the template has it, the engine's Newton solve can
+    settle on a voltage of zero at the bus that lost the unit, which satisfies its power
+    balance and is not the answer (measured on Kundur). Two event parameters take the
+    template's own ``Open`` apart for that reason: ``share``, the part of the unit's
+    power that reaches the network, goes from 1 to 0, and ``Open`` lets go of the
+    terminal a microsecond later.
+    """
+    import VeraGridEngine as vg
+    from VeraGridEngine.Devices.Branches.switch import Switch
+    from VeraGridEngine.enumerations import VarPowerFlowReferenceType as Reference
+    from VeraGridEngine.Templates.Rms.buses.breaker import build_breaker_template
+    from VeraGridEngine.Templates.Rms.buses.bus_rms_template import initialize_bus_rms
+    from VeraGridEngine.Utils.Symbolic.templates_common_functions import set_rms_model
+
+    factory = grid.var_factory
+    network = generator.bus
+    name = f"tensa_breaker_{key}"
+    terminal = vg.Bus(name=name, code=name, Vnom=network.Vnom, is_slack=network.is_slack)
+    terminal.Vm0, terminal.Va0 = network.Vm0, network.Va0
+    grid.add_bus(terminal)
+    initialize_bus_rms(terminal, factory)
+    generator.bus = terminal
+    # The unit's equations hold the voltage of the bus it was read on until they are set again.
+    set_rms_model(generator, generator.rms_model, factory)
+    breaker = Switch(name=name, code=name, bus_from=terminal, bus_to=network, active=True)
+    grid.add_switch(breaker)
+
+    block = build_breaker_template(factory, name=name).block
+    opened = next(variable for variable in block.algebraic_vars if variable.name == "Open")
+    row = block.algebraic_vars.index(opened)
+    del block.algebraic_vars[row], block.init_eqs[opened]
+    block.out_vars.remove(opened)
+    clock = next(variable for variable in block.event_dict if variable.name == "t_o")
+    del block.event_dict[clock]
+    share = factory.add_var("share")
+    block.event_dict[opened] = factory.add_const(0.0)
+    block.event_dict[share] = factory.add_const(1.0)
+    end = block.external_mapping
+    p_from, q_from = end[Reference.Pf], end[Reference.Qf]
+    block.algebraic_eqs = [
+        end[Reference.Pt] + share * p_from,
+        end[Reference.Qt] + share * q_from,
+        (1.0 - opened) * (end[Reference.Vmf] - end[Reference.Vmt]) + opened * p_from,
+        (1.0 - opened) * (end[Reference.Vaf] - end[Reference.Vat]) + opened * q_from,
+    ]
+    set_rms_model(breaker, block, factory)
+    return breaker
+
+
+def _starting_values(grid: Any, parameters: list[Any]) -> dict[int, float]:
+    """What the named event parameters stand at when the run starts.
+
+    A reference is worked out by the model's own initialisation, so the problem is
+    built and initialised once more and read. Needed only by a ``set`` that adds to
+    or scales a value.
+    """
+    from VeraGridEngine.Simulations.Rms.problems.rms_problem_dae import RmsProblemDae
+    from VeraGridEngine.Simulations.Rms.rms_options import RmsOptions
+
+    problem = RmsProblemDae(grid=grid, options=RmsOptions(), pf_results=_solved_power_flow(grid))
+    problem.set_events_group(None)
+    values = problem._variable_parameters_values
+    return {
+        parameter.uid: float(values[problem._uid2idx_event_params[parameter.uid]])
+        for parameter in parameters
+    }
+
+
+def _applied(old: float, method: str, amount: float) -> float:
+    """The value a ``set`` leaves, with ANDES's rule for its method."""
+    if method == "+":
+        return old + amount
+    if method == "-":
+        return old - amount
+    if method == "*":
+        return old * amount
+    if method == "/":
+        if amount == 0.0:
+            raise AndesAppError("a disturbance of kind 'set' cannot divide by zero")
+        return old / amount
+    return amount
+
+
 def _add_disturbances(
-    grid: Any, keys: KeyMap, disturbances: list[dict[str, Any]]
+    grid: Any, keys: KeyMap, disturbances: list[dict[str, Any]], load_model: str
 ) -> None:
-    """Translate study disturbances, refusing every kind VeraGrid cannot switch."""
+    """Translate study disturbances into VeraGrid's RMS events.
+
+    Every kind of the study document is taken. A ``setpoint``'s value is the new
+    reference in the model's own per unit (``p_ref`` on the governor's MVA base, as
+    ANDES has it), and a ``set``'s in the unit of the parameter it names.
+    """
     from VeraGridEngine.Devices.Events.rms_events_group import RmsEventsGroup
 
     group = RmsEventsGroup(name="tensa_study")
     grid.add_rms_events_group(group)
+    breakers: dict[str, Any] = {}
+    changes: list[tuple[float, Any, Any, str, float]] = []
     for number, disturbance in enumerate(disturbances, start=1):
         kind = str(disturbance.get("kind"))
         if kind == "bus_fault":
@@ -296,27 +505,59 @@ def _add_disturbances(
             if bus is None:
                 raise AndesAppError(f"bus_fault names unknown bus {bus_key!r}")
             _add_bus_fault(grid, bus, group, disturbance, number)
-        elif kind in ("branch_trip", "branch_close"):
-            target = str(disturbance.get("target"))
-            branch = keys.branches.get(target)
-            if branch is None:
-                raise AndesAppError(f"{kind} names unknown branch {target!r}")
-            parameter = _event_parameter(branch, "u")
+            continue
+        if kind not in ("branch_trip", "branch_close", "gen_trip", "load_step", "setpoint", "set"):
+            raise AndesAppError(f"VeraGrid does not run disturbance kind {kind!r}")
+        target = str(disturbance.get("target"))
+        device = _target(keys, kind, target)
+        when = float(disturbance["t"])
+        if kind in ("branch_trip", "branch_close"):
+            parameter = _event_parameter(device, "u")
             if parameter is None:
                 raise AndesAppError(
                     f"{kind} {target}: the branch's RMS model has no switchable "
                     "status parameter and VeraGrid's event system cannot switch it"
                 )
-            _add_event(
-                grid,
-                device=branch,
-                parameter=parameter,
-                time=float(disturbance["t"]),
-                value=0.0 if kind == "branch_trip" else 1.0,
-                group=group,
+            changes.append((when, device, parameter, "=", 0.0 if kind == "branch_trip" else 1.0))
+            continue
+        if not device.active:
+            raise AndesAppError(
+                f"{kind} {target}: the element is out of service at the start of the run, so "
+                "the disturbance would change nothing"
             )
+        if kind == "gen_trip":
+            if target not in breakers:
+                breakers[target] = _move_behind_breaker(grid, device, target)
+            breaker = breakers[target]
+            share = _event_parameter(breaker, "share")
+            changes.append((when, breaker, share, "=", 0.0))
+            opened = when + _CLEARING_DT
+            changes.append((opened, breaker, _event_parameter(breaker, "Open"), "=", 1.0))
+            # One more point right after the opening: the trapezoidal rule would take the slope
+            # of the loaded machine into half of the first full step.
+            changes.append((opened + _CLEARING_DT, breaker, share, "=", 0.0))
+        elif kind == "load_step":
+            # A load is an injection in VeraGrid's RMS models, so what it draws is negative.
+            names = ("P0", "Q0") if load_model == "impedance" else ("Pl0", "Ql0")
+            for name, field in zip(names, ("p_mw", "q_mvar"), strict=True):
+                parameter = _named_parameter(device, kind, target, name)
+                changes.append(
+                    (when, device, parameter, "=", -float(disturbance[field]) / float(grid.Sbase))
+                )
+        elif kind == "setpoint":
+            parameter = _signal_parameter(device, target, str(disturbance["signal"]))
+            changes.append((when, device, parameter, "=", float(disturbance["value"])))
         else:
-            raise AndesAppError(f"VeraGrid does not run disturbance kind {kind!r}")
+            parameter = _named_parameter(device, kind, target, str(disturbance["param"]))
+            method = str(disturbance.get("method") or "=")
+            changes.append((when, device, parameter, method, float(disturbance["value"])))
+
+    relative = [change[2] for change in changes if change[3] != "="]
+    values = _starting_values(grid, relative) if relative else {}
+    for when, device, parameter, method, amount in sorted(changes, key=lambda change: change[0]):
+        value = _applied(values.get(parameter.uid, 0.0), method, amount)
+        values[parameter.uid] = value
+        _add_event(grid, device=device, parameter=parameter, time=when, value=value, group=group)
 
 
 def _versions() -> dict[str, str]:
@@ -408,7 +649,7 @@ def run_tds(
         raise AndesAppError(f"step must be finite and positive, got {step!r}")
     _check_machines(keys)
     attach_rms(grid, load_model)
-    _add_disturbances(grid, keys, disturbances)
+    _add_disturbances(grid, keys, disturbances, load_model)
     pf_results = _solved_power_flow(grid)
     driver = RmsSimulationDriver(
         grid,

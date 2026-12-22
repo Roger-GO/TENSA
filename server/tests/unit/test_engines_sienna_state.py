@@ -24,7 +24,16 @@ from tensa.core.errors import (
     PflowRequestError,
     SiennaError,
 )
-from tensa.engines.sienna.state import SIENNA_EIG_NOTE, SiennaState, julia_corrections
+from tensa.engines.analyses import ENGINE_OPTIONS
+from tensa.engines.capabilities import engine_capabilities
+from tensa.engines.sienna import environment
+from tensa.engines.sienna.state import (
+    AC_PFLOW_METHODS,
+    PFLOW_METHODS,
+    SIENNA_EIG_NOTE,
+    SiennaState,
+    julia_corrections,
+)
 
 _SAMPLES = Path(__file__).parent / "sienna_samples"
 
@@ -156,9 +165,20 @@ class FakeBridge:
         session: Any,
         tolerance: float | None = None,
         max_iterations: int | None = None,
+        method: str = "newton",
+        enforce_q_limits: bool = False,
     ) -> dict[str, Any]:
         self.calls.append(
-            ("pflow", (session,), {"tolerance": tolerance, "max_iterations": max_iterations})
+            (
+                "pflow",
+                (session,),
+                {
+                    "tolerance": tolerance,
+                    "max_iterations": max_iterations,
+                    "method": method,
+                    "enforce_q_limits": enforce_q_limits,
+                },
+            )
         )
         return self._sample(session["case"], "pflow")
 
@@ -377,8 +397,8 @@ def test_run_pflow_refusals(state: SiennaState, workspace: Path) -> None:
     state.load_case(path)
     with pytest.raises(PflowRequestError, match="flat_start"):
         state.run_pflow(flat_start=True)
-    with pytest.raises(PflowRequestError, match="enforce_q_limits"):
-        state.run_pflow(enforce_q_limits=True)
+    with pytest.raises(PflowRequestError, match="enforce_q_limits must be true or false"):
+        state.run_pflow(enforce_q_limits="yes")  # type: ignore[arg-type]
     with pytest.raises(PflowRequestError, match="method"):
         state.run_pflow(method="NK")
     with pytest.raises(PflowRequestError, match="n_factorize"):
@@ -400,6 +420,39 @@ def test_run_pflow_validation(state: SiennaState, workspace: Path) -> None:
         state.run_pflow(max_iterations=0)
     with pytest.raises(PflowRequestError, match="max_iterations"):
         state.run_pflow(max_iterations=True)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("asked", "run", "reported"),
+    [
+        (None, "newton", "NR"),
+        ("ac", "newton", "NR"),
+        ("newton", "newton", "NR"),
+        ("trust_region", "trust_region", "trust_region"),
+        ("levenberg_marquardt", "levenberg_marquardt", "levenberg_marquardt"),
+        ("robust_homotopy", "robust_homotopy", "robust_homotopy"),
+        ("gradient_descent", "gradient_descent", "gradient_descent"),
+    ],
+)
+def test_run_pflow_hands_the_method_on(
+    state: SiennaState, workspace: Path, asked: str | None, run: str, reported: str
+) -> None:
+    state.load_case(_kundur(workspace))
+    result = state.run_pflow(method=asked, enforce_q_limits=True)
+    name, _, keywords = state._bridge.calls[-1]  # type: ignore[union-attr]
+    assert (name, keywords["method"], keywords["enforce_q_limits"]) == ("pflow", run, True)
+    assert result.settings is not None
+    assert (result.settings.method, result.settings.enforce_q_limits) == (reported, True)
+
+
+def test_the_methods_offered_are_the_ones_the_engine_takes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(environment, "sienna_unavailable_reason", lambda: None)
+    # ENGINE_OPTIONS is what the interface shows for the AC power flow.
+    assert ENGINE_OPTIONS[("sienna", "pflow")][0].choices == AC_PFLOW_METHODS
+    listed = engine_capabilities("sienna")["routine_options"]["pflow"]["methods"]
+    assert tuple(listed) == PFLOW_METHODS
 
 
 def test_run_pflow_settings_on_the_result(state: SiennaState, workspace: Path) -> None:
