@@ -1040,9 +1040,7 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
       // and nothing about edits while a reset would lose none.
       const said = toastInfoMock.mock.calls.at(-1)?.[1] as { description: string };
       expect(said.description).toBe(runHeldNotice(false));
-      expect(said.description).toContain(
-        'the result stays in Analysis > Compare and in Run history.',
-      );
+      expect(said.description).toContain('the result stays in the Results bar and in Run history.');
       expect(said.description).not.toContain('not saved yet');
       // Still the one run.
       expect(Object.keys(useRunsStore.getState().runs)).toEqual(['run-first']);

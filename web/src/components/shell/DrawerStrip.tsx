@@ -29,7 +29,7 @@ export function DrawerStrip({
   testIdPrefix,
   ariaLabel,
 }: DrawerStripProps) {
-  const collapseLabel = collapsed ? `Open ${name}` : `Collapse ${name} to its tabs`;
+  const collapseLabel = collapsed ? `Open the ${name} bar` : `Collapse the ${name} bar to its tabs`;
   return (
     <div className="border-border bg-muted/30 flex h-8 shrink-0 items-stretch border-b">
       <span

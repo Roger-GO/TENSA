@@ -22,7 +22,7 @@ export const RUN_LOCK = 'A run has fixed the system.';
 
 /** The way out, and what it keeps. */
 export const RESET_RUN_KEEPS =
-  'Reset run lets you edit again; the result stays in Analysis > Compare and in Run history.';
+  'Reset run lets you edit again; the result stays in the Results bar and in Run history.';
 
 /** What the way out loses, said only while it would lose something. */
 export const RESET_RUN_LOSES =

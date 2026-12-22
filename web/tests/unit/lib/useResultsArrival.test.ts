@@ -6,7 +6,9 @@ import { useAnalyzeStore } from '@/store/analyze';
 import { DEFAULT_LAYOUT, useLayoutStore } from '@/store/layout';
 import { usePflowStore } from '@/store/pflow';
 
-const PF = { converged: true, bus_voltages: {} } as unknown as PflowResult;
+const PF = { converged: true, bus_voltages: {}, summary: {} } as unknown as PflowResult;
+// What is read after a time-domain run: voltages and angles, and no totals.
+const OPERATING_POINT = { converged: true, bus_voltages: {} } as unknown as PflowResult;
 
 beforeEach(() => {
   useLayoutStore.setState({ ...DEFAULT_LAYOUT, resultsCollapsed: true, activeResultsTab: 'plot' });
@@ -45,6 +47,14 @@ describe('where a result shows as it arrives', () => {
     renderHook(() => useResultsArrival());
     act(() => usePflowStore.setState({ lastRun: PF }));
     expect(useLayoutStore.getState().activeResultsTab).toBe('pf');
+    expect(useLayoutStore.getState().drawerHasUnreadResults).toBe(false);
+  });
+
+  it('stays on the plot when a time-domain run leaves its operating point', () => {
+    useLayoutStore.setState({ resultsCollapsed: false });
+    renderHook(() => useResultsArrival());
+    act(() => usePflowStore.setState({ lastRun: OPERATING_POINT }));
+    expect(useLayoutStore.getState().activeResultsTab).toBe('plot');
     expect(useLayoutStore.getState().drawerHasUnreadResults).toBe(false);
   });
 

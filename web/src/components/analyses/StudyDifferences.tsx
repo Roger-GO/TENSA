@@ -36,7 +36,7 @@ function sentence(study: StudyComparison, other: string, base: string): string {
   if (differing + missing + apart === 0) return `${other} gives the same values as ${base}.`;
   const parts = [
     differing > 0
-      ? `differs from ${base} in ${differing} of ${study.quantities.length} quantities`
+      ? `does not match ${base} exactly in ${differing} of ${study.quantities.length} quantities (the table has by how much)`
       : `gives the same numbers as ${base}`,
     ...(apart > 0 ? [`answers ${apart} ${apart === 1 ? 'entry' : 'entries'} differently`] : []),
     ...(missing > 0
