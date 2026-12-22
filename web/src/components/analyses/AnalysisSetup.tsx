@@ -1,0 +1,332 @@
+/**
+ * The picked analysis: what it answers, what the case still lacks for it, the
+ * engines it runs on and what it is asked.
+ *
+ * With the open session's engine alone chosen, the session runs it and its own
+ * form is shown (`liveSetups.tsx`). Otherwise the form is drawn from the options
+ * the server lists, and the run goes to every engine chosen.
+ */
+import { useId, useMemo, useRef, useState } from 'react';
+import type { AnalysisReadiness, RunAnalysisRequest } from '@/api/analysisTypes';
+import { useRunAnalysis } from '@/api/queries';
+import { ProblemDetailsErrorSurface } from '@/components/error/ProblemDetailsErrorSurface';
+import { ScheduledDisturbances } from '@/components/disturbance/ScheduledDisturbances';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/Input';
+import { ProblemDetailsError } from '@/api/client';
+import { cn } from '@/lib/cn';
+import { useElementsByKey } from '@/lib/useElementsByKey';
+import { engineLabel, engineRoutines } from '@/lib/engines';
+import { EMPTY_FORM, useAnalysesStore } from '@/store/analyses';
+import { useCaseStore } from '@/store/case';
+import { useDisturbanceStore } from '@/store/disturbance';
+import { useSessionStore } from '@/store/session';
+import { EngineChoice } from './EngineChoice';
+import { LIVE_SETUPS, runsLive } from './liveSetups';
+import { FIELD_CONTROL, Field, OptionFields } from './OptionFields';
+import { needLabel, readOptions, startingEngines, type OptionDrafts } from './options';
+import { TAKES_DISTURBANCES, TAKES_LOAD_MODEL } from './special';
+import { neutralDisturbances } from './studyDisturbances';
+import { TOLERANCE_FIELDS, readTolerances } from './tolerances';
+
+const NO_DRAFTS: OptionDrafts = {};
+
+export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
+  const { routine } = analysis;
+  const sessionEngine = useSessionStore((s) => s.engine);
+  const engineList = useSessionStore((s) => s.engines);
+  const remembered = useAnalysesStore((s) => s.engines[routine]);
+  const setEngines = useAnalysesStore((s) => s.setEngines);
+  const chosen = useMemo(
+    () => startingEngines(analysis.engines, remembered, sessionEngine),
+    [analysis.engines, remembered, sessionEngine],
+  );
+  const live = runsLive(
+    routine,
+    chosen,
+    sessionEngine,
+    engineRoutines(engineList ?? undefined, sessionEngine),
+  )
+    ? LIVE_SETUPS[routine]
+    : undefined;
+
+  return (
+    <section
+      aria-label={analysis.label}
+      data-testid={`analysis-setup-${routine}`}
+      className="flex min-w-0 flex-col gap-3 pb-4"
+    >
+      <header className="flex flex-col gap-1 px-3">
+        <h2 className="text-foreground text-sm font-medium">{analysis.label}</h2>
+        <p className="text-muted-foreground text-xs">{analysis.description}</p>
+      </header>
+      {analysis.missing.length > 0 ? (
+        <div
+          data-testid="analysis-missing"
+          className="border-warning mx-3 flex flex-col gap-1 rounded border p-2 text-xs"
+        >
+          <p className="text-foreground font-medium">The case still needs</p>
+          <ul className="flex flex-col gap-1">
+            {analysis.missing.map((entry) => (
+              <li key={entry.need}>
+                <span className="text-foreground">{needLabel(entry.need)}: </span>
+                <span className="text-muted-foreground">{entry.detail}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <div className="px-3">
+        <EngineChoice
+          engines={analysis.engines}
+          chosen={chosen}
+          sessionEngine={sessionEngine}
+          onChange={(engines) => setEngines(routine, engines)}
+        />
+      </div>
+      {live !== undefined ? (
+        <div data-testid="analysis-live-setup" className="border-border min-w-0 border-t">
+          <p className="text-muted-foreground px-3 pt-2 text-[11px]">
+            Runs in the open session, so its results also show on the diagram.
+          </p>
+          {live.setup()}
+        </div>
+      ) : (
+        <GenericSetup analysis={analysis} engines={chosen} />
+      )}
+    </section>
+  );
+}
+
+function GenericSetup({
+  analysis,
+  engines,
+}: {
+  analysis: AnalysisReadiness;
+  engines: readonly string[];
+}) {
+  const { routine } = analysis;
+  const loadModelId = useId();
+  const formRef = useRef<HTMLDivElement>(null);
+  const topology = useCaseStore((s) => s.topology);
+  const scheduled = useDisturbanceStore((s) => s.disturbances);
+  const form = useAnalysesStore((s) => s.forms[routine]) ?? EMPTY_FORM;
+  const setForm = useAnalysesStore((s) => s.setForm);
+  const activity = useAnalysesStore((s) => s.activity[routine]);
+  const run = useRunAnalysis();
+  const [tried, setTried] = useState(false);
+
+  const elements = useElementsByKey();
+  const own = analysis.engines.filter(
+    (entry) => engines.includes(entry.engine) && entry.options.length > 0,
+  );
+  const compares = engines.length > 1 && analysis.comparable && !analysis.study;
+  const takesDisturbances = TAKES_DISTURBANCES.has(routine);
+  const hasCaseEvents = (topology?.events ?? []).length > 0;
+
+  const read = readOptions(analysis.options, form.options);
+  const readOwn = own.map((entry) => ({
+    engine: entry.engine,
+    ...readOptions(entry.options, form.engineOptions[entry.engine] ?? NO_DRAFTS),
+  }));
+  const tolerances = compares ? readTolerances(form.tolerances) : { values: {}, errors: {} };
+  const neutral =
+    takesDisturbances && topology !== null
+      ? neutralDisturbances(
+          topology,
+          scheduled.map((entry) => entry.spec),
+          form.caseEvents,
+        )
+      : { disturbances: null, problems: [] };
+  const errorCount =
+    Object.keys(read.errors).length +
+    readOwn.reduce((sum, entry) => sum + Object.keys(entry.errors).length, 0) +
+    Object.keys(tolerances.errors).length;
+
+  const running = activity?.state === 'running';
+  const held = !analysis.ready
+    ? 'Add what the case still needs first.'
+    : engines.length === 0
+      ? analysis.engines.some((entry) => entry.available)
+        ? 'Choose an engine to run it on.'
+        : 'None of its engines is installed.'
+      : null;
+
+  const onRun = () => {
+    setTried(true);
+    if (errorCount > 0 || neutral.problems.length > 0) {
+      // The field that stops the run is marked once this render is on screen.
+      requestAnimationFrame(() =>
+        formRef.current
+          ?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid="true"]')
+          ?.focus(),
+      );
+      return;
+    }
+    const request: RunAnalysisRequest = {
+      routine,
+      engines: [...engines],
+      options: read.values,
+      engine_options: Object.fromEntries(
+        readOwn
+          .filter((entry) => Object.keys(entry.values).length > 0)
+          .map((entry) => [entry.engine, entry.values]),
+      ),
+      load_model: TAKES_LOAD_MODEL.has(routine) ? form.loadModel : null,
+      disturbances: neutral.disturbances,
+      tolerances: tolerances.values,
+    };
+    run.mutate({ request, analysis });
+  };
+
+  const error = activity?.state === 'failed' ? activity.error : null;
+
+  return (
+    <div ref={formRef} className="border-border flex min-w-0 flex-col gap-3 border-t px-3 pt-3">
+      <OptionFields
+        options={analysis.options}
+        drafts={form.options}
+        errors={read.errors}
+        tried={tried}
+        elements={elements}
+        onChange={(options) => setForm(routine, { options })}
+      />
+      {TAKES_LOAD_MODEL.has(routine) ? (
+        <Field id={loadModelId} label="Load model">
+          <select
+            id={loadModelId}
+            value={form.loadModel ?? ''}
+            onChange={(event) =>
+              setForm(routine, {
+                loadModel:
+                  event.target.value === ''
+                    ? null
+                    : (event.target.value as RunAnalysisRequest['load_model']),
+              })
+            }
+            className={cn(FIELD_CONTROL, 'h-7')}
+          >
+            <option value="">Not set</option>
+            <option value="impedance">Constant impedance</option>
+            <option value="power">Constant power</option>
+          </select>
+        </Field>
+      ) : null}
+      {own.map((entry) => (
+        <fieldset
+          key={entry.engine}
+          data-testid={`analysis-engine-options-${entry.engine}`}
+          className="border-border flex min-w-0 flex-col gap-3 rounded border p-2"
+        >
+          <legend className="text-foreground px-1 text-xs font-medium">
+            {engineLabel(entry.engine)} only
+          </legend>
+          <OptionFields
+            options={entry.options}
+            drafts={form.engineOptions[entry.engine] ?? NO_DRAFTS}
+            errors={readOwn.find((one) => one.engine === entry.engine)?.errors ?? {}}
+            tried={tried}
+            elements={elements}
+            onChange={(drafts) =>
+              setForm(routine, {
+                engineOptions: { ...form.engineOptions, [entry.engine]: drafts },
+              })
+            }
+          />
+        </fieldset>
+      ))}
+      {takesDisturbances ? (
+        <section aria-label="Disturbances" className="flex min-w-0 flex-col gap-1">
+          <h3 className="text-foreground text-xs font-medium">Disturbances</h3>
+          <ScheduledDisturbances className="px-0" />
+          {hasCaseEvents ? (
+            <label className="text-foreground flex items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={form.caseEvents}
+                onChange={(event) => setForm(routine, { caseEvents: event.target.checked })}
+              />
+              Apply the events the case sets
+            </label>
+          ) : null}
+          {neutral.problems.map((problem) => (
+            <p key={problem} role="alert" className="text-danger text-xs">
+              {problem}
+            </p>
+          ))}
+        </section>
+      ) : null}
+      {compares ? (
+        <details data-testid="analysis-tolerances" className="text-xs">
+          <summary className="text-foreground cursor-pointer font-medium focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none">
+            Tolerances of the comparison
+          </summary>
+          <p className="text-muted-foreground mt-1 text-[11px]">
+            Two results agree while they differ by no more than this. A tolerance counts where the
+            results have its quantity.
+          </p>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            {TOLERANCE_FIELDS.map((field) => (
+              <Field
+                key={field.name}
+                id={`${loadModelId}-${field.name}`}
+                label={field.unit === '' ? field.label : `${field.label} (${field.unit})`}
+                error={tolerances.errors[field.name]}
+              >
+                <Input
+                  id={`${loadModelId}-${field.name}`}
+                  value={form.tolerances[field.name] ?? ''}
+                  placeholder={field.text}
+                  inputMode="decimal"
+                  aria-invalid={tolerances.errors[field.name] === undefined ? undefined : true}
+                  onChange={(text) =>
+                    setForm(routine, { tolerances: { ...form.tolerances, [field.name]: text } })
+                  }
+                  className="h-7 px-1.5 text-xs"
+                />
+              </Field>
+            ))}
+          </div>
+        </details>
+      ) : null}
+      <div className="flex flex-col gap-1.5">
+        <Button
+          type="button"
+          size="sm"
+          data-testid="analysis-run"
+          className="self-start"
+          disabled={held !== null || running}
+          aria-describedby={held === null ? undefined : `${loadModelId}-held`}
+          onClick={onRun}
+        >
+          {running ? 'Running…' : `Run ${analysis.label.toLowerCase()}`}
+        </Button>
+        {held !== null ? (
+          <p id={`${loadModelId}-held`} className="text-muted-foreground text-xs">
+            {held}
+          </p>
+        ) : null}
+        <p role="status" className="text-muted-foreground text-xs">
+          {running && activity?.state === 'running'
+            ? `Running on ${activity.engines.map(engineLabel).join(', ')}. The results open below when it is done.`
+            : tried && errorCount > 0
+              ? `Not started: ${errorCount === 1 ? 'one field needs' : `${errorCount} fields need`} a value that fits.`
+              : ''}
+        </p>
+        {error !== null ? (
+          <ProblemDetailsErrorSurface
+            variant="banner"
+            tone="danger"
+            testId="analysis-run-error"
+            hideRawDisclosure
+            error={
+              error instanceof ProblemDetailsError
+                ? { title: error.detail ?? error.title, recovery: error.recovery }
+                : { title: error.message, recovery: null }
+            }
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+}

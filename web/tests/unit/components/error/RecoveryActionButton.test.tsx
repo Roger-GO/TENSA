@@ -20,8 +20,7 @@ import userEvent from '@testing-library/user-event';
 const reloadMutateMock = vi.fn();
 const pflowMutateMock = vi.fn();
 const setActiveRoutineMock = vi.fn();
-const setSubModeMock = vi.fn();
-const showRightSidebarTabMock = vi.fn();
+const openSessionAnalysisMock = vi.fn();
 const showResultsTabMock = vi.fn();
 const showLeftSidebarTabMock = vi.fn();
 const setActivityPanelCollapsedMock = vi.fn();
@@ -46,15 +45,13 @@ vi.mock('@/store/runMode', () => ({
     selector({ setActiveRoutine: setActiveRoutineMock }),
 }));
 
-vi.mock('@/store/analyze', () => ({
-  useAnalyzeStore: (selector: (s: { setSubMode: typeof setSubModeMock }) => unknown) =>
-    selector({ setSubMode: setSubModeMock }),
+vi.mock('@/lib/selectRoutine', () => ({
+  openSessionAnalysis: (routine: string) => openSessionAnalysisMock(routine) as void,
 }));
 
 vi.mock('@/store/layout', () => ({
   useLayoutStore: (
     selector: (s: {
-      showRightSidebarTab: typeof showRightSidebarTabMock;
       showResultsTab: typeof showResultsTabMock;
       showLeftSidebarTab: typeof showLeftSidebarTabMock;
       setActivityPanelCollapsed: typeof setActivityPanelCollapsedMock;
@@ -63,7 +60,6 @@ vi.mock('@/store/layout', () => ({
     }) => unknown,
   ) =>
     selector({
-      showRightSidebarTab: showRightSidebarTabMock,
       showResultsTab: showResultsTabMock,
       showLeftSidebarTab: showLeftSidebarTabMock,
       setActivityPanelCollapsed: setActivityPanelCollapsedMock,
@@ -121,11 +117,11 @@ describe('<RecoveryActionButton />', () => {
     expect(screen.getByTestId('recovery-action')).toBeDisabled();
   });
 
-  it('run-pflow → selects the PF run mode + Analyze PF sub-mode and runs the power flow', async () => {
+  it('run-pflow → opens it in the Analysis tab and runs the power flow', async () => {
     render(<RecoveryActionButton recovery={desc('run-pflow', 'Run power flow first')} />);
     await userEvent.click(screen.getByTestId('recovery-action'));
     expect(setActiveRoutineMock).toHaveBeenCalledWith('pflow');
-    expect(setSubModeMock).toHaveBeenCalledWith('pflow');
+    expect(openSessionAnalysisMock).toHaveBeenCalledWith('pflow');
     expect(pflowMutateMock).toHaveBeenCalledTimes(1);
     expect(pflowMutateMock.mock.calls[0]?.[0]).toBe('sess-1');
     expect(reloadMutateMock).not.toHaveBeenCalled();
@@ -135,7 +131,7 @@ describe('<RecoveryActionButton />', () => {
     render(<RecoveryActionButton recovery={desc('open-pf', 'Run power flow')} />);
     await userEvent.click(screen.getByTestId('recovery-action'));
     expect(setActiveRoutineMock).toHaveBeenCalledWith('pflow');
-    expect(setSubModeMock).toHaveBeenCalledWith('pflow');
+    expect(openSessionAnalysisMock).toHaveBeenCalledWith('pflow');
     expect(pflowMutateMock).toHaveBeenCalledTimes(1);
   });
 
@@ -143,7 +139,7 @@ describe('<RecoveryActionButton />', () => {
     sessionIdValue = null;
     render(<RecoveryActionButton recovery={desc('run-pflow', 'Run power flow')} />);
     await userEvent.click(screen.getByTestId('recovery-action'));
-    expect(setSubModeMock).toHaveBeenCalledWith('pflow');
+    expect(openSessionAnalysisMock).toHaveBeenCalledWith('pflow');
     expect(pflowMutateMock).not.toHaveBeenCalled();
   });
 
@@ -164,8 +160,7 @@ describe('<RecoveryActionButton />', () => {
   it('add-measurements → opens the state estimation in the Analysis tab', async () => {
     render(<RecoveryActionButton recovery={desc('add-measurements', 'Add more measurements')} />);
     await userEvent.click(screen.getByTestId('recovery-action'));
-    expect(setSubModeMock).toHaveBeenCalledWith('se');
-    expect(showRightSidebarTabMock).toHaveBeenCalledWith('analysis');
+    expect(openSessionAnalysisMock).toHaveBeenCalledWith('se');
     expect(showResultsTabMock).not.toHaveBeenCalled();
   });
 

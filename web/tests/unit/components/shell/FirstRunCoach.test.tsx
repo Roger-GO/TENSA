@@ -122,7 +122,7 @@ describe('<FirstRunCoach />', () => {
     expect(card).toHaveTextContent(/Project tab of the left rail to pick a case file/);
   });
 
-  it('step 2 says where a fault is added and which Run mode plays it, for a first run that is a TDS one', async () => {
+  it('step 2 says where a power flow is run and where a fault is added', async () => {
     const { FirstRunCoach } = await import('@/components/shell/FirstRunCoach');
     const { useFirstRunStore } = await import('@/store/firstRun');
     act(() => {
@@ -132,7 +132,7 @@ describe('<FirstRunCoach />', () => {
     const card = screen.getByTestId('first-run-coach');
     expect(card.getAttribute('data-step')).toBe('2');
     expect(card).toHaveTextContent(
-      /fault.*under Disturbances in the left rail \(Project tab\).*Run mode to TDS/i,
+      /Analysis tab.*Power flow.*fault.*Time domain.*under Disturbances/i,
     );
   });
 
@@ -158,7 +158,7 @@ describe('<FirstRunCoach />', () => {
     expect(card.getAttribute('data-anchor')).toBe('top-right');
   });
 
-  it('step 3 points at the Analysis tab in the bottom drawer, where EIG / CPF / SE live', async () => {
+  it('step 3 points at the Results bar and at the list of analyses', async () => {
     const { FirstRunCoach } = await import('@/components/shell/FirstRunCoach');
     const { useFirstRunStore } = await import('@/store/firstRun');
     act(() => {
@@ -168,9 +168,8 @@ describe('<FirstRunCoach />', () => {
     render(<FirstRunCoach />);
     const card = screen.getByTestId('first-run-coach');
     expect(card.getAttribute('data-step')).toBe('3');
-    // There is no Analyze panel "on the right": the views sit in the drawer.
-    expect(card).toHaveTextContent(/Analysis tab in the bottom drawer/i);
-    expect(card).not.toHaveTextContent(/on the right/i);
+    expect(card).toHaveTextContent(/Results bar under the diagram/i);
+    expect(card).toHaveTextContent(/Analysis tab lists every other analysis/i);
   });
 
   it('clicking × dismisses the coach forever (persists)', async () => {
