@@ -663,11 +663,11 @@ test.describe('in a short window', () => {
     expect((await drawer.boundingBox())!.height).toBeLessThan(40);
 
     // ---- the button at the end of the strip opens it ----
-    const toggle = page.getByRole('button', { name: 'Open the drawer' });
+    const toggle = page.getByRole('button', { name: 'Open the System bar' });
     await toggle.click();
     await expect(drawer).toHaveAttribute('data-collapsed', 'false');
     await expect(
-      page.getByRole('button', { name: 'Collapse the drawer to its tabs' }),
+      page.getByRole('button', { name: 'Collapse the System bar to its tabs' }),
     ).toBeVisible();
     await page.getByRole('tab', { name: 'Lines' }).click();
     // Two rows under the bar of the table, neither behind it nor off the window.
