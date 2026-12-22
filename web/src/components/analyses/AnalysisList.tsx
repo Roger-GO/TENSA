@@ -106,7 +106,9 @@ export function AnalysisList({
                   <span
                     className={cn(
                       'text-right text-[11px]',
-                      can ? 'text-muted-foreground shrink-0' : 'text-danger',
+                      can || !analysis.engines.some((entry) => entry.available)
+                        ? 'text-muted-foreground shrink-0'
+                        : 'text-danger',
                     )}
                   >
                     {readinessText(analysis)}
