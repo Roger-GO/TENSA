@@ -288,7 +288,7 @@ class ObjectiveDifferenceOut(BaseModel):
     reference: float
     value: float
     diff: float
-    relative_diff: float
+    relative_diff: float | None
     within_tolerance: bool
     tolerance: float
 
