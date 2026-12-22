@@ -105,7 +105,8 @@ def _handle_run_pflow(state: PandapowerState, args: dict[str, Any]) -> Any:
             algorithm=_PFLOW_ALGORITHMS[method],
             init="auto",
             calculate_voltage_angles=True,
-            tolerance_mva=tolerance * built.base_mva,
+            # pandapower compares this with a mismatch in pu, whatever its name says.
+            tolerance_mva=tolerance,
             max_iteration="auto" if max_iterations is None else int(max_iterations),
             enforce_q_lims=limits,
             trafo_model="pi",

@@ -92,6 +92,42 @@ def _branch_flow(net: Any, row: BranchRow, *, dc: bool) -> LineFlow:
     )
 
 
+def branch_loadings(net: Any, built: BuiltNetwork, *, dc: bool) -> dict[str, float]:
+    """The loading of every rated branch in the net's last solution, as `_branch_flow` has it.
+
+    A study that solves the network many times reads the result tables whole. A branch that is
+    off, or whose island has no supply, is left out.
+    """
+    answer: dict[str, float] = {}
+    for table, ends in (("line", ("from", "to")), ("trafo", ("hv", "lv"))):
+        rows = [
+            row for row in built.branches if row.table == table and row.in_service and row.rate_a_mva
+        ]
+        if not rows:
+            continue
+        result = net[f"res_{table}"]
+        place = result.index.get_indexer([row.index for row in rows])
+        largest = np.zeros(len(rows))
+        for side, end in enumerate(ends):
+            p = result[f"p_{end}_mw"].to_numpy(dtype=float)[place]
+            q = np.zeros(len(rows))
+            if not dc:
+                q = result[f"q_{end}_mvar"].to_numpy(dtype=float)[place]
+                if table == "trafo":
+                    buses = [(row.from_bus, row.to_bus)[side] for row in rows]
+                    v = net.res_bus["vm_pu"].reindex(buses).to_numpy(dtype=float)
+                    q = q - np.array([row.charging_mvar[side] for row in rows]) * v**2
+            largest = np.maximum(largest, np.hypot(p, q))
+        rate = np.array([row.rate_a_mva for row in rows], dtype=float)
+        on = net[table]["in_service"].reindex([row.index for row in rows]).to_numpy(dtype=bool)
+        angle = net.res_bus["va_degree"].reindex([row.from_bus for row in rows])
+        fed = on & np.isfinite(angle.to_numpy(dtype=float))
+        for row, value, counts in zip(rows, 100.0 * largest / rate, fed, strict=True):
+            if counts and math.isfinite(value):
+                answer[row.key] = float(value)
+    return answer
+
+
 def _generator_values(
     built: BuiltNetwork,
     *,

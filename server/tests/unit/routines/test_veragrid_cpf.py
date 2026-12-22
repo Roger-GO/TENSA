@@ -1,0 +1,154 @@
+"""VeraGrid continuation power flow against a hand-solved nose and a real case."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tensa.core.errors import ElementValidationError
+from tensa.engines.case_doc import validate_case_document
+from tensa.engines.doc_raw import write_raw_document
+from tensa.engines.routines import run_routine
+from tensa.engines.veragrid.runtime import veragrid_runtime
+from tests._exchange import make_exchange
+
+
+def _two_bus_exchange(folder: Path) -> dict[str, Any]:
+    """A lossless 100 MVA two-bus case, with a second, idle unit on the load bus."""
+    data: dict[str, Any] = {
+        "name": "cpf_two_bus",
+        "base_mva": 100.0,
+        "freq_hz": 50.0,
+        "buses": [
+            {"key": "bus:1", "number": 1, "vn_kv": 100.0, "type": "ref", "v_pu": 1.0,
+             "angle_deg": 0.0},
+            {"key": "bus:2", "number": 2, "vn_kv": 100.0, "type": "pq", "v_pu": 1.0,
+             "angle_deg": 0.0},
+        ],
+        "lines": [{"key": "branch:1-2-1", "from": 1, "to": 2, "ckt": "1", "r_pu": 0.0,
+                   "x_pu": 0.1, "b_pu": 0.0, "rate_a_mva": 0.0}],
+        "generators": [
+            {"key": "gen:1-1", "bus": 1, "id": "1", "p_mw": 80.0, "q_mvar": 0.0,
+             "v_set_pu": 1.0, "q_min_mvar": -1000.0, "q_max_mvar": 1000.0},
+            {"key": "gen:2-1", "bus": 2, "id": "1", "p_mw": 20.0, "q_mvar": 0.0,
+             "q_min_mvar": -1000.0, "q_max_mvar": 1000.0},
+            {"key": "gen:2-2", "bus": 2, "id": "2", "p_mw": 0.0, "q_mvar": 0.0,
+             "q_min_mvar": -1000.0, "q_max_mvar": 1000.0},
+        ],
+        "loads": [{"key": "load:2-1", "bus": 2, "id": "1", "p_mw": 100.0, "q_mvar": 0.0}],
+    }
+    document = validate_case_document(data)
+    raw = folder / "cpf_two_bus.raw"
+    write_raw_document(document, raw)
+    return {"document": document.model_dump(mode="json", by_alias=True), "raw": str(raw),
+            "dyr": None, "matpower": None, "native": None, "fingerprint": "test", "notes": []}
+
+
+def _run(exchange: dict[str, Any], options: dict[str, Any] | None = None) -> dict[str, Any]:
+    state = veragrid_runtime().make_state(None, "test", None)
+    state.load_exchange(exchange)
+    return run_routine("veragrid", state, {"routine": "cpf", "options": options or {}})
+
+
+def test_two_bus_nose_matches_hand_calculation(tmp_path: Path) -> None:
+    answer = _run(_two_bus_exchange(tmp_path), {"direction": "load_and_generation"})
+
+    # With Vslack=1, X=0.1 and no resistance, V^2=(1+sqrt(1-4X^2P^2))/2.
+    # The net base load is 0.8 pu, so Pnose=1/(2X)=5 pu gives L=5/0.8-1=5.25,
+    # and the nose voltage is sqrt(1/2). The base voltage is sqrt(0.993558...).
+    assert answer["converged"] is True
+    assert answer["summary"]["nose_found"] is True
+    assert answer["summary"]["max_loading"] == pytest.approx(5.25, abs=1e-3)
+    assert answer["summary"]["load_margin_mw"] == pytest.approx(525.0, abs=0.1)
+    rows = {row["key"]: row for row in answer["tables"]["buses"]}
+    assert rows["bus:2"]["v_pu"] == pytest.approx(2**-0.5, abs=0.01)
+    expected_base = ((1.0 + (1.0 - 4.0 * 0.1**2 * 0.8**2) ** 0.5) / 2.0) ** 0.5
+    assert rows["bus:2"]["v_base_pu"] == pytest.approx(expected_base, abs=1e-7)
+    curve = answer["curves"]["voltage"]
+    assert curve["x"][0] == 0.0
+    assert curve["x"][-1] == answer["summary"]["max_loading"]
+    assert all(b > a for a, b in zip(curve["x"], curve["x"][1:], strict=False))
+    assert curve["lines"]["bus:2"][0] == pytest.approx(expected_base, abs=1e-7)
+
+
+def test_load_only_nose_and_margin(tmp_path: Path) -> None:
+    answer = _run(_two_bus_exchange(tmp_path), {"direction": "load"})
+
+    # Only the 1.0 pu load rises and the 0.2 pu unit beside it stays, so 0.8 + L = 5 at the
+    # nose: L=4.2, a margin of 420 MW.
+    assert answer["converged"] is True
+    assert answer["summary"]["max_loading"] == pytest.approx(4.2, abs=1e-3)
+    assert answer["summary"]["load_margin_mw"] == pytest.approx(420.0, abs=0.1)
+    rows = {row["key"]: row for row in answer["tables"]["buses"]}
+    assert rows["bus:2"]["v_pu"] == pytest.approx(2**-0.5, abs=0.01)
+
+
+def test_a_unit_at_its_limit_brings_the_nose_nearer(tmp_path: Path) -> None:
+    exchange = _two_bus_exchange(tmp_path)
+    document = exchange["document"]
+    document["buses"][1]["type"] = "pv"
+    for unit in document["generators"][1:]:
+        unit.update(v_set_pu=1.0, q_min_mvar=-25.0, q_max_mvar=25.0)
+    write_raw_document(validate_case_document(document), Path(exchange["raw"]))
+    free = _run(exchange, {"direction": "load"})
+    held = _run(exchange, {"direction": "load", "enforce_q_limits": True})
+
+    # Free, bus 2 stays at 1 pu and the angle ends at 90 degrees: P = 1/X = 10, L = 9.2.
+    assert free["summary"]["max_loading"] == pytest.approx(9.2, abs=1e-3)
+    # Held, the two units give 0.5 pu between them. With u = V^2, u^2 + (2XQ - 1)u + X^2(P^2+Q^2)
+    # = 0 for a load P, Q; the nose is where its discriminant is zero, with Q = -0.5:
+    # (1.1)^2 = 4 * 0.01 * (P^2 + 0.25), so P = sqrt(30) and L = sqrt(30) - 0.8.
+    assert held["summary"]["max_loading"] == pytest.approx(30**0.5 - 0.8, abs=1e-3)
+    assert held["summary"]["nose_found"] is True
+    curve = held["curves"]["voltage"]
+    # The units leave their limit where 2(1 - cos d)/(2X) = 0.5, sin d = X(0.8 + L):
+    # cos d = 0.95, L = 10 sin d - 0.8. Up to there the voltage is held.
+    switch = 10.0 * (1.0 - 0.95**2) ** 0.5 - 0.8
+    for loading, value in zip(curve["x"], curve["lines"]["bus:2"], strict=True):
+        if loading < switch:
+            assert value == pytest.approx(1.0, abs=1e-9)
+        else:
+            assert value < 1.0
+    assert curve["x"] == sorted(curve["x"])
+
+
+@pytest.fixture(scope="module")
+def ieee14_exchange(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    return make_exchange(tmp_path_factory.mktemp("veragrid_cpf_ieee14"),
+                         "ieee14/ieee14.raw", "ieee14/ieee14.dyr")
+
+
+def test_ieee14_base_voltages_match_an_independent_power_flow(
+    ieee14_exchange: dict[str, Any],
+) -> None:
+    answer = _run(ieee14_exchange, {"enforce_q_limits": True})
+    assert answer["converged"] is True
+    without = _run(ieee14_exchange, {"enforce_q_limits": False})
+    assert 0.0 < answer["summary"]["max_loading"] < without["summary"]["max_loading"]
+
+    state = veragrid_runtime().make_state(None, "check", None)
+    state.load_exchange(ieee14_exchange)
+    grid, keys = state.fresh_grid()
+    import VeraGridEngine as vg
+
+    solved = vg.power_flow(grid, vg.PowerFlowOptions(control_q=True, tolerance=1e-10))
+    assert solved.converged
+    rows = {row["key"]: row for row in answer["tables"]["buses"]}
+    # This is a separate solve, not a value produced by the CPF wrapper; identical options
+    # make 1e-8 pu an appropriate numerical tolerance.
+    for i, bus in enumerate(grid.buses):
+        key = next(key for key, device in keys.buses.items() if device is bus)
+        assert rows[key]["v_base_pu"] == pytest.approx(abs(complex(solved.voltage[i])), abs=1e-8)
+    base_load = sum(load.p_mw or 0.0 for load in validate_case_document(
+        ieee14_exchange["document"]).loads if load.in_service)
+    assert answer["summary"]["load_margin_mw"] == pytest.approx(
+        answer["summary"]["max_loading"] * base_load, rel=1e-12)
+
+
+def test_unknown_option_is_refused(tmp_path: Path) -> None:
+    state = veragrid_runtime().make_state(None, "test", None)
+    state.load_exchange(_two_bus_exchange(tmp_path))
+    with pytest.raises(ElementValidationError, match="no option 'unknown'"):
+        run_routine("veragrid", state, {"routine": "cpf", "options": {"unknown": 1}})
