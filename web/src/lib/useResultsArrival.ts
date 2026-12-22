@@ -15,6 +15,7 @@ export function useResultsArrival(): void {
     const show = (tab: ResultsTab) => useLayoutStore.getState().showResultsTab(tab);
     const stopAnalyze = useAnalyzeStore.subscribe((now, before) => {
       if (now.eigResult !== before.eigResult && now.eigResult !== null) show('eig');
+      if (now.eigSweepResult !== before.eigSweepResult && now.eigSweepResult !== null) show('eig');
       if (now.cpfResult !== before.cpfResult && now.cpfResult !== null) show('cpf');
       if (now.seResult !== before.seResult && now.seResult !== null) show('se');
     });

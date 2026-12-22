@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
-import type { CpfResult, EigResult, PflowResult, SeResult } from '@/api/types';
+import type { CpfResult, EigResult, EigSweepResponse, PflowResult, SeResult } from '@/api/types';
 import { useResultsArrival } from '@/lib/useResultsArrival';
 import { useAnalyzeStore } from '@/store/analyze';
 import { DEFAULT_LAYOUT, useLayoutStore } from '@/store/layout';
@@ -16,7 +16,12 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  useAnalyzeStore.setState({ eigResult: null, cpfResult: null, seResult: null });
+  useAnalyzeStore.setState({
+    eigResult: null,
+    eigSweepResult: null,
+    cpfResult: null,
+    seResult: null,
+  });
   usePflowStore.setState({ lastRun: null });
   useLayoutStore.setState({ ...DEFAULT_LAYOUT });
 });
@@ -24,6 +29,7 @@ afterEach(() => {
 describe('where a result shows as it arrives', () => {
   it.each([
     ['eig', { eigResult: {} as EigResult }],
+    ['eig', { eigSweepResult: {} as EigSweepResponse }],
     ['cpf', { cpfResult: {} as CpfResult }],
     ['se', { seResult: {} as SeResult }],
   ] as const)('opens a closed Results bar on %s, which shows nowhere else', (tab, result) => {

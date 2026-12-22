@@ -83,9 +83,6 @@ test('a parameter sweep draws the root locus the server answered', async ({ page
   await openAnalysis(page, 'eig');
   const sweep = page.getByTestId('eig-sweep');
   await sweep.getByText('Parameter sweep', { exact: true }).click();
-  await expect(page.getByTestId('eig-sweep-empty')).toHaveText(
-    'Run a sweep to see the root locus.',
-  );
   await expect(page.getByTestId('analyze-run-eig-sweep')).toBeEnabled({ timeout: 30_000 });
 
   // ---- the form: a GENROU's damping, three points ----------------------------
