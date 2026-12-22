@@ -144,7 +144,7 @@ def test_the_op_runs_the_module_of_its_engine(monkeypatch: pytest.MonkeyPatch) -
     module.run = run  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, module.__name__, module)
     answer = run_routine("veragrid", "state", {"routine": "sigma"})
-    assert seen == [("state", {})]
+    assert seen == [("state", {"embedding": "dpr", "enforce_q_limits": False})]
     assert answer["routine"] == "sigma" and answer["notes"] == ["a"]
     with pytest.raises(ElementValidationError, match="not a study of andes"):
         run_routine("andes", "state", {"routine": "sigma"})
