@@ -8,6 +8,7 @@
  * reset the check is offered again.
  */
 import { test, expect, type Page } from './fixtures';
+import { openAnalysis } from './workbench';
 import { RUN_LOCK } from '../../src/lib/runLock';
 
 const CASE_FILE = 'kundur_full.xlsx';
@@ -64,7 +65,7 @@ test('Check initialisation: the server’s verdict in the dialog, the run held, 
   await openCaseAndRunPf(page);
 
   // The check is an entry of the menu beside the Run button, in time-domain mode.
-  await page.getByTestId('run-mode-tds').click();
+  await openAnalysis(page, 'tds');
   const trigger = page.getByTestId('run-actions-trigger');
   await trigger.click();
   const check = page.getByTestId('tds-init-check');

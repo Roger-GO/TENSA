@@ -550,9 +550,7 @@ test('IEEE 14: every line is picked by a click on the middle of its element, a c
   await page.keyboard.press('Escape');
 
   // ---- a drawer dragged down to its tab strip opens again on a tab ----
-  const handle = (await page
-    .getByRole('separator', { name: 'Resize bottom drawer' })
-    .boundingBox())!;
+  const handle = (await page.getByRole('separator', { name: 'Resize System bar' }).boundingBox())!;
   const viewport = page.viewportSize()!;
   await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
   await page.mouse.down();
@@ -647,12 +645,12 @@ test.describe('in a short window', () => {
     await openCase(page, 'ieee14_full.xlsx');
     await settled(page);
     const drawer = page.getByTestId('bottom-drawer');
-    const strip = page.getByRole('tablist', { name: 'Bottom drawer tabs' });
+    const strip = page.getByRole('tablist', { name: 'System bar tabs' });
     const viewport = page.viewportSize()!;
 
     // ---- dragged down, it is the strip, all of it ----
     const handle = (await page
-      .getByRole('separator', { name: 'Resize bottom drawer' })
+      .getByRole('separator', { name: 'Resize System bar' })
       .boundingBox())!;
     await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
     await page.mouse.down();

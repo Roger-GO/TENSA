@@ -18,6 +18,7 @@
  * to respond to without a fault being added.
  */
 import { test, expect, type Locator } from './fixtures';
+import { openAnalysis, startTds } from './workbench';
 
 const CASE_FILE = 'kundur_full.xlsx';
 
@@ -65,8 +66,7 @@ test('ANDES variables: pick omega GENROU -> run TDS -> zoom -> cursors -> respon
   await expect(page.getByTestId('run-pflow-button')).toBeEnabled({ timeout: 90_000 });
 
   // ---- find the variables and add them -------------------------------------
-  await page.getByRole('tab', { name: 'Analysis' }).click();
-  await page.getByTestId('analysis-sub-tab-tds').click();
+  await openAnalysis(page, 'tds');
   await page.getByTestId('tds-config-dae-search').fill('omega genrou');
   const results = page.getByTestId('tds-config-dae-results');
   await expect(results.getByRole('checkbox')).toHaveCount(4);
@@ -75,8 +75,7 @@ test('ANDES variables: pick omega GENROU -> run TDS -> zoom -> cursors -> respon
   await expect(page.getByTestId('tds-config-dae-count')).toHaveText('4 selected');
 
   // ---- run it --------------------------------------------------------------
-  await page.getByTestId('run-mode-tds').click();
-  await page.getByTestId('run-tds-button').click();
+  await startTds(page);
   await expect(page.getByTestId('tds-run-status-badge')).toContainText(/done/i, {
     timeout: 120_000,
   });

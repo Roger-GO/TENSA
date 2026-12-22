@@ -6,13 +6,27 @@
  * one is used when the open session's engine is the only one chosen. With another
  * engine or several, the form drawn from the option list is used instead.
  */
-import type { ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import type { AnalysisReadiness, AnalysisRoutine } from '@/api/analysisTypes';
-import { CpfSetup, CpfSubModePicker, EigSetup, SeSetup } from '@/components/analyze/AnalyzePanel';
 import { ScheduledDisturbances } from '@/components/disturbance/ScheduledDisturbances';
-import { PflowSetup } from '@/components/pflow/PflowPanel';
-import { TdsSetup } from '@/components/tds/TdsSetup';
+import { LoadingPanel } from '@/components/ui/Lazy';
+import { lazyNamed } from '@/lib/lazyNamed';
 import { RunSlot } from './RunSlot';
+
+// Each form is fetched when its analysis is picked: the Analysis tab is on the
+// first screen, and most of these are never opened in a visit.
+const PflowSetup = lazyNamed(() => import('@/components/pflow/PflowPanel'), 'PflowSetup');
+const TdsSetup = lazyNamed(() => import('@/components/tds/TdsSetup'), 'TdsSetup');
+const EigSetup = lazyNamed(() => import('@/components/analyze/AnalyzePanel'), 'EigSetup');
+const CpfSetup = lazyNamed(() => import('@/components/analyze/AnalyzePanel'), 'CpfSetup');
+const CpfSubModePicker = lazyNamed(
+  () => import('@/components/analyze/AnalyzePanel'),
+  'CpfSubModePicker',
+);
+const SeSetup = lazyNamed(() => import('@/components/analyze/AnalyzePanel'), 'SeSetup');
+
+/** A form whose code may still be on its way; the run control beside it does not wait. */
+const fetched = (form: ReactNode) => <Suspense fallback={<LoadingPanel />}>{form}</Suspense>;
 
 interface LiveSetup {
   label: string;
@@ -29,7 +43,7 @@ export const LIVE_SETUPS: Readonly<Partial<Record<AnalysisRoutine, LiveSetup>>> 
     setup: () => (
       <div className="flex flex-col gap-3 p-3">
         <RunSlot mode="pf" />
-        <PflowSetup runButton={false} />
+        {fetched(<PflowSetup runButton={false} />)}
       </div>
     ),
   },
@@ -37,7 +51,7 @@ export const LIVE_SETUPS: Readonly<Partial<Record<AnalysisRoutine, LiveSetup>>> 
     label: 'Eigenvalues',
     group: 'Dynamics',
     description: 'The modes of the case around its operating point, with their damping.',
-    setup: () => <EigSetup />,
+    setup: () => fetched(<EigSetup />),
   },
   tds: {
     label: 'Time domain',
@@ -52,7 +66,7 @@ export const LIVE_SETUPS: Readonly<Partial<Record<AnalysisRoutine, LiveSetup>>> 
           <h3 className="text-foreground px-3 pb-1 text-xs font-medium">Disturbances</h3>
           <ScheduledDisturbances />
         </section>
-        <TdsSetup className="h-auto px-3 pb-3" />
+        {fetched(<TdsSetup className="h-auto px-3 pb-3" />)}
       </div>
     ),
   },
@@ -60,18 +74,19 @@ export const LIVE_SETUPS: Readonly<Partial<Record<AnalysisRoutine, LiveSetup>>> 
     label: 'Continuation power flow',
     group: 'Voltage stability',
     description: 'How far the load can grow before the voltage collapses.',
-    setup: () => (
-      <div className="flex flex-col gap-3 pt-3">
-        <CpfSubModePicker className="ml-3" />
-        <CpfSetup />
-      </div>
-    ),
+    setup: () =>
+      fetched(
+        <div className="flex flex-col gap-3 pt-3">
+          <CpfSubModePicker className="ml-3" />
+          <CpfSetup />
+        </div>,
+      ),
   },
   se: {
     label: 'State estimation',
     group: 'Data',
     description: 'The most likely state of the case from its measurements.',
-    setup: () => <SeSetup />,
+    setup: () => fetched(<SeSetup />),
   },
 };
 
