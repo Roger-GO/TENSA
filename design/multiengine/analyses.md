@@ -42,17 +42,26 @@ The home worker's op `export_exchange` with args `{"directory": str}` writes the
 other engines into `directory` (a folder in the session's scratch folder) and answers
 
     {"document": <case document>, "raw": "<path>", "dyr": "<path>" | null,
-     "matpower": "<path>" | null, "fingerprint": "<sha256 hex>", "notes": [str]}
+     "matpower": "<path>" | null, "native": {"path", "addfiles", "has_events"} | null,
+     "fingerprint": "<sha256 hex>", "notes": [str]}
 
-- `raw` is PSS/E v33 with the bus numbers, circuit ids and device ids that the keys are
-  made of, so an engine that reads it arrives at the same keys. `dyr` is null for a case
-  with no dynamic model.
-- `matpower` is the case's own `.m` file when it was opened from one and has no edit.
+- `raw` (PSS/E v33, `engines/doc_raw.py`) and `matpower` (`engines/doc_matpower.py`) are
+  written from the case document, never from an engine's own objects. They carry the bus
+  numbers, circuit ids and device ids the keys are made of, so an engine that reads them
+  arrives at the same keys. `matpower` is null for a case without costs.
+- `dyr` is written by `core/dyr_writer.py` for ANDES, with the document's generator ids, and
+  is the case's own `.dyr` for Sienna. It is null for a case with no dynamic model.
+- `native` is what the home engine itself opens again: the case's own files when the case
+  has no edit; else the `raw` and the `dyr` when those leave nothing out; else, for ANDES,
+  an xlsx copy. `has_events` says whether those files hold events that act in a run.
 - `fingerprint` covers the document without its `source`, and the bytes of `dyr`.
+- `notes` says, one sentence each, everything the files leave out.
 
-How each engine takes it: `andes` and `sienna` through `load_case` (`path` = raw,
-`addfiles` = [dyr]); for `opf`, `uc` and `sim` Sienna takes `matpower`, which has the costs.
-`pandapower` and `veragrid` take the op `load_exchange` with the whole answer as its args.
+How each engine takes it: the home session's own engine through `load_case` on `native`;
+otherwise `andes` and `sienna` through `load_case` (`path` = raw, `addfiles` = [dyr]), and
+Sienna takes `matpower` for `opf`, `uc` and `sim`. `pandapower` and `veragrid` take the op
+`load_exchange` with the whole answer as its args: pandapower builds its network from the
+document, VeraGrid reads `raw` and `dyr`, and `matpower` for `opf`.
 
 ## 5. The analyses
 
@@ -96,7 +105,9 @@ with `available: false` and the reason, which holds the command that installs it
     {"routine", "engines": [str, ...], "options": {}, "load_model": null | "impedance" | "power",
      "disturbances": null | [study disturbance], "tolerances": {}}
 
-`disturbances: null` means the ones the home session holds. It answers
+`disturbances: null` means what acts in the open case: the case's own events (the
+document's `events`) and the ones added in the session. A list, an empty one too, is all
+that acts: events that a `native` file holds are switched off. It answers
 
     {"routine", "outcomes": [{"engine", "ran": bool, "seconds": float,
        "document": <results document> | null, "problem": <problem document> | null,

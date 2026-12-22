@@ -168,6 +168,21 @@ class GeneratorRecord(BaseModel):
     mbase_mva: float | None = Field(
         default=None, description="The machine's MVA rating, the base of its dynamic parameters."
     )
+    r_source_pu: float | None = Field(
+        default=None,
+        description="The source resistance (ZR of a PSS/E record), per unit on mbase_mva.",
+    )
+    x_source_pu: float | None = Field(
+        default=None,
+        description="The source reactance (ZX of a PSS/E record), per unit on mbase_mva.",
+    )
+    x_subtransient_pu: float | None = Field(
+        default=None,
+        description=(
+            "The machine's direct-axis subtransient reactance (the transient one of a "
+            "classical machine), per unit on mbase_mva; null for a generator with no machine."
+        ),
+    )
     op: GeneratorOp | None = Field(
         default=None,
         description=(
