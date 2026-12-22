@@ -317,7 +317,7 @@ def test_unknown_method_refused(tmp_path: Path) -> None:
     bridge = _FakeBridge()
     with pytest.raises(
         PflowRequestError,
-        match=r"the Sienna engine does not have method 'qndf'; it has ac, dc and ptdf-dc",
+        match=r"the Sienna engine does not have method 'qndf'; it has ac, newton, .*, dc, ptdf-dc",
     ):
         _state(tmp_path, bridge).run_pflow(method="qndf")
     assert bridge.dc_calls == []
@@ -352,10 +352,10 @@ def test_flat_start_still_refused_with_dc(tmp_path: Path) -> None:
     assert bridge.dc_calls == []
 
 
-def test_enforce_q_limits_still_refused_with_dc(tmp_path: Path) -> None:
+def test_enforce_q_limits_refused_with_dc(tmp_path: Path) -> None:
     bridge = _FakeBridge()
     with pytest.raises(
-        PflowRequestError, match="the Sienna engine does not take enforce_q_limits"
+        PflowRequestError, match="method dc computes no reactive power"
     ):
         _state(tmp_path, bridge).run_pflow(method="dc", enforce_q_limits=True)
     assert bridge.dc_calls == []
@@ -365,8 +365,8 @@ def test_ac_default_unchanged(tmp_path: Path) -> None:
     bridge = _FakeBridge()
     result = _state(tmp_path, bridge).run_pflow()
     assert bridge.dc_calls == []
-    # The AC call carries no method: the engine's default is the AC power flow.
-    assert bridge.ac_calls == [{"tolerance": None, "max_iterations": None}]
+    # The default is the AC power flow by Newton, with no limit held.
+    assert [(c["method"], c["enforce_q_limits"]) for c in bridge.ac_calls] == [("newton", False)]
     assert result.settings is not None
     assert result.settings.method == "NR"
     assert result.settings.tolerance == pytest.approx(1e-8)

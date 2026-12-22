@@ -1,7 +1,7 @@
 """The embedded Julia of one worker process, behind a small Python surface.
 
 ``juliacall`` embeds Julia in the Python process. It is imported inside
-:meth:`JuliaBridge.start`, never at module import, so a worker that never runs
+:meth:`JuliaHost.start`, never at module import, so a worker that never runs
 Sienna pays nothing for it and importing this module imports no Julia. Before
 the import, the environment decides what ``juliacall`` starts:
 
@@ -40,7 +40,7 @@ dynamics module (``TensaSiennaDyn.jl``) is included the same way, but only
 when a session first needs dynamics, so a session that only solves power flows
 never loads PowerSimulationsDynamics.
 
-Every call into Julia goes through :meth:`JuliaBridge._call`, which turns a
+Every call into Julia goes through :meth:`JuliaHost._call`, which turns a
 ``juliacall.JuliaError`` into :class:`~tensa.core.errors.SiennaError`: the
 first line of Julia's message, without the ``ArgumentError: `` or
 ``ErrorException: `` prefix the module puts on its own messages for the user,
@@ -124,12 +124,6 @@ let path = tempname(), failure = nothing
     end
 end"""
 
-# The guards for the includes of the lazily loaded modules, the counterpart of
-# the one ``start`` runs for the first module.
-_INCLUDE_DYN_GUARD = "isdefined(Main, :TensaSiennaDyn)"
-_INCLUDE_NET_GUARD = "isdefined(Main, :TensaSiennaNet)"
-_INCLUDE_OPS_GUARD = "isdefined(Main, :TensaSiennaOps)"
-
 
 def _first_line(text: str, fallback: str) -> str:
     """The first line of ``text``, or ``fallback`` when there is none."""
@@ -178,49 +172,44 @@ class _StepHook:
         return result is not False
 
 
-class JuliaBridge:
-    """Owns the embedded Julia of one worker process.
+class JuliaHost:
+    """The embedded Julia of one worker process, and one module of TENSA's in it.
 
     Nothing happens at construction. :meth:`start` finds Julia, sets the
-    environment ``juliacall`` reads, imports it and includes the engine's Julia
-    module; the other methods call its functions and parse the JSON strings
-    they answer. ``scrub`` takes the server's paths out of a message the way
-    the worker scrubs ANDES's messages; without one, a
+    environment ``juliacall`` reads, imports it and includes the module;
+    :meth:`_call` calls a function of it, and the JSON strings the modules
+    answer are read by :meth:`_json`. ``scrub`` takes the server's paths out of
+    a message the way the worker scrubs ANDES's messages; without one, a
     :class:`~tensa.core.messages.PathScrubber` with no workspace is used, which
     leaves no absolute path in a message.
+
+    :class:`JuliaBridge` is the Sienna engine's; a study of another engine that
+    runs in Julia has a subclass with its own module, and shares the Julia
+    project, the start and the errors.
     """
+
+    #: The engine an :class:`EngineUnavailableError` names.
+    engine = "sienna"
+    #: The first module's name in Julia.
+    module = "TensaSienna"
 
     def __init__(self, scrub: Callable[[str], str] | None = None) -> None:
         self._scrub: Callable[[str], str] = PathScrubber() if scrub is None else scrub
         self._jl: Any = None
         self._ts: Any = None
-        self._ts_dyn: Any = None
-        self._ts_net: Any = None
-        self._ts_ops: Any = None
         self._julia_error: type[Exception] | None = None
+
+    def _module_path(self) -> Path:
+        """The file of the first module."""
+        return environment.module_path()
 
     @property
     def started(self) -> bool:
         """Whether :meth:`start` has run to the end."""
         return self._ts is not None
 
-    @property
-    def dynamics_started(self) -> bool:
-        """Whether :meth:`start_dynamics` has run to the end."""
-        return self._ts_dyn is not None
-
-    @property
-    def network_started(self) -> bool:
-        """Whether :meth:`start_network` has run to the end."""
-        return self._ts_net is not None
-
-    @property
-    def ops_started(self) -> bool:
-        """Whether :meth:`start_ops` has run to the end."""
-        return self._ts_ops is not None
-
     def start(self) -> None:
-        """Start Julia and include the engine's module. Safe to call again.
+        """Start Julia and include the first module. Safe to call again.
 
         Raises :class:`EngineUnavailableError` when the environment check
         finds a reason Julia cannot start, or when the import of ``juliacall``
@@ -230,11 +219,11 @@ class JuliaBridge:
             return
         reason = environment.sienna_unavailable_reason()
         if reason is not None:
-            raise EngineUnavailableError("sienna", reason)
+            raise EngineUnavailableError(self.engine, reason)
         executable = environment.julia_executable()
         if executable is None:
             # The check above already covers this; it is here for the type.
-            raise EngineUnavailableError("sienna", "Julia was not found")
+            raise EngineUnavailableError(self.engine, "Julia was not found")
         self._set_environment(executable, environment.sienna_project())
         out, err = io.StringIO(), io.StringIO()
         try:
@@ -246,13 +235,7 @@ class JuliaBridge:
                 import juliacall
 
                 jl = juliacall.Main
-                if not bool(jl.seval("isdefined(Main, :TensaSienna)")):
-                    printed, failure = jl.seval(
-                        _INCLUDE.replace("{module}", str(environment.module_path()))
-                    )
-                    self._log_printed(str(printed))
-                    if failure is not None:
-                        raise RuntimeError(str(failure))
+                self._include(jl, self.module, self._module_path())
         except Exception as exc:
             self._log_printed(out.getvalue() + err.getvalue())
             text = self._scrub(str(exc))
@@ -265,108 +248,46 @@ class JuliaBridge:
                     f"the Sienna Julia environment at {name} cannot be written to, "
                     f"and juliapkg keeps its lock and state there ({first})"
                 )
-            raise EngineUnavailableError("sienna", f"Julia could not start: {first}") from exc
+            raise EngineUnavailableError(
+                self.engine, f"Julia could not start: {first}"
+            ) from exc
         self._log_printed(out.getvalue() + err.getvalue())
         self._jl = jl
-        self._ts = jl.TensaSienna
+        self._ts = getattr(jl, self.module)
         self._julia_error = juliacall.JuliaError
 
-    def start_dynamics(self) -> None:
-        """Include the dynamics module. Safe to call again.
+    def _include(self, jl: Any, module: str, path: Path) -> None:
+        """Include a module once in this process's Julia; a failure of the
+        include is a ``RuntimeError`` with Julia's message."""
+        if bool(jl.seval(f"isdefined(Main, :{module})")):
+            return
+        printed, failure = jl.seval(_INCLUDE.replace("{module}", str(path)))
+        self._log_printed(str(printed))
+        if failure is not None:
+            raise RuntimeError(str(failure))
+
+    def _start_module(self, module: str, path: Path, what: str) -> Any:
+        """The Julia module ``module``, included the first time it is asked for.
 
         Starts Julia first when it is not started. Raises
         :class:`EngineUnavailableError` when Julia cannot start or the include
-        of the dynamics module fails.
+        fails; ``what`` names the module in the message.
         """
-        if self.dynamics_started:
-            return
         self.start()
-        jl = self._jl
         out, err = io.StringIO(), io.StringIO()
         try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                if not bool(jl.seval(_INCLUDE_DYN_GUARD)):
-                    printed, failure = jl.seval(
-                        _INCLUDE.replace("{module}", str(environment.dynamics_module_path()))
-                    )
-                    self._log_printed(str(printed))
-                    if failure is not None:
-                        raise RuntimeError(str(failure))
+                self._include(self._jl, module, path)
         except Exception as exc:
             self._log_printed(out.getvalue() + err.getvalue())
             text = self._scrub(str(exc))
-            log.debug("Julia could not load the dynamics module: %s", text)
+            log.debug("Julia could not load the %s module: %s", what, text)
             first = _first_line(text, type(exc).__name__)
             raise EngineUnavailableError(
-                "sienna", f"Julia could not load the dynamics module: {first}"
+                self.engine, f"Julia could not load the {what} module: {first}"
             ) from exc
         self._log_printed(out.getvalue() + err.getvalue())
-        self._ts_dyn = jl.TensaSiennaDyn
-
-    def start_network(self) -> None:
-        """Include the network matrix module. Safe to call again.
-
-        Starts Julia first when it is not started. Raises
-        :class:`EngineUnavailableError` when Julia cannot start or the include
-        of the network module fails.
-        """
-        if self.network_started:
-            return
-        self.start()
-        jl = self._jl
-        out, err = io.StringIO(), io.StringIO()
-        try:
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                if not bool(jl.seval(_INCLUDE_NET_GUARD)):
-                    printed, failure = jl.seval(
-                        _INCLUDE.replace("{module}", str(environment.network_module_path()))
-                    )
-                    self._log_printed(str(printed))
-                    if failure is not None:
-                        raise RuntimeError(str(failure))
-        except Exception as exc:
-            self._log_printed(out.getvalue() + err.getvalue())
-            text = self._scrub(str(exc))
-            log.debug("Julia could not load the network module: %s", text)
-            first = _first_line(text, type(exc).__name__)
-            raise EngineUnavailableError(
-                "sienna", f"Julia could not load the network module: {first}"
-            ) from exc
-        self._log_printed(out.getvalue() + err.getvalue())
-        self._ts_net = jl.TensaSiennaNet
-
-    def start_ops(self) -> None:
-        """Include the operations module. Safe to call again.
-
-        Starts Julia first when it is not started. Raises
-        :class:`EngineUnavailableError` when Julia cannot start or the include
-        of the operations module fails (its packages, PowerSimulations and
-        HiGHS, are in the same shipped environment).
-        """
-        if self.ops_started:
-            return
-        self.start()
-        jl = self._jl
-        out, err = io.StringIO(), io.StringIO()
-        try:
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                if not bool(jl.seval(_INCLUDE_OPS_GUARD)):
-                    printed, failure = jl.seval(
-                        _INCLUDE.replace("{module}", str(environment.ops_module_path()))
-                    )
-                    self._log_printed(str(printed))
-                    if failure is not None:
-                        raise RuntimeError(str(failure))
-        except Exception as exc:
-            self._log_printed(out.getvalue() + err.getvalue())
-            text = self._scrub(str(exc))
-            log.debug("Julia could not load the operations module: %s", text)
-            first = _first_line(text, type(exc).__name__)
-            raise EngineUnavailableError(
-                "sienna", f"Julia could not load the operations module: {first}"
-            ) from exc
-        self._log_printed(out.getvalue() + err.getvalue())
-        self._ts_ops = jl.TensaSiennaOps
+        return getattr(self._jl, module)
 
     @staticmethod
     def _set_environment(executable: Path, project: Path) -> None:
@@ -386,6 +307,99 @@ class JuliaBridge:
         for line in self._scrub(text).splitlines():
             if line.strip():
                 log.debug("julia: %s", line)
+
+    @staticmethod
+    def _json(answer: Any) -> dict[str, Any]:
+        """Parse the JSON text the Julia side answered (a Julia string becomes a
+        Python ``str`` with ``str(...)``)."""
+        parsed: dict[str, Any] = json.loads(str(answer))
+        return parsed
+
+    def _call(self, name: str, *args: Any, _module: Any = None, **kwargs: Any) -> Any:
+        """Call the module's function ``name`` and turn a Julia error into
+        :class:`SiennaError`. Every call into Julia goes through here.
+
+        ``_module`` is the Julia module object to call on; it defaults to the
+        first module and is the dynamics module for the dynamics functions.
+        The keyword is named with a leading underscore so it can never collide
+        with a Julia keyword argument.
+        """
+        module = self._ts if _module is None else _module
+        if module is None:
+            raise EngineUnavailableError(self.engine, "Julia has not been started")
+        try:
+            return getattr(module, name)(*args, **kwargs)
+        except TypeError as exc:
+            text = str(exc)
+            if not text.startswith(_PYTHONCALL_PREFIX):
+                raise
+            # No method of the function takes these arguments: the caller's
+            # mistake, not the case's, so it stays a TypeError.
+            text = self._scrub(text[len(_PYTHONCALL_PREFIX) :])
+            log.debug("Julia refused the arguments of %s: %s", name, text)
+            raise TypeError(f"{name}: {_first_line(text, 'MethodError')}") from None
+        except Exception as exc:
+            if self._julia_error is None or not isinstance(exc, self._julia_error):
+                raise
+            text = self._scrub(str(exc))
+            log.debug("Julia error in %s: %s", name, text)
+            first = _first_line(text, type(exc).__name__)
+            for prefix in _OWN_PREFIXES:
+                if first.startswith(prefix):
+                    first = first[len(prefix) :]
+                    break
+            raise SiennaError(first) from exc
+
+
+class JuliaBridge(JuliaHost):
+    """The Sienna engine's Julia: the engine's modules and their functions.
+
+    :meth:`start` includes the first module; the dynamics, network matrix and
+    operations modules are included the first time a session needs each.
+    """
+
+    def __init__(self, scrub: Callable[[str], str] | None = None) -> None:
+        super().__init__(scrub)
+        self._ts_dyn: Any = None
+        self._ts_net: Any = None
+        self._ts_ops: Any = None
+
+    @property
+    def dynamics_started(self) -> bool:
+        """Whether :meth:`start_dynamics` has run to the end."""
+        return self._ts_dyn is not None
+
+    @property
+    def network_started(self) -> bool:
+        """Whether :meth:`start_network` has run to the end."""
+        return self._ts_net is not None
+
+    @property
+    def ops_started(self) -> bool:
+        """Whether :meth:`start_ops` has run to the end."""
+        return self._ts_ops is not None
+
+    def start_dynamics(self) -> None:
+        """Include the dynamics module. Safe to call again."""
+        if not self.dynamics_started:
+            self._ts_dyn = self._start_module(
+                "TensaSiennaDyn", environment.dynamics_module_path(), "dynamics"
+            )
+
+    def start_network(self) -> None:
+        """Include the network matrix module. Safe to call again."""
+        if not self.network_started:
+            self._ts_net = self._start_module(
+                "TensaSiennaNet", environment.network_module_path(), "network"
+            )
+
+    def start_ops(self) -> None:
+        """Include the operations module. Safe to call again. Its packages
+        (PowerSimulations and HiGHS) are in the same shipped environment."""
+        if not self.ops_started:
+            self._ts_ops = self._start_module(
+                "TensaSiennaOps", environment.ops_module_path(), "operations"
+            )
 
     def load_case(
         self,
@@ -418,9 +432,16 @@ class JuliaBridge:
         session: Any,
         tolerance: float | None = None,
         max_iterations: int | None = None,
+        method: str = "newton",
+        enforce_q_limits: bool = False,
     ) -> dict[str, Any]:
-        """Solve the AC power flow; only the keywords given are passed."""
+        """Solve the AC power flow; only the keywords that differ from the
+        Julia function's own defaults are passed."""
         keywords: dict[str, Any] = {}
+        if method != "newton":
+            keywords["method"] = method
+        if enforce_q_limits:
+            keywords["enforce_q_limits"] = True
         if tolerance is not None:
             keywords["tolerance"] = tolerance
         if max_iterations is not None:
@@ -644,45 +665,3 @@ class JuliaBridge:
         message = self._scrub(str(parsed.get("error", "the dynamics call failed")))
         log.debug("Julia dynamics %s refused at stage %s: %s", name, stage, message)
         raise SiennaError(message, stage=stage)
-
-    @staticmethod
-    def _json(answer: Any) -> dict[str, Any]:
-        """Parse the JSON text the Julia side answered (a Julia string becomes a
-        Python ``str`` with ``str(...)``)."""
-        parsed: dict[str, Any] = json.loads(str(answer))
-        return parsed
-
-    def _call(self, name: str, *args: Any, _module: Any = None, **kwargs: Any) -> Any:
-        """Call the module's function ``name`` and turn a Julia error into
-        :class:`SiennaError`. Every call into Julia goes through here.
-
-        ``_module`` is the Julia module object to call on; it defaults to the
-        first module and is the dynamics module for the dynamics functions.
-        The keyword is named with a leading underscore so it can never collide
-        with a Julia keyword argument.
-        """
-        module = self._ts if _module is None else _module
-        if module is None:
-            raise EngineUnavailableError("sienna", "Julia has not been started")
-        try:
-            return getattr(module, name)(*args, **kwargs)
-        except TypeError as exc:
-            text = str(exc)
-            if not text.startswith(_PYTHONCALL_PREFIX):
-                raise
-            # No method of the function takes these arguments: the caller's
-            # mistake, not the case's, so it stays a TypeError.
-            text = self._scrub(text[len(_PYTHONCALL_PREFIX) :])
-            log.debug("Julia refused the arguments of %s: %s", name, text)
-            raise TypeError(f"{name}: {_first_line(text, 'MethodError')}") from None
-        except Exception as exc:
-            if self._julia_error is None or not isinstance(exc, self._julia_error):
-                raise
-            text = self._scrub(str(exc))
-            log.debug("Julia error in %s: %s", name, text)
-            first = _first_line(text, type(exc).__name__)
-            for prefix in _OWN_PREFIXES:
-                if first.startswith(prefix):
-                    first = first[len(prefix) :]
-                    break
-            raise SiennaError(first) from exc

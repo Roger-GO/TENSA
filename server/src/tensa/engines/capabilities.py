@@ -84,7 +84,16 @@ def engine_capabilities(name: str) -> dict[str, Any]:
             "routines": ["matrices", "pflow", "eig", "tds", "dispatch", "uc", "sim"],
             "routine_options": {
                 "pflow": {
-                    "methods": ["ac", "dc", "ptdf-dc"],
+                    "methods": [
+                        "ac",
+                        "newton",
+                        "trust_region",
+                        "levenberg_marquardt",
+                        "robust_homotopy",
+                        "gradient_descent",
+                        "dc",
+                        "ptdf-dc",
+                    ],
                 },
                 "dispatch": {
                     "network_models": ["copper_plate", "dc", "ptdf", "ac"],
