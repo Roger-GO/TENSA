@@ -34,7 +34,7 @@ def _unit(bus: int, ident: str, p_mw: float) -> dict[str, Any]:
 def _state(folder: Path, lines: list[dict[str, Any]], units: list[dict[str, Any]]) -> Any:
     """Bus 10 feeds bus 20 over the given lines; bus 20 holds its voltage when it has a unit.
 
-    Load of 80 MW at bus 30 and 10 MW at bus 20. Bus 40 has 5 MW and no line in service.
+    Load of 80 MW at bus 30, and 10 MW at bus 20 that partly follow the voltage. Bus 40 has 5 MW and no line in service.
     """
     holds = {unit["bus"] for unit in units}
     document = validate_case_document({
@@ -49,7 +49,10 @@ def _state(folder: Path, lines: list[dict[str, Any]], units: list[dict[str, Any]
         "lines": lines,
         "generators": units,
         "loads": [
-            {"key": "load:20-1", "bus": 20, "id": "1", "p_mw": 10.0, "q_mvar": 0.0},
+            {
+                "key": "load:20-1", "bus": 20, "id": "1", "p_mw": 10.0, "q_mvar": 0.0,
+                "zip": {"p": [0.2, 0.3, 0.5], "q": [0.0, 0.0, 1.0]},
+            },
             {"key": "load:30-1", "bus": 30, "id": "1", "p_mw": 80.0, "q_mvar": 0.0},
             {"key": "load:30-2", "bus": 30, "id": "2", "p_mw": -5.0, "q_mvar": 0.0},
             {"key": "load:40-1", "bus": 40, "id": "1", "p_mw": 5.0, "q_mvar": 0.0},

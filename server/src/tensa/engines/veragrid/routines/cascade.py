@@ -120,7 +120,7 @@ def _names(keys: list[str]) -> str:
 
 def run(state: Any, options: dict[str, Any]) -> Answer:
     """Take the first elements out, then every overloaded branch, until none is."""
-    _exchange, _document, _grid, held = state.require()
+    _exchange, document, _grid, held = state.require()
     first, already = _first_out(options, held)
     threshold = float(options["trip_loading_pct"])
     network = _Network(*state.fresh_grid())
@@ -172,8 +172,10 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             )
         tripping = overloaded(loading)
 
-    # A load below zero stands for generation, which is not load that is lost.
-    lost = sum(max(float(network.keys.loads[key].P), 0.0) for key in fed_before - fed)
+    # At 1.0 pu voltage. A load below zero stands for generation, which is not load lost.
+    lost = sum(
+        max(load.p_mw or 0.0, 0.0) for load in document.loads if load.key in fed_before - fed
+    )
     unfed = [key for key, load in network.keys.loads.items() if load.active and key not in fed_before]
     if unfed:
         notes.append(f"Without a source before the first outage, so not counted: {_names(unfed)}.")
