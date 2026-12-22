@@ -538,16 +538,19 @@ def run_opf(
     }
 
 
-def run_short_circuit(
+def solve_faults(
     grid: Any,
     keys: KeyMap,
     document: CaseDocument,
+    buses: list[str],
     *,
-    buses: list[str] | None = None,
     r_fault_pu: float = 0.0,
     x_fault_pu: float = 0.0,
-) -> dict[str, Any]:
-    """Solve a three-phase fault at each requested bus from the solved power flow."""
+) -> Any | None:
+    """VeraGrid's results of a three-phase fault at each of ``buses``, a column each.
+
+    ``None`` where the power flow the faults start from has no solution.
+    """
     import VeraGridEngine as vg
     from VeraGridEngine.Devices.Events.short_cirtcuit_event import ShortCircuitEvent
     from VeraGridEngine.enumerations import MethodShortCircuit, PhasesShortCircuit
@@ -556,37 +559,27 @@ def run_short_circuit(
         ShortCircuitOptions,
     )
 
-    selected = buses if buses else list(keys.buses)
-    unknown = [key for key in selected if key not in keys.buses]
-    if unknown:
-        raise AndesAppError(f"unknown short-circuit bus key {unknown[0]}")
     base_mva = float(grid.Sbase)
     records = {record.key: record for record in document.generators}
     for key, generator in keys.generators.items():
         record = records[key]
         if not generator.active:
             continue
-        if record.x_subtransient_pu is None or not record.mbase_mva:
-            raise AndesAppError(f"generator {key} has no subtransient reactance or MVA base")
+        if not record.x_subtransient_pu or not record.mbase_mva:
+            raise ElementValidationError(
+                f"generator {key} has no subtransient reactance or MVA base"
+            )
         # The case has them on the machine's base, VeraGrid on the system's.
         generator.R1 = float(record.r_source_pu or 0.0) * base_mva / float(record.mbase_mva)
         generator.X1 = float(record.x_subtransient_pu) * base_mva / float(record.mbase_mva)
     options = vg.PowerFlowOptions()
     solved = vg.power_flow(grid, options)
     if not solved.converged:
-        return {
-            "converged": False,
-            "fault_type": "three_phase",
-            "method": _FAULT_METHOD,
-            "prefault": "power flow",
-            "buses": [],
-            "message": "the power flow before the fault did not converge, so there is no "
-            "fault current",
-        }
+        return None
     # One event is one fault of its own: they come back as columns, in this order.
     for event in list(grid.short_circuit_event):
         grid.delete_short_circuit_event(event)
-    for key in selected:
+    for key in buses:
         grid.add_short_circuit_event(
             ShortCircuitEvent(
                 device=keys.buses[key],
@@ -605,7 +598,37 @@ def run_short_circuit(
         pf_results3ph=None,
     )
     driver.run()
-    currents = np.abs(np.asarray(driver.results.ICurrent))
+    return driver.results
+
+
+def run_short_circuit(
+    grid: Any,
+    keys: KeyMap,
+    document: CaseDocument,
+    *,
+    buses: list[str] | None = None,
+    r_fault_pu: float = 0.0,
+    x_fault_pu: float = 0.0,
+) -> dict[str, Any]:
+    """Solve a three-phase fault at each requested bus from the solved power flow."""
+    selected = buses if buses else list(keys.buses)
+    unknown = [key for key in selected if key not in keys.buses]
+    if unknown:
+        raise AndesAppError(f"unknown short-circuit bus key {unknown[0]}")
+    results = solve_faults(
+        grid, keys, document, selected, r_fault_pu=r_fault_pu, x_fault_pu=x_fault_pu
+    )
+    if results is None:
+        return {
+            "converged": False,
+            "fault_type": "three_phase",
+            "method": _FAULT_METHOD,
+            "prefault": "power flow",
+            "buses": [],
+            "message": "the power flow before the fault did not converge, so there is no "
+            "fault current",
+        }
+    currents = np.abs(np.asarray(results.ICurrent))
     position = {id(bus): i for i, bus in enumerate(grid.buses)}
     answers = []
     for column, key in enumerate(selected):
@@ -661,4 +684,5 @@ __all__ = [
     "run_opf",
     "run_pflow",
     "run_short_circuit",
+    "solve_faults",
 ]
