@@ -19,7 +19,7 @@ import { CpfQLimitsSwitch } from './CpfQLimitsSwitch';
 import { CpfQvCurvePanel } from './CpfQvCurvePanel';
 import { CpfStepLimitNote } from './CpfStepLimitNote';
 import { RunReadinessNote } from './RunReadinessNote';
-import { EigSweepPanel } from './EigSweepPanel';
+import { EigSweepResults, EigSweepSetup } from './EigSweepPanel';
 import { EIGScatter } from './EIGScatter';
 import { EIGParticipationTable } from './EIGParticipationTable';
 import { EIGDampingChart } from './EIGDampingChart';
@@ -293,9 +293,10 @@ function AnalyzePflowSubMode() {
   );
 }
 
-/** The EIG run control, readiness and error, without any result view. */
+/** The EIG run control, readiness and error, and the form of a sweep, without any result view. */
 export function EigSetup({ className }: { className?: string }) {
   const sessionId = useSessionStore((s) => s.sessionId);
+  const casePath = useCaseStore((s) => s.selection?.primaryPath ?? null);
   const eigRun = useEigRun();
 
   const onRun = () => {
@@ -322,6 +323,7 @@ export function EigSetup({ className }: { className?: string }) {
       </div>
       <RunReadinessNote routine="eig" testId="analyze-run-eig" />
       <AnalyzeRoutineError routine="eig" error={eigRun.error} />
+      <EigSweepSetup key={casePath ?? 'no-case'} />
     </div>
   );
 }
@@ -331,7 +333,6 @@ export function EigResults({ className }: { className?: string }) {
   const lastPf = usePflowStore((s) => s.lastRun);
   const eigResult = useAnalyzeStore((s) => s.eigResult);
   const reloadDiscardsEdits = useReloadDiscardsEdits();
-  const casePath = useCaseStore((s) => s.selection?.primaryPath ?? null);
 
   useEffect(() => {
     if (lastPf === null && eigResult !== null) {
@@ -389,7 +390,7 @@ export function EigResults({ className }: { className?: string }) {
       <EIGScatter className="min-h-[260px] flex-shrink-0" />
       <EIGParticipationTable className="min-h-[140px] flex-shrink-0" />
       <EIGDampingChart className="min-h-[140px] flex-shrink-0" />
-      <EigSweepPanel key={casePath ?? 'no-case'} className="flex-shrink-0" />
+      <EigSweepResults className="flex-shrink-0" />
     </div>
   );
 }
@@ -557,13 +558,12 @@ function CpfSummary() {
   return (
     <span data-testid="cpf-summary" role="status" className="text-muted-foreground text-xs">
       {cpfResult.mode === 'qv' ? 'QV-curve' : 'PV-curve'} — {cpfResult.lambdas.length} steps; max{' '}
-      {cpfResult.mode === 'qv' ? 'Q' : 'lambda'} = {cpfResult.max_lam.toFixed(4)} (the curve is
-      below the options)
+      {cpfResult.mode === 'qv' ? 'Q' : 'lambda'} = {cpfResult.max_lam.toFixed(4)}
     </span>
   );
 }
 
-/** The summary and curves of the last CPF run, without its Run button. */
+/** The summary and curves of the last CPF run, nose or QV, without its Run button. */
 export function CpfResults({
   className,
   showSummary = true,
@@ -571,7 +571,6 @@ export function CpfResults({
   className?: string;
   showSummary?: boolean;
 }) {
-  const activeCpfSubMode = useAnalyzeStore((s) => s.activeCpfSubMode);
   const lastPf = usePflowStore((s) => s.lastRun);
   const cpfResult = useAnalyzeStore((s) => s.cpfResult);
 
@@ -580,8 +579,6 @@ export function CpfResults({
       useAnalyzeStore.getState().clearCpfResult();
     }
   }, [lastPf, cpfResult]);
-
-  if (activeCpfSubMode === 'qv') return null;
 
   return (
     <div data-testid="cpf-results" className={cn('flex min-w-0 flex-col gap-3', className)}>

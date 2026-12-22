@@ -120,7 +120,7 @@ test('one power flow on two engines is compared where its results are', async ({
   await expect(page.getByTestId('analysis-differences')).toHaveCount(0);
 });
 
-test('a study shows its tables, and a row selects its element', async ({ page }) => {
+test('a study shows its answer in the Results bar', async ({ page }) => {
   const analyses = await openAndList(page, 'ieee14_full.xlsx');
   const study = analyses.find(
     (entry) =>

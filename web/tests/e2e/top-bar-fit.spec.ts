@@ -294,7 +294,7 @@ test('top bar: at 1280 px the More menu opens Search, History and Theme, and its
   await expect(page.getByTestId('history-drawer-toggle')).toBeHidden();
   await page.getByTestId('topbar-menu-more-trigger').click();
   const menu = page.getByTestId('topbar-menu-more-content');
-  await expect(menu.getByRole('menuitem')).toHaveCount(9);
+  await expect(menu.getByRole('menuitem')).toHaveCount(10);
 
   // The units toggle left the bar too: its stand-in switches the units.
   await expect(page.getByTestId('units-toggle')).toBeHidden();

@@ -1,8 +1,8 @@
 /**
- * EigSweepPanel: the "Parameter sweep" section of the Analyze panel's EIG
- * sub-mode. It takes the eigenvalues at each of a list of values of one
- * parameter of one device (root locus data), from
- * ``POST /sessions/{id}/eig/sweep``.
+ * The parameter sweep of the eigenvalue analysis: the eigenvalues at each of a
+ * list of values of one parameter of one device (root locus data), from
+ * ``POST /sessions/{id}/eig/sweep``. ``EigSweepSetup`` is the form, in the setup
+ * of the analysis; ``EigSweepResults`` is the plot, in the Results bar.
  *
  * The form (model, device and parameter pickers fed from the topology and the
  * alterable-params hook, then start, end and points) builds the linear list of
@@ -19,12 +19,12 @@
  * detail that names the value, which the routine's error banner shows. A
  * success carries every point.
  *
- * The form state is local and starts over on remount; the panel is keyed by
+ * The form state is local and starts over on remount; the form is keyed by
  * the case path where it is mounted, so it starts over with each case. The
  * result lives in the analyze store and is dropped with the power flow it was
  * solved from (the cascade in ``store/index.ts``).
  */
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 import { Input } from '@/components/ui/Input';
@@ -41,7 +41,7 @@ import { RunReadinessNote } from './RunReadinessNote';
 import { computeTicks, computeViewport, formatTick } from './EIGScatter';
 import { eigSweepResultToCsv } from './analyzeExport';
 
-export interface EigSweepPanelProps {
+export interface EigSweepProps {
   className?: string;
 }
 
@@ -134,9 +134,8 @@ export function valueOpacity(value: number, min: number, max: number): number {
   return FIRST_OPACITY + (1 - FIRST_OPACITY) * t;
 }
 
-export function EigSweepPanel({ className }: EigSweepPanelProps) {
+export function EigSweepSetup({ className }: EigSweepProps) {
   const sessionId = useSessionStore((s) => s.sessionId);
-  const result = useAnalyzeStore((s) => s.eigSweepResult);
   const sweepRun = useEigSweepRun();
   const topology = useCurrentTopology();
 
@@ -190,12 +189,6 @@ export function EigSweepPanel({ className }: EigSweepPanelProps) {
     );
     sweepRun.mutate({ sessionId, model, idx, param, values });
   };
-
-  const caseName = useExportCaseName();
-  const onExportCsv = useCallback(
-    () => (result === null ? null : eigSweepResultToCsv(result)),
-    [result],
-  );
 
   const selectClass = cn(
     'border-border bg-background text-foreground h-7 rounded border px-1 text-xs',
@@ -343,23 +336,34 @@ export function EigSweepPanel({ className }: EigSweepPanelProps) {
       <RunReadinessNote routine="eig" testId="analyze-run-eig-sweep" />
 
       <AnalyzeRoutineError routine="eig" testIdPrefix="eig-sweep" error={sweepRun.error} />
-
-      <div className="mt-2">
-        {result === null ? (
-          <div
-            data-testid="eig-sweep-empty"
-            className={cn(
-              'border-border bg-muted/20 text-muted-foreground',
-              'flex min-h-[120px] items-center justify-center rounded border p-4 text-xs',
-            )}
-          >
-            Run a sweep to see the root locus.
-          </div>
-        ) : (
-          <EigSweepResult result={result} caseName={caseName} onExportCsv={onExportCsv} />
-        )}
-      </div>
     </details>
+  );
+}
+
+/** The last sweep a view has brought into sight, so that one is scrolled to once. */
+let sweepSeen: EigSweepResponse | null = null;
+
+/** The result of the last sweep, under those of the single analysis; nothing before one ran. */
+export function EigSweepResults({ className }: EigSweepProps) {
+  const result = useAnalyzeStore((s) => s.eigSweepResult);
+  const caseName = useExportCaseName();
+  const onExportCsv = useCallback(
+    () => (result === null ? null : eigSweepResultToCsv(result)),
+    [result],
+  );
+  const section = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (result === null || result === sweepSeen) return;
+    sweepSeen = result;
+    section.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [result]);
+
+  if (result === null) return null;
+  return (
+    <section ref={section} aria-label="Parameter sweep" className={className}>
+      <EigSweepResult result={result} caseName={caseName} onExportCsv={onExportCsv} />
+    </section>
   );
 }
 
