@@ -88,6 +88,7 @@ import { reportAbortError } from '@/lib/abortRun';
 import { describeStep } from '@/lib/editSteps';
 import { toast } from '@/lib/toast';
 import { openPflowComparePanel } from '@/lib/openPflowPanel';
+import { openSessionAnalysis } from '@/lib/selectRoutine';
 import { openRunHistory } from '@/lib/runHistory';
 import { saveHtmlReport } from '@/lib/saveHtmlReport';
 import { useSaveOpenCase } from '@/lib/useSaveOpenCase';
@@ -261,7 +262,6 @@ function useCommandSets(): CommandSets {
   const openReportDialog = useReportDialogStore((s) => s.openDialog);
   const openBundleDialog = useBundleStore((s) => s.openDialog);
   const setActiveRoutine = useRunModeStore((s) => s.setActiveRoutine);
-  const setAnalyzeSubMode = useAnalyzeStore((s) => s.setSubMode);
   const setActiveCpfSubMode = useAnalyzeStore((s) => s.setActiveCpfSubMode);
   const togglePalette = useCommandPaletteStore((s) => s.togglePalette);
   const openPalettePage = useCommandPaletteStore((s) => s.openPage);
@@ -396,13 +396,10 @@ function useCommandSets(): CommandSets {
   return useMemo<CommandSets>(() => {
     const handleSelectRoutine = (routine: RunRoutine, opts?: { cpfSubMode?: 'nose' | 'qv' }) => {
       setActiveRoutine(routine);
-      if (routine === 'eig') setAnalyzeSubMode('eig');
-      else if (routine === 'cpf') {
-        setAnalyzeSubMode('cpf');
-        setActiveCpfSubMode(opts?.cpfSubMode ?? 'nose');
-      } else if (routine === 'se') setAnalyzeSubMode('se');
-      // Every routine with options is set up in the right sidebar.
-      useLayoutStore.getState().showRightSidebarTab('analysis');
+      if (routine === 'cpf') setActiveCpfSubMode(opts?.cpfSubMode ?? 'nose');
+      // Every routine is set up and started in the right sidebar, on the open
+      // session's own engine, which is what these commands run.
+      if (routine !== 'sweep') openSessionAnalysis(routine);
     };
 
     // Select a routine and start it, which is what "Run ..." says. The run is
@@ -816,7 +813,7 @@ function useCommandSets(): CommandSets {
         id: 'run.cpfQv',
         label: 'CPF QV curve of a bus…',
         description:
-          'Opens Analysis, then CPF, on the QV curve. Pick the bus there and press Run: nothing is run before that.',
+          'Opens the Analysis tab on the QV curve. Pick the bus there and press Run: nothing is run before that.',
         group: 'run',
         keywords: ['cpf', 'qv', 'qv curve', 'reactive', 'voltage stability', 'bus', 'q margin'],
         action: () => handleSelectRoutine('cpf', { cpfSubMode: 'qv' }),
@@ -955,9 +952,9 @@ function useCommandSets(): CommandSets {
         id: 'view.openProject',
         label: 'Open Project',
         description:
-          'The left sidebar on its Project tab: the open case, its disturbances, the saved cases and the snapshots.',
+          'The left sidebar on its Project tab: the open case, the saved cases and the snapshots.',
         group: 'view',
-        keywords: ['project', 'case', 'saved', 'recent', 'snapshots', 'disturbances', 'sidebar'],
+        keywords: ['project', 'case', 'saved', 'recent', 'snapshots', 'sidebar'],
         action: () => {
           const layout = useLayoutStore.getState();
           layout.setResultsViewActive(false);
@@ -1001,7 +998,7 @@ function useCommandSets(): CommandSets {
         description:
           'Opens the Analysis tab of the right sidebar, where an analysis is set up and run.',
         group: 'view',
-        keywords: ['analysis', 'engines', 'setup', 'run', 'sidebar'],
+        keywords: ['analysis', 'engines', 'setup', 'run', 'disturbances', 'sidebar'],
         action: () => useLayoutStore.getState().showRightSidebarTab('analysis'),
         focusAfter: () => document.querySelector('[data-testid="right-sidebar-tab-analysis"]'),
       },
@@ -1567,7 +1564,6 @@ function useCommandSets(): CommandSets {
     openReportDialog,
     openBundleDialog,
     setActiveRoutine,
-    setAnalyzeSubMode,
     setActiveCpfSubMode,
     togglePalette,
     openPalettePage,
@@ -1693,11 +1689,11 @@ function runAgainNeedsARun(routine: RunRoutine): string {
 /** The hover text of each: what choosing it does, and where the result shows. */
 const ROUTINE_COMMAND_HINT: Record<RunRoutine, string> = {
   pflow:
-    'Solves the power flow now, as the Run button does in PF mode. The values show on the diagram and in the tables; the options are under Analysis, then PF.',
-  tds: 'Starts a time-domain run now, as the Run button does in TDS mode, with the settings under Analysis, then TDS, and the disturbances of the left sidebar. The plot opens under Analysis, then Plot.',
-  eig: `Opens Analysis, then EIG, and runs the eigenvalue analysis of the solved operating point. ${EIG_THEN_RELOAD}`,
-  cpf: 'Opens Analysis, then CPF, and runs the continuation power flow with the options that tab shows.',
-  se: 'Opens Analysis, then SE, and runs the state estimation on the measurements generated there.',
+    'Solves the power flow of the open session now. The values show on the diagram and in the tables; the options are in the Analysis tab.',
+  tds: 'Starts a time-domain run of the open session now, with the settings and the disturbances of the Analysis tab. The plot opens in the Results bar.',
+  eig: `Opens the Analysis tab and runs the eigenvalue analysis of the solved operating point. ${EIG_THEN_RELOAD}`,
+  cpf: 'Opens the Analysis tab and runs the continuation power flow with the options it shows.',
+  se: 'Opens the Analysis tab and runs the state estimation on the measurements generated there.',
   sweep:
     'Opens the parameter sweep dialog, where the parameter and its values are chosen. Nothing is run before that.',
 };

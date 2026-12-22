@@ -27,6 +27,7 @@
  *   to a second battery -> the TDS tab offers the battery to a controller
  */
 import { test, expect, type APIRequestContext, type Page } from './fixtures';
+import { openAnalysis, showResults, startTds } from './workbench';
 
 /** Key under which the UI remembers that the first-run coach was dismissed. */
 const FIRST_RUN_COACH_KEY = 'tensa:first-run-coach-v1';
@@ -144,8 +145,7 @@ test('frequency control: add a droop on the battery -> run TDS -> read what it d
   await openCase(page, caseFile);
 
   // ---- set a droop on the battery ------------------------------------------
-  await page.getByRole('tab', { name: 'Analysis' }).click();
-  await page.getByTestId('analysis-sub-tab-tds').click();
+  await openAnalysis(page, 'tds');
   await page.getByTestId('field-tds-config-tf').fill('3');
 
   const editor = page.getByTestId('tds-config-controllers');
@@ -175,8 +175,7 @@ test('frequency control: add a droop on the battery -> run TDS -> read what it d
   await expect(row).toContainText('80 MW per Hz of the system frequency beyond ±0.02 Hz');
 
   // ---- run it ----------------------------------------------------------------
-  await page.getByTestId('run-mode-tds').click();
-  await page.getByTestId('run-tds-button').click();
+  await startTds(page);
   await expect(page.getByTestId('tds-run-status-badge')).toContainText(/done/i, {
     timeout: 120_000,
   });
@@ -193,12 +192,12 @@ test('frequency control: add a droop on the battery -> run TDS -> read what it d
   await expect(page.getByTestId('time-series-plot-group-dae:pIG_y')).toBeVisible();
 
   // ---- the outcome stays beside the controller, and in the Messages ----------
-  await page.getByTestId('analysis-sub-tab-tds').click();
+  await openAnalysis(page, 'tds');
   await expect(page.getByTestId('tds-controller-0-result')).toContainText(
     'In the last run it acted from t = 1.1 s, peaked at',
   );
 
-  await page.getByTestId('bottom-drawer-tab-messages').click();
+  await showResults(page, 'messages');
   await page.getByTestId('messages-level-info').click();
   await expect(
     page.getByTestId('message-row').filter({ hasText: 'Droop on ESD1_1 acted from t = 1.1 s' }),
@@ -216,8 +215,7 @@ test('frequency control on a case without a battery: the tab leads to one, step 
   await openCase(page, BASE_CASE);
 
   // ---- the tab says what is missing, and has the way to it -------------------
-  await page.getByRole('tab', { name: 'Analysis' }).click();
-  await page.getByTestId('analysis-sub-tab-tds').click();
+  await openAnalysis(page, 'tds');
   const editor = page.getByTestId('tds-config-controllers');
   await editor.scrollIntoViewIfNeeded();
   await expect(page.getByTestId('tds-controllers-status')).toContainText(

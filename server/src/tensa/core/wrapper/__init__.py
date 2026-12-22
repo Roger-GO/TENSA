@@ -69,6 +69,7 @@ from tensa.core.wrapper.elements import (
     _validate_genrou_reactance_edit,
     _validate_genrou_reactances,
 )
+from tensa.core.wrapper.load_model import LoadModelMixin
 from tensa.core.wrapper.params import (
     _ALTERABLE_SERVICES,
     _CONTROLLER_MODEL_NAMES,
@@ -139,6 +140,7 @@ class Wrapper(
     CloneMixin,
     PflowMixin,
     EigMixin,
+    LoadModelMixin,
     CpfMixin,
     SeMixin,
     ConnectivityMixin,

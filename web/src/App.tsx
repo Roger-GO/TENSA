@@ -415,7 +415,7 @@ export function App() {
           }
           topBarCenter={
             <div className="flex items-center gap-3">
-              <RunButton />
+              <RunButton slotted />
               <RunStatusBadge />
             </div>
           }

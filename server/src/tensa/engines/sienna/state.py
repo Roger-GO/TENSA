@@ -142,9 +142,17 @@ class NetworkMatrixTooLargeError(AndesAppError):
 # The ops the Sienna engine does not take, named for the error message.
 _ANDES_ONLY_PFLOW_OPTIONS = ("n_factorize", "linesearch")
 
-# The power flow methods the Sienna engine takes (``None`` and ``"ac"`` are
-# the AC power flow; ``"dc"`` and ``"ptdf-dc"`` the DC solvers).
-_PFLOW_METHODS = ("ac", "dc", "ptdf-dc")
+# The AC solvers of the PowerFlows version in the shipped Manifest, by the names
+# of ``_AC_SOLVERS`` in ``TensaSienna.jl``. ``None`` and ``"ac"`` are Newton's.
+AC_PFLOW_METHODS = (
+    "newton",
+    "trust_region",
+    "levenberg_marquardt",
+    "robust_homotopy",
+    "gradient_descent",
+)
+# Every power flow method the engine takes; the last two are the DC solvers.
+PFLOW_METHODS = ("ac", *AC_PFLOW_METHODS, "dc", "ptdf-dc")
 
 # Why a dynamic analysis refuses to start after a DC power flow.
 _DC_NOT_AN_OPERATING_POINT = (
@@ -706,30 +714,39 @@ class SiennaState:
     ) -> PflowResult:
         """Solve the power flow.
 
-        ``method`` may be ``"ac"`` (the default), ``"dc"`` or ``"ptdf-dc"``;
-        ``"dc"`` and ``"ptdf-dc"`` take neither ``tolerance`` nor
-        ``max_iterations``, and a DC method given with ``flat_start`` or
-        ``enforce_q_limits`` is refused naming the option, since a DC power
-        flow has none of them. Any ANDES-only option (``n_factorize``,
+        ``method`` is a name of :data:`PFLOW_METHODS`: ``"ac"`` (the default)
+        is ``"newton"``, the other AC methods solve the same equations another
+        way, and ``"dc"`` and ``"ptdf-dc"`` are the DC solvers, which take
+        neither ``tolerance`` nor ``max_iterations`` and cannot hold reactive
+        limits. ``enforce_q_limits`` holds the generators of every PV bus to
+        their reactive limits. ``flat_start`` is refused: PowerFlows chooses
+        between the case's voltages and a start of its own. Any ANDES-only
+        option (``n_factorize``,
         ``linesearch``) that is not ``None`` raises :class:`PflowRequestError`
         naming the option, as does a ``method`` the engine does not have.
         ``tolerance`` must be a finite number above 0 and ``max_iterations``
         an integer of at least 1 (not a bool).
         """
         self._require_session()
-        for name in ("flat_start", "enforce_q_limits"):
-            value = locals()[name]
-            if value is not None:
-                raise PflowRequestError(
-                    f"the Sienna engine does not take {name}"
-                )
-        if method is not None and method not in _PFLOW_METHODS:
+        if flat_start is not None:
+            raise PflowRequestError("the Sienna engine does not take flat_start")
+        if method is not None and method not in PFLOW_METHODS:
             raise PflowRequestError(
                 f"the Sienna engine does not have method {short_repr(method)}; "
-                f"it has ac, dc and ptdf-dc"
+                f"it has {', '.join(PFLOW_METHODS)}"
+            )
+        if enforce_q_limits is not None and not isinstance(enforce_q_limits, bool):
+            raise PflowRequestError(
+                f"enforce_q_limits must be true or false, got {short_repr(enforce_q_limits)}"
             )
         is_dc = method in ("dc", "ptdf-dc")
+        ac_method = "newton" if method in (None, "ac") else str(method)
         if is_dc:
+            if enforce_q_limits:
+                raise PflowRequestError(
+                    f"method {method} computes no reactive power, so it cannot take "
+                    "enforce_q_limits"
+                )
             if tolerance is not None:
                 raise PflowRequestError(
                     f"method {method} takes neither tolerance nor max_iterations"
@@ -778,6 +795,8 @@ class SiennaState:
                 self._session,
                 tolerance=None if tolerance is None else float(tolerance),
                 max_iterations=max_iterations,
+                method=ac_method,
+                enforce_q_limits=bool(enforce_q_limits),
             )
         self._pflow_json = pflow
         # A new operating point is not the one the last analysis linearised at.
@@ -812,8 +831,8 @@ class SiennaState:
             if pflow.get("max_iterations") is not None
             else 0,
             flat_start=False,
-            enforce_q_limits=False,
-            method=str(method) if is_dc else "NR",
+            enforce_q_limits=bool(enforce_q_limits),
+            method=str(method) if is_dc else "NR" if ac_method == "newton" else ac_method,
             n_factorize=1,
             linesearch=False,
         )

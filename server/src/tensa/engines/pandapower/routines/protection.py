@@ -135,7 +135,7 @@ def run(state: PandapowerState, options: dict[str, Any]) -> Answer:
     built = build_network(
         state.require_built().document,
         short_circuit=True,
-        rated_power_factor=options["rated_power_factor"],
+        rated_power_factor=options.get("rated_power_factor"),
     )
     fault_bus = _fault_bus(built, str(options["fault_bus"]))
     relays = _check_relays(built, options["relays"])

@@ -80,6 +80,7 @@ function runWith(outcomes: AnalysisOutcome[], comparisons: DocumentComparison[] 
   return {
     request,
     response: { routine: 'pflow', outcomes, comparisons },
+    analysis: null,
     at: 1_700_000_000_000,
     stale: false,
   };

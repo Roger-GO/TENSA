@@ -1,0 +1,182 @@
+"""Optimal power flow with an aim other than the cost, solved by PowerModels."""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+from tensa.core.errors import ElementValidationError
+from tensa.engines.pandapower import powermodels
+from tensa.engines.routines import Answer
+
+_FORMULATIONS = {
+    "ac_polar": "the AC equations in polar voltages",
+    "ac_rectangular": "the AC equations in rectangular voltages",
+    "dc": "the lossless DC equations",
+    "dc_losses": "the DC equations with the losses r p^2 of every branch",
+    "lpac": "the linear-programming approximation of the AC equations (LPAC)",
+    "soc": "the second-order cone relaxation of the AC equations",
+    "qc": "the quadratic convex relaxation of the AC equations",
+}
+_AIMS = {
+    "losses": ("losses", "MW"),
+    "loading": ("highest branch loading", "%"),
+    "voltage_error": ("sum of squared voltage errors", "pu^2"),
+    "redispatch": ("sum of squared changes of the active schedule", "MW^2"),
+    "cost": ("cost", "$/h"),
+}
+_DC = ("dc", "dc_losses")
+_RELAXED = ("soc", "qc")
+# These bound the tangent or the cosine of the angle between two buses.
+_SHORT_ANGLES = ("ac_rectangular", "lpac", "soc", "qc")
+
+
+def _check(aim: str, formulation: str) -> None:
+    if aim == "losses" and formulation == "dc":
+        raise ElementValidationError(
+            "the DC equations have no losses to make least; choose dc_losses or an AC formulation"
+        )
+    if aim == "voltage_error" and formulation in _DC:
+        raise ElementValidationError(
+            "the DC equations take every voltage as 1 pu, so there is no voltage error to make "
+            "least; choose an AC formulation"
+        )
+
+
+def _targets(problem: powermodels.Problem, asked: float | None) -> dict[str, float]:
+    """The voltage each bus should have: the one asked for, or its generators' set point."""
+    if asked is not None:
+        if asked <= 0.0:
+            raise ElementValidationError("v_target_pu must be above 0")
+        return {str(index): asked for index in problem.buses.values()}
+    targets = {
+        str(problem.buses[f"bus:{unit.bus}"]): unit.v_set_pu
+        for unit in problem.built.document.generators
+        if unit.key in problem.generators
+        and unit.v_set_pu is not None
+        and problem.built.buses[unit.bus].type != "pq"
+    }
+    if not targets:
+        raise ElementValidationError(
+            "no generator of the case has a voltage set point; give v_target_pu"
+        )
+    return targets
+
+
+def run(state: Any, options: dict[str, Any]) -> Answer:
+    """Set the generators for the aim asked for, within the limits of the case."""
+    aim, formulation = options["aim"], options["formulation"]
+    _check(aim, formulation)
+    dc = formulation in _DC
+    problem = powermodels.build_problem(
+        state.require_built(),
+        dc=dc,
+        costs=aim == "cost",
+        v_min_pu=options["v_min_pu"],
+        v_max_pu=options["v_max_pu"],
+        short_angles=formulation in _SHORT_ANGLES,
+    )
+    request: dict[str, Any] = {
+        "study": "aim",
+        "aim": aim,
+        "formulation": formulation,
+        "data": problem.data,
+        "linear_cost": all(
+            unit["model"] == 1 or unit["cost"][0] == 0.0 for unit in problem.data["gen"].values()
+        ),
+    }
+    notes = problem.notes
+    if aim == "loading":
+        request["ratings"] = problem.ratings()
+        if not request["ratings"]:
+            raise ElementValidationError(
+                "no branch in service has a rating, so there is no loading to make least"
+            )
+        for branch in problem.data["branch"].values():
+            branch.pop("rate_a", None)
+        notes.append("The ratings are what is made least here, not limits: a loading may pass 100 %.")
+    elif aim == "voltage_error":
+        request["targets"] = _targets(problem, options["v_target_pu"])
+        if options["v_target_pu"] is None:
+            notes.append("The voltages held are the set points of the generators, at their buses.")
+    elif aim == "redispatch":
+        request["schedule"] = {i: unit["pg"] for i, unit in problem.data["gen"].items()}
+    if dc and (options["v_min_pu"] is not None or options["v_max_pu"] is not None):
+        notes.append("The DC equations have no voltages, so the voltage limits have no effect.")
+
+    name, unit = _AIMS[aim]
+    linear = formulation == "dc" and (
+        aim == "loading" or (aim == "cost" and request["linear_cost"])
+    )
+    method = (
+        f"PowerModels finds the least {name} ({unit}) with {_FORMULATIONS[formulation]}, "
+        f"solved by {'HiGHS' if linear else 'Ipopt'}, from the data pandapower's converter writes."
+    )
+    found = powermodels.solve(request)
+    if found["ending"] != "solved":
+        return Answer(
+            method=method,
+            converged=False,
+            status=powermodels.failure(found["ending"], "dispatch"),
+            notes=notes,
+        )
+    solution = found["solution"]
+    generators = problem.generator_rows(solution)
+    branches = problem.branch_rows(solution)
+    powermodels.note_angles(problem, solution)
+    if formulation in _RELAXED:
+        notes.append(
+            "This formulation relaxes the AC equations: the value of the aim is a bound no real "
+            "dispatch can be better than, and the flows need not be a solution of the AC equations."
+        )
+    if formulation == "lpac":
+        notes.append("This formulation approximates the AC equations, so a power flow of the "
+                     "same dispatch differs from it.")
+    if formulation == "dc_losses":
+        _note_extra_losses(problem, solution)
+    if formulation in ("ac_polar", "ac_rectangular"):
+        notes.append("The AC equations are not convex: this is a local best, found from a flat start.")
+
+    scale = {"losses": problem.base, "loading": 100.0, "redispatch": problem.base**2}
+    loadings = [row["loading_pct"] for row in branches if row["loading_pct"] is not None]
+    return Answer(
+        method=method,
+        status="solved",
+        summary={
+            "objective": found["objective"] * scale.get(aim, 1.0),
+            "loss_mw": None if formulation == "dc" else math.fsum(row["loss_mw"] for row in branches),
+            "max_loading_pct": max(loadings, default=None),
+        },
+        tables={
+            "generators": [
+                {
+                    "key": row["key"],
+                    "p_mw": row["p_mw"],
+                    "change_mw": row["p_mw"] - row["schedule_mw"],
+                    "q_mvar": None if dc else row["q_mvar"],
+                }
+                for row in generators
+            ],
+            "buses": [
+                {**row, "v_pu": None if dc else row["v_pu"]} for row in problem.bus_rows(solution)
+            ],
+            "branches": [
+                {name: row[name] for name in ("key", "p_mw", "loading_pct")} for row in branches
+            ],
+        },
+        notes=notes,
+    )
+
+
+def _note_extra_losses(problem: powermodels.Problem, solution: dict[str, Any]) -> None:
+    """The losses are held to at least r p^2; say where the answer has more than that."""
+    more = []
+    for key, index in problem.branches.items():
+        flow, resistance = solution["branch"][str(index)], problem.data["branch"][str(index)]["br_r"]
+        if flow["pf"] + flow["pt"] > resistance * flow["pf"] ** 2 + 1e-5:
+            more.append(key)
+    if more:
+        problem.notes.append(
+            "These branches lose more than r p^2 in the answer, which the equations allow and a "
+            f"real branch does not: {powermodels.named(more)}."
+        )

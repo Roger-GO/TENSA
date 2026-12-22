@@ -67,7 +67,10 @@ class Disturbance(BaseModel):
         default=None, description="The reference a setpoint changes."
     )
     param: str | None = Field(default=None, max_length=100, description="The parameter a ``set`` changes.")
-    value: float | None = Field(default=None, description="The value a setpoint or a ``set`` takes.")
+    value: float | None = Field(default=None, description="The value a setpoint or a ``set`` takes. "
+        "``p_ref`` and ``q_ref`` are per unit of the system base, ``v_ref`` of the bus voltage. An "
+        "engine's own reference may hold a steady error, so a step (``method`` ``+``) is what two "
+        "engines can be compared on.")
     method: Literal["=", "+", "-", "*", "/"] | None = Field(
         default=None, description="How a ``set`` applies its value; left out, the value replaces the old one."
     )
@@ -91,7 +94,7 @@ class Disturbance(BaseModel):
                 if getattr(self, name) is not None:
                     raise StudyDocError(f"disturbance bus_fault takes no field '{name}'")
             return self
-        if self.method is not None and self.kind != "set":
+        if self.method is not None and self.kind not in ("set", "setpoint"):
             raise StudyDocError(f"disturbance {self.kind} takes no field 'method'")
         if self.target is None or not is_key(self.target):
             raise StudyDocError(f"disturbance {self.kind} needs a target key")

@@ -282,7 +282,18 @@ def test_engine_capabilities_sienna_available(
     }
     assert caps["routines"] == ["matrices", "pflow", "eig", "tds", "dispatch", "uc", "sim"]
     assert caps["routine_options"] == {
-        "pflow": {"methods": ["ac", "dc", "ptdf-dc"]},
+        "pflow": {
+            "methods": [
+                "ac",
+                "newton",
+                "trust_region",
+                "levenberg_marquardt",
+                "robust_homotopy",
+                "gradient_descent",
+                "dc",
+                "ptdf-dc",
+            ]
+        },
         "dispatch": {"network_models": ["copper_plate", "dc", "ptdf", "ac"]},
         "uc": {
             "network_models": ["copper_plate", "dc", "ptdf"],

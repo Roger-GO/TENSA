@@ -10,11 +10,10 @@ from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import ValidationError
 
 from tensa.api.analysis_runs import (
-    _disturbance_specs,
     _pflow_wire,
     _streamed_tds,
     _tds_args,
-    load_voltages,
+    add_disturbances,
 )
 from tensa.api.body_limit import body_limited_route, json_number_bytes
 from tensa.api.error_mapping import map_worker_error
@@ -250,17 +249,9 @@ async def _run_study(
             None,
         )
     if study.routine == "tds":
-        keys_payload = await _invoke(mgr, sid, "list_keys", {}, LOAD_CASE_TIMEOUT)
-        keys: list[dict[str, Any]] = list(keys_payload.get("keys", keys_payload))
-        voltages: dict[str, tuple[float, float]] = {}
-        if engine == "andes" and any(item.kind == "load_step" for item in study.disturbances):
-            voltages = await load_voltages(mgr, sid, keys)
-            # The power flow closed the System to disturbances.
-            await _invoke(mgr, sid, "reload_case", {}, LOAD_CASE_TIMEOUT)
-        load_model = study.load_model or "impedance"
-        for disturbance in study.disturbances:
-            for spec in _disturbance_specs(disturbance, engine, keys, load_model, voltages):
-                await _invoke(mgr, sid, "add_disturbance", {"spec": spec}, LOAD_CASE_TIMEOUT)
+        keys = await add_disturbances(
+            mgr, engine, sid, study.disturbances, study.load_model or "impedance", alone=False
+        )
         # Both engines start a dynamic run from a solved power flow; a Sienna
         # session refuses one without it, and ANDES takes the disturbances
         # only before the power flow commits its setup, so it comes after them.

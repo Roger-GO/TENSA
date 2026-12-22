@@ -17,7 +17,9 @@ from tensa.engines.case_doc import (
     CaseDocument,
     CostCurveRecord,
     GeneratorRecord,
+    system_base,
 )
+from tensa.engines.doc_raw import on_system_base
 
 # An unrated branch must not acquire a thermal constraint in an OPF.
 _UNRATED_CURRENT_KA = 1.0e9
@@ -68,8 +70,8 @@ class BuiltNetwork:
 
     @property
     def base_mva(self) -> float:
-        """The system base, with the same 100 MVA fallback as the case readers."""
-        return self.document.base_mva or 100.0
+        """The system base."""
+        return system_base(self.document)
 
     def branch_at(self, table: str, index: int) -> BranchRow:
         """The branch row occupying one pandapower result-table row."""
@@ -154,14 +156,17 @@ def _case_power_factor(generator: GeneratorRecord) -> float | None:
 
 
 def _machine_parameters(
-    generator: GeneratorRecord, bus: BusRecord, rated_power_factor: float | None
+    generator: GeneratorRecord,
+    bus: BusRecord,
+    rated_power_factor: float | None,
+    base_mva: float,
 ) -> dict[str, float]:
     """Short-circuit parameters on pandapower's machine and ohmic bases."""
     reactance = generator.x_subtransient_pu
     if reactance is None:
         return {}
     factor = rated_power_factor if rated_power_factor is not None else _case_power_factor(generator)
-    mbase = generator.mbase_mva or 100.0
+    mbase = generator.mbase_mva or base_mva
     voltage = bus.vn_kv or 0.0
     resistance = _value(generator.r_source_pu)
     parameters = {
@@ -195,7 +200,7 @@ def _add_generator(
     p_mw = _value(generator.p_mw)
     q_mvar = _value(generator.q_mvar)
     vm_pu = generator.v_set_pu or bus.v_pu or 1.0
-    machine = _machine_parameters(generator, bus, rated_power_factor)
+    machine = _machine_parameters(generator, bus, rated_power_factor, built.base_mva)
     common: dict[str, Any] = {
         "bus": generator.bus,
         "p_mw": p_mw,
@@ -346,13 +351,13 @@ def _share_correction(built: BuiltNetwork) -> None:
     if gens.empty:
         return
     running = gens[gens["in_service"].astype(bool)]
-    for _bus, machines in running.groupby("bus"):
+    # 1 + x sin(phi) of each machine, by its own rated power factor.
+    divisor = 1.0 + running["xdss_pu"] * (1.0 - running["cos_phi"] ** 2) ** 0.5
+    for _bus, machines in divisor.groupby(running["bus"]):
         if len(machines) < 2:
             continue
-        sine = (1.0 - machines["cos_phi"].astype(float) ** 2) ** 0.5
-        factor = 1.0 + machines["xdss_pu"].astype(float) * sine
-        for index, own in factor.items():
-            scale = float(own) / float(factor.iloc[-1])
+        for index, value in machines.items():
+            scale = float(value) / float(machines.iloc[-1])
             gens.at[index, "sn_mva"] *= scale
             gens.at[index, "rdss_ohm"] /= scale
 
@@ -372,7 +377,7 @@ def build_network(
     """
     import pandapower as pp
 
-    base_mva = document.base_mva or 100.0
+    base_mva = system_base(document)
     frequency = document.freq_hz or 60.0
     net = pp.create_empty_network(sn_mva=base_mva, f_hz=frequency)
     buses = {bus.number: bus for bus in document.buses}
@@ -509,12 +514,8 @@ def build_network(
             transformer.in_service,
         )
         if transformer.b_pu:
-            from_vn = buses[transformer.from_bus].vn_kv or 1.0
-            to_vn = buses[transformer.to_bus].vn_kv or 1.0
-            vn_from = transformer.vn_from_kv or from_vn
-            ratio = (transformer.tap or 1.0) * vn_from / from_vn
-            ratio *= to_vn / (transformer.vn_to_kv or to_vn)
-            half = transformer.b_pu * rate_mva * (from_vn / vn_from) ** 2 / 2.0
+            scale, ratio = on_system_base(transformer, buses, base_mva)
+            half = transformer.b_pu / scale * base_mva / 2.0
             # The charging stands behind the ideal ratio, on the first winding.
             _add_charging(built, row, half / ratio**2, half)
         built.branches.append(row)

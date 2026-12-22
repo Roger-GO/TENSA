@@ -9,7 +9,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tensa.engines.case_doc import BusRecord, CaseDocument, GeneratorRecord, TransformerRecord
+from tensa.engines.case_doc import (
+    BusRecord,
+    CaseDocument,
+    GeneratorRecord,
+    TransformerRecord,
+    system_base,
+)
 
 # The four owners that close a generator and a branch record. PSS/E lets a file leave
 # them out and VeraGrid does not: it reads these two records in full only.
@@ -24,11 +30,6 @@ def _number(value: float | None, default: float = 0.0) -> str:
 def _quoted(value: str | None, length: int = 12) -> str:
     """A single-quoted PSS/E string, truncated to its field width."""
     return "'" + (value or "")[:length].replace("'", " ") + "'"
-
-
-def _base_mva(document: CaseDocument) -> float:
-    """The system base, defaulting only where the document leaves it null."""
-    return 100.0 if document.base_mva is None else document.base_mva
 
 
 def _bus_type(bus: BusRecord) -> int:
@@ -138,7 +139,7 @@ def charging_shunts(document: CaseDocument) -> list[tuple[str, int, str, float, 
     bus, the shunt's id (one no shunt of the case has), its MVAr and whether it is in
     service. A reader that has a place for the charging takes these out again.
     """
-    base_mva = document.base_mva or 100.0
+    base_mva = system_base(document)
     buses = {bus.number: bus for bus in document.buses}
     taken = {(s.bus, _document_id(s.key, s.bus, s.id)) for s in document.shunts}
     answer: list[tuple[str, int, str, float, bool]] = []
@@ -224,6 +225,30 @@ def _generator_line(generator: GeneratorRecord, base_mva: float) -> str:
     )
 
 
+def format_defaults(document: CaseDocument, form: str) -> list[str]:
+    """What a file must hold that the case does not say, and what is written for it."""
+    units = [unit for unit in document.generators if unit.in_service]
+    missing = (
+        ([bus.key for bus in document.buses if bus.vn_kv is None], "buses", "base voltage", "1 kV"),
+        (
+            [u.key for u in units if u.q_min_mvar is None or u.q_max_mvar is None],
+            "generators", "reactive limit", "9999 MVAr",
+        ),
+        (
+            [u.key for u in units if u.op is None or u.op.p_max_mw is None],
+            "generators", "largest active power", "9999 MW",
+        ),
+        ([u.key for u in units if u.v_set_pu is None], "generators", "voltage set-point", "1 pu"),
+    )
+    return [
+        f"{len(keys)} {what} have no {value} in the case ({', '.join(keys[:3])}"
+        f"{' and others' if len(keys) > 3 else ''}); a {form} file cannot leave it out, "
+        f"so it says {written}."
+        for keys, what, value, written in missing
+        if keys
+    ]
+
+
 def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
     """Write ``document`` as PSS/E RAW v33 and return its loss notes.
 
@@ -231,7 +256,7 @@ def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
     silently create a different network. All other defaults are format
     defaults for values the document does not carry.
     """
-    base_mva = _base_mva(document)
+    base_mva = system_base(document)
     buses = {bus.number: bus for bus in document.buses}
     lines = [
         f"0, {base_mva!r}, 33, 0, 0, {_number(document.freq_hz, 60.0)} / TENSA case document",
@@ -353,7 +378,7 @@ def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
     )
     path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
-    notes: list[str] = []
+    notes = format_defaults(document, "RAW")
     without_limits = sum(
         bus.v_min_pu is None or bus.v_max_pu is None for bus in document.buses
     )

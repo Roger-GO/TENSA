@@ -1,0 +1,428 @@
+/**
+ * The Analysis tab against the two routes of the contract: the list is read, a form
+ * is filled in as a user does, and what is asserted is the request that is sent.
+ */
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { andesClient, ProblemDetailsError } from '@/api/client';
+import type { AnalysisReadiness, RunAnalysisRequest } from '@/api/analysisTypes';
+import type { CaseEvent, TopologySummary } from '@/api/types';
+import { AnalysisPanel } from '@/components/analyses/AnalysisPanel';
+import { useAnalysesStore } from '@/store/analyses';
+import { useCaseStore } from '@/store/case';
+import { useDisturbanceStore } from '@/store/disturbance';
+import { useRunSlotStore } from '@/store/runSlot';
+import { useSessionStore } from '@/store/session';
+import { ANALYSES, PFLOW, RING, answerOf } from '../../helpers/analyses';
+
+const get = vi.spyOn(andesClient, 'get');
+const post = vi.spyOn(andesClient, 'post');
+
+function serve(analyses: readonly AnalysisReadiness[] | Error) {
+  get.mockImplementation(async (path: string) => {
+    if (!path.endsWith('/analyses')) throw new Error(`not served: ${path}`);
+    if (analyses instanceof Error) throw analyses;
+    return { analyses } as never;
+  });
+}
+
+function openCase(engine = 'andes', topology: TopologySummary = RING) {
+  useSessionStore.setState({ sessionId: 'sess-1' as never, engine, engines: null });
+  useCaseStore.setState({
+    selection: { primaryPath: 'ring.xlsx' as never, addfiles: [] },
+    topology,
+  });
+}
+
+function renderPanel() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<AnalysisPanel />, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+}
+
+/** Pick an analysis from the list, once the list is there. */
+async function pick(routine: string) {
+  await userEvent.click(
+    await screen.findByTestId(`analysis-option-${routine}`, {}, { timeout: 5000 }),
+  );
+}
+const runButton = () => screen.getByTestId('analysis-run');
+const sent = () => post.mock.calls.at(-1)?.[1]?.body as RunAnalysisRequest;
+
+beforeEach(() => {
+  useAnalysesStore.setState({ routine: 'pflow', engines: {}, forms: {}, activity: {}, runs: {} });
+  useDisturbanceStore.getState().clearDisturbances();
+  serve(ANALYSES);
+  post.mockResolvedValue({ routine: '', outcomes: [], comparisons: [] } as never);
+  openCase();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  useCaseStore.setState({ selection: null, topology: null });
+  useSessionStore.setState({ sessionId: null, engine: null });
+});
+
+describe('the list', () => {
+  it('asks for a case when none is open, and asks the server nothing', () => {
+    useCaseStore.setState({ selection: null, topology: null });
+    renderPanel();
+    expect(screen.getByText('No case open')).toBeInTheDocument();
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('groups the analyses and says which ones the case is ready for', async () => {
+    renderPanel();
+    await screen.findByTestId('analysis-option-contingency');
+    expect(screen.getByText('6 of 7 ready for this case')).toBeInTheDocument();
+    const faults = screen.getByRole('group', { name: 'Faults' });
+    expect(within(faults).getByRole('option')).toHaveTextContent('Needs machine impedance');
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Power flow');
+  });
+
+  it('is searched and picked from with the keyboard alone', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await screen.findByTestId('analysis-option-contingency');
+    await user.type(screen.getByRole('searchbox', { name: 'Search analyses' }), 'power flow');
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByTestId('analysis-option-pflow')).toHaveFocus();
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+    expect(screen.getByTestId('analysis-option-pflow_series')).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(useAnalysesStore.getState().routine).toBe('pflow_series');
+    expect(screen.getByRole('heading', { name: 'Power flow over time' })).toBeInTheDocument();
+    await user.clear(screen.getByRole('searchbox'));
+    await user.type(screen.getByRole('searchbox'), 'weather');
+    expect(screen.getByText('No analysis matches.')).toBeInTheDocument();
+  });
+
+  it('sets up the picked analysis while the list is on its way', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    get.mockImplementation(() => new Promise((resolve) => (answer = resolve as never)));
+    renderPanel();
+    expect(screen.getByText('Checking what the case is ready for…')).toBeInTheDocument();
+    expect(screen.getByTestId('analysis-setup-pflow')).toBeInTheDocument();
+    expect(screen.queryByTestId('analysis-list')).toBeNull();
+    await waitFor(() => expect(get).toHaveBeenCalled());
+    answer({ analyses: ANALYSES });
+    expect(await screen.findByTestId('analysis-option-contingency')).toBeInTheDocument();
+  });
+
+  it('offers what the open session runs when the list cannot be read, and tries again', async () => {
+    serve(new Error('offline'));
+    renderPanel();
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be read');
+    expect(screen.getByTestId('analysis-option-tds')).toBeInTheDocument();
+    expect(screen.queryByTestId('analysis-option-contingency')).toBeNull();
+    serve(ANALYSES);
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('analysis-option-contingency')).toBeInTheDocument();
+  });
+});
+
+describe('the engines', () => {
+  it('says why an engine cannot be chosen and copies its install command', async () => {
+    const user = userEvent.setup();
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    renderPanel();
+    await pick('unbalanced_fault');
+    const veragrid = screen.getByRole('checkbox', { name: 'VeraGrid' });
+    expect(veragrid).toBeDisabled();
+    expect(veragrid).toHaveAccessibleDescription('not available');
+    expect(screen.getByText(/VeraGrid is not installed/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /install command of VeraGrid/ }));
+    expect(write).toHaveBeenCalledWith('pip install "tensa[veragrid]"');
+  });
+
+  it('remembers the choice of each analysis', async () => {
+    renderPanel();
+    await pick('contingency');
+    await userEvent.click(screen.getByTestId('analysis-engine-pandapower'));
+    expect(useAnalysesStore.getState().engines).toEqual({ contingency: ['sienna', 'pandapower'] });
+    await pick('pflow_series');
+    await pick('contingency');
+    expect(screen.getByTestId('analysis-engine-pandapower')).toBeChecked();
+  });
+
+  it('runs the form of the open session for its engine alone', async () => {
+    renderPanel();
+    await screen.findByTestId('analysis-option-contingency');
+    expect(screen.getByTestId('analysis-live-setup')).toBeInTheDocument();
+    // The one run control of the page is drawn in the setup.
+    expect(useRunSlotStore.getState()).toMatchObject({ mode: 'pf' });
+    expect(screen.queryByTestId('pflow-options-run')).toBeNull();
+    await userEvent.click(screen.getByTestId('analysis-engine-pandapower'));
+    expect(screen.queryByTestId('analysis-live-setup')).toBeNull();
+    expect(useRunSlotStore.getState()).toMatchObject({ mode: null, element: null });
+    expect(runButton()).toBeEnabled();
+  });
+
+  it('has the options of one engine, and tolerances, only while they count', async () => {
+    renderPanel();
+    await screen.findByTestId('analysis-option-contingency');
+    await userEvent.click(screen.getByTestId('analysis-engine-pandapower'));
+    const own = screen.getByRole('group', { name: 'pandapower only' });
+    await userEvent.selectOptions(within(own).getByLabelText('Algorithm'), 'iwamoto_nr');
+    await userEvent.type(screen.getByLabelText('Voltage (pu)'), '0.01');
+    await userEvent.click(runButton());
+    expect(sent()).toMatchObject({
+      engines: ['andes', 'pandapower'],
+      engine_options: { pandapower: { algorithm: 'iwamoto_nr' } },
+      tolerances: { quantities: { voltage: 0.01 } },
+    });
+    await waitFor(() => expect(runButton()).toBeEnabled());
+    await userEvent.click(screen.getByTestId('analysis-engine-andes'));
+    expect(screen.queryByTestId('analysis-tolerances')).toBeNull();
+    await userEvent.click(runButton());
+    expect(sent()).toMatchObject({ engines: ['pandapower'], tolerances: {} });
+  });
+
+  it('has no tolerances for a study', async () => {
+    renderPanel();
+    await pick('contingency');
+    await userEvent.click(screen.getByTestId('analysis-engine-pandapower'));
+    expect(screen.queryByTestId('analysis-tolerances')).toBeNull();
+  });
+
+  it('holds the run with no engine chosen', async () => {
+    renderPanel();
+    await pick('contingency');
+    await userEvent.click(screen.getByTestId('analysis-engine-sienna'));
+    expect(runButton()).toBeDisabled();
+    expect(runButton()).toHaveAccessibleDescription('Choose an engine to run it on.');
+  });
+});
+
+describe('what the open session runs by itself', () => {
+  const SE: AnalysisReadiness = {
+    ...PFLOW,
+    routine: 'se',
+    label: 'State estimation',
+    engines: [
+      {
+        engine: 'andes',
+        available: false,
+        reason: 'This study is not part of this version yet.',
+        options: [],
+      },
+      { engine: 'pandapower', available: true, reason: null, options: [] },
+    ],
+  };
+
+  it('is offered for its engine alone, and held beside another', async () => {
+    serve([SE]);
+    renderPanel();
+    await pick('se');
+    expect(screen.getByTestId('analysis-engine-andes')).toBeChecked();
+    expect(screen.getByTestId('analysis-live-setup')).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('analysis-engine-pandapower'));
+    expect(runButton()).toBeDisabled();
+    expect(runButton()).toHaveAccessibleDescription(/ANDES runs this in the open session only/);
+    await userEvent.click(screen.getByTestId('analysis-engine-andes'));
+    expect(runButton()).toBeEnabled();
+  });
+
+  it('is not offered for the engine of another session', async () => {
+    openCase('pandapower');
+    serve([SE]);
+    renderPanel();
+    await pick('se');
+    expect(screen.getByTestId('analysis-engine-andes')).toBeDisabled();
+  });
+});
+
+describe('the options', () => {
+  it('sends only what was changed, with elements picked by name and by key', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await pick('contingency');
+    const outages = screen.getByRole('combobox', { name: 'Elements to take out' });
+    await user.type(outages, 'transformers');
+    await user.keyboard('{Enter}');
+    await user.type(outages, 'gen:1-1, branch:1-2-1');
+    await user.keyboard('{Enter}');
+    const picked = screen.getByRole('list', { name: 'Picked for Elements to take out' });
+    expect(picked).toHaveTextContent('branch:1-3-1');
+    await user.click(within(picked).getByRole('button', { name: 'Remove gen:1-1' }));
+    await user.type(screen.getByLabelText('Loading limit (%)'), '80');
+    await user.click(runButton());
+    expect(sent()).toEqual({
+      routine: 'contingency',
+      engines: ['sienna'],
+      options: { outages: ['branch:1-3-1', 'branch:1-2-1'], loading_limit_pct: 80 },
+      engine_options: {},
+      load_model: null,
+      disturbances: null,
+      tolerances: {},
+    });
+  });
+
+  it('says so when a key is not of this case', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await pick('contingency');
+    await user.type(
+      screen.getByRole('combobox', { name: 'Elements to take out' }),
+      'bus:99{Enter}',
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('no element bus:99');
+  });
+
+  it('holds a run back until what the case cannot give is there', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await pick('pflow_series');
+    const scale = screen.getByLabelText('Load at each step (required)');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.click(runButton());
+    expect(post).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('has to be given');
+    await waitFor(() => expect(scale).toHaveFocus());
+    await user.type(scale, '1 0.9 0.8');
+    expect(screen.getByText('3 values')).toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: 'Generators follow the load' }));
+    await user.click(runButton());
+    expect(sent().options).toEqual({ load_scale: [1, 0.9, 0.8], generation_follows: false });
+  });
+
+  it('takes rows one by one and pasted from a spreadsheet', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await pick('pflow_3ph');
+    const shares = screen.getByRole('group', { name: /^Load by phase/ });
+    await user.click(runButton());
+    const add = within(shares).getByRole('button', { name: 'Add a row' });
+    await waitFor(() => expect(add).toHaveFocus());
+    await user.click(add);
+    await user.type(screen.getByRole('combobox', { name: 'Load' }), 'PQ{Enter}');
+    await user.type(screen.getByLabelText('Phase a'), '0.6');
+    await user.click(screen.getByText('Paste rows'));
+    await user.click(screen.getByLabelText(/One row a line/));
+    await user.paste('load:3-1\t0.2\t0.4\t0.4');
+    await user.click(screen.getByRole('button', { name: 'Add these rows' }));
+    await user.click(runButton());
+    expect(sent().options).toEqual({
+      load_shares: [
+        { key: 'load:3-1', a: 0.6 },
+        { key: 'load:3-1', a: 0.2, b: 0.4, c: 0.4 },
+      ],
+    });
+  });
+
+  it('keeps what was typed while another analysis is looked at', async () => {
+    renderPanel();
+    await pick('contingency');
+    await userEvent.type(screen.getByLabelText('Loading limit (%)'), '80');
+    await pick('pflow_series');
+    await pick('contingency');
+    expect(screen.getByLabelText('Loading limit (%)')).toHaveValue('80');
+  });
+});
+
+describe('a time-domain run on chosen engines', () => {
+  const trip = { source: 'case', kind: 'toggle', t: 2, model: 'Line', dev_idx: 'Line_2' };
+
+  it('sends the scheduled disturbances by key, with or without the events of the case', async () => {
+    openCase('andes', { ...RING, events: [trip as unknown as CaseEvent] });
+    useDisturbanceStore.getState().addDisturbance({
+      kind: 'fault',
+      bus_idx: '2',
+      tf: 1,
+      tc: 1.1,
+      xf: 0.01,
+      rf: 0,
+    });
+    useAnalysesStore.setState({ engines: { tds: ['andes', 'sienna'] } });
+    renderPanel();
+    await pick('tds');
+    expect(screen.getByPlaceholderText('0.0083333')).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText('Load model'), 'power');
+    await userEvent.click(runButton());
+    expect(sent()).toMatchObject({ load_model: 'power' });
+    expect(sent().disturbances?.map((entry) => entry.kind)).toEqual(['bus_fault', 'branch_trip']);
+    await waitFor(() => expect(runButton()).toBeEnabled());
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Apply the events the case sets' }));
+    await userEvent.click(runButton());
+    expect(sent().disturbances?.map((entry) => entry.kind)).toEqual(['bus_fault']);
+  });
+
+  it('does not start with a disturbance these engines cannot take', async () => {
+    useDisturbanceStore.getState().addDisturbance({
+      kind: 'toggle',
+      model: 'PQ',
+      dev_idx: 'PQ_1',
+      t: 2,
+    });
+    useAnalysesStore.setState({ engines: { tds: ['sienna'] } });
+    renderPanel();
+    await pick('tds');
+    await userEvent.click(runButton());
+    expect(post).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('PQ PQ_1');
+  });
+});
+
+describe('a run', () => {
+  it('says what the case still needs, and how to add it, and cannot be started', async () => {
+    renderPanel();
+    await pick('unbalanced_fault');
+    expect(screen.getByTestId('analysis-missing')).toHaveTextContent(
+      'machine impedance: Open the case with a dynamic file',
+    );
+    expect(runButton()).toBeDisabled();
+  });
+
+  it('says it is running, then keeps the answer with the analysis it is of', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    post.mockImplementation(() => new Promise((resolve) => (answer = resolve as never)));
+    renderPanel();
+    await pick('contingency');
+    await userEvent.click(runButton());
+    expect(runButton()).toBeDisabled();
+    expect(screen.getByText(/Running on Sienna/)).toBeInTheDocument();
+    answer({
+      routine: 'contingency',
+      outcomes: [
+        {
+          engine: 'sienna',
+          ran: true,
+          seconds: 1,
+          document: { tables: { study: answerOf('contingency') } },
+          problem: null,
+          notes: [],
+        },
+      ],
+      comparisons: [],
+    });
+    await waitFor(() => expect(runButton()).toBeEnabled());
+    expect(useAnalysesStore.getState().runs.contingency).toMatchObject({
+      analysis: { label: 'Contingency analysis' },
+      stale: false,
+    });
+  });
+
+  it('shows why the server refused it', async () => {
+    post.mockRejectedValue(
+      new ProblemDetailsError({
+        type: 'about:blank',
+        title: 'Unprocessable',
+        status: 422,
+        detail: 'loading_limit_pct must be at least 1',
+      } as never),
+    );
+    renderPanel();
+    await pick('contingency');
+    await userEvent.click(runButton());
+    expect(await screen.findByTestId('analysis-run-error')).toHaveTextContent(
+      'loading_limit_pct must be at least 1',
+    );
+    expect(runButton()).toBeEnabled();
+  });
+});

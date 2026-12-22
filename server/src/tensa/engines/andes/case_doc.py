@@ -163,6 +163,9 @@ def neutral_events(
     ordered = sorted(events, key=lambda event: event.t)
     actions = _toggle_actions(ordered, ss)
     base = _system_base_mva(ss)
+    if base is None:
+        notes.append("the case has no MVA base, so the events it holds are left out")
+        return []
     loads: dict[str, tuple[float, float]] = {}
     answer: list[tuple[CaseEvent, dict[str, Any]]] = []
 
