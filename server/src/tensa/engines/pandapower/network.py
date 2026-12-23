@@ -502,6 +502,10 @@ def build_network(
 
     for transformer in document.transformers:
         rate_mva = transformer.rate_mva or base_mva
+        scale, ratio = on_system_base(transformer, buses, base_mva)
+        from_vn = buses[transformer.from_bus].vn_kv or transformer.vn_from_kv or 1.0
+        to_vn = buses[transformer.to_bus].vn_kv or transformer.vn_to_kv or 1.0
+        rated_from = transformer.vn_from_kv or from_vn
         index = _transformer_parameters(
             built,
             key=transformer.key,
@@ -510,9 +514,12 @@ def build_network(
             r_pu=_value(transformer.r_pu),
             x_pu=_value(transformer.x_pu),
             rate_mva=rate_mva,
-            vn_from_kv=transformer.vn_from_kv or buses[transformer.from_bus].vn_kv or 0.0,
-            vn_to_kv=transformer.vn_to_kv or buses[transformer.to_bus].vn_kv or 0.0,
-            tap=transformer.tap or 1.0,
+            # pandapower has the impedance on the rated voltage of the second winding and the
+            # document on that of the first, so the second winding takes the same step off its
+            # bus, and the first one the rest of the ratio.
+            vn_from_kv=rated_from,
+            vn_to_kv=to_vn * rated_from / from_vn,
+            tap=ratio,
             shift_deg=_value(transformer.shift_deg),
             in_service=transformer.in_service,
         )
@@ -529,7 +536,6 @@ def build_network(
             transformer.in_service,
         )
         if transformer.b_pu:
-            scale, ratio = on_system_base(transformer, buses, base_mva)
             half = transformer.b_pu / scale * base_mva / 2.0
             # The charging stands behind the ideal ratio, on the first winding.
             _add_charging(built, row, half / ratio**2, half)
