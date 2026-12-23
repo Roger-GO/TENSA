@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,7 @@ import pytest
 from tensa.engines.case_doc import validate_case_document
 from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.veragrid.runtime import veragrid_runtime
-from tests._exchange import andes_power_flow, make_exchange
+from tests._exchange import andes_power_flow, document_exchange, loaded_state, make_exchange
 
 CASES = Path(__file__).parents[2] / "src" / "tensa" / "examples" / "cases"
 
@@ -164,6 +165,87 @@ def test_dc_optimal_power_flow_finds_the_least_cost(rts24: dict[str, Any]) -> No
     assert answer["objective_usd_h"] < linear["objective_usd_h"] < 61001.0 * 1.005
     assert any("Only the linear part" in note for note in linear["notes"])
     assert any("four straight" in note for note in answer["notes"])
+
+
+@pytest.mark.parametrize("model", ["dc", "ac"])
+def test_an_optimal_power_flow_has_every_load_and_shunt(tmp_path: Path, model: str) -> None:
+    """A MATPOWER file has one demand and one shunt a bus, and none that is out of service."""
+    def load(ident: str, p_mw: float, q_mvar: float, **more: Any) -> dict[str, Any]:
+        return {"key": f"load:2-{ident}", "bus": 2, "id": ident, "p_mw": p_mw, "q_mvar": q_mvar, **more}
+
+    def shunt(ident: str, b_mvar: float, **more: Any) -> dict[str, Any]:
+        return {"key": f"shunt:2-{ident}", "bus": 2, "id": ident, "g_mw": 0.0, "b_mvar": b_mvar, **more}
+
+    def case(loads: list[dict[str, Any]], shunts: list[dict[str, Any]]) -> dict[str, Any]:
+        return {
+            "tensa_case": 1, "name": "shared", "base_mva": 100.0, "freq_hz": 50.0,
+            "buses": [
+                {"key": "bus:1", "number": 1, "vn_kv": 110.0, "type": "ref", "v_pu": 1.0,
+                 "v_min_pu": 0.9, "v_max_pu": 1.1},
+                {"key": "bus:2", "number": 2, "vn_kv": 110.0, "type": "pq", "v_pu": 1.0,
+                 "v_min_pu": 0.9, "v_max_pu": 1.1},
+            ],
+            "lines": [{"key": "branch:1-2-1", "from": 1, "to": 2, "ckt": "1", "r_pu": 0.02,
+                       "x_pu": 0.1, "b_pu": 0.0}],
+            "transformers": [], "loads": loads, "shunts": shunts,
+            "generators": [{
+                "key": "gen:1-1", "bus": 1, "id": "1", "p_mw": 50.0, "q_mvar": 0.0, "v_set_pu": 1.0,
+                "q_min_mvar": -90.0, "q_max_mvar": 90.0,
+                "op": {"p_min_mw": 0.0, "p_max_mw": 200.0,
+                       "cost": {"kind": "polynomial", "coefficients": [10.0, 0.0]}},
+            }],
+        }
+
+    many = case(
+        [load("1", 500.0, 0.0, in_service=False), load("2", 60.0, 20.0),
+         load("3", 30.0, 10.0, zip={"p": [0.5, 0.2, 0.3], "q": [0.0, 1.0, 0.0]})],
+        [shunt("1", 80.0, in_service=False), shunt("2", 10.0), shunt("3", 5.0)],
+    )
+    one = case([load("1", 90.0, 30.0)], [shunt("1", 15.0)])
+    answers = []
+    for name, document in (("many", many), ("one", one)):
+        state = loaded_state("veragrid", document_exchange(tmp_path / name, document))
+        answers.append(_dispatch(state, "run_opf", {"network_model": model}))
+        assert answers[-1]["converged"] is True
+        _grid, keys = state.fresh_grid(for_opf=True)
+        assert set(keys.loads) == {record["key"] for record in document["loads"]}
+        assert set(keys.shunts) == {record["key"] for record in document["shunts"]}
+    assert answers[0]["objective_usd_h"] == pytest.approx(answers[1]["objective_usd_h"], rel=1e-7)
+    if model == "dc":
+        assert answers[0]["objective_usd_h"] == pytest.approx(900.0, rel=1e-7)
+    assert any("Loads that depend on the voltage: 1." in note for note in answers[0]["notes"])
+
+
+@pytest.mark.parametrize("model", ["dc", "ac"])
+def test_a_branch_out_of_service_takes_no_part_in_a_dispatch(
+    tmp_path: Path, ieee14: dict[str, Any], model: str
+) -> None:
+    """The answer is that of the case without the branch, which is a way round a full one."""
+    document = copy.deepcopy(ieee14["exchange"]["document"])
+    for bus in document["buses"]:
+        bus["v_min_pu"], bus["v_max_pu"] = 0.9, 1.1
+    for record in (*document["lines"], *document["transformers"]):
+        record["rate_a_mva"] = 100.0
+    for place, unit in enumerate(document["generators"]):
+        unit["op"] = {"p_min_mw": 0.0, "p_max_mw": 300.0,
+                      "cost": {"kind": "polynomial", "coefficients": [10.0 + 5.0 * place, 0.0]}}
+    # One of the two ways out of the bus of the cheapest unit.
+    off = next(line for line in document["lines"] if line["key"] == "branch:1-2-1")
+    off["in_service"] = False
+    without = {**document, "lines": [line for line in document["lines"] if line is not off]}
+    answers = []
+    for name, case in (("off", document), ("without", without)):
+        state = loaded_state("veragrid", document_exchange(tmp_path / name, case))
+        answers.append(_dispatch(state, "run_opf", {"network_model": model}))
+        assert answers[-1]["converged"] is True
+    first, second = answers
+    assert first["objective_usd_h"] == pytest.approx(second["objective_usd_h"], rel=1e-6)
+    flows = {row["key"]: row for row in first["branches"]}
+    assert len(flows) == len(document["lines"]) + len(document["transformers"])
+    assert flows.pop("branch:1-2-1") == {"key": "branch:1-2-1", "p_from_mw": 0.0, "loading_pct": 0.0}
+    for row in second["branches"]:
+        assert flows[row["key"]]["p_from_mw"] == pytest.approx(row["p_from_mw"], abs=1e-2)
+    assert first["generators"][0]["p_mw"] <= 100.0 + 1e-4
 
 
 def test_dc_optimal_power_flow_with_losses_serves_them(rts24: dict[str, Any]) -> None:

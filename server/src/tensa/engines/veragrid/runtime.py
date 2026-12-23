@@ -67,7 +67,7 @@ def _handle_run_dcpf(state: VeraGridState, args: dict[str, Any]) -> Any:
 def _handle_run_opf(state: VeraGridState, args: dict[str, Any]) -> Any:
     _exchange, document, _grid, _keys = state.require()
     grid, keys = state.fresh_grid(for_opf=True)
-    return run_opf(
+    answer = run_opf(
         grid,
         keys,
         document,
@@ -80,6 +80,7 @@ def _handle_run_opf(state: VeraGridState, args: dict[str, Any]) -> Any:
             if args.get(name) is not None
         },
     )
+    return answer | {"notes": [*state.notes, *answer["notes"]]}
 
 
 def _handle_run_short_circuit(state: VeraGridState, args: dict[str, Any]) -> Any:

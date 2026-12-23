@@ -477,6 +477,17 @@ def _put_costs(document: CaseDocument, keys: KeyMap) -> bool:
     return quadratic
 
 
+def drop_idle_branches(grid: Any) -> None:
+    """Take the branches that carry nothing off a grid that an AC optimal power flow gets.
+
+    VeraGrid 7.0.4 hands its solver the whole network where all buses hang together, and the
+    solver lets a branch that is out of service carry power.
+    """
+    for branch in list(grid.get_branches()):
+        if not (branch.active and branch.bus_from.active and branch.bus_to.active):
+            grid.delete_element(branch)
+
+
 def run_opf(
     grid: Any,
     keys: KeyMap,
@@ -533,6 +544,7 @@ def run_opf(
         for bus in document.buses:
             device = keys.buses[bus.key]
             device.Vmin, device.Vmax = limits[bus.number]
+        drop_idle_branches(grid)
         result = vg.nonlinear_opf(
             grid,
             scn_idx=0,
@@ -558,6 +570,7 @@ def run_opf(
     generator_keys = _positions(grid.get_generators(), keys.generators)
     voltage = np.asarray(result.voltage)
     branches = grid.get_branches()
+    branch_keys = _positions(branches, keys.branches)
     angles = _case_angles(grid, document, voltage)
     dispatch = {key: float(active[i]) for i, key in enumerate(generator_keys)}
     return {
@@ -594,7 +607,16 @@ def run_opf(
                     float(s_to[i].imag),
                 ),
             }
-            for i, key in enumerate(_positions(branches, keys.branches))
+            for i, key in enumerate(branch_keys)
+        ]
+        + [
+            {
+                "key": key,
+                "p_from_mw": 0.0,
+                "loading_pct": loading_pct(_rate(branch), 0.0, 0.0, 0.0, 0.0),
+            }
+            for key, branch in keys.branches.items()
+            if key not in branch_keys
         ],
         "notes": notes,
     }

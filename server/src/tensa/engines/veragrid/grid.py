@@ -145,6 +145,47 @@ def _map_injections(
         _put(mapping, record.key, device)
 
 
+def _place_loads_and_shunts(document: CaseDocument, grid: Any, keys: KeyMap) -> list[str]:
+    """Put the loads and shunts of the case on a grid that was read from a MATPOWER file.
+
+    The file has one demand and one shunt a bus and nothing of what is out of service, so what
+    it gave is taken off again. An optimal power flow has loads of constant power: each takes
+    what it does at 1 pu.
+    """
+    from VeraGridEngine.Devices.Injections.load import Load
+    from VeraGridEngine.Devices.Injections.shunt import Shunt
+
+    for load in list(grid.get_loads()):
+        grid.delete_load(load)
+    for shunt in list(grid.get_shunts()):
+        grid.delete_shunt(shunt)
+    buses = {bus.number: keys.buses[bus.key] for bus in document.buses}
+    depends = 0
+    for record in document.loads:
+        p_part = q_part = 1.0
+        if record.zip is not None:
+            p_part, q_part = sum(record.zip.p), sum(record.zip.q)
+            depends += record.in_service and any((*record.zip.p[:2], *record.zip.q[:2]))
+        device = Load(
+            name=record.key,
+            P=(record.p_mw or 0.0) * p_part,
+            Q=(record.q_mvar or 0.0) * q_part,
+            active=record.in_service,
+        )
+        _put(keys.loads, record.key, grid.add_load(bus=buses[record.bus], api_obj=device))
+    for held in document.shunts:
+        made = Shunt(
+            name=held.key, G=held.g_mw or 0.0, B=held.b_mvar or 0.0, active=held.in_service
+        )
+        _put(keys.shunts, held.key, grid.add_shunt(bus=buses[held.bus], api_obj=made))
+    if not depends:
+        return []
+    return [
+        f"Loads that depend on the voltage: {depends}. The optimal power flow takes them as constant, "
+        "at what they take at 1 pu."
+    ]
+
+
 def _drop_charging_shunts(document: CaseDocument, grid: Any) -> None:
     """Take out the shunts that stand for the charging of transformers in the RAW file.
 
@@ -266,8 +307,11 @@ def build_grid(
         _put(keys.buses, held.get(number, bus_key(number)), bus)
     _map_branches(document, grid, keys, in_order=for_opf)
     _map_injections(document.generators, grid.get_generators(), keys.generators, generator_key, "generator", for_opf)
-    _map_injections(document.loads, grid.get_loads(), keys.loads, load_key, "load", for_opf)
-    _map_injections(document.shunts, grid.get_shunts(), keys.shunts, shunt_key, "shunt", for_opf)
+    if for_opf:
+        notes.extend(_place_loads_and_shunts(document, grid, keys))
+    else:
+        _map_injections(document.loads, grid.get_loads(), keys.loads, load_key, "load", False)
+        _map_injections(document.shunts, grid.get_shunts(), keys.shunts, shunt_key, "shunt", False)
 
     _check_document(document, keys)
     _hold_branches(document, grid, keys)
