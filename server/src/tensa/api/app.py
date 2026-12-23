@@ -54,6 +54,7 @@ from tensa.api.routes.eig import router as eig_router
 from tensa.api.routes.elements import router as elements_router
 from tensa.api.routes.engines import router as engines_router
 from tensa.api.routes.examples import router as examples_router
+from tensa.api.routes.exports import router as exports_router
 from tensa.api.routes.external_results import router as external_results_router
 from tensa.api.routes.fidelity import router as fidelity_router
 from tensa.api.routes.health import router as health_router
@@ -392,6 +393,7 @@ def make_app(
     app.include_router(compare_router, prefix="/api", tags=["results"])
     app.include_router(studies_router, prefix="/api", tags=["results"])
     app.include_router(analyses_router, prefix="/api", tags=["analyses"])
+    app.include_router(exports_router, prefix="/api", tags=["analyses"])
     app.include_router(external_results_router, prefix="/api", tags=["external-results"])
     app.include_router(comtrade_router, prefix="/api", tags=["tds"])
     app.include_router(workspace_router, prefix="/api", tags=["workspace"])

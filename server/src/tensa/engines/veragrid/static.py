@@ -416,6 +416,12 @@ def run_dcpf(grid: Any, keys: KeyMap, document: CaseDocument) -> dict[str, Any]:
     }
 
 
+#: Where VeraGrid's interior-point method stops, in place of its own 1e-4, which leaves
+#: the voltages and the cost short of the optimum in the fourth digit.
+OPF_TOLERANCE = 1e-6
+OPF_ITERATIONS = 200
+
+
 def _put_costs(document: CaseDocument, keys: KeyMap) -> bool:
     """Give the generators the case's costs, and say whether any is quadratic.
 
@@ -447,6 +453,10 @@ def run_opf(
     network_model: str,
     v_min_pu: float | None = None,
     v_max_pu: float | None = None,
+    quadratic_costs: bool = True,
+    losses: bool = False,
+    tolerance: float = OPF_TOLERANCE,
+    max_iterations: int = OPF_ITERATIONS,
 ) -> dict[str, Any]:
     """Run the requested OPF. The cost is worked out from the case's own curves.
 
@@ -460,13 +470,19 @@ def run_opf(
     notes: list[str] = []
     dc = network_model == "dc"
     if dc:
-        result = vg.linear_opf(grid, scn_idx=0)
+        result = vg.linear_opf(
+            grid,
+            scn_idx=0,
+            options=vg.OptimalPowerFlowOptions(
+                quadratic_costs=quadratic and quadratic_costs, add_losses_approximation=losses
+            ),
+        )
         active, reactive = np.asarray(result.generator_power), None
         s_from = np.real(result.Sf) + 0j
         s_to, prices = -s_from, result.bus_shadow_prices
-        if quadratic:
+        if quadratic and not quadratic_costs:
             notes.append(
-                "VeraGrid's DC optimal power flow takes a quadratic cost in four straight "
+                "VeraGrid's DC optimal power flow took each quadratic cost in four straight "
                 "pieces, so its dispatch can cost slightly more than the least there is and "
                 "its prices are the slopes of those pieces."
             )
@@ -481,7 +497,13 @@ def run_opf(
         for bus in document.buses:
             device = keys.buses[bus.key]
             device.Vmin, device.Vmax = limits[bus.number]
-        result = vg.nonlinear_opf(grid, scn_idx=0)
+        result = vg.nonlinear_opf(
+            grid,
+            scn_idx=0,
+            opf_options=vg.OptimalPowerFlowOptions(
+                ips_tolerance=tolerance, ips_iterations=max_iterations
+            ),
+        )
         base = float(grid.Sbase)
         active, reactive = np.asarray(result.Pg) * base, np.asarray(result.Qg) * base
         s_from, s_to = np.asarray(result.Sf) * base, np.asarray(result.St) * base

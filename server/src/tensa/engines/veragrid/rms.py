@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 import re
 import threading
+from dataclasses import dataclass
 from importlib import metadata
 from typing import Any
 
@@ -304,12 +305,14 @@ def _add_bus_fault(
 # a .dyr file. Only the names whose equation takes the signal itself are here: a
 # governor whose reference is a power times its droop is refused, and changed by ``set``.
 _SIGNAL_NAMES = {
-    "p_ref": re.compile(r"(gov\.)?(pref0|PmRefPu)(_|$)"),
+    "p_ref": re.compile(r"(gov[._])?(pref0|PmRefPu|PRefPu)(_|$)"),
     "v_ref": re.compile(
         r"(avr\.)?(vref0?|Vref|UsRefPu|URefPu|VRefPu|VrefPu|VoltageReferencePu)(_|$)"
     ),
-    "omega_ref": re.compile(r"(gov\.)?(wref|omegaRefPu|OmegaRefPu)(_|$)"),
+    "omega_ref": re.compile(r"(gov[._])?(wref|omegaRefPu|OmegaRefPu)(_|$)"),
 }
+_HELD_TORQUE = re.compile(r"Tm_(DYR_)?hold$")
+"""The mechanical torque of a machine that no governor drives, on the system base."""
 
 
 def _target(keys: KeyMap, kind: str, target: str) -> Any:
@@ -380,6 +383,8 @@ def _signal_parameter(device: Any, target: str, signal: str) -> Any:
     parameters = _event_parameters(device)
     pattern = _SIGNAL_NAMES.get(signal)
     matches = [v for _block, v in parameters if pattern is not None and pattern.match(v.name)]
+    if not matches and signal == "p_ref":
+        matches = [v for _block, v in parameters if _HELD_TORQUE.match(v.name)]
     if len(matches) == 1:
         return matches[0]
     listed = _listed([v.name for _block, v in parameters if "ref" in v.name.lower()])
@@ -388,6 +393,36 @@ def _signal_parameter(device: Any, target: str, signal: str) -> Any:
         f"{'more than one' if matches else 'no'} reference known as {signal}; a disturbance of "
         f"kind 'set' takes any parameter by name, and those with a reference in their name are "
         f"{listed}"
+    )
+
+
+def _power_reference_line(device: Any, target: str, parameter: Any) -> tuple[float, float]:
+    """``(slope, offset)`` of a power reference against the turbine power it asks for.
+
+    The power is per unit of the system base. The reference may be on the turbine's own
+    base, or be a speed or a gate opening (``R (P / At + qNL)`` for a HYGOV), and the
+    imported model holds the formula: it is what the reference starts from, worked out
+    from the machine's torque, which is the power at nominal speed.
+    """
+    from VeraGridEngine.Utils.Symbolic.symbolic import get_expression_vars
+
+    if _HELD_TORQUE.match(parameter.name):
+        return 1.0, 0.0
+    start = next(
+        found[parameter]
+        for block in device.rms_model.get_all_blocks()
+        for found in (block.event_dict, block.mode_dict)
+        if parameter in found
+    )
+    torque = {v.uid for v in get_expression_vars(start) if v.name in ("Te", "Te_", "Tm")}
+    if len(torque) == 1 and len({v.uid for v in get_expression_vars(start)}) == 1:
+        at = [float(start.eval_uid(dict.fromkeys(torque, x))) for x in (0.0, 1.0, 2.0)]
+        slope = at[1] - at[0]
+        if slope > 0.0 and math.isclose(at[2] - at[1], slope, rel_tol=1e-9):
+            return slope, at[0]
+    raise AndesAppError(
+        f"setpoint {target}: how {parameter.name} of VeraGrid's RMS model stands to the turbine's "
+        "power is not known; a disturbance of kind 'set' changes it in its own unit"
     )
 
 
@@ -452,8 +487,8 @@ def _starting_values(grid: Any, parameters: list[Any]) -> dict[int, float]:
     """What the named event parameters stand at when the run starts.
 
     A reference is worked out by the model's own initialisation, so the problem is
-    built and initialised once more and read. Needed only by a ``set`` that adds to
-    or scales a value.
+    built and initialised once more and read. Needed only by a change that adds to or
+    scales a value.
     """
     from VeraGridEngine.Simulations.Rms.problems.rms_problem_dae import RmsProblemDae
     from VeraGridEngine.Simulations.Rms.rms_options import RmsOptions
@@ -468,7 +503,7 @@ def _starting_values(grid: Any, parameters: list[Any]) -> dict[int, float]:
 
 
 def _applied(old: float, method: str, amount: float) -> float:
-    """The value a ``set`` leaves, with ANDES's rule for its method."""
+    """The value a ``set`` or a ``setpoint`` leaves, by its method."""
     if method == "+":
         return old + amount
     if method == "-":
@@ -477,28 +512,91 @@ def _applied(old: float, method: str, amount: float) -> float:
         return old * amount
     if method == "/":
         if amount == 0.0:
-            raise AndesAppError("a disturbance of kind 'set' cannot divide by zero")
+            raise AndesAppError("a disturbance cannot divide by zero")
         return old / amount
     return amount
 
 
+@dataclass(frozen=True)
+class _Change:
+    """One event parameter changed at one time.
+
+    ``method`` and ``amount`` act on a value in the study's unit, of which the
+    parameter is ``slope`` times plus ``offset``.
+    """
+
+    t: float
+    device: Any
+    parameter: Any
+    amount: float
+    method: str = "="
+    slope: float = 1.0
+    offset: float = 0.0
+
+    def after(self, old: float) -> float:
+        """What the parameter is changed to from ``old``."""
+        if self.method == "=":
+            return self.offset + self.slope * self.amount
+        value = _applied((old - self.offset) / self.slope, self.method, self.amount)
+        return self.offset + self.slope * value
+
+
+def _without_what_changes_nothing(
+    keys: KeyMap, disturbances: list[dict[str, Any]], notes: list[str]
+) -> list[dict[str, Any]]:
+    """The disturbances that act, in the order of their times.
+
+    A trip of what is out by then, a closing of what is in, and a change to an element
+    that is out of service from the start are left out with a note, as a switch that is
+    told to go where it stands does nothing.
+    """
+    kinds = ("bus_fault", "branch_trip", "branch_close", "gen_trip", "load_step", "setpoint", "set")
+    in_service: dict[str, bool] = {}
+    acting: list[dict[str, Any]] = []
+    for item in sorted(disturbances, key=lambda one: float(one.get("t") or one.get("t_on") or 0.0)):
+        kind = str(item.get("kind"))
+        if kind not in kinds:
+            raise AndesAppError(f"VeraGrid does not run disturbance kind {kind!r}")
+        if kind == "bus_fault":
+            acting.append(item)
+            continue
+        target = str(item.get("target"))
+        now = in_service.setdefault(target, bool(_target(keys, kind, target).active))
+        switched = kind in ("branch_trip", "branch_close", "gen_trip")
+        wanted = kind == "branch_close"
+        if switched and now == wanted:
+            state = "in service" if now else "out of service"
+            notes.append(f"{kind} {target} at {float(item['t']):g} s: it is {state} by then.")
+        elif not switched and not _target(keys, kind, target).active:
+            notes.append(f"{kind} {target} at {float(item['t']):g} s: it is out of service.")
+        else:
+            acting.append(item)
+            if switched:
+                in_service[target] = wanted
+    if len(acting) < len(disturbances):
+        notes.append("What changes nothing was left out of the run.")
+    return acting
+
+
 def _add_disturbances(
     grid: Any, keys: KeyMap, disturbances: list[dict[str, Any]], load_model: str
-) -> None:
-    """Translate study disturbances into VeraGrid's RMS events.
+) -> list[str]:
+    """Translate study disturbances into VeraGrid's RMS events, and return notes.
 
-    Every kind of the study document is taken. A ``setpoint``'s value is the new
-    reference in the model's own per unit (``p_ref`` on the governor's MVA base, as
-    ANDES has it), and a ``set``'s in the unit of the parameter it names.
+    Every kind of the study document is taken. The value of a ``setpoint`` is in the
+    unit the document gives it, whatever the unit of the model's own reference; that of
+    a ``set`` is in the unit of the parameter it names.
     """
     from VeraGridEngine.Devices.Events.rms_events_group import RmsEventsGroup
 
     group = RmsEventsGroup(name="tensa_study")
     grid.add_rms_events_group(group)
+    notes: list[str] = []
     breakers: dict[str, Any] = {}
-    changes: list[tuple[float, Any, Any, str, float]] = []
-    for number, disturbance in enumerate(disturbances, start=1):
-        kind = str(disturbance.get("kind"))
+    changes: list[_Change] = []
+    acting = _without_what_changes_nothing(keys, disturbances, notes)
+    for number, disturbance in enumerate(acting, start=1):
+        kind = str(disturbance["kind"])
         if kind == "bus_fault":
             bus_key = str(disturbance.get("bus"))
             bus = keys.buses.get(bus_key)
@@ -506,11 +604,10 @@ def _add_disturbances(
                 raise AndesAppError(f"bus_fault names unknown bus {bus_key!r}")
             _add_bus_fault(grid, bus, group, disturbance, number)
             continue
-        if kind not in ("branch_trip", "branch_close", "gen_trip", "load_step", "setpoint", "set"):
-            raise AndesAppError(f"VeraGrid does not run disturbance kind {kind!r}")
-        target = str(disturbance.get("target"))
+        target = str(disturbance["target"])
         device = _target(keys, kind, target)
         when = float(disturbance["t"])
+        method = str(disturbance.get("method") or "=")
         if kind in ("branch_trip", "branch_close"):
             parameter = _event_parameter(device, "u")
             if parameter is None:
@@ -518,46 +615,50 @@ def _add_disturbances(
                     f"{kind} {target}: the branch's RMS model has no switchable "
                     "status parameter and VeraGrid's event system cannot switch it"
                 )
-            changes.append((when, device, parameter, "=", 0.0 if kind == "branch_trip" else 1.0))
-            continue
-        if not device.active:
-            raise AndesAppError(
-                f"{kind} {target}: the element is out of service at the start of the run, so "
-                "the disturbance would change nothing"
-            )
-        if kind == "gen_trip":
-            if target not in breakers:
-                breakers[target] = _move_behind_breaker(grid, device, target)
-            breaker = breakers[target]
+            changes.append(_Change(when, device, parameter, float(kind == "branch_close")))
+        elif kind == "gen_trip":
+            breaker = breakers[target] = _move_behind_breaker(grid, device, target)
             share = _event_parameter(breaker, "share")
-            changes.append((when, breaker, share, "=", 0.0))
             opened = when + _CLEARING_DT
-            changes.append((opened, breaker, _event_parameter(breaker, "Open"), "=", 1.0))
+            changes.append(_Change(when, breaker, share, 0.0))
+            changes.append(_Change(opened, breaker, _event_parameter(breaker, "Open"), 1.0))
             # One more point right after the opening: the trapezoidal rule would take the slope
             # of the loaded machine into half of the first full step.
-            changes.append((opened + _CLEARING_DT, breaker, share, "=", 0.0))
+            changes.append(_Change(opened + _CLEARING_DT, breaker, share, 0.0))
         elif kind == "load_step":
             # A load is an injection in VeraGrid's RMS models, so what it draws is negative.
             names = ("P0", "Q0") if load_model == "impedance" else ("Pl0", "Ql0")
             for name, field in zip(names, ("p_mw", "q_mvar"), strict=True):
                 parameter = _named_parameter(device, kind, target, name)
+                slope = -1.0 / float(grid.Sbase)
                 changes.append(
-                    (when, device, parameter, "=", -float(disturbance[field]) / float(grid.Sbase))
+                    _Change(when, device, parameter, float(disturbance[field]), slope=slope)
                 )
         elif kind == "setpoint":
-            parameter = _signal_parameter(device, target, str(disturbance["signal"]))
-            changes.append((when, device, parameter, "=", float(disturbance["value"])))
+            signal = str(disturbance["signal"])
+            parameter = _signal_parameter(device, target, signal)
+            slope, offset = 1.0, 0.0
+            if signal == "p_ref":
+                slope, offset = _power_reference_line(device, target, parameter)
+                if _HELD_TORQUE.match(parameter.name):
+                    notes.append(f"{target} has no governor: its p_ref is its mechanical power.")
+            amount = float(disturbance["value"])
+            changes.append(_Change(when, device, parameter, amount, method, slope, offset))
         else:
             parameter = _named_parameter(device, kind, target, str(disturbance["param"]))
-            method = str(disturbance.get("method") or "=")
-            changes.append((when, device, parameter, method, float(disturbance["value"])))
+            changes.append(
+                _Change(when, device, parameter, float(disturbance["value"]), method)
+            )
 
-    relative = [change[2] for change in changes if change[3] != "="]
+    relative = [change.parameter for change in changes if change.method != "="]
     values = _starting_values(grid, relative) if relative else {}
-    for when, device, parameter, method, amount in sorted(changes, key=lambda change: change[0]):
-        value = _applied(values.get(parameter.uid, 0.0), method, amount)
-        values[parameter.uid] = value
-        _add_event(grid, device=device, parameter=parameter, time=when, value=value, group=group)
+    for change in sorted(changes, key=lambda one: one.t):
+        parameter = change.parameter
+        value = values[parameter.uid] = change.after(values.get(parameter.uid, 0.0))
+        _add_event(
+            grid, device=change.device, parameter=parameter, time=change.t, value=value, group=group
+        )
+    return notes
 
 
 def _versions() -> dict[str, str]:
@@ -568,7 +669,7 @@ def _versions() -> dict[str, str]:
         return {"veragrid": "unknown"}
 
 
-def _empty_run(message: str, status: str) -> dict[str, Any]:
+def _empty_run(message: str, status: str, notes: list[str]) -> dict[str, Any]:
     """A truthful run summary for cancellation before results were allocated."""
     return {
         "converged": False,
@@ -576,6 +677,7 @@ def _empty_run(message: str, status: str) -> dict[str, Any]:
         "status": status,
         "message": message,
         "versions": _versions(),
+        "notes": notes,
         "traces": {"t": [], "variables": [], "truncated": False},
     }
 
@@ -648,8 +750,8 @@ def run_tds(
     if not math.isfinite(step) or step <= 0.0:
         raise AndesAppError(f"step must be finite and positive, got {step!r}")
     _check_machines(keys)
-    attach_rms(grid, load_model)
-    _add_disturbances(grid, keys, disturbances, load_model)
+    notes = attach_rms(grid, load_model)
+    notes += _add_disturbances(grid, keys, disturbances, load_model)
     pf_results = _solved_power_flow(grid)
     driver = RmsSimulationDriver(
         grid,
@@ -689,13 +791,14 @@ def run_tds(
             if cancelled
             else "VeraGrid's solver did not converge and produced no results at t = 0 s."
         )
-        return _empty_run(message, "cancelled" if cancelled else "failed")
+        return _empty_run(message, "cancelled" if cancelled else "failed", notes)
 
     values = np.asarray(results.values, dtype=float)
     if values.ndim != 3 or values.shape[2] == 0:
         return _empty_run(
             "VeraGrid's solver did not converge and produced no samples at t = 0 s.",
             "failed",
+            notes,
         )
     samples = values[:, :, 0]
     times = np.arange(samples.shape[0], dtype=float) * step
@@ -772,6 +875,7 @@ def run_tds(
         "status": status,
         "message": message,
         "versions": _versions(),
+        "notes": notes,
         "traces": {
             "t": [float(value) for value in times],
             "variables": variables,

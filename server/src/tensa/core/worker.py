@@ -372,8 +372,36 @@ def _routine_trees() -> tuple[str, ...]:
     zone, and the database holds time zones and nothing of a case. A Python the distribution
     packages keeps it under the interpreter's own tree, where it was quiet already; a
     Python from a toolcache or a framework build does not.
+
+    ``matplotlib``, which VeraGrid and pandapower import, keeps its list of the fonts of the
+    machine in a cache folder of its own, where :func:`_matplotlib_folders` looks for it.
     """
-    return tuple(_normalized_path(directory) for directory in zoneinfo.TZPATH)
+    return tuple(
+        _normalized_path(directory) for directory in (*zoneinfo.TZPATH, *_matplotlib_folders())
+    )
+
+
+def _matplotlib_folders() -> tuple[str, ...]:
+    """The folders ``matplotlib`` keeps its settings and font list in, as it chooses them.
+
+    Worked out here and not asked of the library, whose import takes seconds a worker of
+    ANDES has no need to spend.
+    """
+    own = os.environ.get("MPLCONFIGDIR")
+    if own:
+        return (own,)
+    home = os.path.expanduser("~")
+    folders = [os.path.join(home, ".matplotlib")]
+    if sys.platform == "win32":
+        local = os.environ.get("LOCALAPPDATA")
+        if local:
+            folders.append(os.path.join(local, "matplotlib"))
+    elif sys.platform.startswith("linux"):
+        for name, usual in (("XDG_CACHE_HOME", ".cache"), ("XDG_CONFIG_HOME", ".config")):
+            folders.append(
+                os.path.join(os.environ.get(name) or os.path.join(home, usual), "matplotlib")
+            )
+    return tuple(folders)
 
 
 def _remember_temp_path(made: set[str], path: object) -> None:

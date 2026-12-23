@@ -11,7 +11,13 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from tensa.engines.case_doc import BusRecord, CaseDocument, TransformerRecord, system_base
+from tensa.engines.case_doc import (
+    BusRecord,
+    CaseDocument,
+    CaseDocumentError,
+    TransformerRecord,
+    system_base,
+)
 from tensa.engines.doc_raw import format_defaults
 
 
@@ -40,7 +46,7 @@ def _transformer_values(
 ) -> tuple[float, float, float, float]:
     """Transformer impedance and charging on the system base and its MATPOWER ratio."""
     if transformer.x_pu is None:
-        raise ValueError(f"transformer {transformer.key} has no reactance")
+        raise CaseDocumentError(f"transformer {transformer.key} has no reactance")
     from_bus = buses[transformer.from_bus]
     to_bus = buses[transformer.to_bus]
     rate = transformer.rate_mva if transformer.rate_mva is not None else base_mva
@@ -134,7 +140,7 @@ def write_matpower_document(document: CaseDocument, path: Path) -> list[str]:
     branch_rows: list[list[float | int]] = []
     for line in document.lines:
         if line.x_pu is None:
-            raise ValueError(f"line {line.key} has no reactance")
+            raise CaseDocumentError(f"line {line.key} has no reactance")
         branch_rows.append(
             [
                 line.from_bus,

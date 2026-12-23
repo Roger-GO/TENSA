@@ -86,3 +86,35 @@ def andes_power_flow(folder: Path, *names: str) -> dict[str, dict[str, Any]]:
             key["generator"][str(i)]: (g.p, g.q) for i, g in result.generator_outputs.items()
         },
     }
+
+
+def document_exchange(folder: Path, document: dict[str, Any]) -> dict[str, Any]:
+    """The exchange of a case document written in a test, with its files in ``folder``."""
+    from tensa.engines.case_doc import validate_case_document
+    from tensa.engines.doc_matpower import write_matpower_document
+    from tensa.engines.doc_raw import write_raw_document
+
+    folder.mkdir(parents=True, exist_ok=True)
+    checked = validate_case_document(document)
+    raw, matpower = folder / "exchange.raw", folder / "exchange.m"
+    write_raw_document(checked, raw)
+    write_matpower_document(checked, matpower)
+    return {
+        "document": checked.model_dump(mode="json", by_alias=True),
+        "raw": str(raw),
+        "dyr": None,
+        "matpower": str(matpower),
+        "native": None,
+        "fingerprint": "test",
+        "notes": [],
+    }
+
+
+def loaded_state(engine: str, exchange: dict[str, Any]) -> Any:
+    """A state of an analysis engine that holds ``exchange``."""
+    from tensa.engines.registry import load_runtime
+
+    runtime = load_runtime(engine)
+    state = runtime.make_state(None, "test", None)
+    runtime.dispatch(state, "load_exchange", exchange, None, None, None)
+    return state

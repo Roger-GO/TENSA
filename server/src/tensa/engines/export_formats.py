@@ -1,0 +1,76 @@
+"""The files a case can be exported to, as data (section 8 of analyses.md)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from tensa.engines.registry import engine_unavailable_reason
+
+_NETWORK = "Network, loads, shunts and generators"
+_DYNAMICS = "Dynamic models"
+_EVENTS = "Events of the case"
+_COSTS = "Generation costs"
+_LIMITS = "Voltage and power limits"
+_SERIES = "Time series"
+_LAYOUT = "Diagram layout"
+
+
+@dataclass(frozen=True)
+class ExportFormat:
+    """One format: what it holds, which engines read it and which engine writes it."""
+
+    format: str
+    label: str
+    extensions: tuple[str, ...]
+    read_by: tuple[str, ...]
+    keeps: tuple[str, ...]
+    leaves_out: tuple[str, ...]
+    #: The engine whose package writes the file, where that is not TENSA itself.
+    written_by: str | None = None
+
+    def unavailable_reason(self) -> str | None:
+        """Why this installation cannot write the format, or ``None`` when it can."""
+        return None if self.written_by is None else engine_unavailable_reason(self.written_by)
+
+
+EXPORT_FORMATS: tuple[ExportFormat, ...] = (
+    ExportFormat(
+        "xlsx", "Excel workbook (ANDES)", (".xlsx",), ("andes",),
+        (_NETWORK, _LIMITS, _DYNAMICS, _EVENTS, _LAYOUT), (_SERIES, _COSTS), "andes",
+    ),
+    ExportFormat(
+        "andes-json", "ANDES JSON", (".json",), ("andes",),
+        (_NETWORK, _LIMITS, _DYNAMICS, _EVENTS, _LAYOUT), (_SERIES, _COSTS), "andes",
+    ),
+    ExportFormat(
+        "psse", "PSS/E RAW and DYR", (".raw", ".dyr"), ("andes", "sienna", "veragrid"),
+        (_NETWORK, _LIMITS, _DYNAMICS, _LAYOUT), (_EVENTS, _COSTS, _SERIES),
+    ),
+    ExportFormat(
+        "matpower", "MATPOWER", (".m",), ("andes", "sienna", "pandapower", "veragrid"),
+        (_NETWORK, _LIMITS, _COSTS), (_DYNAMICS, _EVENTS, _SERIES, _LAYOUT),
+    ),
+    ExportFormat(
+        "pandapower", "pandapower network", (".json",), ("pandapower",),
+        (_NETWORK, _LIMITS, _COSTS), (_DYNAMICS, _EVENTS, _SERIES, _LAYOUT), "pandapower",
+    ),
+    ExportFormat(
+        "veragrid", "VeraGrid grid", (".veragrid",), ("veragrid",),
+        (_NETWORK, _LIMITS, _COSTS), (_DYNAMICS, _EVENTS, _SERIES, _LAYOUT), "veragrid",
+    ),
+    ExportFormat(
+        "tensa-case", "TENSA case document", (".tensa.json",), (),
+        (_NETWORK, _LIMITS, _COSTS, _DYNAMICS, _EVENTS, _SERIES), (_LAYOUT,),
+    ),
+)
+
+
+_BY_NAME = {item.format: item for item in EXPORT_FORMATS}
+
+
+def export_format(name: str) -> ExportFormat:
+    """The row of ``name``; an unknown format raises ``KeyError``."""
+    return _BY_NAME[name]
+
+
+__all__ = ["EXPORT_FORMATS", "ExportFormat", "export_format"]

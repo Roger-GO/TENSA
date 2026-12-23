@@ -117,8 +117,16 @@ def _machine_parameters(
     bus: BusRecord,
     rated_power_factor: float | None,
     base_mva: float,
+    *,
+    short_circuit: bool,
 ) -> dict[str, float]:
-    """Short-circuit parameters on pandapower's machine and ohmic bases."""
+    """Short-circuit parameters on pandapower's machine and ohmic bases.
+
+    pandapower keeps one correction of IEC 60909 for a bus, the one of its last machine.
+    For a short circuit each machine's own is put into its impedance instead, all but the
+    voltage factor, and pandapower is told a power factor of 1, for which its correction is
+    that factor alone.
+    """
     reactance = generator.x_subtransient_pu
     if reactance is None:
         return {}
@@ -132,7 +140,12 @@ def _machine_parameters(
         "rdss_ohm": resistance * voltage * voltage / mbase,
         "vn_kv": voltage,
     }
-    if factor is not None:
+    if short_circuit and factor is not None:
+        own = 1.0 / (1.0 + float(reactance) * math.sqrt(max(1.0 - factor * factor, 0.0)))
+        parameters["xdss_pu"] *= own
+        parameters["rdss_ohm"] *= own
+        parameters["cos_phi"] = 1.0
+    elif factor is not None:
         # A short-circuit build has already refused every machine without one.
         # Other analyses do not use the rated power factor.
         parameters["cos_phi"] = factor
@@ -157,7 +170,9 @@ def _add_generator(
     p_mw = _value(generator.p_mw)
     q_mvar = _value(generator.q_mvar)
     vm_pu = generator.v_set_pu or bus.v_pu or 1.0
-    machine = _machine_parameters(generator, bus, rated_power_factor, built.base_mva)
+    machine = _machine_parameters(
+        generator, bus, rated_power_factor, built.base_mva, short_circuit=short_circuit
+    )
     common: dict[str, Any] = {
         "bus": generator.bus,
         "p_mw": p_mw,

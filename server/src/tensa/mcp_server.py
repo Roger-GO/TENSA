@@ -746,6 +746,29 @@ def _excerpt(value: Any, rows: int, path: str, cut: dict[str, int]) -> Any:
 
 
 @mcp.tool()
+def list_export_formats() -> Any:
+    """List the file formats a case can be exported to: which engines read each, what it
+    keeps of a case and what it leaves out, and why one cannot be written here."""
+    return _api("GET", "/export-formats")["formats"]
+
+
+@mcp.tool()
+def export_case(session_id: str, format: str, filename: str, overwrite: bool = False) -> Any:
+    """Write the open case, its edits included, to the workspace in the format of any engine.
+
+    format is one of list_export_formats (xlsx, andes-json, psse, matpower, pandapower,
+    veragrid, tensa-case). The extension is added when filename has none. Answers the files
+    written and notes on what of this case they do not hold. The open case is not changed.
+    """
+    return _api(
+        "POST",
+        f"/sessions/{session_id}/export",
+        {"format": format, "filename": filename, "overwrite": overwrite},
+        timeout=_ANALYSIS_WAIT,
+    )
+
+
+@mcp.tool()
 def list_analyses(session_id: str, ready_only: bool = False) -> Any:
     """List every analysis TENSA has, and whether the open case has the data for it.
 

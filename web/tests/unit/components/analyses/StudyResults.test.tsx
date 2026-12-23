@@ -222,7 +222,7 @@ describe('several engines', () => {
       [{ engine: 'pandapower', study }],
     );
     expect(screen.getByTestId('study-difference-sentence')).toHaveTextContent(
-      'pandapower differs from Sienna in 1 of 2 quantities; answers 1 entry differently; 1 row is in one of them only.',
+      'pandapower does not match Sienna exactly in 1 of 2 quantities (the table has by how much); answers 1 entry differently; 1 row is in one of them only.',
     );
     const quantities = screen.getByTestId('study-difference-quantities-pandapower');
     expect(quantities).toHaveTextContent('Outages, highest loading');
