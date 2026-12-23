@@ -983,6 +983,14 @@ STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
                minimum=20.0, help="Needed for the smallest current."),
     ),
     ("pandapower", "protection"): (RATED_POWER_FACTOR,),
+    ("sienna", "contingency"): (
+        Option("solver", "Solver", "choice", default="newton",
+               choices=("newton", "trust_region", "levenberg_marquardt", "robust_homotopy",
+                        "gradient_descent"),
+               help="Of the AC power flow. All of them solve the same equations."),
+        Option("enforce_q_limits", "Hold generators to their reactive limits", "flag",
+               default=False, help="With the AC network model."),
+    ),
     ("veragrid", "equivalent"): (
         Option("reduction", "Way of reducing", "choice", default="ward",
                choices=("ward", "di_shi", "ptdf", "ptdf_projected"),
