@@ -516,7 +516,7 @@ def _loaded_dyr(state: SiennaState, workspace: Path) -> None:
 def test_run_eig_before_a_power_flow_is_refused(state: SiennaState, workspace: Path) -> None:
     raw, dyr = _kundur_dyr(workspace)
     state.load_case(raw, addfiles=[dyr], on_unsupported="drop")
-    with pytest.raises(EigPrerequisiteError, match="Run PFlow first"):
+    with pytest.raises(EigPrerequisiteError, match="Run the power flow first"):
         state.run_eig()
 
 
