@@ -111,7 +111,8 @@ Case document:   GET /sessions/{id}/case/neutral  (the loaded case in the engine
                  it; 409 when no case has been loaded)
 Power flow:      POST /sessions/{id}/pflow · GET /sessions/{id}/operating-point
 Dispatch:        POST /sessions/{id}/dispatch  (Sienna only; body {"network_model": "copper_plate"|"dc"|"ptdf"|"ac",
-                 optional "duals": false} -> the one-period economic dispatch: objective_check_per_h (the cost
+                 optional "duals": false, with ac optional "v_min_pu"/"v_max_pu": the voltage limits of the buses the
+                 case gives none, 422 for a bus left without} -> the one-period economic dispatch: objective_check_per_h (the cost
                  in $/h as MATPOWER counts it, recomputed from the dispatch in MW and the file's gencost, every
                  unit's constant term c0 included), objective_per_h (the solver's objective: the gencost curves
                  are read in $ of MW and the one period has no ramp limits, but the constant terms are left out)

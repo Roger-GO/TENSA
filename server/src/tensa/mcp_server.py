@@ -576,11 +576,15 @@ def run_dispatch(
     session_id: str,
     network_model: str = "copper_plate",
     duals: bool = False,
+    v_min_pu: float | None = None,
+    v_max_pu: float | None = None,
 ) -> Any:
     """Run the one-period economic dispatch of the loaded case (Sienna only).
 
     network_model is copper_plate (the default), dc, ptdf or ac (the full
-    AC equations, solved with Ipopt). The answer holds objective_check_per_h
+    AC equations, solved with Ipopt). With ac every bus is held to the case's
+    voltage limits; v_min_pu and v_max_pu are those of the buses the case
+    gives none, and are needed for them. The answer holds objective_check_per_h
     (the cost as MATPOWER counts it, recomputed from the dispatch and the
     file's gencost, the constant terms included), objective_per_h (the
     solver's objective in $/h, which leaves the constant terms out) and
@@ -593,6 +597,10 @@ def run_dispatch(
     body: dict[str, Any] = {"network_model": network_model}
     if duals:
         body["duals"] = True
+    if v_min_pu is not None:
+        body["v_min_pu"] = v_min_pu
+    if v_max_pu is not None:
+        body["v_max_pu"] = v_max_pu
     return _api("POST", f"/sessions/{session_id}/dispatch", body)
 
 

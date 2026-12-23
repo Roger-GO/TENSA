@@ -19,15 +19,18 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Iterator
+from functools import partial
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from tensa.api.analysis_runs import add_disturbances
 from tensa.api.app import make_app
 from tensa.core.examples import _andes_cases_dir
 from tensa.core.stream import decode_batch
 from tensa.engines.sienna.environment import sienna_unavailable_reason
+from tensa.engines.study_doc import Disturbance
 from tests._ws import websocket_session
 
 _REASON = sienna_unavailable_reason()
@@ -43,10 +46,10 @@ _TF = 5.0
 _FAULT = {"kind": "fault", "bus_idx": 8, "tf": 1.0, "tc": 1.1, "xf": 0.0001, "rf": 0.0}
 
 
-def _genrou_only(text: str) -> str:
-    """The GENROU records of a PSS/E .dyr, each ended by its ``/``."""
+def _records(text: str, *models: str) -> str:
+    """The records of these models in a PSS/E .dyr, each ended by its ``/``."""
     records = [r.strip() for r in text.split("/") if r.strip()]
-    kept = [r for r in records if re.split(r"[\s,]+", r)[1].strip("'") == "GENROU"]
+    kept = [r for r in records if re.split(r"[\s,]+", r)[1].strip("'") in models]
     return "".join(f"{r} /\n" for r in kept)
 
 
@@ -68,16 +71,24 @@ def _posted(*specs: dict[str, Any]) -> _Acts:
     return add
 
 
-def _neutral(client: TestClient, *disturbances: dict[str, Any]) -> _Acts:
-    """Disturbances of a study document, as the worker op of Sienna takes them."""
+def _neutral(engine: str, *disturbances: dict[str, Any]) -> _Acts:
+    """Disturbances of a study document, given to the engine as a study gives them."""
 
-    def add(_: TestClient, sid: str) -> None:
+    def add(client: TestClient, sid: str) -> None:
         manager = client.app.state.session_manager  # type: ignore[attr-defined]
         assert client.portal is not None
-        for item in disturbances:
-            client.portal.call(manager.invoke, sid, "add_disturbance", {"neutral": item})
+        acting = [Disturbance.model_validate(item) for item in disturbances]
+        client.portal.call(
+            partial(add_disturbances, manager, engine, sid, acting, "impedance", alone=True)
+        )
 
     return add
+
+
+def _the_same(client: TestClient, *disturbances: dict[str, Any], dyr: str = "kundur_genrou.dyr") -> Any:
+    """A run of both engines through the same disturbances."""
+    acts = {engine: _neutral(engine, *disturbances) for engine in ("andes", "sienna")}
+    return _run_both(client, acts, dyr)
 
 
 def _streamed(client: TestClient, sid: str) -> dict[str, Any]:
@@ -115,7 +126,9 @@ def _batch(client: TestClient, sid: str) -> Any:
     return run["traces"]
 
 
-def _run_both(client: TestClient, acts: dict[str, _Acts]) -> dict[str, Any]:
+def _run_both(
+    client: TestClient, acts: dict[str, _Acts], dyr: str = "kundur_genrou.dyr"
+) -> dict[str, Any]:
     """Both engines' results documents of a run, and their comparison.
 
     One engine after the other: a session that waits while the other engine
@@ -125,7 +138,7 @@ def _run_both(client: TestClient, acts: dict[str, _Acts]) -> dict[str, Any]:
         created = client.post("/api/sessions", json={"engine": engine})
         assert created.status_code == 201, created.text
         sid = str(created.json()["session_id"])
-        case = {"primary_path": "kundur.raw", "addfiles": ["kundur_genrou.dyr"]}
+        case = {"primary_path": "kundur.raw", "addfiles": [dyr]}
         _ok(client.post(f"/api/sessions/{sid}/case", json=case))
         # Before the power flow: an ANDES System takes a disturbance only
         # before setup, which the power flow commits.
@@ -147,9 +160,11 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]
     workspace = tmp_path_factory.mktemp("agree") / "ws"
     workspace.mkdir(mode=0o700)
     (workspace / "kundur.raw").write_bytes((cases / "kundur" / "kundur.raw").read_bytes())
-    dyr = _genrou_only((cases / "kundur" / "kundur_full.dyr").read_text())
-    assert dyr.count("'GENROU'") == 4
-    (workspace / "kundur_genrou.dyr").write_text(dyr)
+    full = (cases / "kundur" / "kundur_full.dyr").read_text()
+    for name, models in (("genrou", ("GENROU",)), ("governors", ("GENROU", "TGOV1"))):
+        dyr = _records(full, *models)
+        assert all(dyr.count(f"'{model}'") == 4 for model in models)
+        (workspace / f"kundur_{name}.dyr").write_text(dyr)
     app = make_app(
         workspace=workspace,
         bind_host="127.0.0.1",
@@ -296,42 +311,42 @@ def _held_to_each_other(client: TestClient, run: dict[str, Any], since: float) -
 
 def test_a_load_step_agrees(client: TestClient) -> None:
     """The load of bus 7 takes a tenth more MW and 60 MVAr more at 1 s, as a
-    constant impedance in both engines. ANDES is told the conductance and
-    susceptance that draw the new powers at the voltage the load starts from;
-    Sienna is told the powers."""
+    constant impedance in both engines."""
     created = client.post("/api/sessions", json={"engine": "andes"})
     sid = str(created.json()["session_id"])
     topology = _ok(client.post(f"/api/sessions/{sid}/case", json={"primary_path": "kundur.raw"}))
-    load = next(item for item in topology["loads"] if item["params"]["bus"] == 7)
-    solved = _ok(client.post(f"/api/sessions/{sid}/pflow", json={}))
     client.delete(f"/api/sessions/{sid}")
-    v2 = float(solved["bus_voltages"]["7"]) ** 2
+    load = next(item for item in topology["loads"] if item["params"]["bus"] == 7)
     base = 100.0
-    p_mw = 1.1 * base * load["params"]["p0"]
-    q_mvar = base * load["params"]["q0"] + 60.0
-    alters = [
-        {
-            "kind": "alter", "model": "PQ", "dev_idx": load["idx"], "src": src,
-            "t": 1.0, "method": "=", "amount": power / (base * v2),
-        }
-        for src, power in (("Req", p_mw), ("Xeq", q_mvar))
-    ]
-    step = {"kind": "load_step", "target": load["key"], "t": 1.0, "p_mw": p_mw, "q_mvar": q_mvar}
-    run = _run_both(client, {"andes": _posted(*alters), "sienna": _neutral(client, step)})
-    _held_to_each_other(client, run, 1.05)
+    step = {
+        "kind": "load_step",
+        "target": load["key"],
+        "t": 1.0,
+        "p_mw": 1.1 * base * load["params"]["p0"],
+        "q_mvar": base * load["params"]["q0"] + 60.0,
+    }
+    _held_to_each_other(client, _the_same(client, step), 1.05)
 
 
 def test_a_line_that_is_closed_again_agrees(client: TestClient) -> None:
-    """One of the three circuits of the tie opens at 1 s and closes at 2 s."""
-    created = client.post("/api/sessions", json={"engine": "andes"})
-    sid = str(created.json()["session_id"])
-    topology = _ok(client.post(f"/api/sessions/{sid}/case", json={"primary_path": "kundur.raw"}))
-    client.delete(f"/api/sessions/{sid}")
-    line = next(item for item in topology["lines"] if item["key"] == "branch:7-8-1")
-    toggles = [{"kind": "toggle", "model": "Line", "dev_idx": line["idx"], "t": t} for t in (1.0, 2.0)]
+    """One of the circuits of the tie opens at 1 s and closes at 2 s."""
     switched = [
-        {"kind": "branch_trip", "target": line["key"], "t": 1.0},
-        {"kind": "branch_close", "target": line["key"], "t": 2.0},
+        {"kind": "branch_trip", "target": "branch:7-8-1", "t": 1.0},
+        {"kind": "branch_close", "target": "branch:7-8-1", "t": 2.0},
     ]
-    run = _run_both(client, {"andes": _posted(*toggles), "sienna": _neutral(client, *switched)})
-    _held_to_each_other(client, run, 2.05)
+    _held_to_each_other(client, _the_same(client, *switched), 2.05)
+
+
+@pytest.mark.parametrize("dyr", ["kundur_genrou.dyr", "kundur_governors.dyr"])
+def test_a_step_of_a_power_reference_agrees(client: TestClient, dyr: str) -> None:
+    """Machine 1 is asked for 50 MW less at 1 s: as its mechanical power where
+    it has no governor, and as the reference of its TGOV1 where it has."""
+    step = {
+        "kind": "setpoint",
+        "target": "gen:1-1",
+        "t": 1.0,
+        "signal": "p_ref",
+        "value": -0.5,
+        "method": "+",
+    }
+    _held_to_each_other(client, _the_same(client, step, dyr=dyr), 1.05)

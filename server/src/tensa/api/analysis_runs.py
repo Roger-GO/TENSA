@@ -150,8 +150,7 @@ def _veragrid_tds(options: Mapping[str, Any], load_model: str | None) -> dict[st
 
 
 def _sienna_opf(options: Mapping[str, Any], load_model: str | None) -> dict[str, Any]:
-    del load_model
-    return {"network_model": options["network_model"], "duals": True}
+    return {**_opf_arguments(options, load_model), "duals": True}
 
 
 def _opf_arguments(options: Mapping[str, Any], load_model: str | None) -> dict[str, Any]:

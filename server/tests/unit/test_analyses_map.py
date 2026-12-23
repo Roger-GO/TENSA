@@ -92,6 +92,11 @@ def test_sienna_dc_and_opf_mappings() -> None:
         "run_dispatch",
         {"network_model": "ac", "duals": True},
     )
+    limited = {"network_model": "ac", "v_min_pu": 0.9, "v_max_pu": 1.1}
+    assert operation_args("sienna", "opf", limited, {}, None) == (
+        "run_dispatch",
+        {**limited, "duals": True},
+    )
 
 
 def test_dynamic_and_matrix_mappings() -> None:

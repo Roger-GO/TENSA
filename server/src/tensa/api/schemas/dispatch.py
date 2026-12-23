@@ -26,6 +26,24 @@ class DispatchRequest(BaseModel):
             "copper plate model has none; dc and ptdf may."
         ),
     )
+    v_min_pu: float | None = Field(
+        default=None,
+        ge=0.0,
+        allow_inf_nan=False,
+        description=(
+            "The lowest voltage, in per unit, at the buses the case gives no "
+            "lower limit; read with the ac network model only."
+        ),
+    )
+    v_max_pu: float | None = Field(
+        default=None,
+        gt=0.0,
+        allow_inf_nan=False,
+        description=(
+            "The highest voltage, in per unit, at the buses the case gives no "
+            "upper limit; read with the ac network model only."
+        ),
+    )
 
 
 class DispatchGeneratorSchema(BaseModel):

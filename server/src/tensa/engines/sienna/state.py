@@ -64,6 +64,7 @@ from tensa.engines.identity import _matpower_rows, read_identity
 from tensa.engines.keys import KeyBook, KeyEntry
 from tensa.engines.series_names import build_name
 from tensa.engines.sienna.bridge import JuliaBridge
+from tensa.engines.sienna.case_doc import build_case_document
 from tensa.engines.sienna.convert import (
     file_ratings,
     pflow_result,
@@ -107,6 +108,7 @@ from tensa.engines.sienna.uc import (
     check_uc_request,
     uc_result,
 )
+from tensa.engines.voltage_limits import opf_voltage_limits
 from tensa.security.paths import (
     WorkspacePathError,
     canonical_directory,
@@ -1154,6 +1156,8 @@ class SiennaState:
         self,
         network_model: Any,
         duals: bool = False,
+        v_min_pu: float | None = None,
+        v_max_pu: float | None = None,
     ) -> DispatchResult:
         """Solve the one-period economic dispatch of the loaded case.
 
@@ -1167,6 +1171,12 @@ class SiennaState:
         the bridge (a case with no cost data, a build or solve that failed)
         propagates unchanged; the route maps it. The notes the Julia side
         captured are logged on ``tensa.notice`` exactly as ``run_pflow`` does.
+
+        With ``"ac"`` every bus is held to the voltage limits of the case, and
+        where the case gives none to ``v_min_pu`` and ``v_max_pu``
+        (:func:`~tensa.engines.voltage_limits.opf_voltage_limits`, the rule of
+        every engine; a bus left without is an :class:`ElementValidationError`).
+        The other network models have no voltages and do not read the two.
         """
         self._require_session()
         check_network_model(network_model)
@@ -1178,8 +1188,16 @@ class SiennaState:
                 f"{NO_COST_DATA_MESSAGE}, which a PSS/E .raw case does not carry; "
                 f"use a MATPOWER .m case"
             )
+        limits: dict[int, tuple[float, float]] | None = None
+        said: list[str] = []
+        if network_model == "ac":
+            document = build_case_document(*self.case_document_parts())
+            limits, said = opf_voltage_limits(document, v_min_pu, v_max_pu)
         bridge = self._require_bridge()
-        payload = bridge.dispatch(self._session, network_model, duals=duals)
+        payload = bridge.dispatch(
+            self._session, network_model, duals=duals, voltage_limits=limits
+        )
+        payload["notes"] = [*said, *payload.get("notes", [])]
         for note in payload.get("notes", []):
             if isinstance(note, str):
                 log.info("%s", note)
