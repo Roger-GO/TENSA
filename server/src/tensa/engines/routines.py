@@ -140,6 +140,12 @@ _VOLTAGE_LIMITS = (
     Option("v_max_pu", "Highest voltage", "number", "pu", minimum=0.0,
            help="For the buses the case gives no limit. Left out, they are not checked."),
 )
+_AC_VOLTAGE_LIMITS = (
+    Option("v_min_pu", "Lowest voltage", "number", "pu", minimum=0.0,
+           help="For the buses the case gives no limit, with the AC network model."),
+    Option("v_max_pu", "Highest voltage", "number", "pu", minimum=0.0,
+           help="For the buses the case gives no limit, with the AC network model."),
+)
 
 ROUTINES: tuple[Routine, ...] = (
     Routine(
@@ -602,6 +608,7 @@ ROUTINES: tuple[Routine, ...] = (
         options=(
             *_PROFILE_OPTIONS,
             Option("network_model", "Network model", "choice", default="dc", choices=("dc", "ac")),
+            *_AC_VOLTAGE_LIMITS,
         ),
         summary=(Column("cost_usd", "Cost", unit="$"),
                  Column("not_solved", "Steps with no solution", unit="1")),
@@ -974,6 +981,19 @@ STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
         Option("share_slack", "Share the imbalance", "flag", default=False,
                help="For ptdf_projected: every bus that holds a voltage takes a part of the "
                     "difference between generation and load, not the reference alone."),
+    ),
+    ("veragrid", "opf_series"): (
+        Option("ramps", "Hold the ramp limits", "flag", default=False,
+               help="Of the units, between the steps. For the DC network."),
+    ),
+    ("veragrid", "uc"): (
+        Option("reserve_pct", "Spinning reserve", "number", "%", default=0.0, minimum=0.0,
+               help="Of the load of a step, held by the running units below their limits."),
+        Option("losses", "With losses", "flag", default=False,
+               help="A DC branch loses its flow times its resistance times its rating: the loss "
+                    "at its rating, and too much below it. A branch without a rating loses nothing."),
+        Option("unserved_usd_mwh", "Price of load not served", "number", "$/MWh", minimum=0.0,
+               help="Left out, it is ten times the dearest unit, and at least 1200."),
     ),
 }
 
