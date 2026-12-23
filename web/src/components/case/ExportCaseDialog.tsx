@@ -42,6 +42,15 @@ function refusalMessage(error: Error): string {
   return error.message;
 }
 
+/**
+ * The files of that name that are there, out of the server's refusal. Null for a 409
+ * of another kind (an engine that is not installed), which replacing does not answer.
+ */
+function filesInTheWay(error: Error): string | null {
+  if (!(error instanceof ProblemDetailsError) || error.status !== 409) return null;
+  return /^(.+) already there;/.exec(error.detail ?? '')?.[1] ?? null;
+}
+
 /** Write the open case into the workspace in a format another engine reads. */
 export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) {
   const selection = useCaseStore((s) => s.selection);
@@ -96,12 +105,9 @@ export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) 
         setResult(response);
       },
       onError: (cause) => {
-        if (cause instanceof ProblemDetailsError && cause.status === 409 && !overwrite) {
-          setConflict(name);
-          return;
-        }
-        setConflict(null);
-        setError(refusalMessage(cause));
+        const inTheWay = overwrite ? null : filesInTheWay(cause);
+        setConflict(inTheWay);
+        if (inTheWay === null) setError(refusalMessage(cause));
       },
     });
   };
