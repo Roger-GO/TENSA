@@ -60,6 +60,7 @@ import os
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -193,8 +194,10 @@ class DyrWriteReport:
     notes: list[str] = field(default_factory=list)
 
 
+@cache
 def _dyr_yaml() -> dict[str, Any]:
-    """The installed ANDES's ``io/psse-dyr.yaml``. PyYAML comes with ANDES
+    """The installed ANDES's ``io/psse-dyr.yaml``, read once: it is asked for at every
+    value that is written, and reading it takes a quarter of a second. PyYAML comes with ANDES
     and has no type stubs, so it is imported the way
     ``tensa.core.dyr_columns`` imports it."""
     import andes  # heavy import, kept lazy

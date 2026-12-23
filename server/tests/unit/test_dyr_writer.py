@@ -97,6 +97,26 @@ def _parameter_sets(ss: Any, model: str, params: list[str]) -> list[tuple[float,
     return sorted(rows, key=lambda r: tuple(-1e300 if math.isnan(x) else x for x in r))
 
 
+def test_the_reader_table_is_read_once_however_much_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It was read again for every value, a quarter of a second each: IEEE 14 took 25 s."""
+    yaml = pytest.importorskip("yaml")
+    system = _load(_CASES["ieee14"][0])
+    _dyr_yaml.cache_clear()
+    read = yaml.safe_load
+    times: list[int] = []
+
+    def counted(text: str) -> Any:
+        times.append(len(text))
+        return read(text)
+
+    monkeypatch.setattr(yaml, "safe_load", counted)
+    for copy in ("a.dyr", "b.dyr"):
+        write_dyr(system, tmp_path / copy)
+    assert len(times) == 1
+
+
 @pytest.mark.parametrize("name", sorted(_CASES))
 def test_every_dynamic_model_reads_back_with_its_parameters(name: str, tmp_path: Path) -> None:
     case, expected = _CASES[name]
