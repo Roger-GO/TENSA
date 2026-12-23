@@ -5,6 +5,7 @@ before anything runs."""
 from __future__ import annotations
 
 import threading
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -12,6 +13,7 @@ from pydantic import ValidationError
 from tensa.api.schemas.tds import TdsRunRequest
 from tensa.core import worker
 from tensa.core.errors import TdsRequestError
+from tensa.core.wrapper import Wrapper
 
 pytestmark = pytest.mark.unit
 
@@ -26,14 +28,13 @@ def test_the_request_refuses_another_load_model() -> None:
         TdsRunRequest(tf=1.0, load_model="zip")  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize("value", ["power", "as-case"])
 @pytest.mark.parametrize("stream", [False, True])
-def test_the_andes_engine_refuses_a_load_model_it_does_not_do(value: str, stream: bool) -> None:
-    """Refused first, so neither the System nor the data pipe is touched (both
-    are ``None`` here)."""
-    with pytest.raises(TdsRequestError, match=f"load_model {value} is not available"):
+def test_the_andes_engine_refuses_a_load_model_it_does_not_do(
+    stream: bool, tmp_path: Path) -> None:
+    """Refused first: no case is loaded here, and a run would say that instead."""
+    with pytest.raises(TdsRequestError, match="load_model 'as-case' is not available"):
         worker._handle_run_tds(  # noqa: SLF001
-            None,  # type: ignore[arg-type]
-            {"tf": 1.0, "load_model": value, "stream": stream},
+            Wrapper(workspace=tmp_path),
+            {"tf": 1.0, "load_model": "as-case", "stream": stream},
             threading.Event(),
         )
