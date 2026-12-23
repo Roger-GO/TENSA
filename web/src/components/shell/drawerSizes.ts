@@ -1,5 +1,6 @@
 /**
- * The heights of the bottom drawer, as the panels of the shell need them.
+ * The heights of the two bars under the diagram (the Results bar and the System bar), as
+ * the panels of the shell need them. "The drawer" below is either of them.
  *
  * The panels are sized in percent of the column the drawer shares with the
  * diagram (`react-resizable-panels`), and what the drawer needs is so many
@@ -50,8 +51,8 @@ export interface DrawerSizes {
   /** What it opens to from the strip when it has no height of its own to come back to. */
   open: number;
   /**
-   * The least the diagram over it keeps: `CANVAS_MIN_PX`, or what an open
-   * drawer at its least height leaves where the column is too short for both.
+   * The least the diagram over them keeps: `CANVAS_MIN_PX`, or what the open bars at
+   * their least height and the strips of the others leave where the column is too short.
    */
   canvasMin: number;
 }
@@ -59,17 +60,21 @@ export interface DrawerSizes {
 /**
  * The sizes of the bottom drawer in a column `column` pixels high, each as
  * a percentage of that height. A column that has not been measured (0)
- * gets the sizes that suit a window of the usual height.
+ * gets the sizes that suit a window of the usual height. `openBars` is how
+ * many of the two bars are open.
  */
-export function bottomDrawerSizes(column: number): DrawerSizes {
+export function bottomDrawerSizes(column: number, openBars = 1): DrawerSizes {
   if (!(column > 0)) return { ...UNMEASURED, open: OPEN_PCT };
   const percent = (px: number): number => Math.round((px / column) * 1000) / 10;
   const openMin = Math.min(OPEN_MIN_MOST_PCT, percent(DRAWER_OPEN_MIN_PX));
   const strip = Math.min(percent(DRAWER_STRIP_PX), openMin / 2);
-  // The drawer can always be opened to its least height: the diagram gives
-  // way to that, and to nothing more.
-  const canvasMin = Math.round(Math.min(percent(CANVAS_MIN_PX), 100 - openMin) * 10) / 10;
+  // A bar can always be opened to its least height: the diagram gives way to that, and
+  // to nothing more. Rounded down: least heights that add up to more than the column
+  // hold every panel where it is.
+  const barsOpen = Math.max(1, openBars);
+  const bars = barsOpen * openMin + (2 - barsOpen) * strip;
+  const canvasMin = Math.floor(Math.max(0, Math.min(percent(CANVAS_MIN_PX), 100 - bars)) * 10) / 10;
   // What it opens to leaves the diagram its least height as well.
-  const open = Math.max(openMin, Math.min(OPEN_PCT, 100 - canvasMin));
+  const open = Math.max(openMin, Math.min(OPEN_PCT, 100 - canvasMin - strip));
   return { strip, openMin, open, canvasMin };
 }

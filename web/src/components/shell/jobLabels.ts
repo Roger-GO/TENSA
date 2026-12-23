@@ -15,6 +15,7 @@ import type { JobKind } from '@/store/jobs';
  */
 const KIND_LABELS: Partial<Record<JobKind, string>> = {
   pflow: 'Power flow',
+  analysis: 'Analysis on chosen engines',
   'tds-batch': 'TDS (batch)',
   'tds-stream': 'TDS',
   eig: 'Eigenvalue analysis',
@@ -67,6 +68,7 @@ export function kindLabel(kind: JobKind): string {
  */
 const SHORT_KIND_LABELS: Partial<Record<JobKind, string>> = {
   pflow: 'PF',
+  analysis: 'an analysis',
   'tds-batch': 'TDS',
   'tds-stream': 'TDS',
   eig: 'EIG',

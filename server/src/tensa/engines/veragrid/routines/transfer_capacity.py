@@ -18,11 +18,10 @@ from tensa.engines.routines import Answer
 from tensa.engines.veragrid.grid import splitting_branches
 from tensa.engines.veragrid.routines.optimal_transfer_capacity import (
     _balance,
-    _outage_factors,
     _ties,
     find_areas,
 )
-from tensa.engines.veragrid.static import _positions, _rate
+from tensa.engines.veragrid.static import _positions, _rate, linear_factors
 
 METHOD = (
     "VeraGrid's DC flow factors. The units of the sending area go up and those of the receiving "
@@ -104,11 +103,9 @@ class TransferLimits:
     """
 
     def __init__(self, state: Any, options: dict[str, Any]) -> None:
-        from VeraGridEngine.Compilers.circuit_to_data import compile_numerical_circuit_at
         from VeraGridEngine.Simulations.ATC.available_transfer_capacity_options import (
             AvailableTransferCapacityOptions,
         )
-        from VeraGridEngine.Simulations.LinearFactors.linear_analysis import LinearAnalysis
 
         _exchange, self.document, _grid, _keys = state.require()
         self.areas = find_areas(self.document, options)
@@ -122,10 +119,8 @@ class TransferLimits:
             f"A branch counts when it takes {100.0 * self.least:g} % of the transfer or more, "
             "which is VeraGrid's own rule.",
         ]
-        circuit = compile_numerical_circuit_at(circuit=self.grid, scn_idx=0, t_idx=None)
-        self.ptdf = np.asarray(
-            LinearAnalysis(nc=circuit, distributed_slack=False, correct_values=False).PTDF
-        )
+        factors = linear_factors(self.grid)
+        self.ptdf = np.real(np.asarray(factors.PTDF))
         self.exchange = 0.0
         self.taken: Any = np.zeros(0, dtype=int)
         self.factors: Any = np.zeros((len(self.branches), 0))
@@ -139,7 +134,7 @@ class TransferLimits:
                 ],
                 dtype=int,
             )
-            self.factors = _outage_factors(self.grid)[:, self.taken]
+            self.factors = np.real(np.asarray(factors.LODF))[:, self.taken]
             if split:
                 self.notes.append(
                     f"The loss of any of {len(split)} branches would split the network, and is "

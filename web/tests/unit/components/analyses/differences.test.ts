@@ -26,10 +26,103 @@ function comparison(overrides: Partial<DocumentComparison> = {}): DocumentCompar
 }
 
 describe('analysis differences', () => {
+  const row = {
+    quantity: 'voltage',
+    key: 'bus:9',
+    unit: 'pu',
+    reference: 1,
+    value: 1,
+    diff: 0,
+    within_tolerance: true,
+    tolerance: 0.001,
+  };
+  const none = { missing_in_comparison: [], missing_in_reference: [] };
+  const pflow = (more: Partial<DocumentComparison['power_flow']> = {}) => ({
+    converged_reference: true,
+    converged_comparison: true,
+    rows: [row],
+    unmatched: none,
+    not_comparable: [],
+    ...more,
+  });
+
   it('names every engine that agrees with the first that ran', () => {
+    const same = comparison({ power_flow: pflow() });
+    expect(differenceSentences([same], 'andes')).toEqual([
+      'VeraGrid agrees with ANDES within the tolerances.',
+    ]);
+    expect(differenceSentences([same, { ...same, engine: 'pandapower' }], 'andes')).toEqual([
+      'pandapower and VeraGrid agree with ANDES within the tolerances.',
+    ]);
+  });
+
+  it('claims no agreement where nothing was judged', () => {
+    const said = (more: Partial<DocumentComparison>) =>
+      differenceSentences([comparison(more)], 'andes')[0];
+    expect(said({})).toBe(
+      'VeraGrid could not be compared with ANDES: the results have no value in common.',
+    );
+    expect(said({ power_flow: pflow({ converged_comparison: false }) })).toBe(
+      'ANDES converged and VeraGrid did not.',
+    );
     expect(
-      differenceSentences([comparison(), comparison({ engine: 'pandapower' })], 'andes'),
-    ).toEqual(['pandapower and VeraGrid agree with ANDES within the tolerances.']);
+      said({ power_flow: pflow({ rows: [{ ...row, within_tolerance: null, tolerance: null }] }) }),
+    ).toContain('none of the quantities has a tolerance');
+  });
+
+  it('judges an optimal power flow by its cost, a short circuit and a matrix too', () => {
+    const opf = comparison({
+      opf: {
+        rows: [{ ...row, quantity: 'p', key: 'gen:1-1' }],
+        unmatched: none,
+        not_comparable: [],
+        objective: {
+          reference: 100,
+          value: 110,
+          diff: 10,
+          relative_diff: 0.1,
+          within_tolerance: false,
+          tolerance: 0.001,
+        },
+        notes: [],
+      },
+    });
+    expect(differenceSentences([opf], 'andes')).toEqual([
+      'VeraGrid differs from ANDES at 1 of 2 elements. The largest is 10 USD/h at the whole system.',
+    ]);
+    const fault = comparison({
+      short_circuit: {
+        rows: [{ ...row, within_tolerance: false, diff: 2, unit: 'kA' }],
+        unmatched: none,
+        notes: [],
+      },
+    });
+    expect(differenceSentences([fault], 'andes')[0]).toContain('The largest is 2 kA at bus:9.');
+    const matrix = comparison({
+      matrix: {
+        kind: 'ptdf',
+        differences: [
+          {
+            row_key: 'branch:1-2-1',
+            col_key: 'bus:3',
+            part: '',
+            reference: 0.5,
+            value: 0.7,
+            diff: 0.2,
+            within_tolerance: false,
+            tolerance: 0.001,
+          },
+        ],
+        outside_tolerance: 70,
+        compared_entries: 400,
+        unmatched_rows: none,
+        unmatched_cols: none,
+        notes: [],
+      },
+    });
+    expect(differenceSentences([matrix], 'andes')).toEqual([
+      'VeraGrid differs from ANDES at 70 of 400 entries. The largest is 0.2 at branch:1-2-1, bus:3.',
+    ]);
   });
 
   it('counts differing buses and reports the largest difference', () => {

@@ -25,6 +25,7 @@ import type { EngineCapabilities, EngineList } from '@/api/types';
 function siennaEngines(): EngineList {
   const sienna: EngineCapabilities = {
     name: 'sienna',
+    home: true,
     available: true,
     unavailable_reason: null,
     versions: {},

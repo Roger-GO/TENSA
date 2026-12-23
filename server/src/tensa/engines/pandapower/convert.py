@@ -147,8 +147,10 @@ def _generator_values(
     net = built.net
     values: dict[str, tuple[float, float | None]] = {}
     ref_buses = {row.bus for row in built.generators if row.is_ref}
-    for bus in ref_buses:
-        rows = [row for row in built.generators if row.bus == bus]
+    # Of a dispatch each element has its own output. In a power flow the ext_grid stands for
+    # every unit of its bus: what it gives past its own schedule is shared over them.
+    for bus in [] if optimal else sorted(ref_buses):
+        rows = [row for row in built.generators if row.bus == bus and row.in_service]
         ext_rows = [row for row in rows if row.table == "ext_grid"]
         if not ext_rows:
             continue
@@ -156,23 +158,13 @@ def _generator_values(
         ext_q = 0.0 if dc else sum(
             float(net.res_ext_grid.at[row.index, "q_mvar"]) for row in ext_rows
         )
-        if optimal:
-            for row in rows:
-                own_p = 0.0 if row.table == "ext_grid" else float(
-                    getattr(net, f"res_{row.table}").at[row.index, "p_mw"]
-                )
-                own_q = 0.0 if dc or row.table == "ext_grid" else float(
-                    getattr(net, f"res_{row.table}").at[row.index, "q_mvar"]
-                )
-                values[row.key] = (own_p + ext_p / len(rows), None if dc else own_q + ext_q / len(rows))
-        else:
-            scheduled_p = sum(row.p_mw for row in rows)
-            scheduled_q = sum(row.q_mvar for row in rows)
-            for row in rows:
-                values[row.key] = (
-                    row.p_mw + (ext_p - scheduled_p) / len(rows),
-                    None if dc else row.q_mvar + (ext_q - scheduled_q) / len(rows),
-                )
+        ext_p -= sum(row.p_mw for row in ext_rows)
+        ext_q -= sum(row.q_mvar for row in ext_rows)
+        for row in rows:
+            values[row.key] = (
+                row.p_mw + ext_p / len(rows),
+                None if dc else row.q_mvar + ext_q / len(rows),
+            )
     for row in built.generators:
         if row.key in values:
             continue
@@ -304,7 +296,7 @@ def failed_pflow(built: BuiltNetwork) -> PflowResult:
 
 
 def opf_result(built: BuiltNetwork, network_model: str) -> dict[str, Any]:
-    """The AC or DC OPF answer, including positive marginal prices in $/MWh."""
+    """The AC or DC OPF answer without its cost; the prices are positive, in $/MWh."""
     net = built.net
     dc = network_model == "dc"
     generator_values = _generator_values(built, dc=dc, optimal=True)
@@ -314,24 +306,24 @@ def opf_result(built: BuiltNetwork, network_model: str) -> dict[str, Any]:
     ]
     buses = []
     for number in built.buses:
-        lam_p = _finite(net.res_bus.at[number, "lam_p"]) if "lam_p" in net.res_bus else None
+        angle = _finite(net.res_bus.at[number, "va_degree"])
+        # A bus without a supply has no price, which pandapower gives as zero.
+        price = None if angle is None else _finite(net.res_bus.at[number, "lam_p"])
         buses.append(
             {
                 "key": f"bus:{number}",
                 "v_pu": 1.0 if dc else _finite(net.res_bus.at[number, "vm_pu"]),
-                "angle_rad": math.radians(float(net.res_bus.at[number, "va_degree"])),
-                "price_usd_mwh": lam_p,
+                "angle_rad": None if angle is None else math.radians(angle),
+                "price_usd_mwh": price,
             }
         )
     branches = []
     for row in built.branches:
         flow = _branch_flow(net, row, dc=dc)
         branches.append({"key": row.key, "p_from_mw": flow.p, "loading_pct": flow.loading_pct})
-    converged = bool(net.get("OPF_converged", True))
     return {
-        "converged": converged,
-        "status": "converged" if converged else "not converged",
-        "objective_usd_h": _finite(net.res_cost),
+        "converged": True,
+        "status": "converged",
         "network_model": network_model,
         "generators": generators,
         "buses": buses,

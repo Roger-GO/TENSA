@@ -16,18 +16,8 @@ from tensa.engines.routines import Answer
 def _base_load_mw(ss: Any) -> float:
     """The in-service active load of the base case, in MW."""
     loads = ss.PQ
-    count = int(loads.n)
-    powers = list(getattr(loads.p0, "v", []))
-    status = getattr(loads, "ue", None)
-    if status is None:
-        status = loads.u
-    online = list(getattr(status, "v", []))
-    mva = float(getattr(ss.config, "mva", 100.0))
-    return sum(
-        float(power) * mva
-        for power, enabled in zip(powers, online, strict=False)
-        if float(enabled) > 0.5
-    ) if len(powers) == count and len(online) == count else 0.0
+    served = zip(loads.p0.v, loads.ue.v, strict=True)
+    return float(ss.config.mva) * sum(float(p) for p, on in served if float(on) > 0.5)
 
 
 def run(state: Any, options: dict[str, Any]) -> Answer:

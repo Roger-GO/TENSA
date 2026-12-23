@@ -17,12 +17,13 @@ from pathlib import Path
 from typing import Any
 
 from tensa.engines.case_doc import CaseDocument, CaseDocumentError
+from tensa.engines.file_numbers import numbered_for_files
 from tensa.engines.identity import read_identity
-from tensa.engines.keys import branch_key, generator_key, load_key, shunt_key
+from tensa.engines.keys import branch_key, bus_key, generator_key, load_key, shunt_key
 
 #: The key of an element that can go by another name; the bar of a series name, the slash
 #: of a controller and the marks of a sentence end it.
-_KEY = re.compile(r"\b(?:branch|gen|load|shunt):[^\s|/,;:\"'()\[\]]+")
+_KEY = re.compile(r"\b(?:bus|branch|gen|load|shunt):[^\s|/,;:\"'()\[\]]+")
 
 
 def _numbered(keys: Iterable[str]) -> list[str]:
@@ -40,9 +41,20 @@ def names_in_file(document: CaseDocument, path: str | Path) -> dict[str, str]:
 
     Only those that differ are in it.
     """
+    from tensa.engines.doc_raw import branches_in_raw_order
+
     identity = read_identity(path)
-    names: dict[str, str] = {}
-    records: list[Any] = [*document.lines, *document.transformers]
+    written_as = numbered_for_files(document)
+    names = {
+        bus.key: bus_key(new.number)
+        for bus, new in zip(document.buses, written_as.buses, strict=True)
+    }
+    document = written_as
+    records: list[Any] = (
+        branches_in_raw_order(document)
+        if Path(path).suffix.lower() == ".raw"
+        else [*document.lines, *document.transformers]
+    )
     ends = [(record.from_bus, record.to_bus) for record in records]
     if ends != [(branch.from_bus, branch.to_bus) for branch in identity.branches]:
         raise CaseDocumentError(f"{Path(path).name} does not have the branches of the case")

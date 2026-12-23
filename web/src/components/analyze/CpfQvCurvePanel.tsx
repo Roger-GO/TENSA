@@ -11,6 +11,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { RunFooter } from '@/components/analyses/RunFooter';
 import { BusIdxSelect } from '@/components/elements/BusIdxSelect';
 import { CpfQLimitsSwitch } from './CpfQLimitsSwitch';
 import { RunReadinessNote } from './RunReadinessNote';
@@ -99,6 +100,8 @@ export function CpfQvCurvePanel({ className }: CpfQvCurvePanelProps) {
             className="min-w-[160px]"
           />
         </div>
+      </div>
+      <RunFooter>
         <CpfQvRunButton
           disabled={runDisabled}
           isPending={cpfQvRun.isPending}
@@ -110,21 +113,21 @@ export function CpfQvCurvePanel({ className }: CpfQvCurvePanelProps) {
           // there as the inline affordance).
           disabledReason={cpfQvRun.isPending ? null : readiness.disabledReason}
         />
-      </div>
 
-      {/* The visible form of the Run button's reason. The PF prerequisite
+        {/* The visible form of the Run button's reason. The PF prerequisite
           comes first (it is the deeper gate); once PF is ready, the only gate
           left is the unpicked bus, which gets its own line. */}
-      <RunReadinessNote routine="cpf" testId="cpf-qv-run" />
-      {readiness.ready && busMissing ? (
-        <p
-          id="cpf-qv-run-hint"
-          data-testid="cpf-qv-run-hint"
-          className="text-muted-foreground text-xs leading-snug"
-        >
-          Choose a bus above to enable Run QV-curve.
-        </p>
-      ) : null}
+        <RunReadinessNote routine="cpf" testId="cpf-qv-run" />
+        {readiness.ready && busMissing ? (
+          <p
+            id="cpf-qv-run-hint"
+            data-testid="cpf-qv-run-hint"
+            className="text-muted-foreground text-xs leading-snug"
+          >
+            Choose a bus above to enable Run QV-curve.
+          </p>
+        ) : null}
+      </RunFooter>
 
       <CpfQLimitsSwitch idPrefix="cpf-qv" />
 

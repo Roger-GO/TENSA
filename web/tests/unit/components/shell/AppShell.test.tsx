@@ -547,6 +547,7 @@ describe('AppShell — the width a hidden panel opens to', () => {
 
 describe('AppShell — dividers between the panels', () => {
   it('can each be reached by the keyboard, and say what they resize and which way', () => {
+    useLayoutStore.setState({ resultsCollapsed: false });
     render(<AppShell />);
     const dividers = screen.getAllByRole('separator');
     expect(dividers.map((d) => d.getAttribute('aria-label'))).toEqual([
@@ -562,6 +563,17 @@ describe('AppShell — dividers between the panels', () => {
       'vertical',
     ]);
     for (const divider of dividers) expect(divider.tabIndex).toBe(0);
+  });
+
+  it('leave the Results bar at its tabs, which open it, while it is shut', async () => {
+    layOutPanels();
+    useLayoutStore.setState({ resultsCollapsed: true });
+    render(<AppShell />);
+    const divider = screen.getByRole('separator', { name: 'Resize Results bar' });
+    expect(divider).toHaveAttribute('aria-disabled', 'true');
+    await act(async () => useLayoutStore.getState().toggleResults());
+    expect(divider).not.toHaveAttribute('aria-disabled');
+    expect(shareOf('app-shell-results-drawer-panel')).toBeGreaterThan(bottomDrawerSizes(0).strip);
   });
 });
 

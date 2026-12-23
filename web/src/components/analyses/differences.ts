@@ -15,9 +15,40 @@ export interface DifferenceRows {
   modes: EigenvaluePairOut[];
 }
 
+/**
+ * Every compared value that is not a series or a mode, of whichever analysis: a power
+ * flow, an optimal power flow with its cost, a short circuit, the entries of a matrix.
+ */
+export function valueRows(comparison: DocumentComparison): TableRowDifferenceOut[] {
+  const { power_flow, opf, short_circuit, matrix } = comparison;
+  const objective = opf?.objective;
+  return [
+    ...(power_flow?.rows ?? []),
+    ...(objective != null
+      ? [
+          {
+            ...objective,
+            quantity: 'cost',
+            key: 'the whole system',
+            unit: 'USD/h',
+            tolerance: null,
+          },
+        ]
+      : []),
+    ...(opf?.rows ?? []),
+    ...(short_circuit?.rows ?? []),
+    ...(matrix?.differences ?? []).map((row) => ({
+      ...row,
+      quantity: row.part === '' ? matrix!.kind : `${matrix!.kind}, ${row.part}`,
+      key: `${row.row_key}, ${row.col_key}`,
+      unit: '',
+    })),
+  ];
+}
+
 export function outsideRows(comparison: DocumentComparison): DifferenceRows {
   return {
-    table: (comparison.power_flow?.rows ?? []).filter((row) => row.within_tolerance === false),
+    table: valueRows(comparison).filter((row) => row.within_tolerance === false),
     series: comparison.series.filter((row) => row.within_tolerance === false),
     modes: comparison.eigenvalues.filter((row) => !row.within_tolerance),
   };
@@ -38,15 +69,18 @@ function names(labels: readonly string[]): string {
 
 function tableSentence(comparison: DocumentComparison, base: string): string {
   const label = engineLabel(comparison.engine);
-  const rows = comparison.power_flow?.rows ?? [];
+  const rows = valueRows(comparison);
   const outside = rows.filter((row) => row.within_tolerance === false);
-  const total = new Set(rows.map((row) => row.key)).size;
-  const count = new Set(outside.map((row) => row.key)).size;
+  // The server lists the largest entries of a matrix and counts them all.
+  const matrix = comparison.matrix;
+  const total = matrix?.compared_entries ?? new Set(rows.map((row) => row.key)).size;
+  const count = matrix?.outside_tolerance ?? new Set(outside.map((row) => row.key)).size;
+  const noun = matrix != null ? 'entries' : total === 1 ? 'element' : 'elements';
   const largest = [...outside].sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff))[0];
-  const noun = total === 1 ? 'element' : 'elements';
   let sentence = `${label} differs from ${base} at ${count} of ${total} ${noun}.`;
   if (largest !== undefined) {
-    sentence += ` The largest is ${compact(Math.abs(largest.diff))} ${largest.unit} at ${largest.key}.`;
+    const amount = [compact(Math.abs(largest.diff)), largest.unit].filter(Boolean).join(' ');
+    sentence += ` The largest is ${amount} at ${largest.key}.`;
   }
   return sentence;
 }
@@ -67,28 +101,63 @@ function modeSentence(comparison: DocumentComparison, base: string): string {
   return `${engineLabel(comparison.engine)} differs from ${base} in ${outside.length} of ${comparison.eigenvalues.length} mode pairs.`;
 }
 
-/** One short verdict per other engine, or one shared verdict when all agree. */
+type Verdict = 'agrees' | 'differs' | 'no-tolerance' | 'one-converged' | 'nothing-compared';
+
+function verdictOf(comparison: DocumentComparison): Verdict {
+  const { power_flow } = comparison;
+  if (power_flow != null && power_flow.converged_reference !== power_flow.converged_comparison)
+    return 'one-converged';
+  const outside = outsideRows(comparison);
+  if (
+    outside.table.length + outside.series.length + outside.modes.length > 0 ||
+    (comparison.matrix?.outside_tolerance ?? 0) > 0
+  )
+    return 'differs';
+  const judged = [...valueRows(comparison), ...comparison.series, ...comparison.eigenvalues];
+  if (judged.some((row) => row.within_tolerance === true)) return 'agrees';
+  if (judged.length > 0) return 'no-tolerance';
+  return (comparison.matrix?.compared_entries ?? 0) > 0 ? 'agrees' : 'nothing-compared';
+}
+
+function sentenceOf(comparison: DocumentComparison, verdict: Verdict, base: string): string {
+  const label = engineLabel(comparison.engine);
+  switch (verdict) {
+    case 'one-converged':
+      return comparison.power_flow?.converged_comparison === true
+        ? `${label} converged and ${base} did not.`
+        : `${base} converged and ${label} did not.`;
+    case 'no-tolerance':
+      return `${label} was compared with ${base}, and none of the quantities has a tolerance to judge by.`;
+    case 'nothing-compared':
+      return `${label} could not be compared with ${base}: the results have no value in common.`;
+    default:
+      if (outsideRows(comparison).table.length > 0 || comparison.matrix != null)
+        return tableSentence(comparison, base);
+      if (outsideRows(comparison).series.length > 0) return seriesSentence(comparison, base);
+      return modeSentence(comparison, base);
+  }
+}
+
+/** What came of each comparison: one sentence for all that agree, one for each other. */
 export function differenceSentences(
   comparisons: readonly DocumentComparison[],
   baseEngine: string,
 ): string[] {
   const base = engineLabel(baseEngine);
-  const differing = comparisons.filter(
-    (comparison) =>
-      comparison.power_flow?.rows.some((row) => row.within_tolerance === false) === true ||
-      comparison.series.some((row) => row.within_tolerance === false) ||
-      comparison.eigenvalues.some((row) => !row.within_tolerance),
-  );
-  if (differing.length === 0) {
-    return [
-      `${names(comparisons.map((comparison) => engineLabel(comparison.engine)))} agree with ${base} within the tolerances.`,
-    ];
-  }
-  return differing.map((comparison) => {
-    if ((comparison.power_flow?.rows.length ?? 0) > 0) return tableSentence(comparison, base);
-    if (comparison.series.length > 0) return seriesSentence(comparison, base);
-    return modeSentence(comparison, base);
-  });
+  const judged = comparisons.map((comparison) => ({ comparison, verdict: verdictOf(comparison) }));
+  const agreeing = judged
+    .filter(({ verdict }) => verdict === 'agrees')
+    .map(({ comparison }) => engineLabel(comparison.engine));
+  return [
+    ...judged
+      .filter(({ verdict }) => verdict !== 'agrees')
+      .map(({ comparison, verdict }) => sentenceOf(comparison, verdict, base)),
+    ...(agreeing.length > 0
+      ? [
+          `${names(agreeing)} ${agreeing.length === 1 ? 'agrees' : 'agree'} with ${base} within the tolerances.`,
+        ]
+      : []),
+  ];
 }
 
 export interface ComparisonSeries {

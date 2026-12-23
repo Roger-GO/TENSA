@@ -3,7 +3,7 @@
  * is filled in as a user does, and what is asserted is the request that is sent.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { andesClient, ProblemDetailsError } from '@/api/client';
@@ -13,11 +13,13 @@ import { AnalysisPanel } from '@/components/analyses/AnalysisPanel';
 import { useAnalysesStore } from '@/store/analyses';
 import { useCaseStore } from '@/store/case';
 import { useDisturbanceStore } from '@/store/disturbance';
+import { useJobsStore } from '@/store/jobs';
 import { useRunSlotStore } from '@/store/runSlot';
 import { useSessionStore } from '@/store/session';
 import { ANALYSES, PFLOW, RING, answerOf } from '../../helpers/analyses';
 
 const get = vi.spyOn(andesClient, 'get');
+const del = vi.spyOn(andesClient, 'delete');
 const post = vi.spyOn(andesClient, 'post');
 
 function serve(analyses: readonly AnalysisReadiness[] | Error) {
@@ -51,11 +53,20 @@ async function pick(routine: string) {
     await screen.findByTestId(`analysis-option-${routine}`, {}, { timeout: 5000 }),
   );
 }
+const runStatus = () => screen.getByTestId('analysis-run-status');
 const runButton = () => screen.getByTestId('analysis-run');
 const sent = () => post.mock.calls.at(-1)?.[1]?.body as RunAnalysisRequest;
 
 beforeEach(() => {
-  useAnalysesStore.setState({ routine: 'pflow', engines: {}, forms: {}, activity: {}, runs: {} });
+  useAnalysesStore.setState({
+    routine: 'pflow',
+    engines: {},
+    forms: {},
+    activity: {},
+    runs: {},
+    answered: { sessionId: null, engines: [] },
+  });
+  useJobsStore.getState().clearJobs();
   useDisturbanceStore.getState().clearDisturbances();
   serve(ANALYSES);
   post.mockResolvedValue({ routine: '', outcomes: [], comparisons: [] } as never);
@@ -386,7 +397,7 @@ describe('a run', () => {
     await pick('contingency');
     await userEvent.click(runButton());
     expect(runButton()).toBeDisabled();
-    expect(screen.getByText(/Running on Sienna/)).toBeInTheDocument();
+    expect(runStatus()).toHaveTextContent('Sienna: starting, then calculating');
     answer({
       routine: 'contingency',
       outcomes: [
@@ -406,6 +417,63 @@ describe('a run', () => {
       analysis: { label: 'Contingency analysis' },
       stale: false,
     });
+    expect(runStatus()).toHaveTextContent('Sienna: done in 1.0 s');
+
+    // It has started by now, and an edit made while it runs is after its case.
+    await userEvent.click(runButton());
+    expect(runStatus()).toHaveTextContent('Sienna: calculating');
+    useAnalysesStore.getState().markStale();
+    answer({ routine: 'contingency', outcomes: [], comparisons: [] });
+    await waitFor(() => expect(runButton()).toBeEnabled());
+    expect(useAnalysesStore.getState().runs.contingency?.stale).toBe(true);
+  });
+
+  it('is stopped by its job', async () => {
+    post.mockImplementation(() => new Promise(() => undefined));
+    del.mockResolvedValue(undefined as never);
+    renderPanel();
+    await pick('contingency');
+    await userEvent.click(runButton());
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    act(() => {
+      for (const [id, routine] of [
+        ['other', 'pflow'],
+        ['mine', 'contingency'],
+      ] as const)
+        useJobsStore.getState().upsertJob({
+          job_id: id,
+          kind: 'analysis',
+          status: 'running',
+          started_at: 1,
+          updated_at: 1,
+          can_cancel: true,
+          request_summary: { routine },
+        });
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(del.mock.calls.map(([path]) => path)).toEqual(['/sessions/sess-1/jobs/mine']);
+    expect(runStatus()).toHaveTextContent('Sienna: stopping');
+  });
+
+  it('drops the answer for a case that was closed meanwhile', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    post.mockImplementation(() => new Promise((resolve) => (answer = resolve as never)));
+    renderPanel();
+    await pick('contingency');
+    await userEvent.click(runButton());
+    act(() => useAnalysesStore.getState().clear());
+    await act(async () => answer({ routine: 'contingency', outcomes: [], comparisons: [] }));
+    expect(useAnalysesStore.getState().runs).toEqual({});
+  });
+
+  it('keeps Run, and the run control of the open session, at the foot of the tab', async () => {
+    renderPanel();
+    await pick('contingency');
+    expect(screen.getByTestId('analysis-run-footer')).toContainElement(runButton());
+    await pick('tds');
+    expect(screen.getByTestId('analysis-run-footer')).toContainElement(
+      screen.getByTestId('run-slot-tds'),
+    );
   });
 
   it('shows why the server refused it', async () => {
