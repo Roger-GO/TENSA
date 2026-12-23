@@ -206,6 +206,43 @@ Measured with pandapower 3.5.6 and VeraGridEngine 7.0.4 against ANDES 2.0.0.
   fault on Kundur (relative angles within 2 degrees at a 1/120 s step).
 - VeraGrid's first power flow takes about 20 s, while numba compiles.
 
+Of ANDES:
+
+- `Line.tap` is the ratio of the two bus voltages; `Vn1` only sets the base of the impedance.
+  The document's `tap` is between the rated voltages.
+- A `ZIP` load holds its power at the voltage of the power flow, the document at 1 pu.
+  `load_step` still gives `p_mw` at the voltage the load runs at.
+- A time-domain run switches off the static generators a machine replaces (`u.v`). The status
+  the case has is in `u.vin`.
+- Loads in a time-domain run read `Ppf` and `Qpf`, or `Req` and `Xeq`, never `p0` and `q0`.
+  Their weights are fixed once `TDS.init()` has run.
+- `IEEEG1`, `HYGOV`, `HYGOVDB` and `HYGOV4` do not read their `pref0`, and `REGF1`, `REGF2` and
+  `REGF3` do not read `Pref` and `Qref`.
+- A `Toggle` flips whatever the state is at its time.
+
+Of the files:
+
+- A bus number is 1 to 999997 in a RAW file, where a record that starts with 0 ends its section.
+  `engines/file_numbers.py` renumbers a case that has others, and the keys stay.
+- PowerSystems checks the type of every RAW field, so the metering code `CM` is an integer.
+- An engine that reads a written file names a branch by its place in the file.
+  `engines/exchange_names.py` gives the key back.
+
+Of pandapower:
+
+- A transformer's impedance is on the rated voltage of the second winding. The document has it
+  on that of the first.
+- `tolerance_mva` is compared with a mismatch in per unit.
+- `runopp` holds an `ext_grid` at its set-point unless `controllable=True`.
+- `net._ppc["internal"]` is that of an older run after any method but Newton's.
+
+Of VeraGrid:
+
+- Some power flow methods answer with a linear estimate when Newton's method fails, and say
+  nothing. `newton_options()` turns that off.
+- Its MATPOWER reader takes a cost with two coefficients for another curve.
+- An EMT run needs a shell at every bus.
+
 ## 10. The studies
 
 `engines/routines.py` holds them as data: `Routine` has the engines, needs, options and the

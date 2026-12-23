@@ -171,7 +171,12 @@ def _add_generator(
     is_ref = bus_type == "ref"
     p_mw = _value(generator.p_mw)
     q_mvar = _value(generator.q_mvar)
-    vm_pu = generator.v_set_pu or bus.v_pu or 1.0
+    vm_pu = generator.v_set_pu
+    if vm_pu is None:
+        # As the files of the exchange have it, so that every engine holds the same voltage.
+        vm_pu = 1.0
+        if generator.in_service:
+            built.notes.append(f"Generator {generator.key} has no voltage set-point; 1 pu is taken.")
     machine = _machine_parameters(
         generator, bus, rated_power_factor, built.base_mva, short_circuit=short_circuit
     )
