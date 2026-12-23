@@ -15,6 +15,7 @@ from tensa.engines.veragrid.three_phase import (
     set_loads,
     solve,
 )
+from tensa.engines.zero_sequence import open_sequences
 
 _METHOD = (
     "VeraGrid's Newton power flow of the network in phases at each step, with every load from "
@@ -94,6 +95,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         notes=[
             *state.notes,
             *NOTES,
+            *open_sequences(document),
             "The loads and the units with an output follow the profile, and the units at the "
             "reference bus meet the difference.",
             *reasons[:5],

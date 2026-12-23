@@ -71,20 +71,27 @@ def test_voltages_are_those_of_an_independent_solution(state: Any, connection: s
     assert answer["summary"]["max_unbalance_pct"] > 1.0
 
 
+@pytest.mark.parametrize("without", [None, 1, 2], ids=["all", "second", "far"])
 @pytest.mark.parametrize("connection", ["YNyn", "Dyn"])
-def test_pandapower_gives_the_same_with_the_reference_alone(
-    tmp_path: Path, connection: str
+def test_pandapower_gives_the_same(
+    tmp_path: Path, connection: str, without: int | None
 ) -> None:
+    """With every machine a path for the unbalance, and with one that has no reactance."""
     pytest.importorskip("pandapower")
     document = _document()
-    # pandapower gives no other machine a path for the negative sequence.
-    document["generators"] = document["generators"][:1]
-    document["buses"][3]["type"] = "pq"
     document["transformers"][0]["b_pu"] = 0.0
+    if without is not None:
+        document["generators"][without]["x_subtransient_pu"] = None
     exchange = document_exchange(tmp_path, document)
     options = {"transformer_connection": connection}
     mine = _run(loaded_state("veragrid", exchange), **options)
     other = _run(loaded_state("pandapower", exchange), "pandapower", **options)
+    if without is not None:
+        for answer in (mine, other):
+            assert any(
+                "No reactance" in note and document["generators"][without]["key"] in note
+                for note in answer["notes"]
+            )
     compared = compare_answers(mine, other)
     assert not any(compared["only"].values()), compared["only"]
     assert compared["disagreements"] == []
@@ -94,6 +101,29 @@ def test_pandapower_gives_the_same_with_the_reference_alone(
     flows = [f"branches.p{phase}_mw" for phase in "abc"]
     flows += [f"branches.q{phase}_mvar" for phase in "abc"]
     assert max(largest[name] for name in flows) < 1e-3
+
+
+@pytest.mark.parametrize("case", ["kundur/kundur_full.xlsx", "ieee39/ieee39_full.xlsx"])
+def test_pandapower_gives_the_same_on_a_whole_system(tmp_path: Path, case: str) -> None:
+    """Machines whose reactances are far apart, and loads near what pandapower can take."""
+    pytest.importorskip("pandapower")
+    exchange = make_exchange(tmp_path, case)
+    options = {
+        "transformer_connection": "YNyn", "transformer_x0_x1": 0.9,
+        "machine_x2_x1": 1.0, "machine_x0_x1": 0.3,
+        "load_shares": [
+            {"key": exchange["document"]["loads"][0]["key"], "a": 0.4, "b": 0.35, "c": 0.25}
+        ],
+    }
+    answers = [
+        _run(loaded_state(engine, exchange), engine, **options)
+        for engine in ("veragrid", "pandapower")
+    ]
+    assert [answer["status"] for answer in answers] == ["solved", "solved"]
+    assert answers[0]["summary"]["max_unbalance_pct"] > 1.0
+    compared = compare_answers(*answers)
+    largest = {item["quantity"]: abs(item["largest"]) for item in compared["quantities"]}
+    assert max(largest[f"buses.v{phase}_pu"] for phase in "abc") < 1e-5
 
 
 def test_ieee14_balanced_is_the_ordinary_power_flow(tmp_path: Path) -> None:
@@ -181,6 +211,7 @@ def test_missing_sequence_data_are_refused(state: Any, tmp_path: Path) -> None:
     with pytest.raises(ElementValidationError, match="transformer_x0_x1 must be above 0"):
         _run(state, transformer_x0_x1=0.0)
     document = _document()
-    document["generators"][1]["x_subtransient_pu"] = None
-    with pytest.raises(ElementValidationError, match="gen:10-2 has no subtransient reactance"):
+    for unit in document["generators"]:
+        unit["x_subtransient_pu"] = None
+    with pytest.raises(ElementValidationError, match="no generator in service has a subtransient"):
         _run(loaded_state("veragrid", document_exchange(tmp_path, document)))

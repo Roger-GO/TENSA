@@ -12,7 +12,7 @@ import numpy as np
 from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import Answer
 from tensa.engines.veragrid.keymap import KeyMap
-from tensa.engines.veragrid.sequence import add_companion
+from tensa.engines.veragrid.sequence import add_companion, no_fault_current
 from tensa.engines.veragrid.static import fault_driver
 
 _METHOD = (
@@ -262,7 +262,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         grid, keys, document, [faulted],
         r_fault_pu=options["r_fault_pu"], x_fault_pu=options["x_fault_pu"],
     )
-    notes = [*state.notes, *_NOTES]
+    notes = [*state.notes, *_NOTES, *no_fault_current(document)]
     if any(device.phase_instantaneous for device in devices):
         notes.append("VeraGrid lets an element that trips at once take 0.01 s.")
     status = ""

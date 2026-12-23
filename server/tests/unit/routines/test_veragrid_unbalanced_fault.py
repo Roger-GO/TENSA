@@ -174,11 +174,36 @@ def test_refusals(state: Any, tmp_path: Path) -> None:
     with pytest.raises(ElementValidationError, match="bus:99"):
         _answer(state, buses=["bus:99"])
     document = fault_document()
-    document["generators"][1]["x_subtransient_pu"] = None
-    with pytest.raises(ElementValidationError, match="gen:10-2 has no subtransient"):
+    for unit in document["generators"]:
+        unit["x_subtransient_pu"] = None
+    with pytest.raises(ElementValidationError, match="no generator in service has a subtransient"):
         _answer(loaded_state("veragrid", document_exchange(tmp_path, document)))
     with pytest.raises(ElementValidationError, match="machine_x0_x1"):
         _answer(state, machine_x0_x1=0.0)
+
+
+@pytest.mark.parametrize("fault", FAULTS)
+@pytest.mark.parametrize("connection", ["YNyn", "YNd"])
+def test_a_unit_without_a_reactance_feeds_no_fault(
+    tmp_path: Path, voltages: dict[int, float], fault: str, connection: str
+) -> None:
+    """A converter, or a machine the case has no data of: the current is that of the others.
+
+    With it the one machine of its side gone, the delta of a YNd leaves that side unearthed.
+    """
+    document = fault_document()
+    document["generators"][2]["x_subtransient_pu"] = None
+    state = loaded_state("veragrid", document_exchange(tmp_path, document))
+    options = {"fault_type": fault, "transformer_connection": connection}
+    answer = _answer(state, **options)
+    assert any("no fault current: gen:7-1." in note for note in answer["notes"])
+    others = fault_document()
+    del others["generators"][2]
+    matrices = sequence_matrices(others, {**SEQUENCE, **options})
+    for row in answer["tables"]["buses"]:
+        number = int(row["key"].split(":")[1])
+        expected = fault_ka(others, matrices, fault, number, voltages[number])
+        assert row["ik_ka"] == pytest.approx(expected, rel=1e-6), row["key"]
 
 
 def test_a_power_flow_with_no_solution_is_an_answer(tmp_path: Path) -> None:

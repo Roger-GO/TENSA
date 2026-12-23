@@ -245,21 +245,13 @@ def test_unknown_load_key_is_refused(small_state: Any) -> None:
         _run(small_state, options)
 
 
-def test_missing_machine_impedance_is_refused() -> None:
-    document = _document()
-    document["generators"][0]["x_subtransient_pu"] = None
-    state = _state(document)
-    with pytest.raises(ElementValidationError, match="gen:1-1.*sequence networks need one"):
-        _run(state, _options())
-
-
 def test_a_run_that_diverges_is_not_called_solved(tmp_path: Path) -> None:
-    """The reference of this case is weak against its loads, and carries the negative sequence
-    alone: pandapower's loop ends on voltages that are no numbers, which it calls solved."""
+    """The machines of this case are weak against its loads, so an unbalance grows threefold in
+    each of pandapower's rounds. They end on voltages that are no numbers, which it calls solved."""
     state = _state(make_exchange(tmp_path, "5bus/pjm5bus.xlsx")["document"])
     answer = _run(state, _options([{"key": "load:1-1", "a": 0.4, "b": 0.35, "c": 0.25}]))
     assert not answer["converged"]
-    assert "diverged" in answer["status"]
+    assert "found no solution" in answer["status"]
     assert answer["tables"]["buses"] == []
 
 
