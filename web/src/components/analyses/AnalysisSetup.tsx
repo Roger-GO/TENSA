@@ -21,6 +21,7 @@ import { EMPTY_FORM, useAnalysesStore } from '@/store/analyses';
 import { useCaseStore } from '@/store/case';
 import { useDisturbanceStore } from '@/store/disturbance';
 import { useSessionStore } from '@/store/session';
+import { midSentence } from '@/lib/midSentence';
 import { EngineChoice } from './EngineChoice';
 import { LIVE_SETUPS, runsLive } from './liveSetups';
 import { FIELD_CONTROL, Field, OptionFields } from './OptionFields';
@@ -109,7 +110,9 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
           {live !== undefined ? (
             <div data-testid="analysis-live-setup" className="border-border min-w-0 border-t">
               <p className="text-muted-foreground px-3 pt-2 text-[11px]">
-                Runs in the open session, so its results also show on the diagram.
+                {live.onDiagram
+                  ? 'Runs in the open session, so its results also show on the diagram.'
+                  : 'Runs in the open session. Its results open in the Results bar.'}
               </p>
               {live.setup()}
             </div>
@@ -335,7 +338,7 @@ function GenericSetup({
           aria-describedby={held === null ? undefined : `${loadModelId}-held`}
           onClick={onRun}
         >
-          {running ? 'Running…' : `Run ${analysis.label.toLowerCase()}`}
+          {running ? 'Running…' : `Run ${midSentence(analysis.label)}`}
         </Button>
         {held !== null ? (
           <p id={`${loadModelId}-held`} className="text-muted-foreground text-xs">

@@ -24,6 +24,22 @@ describe('describeError', () => {
     expect(describeError(problem({ title: 'Conflict' }))).toBe('Conflict');
   });
 
+  it('tells of the models an engine lacks without the field of the request', () => {
+    const refusal = new ProblemDetailsError(
+      {
+        type: 'about:blank',
+        title: 'Unprocessable',
+        status: 422,
+        detail: 'Load it with on_unsupported "drop" to leave them out.',
+        instance: null,
+      },
+      { unsupported: [{ model: 'EXDC2', bus: '1', id: '1' }] },
+      '/api/x',
+    );
+    expect(describeError(refusal)).toContain('EXDC2 at bus 1');
+    expect(describeError(refusal)).not.toContain('on_unsupported');
+  });
+
   it("gives an error's message, and anything else as text", () => {
     expect(describeError(new Error('network down'))).toBe('network down');
     expect(describeError('refused')).toBe('refused');

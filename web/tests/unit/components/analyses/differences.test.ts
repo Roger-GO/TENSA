@@ -161,6 +161,40 @@ describe('analysis differences', () => {
     expect(outsideRows(answer).table).toHaveLength(1);
   });
 
+  it('gives the time and the RMS of the largest difference of the series, and says why it can be large', () => {
+    const series = (key: string, max_diff: number, rms_diff: number, within_tolerance = false) => ({
+      quantity: 'voltage',
+      key,
+      unit: 'pu',
+      max_diff,
+      max_diff_t: 1.00012,
+      rms_diff,
+      reference_swing: 1,
+      points: 100,
+      within_tolerance,
+      tolerance: 0.01,
+    });
+    const answer = comparison({
+      series: [
+        series('bus:4', 0.6634, 0.0171),
+        series('bus:9', 0.2, 0.01),
+        series('bus:1', 0.001, 0.0001, true),
+      ] as unknown as DocumentComparison['series'],
+    });
+    expect(differenceSentences([answer, { ...answer, engine: 'pandapower' }], 'andes')).toEqual([
+      'VeraGrid differs from ANDES in 2 of 3 series. The largest is 0.663 pu, in the bus voltage of bus:4 at 1.0001 s. The RMS difference of that series is 0.0171 pu.',
+      'pandapower differs from ANDES in 2 of 3 series. The largest is 0.663 pu, in the bus voltage of bus:4 at 1.0001 s. The RMS difference of that series is 0.0171 pu.',
+      'At the instant of a switching event the samples of two engines can lie on either side of it.',
+    ]);
+    // Nothing to explain where the series agree.
+    const same = comparison({
+      series: [series('bus:1', 0.001, 0.0001, true)] as unknown as DocumentComparison['series'],
+    });
+    expect(differenceSentences([same], 'andes')).toEqual([
+      'VeraGrid agrees with ANDES within the tolerances.',
+    ]);
+  });
+
   it('aligns independent time axes, converts angles, and leaves nulls as gaps', () => {
     const document = (engine: string, t: number[], y: (number | null)[]): AnalysisDocument => ({
       tensa_results: 1,

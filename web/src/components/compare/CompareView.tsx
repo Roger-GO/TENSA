@@ -35,6 +35,7 @@ import {
   runSideLabel,
   runToResultsDocument,
 } from '@/lib/resultsDocument';
+import { quantityLabel, unitText } from '@/lib/quantityLabels';
 import { useTheme } from '@/lib/useTheme';
 import { useCompareViewStore } from '@/store/compareView';
 import type { CompareSideName, CompareSource } from '@/store/compareView';
@@ -194,8 +195,9 @@ function sortSeriesRows(rows: readonly SeriesDifferenceOut[]): SeriesDifferenceO
 }
 
 const PFLOW_COLUMNS: ColumnConfig<TableRowDifferenceOut>[] = [
-  { key: 'quantity', label: 'Quantity', minWidth: 72, accessor: (r) => r.quantity },
+  { key: 'quantity', label: 'Quantity', minWidth: 72, accessor: (r) => quantityLabel(r.quantity) },
   { key: 'key', label: 'Key', minWidth: 96, accessor: (r) => r.key },
+  { key: 'unit', label: 'Unit', minWidth: 56, accessor: (r) => unitText(r.unit) },
   {
     key: 'reference',
     label: 'Reference',
@@ -214,8 +216,9 @@ const PFLOW_COLUMNS: ColumnConfig<TableRowDifferenceOut>[] = [
 ];
 
 const SERIES_COLUMNS: ColumnConfig<SeriesDifferenceOut>[] = [
-  { key: 'quantity', label: 'Quantity', minWidth: 72, accessor: (r) => r.quantity },
+  { key: 'quantity', label: 'Quantity', minWidth: 72, accessor: (r) => quantityLabel(r.quantity) },
   { key: 'key', label: 'Element', minWidth: 96, accessor: (r) => r.key },
+  { key: 'unit', label: 'Unit', minWidth: 56, accessor: (r) => unitText(r.unit) },
   {
     key: 'max_diff',
     label: 'Largest difference',
@@ -466,7 +469,7 @@ export function CompareView() {
         id: 'compare-ref',
         source: 'psse',
         name: `${row.quantity} ${row.key}`,
-        label: `${runSideLabel(refRun)} · ${row.quantity} ${row.key}`,
+        label: `${runSideLabel(refRun)} · ${quantityLabel(row.quantity)} ${row.key}`,
         t: Float64Array.from(refRun.t.subarray(0, refRun.seqCount)),
         y: Float64Array.from(refCol.subarray(0, refRun.seqCount)),
         axis: 'left',
@@ -477,7 +480,7 @@ export function CompareView() {
         id: 'compare-new',
         source: 'psse',
         name: `${row.quantity} ${row.key}`,
-        label: `${runSideLabel(cmpRun)} · ${row.quantity} ${row.key}`,
+        label: `${runSideLabel(cmpRun)} · ${quantityLabel(row.quantity)} ${row.key}`,
         t: Float64Array.from(cmpRun.t.subarray(0, cmpRun.seqCount)),
         y: Float64Array.from(cmpCol.subarray(0, cmpRun.seqCount)),
         axis: 'left',
@@ -601,7 +604,7 @@ export function CompareView() {
           <ToleranceField
             key={quantity}
             testId={`compare-view-tol-${quantity}`}
-            label={quantity}
+            label={quantityLabel(quantity)}
             unit={def.unit}
             text={toleranceTexts.quantities[quantity] ?? def.text}
             onChange={(text) => setQuantityTolerance(quantity, text)}
@@ -730,8 +733,9 @@ export function CompareView() {
                   data-testid="compare-view-series-row-selected"
                   className="text-muted-foreground text-xs"
                 >
-                  {selectedRow.quantity} {selectedRow.key}: at t = {selectedRow.max_diff_t} the
-                  largest difference is {selectedRow.max_diff} {selectedRow.unit}.
+                  {quantityLabel(selectedRow.quantity)} {selectedRow.key}: at t ={' '}
+                  {selectedRow.max_diff_t} the largest difference is {selectedRow.max_diff}{' '}
+                  {selectedRow.unit}.
                 </p>
               ) : null}
             </section>
@@ -941,13 +945,13 @@ function OverlayChart({
       series: [
         { label: 't' },
         {
-          label: `${row.quantity} ${row.key} (A)`,
+          label: `${quantityLabel(row.quantity)} ${row.key} (A)`,
           stroke: palette[0]!,
           width: 1.5,
           points: { show: false },
         },
         {
-          label: `${row.quantity} ${row.key} (B)`,
+          label: `${quantityLabel(row.quantity)} ${row.key} (B)`,
           stroke: palette[1]!,
           width: 1.5,
           points: { show: false },
@@ -963,8 +967,8 @@ function OverlayChart({
   if (series.ref === null && series.cmp === null) {
     return (
       <p className="text-muted-foreground text-xs">
-        At t = {row.max_diff_t}: A is {row.quantity} {row.key}, the largest difference is{' '}
-        {row.max_diff} {row.unit}.
+        At t = {row.max_diff_t}: A is {quantityLabel(row.quantity)} {row.key}, the largest
+        difference is {row.max_diff} {row.unit}.
       </p>
     );
   }
