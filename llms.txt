@@ -123,9 +123,9 @@ Case+topology:   POST /sessions/{id}/case · POST /sessions/{id}/reload · GET /
                  or past 250000 entries, 409 on an ANDES session, which has GET /sessions/{id}/ybus)
 Fidelity:        GET /sessions/{id}/fidelity  (the elements of the loaded case whose fidelity is not exact,
                  spec section 8: one entry per dynamic model that is known-difference:<id>, unverified or
-                 unsupported (with handling and reason), sorted by key; ANDES is the reference engine, so an
-                 ANDES session whose dynamics are all common models answers an empty list; 409 when no case
-                 has been loaded)
+                 unsupported (with handling and reason), sorted by key; the states are measured
+                 against ANDES's models, so an ANDES session whose dynamics are all common models answers an
+                 empty list; 409 when no case has been loaded)
 Keys:            GET /sessions/{id}/keys  (every element's key, each with bucket, model, idx and source, plus
                  "problems"; empty lists when no case is loaded. Every TopologyEntry also carries "key", the
                  topology carries "has_dynamics", and a pflow result carries "keys": per kind (bus, line,
@@ -134,8 +134,8 @@ Keys:            GET /sessions/{id}/keys  (every element's key, each with bucket
 Case document:   GET /sessions/{id}/case/neutral  (the loaded case in the engine-neutral form of spec section 5:
                  tensa_case 1, base_mva, freq_hz, source, buses, lines, transformers, generators, loads, shunts,
                  dynamics (key, unit, role, model; values and names null in this version, which "notes" says),
-                 events, ext; what the case does not give is null, never an engine default; both engines answer
-                 it; 409 when no case has been loaded)
+                 events, ext; what the case does not give is null, never an engine default; ANDES and
+                 Sienna sessions answer it; 409 when no case has been loaded)
 Power flow:      POST /sessions/{id}/pflow · GET /sessions/{id}/operating-point
 Dispatch:        POST /sessions/{id}/dispatch  (Sienna only; body {"network_model": "copper_plate"|"dc"|"ptdf"|"ac",
                  optional "duals": false, with ac optional "v_min_pu"/"v_max_pu": the voltage limits of the buses the
@@ -275,7 +275,7 @@ Elements:        GET /topology/schema (every buildable model + typed params) · 
                  the topology's "undo" and "redo" name the edit each would act on, null when there is none; a delete put back takes
                  what it took the first time, and is refused with 422 and the list if anything else has come to depend on the element)
                  POST /sessions/{id}/blank (start empty system) · POST /sessions/{id}/save (write case file; format xlsx, json, raw or m;
-                 raw also writes <name>.dyr beside it when the case has dynamic models, named in dyr_filename, so either engine
+                 raw also writes <name>.dyr beside it when the case has dynamic models, named in dyr_filename, so any engine
                  can open the pair; a model PSS/E has no record for is skipped and named in the notes
                  (m is MATPOWER v2: power-flow data only, no dynamics, string bus idxes renumbered, bus area and zone written as zero,
                  the loads and shunts of a bus added up; what it leaves out is logged in GET /sessions/{id}/messages))

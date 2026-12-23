@@ -247,6 +247,10 @@ Of VeraGrid:
   nothing. `newton_options()` turns that off.
 - Its MATPOWER reader takes a cost with two coefficients for another curve.
 - An EMT run needs a shell at every bus.
+- Its state estimation reads the derivative of a measured current without its sign, and its
+  decoupled solver works only with as many reactive readings as buses. Neither is offered. Each
+  of the other solvers stops by a rule of its own, so `se.py` goes on until an undamped step is
+  within the tolerance.
 
 ## 10. The studies
 
