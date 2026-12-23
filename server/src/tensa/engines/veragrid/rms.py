@@ -100,16 +100,25 @@ def _machine_model(generator: Any) -> str:
 
 
 def _check_machines(keys: KeyMap) -> None:
-    """Refuse a static-only generating unit before VeraGrid solves silently."""
-    for key, generator in keys.generators.items():
-        if not generator.active:
-            continue
-        model = _machine_model(generator)
-        if model == "no dynamic model":
-            raise AndesAppError(
-                f"generator {key} has model 'no dynamic model': VeraGrid requires "
-                "an RMS machine model for eigenvalues and time-domain simulation"
-            )
+    """Refuse a unit in service with no machine model before VeraGrid solves silently."""
+    without = [
+        key
+        for key, generator in keys.generators.items()
+        if generator.active and _machine_model(generator) == "no dynamic model"
+    ]
+    if not without:
+        return
+    reasons = [
+        f"it could not take the models of {key} ({said})"
+        for key in without
+        if (said := keys.left_out.get(key)) is not None
+    ]
+    static = [key for key in without if key not in keys.left_out]
+    if static:
+        reasons.append(f"the case has no machine model for {_listed(static)}")
+    raise AndesAppError(
+        "VeraGrid needs a machine model on every generator in service: " + "; ".join(reasons)
+    )
 
 
 def _logger_errors(driver: Any) -> list[str]:

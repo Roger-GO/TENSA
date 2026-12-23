@@ -14,6 +14,7 @@ import pytest
 from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import CaseDocument, validate_case_document
 from tensa.engines.doc_raw import write_raw_document
+from tensa.engines.veragrid.grid import build_grid
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.rms import run_eig, run_tds
 from tests._exchange import andes_system, make_exchange
@@ -650,3 +651,38 @@ def test_a_second_trip_of_one_unit_is_left_out(
     run = _tds(kundur_exchange, trips, notes=notes)
     assert "gen_trip gen:2-1 at 1.5 s: it is out of service by then." in notes
     assert np.array_equal(run["voltage|bus:2"], tripped["voltage|bus:2"])
+
+
+def test_kundur_with_every_control_has_andes_modes(tmp_path: Path) -> None:
+    """Its machines and exciters have no saturation, which ANDES writes with numbers that
+    are one in a .dyr file: read as such, VeraGrid took none of the units."""
+    exchange = make_exchange(tmp_path, "kundur/kundur_full.xlsx")
+    grid, keys, notes = build_grid(exchange)
+    assert not keys.left_out, notes
+    answer = run_eig(grid, keys, load_model="impedance")
+    ours = [complex(z["real"], z["imag"]) for z in answer["eigenvalues"]]
+    for mode in _positive_modes(_andes_modes(exchange)):
+        if mode.imag > 3.0:
+            nearest = min(ours, key=lambda z: abs(z - mode))
+            assert abs(nearest - mode) < 0.05, (mode, nearest)
+
+
+def test_a_unit_veragrid_cannot_take_is_refused_with_its_reason(tmp_path: Path) -> None:
+    exchange = make_exchange(tmp_path, "kundur/kundur_full.xlsx")
+    dyr = Path(exchange["dyr"])
+    # A saturation that falls as the voltage rises, in the exciter on bus 3 alone.
+    lines = dyr.read_text(encoding="utf-8").splitlines()
+    at = next(i for i, line in enumerate(lines) if line.startswith("3 'EXDC2'"))
+    words = lines[at].split()
+    words[-5:-1] = ["2", "0.5", "3", "0.1"]
+    lines[at] = " ".join(words)
+    dyr.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    grid, keys, notes = build_grid(exchange)
+    assert list(keys.left_out) == ["gen:3-1"]
+    assert not any(str(tmp_path) in note for note in notes)
+    with pytest.raises(AndesAppError) as refused:
+        run_eig(grid, keys, load_model="impedance")
+    said = str(refused.value)
+    assert "gen:3-1 (GENROU, EXDC2, TGOV1: " in said
+    assert "saturation" in said
+    assert "gen:1-1" not in said
