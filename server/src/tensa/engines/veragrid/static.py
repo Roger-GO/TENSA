@@ -667,7 +667,7 @@ def run_opf(
     }
 
 
-def solve_faults(
+def fault_driver(
     grid: Any,
     keys: KeyMap,
     document: CaseDocument,
@@ -676,7 +676,7 @@ def solve_faults(
     r_fault_pu: float = 0.0,
     x_fault_pu: float = 0.0,
 ) -> Any | None:
-    """VeraGrid's results of a three-phase fault at each of ``buses``, a column each.
+    """VeraGrid's solved study of a three-phase fault at each of ``buses``, a column each.
 
     ``None`` where the power flow the faults start from has no solution.
     """
@@ -727,7 +727,23 @@ def solve_faults(
         pf_results3ph=None,
     )
     driver.run()
-    return driver.results
+    return driver
+
+
+def solve_faults(
+    grid: Any,
+    keys: KeyMap,
+    document: CaseDocument,
+    buses: list[str],
+    *,
+    r_fault_pu: float = 0.0,
+    x_fault_pu: float = 0.0,
+) -> Any | None:
+    """The results of ``fault_driver`` alone."""
+    driver = fault_driver(
+        grid, keys, document, buses, r_fault_pu=r_fault_pu, x_fault_pu=x_fault_pu
+    )
+    return None if driver is None else driver.results
 
 
 def run_short_circuit(
@@ -854,5 +870,6 @@ __all__ = [
     "run_opf",
     "run_pflow",
     "run_short_circuit",
+    "fault_driver",
     "solve_faults",
 ]

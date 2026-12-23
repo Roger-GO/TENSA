@@ -110,7 +110,7 @@ def write_common(
     from tensa.engines.doc_raw import write_raw_document
 
     raw = directory / "exchange.raw"
-    notes = list(write_raw_document(document, raw))
+    notes = list(write_raw_document(document, raw, no_limit_as_zero=True))
     matpower_notes: list[str] = []
     matpower: Path | None = None
     if any(generator.op is not None and generator.op.cost is not None for generator in document.generators):

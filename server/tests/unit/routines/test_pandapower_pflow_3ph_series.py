@@ -122,21 +122,24 @@ def test_balanced_loads_are_the_ordinary_power_flow_over_time(tmp_path: Any) -> 
         sum(load["p_mw"] for load in document["loads"]))
 
 
-def test_an_unbalanced_load_beside_a_unit_that_holds_its_bus() -> None:
+@pytest.mark.parametrize("p_mw", [12.0, -6.0])
+def test_an_unbalanced_load_beside_a_unit_that_holds_its_bus(p_mw: float) -> None:
     document = _document()
     document["buses"] = [bus for bus in document["buses"] if bus["number"] != 9]
     document["buses"][2]["type"] = "pv"
     # pandapower gives a machine that is not the reference no path for the negative sequence,
     # so this one gets a reactance that is next to none for the calculation by hand as well.
     document["generators"].append({
-        "key": "gen:3-1", "bus": 3, "id": "1", "p_mw": 12.0, "q_mvar": 0.0, "v_set_pu": 1.02,
+        "key": "gen:3-1", "bus": 3, "id": "1", "p_mw": p_mw, "q_mvar": 0.0, "v_set_pu": 1.02,
         "mbase_mva": 100.0, "r_source_pu": 0.0, "x_subtransient_pu": 1.0e5})
     answer = _run(_state(document), _SHARES, load_profile=[1.0, 0.5])
     a = np.exp(2j * np.pi / 3.0)
     for step, factor in enumerate((1.0, 0.5)):
         scaled = copy.deepcopy(document)
-        for item in (*scaled["loads"], *scaled["generators"]):
-            item["p_mw"], item["q_mvar"] = factor * item["p_mw"], factor * item["q_mvar"]
+        for load in scaled["loads"]:
+            load["p_mw"], load["q_mvar"] = factor * load["p_mw"], factor * load["q_mvar"]
+        # A unit that draws power is no part of what follows the profile.
+        given = scaled["generators"][1]["p_mw"] = p_mw * (factor if p_mw > 0.0 else 1.0)
         phases = phase_voltages(scaled, SEQUENCE, _SHARES)
         for number, v in phases.items():
             assert answer["curves"]["unbalance"]["lines"][f"bus:{number}"][step] == pytest.approx(
@@ -151,7 +154,7 @@ def test_an_unbalanced_load_beside_a_unit_that_holds_its_bus() -> None:
         one, two = (np.linalg.solve(turn, phases[n]) for n in (1, 2))
         sent = 100.0 * (one[1] * np.conj((one[1] / tap - two[1]) / z / tap)).real
         sent += 100.0 * (one[2] * np.conj((one[2] / tap - two[2]) / z / tap)).real
-        assert row["loss_mw"] == pytest.approx(sent + factor * (12.0 - 50.0), abs=2e-3)
+        assert row["loss_mw"] == pytest.approx(sent + given - factor * 50.0, abs=2e-3)
 
 
 def test_a_step_past_the_limit_is_told_and_left_out() -> None:

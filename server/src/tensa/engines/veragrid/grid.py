@@ -307,6 +307,10 @@ def build_grid(
     for bus in grid.buses:
         number = _number(bus.code)
         _put(keys.buses, held.get(number, bus_key(number)), bus)
+        if bus.Vmax == 0.0:
+            # No limit, as the exchange writes it. VeraGrid holds every bus to a pair, and a
+            # study that reads the limits takes them from the case or the request.
+            bus.Vmin, bus.Vmax = 0.9, 1.1
     _map_branches(document, grid, keys, in_order=for_opf)
     _map_injections(document.generators, grid.get_generators(), keys.generators, generator_key, "generator", for_opf)
     if for_opf:
