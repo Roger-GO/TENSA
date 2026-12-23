@@ -91,6 +91,32 @@ def _the_same(client: TestClient, *disturbances: dict[str, Any], dyr: str = "kun
     return _run_both(client, acts, dyr)
 
 
+def _with_siennas_torque(acts: _Acts, dyr: str) -> _Acts:
+    """``acts`` on an ANDES session whose machines have the damping that the torque
+    Sienna's TGOV1 hands them comes to (the known difference ``tgov1-torque``): D
+    raised by the machine's P_m0 on its own base. P_m0 is read from the power flow of
+    a session of its own, since an ANDES System takes an edit only before one."""
+
+    def add(client: TestClient, sid: str) -> None:
+        created = client.post("/api/sessions", json={"engine": "andes"})
+        assert created.status_code == 201, created.text
+        other = str(created.json()["session_id"])
+        _ok(client.post(f"/api/sessions/{other}/case", json={"primary_path": "kundur.raw", "addfiles": [dyr]}))
+        outputs = _ok(client.post(f"/api/sessions/{other}/pflow", json={}))["generator_outputs"]
+        client.delete(f"/api/sessions/{other}")
+        generators = _ok(client.get(f"/api/sessions/{sid}/topology"))["generators"]
+        machines = [entry for entry in generators if entry["kind"] == "GENROU"]
+        assert len(machines) == 4
+        for entry in machines:
+            params = entry["params"]
+            damping = float(params["D"]) + float(outputs[str(params["gen"])]["p"]) / float(params["Sn"])
+            path = f"/api/sessions/{sid}/elements/GENROU/{entry['idx']}"
+            _ok(client.put(path, json={"params": {"D": damping}}))
+        acts(client, sid)
+
+    return add
+
+
 def _streamed(client: TestClient, sid: str) -> dict[str, Any]:
     """The run of an ANDES session over the WebSocket.
 
@@ -340,7 +366,9 @@ def test_a_line_that_is_closed_again_agrees(client: TestClient) -> None:
 @pytest.mark.parametrize("dyr", ["kundur_genrou.dyr", "kundur_governors.dyr"])
 def test_a_step_of_a_power_reference_agrees(client: TestClient, dyr: str) -> None:
     """Machine 1 is asked for 50 MW less at 1 s: as its mechanical power where
-    it has no governor, and as the reference of its TGOV1 where it has."""
+    it has no governor, and as the reference of its TGOV1 where it has. The TGOV1 of
+    the engines differ in the torque they hand the machine, which moves the speeds by
+    9.4e-5 pu here, and ANDES's machines are given the damping it comes to."""
     step = {
         "kind": "setpoint",
         "target": "gen:1-1",
@@ -349,4 +377,7 @@ def test_a_step_of_a_power_reference_agrees(client: TestClient, dyr: str) -> Non
         "value": -0.5,
         "method": "+",
     }
-    _held_to_each_other(client, _the_same(client, step, dyr=dyr), 1.05)
+    acts = {engine: _neutral(engine, step) for engine in ("andes", "sienna")}
+    if dyr == "kundur_governors.dyr":
+        acts["andes"] = _with_siennas_torque(acts["andes"], dyr)
+    _held_to_each_other(client, _run_both(client, acts, dyr), 1.05)
