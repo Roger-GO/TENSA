@@ -137,7 +137,7 @@ def test_ieee14_has_the_modes_of_its_matrices(tmp_path: Path) -> None:
     expected = network_modes(case["document"], volts, SEQUENCE)
     _assert_same(_modes(result), expected, 1e-5)
     assert result["summary"]["unstable"] == 0
-    assert any("5 of the modes at zero" in note for note in result["notes"])
+    assert any("a mode at zero: 5 in this case" in note for note in result["notes"])
 
 
 def test_a_line_between_two_nominal_voltages_stays_a_line(tmp_path: Path) -> None:
