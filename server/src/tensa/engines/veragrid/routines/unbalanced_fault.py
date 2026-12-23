@@ -10,7 +10,7 @@ import numpy as np
 from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import Answer
 from tensa.engines.veragrid.grid import _logger_sentences
-from tensa.engines.veragrid.sequence import set_branches, set_machines
+from tensa.engines.veragrid.sequence import add_companion, set_branches, set_machines
 from tensa.engines.veragrid.static import newton_options
 from tensa.engines.zero_sequence import OPEN_PU, unearthed_parts
 
@@ -28,13 +28,7 @@ _NOTHING_PU = 100.0 / OPEN_PU
 
 
 def _companions(grid: Any, buses: list[Any]) -> None:
-    """Give each bus that is an island of its own a second one.
-
-    VeraGrid answers no current at all for an island of one bus. A bus on the end of a
-    branch that nothing leaves changes neither the voltage nor an impedance.
-    """
-    import VeraGridEngine as vg
-
+    """Give each bus that is an island of its own a second one."""
     joined = {
         id(bus)
         for branch in grid.get_branches()
@@ -43,11 +37,7 @@ def _companions(grid: Any, buses: list[Any]) -> None:
     }
     for bus in buses:
         if id(bus) not in joined:
-            other = grid.add_bus(vg.Bus(name=f"{bus.name} companion", Vnom=float(bus.Vnom)))
-            grid.add_line(
-                vg.Line(bus_from=bus, bus_to=other, name=other.name, r=0.0, x=1.0, b=0.0,
-                        r0=0.0, x0=1.0, b0=0.0, r2=0.0, x2=1.0, b2=0.0, rate=0.0)
-            )
+            add_companion(grid, bus)
 
 
 def _weak_earth(grid: Any, buses: list[Any]) -> None:
