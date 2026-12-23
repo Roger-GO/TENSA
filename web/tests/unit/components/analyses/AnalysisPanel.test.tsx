@@ -132,6 +132,22 @@ describe('the list', () => {
     expect(await screen.findByTestId('analysis-option-contingency')).toBeInTheDocument();
   });
 
+  it('asks again for a list that was refused because something else held the session', async () => {
+    serve(
+      new ProblemDetailsError({
+        type: 'about:blank',
+        title: 'Conflict',
+        status: 409,
+        detail: 'session is busy with an in-flight operation',
+      }),
+    );
+    renderPanel();
+    await waitFor(() => expect(get).toHaveBeenCalled());
+    serve(ANALYSES);
+    expect(await screen.findByTestId('analysis-option-contingency')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('offers what the open session runs when the list cannot be read, and tries again', async () => {
     serve(new Error('offline'));
     renderPanel();
