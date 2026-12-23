@@ -13,7 +13,8 @@ from tensa.engines.analyses import ENGINE_OPTIONS
 from tensa.engines.case_doc import validate_case_document
 from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.veragrid.runtime import veragrid_runtime
-from tests._exchange import make_exchange
+from tests._awkward import opened
+from tests._exchange import exchange_of, make_exchange
 
 
 def _dispatch(state: Any, op: str, args: dict[str, Any] | None = None) -> Any:
@@ -153,3 +154,26 @@ def test_method_without_reactive_limits_is_refused(ieee14: dict[str, Any]) -> No
             "run_pflow",
             {"method": "linear_ac", "enforce_q_limits": True},
         )
+
+
+@pytest.mark.parametrize("op", ["run_pflow", "run_dcpf"])
+def test_a_reference_bus_whose_unit_is_off_supplies_nothing(tmp_path: Path, op: str) -> None:
+    def off(system: Any) -> None:
+        system.Slack.u.v[0] = 0
+
+    exchange = exchange_of(opened(tmp_path, change=off), tmp_path)
+    document = validate_case_document(exchange["document"])
+    reference = next(bus for bus in document.buses if bus.type == "ref")
+    state = _loaded(exchange)
+    answer = _dispatch(state, op)
+    assert answer["converged"]
+    assert answer["generator_outputs"][f"gen:{reference.number}-1"]["p"] == 0.0
+    # What leaves the bus is what its loads and shunts would give, which is nothing here.
+    leaving = sum(
+        flow["p"] if flow["from_idx"] == str(reference.number) else flow["p_to"]
+        for flow in answer["line_flows"].values()
+        if str(reference.number) in (flow["from_idx"], flow["to_idx"])
+    )
+    assert leaving == pytest.approx(0.0, abs=1e-4)
+    if op == "run_pflow":
+        assert any("no reference bus with a unit in service" in note for note in answer["notes"])

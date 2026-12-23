@@ -9,7 +9,7 @@ import {
   type AnalysisRoutine,
 } from '@/api/analysisTypes';
 import type { AnalysisRun } from '@/store/analyses';
-import { useAnalysesStore } from '@/store/analyses';
+import { STOPPED, useAnalysesStore } from '@/store/analyses';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -39,6 +39,7 @@ function didNotConverge(outcome: AnalysisOutcome): boolean {
 }
 
 function EngineStatus({ outcome }: { outcome: AnalysisOutcome }) {
+  if (outcome.problem?.category === STOPPED) return <span>stopped</span>;
   if (!outcome.ran || outcome.problem !== null) return <span>failed</span>;
   if (didNotConverge(outcome)) return <span>did not converge</span>;
   return null;

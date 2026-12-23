@@ -417,6 +417,32 @@ end
         @test !any(occursin("shunt", String(n[:text])) for n in answer[:notes])
     end
 
+    @testset "ac: the voltage limits that are handed over hold" begin
+        # The two-bus case above with bus 1 in [0.95, 1.03] and bus 2 in
+        # [0.9, 1.0]. The same search gives V2 = 1.0 at its limit and
+        # V1 = 1.0248 pu, inside its own, at 5.601 degrees: the line carries
+        # 1 pu of current, so its losses are r = 0.02 pu, 2.0 MW.
+        s = load_session(two_bus_ac_case(dir))
+        before = Dict(PSY.get_number(b) => PSY.get_voltage_limits(b) for b in PSY.get_components(PSY.ACBus, s.sys))
+        limits = JSON3.write([[1, 0.95, 1.03], [2, 0.9, 1.0]])
+        answer = JSON3.read(TensaSiennaOps.dispatch_json(s; network_model = "ac", voltage_limits_json = limits))
+        v = Dict(Int(row[:bus]) => Float64(row[:v_pu]) for row in answer[:buses])
+        @test abs(v[1] - 1.0248) <= 2e-4
+        @test abs(v[2] - 1.0) <= 1e-5
+        @test abs(Float64(answer[:total_losses_mw]) - 2.0) <= 1e-3
+        @test abs(answer[:objective_per_h] - 1020.0) <= 1e-2
+        # They are the study's: the session's system keeps its own.
+        @test before == Dict(PSY.get_number(b) => PSY.get_voltage_limits(b) for b in PSY.get_components(PSY.ACBus, s.sys))
+        # A bus that is left out is an error, never one with the reader's limits.
+        err = try
+            TensaSiennaOps.dispatch_json(s; network_model = "ac", voltage_limits_json = "[[1, 0.95, 1.03]]")
+            nothing
+        catch e
+            e
+        end
+        @test err !== nothing && occursin("bus 2", sprint(showerror, err))
+    end
+
     @testset "ac: a Transformer2W branch is in the flows and the losses" begin
         # The two-bus case with the branch's ratio exactly 1.0: PowerSystems
         # reads it as a Transformer2W, which with b = 0 is the same series
@@ -687,8 +713,8 @@ end
     # an hour); generator B (bus 2), 30 $/MWh, 0 to 300 MW, no ramp data; a
     # load at bus 3 of 100 MW whose profile is 100, 300, 300 MW over three
     # hours. With `wind_first` the file has a wind unit (out of service) on
-    # bus 1 as row 1, so A is row 2 and B row 3: a row that is not a thermal
-    # unit comes before A on its bus. `startup_a` is A's start-up cost.
+    # bus 1 as row 1, so A is row 2 and B row 3: a row that is not
+    # dispatched comes before A on its bus. `startup_a` is A's start-up cost.
     function ramp_case(dir; wind_first = false, startup_a = 0.0)
         wind = wind_first ?
             ["  1  0  0  9999  -9999  1.0  100.0  0  100.0  0  0  0  0  0  0  0  0  0  0  0  0;"] :
@@ -782,7 +808,9 @@ end
         # 100 MW and limit A to 180 MW in hour 2: 11900 $).
         path = ramp_case(dir; wind_first = true, startup_a = 500.0)
         s = load_session(path)
-        @test PSY.get_component(PSY.ThermalStandard, s.sys, "gen-1") === nothing
+        # The label of row 1 takes nothing from it: it is a unit like the others.
+        wind = PSY.get_component(PSY.ThermalStandard, s.sys, "gen-1")
+        @test wind !== nothing && !PSY.get_available(wind)
         @test PSY.get_component(PSY.ThermalStandard, s.sys, "gen-2") !== nothing
         answer = ramp_run(s, ramp_ops(; wind_first = true))
         gens = uc_of(answer)

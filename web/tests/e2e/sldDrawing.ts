@@ -17,6 +17,7 @@ import {
   type DrawnDiagram,
 } from '../../src/components/sld/overlapCheck';
 import { expect, type Page } from './fixtures';
+import { openAnalysis } from './workbench';
 
 /** Open a case from the saved-cases list (see load-pf-flow.spec.ts for why this retries). */
 export async function openCase(page: Page, caseFile: string): Promise<void> {
@@ -361,6 +362,7 @@ export function branchesIntoDevices({ nodes, edges }: Drawing): string[] {
 
 /** Run a power flow and wait for its values to show on the diagram. */
 export async function runPowerFlow(page: Page): Promise<void> {
+  await openAnalysis(page, 'pflow');
   await page.getByTestId('run-pflow-button').click();
   await expect(page.locator('[data-testid^="bus-voltage-"]').first()).toBeVisible({
     timeout: 60_000,

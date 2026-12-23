@@ -3,14 +3,18 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from tensa.core.errors import NoCaseLoadedError, SiennaError
+from tensa.core.errors import ElementValidationError, NoCaseLoadedError, SiennaError
 from tensa.engines.keys import KeyBook, KeyEntry
+from tensa.engines.sienna import state as state_module
+from tensa.engines.sienna.bridge import JuliaBridge
 from tensa.engines.sienna.dispatch import (
     NO_COST_DATA_MESSAGE,
     DispatchRequestError,
@@ -305,8 +309,11 @@ class FakeBridge:
     def start(self) -> None:
         self._started = True
 
-    def dispatch(self, session: Any, network_model: str, duals: bool = False) -> dict[str, Any]:
+    def dispatch(
+        self, session: Any, network_model: str, duals: bool = False, voltage_limits: Any = None
+    ) -> dict[str, Any]:
         self.calls.append((session, network_model, duals))
+        self.voltage_limits = voltage_limits
         if self.error is not None:
             raise self.error
         return self.payload
@@ -342,11 +349,59 @@ def test_run_dispatch_passes_duals(tmp_path: Path) -> None:
     assert bridge.calls == [(state._session, "dc", True)]  # noqa: SLF001
 
 
-def test_run_dispatch_accepts_ac(tmp_path: Path) -> None:
-    bridge = FakeBridge()
+class _Document:
+    """What the voltage limit rule reads of a case document: the limits of bus
+    1 come from the case, bus 2 has none and bus 3 an upper one only."""
+
+    buses = [
+        SimpleNamespace(key="bus:1", number=1, v_min_pu=0.95, v_max_pu=1.05),
+        SimpleNamespace(key="bus:2", number=2, v_min_pu=None, v_max_pu=None),
+        SimpleNamespace(key="bus:3", number=3, v_min_pu=None, v_max_pu=1.08),
+    ]
+
+
+def _with_limits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bridge: FakeBridge) -> SiennaState:
     state = _loaded_state(tmp_path, bridge)
-    state.run_dispatch("ac")
+    monkeypatch.setattr(state, "case_document_parts", lambda: ("parts",))
+    monkeypatch.setattr(state_module, "build_case_document", lambda *_: _Document())
+    return state
+
+
+def test_an_ac_dispatch_holds_the_case_limits_then_the_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bridge = FakeBridge()
+    state = _with_limits(tmp_path, monkeypatch, bridge)
+    result = state.run_dispatch("ac", v_min_pu=0.9, v_max_pu=1.1)
     assert bridge.calls == [(state._session, "ac", False)]  # noqa: SLF001
+    assert bridge.voltage_limits == {1: (0.95, 1.05), 2: (0.9, 1.1), 3: (0.9, 1.08)}
+    assert "no voltage limits for 2 of its 3 buses" in result.notes[0]
+
+
+def test_an_ac_dispatch_with_a_bus_without_limits_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bridge = FakeBridge()
+    state = _with_limits(tmp_path, monkeypatch, bridge)
+    with pytest.raises(ElementValidationError, match="no voltage limits for bus:2, bus:3"):
+        state.run_dispatch("ac")
+    assert bridge.calls == []
+    # A network model without voltages needs none.
+    state.run_dispatch("dc")
+    assert bridge.voltage_limits is None
+
+
+def test_the_bridge_hands_the_limits_over_by_bus_number(monkeypatch: pytest.MonkeyPatch) -> None:
+    bridge = JuliaBridge()
+    sent: dict[str, Any] = {}
+    monkeypatch.setattr(bridge, "start_ops", lambda: None)
+    monkeypatch.setattr(bridge, "_ts_ops", object(), raising=False)
+    monkeypatch.setattr(bridge, "_call", lambda *_, **kwargs: sent.update(kwargs) or "{}")
+    bridge.dispatch("session", "ac", voltage_limits={7: (0.9, 1.1)})
+    assert json.loads(sent["voltage_limits_json"]) == [[7, 0.9, 1.1]]
+    sent.clear()
+    bridge.dispatch("session", "dc")
+    assert "voltage_limits_json" not in sent
 
 
 def test_run_dispatch_refuses_a_bad_network_model(tmp_path: Path) -> None:

@@ -4,7 +4,8 @@ What pandapower's own functions would answer otherwise:
 
 - ``runopp`` holds the current of a branch, at 1 pu voltage, to its rating. The rating is in
   MVA, and so is the loading this program reports, so the apparent power is limited here. That
-  way of pandapower 3.5 stops at an attribute scipy no longer has, which ``_hermitian`` lends it.
+  way of pandapower 3.5 stops at an attribute scipy no longer has, and on a case with no rated
+  branch; ``_power_limits`` mends both.
 - It has no curve that mixes a quadratic unit with a piecewise one, and leaves the cost at the
   first point of a piecewise curve out. The first is refused, and the cost is worked out from
   the curves of the case at the dispatch.
@@ -99,9 +100,15 @@ def _put_costs(built: BuiltNetwork) -> None:
 
 
 @contextmanager
-def _hermitian() -> Iterator[None]:
-    """Give the branch matrix of the second derivatives its ``H``, for one solve."""
+def _power_limits() -> Iterator[None]:
+    """Mend pandapower's limit on the apparent power of a branch, for one solve.
+
+    The branch matrix of the second derivatives gets its ``H``. With no branch to limit, the
+    second derivatives come from the way that limits the current, which takes an empty list
+    of branches; there is no limit then for the two ways to differ in.
+    """
     from pandapower.pypower import d2ASbr_dV2 as module
+    from pandapower.pypower import pipsopf_solver as solver
     from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
 
     class WithHermitian(csr_matrix):  # type: ignore[misc]
@@ -113,10 +120,21 @@ def _hermitian() -> Iterator[None]:
     module.d2Sbr_dV2 = lambda ends, matrix, voltage, weight: own(
         ends, WithHermitian(matrix), voltage, weight
     )
+    second_derivatives = solver.opf_hessfcn
+
+    def for_the_limited(
+        x: Any, duals: Any, model: Any, y: Any, y_from: Any, y_to: Any, options: Any, limited: Any, scale: Any
+    ) -> Any:
+        if len(limited) == 0:
+            options = {**options, "OPF_FLOW_LIM": 2}
+        return second_derivatives(x, duals, model, y, y_from, y_to, options, limited, scale)
+
+    solver.opf_hessfcn = for_the_limited
     try:
         yield
     finally:
         module.d2Sbr_dV2 = own
+        solver.opf_hessfcn = second_derivatives
 
 
 class OptimalPowerFlow:
@@ -169,7 +187,7 @@ class OptimalPowerFlow:
             if self.dc:
                 pp.rundcopp(net, numba=False)
             else:
-                with _hermitian():
+                with _power_limits():
                     pp.runopp(net, calculate_voltage_angles=True, numba=False, OPF_FLOW_LIM=0)
         except (OPFNotConverged, np.linalg.LinAlgError, RuntimeError) as exc:
             return str(exc)

@@ -300,6 +300,8 @@ def build_grid(
 
     if not for_opf:
         _drop_charging_shunts(document, grid)
+        # An optimal power flow takes only the angle from its reference bus.
+        drop_empty_references(grid)
     keys = KeyMap()
     held = {bus.number: bus.key for bus in document.buses}
     for bus in grid.buses:
@@ -323,6 +325,19 @@ def build_grid(
     return grid, keys, notes
 
 
+def drop_empty_references(grid: Any) -> list[Any]:
+    """Takes the reference off each bus that has no unit in service, and answers those buses.
+
+    A reference bus is a source for VeraGrid with or without a unit. One without holds
+    nothing here, so no power comes from a unit the case does not have.
+    """
+    supplied = {id(unit.bus) for unit in grid.get_generators() if unit.active}
+    dropped = [bus for bus in grid.buses if bus.is_slack and id(bus) not in supplied]
+    for bus in dropped:
+        bus.is_slack = False
+    return dropped
+
+
 def splitting_branches(grid: Any) -> set[int]:
     """The branches (by ``id``) whose loss alone splits the network."""
     import networkx as nx
@@ -340,4 +355,4 @@ def splitting_branches(grid: Any) -> set[int]:
     }
 
 
-__all__ = ["build_grid", "splitting_branches"]
+__all__ = ["build_grid", "drop_empty_references", "splitting_branches"]

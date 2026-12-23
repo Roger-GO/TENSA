@@ -25,6 +25,7 @@ import { EngineChoice } from './EngineChoice';
 import { LIVE_SETUPS, runsLive } from './liveSetups';
 import { FIELD_CONTROL, Field, OptionFields } from './OptionFields';
 import {
+  choiceProblems,
   needLabel,
   onlyInSession,
   readOptions,
@@ -137,14 +138,17 @@ function GenericSetup({
   const [tried, setTried] = useState(false);
 
   const elements = useElementsByKey();
-  const own = analysis.engines.filter(
-    (entry) => engines.includes(entry.engine) && entry.options.length > 0,
-  );
   const compares = engines.length > 1 && analysis.comparable && !analysis.study;
   const takesDisturbances = TAKES_DISTURBANCES.has(routine);
   const hasCaseEvents = (topology?.events ?? []).length > 0;
 
+  const chosenEngines = analysis.engines.filter((entry) => engines.includes(entry.engine));
+  const own = chosenEngines.filter((entry) => entry.options.length > 0);
   const read = readOptions(analysis.options, form.options);
+  Object.assign(
+    read.errors,
+    choiceProblems(analysis.options, form.options, chosenEngines, engineLabel),
+  );
   const readOwn = own.map((entry) => ({
     engine: entry.engine,
     ...readOptions(entry.options, form.engineOptions[entry.engine] ?? NO_DRAFTS),
@@ -164,9 +168,7 @@ function GenericSetup({
     Object.keys(tolerances.errors).length;
 
   const running = activity?.state === 'running';
-  const alone = analysis.engines.find(
-    (entry) => engines.includes(entry.engine) && onlyInSession(entry),
-  );
+  const alone = chosenEngines.find(onlyInSession);
   const held = !analysis.ready
     ? 'Add what the case still needs first.'
     : engines.length === 0
@@ -214,6 +216,7 @@ function GenericSetup({
         errors={read.errors}
         tried={tried}
         elements={elements}
+        engines={chosenEngines}
         onChange={(options) => setForm(routine, { options })}
       />
       {TAKES_LOAD_MODEL.has(routine) ? (

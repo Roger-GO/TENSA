@@ -60,11 +60,17 @@ On Windows the command is the `tensa.exe` in the environment's `Scripts` folder,
 | `list_workspace_files` | Lists the case files in the workspace |
 | `list_examples` | Lists the example cases TENSA can add, or describes one in full: citations, licence, caveats and checks |
 | `add_example` | Copies an example case into the workspace, to be opened with `load_case` |
-| `list_engines` | Lists the engines the server can start (ANDES, Sienna), whether each is available, and what each can do |
-| `create_session` | Creates a session on an engine (ANDES unless one is named) and returns its id |
+| `list_engines` | Lists the engines, whether each is available, and what each can do |
+| `create_session` | Creates a session that opens its case in ANDES, or in Sienna if asked, and returns its id |
 | `close_session` | Closes a session and frees its worker process |
 | `load_case` | Loads a case file by its path in the workspace, with optional additional files such as a `.dyr` |
 | `reload_case` | Returns the case to its pre-setup state, which adding more disturbances after a run needs |
+| `list_analyses` | Lists every analysis with whether the open case has the data for it, what is missing, and the engines that run it |
+| `describe_analysis` | Gives the options of one analysis, those only one engine takes, and its result tables |
+| `run_analysis` | Runs one analysis on one engine, or on several and compares their answers |
+| `read_analysis_result` | Reads a part of an earlier answer that was cut for length |
+| `list_export_formats` | Lists the file formats a case can be exported to, and the engines that read each |
+| `export_case` | Writes the open case to the workspace in one of those formats |
 | `get_topology` | Lists the buses, lines, transformers, generators, loads, shunts and controllers |
 | `add_fault` | Registers a three-phase bus fault between two times |
 | `add_toggle` | Registers a connect or disconnect of a device at a time |
@@ -88,19 +94,21 @@ On Windows the command is the `tensa.exe` in the environment's `Scripts` folder,
 | `run_dispatch` | Solves the one-period economic dispatch of a MATPOWER case (Sienna) |
 | `convert_result` | Turns one engine's result into a neutral results document |
 | `compare_results` | Compares two results documents: the operating point, each series and the eigenvalues |
+| `list_api` | Lists the routes of the HTTP API, for what no other tool does |
+| `call_api` | Calls one of those routes |
 
 ### How an assistant uses them
 
 The server tells the client the usual order itself:
 
 1. `list_workspace_files` (or `list_examples` and `add_example` to put an [example case](examples.md) in the workspace), then `create_session`, then `load_case`.
-2. Optionally `add_fault`, `add_toggle` or `add_alter`. These work only before the first run.
-3. `run_pflow`, then `run_tds`, then `get_operating_point`.
+2. `list_analyses` for what the case can be used for and which engines run it, then `run_analysis` on one engine or several. With several, the answer holds each engine's result and the comparison. The open case stays as it is, so the assistant can edit it and run again.
+3. `export_case` if the case is wanted in another engine's format.
 4. `close_session` when done.
 
-Each tool's description says which engines have it, and a tool the session's engine lacks is refused with a message that names the engines that have it. To compare engines, run the same case in two sessions, one per engine, turn each result into a document with `convert_result`, and compare the two with `compare_results`.
+The tools `run_pflow`, `run_tds`, `run_eig` and `run_dispatch` run in the engine that holds the case instead. Disturbances for them come from `add_fault`, `add_toggle` or `add_alter`, before the first run. Each of these tools says which engines have it, and one the session's engine lacks is refused with a message that names those that do ([Engines](engines.md)).
 
-After the first run the session is committed, so `reload_case` comes before any further disturbance. A run that converged can still carry a warning, so after an odd result an assistant should call `get_messages`. The private server that `--workspace` starts keeps the default limit of four sessions, so close the ones you no longer need.
+After the first of those runs the session is committed, so `reload_case` comes before any further disturbance. A run that converged can still carry a warning, so after an odd result an assistant should call `get_messages`. The private server that `--workspace` starts keeps the default limit of four sessions, so close the ones you no longer need.
 
 A prompt only needs to name the case and the question, for example: "Load `ieee14_full.xlsx`, put a three-phase fault on bus 7 from 1 s to 1.1 s, run 5 seconds, and tell me the lowest generator speed and when it happens."
 

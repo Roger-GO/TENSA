@@ -18,7 +18,7 @@ from tensa.engines.case_doc import CaseDocument
 from tensa.engines.routines import Answer
 from tensa.engines.veragrid.grid import _logger_sentences
 from tensa.engines.veragrid.keymap import KeyMap
-from tensa.engines.veragrid.static import _OPF_SLACK_MW, _positions, _put_costs
+from tensa.engines.veragrid.static import _OPF_SLACK_MW, OVERLOAD_TIMES, _positions, _put_costs
 
 # VeraGrid's own prices of a MWh, as the options say.
 _NOT_SERVED_USD_MWH = 1200.0
@@ -199,7 +199,7 @@ def _put_ramps(document: CaseDocument, keys: KeyMap, notes: list[str]) -> None:
 
 
 def _put_limits(
-    keys: KeyMap, notes: list[str], *, held: bool, overload_usd_mwh: float | None
+    keys: KeyMap, notes: list[str], *, held: bool, overload_usd_mwh: float | None, not_served_usd_mwh: float | None
 ) -> None:
     """Leave the branches without a rating unlimited, and all of them where none is ``held``.
 
@@ -214,7 +214,9 @@ def _put_limits(
             )
         branch.monitor_loading = held and bool(branch.rate)
         unrated += branch.active and not branch.rate
-        if overload_usd_mwh is not None:
+        if overload_usd_mwh is None and not_served_usd_mwh is not None:
+            branch.Cost = max(float(branch.Cost), OVERLOAD_TIMES * not_served_usd_mwh)
+        elif overload_usd_mwh is not None:
             branch.Cost = overload_usd_mwh
     if held and unrated:
         notes.append(f"{unrated} branches have no rating in the case and no limit here.")
@@ -331,7 +333,13 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     method = _METHOD.format(network="DC network" if held else "network without limits")
     notes: list[str] = list(state.notes)
     quadratic = _put_unit_costs(grid, keys, document, notes)
-    _put_limits(keys, notes, held=held, overload_usd_mwh=options["overload_usd_mwh"])
+    _put_limits(
+        keys,
+        notes,
+        held=held,
+        overload_usd_mwh=options["overload_usd_mwh"],
+        not_served_usd_mwh=options["not_served_usd_mwh"],
+    )
     if options["ramps"]:
         _put_ramps(document, keys, notes)
     steps = _put_horizon(grid, keys, options, document)

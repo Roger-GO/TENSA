@@ -1,17 +1,19 @@
 """The reference pages of the documentation site, written from the code they describe.
 
 ``mkdocs.yml`` lists this file under ``hooks``. MkDocs calls ``on_files`` below while it
-builds, and the three pages it returns join the site without a file in ``docs/``:
+builds, and the four pages it returns join the site without a file in ``docs/``:
 
 - ``reference/api.md``, every route of the server, and ``reference/models.md``, every
   request and response model, both rendered from ``make_app().openapi()``;
-- ``reference/cli.md``, every command and option of ``tensa``, rendered from the Typer app.
+- ``reference/cli.md``, every command and option of ``tensa``, rendered from the Typer app;
+- ``reference/analyses.md``, every analysis with the engines that run it, what a case needs
+  for it and its options, rendered from the table the server and the UI read.
 
 Because they are rendered on each build, they cannot drift from the server.
 
-``render_pages`` and its parts need only a schema (or a click command), so the tests feed
-them hand-written ones as well as the live ones. ``build_schema`` and ``build_cli_group`` are
-the two functions that import the server.
+``render_pages`` and its parts need only a schema (or a click command, or the analyses), so
+the tests feed them hand-written ones as well as the live ones. ``build_schema``,
+``build_cli_group`` and ``build_analyses`` are the functions that import the server.
 
 Text from the code goes through ``_prose``: the descriptions are docstrings, so they carry
 reStructuredText roles (``:class:`X```), a stray ``<case>`` or ``{id}`` that Markdown would
@@ -25,6 +27,7 @@ import re
 import shutil
 import sys
 import tempfile
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, get_args
 
@@ -34,6 +37,7 @@ SERVER_SRC = REPO_ROOT / "server" / "src"
 API_PAGE = "reference/api.md"
 MODELS_PAGE = "reference/models.md"
 CLI_PAGE = "reference/cli.md"
+ANALYSES_PAGE = "reference/analyses.md"
 
 # How a route's tag reads as a heading. A tag that is not here is capitalised, so a new
 # one still gets a section of its own.
@@ -525,16 +529,142 @@ def render_cli(group: Any, *, program: str = "tensa") -> str:
 
 
 # ---------------------------------------------------------------------------
+# The analyses
+# ---------------------------------------------------------------------------
+
+ENGINE_TITLES = {
+    "andes": "ANDES",
+    "sienna": "Sienna",
+    "pandapower": "pandapower",
+    "veragrid": "VeraGrid",
+}
+
+# What an analysis asks of a case, by the name the table has for it.
+NEEDS = {
+    "network": "a network with a reference bus",
+    "dynamics": "dynamic models",
+    "costs": "generator costs",
+    "machine-impedance": "machine impedances",
+    "ratings": "branch ratings",
+    "areas": "two areas or more",
+}
+
+# What an engine needs for some analyses beside its own package.
+REQUIRED = {"julia": "Julia, set up as for Sienna,"}
+
+
+def _need(name: str) -> str:
+    return NEEDS.get(name, name.replace("-", " "))
+
+
+def _option_range(option: Any) -> str:
+    """What an option can be: its choices, or its kind with its limits and unit."""
+    if option.choices:
+        return ", ".join(_code(choice) for choice in option.choices)
+    if option.columns:
+        return "rows of " + ", ".join(_code(column.name) for column in option.columns)
+    kind = {"flag": "yes or no", "key": "an element key", "keys": "element keys"}.get(
+        option.kind, str(option.kind)
+    )
+    limits = [
+        f"{word} {value:g}"
+        for word, value in (("from", option.minimum), ("to", option.maximum))
+        if value is not None
+    ]
+    unit = f", {option.unit}" if option.unit and option.unit != "1" else ""
+    return _escape(" ".join([kind, *limits]) + unit)
+
+
+def _option_row(option: Any, engine: str) -> str:
+    default = "required" if option.required else ""
+    if not option.required and option.default is not None:
+        default = _code(
+            {True: "true", False: "false"}[option.default]
+            if isinstance(option.default, bool)
+            else f"{option.default:.6g}" if isinstance(option.default, float) else option.default
+        )
+    said = _prose(". ".join(part.rstrip(".") for part in (option.label, option.help) if part) + ".")
+    cells = (_code(option.name), engine, _option_range(option), default, said)
+    return "| " + " | ".join(_cell(cell) for cell in cells) + " |"
+
+
+def render_analyses(
+    analyses: Sequence[Any], engine_options: Mapping[tuple[str, str], Sequence[Any]]
+) -> str:
+    """``reference/analyses.md``: which engine runs what, then each analysis with its options."""
+    engines = list(ENGINE_TITLES)
+    engines += sorted({name for item in analyses for name in item.engines} - set(engines))
+    titles = [ENGINE_TITLES.get(name, name) for name in engines]
+    out = [
+        "# Analyses",
+        "",
+        "Every analysis TENSA can run, the engines that run it, what a case needs for it and "
+        "its options, written from the table the server and the UI read. Several engines can "
+        "run one analysis at once, and their answers are then compared.",
+        "",
+    ]
+    groups = dict.fromkeys(item.group for item in analyses)
+    for group in groups:
+        out += [
+            f"**{_escape(group)}**",
+            "",
+            "| Analysis | " + " | ".join(titles) + " |",
+            "|---" * (len(engines) + 1) + "|",
+        ]
+        for item in analyses:
+            if item.group == group:
+                marks = ["yes" if name in item.engines else "" for name in engines]
+                name = f"[{_escape(item.label)}](#{_anchor(item.routine)})"
+                out.append(f"| {name} | " + " | ".join(marks) + " |")
+        out.append("")
+    for group in groups:
+        for item in (item for item in analyses if item.group == group):
+            run_by = ", ".join(ENGINE_TITLES.get(name, name) for name in item.engines)
+            out += [
+                f"## {_escape(item.label)} {{ #{_anchor(item.routine)} }}",
+                "",
+                _prose(item.description),
+                "",
+                f"- Name in the API: {_code(item.routine)}",
+                f"- Engines: {_escape(run_by)}",
+                "- The case needs: " + _escape(", ".join(_need(name) for name in item.needs)),
+            ]
+            out += [
+                f"- {ENGINE_TITLES.get(name, name)} also needs "
+                f"{REQUIRED.get(other, other)} for this one"
+                for name, other in item.requires.items()
+            ]
+            out.append("")
+            rows = [_option_row(option, "every one") for option in item.options]
+            rows += [
+                _option_row(option, ENGINE_TITLES.get(name, name))
+                for name in item.engines
+                for option in engine_options.get((name, item.routine), ())
+            ]
+            if rows:
+                out += [
+                    "| Option | Engine | Value | Default | What it is |",
+                    "|---|---|---|---|---|",
+                    *rows,
+                    "",
+                ]
+    return "\n".join(out).rstrip() + "\n"
+
+
+# ---------------------------------------------------------------------------
 # The pages, and the MkDocs hook
 # ---------------------------------------------------------------------------
 
 
-def render_pages(schema: dict[str, Any], cli_group: Any) -> dict[str, str]:
+def render_pages(
+    schema: dict[str, Any], cli_group: Any, analyses: tuple[Any, Any]
+) -> dict[str, str]:
     """The generated pages of the site, by path under ``docs/``."""
     return {
         API_PAGE: render_api(schema),
         MODELS_PAGE: render_models(schema),
         CLI_PAGE: render_cli(cli_group),
+        ANALYSES_PAGE: render_analyses(*analyses),
     }
 
 
@@ -572,10 +702,18 @@ def build_cli_group() -> Any:
     return typer.main.get_command(cli.app)
 
 
+def build_analyses() -> tuple[Any, Any]:
+    """The table of analyses, and the options only one engine takes."""
+    _bootstrap()
+    from tensa.engines.analyses import ANALYSES, ENGINE_OPTIONS
+
+    return ANALYSES, ENGINE_OPTIONS
+
+
 def on_files(files: Any, config: Any) -> Any:
     """MkDocs hook: add the generated pages to the site."""
     from mkdocs.structure.files import File
 
-    for name, text in render_pages(build_schema(), build_cli_group()).items():
+    for name, text in render_pages(build_schema(), build_cli_group(), build_analyses()).items():
         files.append(File.generated(config, name, content=text))
     return files

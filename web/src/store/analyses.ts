@@ -65,10 +65,43 @@ export interface RunningAnalysis {
   startedAt: number;
   /** True once the case was edited after the run began. */
   stale: boolean;
+  /** True once the server took the user's stop. */
+  stopped: boolean;
 }
 
-/** An analysis that is running, or the error its last run ended in. */
-export type AnalysisActivity = RunningAnalysis | { state: 'failed'; error: Error };
+/**
+ * An analysis that is running, the error its last run ended in, or a run that was
+ * stopped before any engine answered, which leaves the result before it in place.
+ */
+export type AnalysisActivity =
+  RunningAnalysis | { state: 'failed'; error: Error } | { state: 'stopped' };
+
+/** The `category` of an engine's problem when it is that the user stopped the run. */
+export const STOPPED = 'Stopped';
+
+/**
+ * The answer of a run that was stopped. The server ends the engines still at work, and
+ * each answers with whatever error that gave it, which says nothing of the case. What an
+ * engine refused by itself (a status under 500) stays as it is.
+ */
+function afterStop(response: RunAnalysisResponse): RunAnalysisResponse {
+  return {
+    ...response,
+    outcomes: response.outcomes.map((outcome) =>
+      outcome.ran || (outcome.problem !== null && (outcome.problem.status ?? 500) < 500)
+        ? outcome
+        : {
+            ...outcome,
+            problem: {
+              status: 499,
+              category: STOPPED,
+              detail: 'The run was stopped before this engine answered.',
+              recovery: null,
+            },
+          },
+    ),
+  };
+}
 
 let lastRunId = 0;
 
@@ -86,6 +119,8 @@ export interface AnalysesState {
   activity: Partial<Record<AnalysisRoutine, AnalysisActivity>>;
   /** A run was sent off. Answers the id its end is told with. */
   begin: (request: RunAnalysisRequest, sessionId: string | null) => number;
+  /** The server took the stop of the run of an analysis. */
+  stopped: (routine: AnalysisRoutine) => void;
   /**
    * The run `id` ended, in an answer or an error. One that is no longer the run of its
    * analysis (the case was closed, the session replaced) changes nothing.
@@ -139,6 +174,7 @@ export const useAnalysesStore = create<AnalysesState>((set, get) => ({
         starting: request.engines.filter((engine) => !answered.includes(engine)),
         startedAt: Date.now(),
         stale: false,
+        stopped: false,
       };
       return {
         answered: { sessionId, engines: answered },
@@ -147,26 +183,45 @@ export const useAnalysesStore = create<AnalysesState>((set, get) => ({
     });
     return id;
   },
-  end: (id, request, result, analysis = null) => {
+  stopped: (routine) =>
+    set((s) => {
+      const activity = s.activity[routine];
+      return activity?.state === 'running'
+        ? { activity: { ...s.activity, [routine]: { ...activity, stopped: true } } }
+        : s;
+    }),
+  end: (id, request, answer, analysis = null) => {
     const { routine } = request;
     const running = get().activity[routine];
     if (running?.state !== 'running' || running.id !== id) return;
-    if (result instanceof Error) {
-      set((s) => ({ activity: { ...s.activity, [routine]: { state: 'failed', error: result } } }));
+    if (answer instanceof Error) {
+      set((s) => ({
+        activity: {
+          ...s.activity,
+          [routine]: running.stopped ? { state: 'stopped' } : { state: 'failed', error: answer },
+        },
+      }));
       return;
     }
+    const result = running.stopped ? afterStop(answer) : answer;
+    const ended = result.outcomes
+      .filter((outcome) => outcome.problem?.category === STOPPED)
+      .map((outcome) => outcome.engine);
+    const nothing = ended.length > 0 && ended.length === result.outcomes.length;
     set((s) => ({
-      activity: { ...s.activity, [routine]: undefined },
+      activity: { ...s.activity, [routine]: nothing ? { state: 'stopped' } : undefined },
       answered: {
         ...s.answered,
         engines: [
           ...new Set([
-            ...s.answered.engines,
+            // An engine that was stopped is started again for its next run.
+            ...s.answered.engines.filter((engine) => !ended.includes(engine)),
             ...result.outcomes.filter((outcome) => outcome.ran).map((outcome) => outcome.engine),
           ]),
         ],
       },
     }));
+    if (nothing) return;
     get().setRun(request, result, analysis, running.stale);
   },
   answered: { sessionId: null, engines: [] },

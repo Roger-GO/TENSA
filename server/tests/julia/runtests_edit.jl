@@ -63,7 +63,7 @@ function edit_test_session()
     return TensaSienna.Session(
         sys, "built", nothing, Dict{String, Any}[], Dict{String, Any}[],
         String[], Int[], Dict{String, Any}[], Dict{String, Any}[],
-        mktempdir(), false,
+        mktempdir(), false, Dict{Int, Tuple{Float64, Float64}}(),
     )
 end
 
@@ -93,6 +93,7 @@ end
     PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
         load = PSY.get_component(PSY.PowerLoad, sys, "load71")
         @test PSY.get_active_power(load) * 100.0 == 80.0
+        @test PSY.get_max_active_power(load) * 100.0 == 80.0  # what the operations read
         @test PSY.get_reactive_power(load) * 100.0 == 20.0
         @test PSY.get_available(load) == false
         gen = PSY.get_component(PSY.ThermalStandard, sys, "generator-1-1")

@@ -59,6 +59,7 @@ nav:
       - Agents and MCP: agents.md
       - Engines: engines.md
   - Reference:
+      - Analyses: reference/analyses.md
       - Command line: reference/cli.md
       - API routes: reference/api.md
       - API models: reference/models.md

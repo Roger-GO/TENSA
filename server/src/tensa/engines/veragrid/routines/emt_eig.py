@@ -44,7 +44,8 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     except NoPowerFlowError as exc:
         return Answer(method=_METHOD, converged=False, status=str(exc))
     try:
-        with quiet():
+        # VeraGrid also takes the logarithm of the multipliers that are zero, which is not read.
+        with quiet(), np.errstate(divide="ignore", invalid="ignore"):
             driver = drivers.SmallSignalStabilityEmtDriver(
                 case.grid,
                 EmtOptions(
@@ -84,14 +85,14 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     ]
     notes = list(case.notes)
     notes.append(
-        f"{case.sources} of the modes at zero are the angles of the {case.sources} sources, which "
-        "turn at a constant speed whatever the network does."
+        "The angle of each source turns at a constant speed whatever the network does and gives a "
+        f"mode at zero: {case.sources} in this case."
     )
     zeros = sum(value == 0.0 for value in values) - case.sources
     if zeros > 0:
         notes.append(
-            f"{zeros} more at zero are currents that circulate in loops with no resistance, such "
-            "as two machines whose case gives no source resistance."
+            "Currents that circulate in loops with no resistance, such as two machines whose case "
+            f"gives no source resistance, give modes at zero too: {zeros} in this case."
         )
     if count > len(modes):
         notes.append(
