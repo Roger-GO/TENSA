@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels';
 import type { Layout, PanelImperativeHandle } from 'react-resizable-panels';
 import { cn } from '@/lib/cn';
@@ -392,7 +392,18 @@ function ShellPanels({
     observer.observe(column);
     return () => observer.disconnect();
   }, [drawerSection]);
-  const drawerSizes = useMemo(() => bottomDrawerSizes(columnHeight), [columnHeight]);
+  const openBars = Number(!resultsCollapsed) + Number(!bottomDrawerCollapsed);
+  const drawerSizes = useMemo(
+    () => bottomDrawerSizes(columnHeight, openBars),
+    [columnHeight, openBars],
+  );
+
+  // A Results bar at its tab strip stays there while the System bar under it is
+  // dragged, and the diagram takes the room: free to grow, it would swallow the first
+  // part of the drag and then open. It is held once a drag that shut it has ended, so
+  // that the same drag can still open it again.
+  const [resultsAtRest, setResultsAtRest] = useState(true);
+  const holdResults = resultsCollapsed && resultsAtRest;
 
   // First-mount guard. The groups pick up their layouts on first paint,
   // which already reflect the persisted state (the library's, and the
@@ -422,20 +433,12 @@ function ShellPanels({
   // it has by default.
   useEffect(() => {
     if (firstMountRef.current) return;
-    syncPanel(bottomDrawerPanelRef.current, bottomDrawerCollapsed, bottomDrawerHeightPct);
-    if (!bottomDrawerCollapsed) {
-      openEnough(bottomDrawerPanelRef.current, drawerSizesRef.current);
-      resizeTo(bottomDrawerPanelRef.current, bottomDrawerHeightPct);
-    }
+    syncBar(bottomDrawerPanelRef, bottomDrawerCollapsed, bottomDrawerHeightPct, drawerSizesRef);
   }, [bottomDrawerCollapsed, bottomDrawerHeightPct]);
 
   useEffect(() => {
     if (firstMountRef.current) return;
-    syncPanel(resultsPanelRef.current, resultsCollapsed, resultsHeightPct);
-    if (!resultsCollapsed) {
-      openEnough(resultsPanelRef.current, drawerSizesRef.current);
-      resizeTo(resultsPanelRef.current, resultsHeightPct);
-    }
+    syncBar(resultsPanelRef, resultsCollapsed, resultsHeightPct, drawerSizesRef);
   }, [resultsCollapsed, resultsHeightPct]);
 
   // Keep the RightInspector panel in sync with the visibility predicate.
@@ -565,13 +568,15 @@ function ShellPanels({
                     setResultsCollapsed(resultsAtStrip);
                   }
                   if (!resultsAtStrip) setResultsHeightPct(resultsPct);
+                  if (resultsAtStrip !== resultsCollapsed) setResultsAtRest(false);
                 }}
+                onLayoutChanged={() => setResultsAtRest(true)}
               >
                 <Panel
                   id={PANEL.topRow}
                   // The diagram keeps a height it can be used at, in pixels
                   // (`CANVAS_MIN_PX`), whatever the drawer was left at.
-                  minSize={`${Math.max(20, drawerSizes.canvasMin)}%`}
+                  minSize={`${drawerSizes.canvasMin}%`}
                   className="flex min-w-0 flex-col"
                 >
                   <main
@@ -583,15 +588,19 @@ function ShellPanels({
                   </main>
                 </Panel>
 
-                <ResizeHandle direction="vertical" label="Resize Results bar" />
+                <ResizeHandle
+                  direction="vertical"
+                  label="Resize Results bar"
+                  disabled={holdResults}
+                />
 
                 <Panel
                   panelRef={resultsPanelRef}
                   id={PANEL.results}
                   collapsible
                   collapsedSize={`${drawerSizes.strip}%`}
-                  minSize={`${drawerSizes.openMin}%`}
-                  maxSize="80%"
+                  minSize={`${holdResults ? drawerSizes.strip : drawerSizes.openMin}%`}
+                  maxSize={holdResults ? `${drawerSizes.strip}%` : '80%'}
                   className="flex min-w-0 flex-col"
                 >
                   <section
@@ -759,6 +768,25 @@ function syncPanel(
   }
 }
 
+/** `syncPanel` for a bar under the diagram, which opens to a height it can be used at. */
+function syncBar(
+  panel: RefObject<PanelImperativeHandle | null>,
+  collapsed: boolean,
+  heightPct: number,
+  sizes: RefObject<DrawerSizes>,
+): void {
+  const sync = (): void => {
+    syncPanel(panel.current, collapsed, heightPct);
+    if (collapsed) return;
+    openEnough(panel.current, sizes.current);
+    resizeTo(panel.current, heightPct);
+  };
+  sync();
+  // The least heights change with the bars that are open, and the group of panels takes
+  // the new ones in a render that follows this effect: until then there may be no room.
+  if (!collapsed) queueMicrotask(sync);
+}
+
 /** Apply a height the layout store changed, including one bar making room for the other. */
 function resizeTo(panel: PanelImperativeHandle | null, pct: number): void {
   if (!panel) return;
@@ -786,9 +814,10 @@ function openEnough(panel: PanelImperativeHandle | null, sizes: DrawerSizes): vo
 interface ResizeHandleProps {
   direction: 'horizontal' | 'vertical';
   label: string;
+  disabled?: boolean;
 }
 
-function ResizeHandle({ direction, label }: ResizeHandleProps) {
+function ResizeHandle({ direction, label, disabled = false }: ResizeHandleProps) {
   // 4px draggable bar with hover + drag affordance per the v3 spec.
   // Mirrors the styling pattern from the v2 AppShell handles so the
   // new chassis reads as the same visual family. (The v2 RightDock
@@ -803,9 +832,15 @@ function ResizeHandle({ direction, label }: ResizeHandleProps) {
     <Separator
       aria-label={label}
       disableDoubleClick
+      disabled={disabled}
       className={cn(
         'group relative flex shrink-0 items-center justify-center',
-        direction === 'horizontal' ? 'w-1 cursor-col-resize' : 'h-1 cursor-row-resize',
+        direction === 'horizontal' ? 'w-1' : 'h-1',
+        disabled
+          ? 'pointer-events-none'
+          : direction === 'horizontal'
+            ? 'cursor-col-resize'
+            : 'cursor-row-resize',
         'bg-border hover:bg-primary/70 data-[separator=hover]:bg-primary/70',
         'transition-colors duration-[var(--duration-fast)]',
         'data-[separator=active]:bg-primary',
