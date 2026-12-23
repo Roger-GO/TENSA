@@ -115,6 +115,7 @@ export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        className="flex max-h-[calc(100dvh-2rem)] flex-col"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           filenameInput.current?.focus();
@@ -125,13 +126,18 @@ export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) 
         <DialogDescription className="mt-2">
           Writes the case as it is now into the workspace. The case you have open is not changed.
         </DialogDescription>
+        {/* The formats scroll; the name and the buttons stay in view under them. */}
         <form
+          className="flex min-h-0 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
             submit(false);
           }}
         >
-          <fieldset className="mt-4 flex flex-col gap-3">
+          <fieldset
+            data-testid="export-formats"
+            className="mt-4 flex min-h-24 flex-col gap-3 overflow-y-auto"
+          >
             <legend className="text-muted-foreground text-xs font-medium">Format</legend>
             {formatsQuery.isLoading ? (
               <p className="text-muted-foreground text-sm">Reading the export formats...</p>
@@ -202,7 +208,7 @@ export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) 
             ))}
           </fieldset>
 
-          <label className="mt-4 flex flex-col gap-1">
+          <label className="mt-4 flex shrink-0 flex-col gap-1">
             <span className="text-muted-foreground text-xs font-medium">
               Filename (without extension)
             </span>
@@ -240,7 +246,11 @@ export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) 
             </div>
           ) : null}
           {result !== null ? (
-            <div role="status" className="mt-4 text-sm" data-testid="export-result">
+            <div
+              role="status"
+              className="mt-4 max-h-40 shrink-0 overflow-y-auto text-sm"
+              data-testid="export-result"
+            >
               <p>Wrote {result.files.join(', ')}.</p>
               <p className="mt-2 font-medium">The file leaves these out</p>
               <ul className="list-disc pl-5" data-testid="export-notes">
@@ -251,7 +261,7 @@ export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) 
             </div>
           ) : null}
 
-          <DialogFooter className="mt-4">
+          <DialogFooter className="mt-4 shrink-0">
             {conflict !== null ? (
               <>
                 <Button
