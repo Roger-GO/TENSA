@@ -908,25 +908,35 @@ def _short_circuit_comparison(
     )
 
 
-def _matrix_components(
-    table: MatrixTable,
-) -> list[tuple[str, Sequence[Sequence[float | None]]]]:
-    """The numeric components of a matrix, real and imaginary for ybus."""
-    if table.kind == "ybus":
-        if table.re is None or table.im is None:
-            return []
-        return [("re", table.re), ("im", table.im)]
-    return [] if table.values is None else [("values", table.values)]
+def _matrix_components(table: MatrixTable) -> list[tuple[str, NDArray[np.float64]]]:
+    """The numbers of a matrix: its values, or its real and its imaginary parts.
+
+    A factor with no value is not a number here.
+    """
+    parts = (("values", table.values), ("re", table.re), ("im", table.im))
+    shape = (len(table.row_keys), len(table.col_keys))
+    return [
+        (name, np.array(part, dtype=float).reshape(shape)) for name, part in parts if part is not None
+    ]
 
 
-def _ptdf_zero_column(table: MatrixTable) -> str | None:
-    """The first all-zero PTDF column, which identifies its reference bus."""
-    if table.values is None:
-        return None
-    for col, key in enumerate(table.col_keys):
-        if all(value is not None and abs(value) <= 1e-12 for value in (r[col] for r in table.values)):
-            return key
-    return None
+def _zero_column(table: MatrixTable, values: NDArray[np.float64]) -> str | None:
+    """The first all-zero column of a PTDF, which identifies its reference bus."""
+    zero = np.flatnonzero(np.all(np.abs(values) <= 1e-12, axis=0))
+    return table.col_keys[int(zero[0])] if zero.size else None
+
+
+def _shared(
+    reference: Sequence[str], comparison: Sequence[str]
+) -> tuple[list[int], list[int], list[str]]:
+    """Where the keys of both axes stand on each, and the keys, in the order of the first."""
+    place = {key: i for i, key in enumerate(comparison)}
+    keys = [key for key in reference if key in place]
+    return (
+        [i for i, key in enumerate(reference) if key in place],
+        [place[key] for key in keys],
+        keys,
+    )
 
 
 def _matrix_comparison(reference: MatrixTable, comparison: MatrixTable) -> MatrixComparison:
@@ -953,7 +963,9 @@ def _matrix_comparison(reference: MatrixTable, comparison: MatrixTable) -> Matri
         )
     ref_components = _matrix_components(reference)
     new_components = _matrix_components(comparison)
-    if not ref_components or not new_components:
+    if not ref_components or [name for name, _ in ref_components] != [
+        name for name, _ in new_components
+    ]:
         notes.append("a matrix component is absent, so its entries cannot be compared")
         return MatrixComparison(
             kind=reference.kind,
@@ -965,62 +977,49 @@ def _matrix_comparison(reference: MatrixTable, comparison: MatrixTable) -> Matri
             notes=notes,
         )
 
-    common_rows = [key for key in reference.row_keys if key in set(comparison.row_keys)]
-    common_cols = [key for key in reference.col_keys if key in set(comparison.col_keys)]
-    ref_row_indices = {key: i for i, key in enumerate(reference.row_keys)}
-    new_row_indices = {key: i for i, key in enumerate(comparison.row_keys)}
-    ref_col_indices = {key: i for i, key in enumerate(reference.col_keys)}
-    new_col_indices = {key: i for i, key in enumerate(comparison.col_keys)}
-    rebase_col: str | None = None
-    if reference.kind == "ptdf" and common_cols:
-        ref_zero = _ptdf_zero_column(reference)
-        new_zero = _ptdf_zero_column(comparison)
-        if ref_zero is not None and new_zero is not None and ref_zero != new_zero:
-            rebase_col = common_cols[0]
+    ref_rows, new_rows, row_keys = _shared(reference.row_keys, comparison.row_keys)
+    ref_cols, new_cols, col_keys = _shared(reference.col_keys, comparison.col_keys)
+    rebase = False
+    if reference.kind in ("ptdf", "otdf") and col_keys:
+        ref_zero = _zero_column(reference, ref_components[0][1])
+        new_zero = _zero_column(comparison, new_components[0][1])
+        rebase = ref_zero is not None and new_zero is not None and ref_zero != new_zero
+        if rebase:
             notes.append(
                 f"PTDF reference buses differ: {ref_zero} and {new_zero}; "
-                f"each row is compared less its value at common column {rebase_col}, "
+                f"each row is compared less its value at common column {col_keys[0]}, "
                 "because a PTDF is defined only up to the reference bus"
             )
 
     differences: list[MatrixEntryDifference] = []
-    outside = no_value = 0
-    for (part, ref_values), (_, new_values) in zip(
-        ref_components, new_components, strict=True
-    ):
-        for row_key in common_rows:
-            ref_i = ref_row_indices[row_key]
-            new_i = new_row_indices[row_key]
-            for col_key in common_cols:
-                ref_j = ref_col_indices[col_key]
-                new_j = new_col_indices[col_key]
-                ref_value = ref_values[ref_i][ref_j]
-                new_value = new_values[new_i][new_j]
-                if ref_value is None or new_value is None:
-                    # A factor with no value in one of them: said below, not compared.
-                    no_value += int((ref_value is None) != (new_value is None))
-                    continue
-                if rebase_col is not None:
-                    ref_base = ref_values[ref_i][ref_col_indices[rebase_col]]
-                    new_base = new_values[new_i][new_col_indices[rebase_col]]
-                    ref_value -= ref_base or 0.0
-                    new_value -= new_base or 0.0
-                diff = new_value - ref_value
-                within = abs(diff) <= MATRIX_ABSOLUTE_TOLERANCE
-                if not within:
-                    outside += 1
-                differences.append(
-                    MatrixEntryDifference(
-                        row_key=row_key,
-                        col_key=col_key,
-                        part=part,
-                        reference=ref_value,
-                        value=new_value,
-                        diff=diff,
-                        within_tolerance=within,
-                        tolerance=MATRIX_ABSOLUTE_TOLERANCE,
-                    )
+    outside = no_value = compared = 0
+    for (part, ref_all), (_, new_all) in zip(ref_components, new_components, strict=True):
+        ref_values = ref_all[np.ix_(ref_rows, ref_cols)]
+        new_values = new_all[np.ix_(new_rows, new_cols)]
+        # A factor with no value in one of them: said below, not compared.
+        no_value += int(np.count_nonzero(np.isnan(ref_values) != np.isnan(new_values)))
+        if rebase:
+            ref_values = ref_values - np.nan_to_num(ref_values[:, :1])
+            new_values = new_values - np.nan_to_num(new_values[:, :1])
+        diff = new_values - ref_values
+        size = np.abs(diff).ravel()
+        there = np.flatnonzero(~np.isnan(size))
+        compared += there.size
+        outside += int(np.count_nonzero(size[there] > MATRIX_ABSOLUTE_TOLERANCE))
+        largest = there[np.argsort(-size[there], kind="stable")[:MAX_MATRIX_DIFFERENCES]]
+        for i, j in zip(*np.unravel_index(largest, diff.shape), strict=True):
+            differences.append(
+                MatrixEntryDifference(
+                    row_key=row_keys[i],
+                    col_key=col_keys[j],
+                    part=part,
+                    reference=float(ref_values[i, j]),
+                    value=float(new_values[i, j]),
+                    diff=float(diff[i, j]),
+                    within_tolerance=bool(abs(diff[i, j]) <= MATRIX_ABSOLUTE_TOLERANCE),
+                    tolerance=MATRIX_ABSOLUTE_TOLERANCE,
                 )
+            )
     if no_value:
         notes.append(f"{no_value} entries have a value in one matrix only and are not compared")
     differences.sort(key=lambda row: (-abs(row.diff), row.row_key, row.col_key, row.part))
@@ -1028,7 +1027,7 @@ def _matrix_comparison(reference: MatrixTable, comparison: MatrixTable) -> Matri
         kind=reference.kind,
         differences=differences[:MAX_MATRIX_DIFFERENCES],
         outside_tolerance=outside,
-        compared_entries=len(differences),
+        compared_entries=compared,
         unmatched_rows=unmatched_rows,
         unmatched_cols=unmatched_cols,
         notes=notes,

@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from tensa.core.eig_result import EigResult
 from tensa.core.wrapper.results import PflowResult
 from tensa.engines.keys import KeyBook, is_key
+from tensa.engines.matrix_answer import KINDS
 from tensa.engines.series_names import (
     QUANTITY_BY_NAME,
     neutral_name_andes,
@@ -369,12 +370,12 @@ class ShortCircuitTable(BaseModel):
 
 
 class MatrixTable(BaseModel):
-    """A network matrix on key axes. Dense kinds use ``values``; ybus uses
+    """A network matrix on key axes. A real matrix uses ``values``; a complex one uses
     equally shaped ``re`` and ``im`` matrices, including explicit zeroes."""
 
     model_config = ConfigDict(extra="forbid")
 
-    kind: str = Field(..., description="ptdf, lodf, ybus or incidence.")
+    kind: str = Field(..., description=f"One of {', '.join(KINDS)}.")
     row_keys: list[str] = Field(..., description="Keys of the row axis, in matrix order.")
     col_keys: list[str] = Field(..., description="Keys of the column axis, in matrix order.")
     values: list[list[float | None]] | None = Field(
@@ -700,7 +701,7 @@ def short_circuit_document(
 
 
 def _axis_keys(entries: Any, axis: str) -> list[str]:
-    """Read the keys of a Sienna matrix axis without dropping its order."""
+    """Read the keys of a matrix axis without dropping its order."""
     if not isinstance(entries, list):
         raise ResultsDocError(f"network matrix {axis} axis is not a list")
     keys: list[str] = []
@@ -731,9 +732,9 @@ def matrix_document(
     engine: EngineBlock,
     study: dict[str, Any] | None,
 ) -> ResultsDocument:
-    """Build a matrix document from the Sienna ``network_matrix`` answer.
+    """Build a matrix document from an engine's ``network_matrix`` answer.
 
-    Sparse ybus entries are expanded into dense real and imaginary matrices.
+    The sparse entries of a complex matrix are expanded into dense real and imaginary matrices.
     This changes only their representation: every number and both key axes are
     retained, and an entry outside the declared shape is refused.
     """
@@ -896,7 +897,7 @@ def validate_results_document(doc: ResultsDocument) -> list[str]:
                 problems.append(f"tables.short_circuit: {sc_row.key!r} is not a bus key")
     matrix = doc.tables.matrix
     if matrix is not None:
-        components = (("re", matrix.re), ("im", matrix.im)) if matrix.kind == "ybus" else (("values", matrix.values),)
+        components = (("re", matrix.re), ("im", matrix.im)) if matrix.values is None else (("values", matrix.values),)
         for name, component in components:
             if component is None or len(component) != len(matrix.row_keys):
                 problems.append(f"tables.matrix: {name} does not match the row axis")

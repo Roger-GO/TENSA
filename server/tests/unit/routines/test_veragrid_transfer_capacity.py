@@ -140,7 +140,7 @@ def _solved(document: CaseDocument, output: dict[str, float], without: str | Non
     ends: dict[str, tuple[int, int, float]] = {}
     for branch in (*document.lines, *document.transformers):
         if branch.in_service and branch.key != without:
-            tap = getattr(branch, "tap_ratio", None) or 1.0
+            tap = getattr(branch, "tap", None) or 1.0
             first, second = place[branch.from_bus], place[branch.to_bus]
             b = 1.0 / (branch.x_pu * tap)
             ends[branch.key] = (first, second, b)
