@@ -770,13 +770,12 @@ ROUTINES: tuple[Routine, ...] = (
         ("network", "ratings"),
         "Finds the overloads of the case and of one branch out, and what could be built to relieve them.",
         options=(
-            Option("corridors", "Most overloads to relieve", "integer", default=5, minimum=1),
+            Option("corridors", "Most branches to relieve", "integer", default=5, minimum=1),
             Option("max_injection_mw", "Largest new unit", "number", "MW", required=True, minimum=0.0),
             Option("line_cost_per_mva", "New line", "number", "$/MVA", required=True, minimum=0.0),
             Option("generator_cost_per_mw", "New generation", "number", "$/MW", required=True, minimum=0.0),
             Option("battery_cost_per_mwh", "New battery", "number", "$/MWh", required=True, minimum=0.0),
             Option("battery_hours", "Hours of a battery", "number", "h", required=True, minimum=0.01),
-            Option("shunt_cost_per_mvar", "New shunt", "number", "$/MVAr", required=True, minimum=0.0),
         ),
         summary=(Column("overloads", "Overloads found", unit="1"),
                  Column("candidates", "Candidates", unit="1")),
@@ -787,8 +786,9 @@ ROUTINES: tuple[Routine, ...] = (
             Table("candidates", "Candidates", ("name",), (
                 Column("name", "Name", "text"), Column("kind", "What", "text"),
                 Column("bus", "At bus", "key"), Column("to_bus", "To bus", "key"),
-                Column("size", "Size (MW, MVAr or MVA)"), Column("cost_usd", "Cost", unit="$"),
-                Column("relieves", "Relieves", "key"))),
+                Column("size", "Size (MW or MVA)"), Column("cost_usd", "Cost", unit="$"),
+                Column("relieves", "Relieves", "key"),
+                Column("overloads_left", "Overloads left", unit="1"))),
         ),
     ),
     Routine(
