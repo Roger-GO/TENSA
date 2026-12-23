@@ -6,45 +6,8 @@ import math
 from typing import Any
 
 from tensa.core.errors import ElementValidationError
-from tensa.engines.case_doc import CaseDocument
 from tensa.engines.routines import Answer
-
-
-def _case_document(state: Any) -> CaseDocument:
-    """Read the loaded case through the state's own document builder."""
-    from tensa.engines.sienna.case_doc import build_case_document
-
-    return build_case_document(*state.case_document_parts())
-
-
-def _check_units(document: CaseDocument) -> list[str]:
-    """Refuse units the study cannot price, and note data that impose no constraint."""
-    notes: list[str] = []
-    in_service = 0
-    for generator in document.generators:
-        if not generator.in_service:
-            continue
-        in_service += 1
-        op = generator.op
-        if op is None or op.cost is None:
-            raise ElementValidationError(
-                f"generator {generator.key} is in service but has no cost curve; "
-                "unit commitment cannot price its output"
-            )
-        if op.p_min_mw is None or op.p_max_mw is None:
-            raise ElementValidationError(
-                f"generator {generator.key} is in service without both active-power limits; "
-                "unit commitment cannot commit it safely"
-            )
-        for field, value in op.model_dump().items():
-            if value is None and field not in {"cost", "p_min_mw", "p_max_mw"}:
-                notes.append(
-                    f"{generator.key} has no {field.replace('_', ' ')} in its op block; "
-                    "it is not a constraint"
-                )
-    if in_service == 0:
-        raise ElementValidationError("unit commitment needs a generator in service")
-    return notes
+from tensa.engines.sienna.operations import attempt, case_document, check_case, every_unit, said
 
 
 def _request(options: dict[str, Any]) -> tuple[list[float], int, int, str]:
@@ -75,72 +38,56 @@ def _request(options: dict[str, Any]) -> tuple[list[float], int, int, str]:
 
 def run(state: Any, options: dict[str, Any]) -> Answer:
     """Commit the case's units over the requested load profile."""
-    document = _case_document(state)
-    notes = _check_units(document)
     profile, horizon_h, resolution_min, network_model = _request(options)
-    result = state.run_uc(
-        network_model=network_model,
-        horizon_h=horizon_h,
-        resolution_min=resolution_min,
-        series=profile,
-        overrides=None,
+    document = case_document(state)
+    notes = check_case(document, network_model, commits=True)
+    result, why_not = attempt(
+        lambda: state.run_uc(
+            network_model=network_model,
+            horizon_h=horizon_h,
+            resolution_min=resolution_min,
+            series=profile,
+        )
     )
     method = (
-        "Sienna uses PowerSimulations with HiGHS for a mixed-integer unit commitment "
-        "on the case's costs and limits, with a copper-plate or DC network as requested."
+        "PowerSimulations' unit commitment, a mixed-integer linear program that HiGHS solves, "
+        + ("without a network." if network_model == "copper_plate" else "on the DC network.")
     )
-    notes.extend(str(note) for note in result.notes)
-    status = str(result.status)
-    if status.lower() not in {"optimal", "solved"}:
+    if result is None:
         return Answer(
             method=method,
             converged=False,
-            status=f"unit commitment found no solution: {status}",
+            status=f"no commitment keeps the limits of the case ({why_not})",
             notes=notes,
         )
-
+    notes.extend(said(result.notes))
     steps = len(profile)
     step_h = resolution_min / 60.0
-    by_key = {key: name for name, key in result.keys.get("generator", {}).items()}
-    by_address = {
-        (generator.bus, generator.id): name for name, generator in result.generators.items()
-    }
+    units = {result.keys["generator"].get(name): unit for name, unit in result.generators.items()}
+    every_unit(document, units)
     rows: list[dict[str, Any]] = []
     lines: dict[str, list[float]] = {}
     for record in document.generators:
-        if not record.in_service:
-            rows.extend(
-                {"key": record.key, "step": step + 1, "on": False, "p_mw": 0.0}
-                for step in range(steps)
-            )
-            lines[record.key] = [0.0] * steps
-            continue
-        name = by_key.get(record.key) or by_address.get((record.bus, record.id))
-        if name is None:
-            notes.append(f"Sienna returned no commitment series for {record.key}")
-            continue
-        generator = result.generators[name]
+        unit = units[record.key] if record.in_service else None
+        on = [False] * steps if unit is None else unit.on
+        power = [0.0] * steps if unit is None else unit.p_mw
         rows.extend(
-            {
-                "key": record.key,
-                "step": step + 1,
-                "on": bool(generator.on[step]),
-                "p_mw": float(generator.p_mw[step]),
-            }
+            {"key": record.key, "step": step, "on": on[step], "p_mw": power[step]}
             for step in range(steps)
         )
-        lines[record.key] = [float(value) for value in generator.p_mw]
+        if unit is not None:
+            lines[record.key] = power
 
-    unserved_mwh = 0.0
-    for step in range(steps):
-        generated = sum(float(generator.p_mw[step]) for generator in result.generators.values())
-        unserved_mwh += max(float(result.total_load_mw[step]) - generated, 0.0) * step_h
-    if unserved_mwh > 0.0:
-        notes.append(f"The solution leaves {unserved_mwh:g} MWh of load unserved")
+    unserved_mwh = sum(
+        max(load - sum(line[step] for line in lines.values()), 0.0) * step_h
+        for step, load in enumerate(result.total_load_mw)
+    )
+    if unserved_mwh < 1e-6 * step_h * max(1.0, *result.total_load_mw):
+        unserved_mwh = 0.0  # the solver's tolerance
     return Answer(
         method=method,
-        status=status,
-        summary={"cost_usd": float(result.cost.total), "unserved_mwh": unserved_mwh},
+        status="solved",
+        summary={"cost_usd": result.cost.total, "unserved_mwh": unserved_mwh},
         tables={"units": rows},
         curves={"dispatch": {"x": [step * step_h for step in range(steps)], "lines": lines}},
         notes=notes,
