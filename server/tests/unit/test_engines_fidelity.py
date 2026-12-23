@@ -115,7 +115,7 @@ def test_sienna_other_common_models_are_exact_once_audited(monkeypatch: pytest.M
 
 
 def test_a_sienna_only_model_is_unverified_and_every_andes_model_exact() -> None:
-    """ANDES is the reference engine for every model it holds (spec section 8);
+    """The states are found by comparison with ANDES (spec section 8);
     a model only Sienna simulates stays unverified."""
     assert model_state("sienna", "GENROE", unsupported=False) == "unverified"
     assert model_state("andes", "EXDC2", unsupported=False) == "exact"
