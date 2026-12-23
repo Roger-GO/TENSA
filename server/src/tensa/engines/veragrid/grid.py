@@ -276,9 +276,6 @@ def build_grid(
     return grid, keys, notes
 
 
-__all__ = ["build_grid"]
-
-
 def splitting_branches(grid: Any) -> set[int]:
     """The branches (by ``id``) whose loss alone splits the network."""
     import networkx as nx
@@ -294,3 +291,6 @@ def splitting_branches(grid: Any) -> set[int]:
         for first, second in nx.bridges(simple)
         if graph.number_of_edges(first, second) == 1
     }
+
+
+__all__ = ["build_grid", "splitting_branches"]
