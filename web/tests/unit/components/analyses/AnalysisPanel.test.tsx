@@ -223,13 +223,30 @@ describe('the engines', () => {
     expect(runButton()).toBeEnabled();
   });
 
+  it.each([
+    ['pflow', true],
+    ['tds', true],
+    ['eig', false],
+    ['cpf', false],
+    ['se', false],
+  ] as const)('says whether the results of %s show on the diagram: %s', async (routine, does) => {
+    serve([{ ...PFLOW, routine, engines: [engineOf('andes')] } as AnalysisReadiness]);
+    useAnalysesStore.setState({ routine });
+    renderPanel();
+    const setup = await screen.findByTestId('analysis-live-setup');
+    expect(setup).toHaveTextContent('Runs in the open session');
+    const onDiagram = /show on the diagram/;
+    if (does) expect(setup).toHaveTextContent(onDiagram);
+    else expect(setup).not.toHaveTextContent(onDiagram);
+  });
+
   it('has the options of one engine, and tolerances, only while they count', async () => {
     renderPanel();
     await screen.findByTestId('analysis-option-contingency');
     await userEvent.click(screen.getByTestId('analysis-engine-pandapower'));
     const own = screen.getByRole('group', { name: 'pandapower only' });
     await userEvent.selectOptions(within(own).getByLabelText('Algorithm'), 'iwamoto_nr');
-    await userEvent.type(screen.getByLabelText('Voltage (pu)'), '0.01');
+    await userEvent.type(screen.getByLabelText('Bus voltage (pu)'), '0.01');
     await userEvent.click(runButton());
     expect(sent()).toMatchObject({
       engines: ['andes', 'pandapower'],

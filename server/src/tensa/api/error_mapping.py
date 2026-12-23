@@ -136,6 +136,7 @@ WORKER_ERROR_HTTP_MAP: dict[str, int] = {
     "DisturbanceValidationError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "SiennaError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "CaseLoadError": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "UnsupportedModelsError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "CaseSaveError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "SnapshotMetadataError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "SnapshotVersionMismatchError": status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -209,6 +210,9 @@ def map_worker_error(
 
     An unknown / unmapped category falls back to HTTP 500 with a clear log
     line and NO recovery (no silent CTA).
+
+    The dynamic models an engine lacks (``unsupported``) go with their error on every
+    route that can load a case, so no route has to name them.
     """
     category = exc.category or ""
     recovery = _recovery_for_category(category)
@@ -234,6 +238,8 @@ def map_worker_error(
         "detail": exc.detail,
         "recovery": recovery.model_dump(mode="json") if recovery is not None else None,
     }
+    if "unsupported" in exc.extra:
+        detail["unsupported"] = exc.extra["unsupported"]
     if extras:
         for key, value in extras.items():
             detail[key] = value

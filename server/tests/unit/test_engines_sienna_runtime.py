@@ -231,13 +231,15 @@ def test_the_bridge_is_called_on_the_thread_that_called_dispatch(
 
 
 def test_load_case_passes_on_unsupported(state: SiennaState, workspace: Path, kundur: Path) -> None:
-    from tensa.core.errors import CaseLoadError
+    from tensa.core.errors import UnsupportedModelsError
 
     dyr = workspace / "kundur_full.dyr"
     dyr.write_bytes((_andes_cases_dir() / "kundur" / "kundur_full.dyr").read_bytes())
     args: dict[str, Any] = {"path": str(kundur), "addfiles": [str(dyr)]}
-    with pytest.raises(CaseLoadError, match="EXDC2"):
+    with pytest.raises(UnsupportedModelsError, match='EXDC2.*on_unsupported "drop"') as caught:
         _HANDLERS["load_case"](state, args)
+    assert caught.value.models
+    assert all(set(row) == {"model", "bus", "id"} for row in caught.value.models)
     payload = _HANDLERS["load_case"](state, {**args, "on_unsupported": "drop"})
     assert payload["has_dynamics"] is True
 

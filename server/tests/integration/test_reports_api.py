@@ -251,7 +251,7 @@ async def test_report_pflow_without_run_returns_409(
     client: httpx.AsyncClient,
 ) -> None:
     """Edge case from the plan: case loaded but no PF run yet → 409
-    with the actionable "Run PFlow first" message."""
+    with the actionable "Run the power flow first" message."""
     sid = await _create_session_and_load(client, "ieee14.raw")
     resp = await client.get(
         f"/api/sessions/{sid}/report",

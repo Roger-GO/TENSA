@@ -598,7 +598,7 @@ export function SldContextMenuBody({
               data-testid="sld-context-edit-draft"
               onSelect={() => editDraft(target.id)}
             >
-              Edit in the Inspector
+              Edit in the Properties tab
             </ContextMenuItem>
             {target.nodeId === null ? null : (
               <>

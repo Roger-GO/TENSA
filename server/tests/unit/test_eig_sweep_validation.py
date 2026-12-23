@@ -212,7 +212,7 @@ def test_without_a_converged_power_flow_the_sweep_is_refused(
 ) -> None:
     session = _Session(setup=setup, converged=converged)
     wrapper, made, _ = _sweeping(session)
-    with pytest.raises(EigPrerequisiteError, match="Run PFlow first"):
+    with pytest.raises(EigPrerequisiteError, match="Run the power flow first"):
         wrapper.run_eig_sweep("GENROU", "1", "M", [1.0, 2.0])
     assert made == []
     assert session.is_setup is setup  # the gate sets nothing up

@@ -144,7 +144,7 @@ describe('<CpfQvCurvePanel />', () => {
     });
   });
 
-  it('disables Run with a "Run PFlow first" tooltip when PF has not converged', async () => {
+  it('disables Run with a "Run the power flow first" tooltip when PF has not converged', async () => {
     // No converged PF → CPF (and QV) is gated; the user should see the
     // prerequisite BEFORE clicking, not only as a post-click 409.
     usePflowStore.setState({ lastRun: null, isRunning: false, error: null });
@@ -157,7 +157,7 @@ describe('<CpfQvCurvePanel />', () => {
 
     await user.hover(runButton.parentElement!);
     expect(await screen.findByTestId('cpf-qv-run-disabled-reason')).toHaveTextContent(
-      /Run PFlow first/i,
+      /Run the power flow first/i,
     );
   });
 
@@ -165,7 +165,7 @@ describe('<CpfQvCurvePanel />', () => {
     usePflowStore.setState({ lastRun: null, isRunning: false, error: null });
     render(withQueryClient(<CpfQvCurvePanel />));
     expect(screen.getByTestId('cpf-qv-run-hint')).toHaveTextContent(
-      'Run PFlow first; CPF requires a converged operating point.',
+      'Run the power flow first; CPF requires a converged operating point.',
     );
     expect(screen.getByTestId('cpf-qv-run')).toHaveAttribute('aria-describedby', 'cpf-qv-run-hint');
     expect(screen.getByRole('button', { name: 'Run power flow' })).toBeInTheDocument();

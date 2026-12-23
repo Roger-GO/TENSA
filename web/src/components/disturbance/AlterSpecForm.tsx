@@ -184,7 +184,7 @@ export function AlterSpecForm({ spec, onChange, onValidityChange, className }: A
           </option>
           {devices.map((d) => (
             <option key={d.idx} value={d.idx}>
-              {d.idx} — {d.name}
+              {d.idx}: {d.name}
             </option>
           ))}
         </select>
@@ -232,7 +232,7 @@ export function AlterSpecForm({ spec, onChange, onValidityChange, className }: A
 
       <div className="flex flex-col gap-1">
         <label htmlFor="alter-t" className="text-muted-foreground text-xs font-medium">
-          t — apply at (s)
+          Apply at (t, s)
         </label>
         <input
           id="alter-t"
@@ -295,7 +295,7 @@ export function AlterSpecForm({ spec, onChange, onValidityChange, className }: A
         ) : null}
         {spec.model === 'PQ' ? (
           <span data-testid="alter-pq-hint" className="text-muted-foreground text-[10px]">
-            For a load change in TDS pick Ppf/Qpf — p0/q0 only affect power flow.
+            For a load change in TDS pick Ppf/Qpf: p0/q0 only affect the power flow.
           </span>
         ) : null}
       </div>

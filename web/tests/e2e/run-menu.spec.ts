@@ -95,7 +95,7 @@ test('an entry of the Run menu starts its routine, or says why it cannot', async
   // ---- One that cannot run yet says why, where it is run ---------------------
   await runFromMenu(page, 'cpf');
   await expect(toast(page, 'Continuation power flow (CPF) was not started')).toContainText(
-    'Run PFlow first',
+    'Run the power flow first',
   );
   await expect(page.getByTestId('analyze-run-cpf')).toBeVisible();
   await expect(page.locator('[data-testid^="bus-voltage-"]')).toHaveCount(0);

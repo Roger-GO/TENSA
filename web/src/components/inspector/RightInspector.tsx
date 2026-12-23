@@ -4,6 +4,7 @@ import { CursorIcon, EmptyState } from '@/components/ui/EmptyState';
 import { useCaseStore } from '@/store/case';
 import type { SelectedElement } from '@/store/case';
 import { controllerSubKindLabel } from '@/lib/controllers';
+import { midSentence } from '@/lib/midSentence';
 import { findTopologyEntry } from '@/lib/topology';
 import { useCurrentTopology } from '@/api/queries';
 import { usePflowStore } from '@/store/pflow';
@@ -340,7 +341,7 @@ export function RightInspector({ className }: RightInspectorProps) {
           <DeleteElementButton
             model={entry.kind}
             idx={String(entry.idx)}
-            kind={headerKindLabel(selectedElement).toLowerCase()}
+            kind={midSentence(headerKindLabel(selectedElement))}
             disabledReason={
               topology?.state !== 'pre-setup'
                 ? DELETE_LOCKED_BY_RUN

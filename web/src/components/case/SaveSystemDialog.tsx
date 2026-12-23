@@ -16,6 +16,7 @@ import { ProblemDetailsError } from '@/api/client';
 import { cn } from '@/lib/cn';
 import { engineSaveFormats } from '@/lib/engines';
 import type { SaveFormat } from '@/lib/engines';
+import { midSentence } from '@/lib/midSentence';
 import { useOpenCase } from '@/lib/openCase';
 import { baseName } from '@/lib/paths';
 import {
@@ -228,7 +229,7 @@ export function SaveSystemDialog({
           const lost = resp.dyr_notes ?? [];
           if (modalEpoch.current !== epoch) {
             if (lost.length > 0) {
-              toast.warning(`${baseName(resp.filename)}: ${NOT_AS_THE_SYSTEM.toLowerCase()}`, {
+              toast.warning(`${baseName(resp.filename)}: ${midSentence(NOT_AS_THE_SYSTEM)}`, {
                 description: lost.join(' '),
               });
             }
@@ -342,7 +343,7 @@ export function SaveSystemDialog({
                         }
                       />
                       <span>
-                        <strong>{offeredFormat}</strong> — {FORMAT_DESCRIPTION[offeredFormat]}
+                        <strong>{offeredFormat}</strong>: {FORMAT_DESCRIPTION[offeredFormat]}
                       </span>
                     </label>
                   ))

@@ -60,6 +60,20 @@ class CaseLoadError(AndesAppError):
         self.message = message
 
 
+class UnsupportedModelsError(CaseLoadError):
+    """Raised when a case has dynamic models the session's engine does not have and the
+    load was not told to leave them out.
+
+    The message is worded for a client of the API. ``models`` holds the records it names
+    (``model``, ``bus``, ``id``), which the reply carries as structured extra, so a page
+    can word the refusal for its own reader.
+    """
+
+    def __init__(self, path: str, message: str, models: list[dict[str, str]]) -> None:
+        super().__init__(path, message)
+        self.models = models
+
+
 class CaseSaveError(AndesAppError):
     """Raised when saving the current System to a workspace file fails or
     would produce a corrupt artifact.
@@ -224,7 +238,7 @@ class CpfPrerequisiteError(AndesAppError):
     ANDES's ``CPF.init`` (``andes/routines/cpf.py:191``) only logs a warning
     when ``system.PFlow.converged`` is False (verified in Unit 1a spike). The
     substrate gates the call independently for a clean 409 with an
-    actionable "Run PFlow first" message. Mirrors the EIG gating pattern
+    actionable "Run the power flow first" message. Mirrors the EIG gating pattern
     (see :class:`EigPrerequisiteError`).
     """
 
@@ -266,7 +280,7 @@ class SePrerequisiteError(AndesAppError):
     ANDES's ``SE.init`` (``andes/routines/se.py:99``) only logs an error
     when ``system.PFlow.converged`` is False before returning False
     (verified in Unit 1a spike). The substrate gates the call
-    independently for a clean 409 with an actionable "Run PFlow first"
+    independently for a clean 409 with an actionable "Run the power flow first"
     message. Mirrors the EIG / CPF gating pattern.
 
     Also raised when ``Wrapper.run_se`` is invoked before

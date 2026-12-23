@@ -158,7 +158,7 @@ function SweepDialogInner({ onClose }: { onClose: () => void }) {
               'rounded-[var(--radius-sm)] border px-2 py-1.5 text-sm',
             )}
           >
-            <option value="">— pick a snapshot —</option>
+            <option value="">Pick a snapshot</option>
             {snapshots.map((s) => (
               <option key={s.name} value={s.name}>
                 {s.name} ({s.disturbance_count} disturbances)

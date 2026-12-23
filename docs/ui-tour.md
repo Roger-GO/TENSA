@@ -15,11 +15,11 @@ The picture shows IEEE 14 after a power flow, with six areas numbered.
 5. **Results bar.** The plots and tables that runs leave behind, the violations, the activity list and the engine's messages.
 6. **System bar.** The tables of the case.
 
-The two bars under the diagram open and close separately. A closed bar is its row of tabs and no more. The button at the end of the row opens and closes it, and a click on a tab opens it too. In a new browser the System bar is open and the Results bar is closed. The Results bar opens by itself when something arrives that is shown nowhere else, such as the plot of a time-domain run, eigenvalues or a comparison of engines. A power flow shows on the diagram, so it only brings the **Power flow** tab forward and leaves a closed bar closed.
+The two bars under the diagram open and close separately. A closed bar is its row of tabs and no more. The button at the end of the row opens and closes it, and a click on a tab opens it too. In a window too narrow for all the tabs of a bar, two arrows at the end of its row bring the others into view. In a new browser the System bar is open and the Results bar is closed. The Results bar opens by itself when something arrives that is shown nowhere else, such as the plot of a time-domain run, eigenvalues or a comparison of engines. A power flow shows on the diagram, so it only brings the **Power flow** tab forward and leaves a closed bar closed.
 
 Dividers between the areas can be dragged to resize them. A bar dragged all the way down closes to its tabs. An open one is never lower than a table needs for its bar, its heading and two rows, in a window of any height.
 
-To give the diagram room, `Ctrl+B` hides the left sidebar, `Ctrl+\` the right sidebar, `Ctrl+J` the System bar and `Ctrl+Shift+J` the Results bar (`Cmd` instead of `Ctrl` on a Mac). The commands and tooltips call the right sidebar the inspector. `Ctrl+Shift+L` switches between the light and the dark theme.
+To give the diagram room, `Ctrl+B` hides the left sidebar, `Ctrl+\` the right sidebar, `Ctrl+J` the System bar and `Ctrl+Shift+J` the Results bar (`Cmd` instead of `Ctrl` on a Mac). `Ctrl+Shift+L` switches between the light and the dark theme.
 
 ## Top bar
 
@@ -27,7 +27,7 @@ To give the diagram room, `Ctrl+B` hides the left sidebar, `Ctrl+\` the right si
 
 **Edit** has **Undo** and **Redo** for the edits made before a run and for the arrangement of the diagram, **Reload from file**, which discards the edits, and the switch to Edit mode for changing controller parameters.
 
-**Run** starts a routine in the open session. Each entry that says Run runs: **Run power flow (PF)**, **Run time-domain simulation (TDS)**, **Run eigenvalue analysis (EIG)**, **Run continuation power flow (CPF)** and **Run state estimation (SE)** open the Analysis tab on that analysis and start it, as its own Run button does. One that cannot run yet says why in a notice. The eigenvalue analysis is greyed out, with what to do first under its name, until a power flow of a case with dynamic models has converged; the command palette lists it the same way. **Parameter sweep...** and **CPF QV curve of a bus...** need something picked first, and open the place where that is done. **Run again** (`Ctrl+Enter`) names the routine that ran last and starts it once more. The menu also opens the run history.
+**Run** starts a routine in the open session. Each entry that says Run runs: **Run power flow (PF)**, **Run time-domain simulation (TDS)**, **Run eigenvalue analysis (EIG)**, **Run continuation power flow (CPF)** and **Run state estimation (SE)** open the Analysis tab on that analysis and start it, as its own Run button does. One that cannot run yet says why in a notice. The eigenvalue analysis is greyed out, with what to do first under its name, until a power flow of a case with dynamic models has converged; the command palette lists it the same way. **Parameter sweep…** and **CPF QV curve of a bus…** need something picked first, and open the place where that is done. **Run again** (`Ctrl+Enter`) names the routine that ran last and starts it once more. The menu also opens the run history.
 
 While a time-domain run goes, the middle of the bar has a red **Stop run** button and a badge with the simulated time. `Esc` stops the run too. Afterwards the badge says how it ended (`Done at t=10.00`), and the button reads **Reset run**, which reloads the case so that you can change it and run again.
 
@@ -235,7 +235,7 @@ Finished runs of the open session and the kept power flows are stored in the bro
 
 ### Exporting a case for another engine
 
-**Export for another engine**, in the Workspace menu and in the **Save system as** dialog, writes the case as it is now into the workspace, in a format you pick: ANDES's Excel workbook or JSON, PSS/E RAW and DYR, MATPOWER, a pandapower network, a VeraGrid grid, or TENSA's own case document. Each says which engines open it. The one that is picked also lists **What it keeps** and **What it leaves out**; a MATPOWER file, for one, has no dynamic models.
+**Export for another engine**, in the Export and Workspace menus and in the **Save system as** dialog, writes the case as it is now into the workspace, in a format you pick: ANDES's Excel workbook or JSON, PSS/E RAW and DYR, MATPOWER, a pandapower network, a VeraGrid grid, or TENSA's own case document. Each says which engines open it. The one that is picked also lists **What it keeps** and **What it leaves out**; a MATPOWER file, for one, has no dynamic models.
 
 The dialog proposes a name from the open case (`ieee14_full-copy`), says which files it will write, and asks before it replaces one. After **Export** it stays open and lists what this case had that the file does not hold. The case you have open does not change. You do not need an export to run an analysis on another engine: the Analysis tab translates the case for you.
 

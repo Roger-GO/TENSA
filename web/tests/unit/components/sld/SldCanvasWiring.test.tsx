@@ -424,7 +424,7 @@ describe('a draft that is dragged onto a bus', () => {
       'PV generator 4 is not on a bus yet',
       expect.objectContaining({
         description:
-          'Pick its bus in its form in the Inspector, or drag it onto the bar or the name of a bus.',
+          'Pick its bus in its form in the Properties tab, or drag it onto the bar or the name of a bus.',
         action: expect.objectContaining({ label: 'Pick a bus' }),
       }),
     );
@@ -560,7 +560,7 @@ describe('a line or a transformer drawn from one bus to another', () => {
     expect(drafts()).toEqual([
       expect.objectContaining({ id: 'draft-1', kind: 'Line', values: { bus1: '1', bus2: '4' } }),
     ]);
-    // Drawn as the dashed branch it will be, picked, with its form in the Inspector.
+    // Drawn as the dashed branch it will be, picked, with its form in the Properties tab.
     const id = draftBranchEdgeId('draft-1');
     await waitFor(() => expect(edge(id)).toBeDefined());
     expect(edge(id)).toMatchObject({ source: '1', target: '4', data: { draft: true } });

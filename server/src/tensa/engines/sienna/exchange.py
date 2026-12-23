@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from tensa.core.errors import AndesAppError
+from tensa.engines.doc_raw import RAW_HOLDS_NO
 from tensa.engines.exchange import (
     Exchange,
     as_disturbance,
@@ -41,6 +42,7 @@ def export_exchange(state: SiennaState, directory: str) -> dict[str, Any]:
         temporary = target / ".exchange.dyr.tmp"
         temporary.write_bytes(dyr_bytes)
         os.replace(temporary, dyr)
+        notes = [note for note in notes if note != RAW_HOLDS_NO["dynamics"]]
 
     has_events = bool(document.events) or any(
         event.source == "case" for event in state.topology().events

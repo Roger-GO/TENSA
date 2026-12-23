@@ -631,7 +631,9 @@ async def load_side_case(
         )
         said = answer.get("notes") if isinstance(answer, dict) else None
         side.notes = [str(note) for note in said] if isinstance(said, list) else []
-        if files.exchanged:
+        # An engine that is given the whole exchange says itself what it could not take of
+        # it: it may never read the file these notes are about.
+        if files.exchanged and files.op == "load_case":
             wrote = "matpower_notes" if str(files.arguments.get("path", "")).endswith(".m") else "notes"
             side.notes = [*(str(note) for note in exchange.get(wrote, [])), *side.notes]
         side.names = await _names_of_side(manager, home_id, engine, files, exchange, side)
@@ -890,7 +892,7 @@ def _problem(exc: Exception) -> dict[str, Any]:
             if isinstance(mapped.detail, dict)
             else {"detail": str(mapped.detail)}
         )
-        return {
+        return worker_detail | {
             "status": mapped.status_code,
             "category": exc.category,
             "detail": worker_detail.get("detail", exc.detail),

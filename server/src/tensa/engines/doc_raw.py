@@ -261,6 +261,36 @@ def format_defaults(document: CaseDocument, form: str) -> list[str]:
     ]
 
 
+#: What a RAW file has no place for, by the part of the case. The dynamics go in a .dyr
+#: file beside it, so whoever writes one takes that sentence out.
+RAW_HOLDS_NO = {
+    "dynamics": "A RAW file holds no dynamic model records; the dynamics are not written.",
+    "events": "A RAW file holds no time-domain events; the case events are not written.",
+    "series": "A RAW file holds no time series profiles; the series are not written.",
+    "costs": "A RAW file holds no generator cost curves; the costs are not written.",
+}
+
+#: How the note on the charging of transformers begins. An engine that puts the charging
+#: back where it belongs takes the note out.
+RAW_CHARGING = (
+    "A RAW transformer record holds no charging, so that of these transformers is "
+    "written as fixed shunts at their two buses"
+)
+
+
+def beyond_the_network(document: CaseDocument) -> list[str]:
+    """The parts of the case that a file of the network alone leaves out."""
+    held = {
+        "dynamics": bool(document.dynamics),
+        "events": bool(document.events),
+        "series": document.series is not None,
+        "costs": any(
+            unit.op is not None and unit.op.cost is not None for unit in document.generators
+        ),
+    }
+    return [part for part in RAW_HOLDS_NO if held[part]]
+
+
 def voltage_limits(bus: BusRecord, no_limit_as_zero: bool) -> tuple[float, float]:
     """The highest and the lowest voltage of a bus row, in RAW and in MATPOWER.
 
@@ -422,19 +452,15 @@ def write_raw_document(
             "Reading this file back shows those defaults as stated limits; they were not in the case."
         )
     if charged:
-        notes.append(
-            "A RAW transformer record holds no charging, so that of these transformers is "
-            "written as fixed shunts at their two buses: " + ", ".join(charged)
-        )
-    if document.dynamics:
-        notes.append("A RAW file holds no dynamic model records; the dynamics are not written.")
-    if document.events:
-        notes.append("A RAW file holds no time-domain events; the case events are not written.")
-    if document.series is not None:
-        notes.append("A RAW file holds no time series profiles; the series are not written.")
-    if any(generator.op is not None and generator.op.cost is not None for generator in document.generators):
-        notes.append("A RAW file holds no generator cost curves; the costs are not written.")
+        notes.append(f"{RAW_CHARGING}: " + ", ".join(charged))
+    notes.extend(RAW_HOLDS_NO[part] for part in beyond_the_network(document))
     return notes
 
 
-__all__ = ["voltage_limits", "write_raw_document"]
+__all__ = [
+    "RAW_CHARGING",
+    "RAW_HOLDS_NO",
+    "beyond_the_network",
+    "voltage_limits",
+    "write_raw_document",
+]

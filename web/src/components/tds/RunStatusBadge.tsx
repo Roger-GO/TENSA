@@ -79,7 +79,7 @@ function pickAppearance(run: RunRecord): BadgeAppearance {
       };
     case 'aborted':
       return {
-        label: `Aborted at t=${run.tCurrent.toFixed(2)}`,
+        label: `Stopped at t=${run.tCurrent.toFixed(2)}`,
         tone: 'border-warning/40 bg-warning/10 text-foreground',
         pulse: false,
       };
@@ -96,7 +96,7 @@ function pickAppearance(run: RunRecord): BadgeAppearance {
           pulse: false,
           title:
             run.errorReason ??
-            `Simulation halted before tf=${run.tf} — the solver did not converge.`,
+            `Simulation halted before tf=${run.tf}: the solver did not converge.`,
         };
       }
       return {

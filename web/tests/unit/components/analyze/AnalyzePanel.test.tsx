@@ -255,7 +255,7 @@ describe('<AnalyzePanel />', () => {
 
   // ---- Run-readiness gates (v2.0 polish, Unit 4) -----------------------
 
-  it('Run EIG is disabled with "Run PFlow first" tooltip when no PF result is present', async () => {
+  it('Run EIG is disabled with "Run the power flow first" tooltip when no PF result is present', async () => {
     useAnalyzeStore.getState().setSubMode('eig');
     // Baseline already has no PF result.
     render(withQueryClient(<AnalyzePanel />));
@@ -263,19 +263,19 @@ describe('<AnalyzePanel />', () => {
     expect(button).toBeDisabled();
     await userEvent.hover(button.parentElement!);
     const matches = await screen.findAllByText(
-      /Run PFlow first; EIG requires a converged operating point/i,
+      /Run the power flow first; EIG requires a converged operating point/i,
     );
     expect(matches.length).toBeGreaterThan(0);
   });
 
-  it('Run CPF is disabled with the CPF-specific "Run PFlow first" tooltip', async () => {
+  it('Run CPF is disabled with the CPF-specific "Run the power flow first" tooltip', async () => {
     useAnalyzeStore.getState().setSubMode('cpf');
     render(withQueryClient(<AnalyzePanel />));
     const button = screen.getByTestId('analyze-run-cpf');
     expect(button).toBeDisabled();
     await userEvent.hover(button.parentElement!);
     const matches = await screen.findAllByText(
-      /Run PFlow first; CPF requires a converged operating point/i,
+      /Run the power flow first; CPF requires a converged operating point/i,
     );
     expect(matches.length).toBeGreaterThan(0);
   });
@@ -308,19 +308,19 @@ describe('<AnalyzePanel />', () => {
     expect(matches.length).toBeGreaterThan(0);
   });
 
-  it('Run SE is disabled with "Run PFlow first" when PF has not run', async () => {
+  it('Run SE is disabled with "Run the power flow first" when PF has not run', async () => {
     useAnalyzeStore.getState().setSubMode('se');
     render(withQueryClient(<AnalyzePanel />));
     const button = screen.getByTestId('analyze-se-run');
     expect(button).toBeDisabled();
     await userEvent.hover(button.parentElement!);
     const matches = await screen.findAllByText(
-      /Run PFlow first; SE requires a converged operating point/i,
+      /Run the power flow first; SE requires a converged operating point/i,
     );
     expect(matches.length).toBeGreaterThan(0);
   });
 
-  it('Generate Measurements is disabled with a "Run PFlow first" tooltip when PF has not run', async () => {
+  it('Generate Measurements is disabled with a "Run the power flow first" tooltip when PF has not run', async () => {
     // SE measurements derive from a converged operating point, so the
     // Generate button must surface the prerequisite BEFORE the click (it
     // used to enable in pre-setup and only 409 afterwards).
@@ -330,7 +330,7 @@ describe('<AnalyzePanel />', () => {
     expect(button).toBeDisabled();
     await userEvent.hover(button.parentElement!);
     const matches = await screen.findAllByText(
-      /Run PFlow first; SE requires a converged operating point/i,
+      /Run the power flow first; SE requires a converged operating point/i,
     );
     expect(matches.length).toBeGreaterThan(0);
   });
@@ -737,7 +737,7 @@ describe('<AnalyzePanel />', () => {
 
       // The summary is in the Run button's row, and the note follows it.
       const summary = await screen.findByTestId('cpf-summary');
-      expect(summary).toHaveTextContent('3 steps; max lambda = 247.2766');
+      expect(summary).toHaveTextContent('3 steps, max lambda = 247.2766');
       expect(summary.parentElement).toContainElement(screen.getByTestId('analyze-run-cpf'));
       expect(screen.getByTestId('cpf-step-limit-note')).toHaveTextContent(
         'The run used all of its 500 steps and stopped at λ = 247.2766, before it reached the nose.',
@@ -783,7 +783,7 @@ describe('<AnalyzePanel />', () => {
         type: 'about:blank',
         title: 'Prerequisite not met',
         status: 409,
-        detail: 'Run PFlow first.',
+        detail: 'Run the power flow first.',
         // no `recovery` field — legacy body during the staged rollout.
       });
       useAnalyzeStore.getState().setSubMode('eig');
@@ -1385,7 +1385,9 @@ describe('<AnalyzePanel /> run-readiness notes', () => {
     useAnalyzeStore.getState().setSubMode('eig');
     render(withQueryClient(<AnalyzePanel />));
     const note = screen.getByTestId('analyze-run-eig-hint');
-    expect(note).toHaveTextContent('Run PFlow first; EIG requires a converged operating point.');
+    expect(note).toHaveTextContent(
+      'Run the power flow first; EIG requires a converged operating point.',
+    );
     expect(screen.getByTestId('analyze-run-eig')).toHaveAttribute(
       'aria-describedby',
       'analyze-run-eig-hint',
@@ -1451,7 +1453,7 @@ describe('<AnalyzePanel /> run-readiness notes', () => {
     useAnalyzeStore.getState().setSubMode('cpf');
     render(withQueryClient(<AnalyzePanel />));
     expect(screen.getByTestId('analyze-run-cpf-hint')).toHaveTextContent(
-      'Run PFlow first; CPF requires a converged operating point.',
+      'Run the power flow first; CPF requires a converged operating point.',
     );
     expect(screen.getByTestId('analyze-run-cpf')).toHaveAttribute(
       'aria-describedby',
@@ -1463,7 +1465,7 @@ describe('<AnalyzePanel /> run-readiness notes', () => {
     useAnalyzeStore.getState().setSubMode('se');
     render(withQueryClient(<AnalyzePanel />));
     expect(screen.getByTestId('analyze-se-run-hint')).toHaveTextContent(
-      'Run PFlow first; SE requires a converged operating point.',
+      'Run the power flow first; SE requires a converged operating point.',
     );
     expect(screen.getByTestId('analyze-se-run')).toHaveAttribute(
       'aria-describedby',

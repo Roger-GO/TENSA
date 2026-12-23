@@ -122,6 +122,8 @@ export interface AnalysisProblem {
   category?: string;
   detail: string;
   recovery?: unknown;
+  /** The dynamic models of the case the engine does not have, when that is the problem. */
+  unsupported?: { model: string; bus: string; id: string }[];
 }
 
 export type AnalysisOutcome = Omit<Schemas['AnalysisOutcome'], 'document' | 'problem'> & {
