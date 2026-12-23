@@ -16,7 +16,7 @@ from tensa.engines.case_doc import CaseDocument
 from tensa.engines.loading import loading_pct
 from tensa.engines.reactive_split import split_evenly
 from tensa.engines.routines import Answer
-from tensa.engines.veragrid.routines.contingency import _bridges
+from tensa.engines.veragrid.grid import splitting_branches
 from tensa.engines.veragrid.static import _positions, _rate
 
 _METHOD = (
@@ -250,7 +250,7 @@ class _Outages:
 
     def __init__(self, transfer: _Transfer) -> None:
         self.transfer = transfer
-        split = _bridges(transfer.grid)
+        split = splitting_branches(transfer.grid)
         self.taken = [
             i for i, branch in enumerate(transfer.branches) if branch.active and id(branch) not in split
         ]

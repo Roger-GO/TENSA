@@ -277,3 +277,20 @@ def build_grid(
 
 
 __all__ = ["build_grid"]
+
+
+def splitting_branches(grid: Any) -> set[int]:
+    """The branches (by ``id``) whose loss alone splits the network."""
+    import networkx as nx
+
+    graph = nx.MultiGraph()
+    for branch in grid.get_branches():
+        first, second = branch.bus_from, branch.bus_to
+        if branch.active and first.active and second.active and first is not second:
+            graph.add_edge(id(first), id(second), key=id(branch))
+    simple = nx.Graph(graph)
+    return {
+        next(iter(graph[first][second]))
+        for first, second in nx.bridges(simple)
+        if graph.number_of_edges(first, second) == 1
+    }
