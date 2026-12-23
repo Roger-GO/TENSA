@@ -9,7 +9,7 @@ import type { AnalysisRoutine } from '@/api/analysisTypes';
 import { useStopAnalysis } from '@/api/queries';
 import { Button } from '@/components/ui/button';
 import { engineLabel } from '@/lib/engines';
-import { useAnalysesStore, type RunningAnalysis } from '@/store/analyses';
+import { STOPPED, useAnalysesStore, type RunningAnalysis } from '@/store/analyses';
 
 function duration(seconds: number): string {
   return seconds < 60
@@ -31,7 +31,7 @@ function Elapsed({ since }: { since: number }) {
 
 function Running({ routine, activity }: { routine: AnalysisRoutine; activity: RunningAnalysis }) {
   const stop = useStopAnalysis();
-  const stopping = stop.isPending || stop.isSuccess;
+  const stopping = stop.isPending || activity.stopped;
   return (
     <div className="text-muted-foreground flex flex-col gap-1 text-xs">
       <ul role="status" data-testid="analysis-run-status">
@@ -74,13 +74,28 @@ export function RunStatus({ routine }: { routine: AnalysisRoutine }) {
   const run = useAnalysesStore((s) => s.runs[routine]);
   if (activity?.state === 'running')
     return <Running key={activity.id} routine={routine} activity={activity} />;
+  if (activity?.state === 'stopped')
+    return (
+      <p role="status" data-testid="analysis-run-status" className="text-muted-foreground text-xs">
+        Stopped before any engine answered.
+      </p>
+    );
   if (activity !== undefined || run === undefined || run.stale) return null;
   return (
     <ul role="status" data-testid="analysis-run-status" className="text-muted-foreground text-xs">
       {run.response.outcomes.map((outcome) => (
-        <li key={outcome.engine} className={outcome.ran ? undefined : 'text-danger'}>
+        <li
+          key={outcome.engine}
+          className={
+            outcome.ran || outcome.problem?.category === STOPPED ? undefined : 'text-danger'
+          }
+        >
           {engineLabel(outcome.engine)}:{' '}
-          {outcome.ran ? `done in ${outcome.seconds.toFixed(1)} s` : 'failed'}
+          {outcome.ran
+            ? `done in ${outcome.seconds.toFixed(1)} s`
+            : outcome.problem?.category === STOPPED
+              ? 'stopped'
+              : 'failed'}
         </li>
       ))}
     </ul>

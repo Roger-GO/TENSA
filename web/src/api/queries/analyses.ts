@@ -110,6 +110,7 @@ export function useStopAnalysis(): UseMutationResult<void, Error, AnalysisRoutin
       if (job === undefined) throw new Error('The server has no such run going.');
       await andesClient.delete<void>(`${path}/${encodeURIComponent(job.id)}`, options);
     },
+    onSuccess: (_, routine) => useAnalysesStore.getState().stopped(routine),
   });
 }
 

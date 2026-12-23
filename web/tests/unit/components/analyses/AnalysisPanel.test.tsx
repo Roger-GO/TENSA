@@ -470,7 +470,8 @@ describe('a run', () => {
   });
 
   it('is stopped by its job', async () => {
-    post.mockImplementation(() => new Promise(() => undefined));
+    let answer: (value: unknown) => void = () => undefined;
+    post.mockImplementation(() => new Promise((resolve) => (answer = resolve as never)));
     del.mockResolvedValue(undefined as never);
     renderPanel();
     await pick('contingency');
@@ -485,6 +486,12 @@ describe('a run', () => {
     await waitFor(() => expect(del).toHaveBeenCalled());
     expect(del.mock.calls.map(([path]) => path)).toEqual(['/sessions/sess-1/jobs/mine']);
     expect(runStatus()).toHaveTextContent('Sienna: stopping');
+    // The server ends the worker, whose error is not the user's to read.
+    const problem = { status: 500, category: 'WorkerDiedError', detail: 'Out of memory?' };
+    const outcome = { engine: 'sienna', ran: false, seconds: 1, document: null, problem };
+    await act(async () => answer({ routine: 'contingency', outcomes: [outcome], comparisons: [] }));
+    expect(runStatus()).toHaveTextContent('Stopped before any engine answered.');
+    expect(useAnalysesStore.getState().runs.contingency).toBeUndefined();
   });
 
   it('drops the answer for a case that was closed meanwhile', async () => {
