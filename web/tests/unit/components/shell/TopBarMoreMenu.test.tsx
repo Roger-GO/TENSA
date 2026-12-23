@@ -96,7 +96,7 @@ describe('<TopBarMoreMenu />', () => {
       'Open run history' + 'G then H',
       'Toggle dark mode' + 'Ctrl+Shift+L',
       'Toggle left sidebar' + 'Ctrl+B',
-      'Toggle inspector' + 'Ctrl+\\',
+      'Toggle right sidebar' + 'Ctrl+\\',
       'Toggle System bar' + 'Ctrl+J',
       'Toggle Results bar' + 'Ctrl+Shift+J',
       'Toggle results view' + 'Ctrl+Shift+M',

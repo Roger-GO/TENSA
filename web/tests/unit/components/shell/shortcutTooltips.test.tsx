@@ -55,7 +55,7 @@ const CASES: ReadonlyArray<{
     name: 'inspector',
     testId: 'top-bar-toggle-inspector',
     ui: () => <InspectorToggle />,
-    text: 'Hide inspector',
+    text: 'Hide right sidebar',
     mac: '⌘\\',
     other: 'Ctrl+\\',
   },

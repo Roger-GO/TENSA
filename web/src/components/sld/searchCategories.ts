@@ -13,6 +13,7 @@
  */
 import { subKindForControllerClass, type ControllerSubKind } from '@/lib/controllers';
 import type { UnitRole } from '@/lib/generatingUnits';
+import { midSentence } from '@/lib/midSentence';
 import { DYNAMIC_GENERATOR_KINDS } from '@/lib/topology';
 
 export type SearchCategory =
@@ -208,7 +209,7 @@ export function categoryFilterLabel(category: SearchCategory): string {
 export function categoryCount(category: SearchCategory, count: number): string {
   const { label, plural } = SEARCH_CATEGORIES[category];
   if (count !== 1) return `${count} ${plural}`;
-  return `1 ${label === label.toUpperCase() ? label : label.toLowerCase()}`;
+  return `1 ${midSentence(label)}`;
 }
 
 /** `a, b or c`, or with `and`. */

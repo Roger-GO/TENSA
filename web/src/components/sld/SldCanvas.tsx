@@ -1284,17 +1284,17 @@ function SldCanvasInner({
       if (ends === undefined) {
         toast.success(`Draft ${name} connected to bus ${bus}`, {
           description:
-            'It stands by that bus, on a dashed connector, until it is in the system: fill in what its form in the Inspector still asks for and press Add to system.',
+            'It stands by that bus, on a dashed connector, until it is in the system: fill in what its form in the Properties tab still asks for and press Add to system.',
         });
       } else if (ends.from !== null && ends.to !== null) {
         toast.success(`Draft ${name} runs from bus ${ends.from} to bus ${ends.to}`, {
           description:
-            'It is drawn dashed until it is in the system: fill in what its form in the Inspector still asks for and press Add to system.',
+            'It is drawn dashed until it is in the system: fill in what its form in the Properties tab still asks for and press Add to system.',
         });
       } else {
         toast.success(`Draft ${name} starts at bus ${bus}`, {
           description:
-            'Drop it on the bus it goes to, or pick that bus in its form in the Inspector, and it is drawn as a line between the two.',
+            'Drop it on the bus it goes to, or pick that bus in its form in the Properties tab, and it is drawn as a line between the two.',
         });
       }
       return true;
@@ -2479,7 +2479,7 @@ function SldCanvasInner({
       const noun = BRANCH_NOUN[drawingModel];
       toast.success(`Draft ${noun} drawn from bus ${from} to bus ${to}`, {
         description:
-          'It is dashed until it is in the system: fill in what its form in the Inspector still asks for and press Add to system. No run sees it before that.',
+          'It is dashed until it is in the system: fill in what its form in the Properties tab still asks for and press Add to system. No run sees it before that.',
         duration: 8_000,
       });
     },
@@ -2501,7 +2501,7 @@ function SldCanvasInner({
         if (draft === undefined || !connectsToBus(draftFields(draft, schema))) {
           toast.info(`${capitalised(wiredName(node))} is not connected to a bus`, {
             description:
-              'What it acts on is picked in its form in the Inspector. It stays where it stands on the diagram.',
+              'What it acts on is picked in its form in the Properties tab. It stays where it stands on the diagram.',
           });
           return;
         }
@@ -2762,8 +2762,8 @@ function SldCanvasInner({
           description: [
             moved === '' ? '' : `It was placed in the nearest free place. ${moved}`,
             fields.length > 1
-              ? 'Pick the two buses it runs between in its form in the Inspector, or drag it onto the bar of the bus it starts at.'
-              : 'Pick its bus in its form in the Inspector, or drag it onto the bar or the name of a bus.',
+              ? 'Pick the two buses it runs between in its form in the Properties tab, or drag it onto the bar of the bus it starts at.'
+              : 'Pick its bus in its form in the Properties tab, or drag it onto the bar or the name of a bus.',
           ]
             .filter((part) => part !== '')
             .join(' '),

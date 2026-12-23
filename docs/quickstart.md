@@ -52,7 +52,7 @@ The **Results** bar opens on its **Plot** tab: the bus voltages dip when the fau
 
 ## 5. Keep what you did
 
-The **Export** menu in the top bar saves a self-contained HTML report of the runs, a reproducibility bundle, or a snapshot. **Workspace** has **Save system as** to write the case back to a file, and **Export for another engine** to write it in the format of any engine. The [UI tour](ui-tour.md) covers each of them.
+The **Export** menu in the top bar saves a self-contained HTML report of the runs, a reproducibility bundle, or a snapshot. It also has **Export for another engine**, which writes the case in the format of any engine. **Workspace** has **Save system as** to write the case back to a file. The [UI tour](ui-tour.md) covers each of them.
 
 ## The same from a script
 

@@ -266,7 +266,7 @@ describe('<Sweep />', () => {
     render(withQueryClient(<Sweep />));
     expect(screen.getByTestId('analyze-run-eig-sweep')).toBeDisabled();
     expect(screen.getByTestId('analyze-run-eig-sweep-hint')).toHaveTextContent(
-      'Run PFlow first; EIG requires a converged operating point.',
+      'Run the power flow first; EIG requires a converged operating point.',
     );
   });
 

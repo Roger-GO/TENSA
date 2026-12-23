@@ -105,7 +105,7 @@ function SummaryCard({ selection, topology, pflowRunning, onChangeCase }: Summar
           className="text-foreground truncate font-mono text-sm font-medium"
           data-testid="case-nav-loaded-name"
         >
-          {isBlank ? '— blank —' : (openName ?? '')}
+          {isBlank ? 'Blank system' : (openName ?? '')}
         </p>
         {/* How big it is, as the example cases say before it is opened: the buses are the
             count a first look at a case wants (the generators are counted twice once a case has

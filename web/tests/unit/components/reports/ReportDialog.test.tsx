@@ -10,7 +10,7 @@
  * - Happy path: with a converged PF result on the session, the dialog
  *   fires the GET, renders the plain-text body + structured tables.
  * - Empty state: with NO PF result on the session, the dialog renders
- *   the "Run PFlow first" hint per tab without firing a network call.
+ *   the "Run the power flow first" hint per tab without firing a network call.
  * - Tab switch: clicking the TDS tab fires the GET against the TDS
  *   route only after the user has switched.
  */
@@ -299,7 +299,7 @@ describe('<ReportDialog /> — happy path', () => {
 
 describe('<ReportDialog /> — error path', () => {
   it('treats a 409 as the empty state with the substrate detail message', async () => {
-    fetchSpy.mockResolvedValue(makeProblemResponse(409, 'Run PFlow first.'));
+    fetchSpy.mockResolvedValue(makeProblemResponse(409, 'Run the power flow first.'));
     seedConvergedPflow();
     useReportDialogStore.getState().openDialog('pflow');
     render(withQueryClient(<ReportDialog />));

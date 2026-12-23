@@ -422,7 +422,7 @@ describe('useRunReadiness — PF prerequisite (pre-PF)', () => {
     (routine) => {
       const { result } = renderReadiness(routine);
       expect(result.current.ready).toBe(false);
-      expect(result.current.disabledReason).toMatch(/Run PFlow first/);
+      expect(result.current.disabledReason).toMatch(/Run the power flow first/);
       expect(result.current.disabledReason).toMatch(/requires a converged operating point/);
       expect(result.current.recovery).toEqual({
         kind: 'open-pf',
@@ -454,7 +454,7 @@ describe('useRunReadiness — PF prerequisite (pre-PF)', () => {
     });
     const { result } = renderReadiness('eig');
     expect(result.current.ready).toBe(false);
-    expect(result.current.disabledReason).toMatch(/Run PFlow first/);
+    expect(result.current.disabledReason).toMatch(/Run the power flow first/);
   });
 
   it('PF and TDS themselves are NOT gated by the PF prerequisite', () => {
@@ -566,7 +566,9 @@ describe('useRunReadiness — sweep in progress', () => {
   it('falls back to no-progress text when the sweep record is missing', () => {
     useSweepStore.setState({ activeSweepId: 'sweep-orphan', sweeps: {} });
     const { result } = renderReadiness('eig');
-    expect(result.current.disabledReason).toBe('Sweep sweep-orphan in progress; wait or abort.');
+    expect(result.current.disabledReason).toBe(
+      'Sweep sweep-orphan in progress; wait for it or stop it.',
+    );
   });
 });
 
@@ -762,7 +764,7 @@ describe('runReadinessNow', () => {
     expect(runReadinessNow('pflow').ready).toBe(true);
     expect(runReadinessNow('cpf')).toMatchObject({
       ready: false,
-      disabledReason: 'Run PFlow first; CPF requires a converged operating point.',
+      disabledReason: 'Run the power flow first; CPF requires a converged operating point.',
     });
   });
 });

@@ -21,7 +21,7 @@
  *   - "Loading <file>…"                                   — a case load is in flight
  *   - "No case loaded."                                   — case.selection === null
  *   - "Connecting to substrate…"                          — sessionId === null
- *   - "Run PFlow first; <routine> requires a converged
+ *   - "Run the power flow first; <routine> requires a converged
  *      operating point."                                  — EIG/CPF/SE without PF
  *   - "Running EIG initialised the dynamic state; reload
  *      case to re-run PF."                                — PF after EIG
@@ -98,13 +98,13 @@ export interface RunReadiness {
 }
 
 /**
- * Display label for a routine — used inside the "Run PFlow first; <X>
+ * Display label for a routine — used inside the "Run the power flow first; <X>
  * requires a converged operating point." sentence.
  */
 function routineLabel(routine: RunRoutine): string {
   switch (routine) {
     case 'pflow':
-      return 'PFlow';
+      return 'power flow';
     case 'tds':
       return 'TDS';
     case 'eig':
@@ -277,7 +277,7 @@ function readinessFrom(routine: RunRoutine, inputs: ReadinessInputs): RunReadine
   // subsequent reason, then session, then routine-specific
   // prerequisites. This mirrors how a user thinks about the workflow
   // — "you can't run anything without a case" is a more useful tooltip
-  // than "Run PFlow first" when there's no case in the first place.
+  // than "Run the power flow first" when there's no case in the first place.
 
   // A slow load (the first load of a case generates code for its models)
   // leaves ``selection`` null until it lands; say so instead of "No case".
@@ -290,7 +290,7 @@ function readinessFrom(routine: RunRoutine, inputs: ReadinessInputs): RunReadine
     return ready(false, 'No case loaded.', null);
   }
   if (sessionId === null) {
-    return ready(false, 'Connecting to substrate…', null);
+    return ready(false, 'Connecting to the server…', null);
   }
 
   // Sweep-in-progress shadows every other run: the substrate holds a
@@ -300,7 +300,11 @@ function readinessFrom(routine: RunRoutine, inputs: ReadinessInputs): RunReadine
   if (activeSweepId !== null) {
     const sweep = sweeps[activeSweepId];
     const progress = sweep === undefined ? '' : ` (${sweep.iterations.length}/${sweep.total})`;
-    return ready(false, `Sweep ${activeSweepId} in progress${progress}; wait or abort.`, null);
+    return ready(
+      false,
+      `Sweep ${activeSweepId} in progress${progress}; wait for it or stop it.`,
+      null,
+    );
   }
 
   // Engine gate: a routine the session's engine does not have cannot run.
@@ -371,7 +375,7 @@ function readinessFrom(routine: RunRoutine, inputs: ReadinessInputs): RunReadine
     if (pflowLastRun === null || !pflowLastRun.converged) {
       return ready(
         false,
-        `Run PFlow first; ${routineLabel(routine)} requires a converged operating point.`,
+        `Run the power flow first; ${routineLabel(routine)} requires a converged operating point.`,
         { kind: 'open-pf', label: 'Run power flow' },
       );
     }

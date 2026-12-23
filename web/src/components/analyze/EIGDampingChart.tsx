@@ -63,7 +63,9 @@ export function EIGDampingChart({ className, result: resultProp }: EIGDampingCha
           className,
         )}
       >
-        {result === null ? 'No EIG result yet.' : 'No damping ratios — case has no dynamic states.'}
+        {result === null
+          ? 'No EIG result yet.'
+          : 'No damping ratios: the case has no dynamic states.'}
       </div>
     );
   }
@@ -89,7 +91,7 @@ export function EIGDampingChart({ className, result: resultProp }: EIGDampingCha
         )}
       >
         <span>
-          Damping ratios — {barCount} of {result.mode_count} bars
+          Damping ratios: {barCount} of {result.mode_count} bars
           {result.mode_count > MAX_VISIBLE_BARS ? ` (capped at first ${MAX_VISIBLE_BARS})` : ''}
           {selectedModeId !== null ? ` · selected mode ${selectedModeId}` : ''}
         </span>

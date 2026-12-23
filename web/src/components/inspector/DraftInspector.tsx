@@ -187,7 +187,7 @@ export function DraftInspector({ draft, caseKey, className }: DraftInspectorProp
             if (nodeId !== null) useSldStore.getState().setSelectedNodeId(nodeId, 'diagram');
           }
           toast.success(`Added to the system: ${name}`, {
-            description: `It is an element of the system now, selected in the Inspector. ${UNDO} takes the add back.`,
+            description: `It is an element of the system now, selected in the Properties tab. ${UNDO} takes the add back.`,
           });
         },
         onError: (err) => {

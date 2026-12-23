@@ -528,9 +528,8 @@ export function CPFCurveChart({
         )}
       >
         <span>
-          CPF {result.mode === 'qv' ? 'QV-curve' : 'PV-curve / nose-curve'} —{' '}
-          {result.lambdas.length} steps, max {result.mode === 'qv' ? 'Q' : 'lambda'} ={' '}
-          {result.max_lam.toFixed(4)}
+          CPF {result.mode === 'qv' ? 'QV-curve' : 'PV-curve / nose-curve'}: {result.lambdas.length}{' '}
+          steps, max {result.mode === 'qv' ? 'Q' : 'lambda'} = {result.max_lam.toFixed(4)}
           {!result.truncated ? null : atTarget ? (
             ' (at the target)'
           ) : (

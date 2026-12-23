@@ -634,7 +634,7 @@ export function EIGScatter({ result: resultProp, className }: EIGScatterProps) {
     >
       <div className="border-border text-muted-foreground flex items-center justify-between gap-3 border-b px-2.5 py-1.5 text-[11px]">
         <span className="tabular-nums">
-          Eigenvalue scatter — {points.length} of {result.mode_count} visible{' '}
+          Eigenvalue scatter: {points.length} of {result.mode_count} visible{' '}
           {showingAll ? (
             '(all modes)'
           ) : (
@@ -862,7 +862,7 @@ export function EIGScatter({ result: resultProp, className }: EIGScatterProps) {
             textAnchor="middle"
             className="fill-muted-foreground text-[10px]"
           >
-            All modes hidden by the poorly-damped filter — use “All modes” to show them.
+            All modes are hidden by the poorly-damped filter. Use “All modes” to show them.
           </text>
         ) : null}
         <g clipPath="url(#eig-scatter-plot-area)">

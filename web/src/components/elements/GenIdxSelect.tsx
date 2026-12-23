@@ -84,7 +84,7 @@ export function GenIdxSelect({
           .join(', ');
         return (
           <option key={g.idx} value={g.idx}>
-            {g.kind}-{g.idx} — {g.name}
+            {g.kind}-{g.idx}: {g.name}
             {where === '' ? '' : ` (${where})`}
           </option>
         );

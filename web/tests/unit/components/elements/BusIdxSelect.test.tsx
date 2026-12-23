@@ -80,9 +80,9 @@ describe('<BusIdxSelect />', () => {
     const options = Array.from(select.querySelectorAll('option'));
     expect(options.length).toBe(4);
     expect(options[0]?.textContent).toMatch(/Pick a bus/i);
-    expect(options[1]?.textContent).toContain('1 — BUS1');
-    expect(options[2]?.textContent).toContain('2 — BUS2');
-    expect(options[3]?.textContent).toContain('9 — BUS9');
+    expect(options[1]?.textContent).toContain('1: BUS1');
+    expect(options[2]?.textContent).toContain('2: BUS2');
+    expect(options[3]?.textContent).toContain('9: BUS9');
   });
 
   it('adds what the form says about a bus after its name, and nothing to the others', () => {
@@ -94,9 +94,9 @@ describe('<BusIdxSelect />', () => {
     render(withQueryClient(<BusIdxSelect value="" onChange={() => {}} notes={notes} />));
     const options = Array.from(screen.getByTestId('bus-idx-select').querySelectorAll('option'));
     expect(options.slice(1).map((o) => [o.value, o.text])).toEqual([
-      ['1', '1 — BUS1'],
-      ['2', '2 — BUS2 (generator: PV 2)'],
-      ['9', '9 — BUS9 (generator: PV 7 used by GENROU_7)'],
+      ['1', '1: BUS1'],
+      ['2', '2: BUS2 (generator: PV 2)'],
+      ['9', '9: BUS9 (generator: PV 7 used by GENROU_7)'],
     ]);
   });
 

@@ -81,7 +81,7 @@ export function BusIdxSelect({
         const note = notes?.get(idx);
         return (
           <option key={idx} value={idx}>
-            {idx} — {b.name}
+            {idx}: {b.name}
             {note === undefined ? '' : ` (${note})`}
           </option>
         );

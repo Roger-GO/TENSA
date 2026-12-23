@@ -101,8 +101,8 @@ test('a run ends where it was told to, and is drawn beside the runs pinned befor
   // ---- the end time, from where a run is set up ----------------------------------
   await openAnalysis(page, 'tds');
   await expect(page.getByTestId('tds-config-panel')).toBeVisible();
-  await expect(page.getByLabel('tf — end time (s)')).toHaveValue('10');
-  await page.getByLabel('tf — end time (s)').fill('2');
+  await expect(page.getByLabel('End time (tf, s)')).toHaveValue('10');
+  await page.getByLabel('End time (tf, s)').fill('2');
 
   // ---- the record ends at 2 s, not at the mean of its last steps -------------------
   await runTds(page, 2);
@@ -123,7 +123,7 @@ test('a run ends where it was told to, and is drawn beside the runs pinned befor
   await page.getByTestId('run-tds-button').click();
   await expect(page.getByTestId('run-tds-button')).toHaveText(/run tds/i, { timeout: 60_000 });
   await openAnalysis(page, 'tds');
-  await page.getByLabel('tf — end time (s)').fill('3');
+  await page.getByLabel('End time (tf, s)').fill('3');
   await runTds(page, 3);
 
   await expect(plot).toHaveAttribute('data-overlay-count', '2');
@@ -171,7 +171,7 @@ test('a run ends where it was told to, and is drawn beside the runs pinned befor
   // The page opens the case again by itself.
   await reloadWithCase(page);
   await openAnalysis(page, 'tds');
-  await page.getByLabel('tf — end time (s)').fill('1');
+  await page.getByLabel('End time (tf, s)').fill('1');
   await runTds(page, 1);
 
   await expect(plot).toHaveAttribute('data-overlay-count', '2');

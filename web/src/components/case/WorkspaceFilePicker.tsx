@@ -265,7 +265,7 @@ export function WorkspaceFilePicker({ className }: WorkspaceFilePickerProps) {
 
       {isServerError ? (
         <p className="text-muted-foreground text-xs">
-          Substrate error. Try again, or reload the page if the problem persists.
+          The server reported an error. Try again, or reload the page if the problem persists.
         </p>
       ) : null}
 

@@ -162,7 +162,7 @@ describe('<AddElementPanel /> while the topology is behind the case', () => {
     await waitFor(() => expect(idxInput()).toHaveValue('BESS_8'));
     const bus = screen.getByTestId('bus-idx-select') as HTMLSelectElement;
     expect(bus.options[bus.selectedIndex]?.text).toBe(
-      '4 — BUS4 (generator: PV 6 used by ESD1 BESS_7)',
+      '4: BUS4 (generator: PV 6 used by ESD1 BESS_7)',
     );
     expect(genSelect()).toHaveValue('');
     await user.click(screen.getByRole('button', { name: /add esd1/i }));

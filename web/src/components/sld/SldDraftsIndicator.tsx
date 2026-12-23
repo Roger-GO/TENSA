@@ -109,7 +109,7 @@ export function SldDraftsIndicator({
           <h2 className="text-foreground text-xs font-semibold">Drafts: not in the system yet</h2>
           <p className="text-muted-foreground text-[11px] leading-snug">
             Kept in this browser until they are added. Pick one to fill in its parameters in the
-            Inspector and add it to the system.
+            Properties tab and add it to the system.
           </p>
         </div>
         <ul role="list" className="flex max-h-64 flex-col gap-0.5 overflow-y-auto">

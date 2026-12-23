@@ -12,6 +12,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { midSentence } from '@/lib/midSentence';
 import { cn } from '@/lib/cn';
 
 /**
@@ -99,7 +100,7 @@ export function DynamicContentBadge({ compact = false, className }: DynamicConte
       ? [`${dynamicGenCount} synchronous machine${dynamicGenCount > 1 ? 's' : ''}`]
       : []),
     ...SUBKIND_ORDER.filter((k) => summary.bySubKind[k] > 0).map(
-      (k) => `${summary.bySubKind[k]} ${controllerSubKindLabel(k).toLowerCase()}`,
+      (k) => `${summary.bySubKind[k]} ${midSentence(controllerSubKindLabel(k))}`,
     ),
   ];
   const tooltip =
@@ -107,7 +108,7 @@ export function DynamicContentBadge({ compact = false, className }: DynamicConte
       ? 'Reading the case…'
       : state === 'dynamic'
         ? `Dynamic models: ${present.join(', ')}. TDS / EIG available.`
-        : 'No dynamic models — load a .dyr addfile via the case picker to enable TDS / EIG.';
+        : 'No dynamic models. Open the case with a .dyr file to run TDS or EIG.';
 
   const tone =
     state === 'dynamic'

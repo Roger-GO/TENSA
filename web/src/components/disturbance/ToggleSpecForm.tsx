@@ -187,7 +187,7 @@ export function ToggleSpecForm({
           </option>
           {devices.map((d) => (
             <option key={d.idx} value={d.idx}>
-              {d.idx} — {d.name}
+              {d.idx}: {d.name}
             </option>
           ))}
         </select>
@@ -200,7 +200,7 @@ export function ToggleSpecForm({
 
       <div className="flex flex-col gap-1">
         <label htmlFor="toggle-t" className="text-muted-foreground text-xs font-medium">
-          t — toggle time (s)
+          Toggle at (t, s)
         </label>
         <input
           id="toggle-t"

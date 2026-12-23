@@ -119,7 +119,7 @@ export function BundleImportDialogBody({ onClose }: BundleImportDialogBodyProps)
       <DialogTitle>Import reproducibility bundle</DialogTitle>
       <DialogDescription className="mt-2">
         Restore a case + disturbances + last TDS run from a colleague&apos;s ``.zip`` bundle. The
-        substrate validates the bundle against your workspace before committing; conflicts (case
+        server validates the bundle against your workspace before committing; conflicts (case
         already in workspace, ANDES version mismatch, missing addfile) are surfaced inline.
       </DialogDescription>
 
