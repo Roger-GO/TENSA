@@ -1,30 +1,34 @@
 """Pending disturbances of a Sienna session, in the neutral form of section
 6.4 of ``design/multiengine/spec.md``.
 
-The disturbance route's specs stay as they are; this module maps them onto the
-neutral kinds the Sienna engine stores (a ``Fault`` on a bus is ``bus_fault``;
-a ``Toggle`` on a line is ``branch_trip``, on a generator ``gen_trip``) and
-refuses what it cannot map, naming what the engine takes. At the start of a
-run the pending list becomes the JSON list ``tds_run_json`` takes, with bus
-numbers and ids from the key book.
+A disturbance comes in one of two forms. The specs of the disturbance route are
+mapped onto the neutral kinds (a ``Fault`` on a bus is ``bus_fault``; a
+``Toggle`` on a line is ``branch_trip``, on a generator ``gen_trip``), and what
+cannot be mapped is refused, naming what the engine takes. A disturbance of a
+study document (``study_doc.Disturbance``) is neutral as it comes
+(``from_study``). At the start of a run the pending list becomes the JSON list
+``tds_run_json`` takes, with bus numbers and ids from the key book.
 
-It also holds the islanding check of spec section 4: a ``NetworkSwitch`` takes
-a whole admittance matrix and PSID refuses one that splits the network, so a
-branch trip that would island the system is refused here, before the run.
-``islanded_buses`` is a pure function of the topology JSON; it imports no
-Julia and no engine.
+It also holds the islanding check of spec section 4: PSID cannot simulate a
+network that splits, so a branch trip that would island the system is refused
+here, before the run, against the network as it is at that time
+(``walk_switchings``): a branch that was closed again before counts as in. The
+checks are pure functions of the topology JSON and import no Julia and no
+engine.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from pydantic import ValidationError
+
 from tensa.core.disturbance import AlterSpec, FaultSpec, ToggleSpec
 from tensa.core.errors import DisturbanceValidationError
-from tensa.engines.keys import KeyBook
-
-NeutralKind = Literal["branch_trip", "bus_fault", "gen_trip"]
+from tensa.engines.keys import KeyBook, KeyEntry
+from tensa.engines.study_doc import Disturbance, StudyDocError
 
 # What a refusal names as the kinds the engine takes.
 _TAKES = (
@@ -41,12 +45,13 @@ class PendingDisturbance:
     """One disturbance a Sienna session holds for its next run.
 
     ``spec`` is the route's spec as accepted, so ``list_disturbances`` answers
-    exactly what was posted, as the ANDES wrapper's log does. ``neutral`` is
-    the section 6.4 form: ``kind``, the target's key (``bus`` for a fault),
-    and the times and values on the system base.
+    exactly what was posted, as the ANDES wrapper's log does; it is ``None``
+    for one that came in the neutral form. ``neutral`` is the section 6.4
+    form: ``kind``, the target's key (``bus`` for a fault), and the times and
+    values, powers in MW and MVAr.
     """
 
-    spec: FaultSpec | ToggleSpec
+    spec: FaultSpec | ToggleSpec | None
     neutral: dict[str, Any]
 
 
@@ -139,6 +144,160 @@ def to_pending(
     raise DisturbanceValidationError(f"{_TAKES}; it does not take an Alter")
 
 
+# What each kind acts on.
+_TARGETS = {
+    "branch_trip": "branch",
+    "branch_close": "branch",
+    "gen_trip": "generator",
+    "setpoint": "generator",
+    "load_step": "load",
+}
+
+# What a ``set`` can change during a run, by what it acts on. PSID changes no
+# parameter of a device that runs, so these are the ones that are something
+# else as well: the switch of a branch or a unit, the power of a load and the
+# impedance of a branch.
+_SWITCH_PARAMS = frozenset({"u", "in_service"})
+_SET_TAKES = {
+    "branch": "in_service, r_pu and x_pu of a branch",
+    "generator": "in_service of a generator, and angle_deg of an infinite bus "
+    "(a setpoint changes a generator's references)",
+    "load": "in_service, p_mw and q_mvar of a load",
+}
+
+
+def _bucket_of(book: KeyBook, key: str) -> str | None:
+    """What the element ``key`` names is: ``branch``, ``generator``, ``load`` or
+    another bucket of the book; ``None`` for a key the case does not hold."""
+    entry = book.entry_of(key)
+    if entry is None:
+        address = _parse_device_key(key, "gen:")
+        if address is not None and unit_key_of(book, *address) == key:
+            return "generator"
+        return None
+    return "branch" if entry.bucket in ("line", "transformer") else entry.bucket
+
+
+def from_study(neutral: dict[str, Any], book: KeyBook, base_mva: float) -> PendingDisturbance:
+    """One disturbance of a study document, held to the case.
+
+    Raises :class:`DisturbanceValidationError` for a document that is not one,
+    a target the case does not hold or that is of another kind than the
+    disturbance acts on, and a ``set`` of something PSID cannot change.
+    """
+    try:
+        item = Disturbance.model_validate(neutral)
+    except StudyDocError as exc:
+        raise DisturbanceValidationError(str(exc)) from exc
+    except ValidationError as exc:
+        problem = exc.errors()[0]
+        place = ".".join(str(part) for part in problem["loc"])
+        text = problem["msg"].removeprefix("Value error, ")
+        raise DisturbanceValidationError(f"{place}: {text}" if place else text) from exc
+    held = item.model_dump(mode="json", exclude_none=True)
+    if item.kind == "bus_fault":
+        if _bucket_of(book, str(item.bus)) != "bus":
+            raise DisturbanceValidationError(f"the case has no bus {item.bus!r} for the fault")
+        return PendingDisturbance(spec=None, neutral=held)
+    key = str(item.target)
+    bucket = _bucket_of(book, key)
+    if bucket is None:
+        raise DisturbanceValidationError(f"the case has no element {key!r} for the {item.kind}")
+    if item.kind == "set":
+        return PendingDisturbance(spec=None, neutral=_from_set(item, bucket, base_mva))
+    wanted = _TARGETS[item.kind]
+    if bucket != wanted:
+        raise DisturbanceValidationError(f"a {item.kind} acts on a {wanted}, and {key!r} is none")
+    return PendingDisturbance(spec=None, neutral=held)
+
+
+def _from_set(item: Disturbance, bucket: str, base_mva: float) -> dict[str, Any]:
+    """The kind a ``set`` stands for, or the refusal of a parameter PSID cannot change."""
+    key, param = str(item.target), str(item.param)
+    assert item.value is not None
+    at: dict[str, Any] = {"target": key, "t": item.t}
+    if param in _SWITCH_PARAMS and bucket in _SET_TAKES:
+        if item.method not in (None, "=") or item.value not in (0.0, 1.0):
+            raise DisturbanceValidationError(f"{param} of {key} can be set to 0 or 1")
+        on = item.value == 1.0
+        if bucket == "branch":
+            return {"kind": "branch_close" if on else "branch_trip", **at}
+        if on:
+            raise DisturbanceValidationError(
+                f"PowerSimulationsDynamics cannot bring {key} into service during a run"
+            )
+        if bucket == "generator":
+            return {"kind": "gen_trip", **at}
+        return {"kind": "load_step", **at, "p_mw": 0.0, "q_mvar": 0.0}
+    method = {} if item.method in (None, "=") else {"method": item.method}
+    if bucket == "load" and param in ("p_mw", "p0", "q_mvar", "q0"):
+        # ``p0`` and ``q0`` are in per unit of the system base; a factor has no unit.
+        per_unit = param in ("p0", "q0") and item.method not in ("*", "/")
+        name = "p_mw" if param.startswith("p") else "q_mvar"
+        value = item.value * base_mva if per_unit else item.value
+        return {"kind": "load_step", **at, name: value, **method}
+    if bucket == "branch" and param in ("r", "r_pu", "x", "x_pu"):
+        name = "r_pu" if param.startswith("r") else "x_pu"
+        return {"kind": "branch_change", **at, name: item.value, **method}
+    if bucket == "generator" and param == "angle_deg":
+        return {"kind": "setpoint", **at, "signal": "angle_ref", "value": item.value, **method}
+    takes = _SET_TAKES.get(bucket, "; ".join(_SET_TAKES.values()))
+    raise DisturbanceValidationError(
+        f"PowerSimulationsDynamics cannot change {param} of {key} during a run; it can change {takes}"
+    )
+
+
+@dataclass(frozen=True)
+class Switching:
+    """A branch that goes out (``trip``), comes back (``close``) or changes
+    from what it is (``toggle``) at ``t``. ``branch`` is the branch as the
+    topology JSON has it, ``key`` its key."""
+
+    t: float
+    action: Literal["trip", "close", "toggle"]
+    key: str
+    branch: str
+
+
+def walk_switchings(
+    topology: dict[str, Any], switchings: Sequence[Switching]
+) -> tuple[list[Literal["trip", "close"]], str | None]:
+    """What each switching does, in the order given, and the refusal of the
+    first that islands the network as it is at that time (or ``None``).
+
+    At one time the branches that come back do so before any goes out.
+    """
+    rows = [dict(row) for row in topology.get("branches", [])]
+    by_id = {f"branch:{int(r['from'])}-{int(r['to'])}-{r.get('ckt', '')}": r for r in rows}
+    now = {**topology, "branches": rows}
+    done: list[Literal["trip", "close"]] = ["trip"] * len(switchings)
+    refusal: str | None = None
+    for t in sorted({item.t for item in switchings}):
+        trips: list[Switching] = []
+        for position, item in enumerate(switchings):
+            if item.t != t:
+                continue
+            row = by_id.get(item.branch)
+            out = row is not None and not row.get("available", True)
+            if item.action == "close" or (item.action == "toggle" and out):
+                done[position] = "close"
+                if row is not None:
+                    row["available"] = True
+            else:
+                trips.append(item)
+        for item in trips:
+            if refusal is None:
+                refusal = islanding_refusal(now, set(), item.branch)
+                if refusal is not None:
+                    # The message names the branch by its key, not by the
+                    # topology's own ends and circuit.
+                    refusal = refusal.replace(item.branch, item.key, 1)
+            row = by_id.get(item.branch)
+            if row is not None:
+                row["available"] = False
+    return done, refusal
+
+
 def _parse_branch_key(key: str) -> tuple[int, int, str] | None:
     """``branch:7-8-1`` to ``(7, 8, "1")``, else ``None``."""
     if not key.startswith("branch:"):
@@ -149,11 +308,11 @@ def _parse_branch_key(key: str) -> tuple[int, int, str] | None:
     return (int(parts[0]), int(parts[1]), parts[2])
 
 
-def _parse_gen_key(key: str) -> tuple[int, str] | None:
-    """``gen:1-1`` to ``(1, "1")``, else ``None``."""
-    if not key.startswith("gen:"):
+def _parse_device_key(key: str, prefix: str) -> tuple[int, str] | None:
+    """``load:7-1`` with ``load:`` to ``(7, "1")``, else ``None``."""
+    if not key.startswith(prefix):
         return None
-    parts = key[len("gen:") :].split("-", 1)
+    parts = key[len(prefix) :].split("-", 1)
     if len(parts) != 2 or not parts[0].isdigit():
         return None
     return (int(parts[0]), parts[1])
@@ -280,56 +439,53 @@ def _available_edges(
 
 
 def run_json_entries(
-    pending: list[PendingDisturbance], book: KeyBook
+    pending: list[PendingDisturbance],
+    book: KeyBook,
+    switched: Sequence[Literal["trip", "close"]] | None = None,
 ) -> list[dict[str, Any]]:
     """The ``disturbances`` list ``tds_run_json`` takes, in pending order.
 
-    Keys become bus numbers and ids through ``book``. A key whose text does
-    not parse, or that the book no longer holds (the case was reloaded under
-    it; the run must not guess), raises :class:`DisturbanceValidationError`
-    naming the key.
+    Keys become bus numbers and ids through ``book``, with the name the element
+    has in the System beside them: PowerSystems numbers the circuits of a
+    MATPOWER case its own way. ``switched`` says for every branch trip or
+    closing, in order, which of the two it is (``walk_switchings``). A key whose
+    text does not parse, or that the book no longer holds (the case was
+    reloaded under it; the run must not guess), raises
+    :class:`DisturbanceValidationError` naming the key.
     """
     entries: list[dict[str, Any]] = []
+    turns = iter(switched or ())
     for item in pending:
         neutral = item.neutral
-        kind = neutral["kind"]
+        kind = str(neutral["kind"])
         key = str(neutral.get("target") or neutral.get("bus"))
-        parsed: dict[str, Any] | None = None
-        if book.entry_of(key) is not None:
-            if kind == "branch_trip":
-                ends = _parse_branch_key(key)
-                if ends is not None:
-                    parsed = {
-                        "kind": "branch_trip",
-                        "from": ends[0],
-                        "to": ends[1],
-                        "ckt": ends[2],
-                        "t": neutral["t"],
-                    }
-            elif kind == "gen_trip":
-                address = _parse_gen_key(key)
-                if address is not None:
-                    parsed = {
-                        "kind": "gen_trip",
-                        "bus": address[0],
-                        "id": address[1],
-                        "t": neutral["t"],
-                    }
-            else:
-                bus = _parse_bus_key(key)
-                if bus is not None:
-                    parsed = {
-                        "kind": "bus_fault",
-                        "bus": bus,
-                        "t_on": neutral["t_on"],
-                        "t_clear": neutral["t_clear"],
-                        "r_pu": neutral["r_pu"],
-                        "x_pu": neutral["x_pu"],
-                    }
-        if parsed is None:
+        address = _address(kind, key)
+        if address is None or _bucket_of(book, key) is None:
             raise DisturbanceValidationError(
                 f"the disturbance on {key} cannot be run: "
                 "the case no longer holds it"
             )
-        entries.append(parsed)
+        if kind in ("branch_trip", "branch_close"):
+            kind = f"branch_{next(turns, kind.removeprefix('branch_'))}"
+        given = {k: v for k, v in neutral.items() if k not in ("kind", "target", "bus")}
+        entries.append({"kind": kind, **address, **_name_of(book.entry_of(key)), **given})
     return entries
+
+
+def _name_of(entry: KeyEntry | None) -> dict[str, str]:
+    """The name PowerSystems has for a branch, a generator or a load."""
+    if entry is None or entry.bucket == "bus" or not isinstance(entry.idx, str):
+        return {}
+    return {"name": entry.idx}
+
+
+def _address(kind: str, key: str) -> dict[str, Any] | None:
+    """The numbers and ids in the key of what ``kind`` acts on, else ``None``."""
+    if kind == "bus_fault":
+        bus = _parse_bus_key(key)
+        return None if bus is None else {"bus": bus}
+    if kind.startswith("branch_"):
+        ends = _parse_branch_key(key)
+        return None if ends is None else {"from": ends[0], "to": ends[1], "ckt": ends[2]}
+    device = _parse_device_key(key, "load:" if kind == "load_step" else "gen:")
+    return None if device is None else {"bus": device[0], "id": device[1]}

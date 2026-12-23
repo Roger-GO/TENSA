@@ -777,13 +777,18 @@ end
 # topology_json
 # ---------------------------------------------------------------------------
 
+# The branch whose charging a shunt of the adapter holds, or nothing.
+function _charged_branch(sys, shunt)
+    m = match(r"^charging-(\d+)-(\d+)-(.+)$", PSY.get_name(shunt))
+    m === nothing && return nothing
+    return _find_branch(sys, parse(Int, m.captures[1]), parse(Int, m.captures[2]), String(m.captures[3]))
+end
+
 # The charging the adapter added for each branch, keyed by branch name.
 function _added_charging(sys)
     added = Dict{String, Float64}()
     for c in PSY.get_components(PSY.FixedAdmittance, sys)
-        m = match(r"^charging-(\d+)-(\d+)-(.+)$", PSY.get_name(c))
-        m === nothing && continue
-        br = _find_branch(sys, parse(Int, m.captures[1]), parse(Int, m.captures[2]), String(m.captures[3]))
+        br = _charged_branch(sys, c)
         br === nothing && continue
         added[PSY.get_name(br)] = get(added, PSY.get_name(br), 0.0) + imag(PSY.get_Y(c))
     end

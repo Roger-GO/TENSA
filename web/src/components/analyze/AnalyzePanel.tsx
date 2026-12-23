@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/cn';
+import { RunFooter } from '@/components/analyses/RunFooter';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/Input';
 import {
@@ -310,18 +311,20 @@ export function EigSetup({ className }: { className?: string }) {
 
   return (
     <div data-testid="eig-setup" className={cn('flex min-w-0 flex-col gap-3 p-3', className)}>
-      <div className="flex flex-wrap items-center gap-2">
-        <AnalyzeRunButton
-          routine="eig"
-          label="Run EIG"
-          pendingLabel="Running EIG…"
-          isPending={eigRun.isPending}
-          onClick={onRun}
-          testId="analyze-run-eig"
-          hint={EIG_THEN_RELOAD}
-        />
-      </div>
-      <RunReadinessNote routine="eig" testId="analyze-run-eig" />
+      <RunFooter>
+        <div className="flex flex-wrap items-center gap-2">
+          <AnalyzeRunButton
+            routine="eig"
+            label="Run EIG"
+            pendingLabel="Running EIG…"
+            isPending={eigRun.isPending}
+            onClick={onRun}
+            testId="analyze-run-eig"
+            hint={EIG_THEN_RELOAD}
+          />
+        </div>
+        <RunReadinessNote routine="eig" testId="analyze-run-eig" />
+      </RunFooter>
       <AnalyzeRoutineError routine="eig" error={eigRun.error} />
       <EigSweepSetup key={casePath ?? 'no-case'} />
     </div>
@@ -718,30 +721,41 @@ export function SeSetup({ className }: { className?: string }) {
 
   return (
     <div data-testid="se-setup" className={cn('flex min-w-0 flex-col gap-3 p-3', className)}>
-      <div className="flex flex-wrap items-center gap-2">
-        <SeGenerateButton
-          disabled={!canGenerate}
-          isPending={seGenerate.isPending}
-          hasMeasurements={seMeasurementsCount !== null}
-          onClick={onGenerate}
-          disabledReason={
-            noiseSeedError !== null || seGenerate.isPending ? null : generateDisabledReason
+      <RunFooter>
+        <div className="flex flex-wrap items-center gap-2">
+          <SeGenerateButton
+            disabled={!canGenerate}
+            isPending={seGenerate.isPending}
+            hasMeasurements={seMeasurementsCount !== null}
+            onClick={onGenerate}
+            disabledReason={
+              noiseSeedError !== null || seGenerate.isPending ? null : generateDisabledReason
+            }
+          />
+          <AnalyzeRunButton
+            routine="se"
+            label="Run SE"
+            pendingLabel="Running SE…"
+            isPending={seRun.isPending}
+            onClick={onRun}
+            testId="analyze-se-run"
+          />
+          {seMeasurementsCount !== null ? (
+            <span data-testid="se-measurements-count" className="text-muted-foreground text-[10px]">
+              {seMeasurementsCount} measurements ready
+            </span>
+          ) : null}
+        </div>
+        <RunReadinessNote
+          routine="se"
+          testId="analyze-se-run"
+          extra={
+            needsMeasurements
+              ? 'Generate Measurements builds the set from the solved power flow, so no measurement file is required. Then click Run SE.'
+              : null
           }
         />
-        <AnalyzeRunButton
-          routine="se"
-          label="Run SE"
-          pendingLabel="Running SE…"
-          isPending={seRun.isPending}
-          onClick={onRun}
-          testId="analyze-se-run"
-        />
-        {seMeasurementsCount !== null ? (
-          <span data-testid="se-measurements-count" className="text-muted-foreground text-[10px]">
-            {seMeasurementsCount} measurements ready
-          </span>
-        ) : null}
-      </div>
+      </RunFooter>
 
       <SeAlgorithmPicker
         algorithm={algorithm}
@@ -757,16 +771,6 @@ export function SeSetup({ className }: { className?: string }) {
           iterations; raise max_iter under Advanced if the run does not converge.
         </span>
       ) : null}
-
-      <RunReadinessNote
-        routine="se"
-        testId="analyze-se-run"
-        extra={
-          needsMeasurements
-            ? 'Generate Measurements builds the set from the solved power flow, so no measurement file is required. Then click Run SE.'
-            : null
-        }
-      />
 
       <details className="group" data-testid="se-advanced">
         <summary

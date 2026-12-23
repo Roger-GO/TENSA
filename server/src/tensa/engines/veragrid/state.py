@@ -8,6 +8,7 @@ from typing import Any, cast
 
 from tensa.core.errors import NoCaseLoadedError
 from tensa.engines.case_doc import CaseDocument, validate_case_document
+from tensa.engines.file_numbers import numbered_for_files
 from tensa.engines.veragrid.grid import build_grid
 from tensa.engines.veragrid.keymap import KeyMap
 
@@ -33,7 +34,9 @@ class VeraGridState:
         """Replace the held exchange and build its first steady-state grid."""
         grid, keys, notes = build_grid(exchange)
         self.exchange = exchange
-        self.document = validate_case_document(exchange["document"])
+        self.document = numbered_for_files(
+            validate_case_document(exchange["document"])
+        )
         self.grid = grid
         self.keys = keys
         self.notes = notes

@@ -4,7 +4,7 @@ ANDES 2.0 ships a MATPOWER reader (``andes.io.matpower.m2mpc``) and a
 System-to-mpc converter (``system2mpc``) but no dict-to-file writer. This
 module fills the gap for the save flow: when the user picks ``m`` as the
 save format, the substrate calls ``write_matpower(ss, path)``, the way
-``tensa.core.psse_writer.write_raw`` is called for ``.raw``.
+the document writer of ``tensa.engines.doc_raw`` is called for ``.raw``.
 
 ``system2mpc`` is not handed the session's System itself, for three reasons
 found against ANDES 2.0.0:

@@ -60,6 +60,7 @@ const ANDES_ONLY: EngineList = {
   engines: [
     {
       name: 'andes',
+      home: true,
       available: true,
       unavailable_reason: null,
       versions: {},
@@ -75,6 +76,7 @@ const SIENNA_PFLOW_ONLY: EngineList = {
   engines: [
     {
       name: 'sienna',
+      home: true,
       available: true,
       unavailable_reason: null,
       versions: {},

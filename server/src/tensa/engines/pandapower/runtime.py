@@ -20,12 +20,19 @@ from tensa.engines.base import EngineRuntime
 from tensa.engines.case_doc import validate_case_document
 from tensa.engines.distributed_slack import share_the_slack
 from tensa.engines.keys import KeyBook, KeyEntry
-from tensa.engines.matrix_answer import check_kind, matrix_answer
+from tensa.engines.matrix_answer import (
+    SEVERAL_REFERENCES,
+    check_kind,
+    check_outage,
+    check_size,
+    matrix_answer,
+    without_another_way,
+)
 from tensa.engines.pandapower.convert import failed_pflow, opf_result, pflow_result
 from tensa.engines.pandapower.network import BuiltNetwork, build_network
+from tensa.engines.pandapower.opf import OptimalPowerFlow
 from tensa.engines.pandapower.state import PandapowerState
 from tensa.engines.routines import run_routine
-from tensa.engines.voltage_limits import opf_voltage_limits
 
 _SHORT_CIRCUIT_METHOD = "IEC 60909 initial symmetrical current, voltage factor c"
 
@@ -189,63 +196,29 @@ def _handle_run_dcpf(state: PandapowerState, args: dict[str, Any]) -> Any:
     return payload
 
 
-def _check_opf_data(built: BuiltNetwork) -> None:
-    missing = [
-        generator.key
-        for generator in built.document.generators
-        if generator.in_service
-        and (
-            generator.op is None
-            or generator.op.cost is None
-            or generator.op.p_min_mw is None
-            or generator.op.p_max_mw is None
-        )
-    ]
-    if missing:
-        raise ElementValidationError(
-            "an OPF needs active-power limits and a cost on every generator in service; "
-            "missing on " + ", ".join(missing)
-        )
-
-
 def _handle_run_opf(state: PandapowerState, args: dict[str, Any]) -> Any:
-    import pandapower as pp
-
-    built = state.require_built()
-    _check_opf_data(built)
     network_model = args.get("network_model", "dc")
-    if network_model not in ("dc", "ac"):
-        raise ElementValidationError(f"network_model must be 'dc' or 'ac', got {network_model!r}")
-    notes: list[str] = []
-    if network_model == "ac":
-        limits, notes = opf_voltage_limits(
-            built.document, args.get("v_min_pu"), args.get("v_max_pu")
-        )
-        numbers = list(limits)
-        built.net.bus.loc[numbers, "min_vm_pu"] = [limits[bus][0] for bus in numbers]
-        built.net.bus.loc[numbers, "max_vm_pu"] = [limits[bus][1] for bus in numbers]
-    try:
-        if network_model == "dc":
-            pp.rundcopp(built.net, numba=False)
-        else:
-            pp.runopp(built.net, calculate_voltage_angles=True, numba=False)
-    except Exception as exc:
-        # OPF solvers report infeasibility through several engine-specific
-        # exception classes. None of them may be turned into a stale result.
+    problem = OptimalPowerFlow(
+        state.require_built(),
+        network_model,
+        v_min_pu=args.get("v_min_pu"),
+        v_max_pu=args.get("v_max_pu"),
+    )
+    why_not = problem.solve()
+    if why_not is None:
+        payload = opf_result(problem.built, network_model)
+        payload["objective_usd_h"] = problem.cost(problem.outputs())
+    else:
         payload = {
             "converged": False,
-            "status": f"not converged: {exc}",
+            "status": f"not converged: {why_not}",
             "objective_usd_h": None,
             "network_model": network_model,
             "generators": [],
             "buses": [],
             "branches": [],
-            "notes": notes,
         }
-        state.last_run = payload
-        return payload
-    payload = opf_result(built, str(network_model))
-    payload["notes"] = notes
+    payload["notes"] = problem.notes
     state.last_run = payload
     return payload
 
@@ -333,34 +306,101 @@ def _ppc_axes(built: BuiltNetwork) -> tuple[list[str], list[str]]:
 
 def _handle_network_matrix(state: PandapowerState, args: dict[str, Any]) -> Any:
     import pandapower as pp
-    from pandapower.pypower.makeLODF import makeLODF
-    from pandapower.pypower.makePTDF import makePTDF
+    from pandapower.pypower.idx_brch import BR_STATUS
+    from pandapower.pypower.makeBdc import makeBdc
     from pandapower.pypower.makeYbus import makeYbus
+    from scipy import sparse  # type: ignore[import-untyped]
 
     built = state.require_built()
-    kind = check_kind(args.get("kind"))
+    kind = check_kind(args.get("kind"), "pandapower")
+    outage = check_outage(built.document, kind, args.get("outage"))
+    check_size(built.document, kind)
     # A DC power flow lays out the arrays and needs no solution to exist.
     pp.rundcpp(built.net, trafo_model="pi", numba=False)
     ppc = built.net._ppc  # noqa: SLF001
     bus_keys, branch_keys = _ppc_axes(built)
     base_mva, bus, branch = ppc["baseMVA"], ppc["bus"], np.real(ppc["branch"]).astype(float)
-    if kind == "ybus":
-        matrix: Any = makeYbus(base_mva, bus, branch)[0].toarray()
+    if kind in ("ybus", "yf", "yt"):
+        at = ("ybus", "yf", "yt").index(kind)
+        matrix: Any = makeYbus(base_mva, bus, branch)[at]
+        if at:
+            # Charging pandapower's own branch has no room for is a pair of shunts in the net.
+            rows = {row.key: row for row in built.branches if row.in_service}
+            own = [
+                1j * rows[key].charging_mvar[at - 1] / base_mva if key in rows else 0.0
+                for key in branch_keys
+            ]
+            end = branch[:, at - 1].astype(int)
+            matrix = matrix + sparse.csr_matrix(
+                (own, (np.arange(len(own)), end)), shape=matrix.shape
+            )
+    elif kind in ("incidence", "bbus", "bf"):
+        bbus, bf, _at_bus, _at_branch, ends = makeBdc(bus, branch)
+        in_service = sparse.diags(branch[:, BR_STATUS])
+        matrix = {"incidence": in_service @ ends, "bbus": bbus, "bf": bf}[kind]
     else:
-        try:
-            matrix = makePTDF(base_mva, bus, branch)
-            if kind == "lodf":
-                # The outage of a radial branch divides by zero: it has no factor.
-                with np.errstate(divide="ignore", invalid="ignore"):
-                    matrix = makeLODF(branch, matrix)
-        except np.linalg.LinAlgError as exc:
-            raise AndesAppError(
-                "the network is in more than one part or has a bus with nothing on it, so it "
-                f"has no {kind.upper()}"
-            ) from exc
+        matrix = _factors(kind, base_mva, bus, branch, branch_keys, outage)
     return matrix_answer(
         built.document, kind, matrix, bus_keys=bus_keys, branch_keys=branch_keys
     )
+
+
+def _shift_factors(base_mva: float, bus: Any, branch: Any) -> Any:
+    """pandapower's PTDF of each part of the network that has a reference bus.
+
+    Its function takes one connected network. What is in no such part has no flow in the
+    power flow either, so its factors are zero.
+    """
+    from pandapower.pypower.idx_brch import BR_STATUS
+    from pandapower.pypower.idx_bus import BUS_I, BUS_TYPE, REF
+    from pandapower.pypower.makePTDF import makePTDF
+    from scipy import sparse
+    from scipy.sparse.csgraph import connected_components  # type: ignore[import-untyped]
+
+    ptdf = np.zeros((len(branch), len(bus)))
+    ends = branch[:, :2].astype(int)
+    on = branch[:, BR_STATUS] != 0.0
+    joined = sparse.coo_matrix((np.ones(on.sum()), ends[on].T), shape=(len(bus), len(bus)))
+    _count, part = connected_components(joined, directed=False)
+    references = np.flatnonzero(bus[:, BUS_TYPE] == REF)
+    for label in np.unique(part[references]):
+        if np.count_nonzero(part[references] == label) > 1:
+            raise ElementValidationError(SEVERAL_REFERENCES)
+        buses = np.flatnonzero(part == label)
+        branches = np.flatnonzero(on & (part[ends[:, 0]] == label))
+        if not branches.size:
+            continue
+        own_bus, own_branch = bus[buses].copy(), branch[branches].copy()
+        own_bus[:, BUS_I] = np.arange(len(buses))
+        own_branch[:, :2] = np.searchsorted(buses, ends[branches])
+        ptdf[np.ix_(branches, buses)] = makePTDF(base_mva, own_bus, own_branch)
+    return ptdf
+
+
+def _factors(
+    kind: str, base_mva: float, bus: Any, branch: Any, branch_keys: list[str], outage: str | None
+) -> Any:
+    """The PTDF, the LODF, or the PTDF after an outage, by pandapower's functions."""
+    from pandapower.pypower.idx_brch import BR_STATUS
+    from pandapower.pypower.makeLODF import makeLODF, makeOTDF
+
+    ptdf = _shift_factors(base_mva, bus, branch)
+    if kind == "ptdf":
+        return ptdf
+    # The outage of a branch with no other way beside it divides by zero, or nearly.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        lodf = makeLODF(branch, ptdf)
+    alone = without_another_way(ptdf, branch[:, 0].astype(int), branch[:, 1].astype(int))
+    if outage is None:
+        lodf[:, alone] = np.nan
+        # pandapower answers for a branch out of service as if it carried a flow to take over.
+        lodf[:, branch[:, BR_STATUS] == 0.0] = 0.0
+        np.fill_diagonal(lodf, -1.0)
+        return lodf
+    lost = branch_keys.index(outage)
+    if alone[lost]:
+        raise ElementValidationError(f"the outage of {outage} splits the network: it has no OTDF")
+    return makeOTDF(ptdf, lodf, [lost])
 
 
 def _handle_export_case(state: PandapowerState, args: dict[str, Any]) -> Any:

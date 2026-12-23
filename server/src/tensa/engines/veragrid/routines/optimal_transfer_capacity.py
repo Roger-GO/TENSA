@@ -17,7 +17,7 @@ from tensa.engines.loading import loading_pct
 from tensa.engines.reactive_split import split_evenly
 from tensa.engines.routines import Answer
 from tensa.engines.veragrid.grid import splitting_branches
-from tensa.engines.veragrid.static import _positions, _rate
+from tensa.engines.veragrid.static import _positions, _rate, linear_factors
 
 _METHOD = (
     "VeraGrid's lossless DC optimal power flow raises the units of the sending area and lowers "
@@ -102,18 +102,6 @@ def _balance(grid: Any, keys: Any) -> tuple[Any, set[Any]]:
         for unit, output in zip(units, shares, strict=True):
             unit.P = output
     return flows, dead
-
-
-def _outage_factors(grid: Any) -> Any:
-    """VeraGrid's outage factors, without its habit of taking those past 1.2 for zero.
-
-    A network with a negative reactance, as the star of a three-winding transformer may have,
-    does have such factors.
-    """
-    import VeraGridEngine as vg
-
-    options = vg.LinearAnalysisOptions(distribute_slack=False, correct_values=False)
-    return np.real(np.asarray(vg.linear_power_flow(grid, scn_idx=0, options=options).LODF))
 
 
 class _Transfer:
@@ -259,7 +247,7 @@ class _Outages:
                 f"The loss of any of {len(split)} branches would split the network, and is not "
                 "among the outages."
             )
-        self.factors = _outage_factors(transfer.grid)
+        self.factors = np.real(np.asarray(linear_factors(transfer.grid).LODF))
         self.ratings = np.array([rate or np.inf for rate in transfer.rates])
 
     def worst(self, flows: Any) -> tuple[Any, Any]:

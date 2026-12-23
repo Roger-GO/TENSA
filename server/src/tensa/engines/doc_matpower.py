@@ -19,6 +19,7 @@ from tensa.engines.case_doc import (
     system_base,
 )
 from tensa.engines.doc_raw import format_defaults
+from tensa.engines.file_numbers import numbered_for_files, numbering_notes
 
 
 def _number(value: float | int) -> str:
@@ -70,10 +71,11 @@ def write_matpower_document(document: CaseDocument, path: Path) -> list[str]:
     ``gencost`` is written only when every in-service generator has a cost.
     A missing branch reactance raises ``ValueError`` naming its key.
     """
+    given, document = document, numbered_for_files(document)
     base_mva = system_base(document)
     buses = {bus.number: bus for bus in document.buses}
     demand = {number: [0.0, 0.0, 0.0, 0.0] for number in buses}
-    notes = format_defaults(document, "MATPOWER")
+    notes = [*numbering_notes(given, document), *format_defaults(document, "MATPOWER")]
     for load in document.loads:
         if not load.in_service:
             notes.append(f"Load {load.key} is out of service and is not included in its MATPOWER bus demand.")

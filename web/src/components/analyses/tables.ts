@@ -9,7 +9,7 @@ export type Cell = string | number | null;
 
 export interface TableRow {
   id: string;
-  [column: string]: Cell;
+  [column: string]: Cell | undefined;
 }
 
 export interface MatrixTable {
@@ -23,13 +23,13 @@ export interface MatrixTable {
 export const MATRIX_ROW_WINDOW = 50;
 export const MATRIX_COLUMN_WINDOW = 12;
 
-export function degrees(radians: number | null): number | null {
-  return radians === null ? null : (radians * 180) / Math.PI;
+export function degrees(radians: number | null | undefined): number | null {
+  return radians == null ? null : (radians * 180) / Math.PI;
 }
 
 /** DataGrid calls this for null too; never turn a missing value into zero. */
-export function cellText(value: Cell): string {
-  if (value === null) return '';
+export function cellText(value: Cell | undefined): string {
+  if (value == null) return '';
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) return '';
     return String(Number(value.toFixed(6)));
