@@ -10,6 +10,7 @@ import numpy as np
 
 from tensa.core.errors import AndesAppError, ElementValidationError
 from tensa.engines.case_doc import CaseDocument
+from tensa.engines.costs import dispatch_cost
 from tensa.engines.distributed_slack import share_the_slack
 from tensa.engines.loading import loading_pct
 from tensa.engines.matrix_answer import check_kind, matrix_answer
@@ -415,19 +416,6 @@ def run_dcpf(grid: Any, keys: KeyMap, document: CaseDocument) -> dict[str, Any]:
     }
 
 
-def _cost_usd_h(document: CaseDocument, dispatch: dict[str, float]) -> float:
-    """What the dispatch costs by the cost curves of the case."""
-    total = 0.0
-    for record in document.generators:
-        cost = record.op.cost if record.op is not None else None
-        if not record.in_service or cost is None:
-            continue
-        p = dispatch[record.key]
-        # Highest power first, as the case document has them.
-        total += sum(c * p**power for power, c in enumerate(reversed(cost.coefficients or [])))
-    return total
-
-
 def _put_costs(document: CaseDocument, keys: KeyMap) -> bool:
     """Give the generators the case's costs, and say whether any is quadratic.
 
@@ -517,7 +505,7 @@ def run_opf(
     return {
         "converged": True,
         "status": "converged",
-        "objective_usd_h": _cost_usd_h(document, dispatch),
+        "objective_usd_h": dispatch_cost(document, dispatch),
         "network_model": network_model,
         "generators": [
             {

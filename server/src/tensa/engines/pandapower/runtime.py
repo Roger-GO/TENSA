@@ -23,9 +23,9 @@ from tensa.engines.keys import KeyBook, KeyEntry
 from tensa.engines.matrix_answer import check_kind, matrix_answer
 from tensa.engines.pandapower.convert import failed_pflow, opf_result, pflow_result
 from tensa.engines.pandapower.network import BuiltNetwork, build_network
+from tensa.engines.pandapower.opf import OptimalPowerFlow
 from tensa.engines.pandapower.state import PandapowerState
 from tensa.engines.routines import run_routine
-from tensa.engines.voltage_limits import opf_voltage_limits
 
 _SHORT_CIRCUIT_METHOD = "IEC 60909 initial symmetrical current, voltage factor c"
 
@@ -189,63 +189,29 @@ def _handle_run_dcpf(state: PandapowerState, args: dict[str, Any]) -> Any:
     return payload
 
 
-def _check_opf_data(built: BuiltNetwork) -> None:
-    missing = [
-        generator.key
-        for generator in built.document.generators
-        if generator.in_service
-        and (
-            generator.op is None
-            or generator.op.cost is None
-            or generator.op.p_min_mw is None
-            or generator.op.p_max_mw is None
-        )
-    ]
-    if missing:
-        raise ElementValidationError(
-            "an OPF needs active-power limits and a cost on every generator in service; "
-            "missing on " + ", ".join(missing)
-        )
-
-
 def _handle_run_opf(state: PandapowerState, args: dict[str, Any]) -> Any:
-    import pandapower as pp
-
-    built = state.require_built()
-    _check_opf_data(built)
     network_model = args.get("network_model", "dc")
-    if network_model not in ("dc", "ac"):
-        raise ElementValidationError(f"network_model must be 'dc' or 'ac', got {network_model!r}")
-    notes: list[str] = []
-    if network_model == "ac":
-        limits, notes = opf_voltage_limits(
-            built.document, args.get("v_min_pu"), args.get("v_max_pu")
-        )
-        numbers = list(limits)
-        built.net.bus.loc[numbers, "min_vm_pu"] = [limits[bus][0] for bus in numbers]
-        built.net.bus.loc[numbers, "max_vm_pu"] = [limits[bus][1] for bus in numbers]
-    try:
-        if network_model == "dc":
-            pp.rundcopp(built.net, numba=False)
-        else:
-            pp.runopp(built.net, calculate_voltage_angles=True, numba=False)
-    except Exception as exc:
-        # OPF solvers report infeasibility through several engine-specific
-        # exception classes. None of them may be turned into a stale result.
+    problem = OptimalPowerFlow(
+        state.require_built(),
+        network_model,
+        v_min_pu=args.get("v_min_pu"),
+        v_max_pu=args.get("v_max_pu"),
+    )
+    why_not = problem.solve()
+    if why_not is None:
+        payload = opf_result(problem.built, network_model)
+        payload["objective_usd_h"] = problem.cost(problem.outputs())
+    else:
         payload = {
             "converged": False,
-            "status": f"not converged: {exc}",
+            "status": f"not converged: {why_not}",
             "objective_usd_h": None,
             "network_model": network_model,
             "generators": [],
             "buses": [],
             "branches": [],
-            "notes": notes,
         }
-        state.last_run = payload
-        return payload
-    payload = opf_result(built, str(network_model))
-    payload["notes"] = notes
+    payload["notes"] = problem.notes
     state.last_run = payload
     return payload
 
