@@ -94,7 +94,7 @@ def varied(folder: Path) -> dict[str, Any]:
         ],
         transformers=[
             transformer(1, 2, 20.0, 225.0, 0.005, 0.12, tap=1.02),
-            transformer(3, 4, 230.0, 115.0, 0.005, 0.12, shift_deg=8.0, b_pu=0.02),
+            transformer(3, 4, 230.0, 115.0, 0.005, 0.12, shift_deg=8.0, b_pu=0.3),
             transformer(2, 5, 235.0, 110.0, 0.005, 0.12, tap=0.98, rate_mva=120.0),
             transformer(2, 5, 230.0, 110.0, 0.005, 0.12, "2", **out),
             transformer(5, 6, 110.0, 13.8, 0.0, 0.12, rate_mva=60.0),
@@ -184,7 +184,8 @@ def _sequence_modes(
         across(d["to"], 0.0, b / 2.0)
         turn = np.exp(1j * math.radians(d["shift_deg"]))
         if zero:
-            x, turn = x * options["transformer_x0_x1"], 1.0
+            r, x = r * options["transformer_x0_x1"], x * options["transformer_x0_x1"]
+            turn = 1.0
         connection = options["transformer_connection"]
         if not zero or connection == "YNyn":
             coils.append(({d["from"]: 1.0 / tap, d["to"]: -turn}, r, x))

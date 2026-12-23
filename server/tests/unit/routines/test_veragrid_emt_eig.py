@@ -112,7 +112,7 @@ def test_a_delta_gives_the_far_side_its_own_path_to_ground(tmp_path: Path) -> No
         shunts=[shunt(2, "1", 0.0, 50.0)],
     )
     result = answer(case, "emt_eig", transformer_connection="Dyn", transformer_x0_x1=0.5)
-    plain, zero = _ringing(0.0125, 0.3, 0.5), _ringing(0.0125, 0.05, 0.5)
+    plain, zero = _ringing(0.0125, 0.3, 0.5), _ringing(0.00625, 0.05, 0.5)
     _assert_same(_modes(result), [*plain, *plain, *zero, 0.0], 1e-8)
 
 
@@ -138,6 +138,21 @@ def test_ieee14_has_the_modes_of_its_matrices(tmp_path: Path) -> None:
     _assert_same(_modes(result), expected, 1e-5)
     assert result["summary"]["unstable"] == 0
     assert any("5 of the modes at zero" in note for note in result["notes"])
+
+
+def test_a_line_between_two_nominal_voltages_stays_a_line(tmp_path: Path) -> None:
+    """VeraGrid holds it as a transformer; the delta asked for transformers is not on it."""
+    case = exchange(
+        tmp_path,
+        buses=[bus(1, 100.0, "ref"), bus(2, 110.0)],
+        lines=[line(1, 2, 0.02, 0.1)],
+        generators=[unit(1, "1", 0.0, 0.004, 0.2)],
+        shunts=[shunt(2, "1", 0.0, 50.0)],
+    )
+    result = answer(case, "emt_eig", transformer_connection="Dyn")
+    plain, zero = _ringing(0.024, 0.3, 0.5), _ringing(0.064, 0.4, 0.5)
+    _assert_same(_modes(result), [*plain, *plain, *zero, 0.0], 1e-8)
+    assert not any("connected Dyn" in note for note in result["notes"])
 
 
 def test_a_machine_with_two_reactances_is_refused(tmp_path: Path) -> None:

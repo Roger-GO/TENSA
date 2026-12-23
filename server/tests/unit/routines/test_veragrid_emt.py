@@ -204,20 +204,29 @@ def test_options_that_cannot_be_met_are_refused(
 
 
 @pytest.mark.parametrize(
-    ("changes", "options", "sentence"),
+    ("changes", "sentence"),
     [
-        ({"generators": [unit(1, "1", 0.0, 0.0, None)]}, {}, "gen:1-1 has no subtransient"),
-        ({"generators": [unit(1, "1", 0.0, 0.0, 0.2, in_service=False)]}, {}, "no generator is in"),
-        ({"lines": [line(2, 3, 0.01, -0.1)]}, {}, "branch:2-3-1 has a series reactance of -0.1"),
-        ({"loads": []}, {"transformer_connection": "Yy"}, "bus:2 has no path to ground"),
-        ({"loads": []}, {"transformer_connection": "YNd"}, "bus:2 has no path to ground"),
+        ({"generators": [unit(1, "1", 0.0, 0.0, None)]}, "gen:1-1 has no subtransient"),
+        ({"generators": [unit(1, "1", 0.0, 0.0, 0.2, in_service=False)]}, "no generator is in"),
+        ({"lines": [line(2, 3, 0.01, -0.1)]}, "branch:2-3-1 has a series reactance of -0.1"),
     ],
 )
 def test_a_case_that_lacks_what_the_engine_needs_is_refused(
-    tmp_path: Path, changes: dict[str, Any], options: dict[str, Any], sentence: str
+    tmp_path: Path, changes: dict[str, Any], sentence: str
 ) -> None:
     with pytest.raises(ElementValidationError, match=sentence):
-        answer(_small(tmp_path, **changes), "emt", **options)
+        answer(_small(tmp_path, **changes), "emt")
+
+
+@pytest.mark.parametrize("connection", ["Yy", "YNd"])
+def test_a_part_cut_off_from_ground_runs_and_is_named(tmp_path: Path, connection: str) -> None:
+    result = answer(
+        _small(tmp_path, loads=[]), "emt", t_end=0.02, step=1e-4, transformer_connection=connection
+    )
+    assert result["converged"], result["status"]
+    assert any("ground together: bus:2, bus:3." in note for note in result["notes"])
+    t, waves = _waves(result)
+    assert np.max(np.abs(waves["bus:3|c"] - _balanced(t, 1.0, 0.0, "c", _OMEGA))) < 1e-3
 
 
 def test_a_power_flow_with_no_solution_is_told_and_not_raised(tmp_path: Path) -> None:

@@ -24,6 +24,8 @@ from typing import Any
 from tensa.core.errors import AndesAppError, ElementValidationError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.veragrid.keymap import KeyMap
+from tensa.engines.veragrid.sequence import set_branches, set_machines
+from tensa.engines.zero_sequence import OPEN_PU, unearthed_parts
 
 PEAK = math.sqrt(2.0)
 
@@ -124,41 +126,23 @@ def _sequence_data(
     grid: Any, keys: KeyMap, document: CaseDocument, options: dict[str, Any]
 ) -> None:
     """Put the impedances of the case and the requested ratios on lines and machines."""
-    from VeraGridEngine.enumerations import ShuntConnectionType
-
-    transformers = {id(device) for device in grid.transformers2w}
+    set_branches(document, keys, options)
+    set_machines(document, keys, options, float(grid.Sbase), "a voltage source of this study")
     for key, branch in keys.branches.items():
         if float(branch.X) <= 0.0:
             raise ElementValidationError(
                 f"branch {key} has a series reactance of {float(branch.X):g} pu: its model in time "
                 "is a resistance and an inductance, which needs a reactance above zero"
             )
-        if id(branch) in transformers:
-            continue
-        branch.R0 = float(branch.R) * float(options["line_r0_r1"])
-        branch.X0 = float(branch.X) * float(options["line_x0_x1"])
-        branch.B0 = float(branch.B) * float(options["line_b0_b1"])
-        branch.fill_3_phase_from_sequence()
-    records = {record.key: record for record in document.generators}
-    for key, generator in keys.generators.items():
-        record = records[key]
-        if not record.x_subtransient_pu or not record.mbase_mva:
-            raise ElementValidationError(
-                f"generator {key} has no subtransient reactance or MVA base, which its voltage "
-                "source in an electromagnetic study stands behind"
-            )
-        scale = float(grid.Sbase) / float(record.mbase_mva)
-        generator.R1 = generator.R2 = generator.R0 = float(record.r_source_pu or 0.0) * scale
-        generator.X1 = generator.X2 = float(record.x_subtransient_pu) * scale
-        generator.X0 = generator.X1 * float(options["machine_x0_x1"])
-        generator.conn = ShuntConnectionType.GroundedStar
+    for line in grid.lines:
+        line.fill_3_phase_from_sequence()
 
 
 def _charging_to_shunts(grid: Any, keys: KeyMap) -> None:
     """Move the charging of the transformers to shunts at their two buses.
 
     The two circuits are the same one, so the power flow does not change; the engine's
-    transformer in time has a series branch alone.
+    transformer in time has a series branch alone. A shunt is the same to every sequence.
     """
     import VeraGridEngine as vg
 
@@ -243,44 +227,35 @@ def _taps(transformer: Any) -> tuple[float, float]:
     return float(transformer.tap_module) * float(virtual_f), float(virtual_t)
 
 
-def _check_earth(grid: Any, keys: KeyMap, options: dict[str, Any]) -> None:
-    """Refuse a part of the network whose voltage to ground nothing sets.
+def _weak_earth(
+    grid: Any, keys: KeyMap, document: CaseDocument, connection: str
+) -> list[str]:
+    """Give a part of the network whose voltage to ground nothing sets a path to ground.
 
-    A delta or an ungrounded star passes no zero-sequence current. A part cut off by such
-    windings with no machine, load, shunt or charged line has no path to ground, and the
-    engine's equations for it have no single solution.
+    A delta or an ungrounded star passes no zero sequence. Where they cut off a part with
+    no machine, load, shunt or charged line, the voltage its three phases have to ground
+    together is free and the equations have no single solution. The path is so weak that it
+    carries nothing.
     """
-    parent = {id(bus): id(bus) for bus in grid.buses}
+    import VeraGridEngine as vg
 
-    def root(bus: Any) -> int:
-        found = id(bus)
-        while parent[found] != found:
-            parent[found] = parent[parent[found]]
-            found = parent[found]
-        return found
-
-    grounded: list[Any] = [g.bus for g in keys.generators.values()]
-    grounded += [d.bus for d in keys.loads.values() if any((d.P, d.Q, d.Ir, d.Ii, d.G, d.B))]
-    grounded += [d.bus for d in grid.get_shunts() if d.G or d.B]
-    ends = _CONNECTIONS[str(options["transformer_connection"])]
-    transformers = {id(device) for device in grid.transformers2w}
-    for branch in keys.branches.values():
-        if id(branch) not in transformers:
-            parent[root(branch.bus_from)] = root(branch.bus_to)
-            if branch.B0 > 0.0:
-                grounded.append(branch.bus_from)
-        elif ends == ("grounded star", "grounded star"):
-            parent[root(branch.bus_from)] = root(branch.bus_to)
-        elif "delta" in ends:
-            grounded.append(branch.bus_to if ends[0] == "delta" else branch.bus_from)
-    earthed = {root(bus) for bus in grounded}
-    for key, bus in keys.buses.items():
-        if root(bus) not in earthed:
-            raise ElementValidationError(
-                f"bus {key} has no path to ground with every transformer connected "
-                f"{options['transformer_connection']}: nothing sets the voltage of its three "
-                "phases to ground together, so the study has no single answer"
-            )
+    grounded = {id(d.bus) for d in keys.loads.values() if any((d.P, d.Q, d.Ir, d.Ii, d.G, d.B))}
+    grounded |= {id(d.bus) for d in grid.get_shunts() if d.G or d.B}
+    grounded |= {id(d.bus_from) for d in grid.lines if d.B0 > 0.0}
+    names = {bus.number: bus.key for bus in document.buses}
+    floating: list[str] = []
+    for part in unearthed_parts(document, connection):
+        buses = [names[number] for number in part if names[number] in keys.buses]
+        if buses and not any(id(keys.buses[key]) in grounded for key in buses):
+            path = vg.Shunt(name=f"tensa_earth_{buses[0]}", G=float(grid.Sbase) / OPEN_PU)
+            grid.add_shunt(keys.buses[buses[0]], path)
+            floating.extend(buses)
+    if not floating:
+        return []
+    return [
+        f"Nothing but a path of {OPEN_PU:g} pu, which carries no current, holds the three phases "
+        f"of these buses to ground together: {_named(floating)}."
+    ]
 
 
 def transformer_block(
@@ -388,7 +363,9 @@ def transformer_block(
     return block
 
 
-def _attach_models(grid: Any, keys: KeyMap, options: dict[str, Any]) -> None:
+def _attach_models(
+    grid: Any, keys: KeyMap, document: CaseDocument, options: dict[str, Any]
+) -> None:
     """Give every device its model in time."""
     from VeraGridEngine.enumerations import EmtImpedanceEquivalent
     from VeraGridEngine.Templates.bus_templates import get_bus_emt_template
@@ -404,6 +381,7 @@ def _attach_models(grid: Any, keys: KeyMap, options: dict[str, Any]) -> None:
         if shell is not None:
             set_emt_model(bus, shell.block if hasattr(shell, "block") else shell, factory)
     transformers = {id(device) for device in grid.transformers2w}
+    lines = {line.key for line in document.lines}
     for key, branch in keys.branches.items():
         if id(branch) not in transformers:
             set_emt_model(branch, get_pi_line_emt_template(factory).block, factory)
@@ -412,12 +390,13 @@ def _attach_models(grid: Any, keys: KeyMap, options: dict[str, Any]) -> None:
         block = transformer_block(
             factory,
             name=f"transformer {key}",
-            connection=str(options["transformer_connection"]),
+            # A line between two nominal voltages is a transformer in VeraGrid and stays a line.
+            connection="YNyn" if key in lines else str(options["transformer_connection"]),
             omega=2.0 * math.pi * float(grid.fBase),
             r1=float(branch.R),
             x1=float(branch.X),
-            r0=float(branch.R),
-            x0=float(branch.X) * float(options["transformer_x0_x1"]),
+            r0=float(branch.R0),
+            x0=float(branch.X0),
             tap_f=tap_f,
             tap_t=tap_t,
             shift=float(branch.tap_phase),
@@ -482,7 +461,7 @@ def build_emt_case(state: Any, options: dict[str, Any], fault_bus: str | None = 
     _sequence_data(grid, keys, document, options)
     _charging_to_shunts(grid, keys)
     feeding = _split_feeding_devices(grid, keys)
-    _check_earth(grid, keys, options)
+    notes += _weak_earth(grid, keys, document, str(options["transformer_connection"]))
     fault = None
     if fault_bus is not None:
         if fault_bus not in keys.buses:
@@ -490,7 +469,7 @@ def build_emt_case(state: Any, options: dict[str, Any], fault_bus: str | None = 
                 f"bus {fault_bus!r} is not in the part of the case that is simulated"
             )
         fault = _add_fault_point(grid, keys.buses[fault_bus])
-    _attach_models(grid, keys, options)
+    _attach_models(grid, keys, document, options)
     solved = vg.power_flow(grid, vg.PowerFlowOptions(tolerance=1e-10))
     if not solved.converged:
         raise NoPowerFlowError(
@@ -512,7 +491,7 @@ def build_emt_case(state: Any, options: dict[str, Any], fault_bus: str | None = 
             "A load or shunt that feeds active power is a source of the current it feeds in the "
             "power flow, which stays the same through a fault."
         )
-    if grid.transformers2w:
+    if any(record.key in keys.branches for record in document.transformers):
         notes.append(
             f"Every transformer is connected {options['transformer_connection']}, without the 30 "
             "degrees a star and a delta would add, which the case does not have either."
