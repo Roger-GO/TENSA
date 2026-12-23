@@ -202,13 +202,22 @@ def test_a_case_without_voltage_limits_takes_those_of_the_request(
     (outcome,) = answer.json()["outcomes"]
     assert outcome["ran"] is False
     assert "no voltage limits for bus:1" in outcome["problem"]["detail"]
-    options = {"network_model": "ac", "v_min_pu": 0.98, "v_max_pu": 1.02}
+    options = {"network_model": "ac", "v_min_pu": 0.97, "v_max_pu": 1.02}
     (outcome,) = _run(client, sid, "opf", [engine], options=options)["outcomes"]
     volts = [row["v_pu"] for row in _opf(outcome)["buses"]]
     assert len(volts) == 14
-    assert min(volts) >= 0.98 - 1e-6
+    assert min(volts) >= 0.97 - 1e-6
     assert max(volts) == pytest.approx(1.02, abs=1e-5)
     assert any("no voltage limits for 14 of its 14 buses" in note for note in outcome["notes"])
+    if engine == "sienna":
+        # From 0.98 up the case has no solution without the shunt of bus 9, which
+        # PowerSimulations' AC model leaves out (pandapower finds none either once
+        # the shunt is gone, and one with it), and the refusal says so.
+        body["options"] = {**options, "v_min_pu": 0.98}
+        (outcome,) = client.post(f"/api/sessions/{sid}/analyses", json=body).json()["outcomes"]
+        assert outcome["ran"] is False
+        assert "leaves bus shunts out" in outcome["problem"]["detail"]
+        assert "bus 9" in outcome["problem"]["detail"]
 
 
 def test_a_dc_power_flow_agrees_on_every_value(client: TestClient, sid: str) -> None:

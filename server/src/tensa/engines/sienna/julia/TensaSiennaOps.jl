@@ -371,6 +371,14 @@ end
 # range, and so is a large case with small coefficients, so the look is left out.
 const CHECK_NUMERICAL_BOUNDS = false
 
+# What an AC dispatch that found no solution was short of, where it was: the bus shunts
+# the model leaves out, without which the voltages may have no place within their limits.
+function _without_shunts(network, sys)
+    shunts = network == PSI.ACPPowerModel ? _bus_shunts(sys) : String[]
+    isempty(shunts) && return ""
+    return "; PowerSimulations' AC model leaves bus shunts out ($(join(shunts, ", "))), so the voltage limits may be too narrow without them"
+end
+
 """
     dispatch_json(s::TS.Session; network_model, duals = false, voltage_limits_json = nothing) -> String
 
@@ -524,7 +532,7 @@ function _dispatch_json(
         )
         solved = PSI.solve!(model)
         solved == PSI.RunStatus.SUCCESSFULLY_FINALIZED || throw(
-            ErrorException("economic dispatch did not solve: $(solved)"),
+            ErrorException("economic dispatch did not solve: $(solved)" * _without_shunts(network, sys)),
         )
         PSI.OptimizationProblemResults(model)
     end
