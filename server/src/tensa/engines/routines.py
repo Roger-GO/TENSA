@@ -231,8 +231,11 @@ ROUTINES: tuple[Routine, ...] = (
             Option("fault_type", "Fault", "choice", default="line_to_ground",
                    choices=("line_to_ground", "line_to_line", "double_line_to_ground")),
             Option("buses", "Buses", "keys", help="Left out, every bus."),
-            Option("r_fault_pu", "Fault resistance", "number", "pu", default=0.0, minimum=0.0),
-            Option("x_fault_pu", "Fault reactance", "number", "pu", default=0.0, minimum=0.0),
+            Option("r_fault_pu", "Fault resistance", "number", "pu", default=0.0, minimum=0.0,
+                   help="From each faulted phase to earth, or between the two phases of a line-to-line "
+                        "fault. On the system base."),
+            Option("x_fault_pu", "Fault reactance", "number", "pu", default=0.0, minimum=0.0,
+                   help="As the fault resistance."),
             *_SEQUENCE_OPTIONS,
         ),
         tables=(Table("buses", "Fault currents", ("key",), (
@@ -493,13 +496,17 @@ ROUTINES: tuple[Routine, ...] = (
                    columns=(Column("name", "Name", "text"), Column("bus", "Bus", "key"),
                             Column("p_max_mw", "Power", unit="MW"), Column("energy_mwh", "Energy", unit="MWh"),
                             Column("start_pct", "Charge at the start", unit="%"),
-                            Column("efficiency_pct", "Efficiency", unit="%"))),
+                            Column("efficiency_pct", "Efficiency each way", unit="%"))),
             Option("iterations", "Most iterations", "integer", default=20, minimum=1),
         ),
         summary=(Column("cost_usd", "Expected cost", unit="$"), Column("lower_bound_usd", "Lower bound", unit="$"),
-                 Column("gap_pct", "Gap", unit="%")),
+                 Column("gap_pct", "Gap", unit="%"),
+                 Column("cost_low_usd", "Expected cost, low end", unit="$"),
+                 Column("cost_high_usd", "Expected cost, high end", unit="$"),
+                 Column("not_served_mwh", "Load not served", unit="MWh")),
         curves=(Curves("dispatch", "Output of the units", "Time", "h", "MW"),
-                Curves("energy", "Energy stored", "Time", "h", "MWh")),
+                Curves("energy", "Energy stored", "Time", "h", "MWh"),
+                Curves("energy_value", "Worth of the energy stored", "Time", "h", "$/MWh")),
     ),
     Routine(
         "protection", "Overcurrent protection", "Faults", ("pandapower", "veragrid"),
@@ -953,6 +960,15 @@ RATED_POWER_FACTOR = Option(
 
 #: What only one engine can be asked in a study, beside the options every engine of it takes.
 STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
+    ("pandapower", "unbalanced_fault"): (
+        Option("method", "Method", "choice", default="iec_max",
+               choices=("iec_max", "iec_min", "power_flow"),
+               help="The largest or the smallest current of IEC 60909, or the fault on the voltages "
+                    "of the power flow, with no factor of the standard."),
+        RATED_POWER_FACTOR,
+        Option("conductor_end_temperature_c", "Conductors at the end of the fault", "number", "degC",
+               minimum=20.0, help="Needed for the smallest current."),
+    ),
     ("pandapower", "protection"): (RATED_POWER_FACTOR,),
     ("veragrid", "equivalent"): (
         Option("reduction", "Way of reducing", "choice", default="ward",
@@ -962,6 +978,52 @@ STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
         Option("share_slack", "Share the imbalance", "flag", default=False,
                help="For ptdf_projected: every bus that holds a voltage takes a part of the "
                     "difference between generation and load, not the reference alone."),
+    ),
+    ("veragrid", "sigma"): (
+        Option("embedding", "Embedding", "choice", default="dpr", choices=("dpr", "classical"),
+               help="dpr starts the series again on its way and follows remote voltage control; "
+                    "classical is one series from the start."),
+        Option("enforce_q_limits", "Hold generators to their reactive limits", "flag",
+               default=False),
+    ),
+    ("veragrid", "sddp"): (
+        Option("scenarios", "Scenarios", "rows",
+               help="What the load can turn out to be in a stage. Left out, it is the profile.",
+               columns=(Column("name", "Name", "text"), Column("probability", "Probability", unit="1"),
+                        Column("load_factor", "Load, times the profile", unit="pu"))),
+        Option("scenario_steps", "Values of a scenario at a step", "rows",
+               help="Multiplies one load, or the largest output of one unit, at one step of one "
+                    "scenario, steps counted from 1. An empty key is every load.",
+               columns=(Column("scenario", "Scenario", "text"), Column("key", "Load or unit", "key"),
+                        Column("step", "Step", unit="1"), Column("factor", "Times", unit="pu"))),
+        Option("transitions", "Chances from one stage to the next", "rows",
+               help="Left out, a stage does not depend on the one before.",
+               columns=(Column("from_scenario", "From", "text"), Column("to_scenario", "To", "text"),
+                        Column("probability", "Probability", unit="1"))),
+        Option("steps_per_stage", "Steps in a stage", "integer", "1", default=1, minimum=1,
+               help="The scenario is known for a whole stage and unknown beyond it."),
+        Option("network", "Network", "choice", default="dc", choices=("dc", "no_limits")),
+        Option("ramps", "Hold the ramp rates", "flag", default=False,
+               help="Between the steps of one stage; VeraGrid does not hold them from stage to stage."),
+        Option("end_value_usd_mwh", "Worth of energy left at the end", "number", "$/MWh", minimum=0.0),
+        Option("cyclic", "The horizon repeats", "flag", default=False,
+               help="Energy left at the end is worth what it saves at the start."),
+        Option("discount_factor", "Discount from stage to stage", "number", "pu", default=1.0, minimum=0.0,
+               maximum=1.0),
+        Option("risk_weight", "Weight of the worst cases", "number", "pu", default=0.0, minimum=0.0, maximum=1.0,
+               help="0 is the expected cost, 1 the mean cost of the worst cases alone."),
+        Option("risk_tail_pct", "Share taken as the worst cases", "number", "%", default=15.0,
+               minimum=0.0001, maximum=100.0),
+        Option("not_served_usd_mwh", "Cost of load not served", "number", "$/MWh", minimum=0.0,
+               help="Left out, VeraGrid's own of 1200 $/MWh."),
+        Option("overload_usd_mwh", "Cost of flow over a rating", "number", "$/MWh", minimum=0.0,
+               help="Left out, VeraGrid's own of 100 $/MWh, at which a rating gives way before load does."),
+        Option("tolerance_pct", "Tolerance", "number", "%", default=0.1, minimum=0.0),
+        Option("training_paths", "Paths in an iteration", "integer", "1", default=5, minimum=1),
+        Option("policy_paths", "Paths the policy is tried on", "integer", "1", default=30, minimum=1),
+        Option("cuts", "Cuts to keep", "choice", default="dominance", choices=("dominance", "level1")),
+        Option("cuts_per_stage", "Cuts of a stage before some go", "integer", "1", default=100, minimum=1),
+        Option("seed", "Seed of the draws", "integer", "1", default=42, minimum=0),
     ),
 }
 

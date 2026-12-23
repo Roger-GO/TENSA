@@ -232,16 +232,18 @@ def _tds(
     *,
     t_end: float = 2.0,
     load_model: str = "impedance",
+    step: float = _STEP,
+    notes: list[str] | None = None,
 ) -> dict[str, np.ndarray]:
     """A run through the session's state, as the worker makes it, one array per series."""
     from tensa.engines.veragrid.state import VeraGridState
 
     state = VeraGridState()
     state.load_exchange(exchange)
-    result = state.run_tds(
-        t_end=t_end, step=_STEP, disturbances=disturbances, load_model=load_model
-    )
+    result = state.run_tds(t_end=t_end, step=step, disturbances=disturbances, load_model=load_model)
     assert result["converged"], result["message"]
+    if notes is not None:
+        notes.extend(result["notes"])
     series = {v["name"]: np.asarray(v["values"]) for v in result["traces"]["variables"]}
     return {"t": np.asarray(result["traces"]["t"]), **series}
 
@@ -413,7 +415,7 @@ def test_a_branch_out_of_service_at_the_start_closes(
     """Held to the network itself: what the loads draw from it is their admittance at the
     voltage of the instant, without the branch before the closing and with it after.
 
-    ANDES is no reference here: its Line works out the series admittance once with the
+    ANDES cannot be compared here: its Line works out the series admittance once with the
     status the case has, so a Toggle brings back the charging of such a line alone.
     """
     document = copy.deepcopy(kundur_exchange["document"])
@@ -557,11 +559,87 @@ def test_what_cannot_be_done_is_refused_by_name(
         _tds(ieee14_exchange, [disturbance | {"t": 0.1}], t_end=0.2)
 
 
-def test_a_trip_of_what_is_out_of_service_is_refused(
+# Per unit of the machine's 900 MVA: the power falls by 20 times the speed, and by the
+# turbine gain of 1.2 more for HYGOV, whose droop is on the gate.
+_GOVERNORS = {
+    "TGOV1": "0.05 0.5 33 0 2.1 7 0",
+    "IEEEG1": "0 0 20 0.1 0 0.2 0.3 -0.3 33 0 0.3 0.3 0 7 0.3 0 0.4 0.4 0 0 0 0",
+    "GAST": "0.05 0.4 0.1 3 33 2 33 0 0",
+    "HYGOV": "0.05 0.3 3 0.05 0.2 0.2 33 0 0.3 1.2 0 0.08",
+}
+
+
+@pytest.mark.parametrize("model", list(_GOVERNORS))
+def test_a_step_of_the_power_reference_raises_the_turbine_by_it(
+    kundur_exchange: dict[str, Any], tmp_path: Path, model: str
+) -> None:
+    """Less what the droop takes back at the speed the system settles at, on the system base.
+
+    The turbine's power is the machine's electrical one, read off the network, and what its
+    damping takes at that speed.
+    """
+    mbase, base, step = 900.0, 100.0, 0.09
+    machine = "8 0.03 0.4 0.05 6.5 1 1.8 1.7 0.3 0.55 0.25 0.2 0 0"
+    records = [f"{bus} 'GENROU' 1 {machine} /" for bus in (1, 2, 3, 4)]
+    records.append(f"1 '{model}' 1 {_GOVERNORS[model]} /")
+    exchange = _rewritten(
+        kundur_exchange, tmp_path, kundur_exchange["document"], "\n".join(records) + "\n"
+    )
+    change = {"kind": "setpoint", "target": "gen:1-1", "signal": "p_ref", "value": step}
+    run = _tds(exchange, [change | {"method": "+", "t": 0.5}], t_end=100.0, step=1.0 / 60.0)
+    speed = float(np.mean(run["rotor_speed|gen:1-1"][-300:])) - 1.0
+    before, after = (-_drawn(exchange, run, t)[1].real / base for t in (0.0, 100.0))
+    assert speed > 1e-4
+    droop = 24.0 if model == "HYGOV" else 20.0
+    turbine = after - before + 1.0 * speed * mbase / base
+    assert turbine == pytest.approx(step - droop * speed * mbase / base, abs=0.02 * step)
+
+
+def test_a_unit_with_no_governor_takes_the_reference_as_its_mechanical_power(
+    kundur_exchange: dict[str, Any],
+) -> None:
+    """The four machines together then gain speed by the step over twice their stored energy."""
+    notes: list[str] = []
+    change = {"kind": "setpoint", "target": "gen:1-1", "signal": "p_ref", "value": 0.5}
+    run = _tds(kundur_exchange, [change | {"method": "+", "t": 0.1}], t_end=0.3, notes=notes)
+    inertia = {"gen:1-1": 13.0, "gen:2-1": 13.0, "gen:3-1": 12.35, "gen:4-1": 12.35}
+    gained = sum(2.0 * h * 9.0 * (run[f"rotor_speed|{k}"][-1] - 1.0) for k, h in inertia.items())
+    # What the loads draw more as the voltages move is small beside the step.
+    assert gained == pytest.approx(0.5 * 0.2, rel=0.05)
+    assert "gen:1-1 has no governor: its p_ref is its mechanical power." in notes
+
+
+def test_what_changes_nothing_is_left_out_with_a_note(
     kundur_exchange: dict[str, Any], tmp_path: Path
 ) -> None:
     document = copy.deepcopy(kundur_exchange["document"])
-    next(g for g in document["generators"] if g["key"] == "gen:2-1")["in_service"] = False
+    next(b for b in document["lines"] if b["key"] == "branch:7-8-1")["in_service"] = False
+    idle = copy.deepcopy(document["loads"][0]) | {"in_service": False}
+    idle |= {"key": f"load:{idle['bus']}-9", "id": "9"}
+    document["loads"].append(idle)
     exchange = _rewritten(kundur_exchange, tmp_path, document)
-    with pytest.raises(AndesAppError, match="gen_trip gen:2-1: the element is out of service"):
-        _tds(exchange, [{"kind": "gen_trip", "target": "gen:2-1", "t": 0.1}], t_end=0.2)
+    notes: list[str] = []
+    run = _tds(
+        exchange,
+        [
+            {"kind": "branch_trip", "target": "branch:7-8-1", "t": 0.1},
+            {"kind": "branch_close", "target": "branch:8-9-1", "t": 0.1},
+            {"kind": "load_step", "target": idle["key"], "t": 0.1, "p_mw": 9.0, "q_mvar": 0.0},
+        ],
+        t_end=0.3,
+        notes=notes,
+    )
+    assert max(np.ptp(y) for name, y in run.items() if name.startswith("voltage")) < 1e-9
+    assert "branch_trip branch:7-8-1 at 0.1 s: it is out of service by then." in notes
+    assert "branch_close branch:8-9-1 at 0.1 s: it is in service by then." in notes
+    assert f"load_step {idle['key']} at 0.1 s: it is out of service." in notes
+
+
+def test_a_second_trip_of_one_unit_is_left_out(
+    kundur_exchange: dict[str, Any], tripped: dict[str, np.ndarray]
+) -> None:
+    notes: list[str] = []
+    trips = [{"kind": "gen_trip", "target": "gen:2-1", "t": t} for t in (1.5, _T_EVENT)]
+    run = _tds(kundur_exchange, trips, notes=notes)
+    assert "gen_trip gen:2-1 at 1.5 s: it is out of service by then." in notes
+    assert np.array_equal(run["voltage|bus:2"], tripped["voltage|bus:2"])

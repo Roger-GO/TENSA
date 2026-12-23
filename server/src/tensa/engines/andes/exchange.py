@@ -62,7 +62,7 @@ def export_exchange(wrapper: Wrapper, directory: str) -> dict[str, Any]:
     except ValueError as exc:
         raise AndesAppError(str(exc)) from exc
     document = build_case_document(wrapper)
-    raw, matpower, notes = write_common(document, target)
+    raw, matpower, notes, matpower_notes = write_common(document, target)
 
     # Rebuilding from the file and edit log leaves session disturbances out;
     # case events remain part of the case, as they should.
@@ -120,6 +120,8 @@ def export_exchange(wrapper: Wrapper, directory: str) -> dict[str, Any]:
         native=native,
         fingerprint=fingerprint(document, dyr_bytes),
         notes=notes,
+        matpower_notes=matpower_notes,
+        case_path=str(case_path) if case_path is not None else None,
         acting=acting,
         acting_notes=acting_notes,
     )

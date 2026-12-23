@@ -26,6 +26,9 @@ class Exchange:
     case's own events and the disturbances added in the session, each as a
     disturbance of the study document. ``acting_notes`` names what is not in it.
     Neither counts for ``fingerprint``, since no engine loads them with the case.
+    ``notes`` is what the ``.raw`` and the ``.dyr`` do not hold of the case and
+    ``matpower_notes`` what the ``.m`` does not. ``case_path`` is the file the open
+    case was read from.
     """
 
     document: dict[str, Any]
@@ -37,6 +40,8 @@ class Exchange:
     notes: list[str]
     acting: list[dict[str, Any]] = field(default_factory=list)
     acting_notes: list[str] = field(default_factory=list)
+    matpower_notes: list[str] = field(default_factory=list)
+    case_path: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """The wire shape of the exchange."""
@@ -94,8 +99,10 @@ def exchange_directory(
 
 def write_common(
     document: CaseDocument, directory: Path
-) -> tuple[Path, Path | None, list[str]]:
+) -> tuple[Path, Path | None, list[str], list[str]]:
     """Write the document as PSS/E v33 and, when it has costs, MATPOWER.
+
+    The answer ends with what each file does not hold of the case.
 
     Both writers read the neutral document rather than an engine's objects, so
     bus numbers, circuit ids and device ids survive the trip into another engine.
@@ -104,13 +111,14 @@ def write_common(
 
     raw = directory / "exchange.raw"
     notes = list(write_raw_document(document, raw))
+    matpower_notes: list[str] = []
     matpower: Path | None = None
     if any(generator.op is not None and generator.op.cost is not None for generator in document.generators):
         from tensa.engines.doc_matpower import write_matpower_document
 
         matpower = directory / "exchange.m"
-        notes.extend(write_matpower_document(document, matpower))
-    return raw, matpower, notes
+        matpower_notes = write_matpower_document(document, matpower)
+    return raw, matpower, notes, matpower_notes
 
 
 __all__ = ["Exchange", "exchange_directory", "fingerprint", "write_common"]
