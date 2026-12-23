@@ -16,7 +16,7 @@ from tensa.engines.case_doc import CaseDocument
 from tensa.engines.loading import loading_pct
 from tensa.engines.reactive_split import split_evenly
 from tensa.engines.routines import Answer
-from tensa.engines.veragrid.routines.contingency import _bridges
+from tensa.engines.veragrid.grid import splitting_branches
 from tensa.engines.veragrid.static import _positions, _rate
 
 _METHOD = (
@@ -48,6 +48,74 @@ def _areas(document: CaseDocument, options: dict[str, Any]) -> tuple[int, int]:
     return sending, receiving
 
 
+def _ties(
+    document: CaseDocument, grid: Any, keys: Any, sending: int, receiving: int
+) -> list[tuple[int, float]]:
+    """The place of each branch that joins the two areas, and 1 or -1 for which way it runs."""
+    area = {id(keys.buses[bus.key]): bus.area for bus in document.buses}
+    ties = []
+    for i, branch in enumerate(grid.get_branches()):
+        first, second = branch.bus_from, branch.bus_to
+        ends = (area[id(first)], area[id(second)])
+        if ends in ((sending, receiving), (receiving, sending)) and (
+            branch.active and first.active and second.active
+        ):
+            ties.append((i, 1.0 if ends[0] == sending else -1.0))
+    if not ties:
+        raise ElementValidationError(
+            f"no branch in service joins area {sending} to area {receiving}; the exchange is "
+            "what such branches carry"
+        )
+    return ties
+
+
+def _balance(grid: Any, keys: Any) -> tuple[Any, set[Any]]:
+    """The flows of the DC power flow in MW, whose outputs the units get, and the dead buses.
+
+    The outputs of a case add up to the load and the losses of an AC power flow at best, and a
+    study without losses starts from outputs that add up to the load. The reference units meet
+    the difference. What is on a dead part of the network is left out.
+    """
+    import VeraGridEngine as vg
+
+    solved = vg.power_flow(grid, vg.PowerFlowOptions(solver_type=vg.SolverType.Linear))
+    flows = np.real(np.asarray(solved.Sf))
+    dead = {
+        bus
+        for bus, voltage in zip(grid.buses, np.asarray(solved.voltage), strict=True)
+        if abs(voltage) == 0.0
+    }
+    given = dict.fromkeys(grid.buses, 0.0)
+    for flow, branch in zip(flows, grid.get_branches(), strict=True):
+        given[branch.bus_from] += float(flow)
+        given[branch.bus_to] -= float(flow)
+    for load in keys.loads.values():
+        load.active = bool(load.active) and load.bus not in dead
+        if load.active:
+            given[load.bus] += float(load.P)
+    at_bus: dict[Any, list[Any]] = {}
+    for unit in keys.generators.values():
+        if unit.active:
+            at_bus.setdefault(unit.bus, []).append(unit)
+    for bus, units in at_bus.items():
+        shares = split_evenly(given[bus], [float(unit.P) for unit in units])
+        for unit, output in zip(units, shares, strict=True):
+            unit.P = output
+    return flows, dead
+
+
+def _outage_factors(grid: Any) -> Any:
+    """VeraGrid's outage factors, without its habit of taking those past 1.2 for zero.
+
+    A network with a negative reactance, as the star of a three-winding transformer may have,
+    does have such factors.
+    """
+    import VeraGridEngine as vg
+
+    options = vg.LinearAnalysisOptions(distribute_slack=False, correct_values=False)
+    return np.real(np.asarray(vg.linear_power_flow(grid, scn_idx=0, options=options).LODF))
+
+
 class _Transfer:
     """The grid of the study: balanced, with the units of the two areas free to move."""
 
@@ -67,28 +135,15 @@ class _Transfer:
             for area in (sending, receiving)
         }
         self.sending, self.receiving = sending, receiving
-        self.ties = self._ties()
+        self.ties = _ties(self.document, self.grid, self.keys, sending, receiving)
         self.notes: list[str] = list(state.notes)
         self.free = self._free_units()
-        self._balance()
+        self.flows, _dead = _balance(self.grid, self.keys)
+        self.start = {
+            key: float(unit.P) if unit.active else 0.0 for key, unit in self.keys.generators.items()
+        }
         self._hold_limits()
         self._prepare()
-
-    def _ties(self) -> list[tuple[int, Any, float]]:
-        """The branches that join the two areas, and which way each runs."""
-        first = {bus for _i, bus in self.members[self.sending]}
-        second = {bus for _i, bus in self.members[self.receiving]}
-        ties = [
-            tie
-            for tie in self.grid.get_inter_buses_branches(first, second)
-            if tie[1].active
-        ]
-        if not ties:
-            raise ElementValidationError(
-                f"no branch in service joins area {self.sending} to area {self.receiving}; the "
-                "exchange is what such branches carry"
-            )
-        return ties
 
     def _free_units(self) -> dict[str, int]:
         """The units in service of the two areas, which need limits, and the area of each."""
@@ -105,43 +160,6 @@ class _Transfer:
                 )
             free[record.key] = area
         return free
-
-    def _balance(self) -> None:
-        """Start from the DC power flow, where the reference units meet the imbalance.
-
-        The outputs of a case add up to the load and the losses of an AC power flow at best,
-        and this study has no losses. What is on a dead part of the network is left out.
-        """
-        import VeraGridEngine as vg
-
-        options = vg.PowerFlowOptions(solver_type=vg.SolverType.Linear)
-        solved = vg.power_flow(self.grid, options)
-        self.flows = np.real(np.asarray(solved.Sf))
-        dead = {
-            bus
-            for bus, voltage in zip(self.grid.buses, np.asarray(solved.voltage), strict=True)
-            if abs(voltage) == 0.0
-        }
-        given = dict.fromkeys(self.grid.buses, 0.0)
-        for flow, branch in zip(self.flows, self.branches, strict=True):
-            given[branch.bus_from] += float(flow)
-            given[branch.bus_to] -= float(flow)
-        for load in self.keys.loads.values():
-            load.active = bool(load.active) and load.bus not in dead
-            if load.active:
-                given[load.bus] += float(load.P)
-        at_bus: dict[Any, list[Any]] = {}
-        for unit in self.keys.generators.values():
-            if unit.active:
-                at_bus.setdefault(unit.bus, []).append(unit)
-        for bus, units in at_bus.items():
-            for unit, output in zip(
-                units, split_evenly(given[bus], [float(unit.P) for unit in units]), strict=True
-            ):
-                unit.P = output
-        self.start = {
-            key: float(unit.P) if unit.active else 0.0 for key, unit in self.keys.generators.items()
-        }
 
     def _hold_limits(self) -> None:
         """Set the limits; a unit past the one it would move to is left where it is."""
@@ -180,7 +198,7 @@ class _Transfer:
 
     def exchange(self, flows: Any) -> float:
         """What the branches that join the areas carry from the one to the other."""
-        return sum(float(flows[i]) * sense for i, _branch, sense in self.ties)
+        return sum(float(flows[i]) * sense for i, sense in self.ties)
 
     def solve(self, groups: list[Any]) -> Any:
         """VeraGrid's optimal power flow, held to the ratings after the given outages too."""
@@ -194,7 +212,7 @@ class _Transfer:
             valid=True,
             lst_from=self.members[self.sending],
             lst_to=self.members[self.receiving],
-            lst_br=[(i, branch, sense * _EXCHANGE_WORTH) for i, branch, sense in self.ties],
+            lst_br=[(i, self.branches[i], sense * _EXCHANGE_WORTH) for i, sense in self.ties],
             lst_br_hvdc=[],
             objects_from=[],
             objects_to=[],
@@ -231,10 +249,8 @@ class _Outages:
     """The flows after the loss of each branch, from VeraGrid's outage factors."""
 
     def __init__(self, transfer: _Transfer) -> None:
-        import VeraGridEngine as vg
-
         self.transfer = transfer
-        split = _bridges(transfer.grid)
+        split = splitting_branches(transfer.grid)
         self.taken = [
             i for i, branch in enumerate(transfer.branches) if branch.active and id(branch) not in split
         ]
@@ -243,7 +259,7 @@ class _Outages:
                 f"The loss of any of {len(split)} branches would split the network, and is not "
                 "among the outages."
             )
-        self.factors = np.real(np.asarray(vg.linear_power_flow(transfer.grid, scn_idx=0).LODF))
+        self.factors = _outage_factors(transfer.grid)
         self.ratings = np.array([rate or np.inf for rate in transfer.rates])
 
     def worst(self, flows: Any) -> tuple[Any, Any]:

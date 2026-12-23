@@ -223,8 +223,14 @@ def test_engine_capabilities_andes() -> None:
         "models",
         "editing",
     }
-    # The power flow methods of core/pflow_options.py, by name.
-    assert caps["routine_options"] == {"pflow": {"methods": ["NR", "dishonest", "NK"]}}
+    # The power flow methods of core/pflow_options.py, by name, and the load models of
+    # core/wrapper/load_model.py.
+    loads = {"options": {"load_model": ["impedance", "power"]}}
+    assert caps["routine_options"] == {
+        "pflow": {"methods": ["NR", "dishonest", "NK"]},
+        "eig": loads,
+        "tds": loads,
+    }
     assert caps["available"] is True
     assert caps["unavailable_reason"] is None
     assert isinstance(caps["versions"]["andes"], str)

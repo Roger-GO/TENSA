@@ -29,6 +29,9 @@ def client(tmp_path_factory: pytest.TempPathFactory) -> Iterator[TestClient]:
     for folder, names in (
         ("ieee14", ("ieee14.raw", "ieee14.dyr")),
         ("kundur", ("kundur.raw", "kundur_gencls.dyr")),
+        ("ieee14", ("ieee14_full.xlsx",)),
+        ("wscc9", ("wscc9.xlsx",)),
+        ("ieee39", ("ieee39_full.xlsx",)),
     ):
         for name in names:
             (workspace / name).write_bytes((cases / folder / name).read_bytes())
@@ -131,6 +134,20 @@ def test_readiness_without_a_case_and_with_and_without_dynamics(
         assert listing["eig"]["ready"] is True
         assert listing["tds"]["ready"] is True
         assert listing["short_circuit"]["ready"] is True
+
+
+@pytest.mark.parametrize("case", ["ieee14_full.xlsx", "wscc9.xlsx", "ieee39_full.xlsx"])
+def test_a_workbook_has_every_element_in_every_engine(client: TestClient, case: str) -> None:
+    """A workbook has no circuit numbers, and its branches run either way between two buses."""
+    with _session(client, case) as session_id:
+        answer = _run(client, session_id, "pflow", list(_ENGINES))
+        _all_ran(answer["outcomes"])
+        for comparison in answer["comparisons"]:
+            assert not any(comparison["power_flow"]["unmatched"].values())
+            assert comparison["power_flow"]["rows"]
+            assert all(
+                row["within_tolerance"] is not False for row in comparison["power_flow"]["rows"]
+            )
 
 
 def test_pflow_agrees_edits_reload_and_home_session_stays_usable(

@@ -10,7 +10,7 @@ import numpy as np
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.pandapower.convert import branch_loadings
-from tensa.engines.pandapower.network import BranchRow, BuiltNetwork, GeneratorRow
+from tensa.engines.pandapower.network import BranchRow, BuiltNetwork, GeneratorRow, leaves_with
 from tensa.engines.routines import Answer
 
 
@@ -117,19 +117,16 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             tolerance_mva=1.0e-8,
         )
 
-    # pandapower's driver goes through the elements of one table after the other, leaves out
-    # those that are off already, and ends with the intact case.
+    # pandapower's driver goes through the elements of one table after the other and ends with
+    # the intact case.
     cases: dict[str, dict[str, list[int]]] = {}
     names: dict[tuple[str, int], str] = {}
     for key, element in outages:
+        if not leaves_with(built, element):
+            continue
         cases.setdefault(element.table, {"index": []})["index"].append(element.index)
         names[(element.table, element.index)] = key
-    order = [
-        names[(table, index)]
-        for table, case in cases.items()
-        for index in case["index"]
-        if bool(built.net[table].at[index, "in_service"])
-    ]
+    order = [names[(table, index)] for table, case in cases.items() for index in case["index"]]
     solved: list[tuple[dict[str, Any], list[dict[str, Any]]] | None] = []
     failures: list[str] = []
 
@@ -170,7 +167,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     rows: list[dict[str, Any]] = []
     violations: list[dict[str, Any]] = []
     for key, _element in outages:
-        # An element that is off already leaves the intact case when it is taken out.
+        # What changes nothing when it is taken out leaves the intact case.
         answer = answers.get(key) if key in answers else intact
         if answer is None:
             rows.append(_row(key))

@@ -8,7 +8,7 @@ from typing import Any
 from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import CaseDocument, system_base, validate_case_document
 from tensa.engines.doc_raw import charging_shunts, on_system_base
-from tensa.engines.keys import branch_key, bus_key, generator_key, load_key, shunt_key
+from tensa.engines.keys import bus_key, generator_key, load_key, shunt_key
 from tensa.engines.veragrid.keymap import KeyMap
 
 
@@ -75,23 +75,32 @@ def _check_document(document: CaseDocument, keys: KeyMap) -> None:
                 )
 
 
-def _map_branches_in_order(document: CaseDocument, grid: Any, keys: KeyMap) -> None:
-    """Match the branches of a MATPOWER file, which names no circuit, by their order.
+def _map_branches(document: CaseDocument, grid: Any, keys: KeyMap, *, in_order: bool) -> None:
+    """Match the branches by their ends and circuit, as the document's records give them.
 
-    The file has the branches between two buses in the order of the document. VeraGrid
-    keeps lines and transformers in lists of their own, so a device is first looked for
-    among the records of its kind.
+    A key is not read for this: it can name the two buses the other way round than the
+    record has them. A MATPOWER file names no circuit, and ``in_order`` takes the branches
+    between two buses in the order of the document, which is the order the file was written
+    in. So are two of one circuit, which some cases have. VeraGrid keeps lines and
+    transformers in lists of their own, so a device is first looked for among the records
+    of its kind.
     """
     records: list[tuple[Any, str]] = [(record, "Line") for record in document.lines]
     records += [(record, "Transformer") for record in document.transformers]
     waiting = dict(enumerate(records))
     for branch in grid.get_branches():
         ends = (_number(branch.bus_from.code), _number(branch.bus_to.code))
-        found = [
+        between = [
             (type(branch).__name__.startswith(kind), -place)
             for place, (record, kind) in waiting.items()
             if (record.from_bus, record.to_bus) == ends
         ]
+        found = between
+        if not in_order:
+            circuit = _device_id(branch)
+            found = [item for item in between if str(waiting[-item[1]][0].ckt).strip() == circuit]
+            if not found and len(between) == 1:
+                found = between
         if not found:
             raise AndesAppError(
                 f"VeraGrid has a branch from bus {ends[0]} to bus {ends[1]} the case does not have"
@@ -252,14 +261,7 @@ def build_grid(
     keys = KeyMap()
     for bus in grid.buses:
         _put(keys.buses, bus_key(_number(bus.code)), bus)
-    if for_opf:
-        _map_branches_in_order(document, grid, keys)
-    else:
-        for branch in grid.get_branches():
-            key = branch_key(
-                _number(branch.bus_from.code), _number(branch.bus_to.code), _device_id(branch)
-            )
-            _put(keys.branches, key, branch)
+    _map_branches(document, grid, keys, in_order=for_opf)
     _map_injections(document.generators, grid.get_generators(), keys.generators, generator_key, "generator", for_opf)
     _map_injections(document.loads, grid.get_loads(), keys.loads, load_key, "load", for_opf)
     _map_injections(document.shunts, grid.get_shunts(), keys.shunts, shunt_key, "shunt", for_opf)
@@ -274,4 +276,21 @@ def build_grid(
     return grid, keys, notes
 
 
-__all__ = ["build_grid"]
+def splitting_branches(grid: Any) -> set[int]:
+    """The branches (by ``id``) whose loss alone splits the network."""
+    import networkx as nx
+
+    graph = nx.MultiGraph()
+    for branch in grid.get_branches():
+        first, second = branch.bus_from, branch.bus_to
+        if branch.active and first.active and second.active and first is not second:
+            graph.add_edge(id(first), id(second), key=id(branch))
+    simple = nx.Graph(graph)
+    return {
+        next(iter(graph[first][second]))
+        for first, second in nx.bridges(simple)
+        if graph.number_of_edges(first, second) == 1
+    }
+
+
+__all__ = ["build_grid", "splitting_branches"]
