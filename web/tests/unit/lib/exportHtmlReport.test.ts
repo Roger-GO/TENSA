@@ -146,7 +146,7 @@ describe('runOutcome', () => {
     expect(runOutcome({ state: 'done', converged: true })).toBe('done');
     expect(runOutcome({ state: 'done', converged: null })).toBe('done');
     expect(runOutcome({ state: 'done', converged: false })).toBe('halted early');
-    expect(runOutcome({ state: 'aborted', converged: null })).toBe('aborted');
+    expect(runOutcome({ state: 'aborted', converged: null })).toBe('stopped');
     expect(runOutcome({ state: 'error', converged: null })).toBe('error');
     expect(runOutcome({ state: 'streaming', converged: null })).toBe('still running');
   });

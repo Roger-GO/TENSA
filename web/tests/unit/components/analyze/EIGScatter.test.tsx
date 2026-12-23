@@ -621,7 +621,7 @@ describe('<EIGScatter /> — "All modes" filter toggle', () => {
 
     await user.click(screen.getByTestId('eig-scatter-filter-toggle'));
     expect(screen.getByText(/0 of 4 visible/)).toBeInTheDocument();
-    expect(screen.getByText(/use “All modes” to show them/)).toBeInTheDocument();
+    expect(screen.getByText(/Use “All modes” to show them/)).toBeInTheDocument();
     expect(screen.queryByTestId('eig-scatter-none-poorly-damped')).toBeNull();
 
     await user.click(screen.getByTestId('eig-scatter-filter-toggle'));

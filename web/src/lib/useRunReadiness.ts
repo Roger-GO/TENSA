@@ -20,7 +20,7 @@
  *
  *   - "Loading <file>…"                                   — a case load is in flight
  *   - "No case loaded."                                   — case.selection === null
- *   - "Connecting to substrate…"                          — sessionId === null
+ *   - "Connecting to the server…"                         — sessionId === null
  *   - "Run the power flow first; <routine> requires a converged
  *      operating point."                                  — EIG/CPF/SE without PF
  *   - "Running EIG initialised the dynamic state; reload

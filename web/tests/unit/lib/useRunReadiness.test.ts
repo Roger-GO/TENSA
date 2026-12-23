@@ -348,7 +348,7 @@ describe('useRunReadiness — dynamic-content gate (R18, Unit 24)', () => {
 });
 
 describe('useRunReadiness — no session', () => {
-  it('all routines return "Connecting to substrate…" when sessionId is null but case is loaded', () => {
+  it('all routines return "Connecting to the server…" when sessionId is null but case is loaded', () => {
     useCaseStore.setState({
       selection: { primaryPath: parseWorkspacePath('ieee14.raw'), addfiles: [] },
       topology: null,
@@ -363,7 +363,7 @@ describe('useRunReadiness — no session', () => {
     for (const routine of ALL_ROUTINES) {
       const { result } = renderReadiness(routine);
       expect(result.current.ready).toBe(false);
-      expect(result.current.disabledReason).toBe('Connecting to substrate…');
+      expect(result.current.disabledReason).toBe('Connecting to the server…');
     }
   });
 });
@@ -557,7 +557,7 @@ describe('useRunReadiness — sweep in progress', () => {
       const { result } = renderReadiness(routine);
       expect(result.current.ready).toBe(false);
       expect(result.current.disabledReason).toBe(
-        'Sweep sweep-42 in progress (3/10); wait or abort.',
+        'Sweep sweep-42 in progress (3/10); wait for it or stop it.',
       );
       expect(result.current.recovery).toBeNull();
     },

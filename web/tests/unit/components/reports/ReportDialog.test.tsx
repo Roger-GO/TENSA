@@ -207,7 +207,9 @@ describe('<ReportDialog /> — empty state', () => {
     useReportDialogStore.getState().openDialog('pflow');
     render(withQueryClient(<ReportDialog />));
     expect(await screen.findByTestId('report-dialog')).toBeInTheDocument();
-    expect(await screen.findByTestId('report-empty-pflow')).toHaveTextContent(/run pflow first/i);
+    expect(await screen.findByTestId('report-empty-pflow')).toHaveTextContent(
+      /run the power flow first/i,
+    );
     // Empty-state path must NOT fire a network call (would 409 anyway).
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -305,7 +307,9 @@ describe('<ReportDialog /> — error path', () => {
     render(withQueryClient(<ReportDialog />));
 
     await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
-    expect(await screen.findByTestId('report-empty-pflow')).toHaveTextContent(/run pflow first/i);
+    expect(await screen.findByTestId('report-empty-pflow')).toHaveTextContent(
+      /run the power flow first/i,
+    );
   });
 
   it('renders a role=alert for non-409 errors', async () => {

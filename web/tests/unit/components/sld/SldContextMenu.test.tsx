@@ -249,7 +249,9 @@ describe('menu for a bus', () => {
     expect(success).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({
-        description: expect.stringContaining('Disturbances in the left sidebar (Project tab)'),
+        description: expect.stringContaining(
+          'Disturbances in the time-domain setup (Analysis tab)',
+        ),
       }),
     );
     await waitFor(() => expect(screen.queryByTestId('add-event-dialog')).toBeNull());

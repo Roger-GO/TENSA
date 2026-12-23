@@ -16,7 +16,7 @@
  *
  * Every control that moves is a command with a shortcut or a preference with a menu
  * item, so nothing becomes unreachable. Below about 1100 px the bar still scrolls, as
- * it did before, and so does it while the "Cannot reach substrate" badge shows.
+ * it did before, and so does it while the "Cannot reach the server" badge shows.
  *
  * The widths are measured, and the margin is for fonts wider than the ones they were
  * measured with, which is not a guess: the numbers below were measured with Chromium on
