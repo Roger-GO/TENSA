@@ -341,7 +341,9 @@ export interface paths {
          *     solve with HiGHS. With network_model ac the model holds the full AC power
          *     flow equations and is solved with Ipopt, and the answer also carries the
          *     bus voltages and angles, the generator reactive powers, the branch flows
-         *     at both ends and the losses. The generators are keyed by their neutral
+         *     at both ends and the losses; each bus is held to the voltage limits
+         *     of the case, and to v_min_pu and v_max_pu where the case gives none, and
+         *     a bus left without a limit is a 422. The generators are keyed by their neutral
          *     key, and every slack variable past 1e-6 MW is reported. Duals are read
          *     back only when asked for.
          */
@@ -4384,6 +4386,16 @@ export interface components {
              * @default false
              */
             duals: boolean;
+            /**
+             * V Min Pu
+             * @description The lowest voltage, in per unit, at the buses the case gives no lower limit; read with the ac network model only.
+             */
+            v_min_pu?: number | null;
+            /**
+             * V Max Pu
+             * @description The highest voltage, in per unit, at the buses the case gives no upper limit; read with the ac network model only.
+             */
+            v_max_pu?: number | null;
         };
         /**
          * DispatchResponse
@@ -11202,7 +11214,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The network model is not one of copper_plate, dc, ptdf, ac, or the case has no generator cost data (economic dispatch needs the gencost records of a MATPOWER case; a PSS/E .raw case carries none). */
+            /** @description The network model is not one of copper_plate, dc, ptdf, ac, or the case has no generator cost data (economic dispatch needs the gencost records of a MATPOWER case; a PSS/E .raw case carries none), or the ac network model has no voltage limits for a bus. */
             422: {
                 headers: {
                     [name: string]: unknown;
