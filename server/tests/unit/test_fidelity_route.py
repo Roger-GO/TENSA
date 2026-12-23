@@ -136,6 +136,7 @@ async def test_capabilities_carry_models(
     Read from the data layer (``EngineCapabilities`` has no ``models`` field
     yet, so the HTTP answer drops it until the schema unit adds one)."""
     from tensa.engines import all_engine_capabilities
+    from tensa.engines.ops import ENGINE_NAMES
     from tensa.engines.sienna import environment
 
     monkeypatch.setattr(environment, "sienna_unavailable_reason", lambda: None)
@@ -148,10 +149,10 @@ async def test_capabilities_carry_models(
     assert sienna_models["TGOV1"] == "known-difference:tgov1-torque"
     # GENROU agreed in its audit (model_audits.json).
     assert sienna_models["GENROU"] == "exact"
-    # The route still answers 200 with both engines listed.
+    # The route still answers 200 with every engine listed.
     resp = await client.get("/api/engines")
     assert resp.status_code == 200, resp.text
-    assert [e["name"] for e in resp.json()["engines"]] == ["andes", "sienna"]
+    assert [e["name"] for e in resp.json()["engines"]] == list(ENGINE_NAMES)
 
 
 def test_ops_table_lists_fidelity_for_both_engines() -> None:

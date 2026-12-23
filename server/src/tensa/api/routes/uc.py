@@ -43,9 +43,8 @@ def _manager(request: Request) -> SessionManager:
     openapi_extra={
         "x-tensa-gui-location": "none",
         "x-tensa-parity-deferred": (
-            "No web surface runs a unit commitment yet; the route is for "
-            "scripts and agents. A later operations unit adds it to the run "
-            "drawer."
+            "The Analysis tab runs a unit commitment through "
+            "runAnalysis; this route holds the same schedule as Sienna answers it, for scripts."
         ),
     },
     operation_id="runUnitCommitment",

@@ -72,4 +72,19 @@ def set_machines(
                 )
 
 
-__all__ = ["set_branches", "set_machines"]
+def add_companion(grid: Any, bus: Any) -> None:
+    """Give a bus a second one, on the end of a branch that nothing leaves.
+
+    VeraGrid answers no current at all for an island of one bus. The companion changes neither
+    the voltage nor an impedance.
+    """
+    import VeraGridEngine as vg
+
+    other = grid.add_bus(vg.Bus(name=f"{bus.name} companion", Vnom=float(bus.Vnom)))
+    grid.add_line(
+        vg.Line(bus_from=bus, bus_to=other, name=other.name, r=0.0, x=1.0, b=0.0,
+                r0=0.0, x0=1.0, b0=0.0, r2=0.0, x2=1.0, b2=0.0, rate=0.0)
+    )
+
+
+__all__ = ["add_companion", "set_branches", "set_machines"]

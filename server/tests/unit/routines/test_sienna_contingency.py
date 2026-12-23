@@ -42,12 +42,17 @@ def _case(**changes: Any) -> CaseDocument:
     return validate_case_document({**raw, **changes})
 
 
+def _reactance(branch: Any) -> float:
+    return float(branch.x_pu * (getattr(branch, "tap", None) or 1.0))
+
+
 class _System:
     """What the study asks of ``SiennaState``. It solves the DC equations of what is in service
     and, as PowerFlows does, makes a reference of the first bus of a part that has none."""
 
     def __init__(self, document: CaseDocument, copies: list[_System] | None = None) -> None:
         self.document = document
+        self.branches = [*document.lines, *document.transformers]
         self.copies = copies if copies is not None else []
         self.off: set[str] = set()
         self.refuse: set[str] = set()
@@ -57,7 +62,7 @@ class _System:
         for bus in document.buses:
             self.book.assign(KeyEntry(bus.key, "bus", "Bus", bus.number, "test"))
         for bucket, model, items in (
-            ("line", "Line", document.lines), ("generator", "PV", document.generators),
+            ("line", "Line", self.branches), ("generator", "PV", document.generators),
             ("load", "PQ", document.loads)):
             for item in items:
                 self.book.assign(KeyEntry(item.key, bucket, model, f"name of {item.key}", "test"))
@@ -93,7 +98,7 @@ class _System:
             if number not in {unit.bus for unit in units} and number == 1:
                 raise SiennaError("No available sources at bus B1")
         numbers = [bus.number for bus in document.buses]
-        lines = [b for b in document.lines if b.in_service and b.key not in self.off]
+        lines = [b for b in self.branches if b.in_service and b.key not in self.off]
         part = {n: n for n in numbers}
         for _ in numbers:
             for b in lines:
@@ -103,8 +108,8 @@ class _System:
         matrix, power = np.zeros((6, 6)), np.zeros(6)
         for b in lines:
             i, j = b.from_bus - 1, b.to_bus - 1
-            matrix[[i, j], [i, j]] += 1.0 / b.x_pu
-            matrix[[i, j], [j, i]] -= 1.0 / b.x_pu
+            matrix[[i, j], [i, j]] += 1.0 / _reactance(b)
+            matrix[[i, j], [j, i]] -= 1.0 / _reactance(b)
         for sign, items in ((1.0, units), (-1.0, [x for x in document.loads if x.key not in self.off])):
             for item in items:
                 power[item.bus - 1] += sign * item.p_mw
@@ -112,16 +117,16 @@ class _System:
         angle = np.zeros(6)
         angle[free] = np.linalg.solve(matrix[np.ix_(free, free)], power[free])
         flows = {}
-        for b in document.lines:
+        for b in self.branches:
             on = b in lines
-            p = (angle[b.from_bus - 1] - angle[b.to_bus - 1]) / b.x_pu if on else 0.0
+            p = (angle[b.from_bus - 1] - angle[b.to_bus - 1]) / _reactance(b) if on else 0.0
             loading = None if b.rate_a_mva is None else 100.0 * abs(p) / b.rate_a_mva
             flows[f"name of {b.key}"] = SimpleNamespace(p=p, loading_pct=loading)
         return SimpleNamespace(
             converged=True, line_flows=flows,
             bus_voltages={n: 1.0 - 0.01 * n for n in numbers},
             keys={"bus": {str(n): f"bus:{n}" for n in numbers},
-                  "line": {f"name of {b.key}": b.key for b in document.lines}})
+                  "line": {f"name of {b.key}": b.key for b in self.branches}})
 
 
 def _run(
@@ -187,6 +192,15 @@ def test_a_part_that_has_no_reference_in_the_case_itself(monkeypatch: pytest.Mon
     assert [row["max_loading_pct"] for row in answer["tables"]["outages"]] == pytest.approx([70.0, 35.0])
 
 
+def test_a_bus_out_of_service_takes_its_branches_with_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    buses = [bus.model_dump() for bus in _case().buses]
+    buses[4]["in_service"] = False
+    answer, _state = _run(monkeypatch, _case(buses=buses), outages=["branch:1-2-1"], method="ac")
+    # Bus 6 hangs off bus 5 and goes too: 45 - 5 = 40 MW on the circuit that is left.
+    row = answer["tables"]["outages"][0]
+    assert row["max_loading_pct"] == pytest.approx(80.0) and row["v_min_key"] == "bus:4"
+
+
 def test_voltage_limits_are_the_case_s_and_else_the_request_s(
     monkeypatch: pytest.MonkeyPatch) -> None:
     buses = [bus.model_dump() for bus in _case().buses]
@@ -227,6 +241,26 @@ def test_what_it_cannot_do_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
         _run(monkeypatch, _case(), enforce_q_limits=True)
     with pytest.raises(ElementValidationError, match="gen:4-1: not in the System"):
         _run(monkeypatch, _case(), refuse="gen:4-1", outages=["gen:4-1"])
+
+
+def test_the_flow_of_an_outage_goes_by_the_reactances(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Three ways from bus 1 to bus 2 of 0.1, 0.2 and, by the ratio, 0.15 * 1.2 = 0.18 pu.
+    case = _case().model_dump(mode="json", by_alias=True)
+    case["lines"][1]["x_pu"] = 0.2
+    case["lines"].pop(2)
+    case["transformers"] = [{
+        "key": "branch:1-2-3", "from": 1, "to": 2, "ckt": "3", "r_pu": 0.0, "x_pu": 0.15,
+        "tap": 1.2, "rate_mva": 100.0, "vn_from_kv": 110.0, "vn_to_kv": 110.0, "rate_a_mva": 50.0}]
+    outages = ["branch:1-2-1", "branch:1-2-2", "branch:1-2-3"]
+    answer, state = _run(monkeypatch, validate_case_document(case), outages=outages, method="dc")
+    # What is left shares the import of 45 MW in proportion to 1 / x.
+    expected = [45.0 * 0.2 / 0.38, 45.0 * 0.18 / 0.28, 45.0 * 0.2 / 0.3]
+    rows = answer["tables"]["outages"]
+    assert [row["max_loading_pct"] for row in rows] == pytest.approx([2.0 * p for p in expected])
+    assert [row["max_loading_key"] for row in rows] == [outages[2], outages[0], outages[0]]
+    # The factors are PowerFlows' own network: it solves the intact case, twice, and one of
+    # the outages to hold them to. Without them it would solve every outage as well.
+    assert sum(len(copy.asked) for copy in state.copies) == 3
 
 
 @pytest.mark.sienna

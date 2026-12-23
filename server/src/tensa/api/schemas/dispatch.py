@@ -22,8 +22,9 @@ class DispatchRequest(BaseModel):
     duals: bool = Field(
         default=False,
         description=(
-            "Read the dual variables back and list them in the answer. The "
-            "copper plate model has none; dc and ptdf may."
+            "Read the dual variables back and list them in the answer, with the "
+            "price of energy they give: at every bus for dc and ac, one price "
+            "for the whole system for copper_plate."
         ),
     )
     v_min_pu: float | None = Field(
@@ -196,6 +197,22 @@ class DispatchResponse(BaseModel):
     )
     duals: list[DispatchDualSchema] = Field(
         description="The dual variables, when the request asked for them; empty otherwise."
+    )
+    prices_usd_mwh: dict[str, float] = Field(
+        default_factory=dict,
+        description=(
+            "The price of one more MWh at each bus, in $/MWh, keyed by the neutral "
+            "key (bus:<number>); empty unless the request asked for the duals and "
+            "the network model has them."
+        ),
+    )
+    flows_mw: dict[str, float] = Field(
+        default_factory=dict,
+        description=(
+            "The active flow of each branch, in MW, keyed by the neutral key; "
+            "present only for the dc network model (the ac one has the flows at "
+            "both ends in branches)."
+        ),
     )
     slacks: list[DispatchSlackSchema] = Field(
         description="Every slack variable whose value is past 1e-6 MW; empty when all are zero."

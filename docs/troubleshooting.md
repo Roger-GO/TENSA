@@ -69,23 +69,27 @@ ANDES turns its model equations into Python code the first time it needs them, a
 
 ### A run says the case is locked, or the Add buttons are greyed out
 
-A power flow or a time-domain run builds the system, and ANDES takes no structural change after that. Press **Reset run** in the top bar, in the bar of a table, or beside any note that says a run has fixed the system. It reloads the case from its file and keeps the results of the run, in the Compare tab and the run history. The edits you made since opening the case are not in the file, so save the system first if you want to keep them; the note says so when there are any. [Concepts](concepts.md#setup-and-the-reload-rule) has the details. In the API this is the 409 you get from `POST .../disturbances`, and `POST .../reload` is the way back.
+A power flow or a time-domain run builds the system, and ANDES takes no structural change after that. Press **Reset run** in the **Project** tab, in the bar of a table, in the top bar after a time-domain run, or beside any note that says a run has fixed the system. It reloads the case from its file and keeps the results of the run, in the Results bar and the run history. The edits you made since opening the case are not in the file, so save the system first if you want to keep them; the note says so when there are any. [Concepts](concepts.md#setup-and-the-reload-rule) has the details. In the API this is the 409 you get from `POST .../disturbances`, and `POST .../reload` is the way back.
 
 ### The power flow does not run after an eigenvalue analysis
 
-An eigenvalue run initialises the dynamic state, and a power flow cannot start from there. Reload the case (**Reload case** beside the run button), then run the power flow. The reload reads the case from its file again, so save the system first if you have added, changed or deleted elements; the notice under the **EIG** tab says whether you have.
+An eigenvalue run initialises the dynamic state, and a power flow cannot start from there. Pick **Power flow** in the **Analysis** tab and press **Reload case**, which is then beside **Run PF**, and run the power flow. The reload reads the case from its file again, so save the system first if you have added, changed or deleted elements; the notice in the **Eigenvalues** tab says whether you have.
 
 ### The power flow does not converge
 
-The panel offers adjusted retries. By hand, raise the iteration limit, start from a flat voltage profile, or loosen the tolerance, all in the **PF** tab of the **Analysis** drawer. A case whose starting point is far from the solution often converges from a flat start. The **Messages** tab says what ANDES saw.
+The **Power flow** tab of the Results bar offers adjusted retries. By hand, raise the iteration limit, start from a flat voltage profile, or loosen the tolerance, all in the setup of **Power flow** in the **Analysis** tab. A case whose starting point is far from the solution often converges from a flat start. The **Messages** tab of the Results bar says what the engine saw.
 
 ### A time-domain run stops early
 
-A banner reads `TDS halted at t=...`. A near-bolted fault is a common cause: a fault with a reactance below 0.01 per unit can make a fixed-step integration diverge, and the fault form warns about it. Raise the reactance, or pick the adaptive **QNDF** integrator in the **TDS** tab. Systems with inverter-based generation can need a reactance of 0.1 or more. The **Messages** tab lists any device whose initialisation failed.
+A banner reads `TDS halted at t=...`. A near-bolted fault is a common cause: a fault with a reactance below 0.01 per unit can make a fixed-step integration diverge, and the fault form warns about it. Raise the reactance, or pick the adaptive **QNDF** integrator in the setup of **Time domain**. Systems with inverter-based generation can need a reactance of 0.1 or more. The **Messages** tab lists any device whose initialisation failed.
 
 ### A time-domain run has nothing to simulate
 
-The case badge in the left rail reads `Static-only`: the case has no dynamic models, so a time-domain or eigenvalue run has nothing to integrate. A `.raw` file holds only the power flow data, and needs its `.dyr` file loaded with it. Drop both on the window together and the pair opens as one case, or choose an `.xlsx` or `.json` case that has the dynamic data in it.
+The case badge in the **Project** tab reads `Static-only`: the case has no dynamic models, so a time-domain or eigenvalue run has nothing to integrate. A `.raw` file holds only the power flow data, and needs its `.dyr` file loaded with it. Drop both on the window together and the pair opens as one case, or choose an `.xlsx` or `.json` case that has the dynamic data in it.
+
+### An analysis cannot be run
+
+The list in the **Analysis** tab says why beside each one. **Needs costs** or **Needs ratings** means the case lacks that data: pick the analysis, and the box **The case still needs** says what is missing. **Not available** means that no engine on this server can run it. In the setup, an engine marked **not available** has its reason under it and, where one command installs it, a **Copy command** button. Run the command in the environment of the server and start the server again. A reason that reads `This study is not part of this version yet.` has no command: that engine does not have the analysis in the TENSA you run.
 
 ### The page says `Reconnecting...` or `Cannot reach substrate`
 
@@ -99,7 +103,7 @@ The status 429 means the server holds its limit of sessions, four by default. Ev
 
 ### The Sienna engine is not available
 
-`GET /engines` reports Sienna with `available: false` and an `unavailable_reason`, and creating a Sienna session answers 409 with the same reason. The reasons, in the order they are checked:
+The **Analysis** tab shows the reason under Sienna in the setup of any analysis it has. `GET /engines` reports Sienna with `available: false` and an `unavailable_reason`, and creating a Sienna session answers 409 with the same reason. The reasons, in the order they are checked:
 
 - **`juliacall is not installed (pip install "tensa[sienna]")`.** The `sienna` extra is not installed in the environment the server runs from. Install it with `pip install "tensa[sienna]"`.
 - **`Julia was not found (set TENSA_JULIA or put julia on PATH)`.** No Julia executable. Install Julia from [julialang.org](https://julialang.org/install/) (the environment was resolved for Julia 1.13), or point `TENSA_JULIA` at the executable. A `TENSA_JULIA` that names no existing file gives this reason too.

@@ -3,7 +3,7 @@
  * the formats it lists, the files it leaves, what it says they leave out, and the
  * question before a file is replaced.
  */
-import { expect, test } from './fixtures';
+import { test, expect } from './fixtures';
 import { openCase } from './sldDrawing';
 
 test('the open case is exported, and a file in the way is replaced only when asked', async ({

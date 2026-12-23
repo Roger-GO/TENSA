@@ -8,7 +8,7 @@
  */
 import { useId, useMemo, useRef, useState } from 'react';
 import type { AnalysisReadiness, RunAnalysisRequest } from '@/api/analysisTypes';
-import { useRunAnalysis } from '@/api/queries';
+import { useRunAnalysis, useStartEngines } from '@/api/queries';
 import { ProblemDetailsErrorSurface } from '@/components/error/ProblemDetailsErrorSurface';
 import { ScheduledDisturbances } from '@/components/disturbance/ScheduledDisturbances';
 import { Button } from '@/components/ui/button';
@@ -59,6 +59,14 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
   )
     ? LIVE_SETUPS[routine]
     : undefined;
+
+  const running = useAnalysesStore((s) => s.activity[routine]?.state === 'running');
+  const answered = useAnalysesStore((s) => s.answered.engines);
+  const cold = chosen.filter((engine) => !answered.includes(engine));
+  // A run in the open session needs no other worker, and a run that goes has started its own.
+  useStartEngines(
+    live !== undefined || running || analysis.missing.length > 0 || cold.length === 0 ? null : cold,
+  );
 
   const [foot, setFoot] = useState<HTMLElement | null>(null);
 

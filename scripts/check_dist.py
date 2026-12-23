@@ -73,7 +73,7 @@ def _sienna_problems(kind: str, names: Iterable[str], package_dir: str) -> list[
     """The Julia environment and module of the Sienna engine must be in the archive."""
     names = set(names)
     return [
-        f"{kind} has no {package_dir}/{path}: the Sienna engine's Julia files are not packaged"
+        f"{kind} has no {package_dir}/{path}: an engine's Julia files are not packaged"
         for path in SIENNA_FILES
         if f"{package_dir}/{path}" not in names
     ]

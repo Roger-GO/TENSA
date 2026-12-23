@@ -455,7 +455,8 @@ ROUTINES: tuple[Routine, ...] = (
     ),
     Routine(
         "emt", "Electromagnetic transients", "Dynamics", ("veragrid",), ("network", "machine-impedance"),
-        "The waveforms of the phases through a fault or a switching.",
+        "The waveforms of the phases, at rest or through a three-phase fault. Meant for small systems: a "
+        "network of a hundred buses or more takes many minutes and gigabytes of memory.",
         options=(
             Option("t_end", "End time", "number", "s", default=0.1, minimum=1e-4),
             Option("step", "Step", "number", "s", default=2e-5, minimum=1e-9),
@@ -792,8 +793,21 @@ ROUTINES: tuple[Routine, ...] = (
                             Column("pickup_ka", "Pick-up current", unit="kA"),
                             Column("time_dial", "Time dial", unit="1"),
                             Column("curve", "Curve", "text"),
-                            Column("breaker_s", "Breaker time", unit="s"))),
+                            Column("breaker_s", "Breaker time", unit="s"),
+                            Column("delay_s", "Delay, for a definite time", unit="s"),
+                            Column("instantaneous_ka", "Trips at once from", unit="kA"),
+                            Column("reset_s", "Disc back from full travel in", unit="s"),
+                            Column("opens", "Opens another branch", "key"),
+                            Column("recloses", "Closes again, times (up to 4)", unit="1"),
+                            Column("dead_time_s", "Open before it closes again", unit="s"),
+                            Column("reclaim_s", "Below pick-up until it counts anew", unit="s")),
+                   help="From the pick-up current on. What is left empty after the breaker time "
+                        "the relay does not have."),
             Option("fault_bus", "Faulted bus", "key", required=True),
+            Option("r_fault_pu", "Fault resistance", "number", "pu", default=0.0, minimum=0.0,
+                   help="On the system base."),
+            Option("x_fault_pu", "Fault reactance", "number", "pu", default=0.0, minimum=0.0,
+                   help="On the system base."),
             Option("fault_clears_s", "Fault goes away at", "number", "s", minimum=0.0,
                    help="Left out, the fault stays until the breakers clear it."),
         ),
@@ -802,7 +816,9 @@ ROUTINES: tuple[Routine, ...] = (
         tables=(Table("events", "Events", ("order",), (
             Column("order", "Order", unit="1"), Column("t_s", "Time", unit="s"),
             Column("relay", "Relay", "text"), Column("branch", "Branch", "key"),
-            Column("event", "What happened", "text"), Column("current_ka", "Current", unit="kA"))),),
+            Column("event", "What happened", "text"),
+            Column("current_ka", "Current of the relay", unit="kA"),
+            Column("fault_ka", "Fault current after it", unit="kA"))),),
     ),
     Routine(
         "candidate_investments", "Candidates against overloads", "Planning", ("veragrid",),
@@ -1055,6 +1071,18 @@ STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
         Option("flat_start", "Start from 1 pu", "flag", default=False,
                help="Off, it starts from the power flow of the case."),
     ),
+    ("veragrid", "se"): (
+        Option("solver", "Solver", "choice", default="newton",
+               choices=("newton", "gauss_newton", "levenberg_marquardt"),
+               help="Each ends at the same voltages. The last two take smaller steps, which "
+                    "helps from a start far from the answer. No solver of VeraGrid takes "
+                    "i_flow here: it reads the derivative of a current without its sign."),
+        Option("hold_reference_voltage", "Hold the voltage of the reference buses", "flag",
+               default=False, help="Off, it is estimated like any other; the angle is held "
+                                   "either way."),
+        Option("flat_start", "Start from 1 pu", "flag", default=False,
+               help="Off, it starts from the power flow of the case."),
+    ),
     ("veragrid", "opf_series"): (
         Option("ramps", "Hold the ramp limits", "flag", default=False,
                help="Of the units, between the steps. For the DC network."),
@@ -1089,7 +1117,7 @@ STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
                         Column("load_factor", "Load, times the profile", unit="pu"))),
         Option("scenario_steps", "Values of a scenario at a step", "rows",
                help="Multiplies one load, or the largest output of one unit, at one step of one "
-                    "scenario, steps counted from 1. An empty key is every load.",
+                    "scenario, steps counted from 0. An empty key is every load.",
                columns=(Column("scenario", "Scenario", "text"), Column("key", "Load or unit", "key"),
                         Column("step", "Step", unit="1"), Column("factor", "Times", unit="pu"))),
         Option("transitions", "Chances from one stage to the next", "rows",
@@ -1111,9 +1139,9 @@ STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
         Option("risk_tail_pct", "Share taken as the worst cases", "number", "%", default=15.0,
                minimum=0.0001, maximum=100.0),
         Option("not_served_usd_mwh", "Cost of load not served", "number", "$/MWh", minimum=0.0,
-               help="Left out, VeraGrid's own of 1200 $/MWh."),
+               help="Left out, ten times what the dearest unit costs, and 1200 $/MWh at the least."),
         Option("overload_usd_mwh", "Cost of flow over a rating", "number", "$/MWh", minimum=0.0,
-               help="Left out, VeraGrid's own of 100 $/MWh, at which a rating gives way before load does."),
+               help="Left out, a hundred times the cost of load not served, so that a rating is the last to give way."),
         Option("tolerance_pct", "Tolerance", "number", "%", default=0.1, minimum=0.0),
         Option("training_paths", "Paths in an iteration", "integer", "1", default=5, minimum=1),
         Option("policy_paths", "Paths the policy is tried on", "integer", "1", default=30, minimum=1),

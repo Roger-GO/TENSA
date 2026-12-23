@@ -131,9 +131,8 @@ function useRecoveryHandler(
       };
 
     case 'add-measurements':
-      // Open the SE measurements affordance: switch the Analyze panel to the
-      // SE sub-mode and reveal the bottom drawer's analysis tab where the
-      // "Generate measurements" control lives.
+      // Open state estimation in the Analysis tab, which has the
+      // "Generate measurements" control.
       return {
         onActivate: () => {
           openSessionAnalysis('se');

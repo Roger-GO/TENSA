@@ -23,8 +23,8 @@ CASES = Path(__file__).parents[3] / "src/tensa/examples/cases"
 # Buses 1, 2 and 3 in a ring of three equal reactances, the one from 1 to 3 rated.
 RATED_MW = 45.0
 X_PU = 0.1
-# What VeraGrid takes a MWh not served and a MWh over a rating to cost.
-NOT_SERVED, OVERLOAD = 1200.0, 100.0
+# What a MWh not served and a MWh over a rating cost when a request gives no price.
+NOT_SERVED, OVERLOAD = 1200.0, 120000.0
 LOAD_MW = {2: 20.0, 3: 60.0}
 FIXED_USD_H = 7.0
 
@@ -325,8 +325,8 @@ def test_scenarios_that_follow_one_another(ring: Any) -> None:
 
 def test_a_unit_that_loses_output_in_a_scenario(ring: Any) -> None:
     rows = [{"name": name, "probability": 0.5, "load_factor": 1.0} for name in ("calm", "wind")]
-    steps = [{"scenario": "calm", "key": "gen:1-1", "step": 2, "factor": 0.2},
-             {"scenario": "wind", "key": "", "step": 1, "factor": 0.9}]
+    steps = [{"scenario": "calm", "key": "gen:1-1", "step": 1, "factor": 0.2},
+             {"scenario": "wind", "key": "", "step": 0, "factor": 0.9}]
     answer = _run(ring, [1.0, 1.0], scenarios=rows, scenario_steps=steps)
     nodes = [Node(-1, 0.5, 1.0), Node(-1, 0.5, 0.9)]
     nodes += [
@@ -412,14 +412,15 @@ def test_refusals(ring: Any, options: dict[str, Any], message: str) -> None:
     ("row", "message"),
     [
         ({"scenario": "none"}, "unknown scenario"),
-        ({"step": 3}, "steps 1 to 2"),
+        ({"step": 2}, "steps 0 to 1"),
+        ({"step": -1}, "steps 0 to 1"),
         ({"factor": -1.0}, "negative"),
         ({"key": "bus:1"}, "no load or unit"),
         ({"key": "gen:1-1", "factor": 0.01}, "below its lowest"),
     ],
 )
 def test_refused_values_of_a_scenario(ring: Any, row: dict[str, Any], message: str) -> None:
-    given = {"scenario": "low", "key": "load:3-1", "step": 1, "factor": 1.0, **row}
+    given = {"scenario": "low", "key": "load:3-1", "step": 0, "factor": 1.0, **row}
     with pytest.raises(ElementValidationError, match=message):
         _run(ring, [1.0, 1.0], scenarios=SCENARIO_ROWS, scenario_steps=[given])
 

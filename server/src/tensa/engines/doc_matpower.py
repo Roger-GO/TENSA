@@ -18,7 +18,7 @@ from tensa.engines.case_doc import (
     TransformerRecord,
     system_base,
 )
-from tensa.engines.doc_raw import format_defaults
+from tensa.engines.doc_raw import format_defaults, voltage_limits
 from tensa.engines.file_numbers import numbered_for_files, numbering_notes
 
 
@@ -63,21 +63,6 @@ def _transformer_values(
     ratio = (1.0 if transformer.tap is None else transformer.tap) * vn_from / bus_from * bus_to / vn_to
     charging = (transformer.b_pu or 0.0) / scale
     return ((transformer.r_pu or 0.0) * scale, transformer.x_pu * scale, charging, ratio)
-
-
-def _voltage_limits(bus: BusRecord, no_limit_as_zero: bool) -> tuple[float, float]:
-    """The ``Vmax`` and ``Vmin`` of a bus row.
-
-    A row cannot leave them out. A file for a person gets 1.1 and 0.9 where the case
-    has none; one for TENSA's own readers gets 0 and 0, which they take for no limit
-    (``case_facts``), so that nothing it holds passes for a limit of the case.
-    """
-    if (bus.v_max_pu is None or bus.v_min_pu is None) and no_limit_as_zero:
-        return 0.0, 0.0
-    return (
-        bus.v_max_pu if bus.v_max_pu is not None else 1.1,
-        bus.v_min_pu if bus.v_min_pu is not None else 0.9,
-    )
 
 
 def write_matpower_document(
@@ -125,7 +110,7 @@ def write_matpower_document(
                 bus.angle_deg or 0.0,
                 bus.vn_kv if bus.vn_kv is not None else 1.0,
                 bus.zone if bus.zone is not None else 1,
-                *_voltage_limits(bus, no_limit_as_zero),
+                *voltage_limits(bus, no_limit_as_zero),
             ]
         )
     without_limits = sum(

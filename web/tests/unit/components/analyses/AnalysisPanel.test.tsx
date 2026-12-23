@@ -62,7 +62,8 @@ async function pick(routine: string) {
 }
 const runStatus = () => screen.getByTestId('analysis-run-status');
 const runButton = () => screen.getByTestId('analysis-run');
-const sent = () => post.mock.calls.at(-1)?.[1]?.body as RunAnalysisRequest;
+const sentTo = (end: string) => post.mock.calls.filter(([path]) => path.endsWith(end));
+const sent = () => sentTo('/analyses').at(-1)?.[1]?.body as RunAnalysisRequest;
 
 beforeEach(() => {
   useAnalysesStore.setState({
@@ -84,6 +85,31 @@ afterEach(() => {
   vi.clearAllMocks();
   useCaseStore.setState({ selection: null, topology: null });
   useSessionStore.setState({ sessionId: null, engine: null });
+});
+
+describe('engines started ahead of a run', () => {
+  const started = () => sentTo('/analyses/engines').map(([, options]) => options?.body);
+
+  it('starts none for a run in the open session, and all once another is chosen', async () => {
+    renderPanel();
+    await screen.findByTestId('analysis-option-pflow');
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    expect(started()).toEqual([]);
+    await userEvent.click(screen.getByRole('checkbox', { name: /pandapower/ }));
+    await waitFor(() => expect(started()).toEqual([{ engines: ['andes', 'pandapower'] }]), {
+      timeout: 4000,
+    });
+  });
+
+  it('does not start again what has answered in this session', async () => {
+    useAnalysesStore.setState({ answered: { sessionId: 'sess-1', engines: ['andes'] } });
+    renderPanel();
+    await screen.findByTestId('analysis-option-pflow');
+    await userEvent.click(screen.getByRole('checkbox', { name: /pandapower/ }));
+    await waitFor(() => expect(started()).toEqual([{ engines: ['pandapower'] }]), {
+      timeout: 4000,
+    });
+  });
 });
 
 describe('the list', () => {
@@ -130,6 +156,22 @@ describe('the list', () => {
     await waitFor(() => expect(get).toHaveBeenCalled());
     answer({ analyses: ANALYSES });
     expect(await screen.findByTestId('analysis-option-contingency')).toBeInTheDocument();
+  });
+
+  it('asks again for a list that was refused because something else held the session', async () => {
+    serve(
+      new ProblemDetailsError({
+        type: 'about:blank',
+        title: 'Conflict',
+        status: 409,
+        detail: 'session is busy with an in-flight operation',
+      }),
+    );
+    renderPanel();
+    await waitFor(() => expect(get).toHaveBeenCalled());
+    serve(ANALYSES);
+    expect(await screen.findByTestId('analysis-option-contingency')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('offers what the open session runs when the list cannot be read, and tries again', async () => {
@@ -470,7 +512,8 @@ describe('a run', () => {
   });
 
   it('is stopped by its job', async () => {
-    post.mockImplementation(() => new Promise(() => undefined));
+    let answer: (value: unknown) => void = () => undefined;
+    post.mockImplementation(() => new Promise((resolve) => (answer = resolve as never)));
     del.mockResolvedValue(undefined as never);
     renderPanel();
     await pick('contingency');
@@ -485,6 +528,12 @@ describe('a run', () => {
     await waitFor(() => expect(del).toHaveBeenCalled());
     expect(del.mock.calls.map(([path]) => path)).toEqual(['/sessions/sess-1/jobs/mine']);
     expect(runStatus()).toHaveTextContent('Sienna: stopping');
+    // The server ends the worker, whose error is not the user's to read.
+    const problem = { status: 500, category: 'WorkerDiedError', detail: 'Out of memory?' };
+    const outcome = { engine: 'sienna', ran: false, seconds: 1, document: null, problem };
+    await act(async () => answer({ routine: 'contingency', outcomes: [outcome], comparisons: [] }));
+    expect(runStatus()).toHaveTextContent('Stopped before any engine answered.');
+    expect(useAnalysesStore.getState().runs.contingency).toBeUndefined();
   });
 
   it('drops the answer for a case that was closed meanwhile', async () => {

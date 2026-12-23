@@ -68,9 +68,19 @@ pip install "tensa[mcp]"
 
 See [Agents and MCP](agents.md) for how to connect a client.
 
-### The Sienna engine
+### pandapower and VeraGrid
 
-TENSA can run a session on a second engine, Sienna, which is written in Julia. A Sienna session needs three things on the machine: the `sienna` extra, a Julia executable, and the Sienna packages, which are not pip packages. Install the first two, then let TENSA install the third:
+Both are Python packages:
+
+```bash
+pip install "tensa[pandapower,veragrid]"
+```
+
+Restart `tensa serve` after installing one. Each runs in a process of its own that starts when you first choose the engine for an analysis; loading its packages takes from a few seconds to a minute, once for each session.
+
+### Sienna
+
+Sienna is written in Julia, and needs three things on the machine: the `sienna` extra, a Julia executable, and the Sienna packages, which are not pip packages. Install the first two, then let TENSA install the third:
 
 ```bash
 pip install "tensa[sienna]"

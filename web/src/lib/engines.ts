@@ -58,6 +58,8 @@ export interface RoutineOptions {
   abort?: boolean;
   disturbances?: readonly string[];
   options?: { load_model?: readonly TdsLoadModel[] };
+  /** The fields of a run request the engine takes beyond those every engine does. */
+  fields?: readonly string[];
 }
 
 /** The `routine_options` block of one engine entry, or null when it has none. */
@@ -75,8 +77,7 @@ function routineOptionsOf(
 /**
  * The options of routine `routine` of the engine `name`, or null when the
  * engines list is not loaded, does not name the engine, or the engine lists
- * no `routine_options` for the routine. ANDES has no `tds` block: null means
- * the ANDES behaviour, and every consumer shows what it shows today.
+ * no `routine_options` for the routine.
  */
 export function engineRoutineOptions(
   engines: EngineList | null | undefined,
@@ -84,6 +85,23 @@ export function engineRoutineOptions(
   routine: 'tds' | 'eig',
 ): RoutineOptions | null {
   return routineOptionsOf(engines, name)?.[routine] ?? null;
+}
+
+/** A field of a time-domain request that not every engine takes. */
+export type TdsField = 'integrator' | 'vars' | 'dae_vars' | 'controllers' | 'tds_config_overrides';
+
+/**
+ * Whether the engine takes a field of a time-domain request, by the `fields` it
+ * lists. True while the engines list is not loaded, so that no control goes and
+ * comes back as the page starts.
+ */
+export function engineTakesTdsField(
+  engines: EngineList | null | undefined,
+  name: string | null,
+  field: TdsField,
+): boolean {
+  const options = engineRoutineOptions(engines, name, 'tds');
+  return options === null || (options.fields ?? []).includes(field);
 }
 
 /**
@@ -99,8 +117,8 @@ export function engineDisturbanceKinds(
 }
 
 /**
- * The load models the engine takes for a dynamic run, or null when it takes
- * none (ANDES) or the list is not loaded. Null means: show no load model
+ * The load models the engine takes for a dynamic run, or null when it lists
+ * none or the list is not loaded. Null means: show no load model
  * control and send no load_model field.
  */
 export function engineLoadModels(

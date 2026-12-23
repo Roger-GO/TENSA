@@ -14,14 +14,17 @@ from tensa.engines.pandapower.network import BranchRow, BuiltNetwork
 from tensa.engines.routines import Answer
 
 _METHOD = {
-    "weather": "pandapower's temperature-dependent Newton power flow, with the heat balance of "
-    "each conductor in the given weather after Ngoko, Sugihara and Funaki",
-    "rated_rise": "pandapower's temperature-dependent Newton power flow, with the temperature "
-    "rise of each line in proportion to its losses after Frank, Sexauer and Mohagheghi",
+    "weather": "pandapower's Newton power flow, repeated with each conductor at the temperature "
+    "that pandapower's heat balance (after Ngoko, Sugihara and Funaki) gives for its current",
+    "rated_rise": "pandapower's Newton power flow, repeated with each conductor at a temperature "
+    "whose rise is in proportion to its losses (after Frank, Sexauer and Mohagheghi)",
 }
-#: pandapower holds the resistance where it is this far over the reference temperature, in K,
-#: so past it the temperature and the resistance no longer belong together.
+#: pandapower's own limit of its model of a conductor: this many K over the reference temperature.
 _HIGHEST_RISE = 250.0
+#: pandapower fits its heat balance at this temperature of the conductor, in degC.
+_FITTED_AT = 80.0
+_SETTLED_K = 1.0e-6
+_MOST_ROUNDS = 100
 _WEATHER = ("wind_m_s", "wind_angle_deg", "sun_w_m2")
 
 
@@ -99,183 +102,210 @@ def _checked(options: dict[str, Any]) -> None:
         )
 
 
-def _describe(net: Any, built: BuiltNetwork, lines: Any, options: dict[str, Any]) -> None:
-    """Write the conductors into the line table.
+class _Conductor:
+    """One line asked for: its current in the solved network and the temperature that gives."""
 
-    The network has every line at a length of 1 km. pandapower's heat balance is over one metre
-    of conductor and takes the resistance of that metre from the same number as the power flow,
-    so a line gets its length here. In a bundle of n each conductor carries the nth part of the
-    current through n times the resistance: that is the heat of the whole current in a
-    conductor of the bundle's resistance over n, which a length n times as long gives.
-    """
-    air = float(options["air_celsius"])
-    table = net.line
-    table["tdpf"] = False
-    for row, given, r_pu in lines:
-        if not row.in_service:
-            continue
-        at = row.index
-        values = {
-            "alpha": given["alpha"],
-            "reference_temperature_degree_celsius": given["r_ref_celsius"],
-            "air_temperature_degree_celsius": air,
-            "temperature_degree_celsius": air,
-        }
+    def __init__(
+        self, built: BuiltNetwork, row: BranchRow, given: dict[str, Any], r_pu: float,
+        options: dict[str, Any],
+    ) -> None:
+        record = next(line for line in built.document.lines if line.key == row.key)
+        voltage = next(bus.vn_kv for bus in built.document.buses if bus.number == row.from_bus)
+        assert voltage  # noqa: S101 - _conductors asks for one
+        self.row, self.r_pu = row, r_pu
+        self._x_pu = record.x_pu or 0.0
+        self._air = float(options["air_celsius"])
+        self._alpha, self._reference = float(given["alpha"]), float(given["r_ref_celsius"])
+        self._ampere = 1000.0 * built.base_mva / (math.sqrt(3.0) * voltage)
+        self._after = options["after_s"]
+        self._start = given.get("start_celsius")
+        self._rise, self._rated = 0.0, 0.0
+        self._curve: tuple[float, float, float, float] | None = None
         if options["model"] == "weather":
-            length = float(given["length_km"]) * float(given.get("conductors") or 1.0)
-            for name in ("r_ohm_per_km", "x_ohm_per_km", "c_nf_per_km", "g_us_per_km"):
-                table.at[at, name] = float(table.at[at, name]) / length
-            table.at[at, "length_km"] = length
-            values |= {
-                "conductor_outer_diameter_m": given["diameter_mm"] / 1000.0,
-                "wind_speed_m_per_s": options["wind_m_s"],
-                "wind_angle_degree": options["wind_angle_deg"],
-                "solar_radiation_w_per_sq_m": options["sun_w_m2"],
-                "solar_absorptivity": options["absorptivity"],
-                "emissivity": options["emissivity"],
-            }
-            if options["after_s"] is not None:
-                values["temperature_degree_celsius"] = given["start_celsius"]
-                values["mc_joule_per_m_k"] = given["heat_capacity_j_m_k"]
+            # Each conductor of a bundle of n carries the nth part of the current through n times
+            # the resistance.
+            self._count = float(given.get("conductors") or 1.0)
+            ohm = r_pu * voltage**2 / built.base_mva
+            self._curve = self._heat_balance(
+                given, options, self._count * ohm / (1000.0 * float(given["length_km"]))
+            )
         else:
-            # The rise over the air at the rating, and the losses the line then has.
-            rise = float(given["rated_rise_k"])
             assert row.rate_a_mva is not None  # noqa: S101 - _conductors asks for one
-            hot = _resistance(r_pu, given, air + rise)
-            losses = hot * (row.rate_a_mva / built.base_mva) ** 2 * built.base_mva
-            values["r_theta_kelvin_per_mw"] = rise / losses
-        for name, value in values.items():
-            table.at[at, name] = float(value)
-        table.at[at, "tdpf"] = True
+            self._rise, self._rated = float(given["rated_rise_k"]), row.rate_a_mva / built.base_mva
+
+    def _heat_balance(
+        self, given: dict[str, Any], options: dict[str, Any], ohm_per_m: float
+    ) -> tuple[float, float, float, float]:
+        """The temperature as a quadratic in the square of the current, and its time constant."""
+        from pandapower.pf.create_jacobian_tdpf import calc_a0_a1_a2_tau
+
+        found = calc_a0_a1_a2_tau(
+            t_air_pu=self._air, t_max_pu=_FITTED_AT, t_ref_pu=self._reference,
+            r_ref_ohm_per_m=ohm_per_m,
+            conductor_outer_diameter_m=float(given["diameter_mm"]) / 1000.0,
+            mc_joule_per_m_k=float(given.get("heat_capacity_j_m_k") or math.nan),
+            wind_speed_m_per_s=options["wind_m_s"], wind_angle_degree=options["wind_angle_deg"],
+            s_w_per_square_meter=options["sun_w_m2"], alpha_pu=self._alpha,
+            solar_absorptivity=options["absorptivity"], emissivity=options["emissivity"],
+        )
+        a0, a1, a2, tau = (float(value) for value in found)
+        return a0, a1, a2, tau
+
+    def current_pu(self, net: Any, celsius: float) -> float:
+        """The series current of the line, zero for one that is out or has no supply."""
+        if not self.row.in_service:
+            return 0.0
+        ends = [
+            net.res_bus.at[bus, "vm_pu"]
+            * np.exp(1j * np.radians(net.res_bus.at[bus, "va_degree"]))
+            for bus in (self.row.from_bus, self.row.to_bus)
+        ]
+        value = float(abs(ends[0] - ends[1])) / abs(complex(self.resistance(celsius), self._x_pu))
+        return value if math.isfinite(value) else 0.0
+
+    def celsius(self, current_pu: float) -> float:
+        """The temperature this current gives; infinite where the heat grows without end."""
+        if self._curve is None:
+            # rise = rated rise * (I / rated I)^2 * R(T) / R(rated temperature), solved for T.
+            hot = 1.0 + self._alpha * (self._air + self._rise - self._reference)
+            per = self._rise * (current_pu / self._rated) ** 2 / hot
+            if per * self._alpha >= 1.0:
+                return math.inf
+            return (self._air + per * (1.0 - self._alpha * self._reference)) / (
+                1.0 - per * self._alpha
+            )
+        a0, a1, a2, tau = self._curve
+        square = (current_pu * self._ampere / self._count) ** 2
+        settled = a0 + a1 * square + a2 * square**2
+        if self._after is None:
+            return settled
+        assert self._start is not None  # noqa: S101 - _conductors asks for one
+        return settled - (settled - float(self._start)) * math.exp(-float(self._after) / tau)
+
+    def resistance(self, celsius: float) -> float:
+        """The resistance in pu at a temperature."""
+        return self.r_pu * (1.0 + self._alpha * (celsius - self._reference))
+
+    def too_hot(self, celsius: float) -> bool:
+        """Whether the temperature is past what the model of a conductor holds for."""
+        return celsius - self._reference > _HIGHEST_RISE
 
 
-def _resistance(r_pu: float, given: dict[str, Any], celsius: float) -> float:
-    return r_pu * (1.0 + float(given["alpha"]) * (celsius - float(given["r_ref_celsius"])))
-
-
-def _without_current(given: dict[str, Any], options: dict[str, Any]) -> float:
-    """The temperature of a conductor that carries nothing: that of the air and the sun."""
-    from pandapower.pf.create_jacobian_tdpf import calc_a0_a1_a2_tau
-
-    air = float(options["air_celsius"])
-    if options["model"] != "weather":
-        return air
-    after = options["after_s"]
-    settled, _a1, _a2, tau = calc_a0_a1_a2_tau(
-        t_air_pu=air, t_max_pu=air, t_ref_pu=float(given["r_ref_celsius"]), r_ref_ohm_per_m=0.0,
-        conductor_outer_diameter_m=float(given["diameter_mm"]) / 1000.0,
-        mc_joule_per_m_k=math.nan if after is None else float(given["heat_capacity_j_m_k"]),
-        wind_speed_m_per_s=options["wind_m_s"], wind_angle_degree=options["wind_angle_deg"],
-        s_w_per_square_meter=options["sun_w_m2"], alpha_pu=float(given["alpha"]),
-        solar_absorptivity=options["absorptivity"], emissivity=options["emissivity"],
-    )
-    if after is None:
-        return float(settled)
-    return float(settled - (settled - float(given["start_celsius"])) * math.exp(-after / tau))
-
-
-def _drop(net: Any, row: BranchRow) -> float:
-    """The voltage along a line in pu, zero where rounding is all there is of it."""
-    ends = [
-        net.res_bus.at[bus, "vm_pu"] * np.exp(1j * np.radians(net.res_bus.at[bus, "va_degree"]))
-        for bus in (row.from_bus, row.to_bus)
-    ]
-    drop = float(abs(ends[0] - ends[1]))
-    return drop if math.isfinite(drop) and drop > 1.0e-12 else 0.0
-
-
-def _solve(net: Any, **more: Any) -> None:
+def _solve(net: Any, *, again: bool) -> bool:
+    """Solve the network where it stands, from the last solution or a flat start."""
     import pandapower as pp
+    from pandapower.powerflow import LoadflowNotConverged
 
-    pp.runpp(
-        net, algorithm="nr", calculate_voltage_angles=True, trafo_model="pi", numba=False,
-        # pandapower compares this with a mismatch in pu, and with temperatures over 100.
-        tolerance_mva=1.0e-9, **more,
-    )
+    # A flat start also solves lines without reactance, which a DC start divides by.
+    start: dict[str, Any] = {"init": "flat"}
+    if again:
+        start = {
+            "init_vm_pu": net.res_bus["vm_pu"].fillna(1.0),
+            "init_va_degree": net.res_bus["va_degree"].fillna(0.0),
+        }
+    try:
+        pp.runpp(
+            net, algorithm="nr", calculate_voltage_angles=True, trafo_model="pi", numba=False,
+            # pandapower compares this with a mismatch in pu.
+            tolerance_mva=1.0e-9, **start,
+        )
+    except (LoadflowNotConverged, np.linalg.LinAlgError):
+        return False
+    return True
+
+
+def _settle(net: Any, conductors: list[_Conductor], air: float) -> tuple[list[float], str]:
+    """Go from the current to the temperature and back until neither moves.
+
+    pandapower's own solution of the two together (``runpp`` with ``tdpf``) is not used: its
+    Newton step converges slowly or not at all for a warm line, can end thousands of degrees
+    under the air, and leaves out the sun on a line with no current. Where it does converge it
+    agrees with this one.
+    """
+    table = net.line
+    cold = table["r_ohm_per_km"].astype(float).copy()
+    held = [air] * len(conductors)
+    for turn in range(_MOST_ROUNDS):
+        for conductor, celsius in zip(conductors, held, strict=True):
+            at = conductor.row.index
+            table.at[at, "r_ohm_per_km"] = (
+                cold[at] * conductor.resistance(celsius) / conductor.r_pu
+            )
+        if not _solve(net, again=turn > 0):
+            return held, "the power flow has no solution with the conductors as warm as they get"
+        warm = [
+            conductor.celsius(conductor.current_pu(net, celsius))
+            for conductor, celsius in zip(conductors, held, strict=True)
+        ]
+        for conductor, celsius in zip(conductors, warm, strict=True):
+            if math.isinf(celsius):
+                return held, f"{conductor.row.key} heats without end at its current"
+        moved = max(abs(new - old) for new, old in zip(warm, held, strict=True))
+        held = warm
+        if moved < _SETTLED_K:
+            for conductor, celsius in zip(conductors, held, strict=True):
+                if conductor.too_hot(celsius):
+                    return held, (
+                        f"{conductor.row.key} would reach {celsius:.0f} degC, where pandapower's "
+                        "model of a conductor no longer holds"
+                    )
+            return held, ""
+    return held, "the currents and the conductor temperatures did not settle"
+
+
+def _losses(net: Any, built: BuiltNetwork) -> float:
+    return math.fsum(_branch_flow(net, row, dc=False).loss for row in built.branches)
 
 
 def run(state: Any, options: dict[str, Any]) -> Answer:
     """Solve the voltages and the conductor temperatures together."""
-    from pandapower.powerflow import LoadflowNotConverged
-
     _checked(options)
     built = state.require_built()
-    lines = _conductors(built, options)
+    conductors = [
+        _Conductor(built, row, given, r_pu, options)
+        for row, given, r_pu in _conductors(built, options)
+    ]
     if not any(row.table == "ext_grid" and row.in_service for row in built.generators):
         raise ElementValidationError(
             "the power flow needs a unit in service at a reference bus, and the case has none"
         )
-    weather = options["model"] == "weather"
     method = _METHOD[options["model"]]
     notes = [
         *built.notes,
         "A line that is not listed keeps the resistance of the case.",
         "What heats a conductor is its series current; the charging current is left out.",
     ]
-    if weather:
+    if options["model"] == "weather":
         notes.append(
             "pandapower takes the temperature as a quadratic in the square of the current, fitted "
             "for conductors up to about 80 degC; it runs high well past that."
         )
     net = copy.deepcopy(built.net)
-    try:
-        # A flat start also solves lines without reactance, which a DC start divides by.
-        _solve(net, init="flat")
-    except (LoadflowNotConverged, np.linalg.LinAlgError):
+    if not _solve(net, again=False):
         return Answer(
             method=method, converged=False, notes=notes,
             status="the power flow at the resistances of the case did not converge",
         )
-    before = math.fsum(_branch_flow(net, row, dc=False).loss for row in built.branches)
-    _describe(net, built, lines, options)
-    heated = net.line["tdpf"].to_numpy(dtype=bool)
-    if heated.any():
-        # pandapower looks at the temperatures only once it has made a step, and makes none from
-        # voltages that already solve the network. These are a little off for that reason.
-        held = set(net.ext_grid.bus[net.ext_grid.in_service.astype(bool)])
-        angle = net.res_bus["va_degree"].fillna(0.0) + [
-            0.0 if bus in held else 0.05 for bus in net.res_bus.index
-        ]
-        magnitude = net.res_bus["vm_pu"].fillna(1.0)
-        try:
-            _solve(
-                net, init_vm_pu=magnitude, init_va_degree=angle, tdpf=True,
-                tdpf_update_r_theta=weather, tdpf_delay_s=options["after_s"],
-            )
-        except (LoadflowNotConverged, np.linalg.LinAlgError):
-            return Answer(
-                method=method, converged=False, notes=notes,
-                status="the power flow and the conductor temperatures found no common solution",
-            )
-    table: list[dict[str, Any]] = []
-    for row, given, r_pu in lines:
-        flow = _branch_flow(net, row, dc=False)
-        read = (
-            float(net.res_line.at[row.index, "temperature_degree_celsius"])
-            if row.in_service else math.nan
-        )
-        # A line that is out or has no supply is not in the solution, and pandapower gives one
-        # with no current the temperature of the air whatever the sun does.
-        carries = row.in_service and _drop(net, row) > 0.0
-        celsius = read if carries else _without_current(given, options)
-        if celsius - float(given["r_ref_celsius"]) > _HIGHEST_RISE:
-            return Answer(
-                method=method, converged=False, notes=notes,
-                status=f"{row.key} would reach {celsius:.0f} degC, where pandapower's model of a "
-                "conductor no longer holds",
-            )
-        table.append({
-            "key": row.key, "celsius": celsius, "r_pu": _resistance(r_pu, given, celsius),
-            "r_before_pu": r_pu, "loss_mw": flow.loss,
-        })
-    hottest = max(table, key=lambda item: item["celsius"])
+    before = _losses(net, built)
+    held, failure = _settle(net, conductors, float(options["air_celsius"]))
+    if failure:
+        return Answer(method=method, converged=False, status=failure, notes=notes)
+    table = [
+        {
+            "key": conductor.row.key, "celsius": celsius,
+            "r_pu": conductor.resistance(celsius), "r_before_pu": conductor.r_pu,
+            "loss_mw": _branch_flow(net, conductor.row, dc=False).loss,
+        }
+        for conductor, celsius in zip(conductors, held, strict=True)
+    ]
+    hottest = max(range(len(held)), key=held.__getitem__)
     return Answer(
         method=method,
         summary={
-            "loss_mw": math.fsum(_branch_flow(net, row, dc=False).loss for row in built.branches),
+            "loss_mw": _losses(net, built),
             "loss_before_mw": before,
-            "hottest_celsius": hottest["celsius"],
-            "hottest_key": hottest["key"],
+            "hottest_celsius": held[hottest],
+            "hottest_key": conductors[hottest].row.key,
         },
         tables={"lines": table},
         notes=notes,

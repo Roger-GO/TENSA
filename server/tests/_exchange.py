@@ -43,8 +43,8 @@ def exchange_of(wrapper: Any, folder: Path) -> dict[str, Any]:
 
     document = build_case_document(wrapper)
     raw, dyr = folder / "exchange.raw", folder / "exchange.dyr"
-    write_raw_document(document, raw)
-    write_matpower_document(document, folder / "exchange.m")
+    write_raw_document(document, raw, no_limit_as_zero=True)
+    write_matpower_document(document, folder / "exchange.m", no_limit_as_zero=True)
     system = wrapper._require_loaded()
     records = write_dyr(system, dyr, **names_for_dyr(wrapper, document)).records
     return {

@@ -3,6 +3,7 @@
  * its export to the file formats of each (`/export-formats`,
  * `/sessions/{id}/export`).
  */
+import { useEffect } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { andesClient, TIMEOUTS } from '@/api/client';
@@ -20,6 +21,7 @@ import type { components } from '@/api/generated';
 import { useAnalysesStore } from '@/store/analyses';
 import { isTerminalStatus } from '@/store/jobs';
 import { useSessionStore } from '@/store/session';
+import { BUSY_READ } from './busyRead';
 
 /**
  * As long as the server lets an engine calculate (`ANALYSIS_TIMEOUT`, six hours), and
@@ -54,6 +56,8 @@ export function useAnalyses(
       }),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
+    // Asked for as a case opens, when the other reads of the case are too.
+    ...BUSY_READ,
   });
 }
 
@@ -89,6 +93,31 @@ export function useRunAnalysis(): UseMutationResult<
   });
 }
 
+/** How long a choice of engines stands before they are started, so that one passed by is not. */
+const START_AFTER_MS = 1000;
+
+/**
+ * Start the workers of the engines chosen for a run while its form is filled in. An engine
+ * loads for up to a minute the first time, and a run starts what it needs by itself, so
+ * nothing is said of an engine that does not start here: the run says why. Null starts none.
+ */
+export function useStartEngines(engines: readonly string[] | null): void {
+  const sessionId = useSessionStore((s) => s.sessionId);
+  const wanted = engines?.join(' ') ?? '';
+  useEffect(() => {
+    if (wanted === '' || sessionId === null) return undefined;
+    const timer = setTimeout(() => {
+      andesClient
+        .post(sessionPath(sessionId, '/analyses/engines'), {
+          body: { engines: wanted.split(' ') },
+          timeoutMs: TIMEOUTS.caseLoad,
+        })
+        .catch(() => undefined);
+    }, START_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [wanted, sessionId]);
+}
+
 /**
  * Stop the run of an analysis. Its job is looked up in the server's list, since the
  * transitions the page is sent do not say which analysis a job runs. The run then
@@ -110,6 +139,7 @@ export function useStopAnalysis(): UseMutationResult<void, Error, AnalysisRoutin
       if (job === undefined) throw new Error('The server has no such run going.');
       await andesClient.delete<void>(`${path}/${encodeURIComponent(job.id)}`, options);
     },
+    onSuccess: (_, routine) => useAnalysesStore.getState().stopped(routine),
   });
 }
 

@@ -7,11 +7,13 @@ import copy
 import math
 from typing import Any
 
+import numpy as np
+
 from tensa.core.errors import ElementValidationError
 from tensa.engines.pandapower.network import BuiltNetwork, GeneratorRow
 from tensa.engines.routines import Answer
 
-_METHOD = (
+METHOD = (
     "pandapower couples a Newton positive-sequence power flow to zero- and "
     "negative-sequence current-injection solutions, using wye loads and the given sequence data."
 )
@@ -33,12 +35,37 @@ def _finite(value: Any) -> float | None:
     return number if math.isfinite(number) else None
 
 
+# How near the power of the units has to come to what it is meant to be, in MW.
+_SETTLED_MW = 1.0e-6
+_MOST_ROUNDS = 50
+
+
+def _held_buses(net: Any) -> list[int]:
+    """The buses whose voltage a unit holds, without the reference."""
+    reference = set(net.ext_grid.bus[net.ext_grid.in_service.astype(bool)])
+    return [
+        int(bus) for bus in dict.fromkeys(net.gen.bus[net.gen.in_service.astype(bool)])
+        if bus not in reference
+    ]
+
+
 def _apply_load_shares(net: Any, built: BuiltNetwork, rows: Any) -> None:
-    """Replace each listed constant-power load by its three wye phase loads."""
+    """Replace each listed constant-power load by its three wye phase loads.
+
+    The loads on a bus whose voltage a unit holds are all replaced: ``solve_three_phase`` takes
+    their power off the unit's, and reads it from the phase loads.
+    """
     import pandapower as pp
 
     if not isinstance(rows, list):
         raise ElementValidationError("load_shares must be a list of load rows")
+    held = set(_held_buses(net))
+    listed = {row.get("key") for row in rows if isinstance(row, dict)}
+    rows = rows + [
+        {"key": key, "a": 1.0 / 3.0, "b": 1.0 / 3.0, "c": 1.0 / 3.0}
+        for key, index in built.loads.items()
+        if key not in listed and int(net.load.at[index, "bus"]) in held
+    ]
     seen: set[str] = set()
     for place, row in enumerate(rows, start=1):
         key = row.get("key") if isinstance(row, dict) else None
@@ -185,7 +212,7 @@ def _unbalance(va: complex, vb: complex, vc: complex) -> float | None:
     return 100.0 * abs(v2) / abs(v1)
 
 
-def _bus_rows(net: Any, built: BuiltNetwork) -> list[dict[str, Any]]:
+def bus_rows(net: Any, built: BuiltNetwork) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for number, bus in built.buses.items():
         values = [_finite(net.res_bus_3ph.at[number, f"vm_{phase}_pu"]) for phase in "abc"]
@@ -210,7 +237,7 @@ def _bus_rows(net: Any, built: BuiltNetwork) -> list[dict[str, Any]]:
     return rows
 
 
-def _branch_rows(net: Any, built: BuiltNetwork) -> tuple[list[dict[str, Any]], float | None]:
+def branch_rows(net: Any, built: BuiltNetwork) -> tuple[list[dict[str, Any]], float | None]:
     """Read from-end phase flows and accumulate from plus to active losses."""
     rows: list[dict[str, Any]] = []
     losses = 0.0
@@ -236,12 +263,8 @@ def _branch_rows(net: Any, built: BuiltNetwork) -> tuple[list[dict[str, Any]], f
     return rows, losses if loss_seen else None
 
 
-def run(state: Any, options: dict[str, Any]) -> Answer:
-    """Solve the loaded case per phase on a deep copy of its pandapower net."""
-    from pandapower.pf.runpp_3ph import runpp_3ph
-    from pandapower.powerflow import LoadflowNotConverged
-
-    built = state.require_built()
+def three_phase_network(built: BuiltNetwork, options: dict[str, Any]) -> tuple[Any, list[str]]:
+    """A net of its own with the loads by phase and the sequence data, and what to say of it."""
     net = copy.deepcopy(built.net)
     notes = list(built.notes)
     _apply_load_shares(net, built, options["load_shares"])
@@ -254,6 +277,67 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             "pandapower's three-phase power flow gives only the reference bus a path for the "
             "negative sequence; the other machines carry positive and zero sequence."
         )
+    return net, notes
+
+
+def _drawn(net: Any, bus: int) -> float:
+    """The positive-sequence power the phase loads of a solved bus draw, in MW of three phases."""
+    turn = cmath.exp(2.0j * math.pi / 3.0)
+    loads = net.asymmetric_load
+    here = loads[(loads["bus"] == bus) & loads["in_service"].astype(bool)]
+    voltage, current = 0.0j, 0.0j
+    for phase, factor in (("a", 1.0), ("b", turn), ("c", turn * turn)):
+        at = cmath.rect(
+            float(net.res_bus_3ph.at[bus, f"vm_{phase}_pu"]),
+            math.radians(float(net.res_bus_3ph.at[bus, f"va_{phase}_degree"])),
+        )
+        if not cmath.isfinite(at) or not at:
+            return 0.0
+        power = complex(
+            float((here[f"p_{phase}_mw"] * here["scaling"]).sum()),
+            float((here[f"q_{phase}_mvar"] * here["scaling"]).sum()),
+        )
+        voltage += factor * at / 3.0
+        current += factor * (power / at).conjugate() / 3.0
+    return 3.0 * (voltage * current.conjugate()).real
+
+
+def solve_three_phase(net: Any, options: dict[str, Any]) -> str | None:
+    """Solve the net where it stands; why there is no solution, or None with one.
+
+    On a bus whose voltage a unit holds, pandapower's positive sequence leaves out the phase
+    loads and counts a balanced load three times. So all loads there are phase loads, and what
+    they draw is taken off the power of the unit until the two agree.
+    """
+    given = net.gen["p_mw"].copy()
+    first = {
+        bus: next(iter(net.gen.index[(net.gen["bus"] == bus) & net.gen["in_service"].astype(bool)]))
+        for bus in _held_buses(net)
+    }
+    loads = net.asymmetric_load
+    on = loads["scaling"] * loads["in_service"].astype(bool)
+    total = (loads["p_a_mw"] + loads["p_b_mw"] + loads["p_c_mw"]) * on
+    drawn = {bus: float(total[loads["bus"] == bus].sum()) for bus in first}
+    try:
+        for _ in range(_MOST_ROUNDS):
+            for bus, unit in first.items():
+                net.gen.at[unit, "p_mw"] = float(given[unit]) - drawn[bus]
+            failure = _solve_once(net, options)
+            if failure is not None:
+                return failure
+            now = {bus: _drawn(net, bus) for bus in first}
+            if all(abs(now[bus] - drawn[bus]) < _SETTLED_MW for bus in first):
+                return None
+            drawn = now
+    finally:
+        net.gen["p_mw"] = given
+    return "the power of the units and of the loads beside them did not settle"
+
+
+def _solve_once(net: Any, options: dict[str, Any]) -> str | None:
+    from pandapower.pf.runpp_3ph import runpp_3ph
+    from pandapower.powerflow import LoadflowNotConverged
+
     try:
         runpp_3ph(
             net,
@@ -270,13 +354,34 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             "transformers; use YNyn or Dyn, or another engine"
         ) from None
     except LoadflowNotConverged as exc:
-        return Answer(_METHOD, converged=False, status=str(exc), notes=notes)
+        return str(exc)
+    # The outer loop goes on while a mismatch is above the tolerance, which one that is not a
+    # number never is: a run that diverged ends there and is called solved.
+    from pandapower.topology import unsupplied_buses
 
-    buses = _bus_rows(net, built)
-    branches, loss_mw = _branch_rows(net, built)
+    fed = net.bus.index[net.bus["in_service"].astype(bool)].difference(list(unsupplied_buses(net)))
+    volts = net.res_bus_3ph.loc[fed, ["vm_a_pu", "vm_b_pu", "vm_c_pu"]].to_numpy(dtype=float)
+    if not np.all(np.isfinite(volts)):
+        return (
+            "pandapower's three-phase iteration diverged. Only the reference carries negative "
+            "sequence there, so a weak reference or a large unbalance can leave it no solution."
+        )
+    return None
+
+
+def run(state: Any, options: dict[str, Any]) -> Answer:
+    """Solve the loaded case per phase on a deep copy of its pandapower net."""
+    built = state.require_built()
+    net, notes = three_phase_network(built, options)
+    failure = solve_three_phase(net, options)
+    if failure is not None:
+        return Answer(METHOD, converged=False, status=failure, notes=notes)
+
+    buses = bus_rows(net, built)
+    branches, loss_mw = branch_rows(net, built)
     unbalances = [row["unbalance_pct"] for row in buses if row["unbalance_pct"] is not None]
     return Answer(
-        method=_METHOD,
+        method=METHOD,
         summary={
             "max_unbalance_pct": max(unbalances) if unbalances else None,
             "loss_mw": loss_mw,

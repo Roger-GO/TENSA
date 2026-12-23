@@ -12,7 +12,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from tensa.core.errors import EngineUnavailableError, SessionBusyError, WorkerDiedError
 from tensa.core.jobs import JobRecord, JobStatus
@@ -86,13 +86,11 @@ class RegistryMixin(JobsMixin):
     """Spawning, closing and reaping sessions, and the requests to a session's worker
     (``invoke`` for one reply, ``invoke_streaming`` for a stream of them)."""
 
-    async def _close_side_sessions(self, home_id: str) -> None:
-        """Close the side sessions of a home session; implemented by ``SideMixin``."""
-        raise NotImplementedError
+    if TYPE_CHECKING:
+        # ``SideMixin`` has them; one definition each, so the order of the mixins settles nothing.
+        async def _close_side_sessions(self, home_id: str) -> None: ...
 
-    def _close_side_sessions_after_death(self, home_id: str) -> None:
-        """Close side sessions after a home worker dies; implemented by ``SideMixin``."""
-        raise NotImplementedError
+        def _close_side_sessions_after_death(self, home_id: str) -> None: ...
 
     async def start(self) -> None:
         """Clear abandoned scratch dirs, then start the background reaper +

@@ -118,7 +118,8 @@ def _pair_out(pair: EigenvaluePair) -> EigenvaluePairOut:
     openapi_extra={
         "x-tensa-gui-location": "none",
         "x-tensa-parity-deferred": (
-            "No web surface yet; the comparison view of the Phase 6 web unit adds it."
+            "runAnalysis compares the engines it ran; "
+            "this route compares two results a script kept."
         ),
     },
     operation_id="compareResults",

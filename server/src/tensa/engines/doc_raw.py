@@ -261,7 +261,24 @@ def format_defaults(document: CaseDocument, form: str) -> list[str]:
     ]
 
 
-def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
+def voltage_limits(bus: BusRecord, no_limit_as_zero: bool) -> tuple[float, float]:
+    """The highest and the lowest voltage of a bus row, in RAW and in MATPOWER.
+
+    A row cannot leave them out. A file for a person gets 1.1 and 0.9 where the case
+    has none; one for TENSA's own readers gets 0 and 0, which they take for no limit
+    (``case_facts``), so that nothing it holds passes for a limit of the case.
+    """
+    if (bus.v_max_pu is None or bus.v_min_pu is None) and no_limit_as_zero:
+        return 0.0, 0.0
+    return (
+        bus.v_max_pu if bus.v_max_pu is not None else 1.1,
+        bus.v_min_pu if bus.v_min_pu is not None else 0.9,
+    )
+
+
+def write_raw_document(
+    document: CaseDocument, path: Path, *, no_limit_as_zero: bool = False
+) -> list[str]:
     """Write ``document`` as PSS/E RAW v33 and return its loss notes.
 
     A missing branch reactance is refused because substituting zero would
@@ -277,6 +294,7 @@ def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
         "",
     ]
     for bus in document.buses:
+        highest, lowest = voltage_limits(bus, no_limit_as_zero)
         lines.append(
             ", ".join(
                 [
@@ -289,10 +307,10 @@ def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
                     "1",
                     _number(bus.v_pu, 1.0),
                     _number(bus.angle_deg),
-                    _number(bus.v_max_pu, 1.1),
-                    _number(bus.v_min_pu, 0.9),
-                    _number(bus.v_max_pu, 1.1),
-                    _number(bus.v_min_pu, 0.9),
+                    _number(highest),
+                    _number(lowest),
+                    _number(highest),
+                    _number(lowest),
                 ]
             )
         )
@@ -397,7 +415,7 @@ def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
     without_limits = sum(
         bus.v_min_pu is None or bus.v_max_pu is None for bus in document.buses
     )
-    if without_limits:
+    if without_limits and not no_limit_as_zero:
         notes.append(
             f"{without_limits} buses have no voltage limits in the case. RAW requires the fields, "
             "so NVHI, NVLO, EVHI and EVLO are written with the format defaults 1.1 and 0.9 pu. "
@@ -419,4 +437,4 @@ def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
     return notes
 
 
-__all__ = ["write_raw_document"]
+__all__ = ["voltage_limits", "write_raw_document"]

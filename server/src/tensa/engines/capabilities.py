@@ -19,6 +19,10 @@ from tensa.engines.fidelity import models_map
 from tensa.engines.ops import ENGINE_NAMES, ENGINE_OPS, HOME_ENGINES
 from tensa.engines.registry import engine_unavailable_reason
 
+#: The fields of a time-domain request that ANDES takes and another engine may not. The page
+#: offers a control for each only where the session's engine lists it.
+_ANDES_TDS_FIELDS = ("integrator", "vars", "dae_vars", "controllers", "tds_config_overrides")
+
 
 def engine_capabilities(name: str) -> dict[str, Any]:
     """The capability block of one engine. An unknown name raises ``ValueError``."""
@@ -160,7 +164,10 @@ def engine_capabilities(name: str) -> dict[str, Any]:
                 "methods": list(METHODS),
             },
             "eig": {"options": {"load_model": ["impedance", "power"]}},
-            "tds": {"options": {"load_model": ["impedance", "power"]}},
+            "tds": {
+                "options": {"load_model": ["impedance", "power"]},
+                "fields": list(_ANDES_TDS_FIELDS),
+            },
         },
         "ops": sorted(ENGINE_OPS[name]),
         "models": models_map(name),

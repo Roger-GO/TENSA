@@ -109,6 +109,8 @@ PUBLIC_METHODS: tuple[str, ...] = (
     "get_eig_state_matrix",
     "import_bundle",
     "init_clone",
+    # Whether a device is on at an instant of the run, its trips counted.
+    "in_service_at",
     "init_tds",
     # Added with element keys (design/multiengine/spec.md, section 4).
     "keys",
@@ -137,6 +139,11 @@ PUBLIC_METHODS: tuple[str, ...] = (
     "save_case",
     "save_clone_as",
     "save_snapshot",
+    # Added with the analyses of several engines (design/multiengine/analyses.md): the loads of
+    # a run, the events of the case left out of it, and what a change of a set point writes.
+    "set_load_model",
+    "setpoint_target",
+    "silence_events",
     "supported_models",
     "sweep_plan",
     "sweep_source",

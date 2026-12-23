@@ -15,14 +15,14 @@ from tensa.engines.case_doc import (
     TransformerRecord,
     ZipFractions,
 )
-from tensa.engines.case_facts import read_matpower_facts
+from tensa.engines.case_facts import read_matpower_facts, read_psse_raw_facts
 from tensa.engines.doc_matpower import write_matpower_document
 from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.exchange import write_common
 from tensa.engines.identity import read_identity
 from tensa.engines.keys import branch_key, bus_key, generator_key, load_key, shunt_key
 from tensa.engines.op_series import CostCurveRecord, GeneratorOp
-from tests._exchange import andes_case
+from tests._exchange import andes_case, loaded_state, make_exchange
 
 
 def _solution(path: Path) -> dict[int, tuple[float, float]]:
@@ -209,8 +209,8 @@ def test_whole_number_fields_are_written_as_whole_numbers(tmp_path: Path) -> Non
 
 
 def test_the_exchange_invents_no_voltage_limits(tmp_path: Path) -> None:
-    """A MATPOWER file for a person holds 0.9 and 1.1 where the case has no limits, and
-    says so; the one an engine is handed reads back as without limits."""
+    """A file for a person holds 0.9 and 1.1 where the case has no limits, and says so; the
+    ones an engine is handed read back as without limits."""
     document = _small_document()
     document.buses[0].v_min_pu, document.buses[0].v_max_pu = 0.95, 1.05
     document.generators[0].op = GeneratorOp(
@@ -218,13 +218,19 @@ def test_the_exchange_invents_no_voltage_limits(tmp_path: Path) -> None:
         p_max_mw=100.0,
         cost=CostCurveRecord(kind="polynomial", coefficients=[0.0, 10.0]),
     )
-    _raw, handed, _notes, notes = write_common(document, tmp_path)
+    raw, handed, raw_notes, notes = write_common(document, tmp_path)
+    assert read_psse_raw_facts(raw.read_text()).voltage_limits == {1: (0.95, 1.05)}
+    assert not any("voltage limits" in note for note in raw_notes)
     assert handed is not None
     assert read_matpower_facts(handed.read_text()).voltage_limits == {1: (0.95, 1.05)}
     assert not any("voltage limits" in note for note in notes)
     saved = tmp_path / "saved.m"
     notes = write_matpower_document(document, saved)
     assert read_matpower_facts(saved.read_text()).voltage_limits == {1: (0.95, 1.05), 2: (0.9, 1.1)}
+    assert any("1 buses have no voltage limits" in note for note in notes)
+    saved = tmp_path / "saved.raw"
+    notes = write_raw_document(document, saved)
+    assert read_psse_raw_facts(saved.read_text()).voltage_limits == {1: (0.95, 1.05), 2: (0.9, 1.1)}
     assert any("1 buses have no voltage limits" in note for note in notes)
 
 
@@ -236,3 +242,10 @@ def test_missing_reactance_names_key(tmp_path: Path) -> None:
         write_raw_document(document, tmp_path / "bad.raw")
     with pytest.raises(ValueError, match="branch:1-2-1"):
         write_matpower_document(document, tmp_path / "bad.m")
+
+
+def test_a_bus_without_limits_is_no_bus_held_to_zero_in_veragrid(tmp_path: Path) -> None:
+    exchange = make_exchange(tmp_path, "ieee14/ieee14.raw")
+    assert read_psse_raw_facts(Path(exchange["raw"]).read_text("utf-8")).voltage_limits == {}
+    grid = loaded_state("veragrid", exchange).grid
+    assert {(bus.Vmin, bus.Vmax) for bus in grid.buses} == {(0.9, 1.1)}

@@ -404,7 +404,8 @@ def _comparison_entry(
     openapi_extra={
         "x-tensa-gui-location": "none",
         "x-tensa-parity-deferred": (
-            "No web surface yet; the comparison overlay of the Phase 6 web unit adds it."
+            "The Analysis tab runs several engines through "
+            "runAnalysis on the open case; this route runs a study on a case file, for scripts."
         ),
     },
     operation_id="runStudy",

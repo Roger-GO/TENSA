@@ -9,12 +9,12 @@ from fastapi import APIRouter, HTTPException, Request
 from tensa.api._run_as_job import _run_as_job
 from tensa.api.case_export import export_case
 from tensa.api.error_mapping import map_worker_error
-from tensa.api.schemas import ProblemDetails
-from tensa.api.schemas.exports import (
+from tensa.api.schemas import (
     ExportCaseRequest,
     ExportCaseResponse,
     ExportFormatOut,
     ExportFormatsResponse,
+    ProblemDetails,
 )
 from tensa.core.errors import EngineUnavailableError
 from tensa.core.session import SessionExpiredError, SessionManager, WorkerError

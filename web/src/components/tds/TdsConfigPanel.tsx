@@ -23,7 +23,7 @@ import { DaeVariablePicker } from './DaeVariablePicker';
 import { Button } from '@/components/ui/button';
 import { useRunsStore, MAX_RETENTION_LIMIT } from '@/store/runs';
 import { useSessionStore } from '@/store/session';
-import { engineLoadModels, engineRoutineOptions } from '@/lib/engines';
+import { engineLoadModels, engineTakesTdsField, type TdsField } from '@/lib/engines';
 import type { TdsLoadModel } from '@/lib/engines';
 
 /**
@@ -169,14 +169,11 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
   const engine = useSessionStore((s) => s.engine);
   const engines = useSessionStore((s) => s.engines);
 
-  // What the session's engine takes. An engine with a `routine_options.tds`
-  // block (Sienna) refuses the ANDES-only run options, so the integrator, the
-  // var groups, the ANDES variables, the controllers and the overrides are
-  // hidden; its `load_model` choices are offered instead. An engine without
-  // the block (ANDES, or a list not loaded yet) renders as it always did.
+  // Only what the session's engine takes is offered: it refuses a request with
+  // a field it does not know.
   const loadModels = engineLoadModels(engines, engine);
   const takesLoadModel = loadModels !== null && loadModels.length > 0;
-  const andesOnlyOptions = engineRoutineOptions(engines, engine, 'tds') !== null;
+  const takes = (field: TdsField) => engineTakesTdsField(engines, engine, field);
 
   // Raw text inputs so users can clear + re-type without clobbering.
   // We intentionally do NOT re-sync from the store on every render — if
@@ -356,7 +353,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
         hint="The simulated time the run stops at, in seconds. A disturbance set for a later time is never reached."
       />
 
-      {!isVariableStep || andesOnlyOptions ? (
+      {!isVariableStep || !takes('integrator') ? (
         <NumberField
           id="tds-config-h"
           label="h — fixed step (s, optional)"
@@ -364,9 +361,9 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
           onChange={setHValue}
           error={errors.h}
           hint={
-            andesOnlyOptions
-              ? "Largest step (s); leave blank for the engine's default."
-              : 'Leave blank for the ANDES default (1/30 s). The variable-step integrators ignore h; use max_step.'
+            takes('integrator')
+              ? 'Leave blank for the ANDES default (1/30 s). The variable-step integrators ignore h; use max_step.'
+              : "Largest step (s); leave blank for the engine's default."
           }
           placeholder="1/30 (default)"
         />
@@ -439,7 +436,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
         </fieldset>
       ) : null}
 
-      {!andesOnlyOptions ? (
+      {takes('integrator') ? (
         <fieldset className="flex flex-col gap-1.5" data-testid="tds-config-integrator">
           <legend className="text-muted-foreground text-xs font-medium">Integrator</legend>
           {INTEGRATOR_OPTIONS.map((opt, i) => {
@@ -493,7 +490,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
         </fieldset>
       ) : null}
 
-      {!andesOnlyOptions && isManual ? (
+      {takes('integrator') && isManual ? (
         <div
           data-testid="tds-config-tolerance-overrides"
           className="border-border/60 bg-muted/30 flex flex-col gap-2 rounded border p-2"
@@ -537,7 +534,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
         </div>
       ) : null}
 
-      {!andesOnlyOptions ? (
+      {takes('vars') ? (
         <fieldset
           className="flex flex-col gap-1.5"
           data-testid="tds-config-vars"
@@ -599,9 +596,9 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
         </fieldset>
       ) : null}
 
-      {!andesOnlyOptions ? <DaeVariablePicker /> : null}
+      {takes('dae_vars') ? <DaeVariablePicker /> : null}
 
-      {!andesOnlyOptions ? <ControllersEditor /> : null}
+      {takes('controllers') ? <ControllersEditor /> : null}
 
       <NumberField
         id="tds-config-max-rate"
@@ -612,7 +609,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
         hint="Power-user override. Higher values raise memory + redraw cost."
       />
 
-      {!andesOnlyOptions ? (
+      {takes('tds_config_overrides') ? (
         <details className="group" data-testid="tds-config-advanced">
           <summary
             className={cn(

@@ -84,6 +84,9 @@ const FORMAT_DESCRIPTION: Record<SaveFormat, string> = {
   json: 'cleanest round-trip',
 };
 
+/** Over the notes of a save. */
+const NOT_AS_THE_SYSTEM = 'Left out of the file, or written another way';
+
 function ensureExtension(filename: string, format: SaveFormat): string {
   const ext = EXT_BY_FORMAT[format];
   if (filename.endsWith(ext)) return filename;
@@ -117,6 +120,8 @@ export function SaveSystemDialog({
   const [overwrite, setOverwrite] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  /** What the server says the file just written does not hold as the system has it. */
+  const [notes, setNotes] = useState<readonly string[]>([]);
   // The formats the engine of the session writes, in the dialog's order. The
   // format in use is derived from the state and this list (render stays
   // pure): a selection the list no longer offers moves to the first offered.
@@ -135,6 +140,7 @@ export function SaveSystemDialog({
       setFilename(suggestedCopyName(selection));
       setError(null);
       setSuccess(null);
+      setNotes([]);
     }
   }
 
@@ -182,6 +188,7 @@ export function SaveSystemDialog({
     if (!sessionId || saveMutation.isPending || used === undefined) return;
     setError(null);
     setSuccess(null);
+    setNotes([]);
     const targetName = ensureExtension(filename.trim(), used);
     if (targetName === EXT_BY_FORMAT[used]) {
       setError('Pick a non-empty filename.');
@@ -218,8 +225,19 @@ export function SaveSystemDialog({
               action: { label: OPEN_THE_COPY, onClick: () => openCase(copy) },
             });
           }
-          if (modalEpoch.current !== epoch) return;
+          const lost = resp.dyr_notes ?? [];
+          if (modalEpoch.current !== epoch) {
+            if (lost.length > 0) {
+              toast.warning(`${baseName(resp.filename)}: ${NOT_AS_THE_SYSTEM.toLowerCase()}`, {
+                description: lost.join(' '),
+              });
+            }
+            return;
+          }
           setSuccess(`Wrote ${resp.bytes_written} bytes to ${resp.filename}`);
+          setNotes(lost);
+          // Notes are there to be read, so the dialog then waits to be closed.
+          if (lost.length > 0) return;
           cancelAutoClose.current = schedule(() => setModalState(false), 1200);
         },
         onError: (err) => {
@@ -372,6 +390,19 @@ export function SaveSystemDialog({
                   )}
                 >
                   {success}
+                  {notes.length > 0 ? (
+                    <>
+                      <p className="mt-2 font-medium">{NOT_AS_THE_SYSTEM}</p>
+                      <ul
+                        className="max-h-32 list-disc overflow-y-auto pl-5"
+                        data-testid="save-notes"
+                      >
+                        {notes.map((note) => (
+                          <li key={note}>{note}</li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -395,7 +426,7 @@ export function SaveSystemDialog({
                 onClick={() => setModalState(false)}
                 disabled={saveMutation.isPending}
               >
-                Cancel
+                {notes.length > 0 ? 'Close' : 'Cancel'}
               </Button>
               <Button
                 type="submit"

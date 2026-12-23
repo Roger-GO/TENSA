@@ -15,7 +15,7 @@ You open or build a system once. TENSA then looks at what the case holds and lis
 
 ## Running an analysis
 
-In the UI, the **Analysis** tab of the right sidebar has the list. Pick an analysis, tick the engines, set its options and run it. The answers open in the results bar at the bottom.
+In the UI, the **Analysis** tab of the right sidebar has the list. Pick an analysis, tick the engines, set its options and run it. The answers open in the **Analyses** tab of the Results bar, under the diagram, with the differences between the engines first. The [UI tour](ui-tour.md#the-analysis-tab) goes through it.
 
 Over HTTP, `GET /api/sessions/{id}/analyses` answers the same list for the open case, and `POST` on the same path runs one:
 
@@ -30,7 +30,7 @@ curl -s -X POST $BASE/sessions/$SID/analyses \
   }'
 ```
 
-`options` hold for every engine and `engine_options` for one. The answer has one entry of `outcomes` per engine, in the order you asked, and `comparisons` with the first engine that ran. An engine that fails has its reason in its own entry, and the others keep their results. An agent has the same calls as MCP tools ([Agents and MCP](agents.md)).
+`options` hold for every engine and `engine_options` for one. The answer has one entry of `outcomes` per engine, in the order you asked, and `comparisons` with the first engine that ran. An engine that fails has its reason in its own entry, and the others keep their results. The first run of an engine waits while it loads, up to a minute; `POST /api/sessions/{id}/analyses/engines` with `{"engines": ["veragrid"]}` starts it ahead, as the page does when you tick it. An agent has the same calls as MCP tools ([Agents and MCP](agents.md)).
 
 ## How a case is translated
 
@@ -112,7 +112,7 @@ An op the engine's table lacks is answered by the worker's dispatch, not by the 
 
 Every element has a `key` built from the case, unique in it and the same in every engine that loads it: `bus:7`, `branch:7-8-1`, `gen:1-1`, `load:7-1`, `shunt:7-1`, and `gen:1-1/machine` for a dynamic model of a unit. `idx` stays, as the engine's own handle.
 
-Keys are the same in ANDES and Sienna because TENSA reads them itself. ANDES's PSS/E reader discards the circuit id of a branch and the id of a load or shunt; PowerSystems keeps the ids in component names but not file order. `engines/identity.py` reads the identity columns of a `.raw` or `.m` file itself (bus numbers, ends, ids, in file order), and each adapter matches its elements to that list: ANDES by order, Sienna by id. No adapter invents an id. The key sets of the two engines are equal for buses, lines, transformers, generators, loads and shunts on the cases both can open.
+Keys are the same in ANDES and Sienna because TENSA reads them itself. ANDES's PSS/E reader discards the circuit id of a branch and the id of a load or shunt; PowerSystems keeps the ids in component names but not file order. `engines/identity.py` reads the identity columns of a `.raw` or `.m` file itself (bus numbers, ends, ids, in file order), and each adapter matches its elements to that list: ANDES by order, Sienna by id. No adapter invents an id. The key sets of ANDES and Sienna are equal for buses, lines, transformers, generators, loads and shunts on the cases that open in ANDES and in Sienna.
 
 `GET /api/sessions/{id}/keys` returns the whole map both ways. Every `TopologyEntry` carries `key`, and a power flow result carries `keys`, per kind, mapping the stringified `idx` of each result entry to its key.
 
@@ -124,7 +124,7 @@ Three routes hold no session and work on results documents, the engine-neutral f
 - `POST /api/compare` takes two results documents (`{"reference", "comparison", optional "tolerances"}`) and answers the power flow comparison first (a dynamic difference that starts from a different operating point is reported as that, with `operating_point_differs`), then per series the largest and the time-weighted RMS difference over the overlap of the time ranges with the swing of the reference, then the eigenvalues matched as modes. Differences are comparison minus reference, wrapped to [-pi, pi) for radians. Unmatched keys and modes are listed, never ignored.
 - `POST /api/studies` runs one study on several engines: `{"case": {"primary_path", "addfiles"}, "engines": ["andes", "sienna"], "study": {"tensa_study": 1, "routine", "options", "load_model", "disturbances", "record"}, optional "tolerances"}`. It creates a session per engine from the same case, runs the study on each, closes every session it made, and answers `{"outcomes", "comparisons"}`: each engine's results document, or its refusal for a routine it lacks, and each engine after the first compared against it as `POST /compare` answers. A study past 1800 s over all engines is 504.
 
-A worked example, Kundur with a bus fault on both engines. Sienna refuses the EXDC2 exciters of `kundur_full.dyr`, so the study uses a copy of it that keeps the four GENROU records only (`kundur_genrou.dyr`, made by hand in the workspace):
+A worked example, Kundur with a bus fault on ANDES and Sienna. Sienna refuses the EXDC2 exciters of `kundur_full.dyr`, so the study uses a copy of it that keeps the four GENROU records only (`kundur_genrou.dyr`, made by hand in the workspace):
 
 ```bash
 curl -s -X POST $BASE/studies \
@@ -143,20 +143,20 @@ curl -s -X POST $BASE/studies \
   }'
 ```
 
-The UI overlays series from both engines on the existing plots and adds a difference table, in the Compare results view opened from the command palette and the plot's export menu.
+In the UI, an analysis run on several engines has these comparisons in the **Differences** part of its answer: a sentence for each engine, a table of what is outside the tolerances and, for a time-domain simulation, a plot that draws the engines together. **Compare results**, in the command palette and in the export menu of the plot, compares two finished runs of the open session, or two results documents from files, and can lay the series of a row over the plot.
 
 ## Fidelity
 
 Every dynamic model of a loaded case has a state for its engine:
 
-- `exact`: the engine has the model and a like-for-like run against the reference engine agreed within the comparison tolerances.
+- `exact`: the engine has the model and a like-for-like run agreed with ANDES within the comparison tolerances.
 - `known-difference:<id>`: the engine has the model and a registered entry says how it differs.
 - `unverified`: the engine has the model and nobody has compared it yet. This is where every model starts.
 - `unsupported`: the engine cannot hold it; `handling` says what the adapter did (`refused`, `dropped`, or `substituted:<model>`).
 
-`GET /api/sessions/{id}/fidelity` lists the elements that are not `exact`, one entry per dynamic model, keyed by unit and role (`gen:1-1/governor`), sorted by key. ANDES is the reference engine for the models it has, so an ANDES session whose dynamics are all common models answers an empty list. Loading a case with `unsupported` elements fails unless the request passes `on_unsupported: "drop"`, and then the response carries the list.
+`GET /api/sessions/{id}/fidelity` lists the elements that are not `exact`, one entry per dynamic model, keyed by unit and role (`gen:1-1/governor`), sorted by key. The audits measure Sienna's models against ANDES's, so an ANDES session whose dynamics are all common models answers an empty list. Loading a case with `unsupported` elements fails unless the request passes `on_unsupported: "drop"`, and then the response carries the list.
 
-The models both engines have were audited like for like on PowerSimulationsDynamics' own PSS/E benchmarks (one small case per model, with PSS/E's results), each run in both engines with the same disturbance and compared through `POST /compare` (`server/tests/integration/test_model_audits.py`):
+The models ANDES and Sienna share were audited like for like on PowerSimulationsDynamics' own PSS/E benchmarks (one small case per model, with PSS/E's results), each run in the two with the same disturbance and compared through `POST /compare` (`server/tests/integration/test_model_audits.py`):
 
 | Model | Outcome | Largest rotor speed difference (pu) |
 |---|---|---|
@@ -188,7 +188,7 @@ The known differences live in `server/src/tensa/engines/known_differences.json`,
 
 ANDES 2.0.0 reads the columns of an `ESAC1A` or `ESST1A` record of a `.dyr` file in an order other than PSS/E's. TENSA puts the file's values back when it loads the case and says so in the Messages log, so an ANDES session runs those exciters as PSS/E and Sienna do.
 
-An eigenvalue analysis in an ANDES session linearises the System as it stands: after a time-domain run, that is the state the run ended in, with its line trips. A Sienna session linearises at the power flow point every time. Compare the eigenvalues of the two engines from an analysis run before any time-domain run, as `POST /studies` does (each study runs in a session of its own).
+An eigenvalue analysis in an ANDES session linearises the System as it stands: after a time-domain run, that is the state the run ended in, with its line trips. A Sienna session linearises at the power flow point every time. Compare eigenvalues from ANDES and Sienna on an analysis run before any time-domain run, as `POST /studies` does (each study runs in a session of its own).
 
 An entry needs a test that reproduces its evidence. A model only Sienna has stays `unverified` until it is checked against a published result.
 
@@ -206,7 +206,7 @@ Power flow, through the real API (Phase 4 report):
 
 At the level of the Julia module the comparison also covers ieee14, wscc9, npcc and wecc: at most 3e-6 pu and 9e-6 rad. The engines are held to each other at 2e-5 pu and 2e-5 rad on the power flow.
 
-Time-domain, Kundur with its machines alone (the GENROU records of `kundur_full.dyr`) and the same bus fault in both engines: rotor speeds agree within 5e-6 pu on a 9e-3 swing over the whole run; once the fault is cleared, bus voltages within 2.3e-4 pu and bus angles relative to the reference within 4.5e-4 rad. Absolute angles are not compared: each engine lets them drift with frequency in its own frame. Through `POST /studies` on Kundur with GENROU only and a bus-8 fault, the two engines' rotor speeds agree to 2e-5 pu.
+Time-domain, ANDES and Sienna on Kundur with its machines alone (the GENROU records of `kundur_full.dyr`) and the same bus fault: rotor speeds agree within 5e-6 pu on a 9e-3 swing over the whole run; once the fault is cleared, bus voltages within 2.3e-4 pu and bus angles relative to the reference within 4.5e-4 rad. Absolute angles are not compared: each engine lets them drift with frequency in its own frame. Through `POST /studies` on Kundur with GENROU only and a bus-8 fault, the rotor speeds of ANDES and Sienna agree to 2e-5 pu.
 
 Example cases under the cross-engine check: IEEE 30 and IEEE 57 agree to 1.5e-7 and 7.4e-7 pu; RTS 24, RTS-GMLC and ACTIVSg200 pass at the decision-30 tolerances; IEEE 118 and 300 agree to 3.1e-7 and 1.3e-6 pu and pass with a losses tolerance of 2e-3 and 5e-3 MW, as PowerNetworkMatrices holds the admittance matrix in single precision. PEGASE 89 is not recorded: Sienna applies the file's three phase shifts and ANDES's reader drops them (0.43 deg at bus 8581); with the shifts zeroed the two agree to 1e-5 pu.
 
@@ -225,7 +225,7 @@ Dynamic lines and inverters, on Kundur with circuit 7-8-2 tripped at 0.1 s and 7
 - **A disturbance that would island the system** is reported as unsupported for Sienna before the run: a `NetworkSwitch` takes a whole admittance matrix and PSID refuses one that splits the network. Whether it would is decided on the network as it is at that time, so a branch that was closed again no longer counts as out.
 - **What a Sienna run can go through** is the study document's `branch_trip`, `branch_close`, `bus_fault`, `gen_trip`, `load_step` and `setpoint`, any number of them in one run, and a `set` of what stands for one of these: `in_service` of a branch, a generator or a load, `p_mw` and `q_mvar` of a load, `r_pu` and `x_pu` of a branch, `angle_deg` of an infinite bus. PowerSimulationsDynamics changes no other parameter during a run and brings no generator back, and a request for either is refused.
 - **A load step** gives the new powers in MW and MVAr at the voltage the load starts from. A load modelled as an impedance then draws them with the square of its voltage.
-- **A setpoint** has a `value` and a `method` (`=`, the default, or `+`, `-`, `*`, `/`), applied to the reference the device holds when the run starts. `p_ref` and `q_ref` are per unit of the system base, `v_ref` per unit of the bus voltage, `omega_ref` per unit. An exciter's reference holds its steady error, so its absolute value is the engine's own and a step (`+`) is what two engines can be compared on. A reference that no model of the generator reads is refused by name.
+- **A setpoint** has a `value` and a `method` (`=`, the default, or `+`, `-`, `*`, `/`), applied to the reference the device holds when the run starts. `p_ref` and `q_ref` are per unit of the system base, `v_ref` per unit of the bus voltage, `omega_ref` per unit. An exciter's reference holds its steady error, so its absolute value is the engine's own and a step (`+`) is what engines can be compared on. A reference that no model of the generator reads is refused by name.
 - **A `.dyr` with records Sienna's parser does not take** is refused, naming them, or loaded without them with `on_unsupported: "drop"` and a warning for each.
 - **Snapshots and bundles record the engine** that wrote them; another engine's session refuses to restore or import one.
 - **The worker-died message** still says "ANDES operation" for a Sienna worker.

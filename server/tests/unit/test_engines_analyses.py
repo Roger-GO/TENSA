@@ -105,6 +105,25 @@ def test_a_static_case_has_power_flow_but_not_eigenvalues() -> None:
     assert [item.need for item in rows["eig"].missing] == ["dynamics"]
 
 
+def test_a_reference_bus_whose_unit_is_off_holds_nothing() -> None:
+    document = _case()
+    second = document.generators[0].model_copy(update={"key": "gen:2-1", "bus": 2})
+    document.buses = [
+        BusRecord(key="bus:1", number=1, type="ref"),
+        BusRecord(key="bus:2", number=2, type="pv"),
+    ]
+    document.generators = [document.generators[0].model_copy(update={"in_service": False}), second]
+    rows = {row.routine: row for row in readiness(document)}
+    assert not rows["pflow"].ready
+    assert "bus:1" in rows["pflow"].missing[0].detail
+    assert "in service" in rows["pflow"].missing[0].detail
+    # What only reads the case has no use for a reference.
+    assert rows["topology"].ready and rows["matrices"].ready
+    document.buses[0] = BusRecord(key="bus:1", number=1, type="pv")
+    detail = {row.routine: row for row in readiness(document)}["pflow"].missing[0].detail
+    assert "no reference bus" in detail
+
+
 def test_a_case_with_a_machine_is_ready_for_eigenvalues() -> None:
     rows = {row.routine: row for row in readiness(_case(machine=True))}
     assert rows["eig"].ready

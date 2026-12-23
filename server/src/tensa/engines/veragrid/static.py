@@ -11,7 +11,7 @@ import numpy as np
 from tensa.core.errors import AndesAppError, ElementValidationError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.costs import dispatch_cost
-from tensa.engines.distributed_slack import share_the_slack
+from tensa.engines.distributed_slack import islands, share_the_slack
 from tensa.engines.loading import loading_pct
 from tensa.engines.matrix_answer import (
     SEVERAL_REFERENCES,
@@ -21,6 +21,7 @@ from tensa.engines.matrix_answer import (
     without_another_way,
 )
 from tensa.engines.reactive_split import split_evenly
+from tensa.engines.veragrid.grid import drop_empty_references
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.voltage_limits import opf_voltage_limits
 
@@ -304,6 +305,43 @@ def _pflow_answer(
     }
 
 
+def _solve(grid: Any, options: Any) -> Any:
+    """VeraGrid's power flow, with no power from a reference bus that has no unit."""
+    import VeraGridEngine as vg
+
+    dropped = drop_empty_references(grid)
+    try:
+        return vg.power_flow(grid, options)
+    finally:
+        for bus in dropped:
+            bus.is_slack = True
+
+
+def islands_without_reference(document: CaseDocument) -> list[str]:
+    """A note for each part of the case whose balance a unit away from a reference meets."""
+    records = {bus.number: bus for bus in document.buses}
+    running = {unit.bus for unit in document.generators if unit.in_service}
+    part = islands(document)
+    with_reference = {
+        part[number] for number, bus in records.items() if bus.type == "ref" and number in running
+    }
+    carried: dict[int, str] = {}
+    for unit in document.generators:
+        bus = records[unit.bus]
+        if (
+            unit.in_service
+            and bus.in_service
+            and bus.type == "pv"
+            and part[unit.bus] not in with_reference
+        ):
+            carried.setdefault(part[unit.bus], bus.key)
+    return [
+        f"The island of {key} has no reference bus with a unit in service: VeraGrid lets a "
+        "unit there that holds a voltage meet its balance."
+        for key in carried.values()
+    ]
+
+
 def run_pflow(
     grid: Any,
     keys: KeyMap,
@@ -361,7 +399,7 @@ def run_pflow(
         kwargs["tolerance"] = tolerance
     if max_iterations is not None:
         kwargs["max_iter"] = max_iterations
-    result = vg.power_flow(grid, vg.PowerFlowOptions(**kwargs))
+    result = _solve(grid, vg.PowerFlowOptions(**kwargs))
     converged = bool(result.converged)
     if not converged:
         return {
@@ -391,14 +429,17 @@ def run_pflow(
         "iterations": int(result.iterations),
         "mismatch": float(result.error),
         **_pflow_answer(grid, keys, document, result, flows, dc=False, own_q=own_q),
-        "notes": (
-            [
-                "The linear AC method solves the equations linearised around the flat start, so "
-                "its voltages and flows are an approximation."
-            ]
-            if name == "linear_ac"
-            else []
-        ),
+        "notes": [
+            *islands_without_reference(document),
+            *(
+                [
+                    "The linear AC method solves the equations linearised around the flat "
+                    "start, so its voltages and flows are an approximation."
+                ]
+                if name == "linear_ac"
+                else []
+            ),
+        ],
     }
 
 
@@ -410,7 +451,7 @@ def run_dcpf(grid: Any, keys: KeyMap, document: CaseDocument) -> dict[str, Any]:
     """
     import VeraGridEngine as vg
 
-    result = vg.power_flow(grid, vg.PowerFlowOptions(solver_type=vg.SolverType.Linear))
+    result = _solve(grid, vg.PowerFlowOptions(solver_type=vg.SolverType.Linear))
     branch_keys = _positions(grid.get_branches(), keys.branches)
     flows: dict[str, Any] = {}
     for i, (key, branch) in enumerate(zip(branch_keys, grid.get_branches(), strict=True)):
@@ -443,6 +484,11 @@ OPF_TOLERANCE = 1e-6
 OPF_ITERATIONS = 200
 
 
+#: What a MWh over a rating costs, in MWh of load not served: a MW less on a branch can take
+#: many MW of load at a bus far from it, and a rating is the last to give way.
+OVERLOAD_TIMES = 100.0
+
+
 def _put_costs(document: CaseDocument, keys: KeyMap) -> bool:
     """Give the generators the case's costs, and say whether any is quadratic.
 
@@ -472,9 +518,19 @@ def _put_costs(document: CaseDocument, keys: KeyMap) -> bool:
     for load in keys.loads.values():
         load.Cost = unserved
     for branch in keys.branches.values():
-        # A MW less on a branch can take many MW of load at a bus far from it.
-        branch.Cost = 100.0 * unserved
+        branch.Cost = OVERLOAD_TIMES * unserved
     return quadratic
+
+
+def drop_idle_branches(grid: Any) -> None:
+    """Take the branches that carry nothing off a grid that an AC optimal power flow gets.
+
+    VeraGrid 7.0.4 hands its solver the whole network where all buses hang together, and the
+    solver lets a branch that is out of service carry power.
+    """
+    for branch in list(grid.get_branches()):
+        if not (branch.active and branch.bus_from.active and branch.bus_to.active):
+            grid.delete_element(branch)
 
 
 def run_opf(
@@ -533,6 +589,7 @@ def run_opf(
         for bus in document.buses:
             device = keys.buses[bus.key]
             device.Vmin, device.Vmax = limits[bus.number]
+        drop_idle_branches(grid)
         result = vg.nonlinear_opf(
             grid,
             scn_idx=0,
@@ -558,6 +615,7 @@ def run_opf(
     generator_keys = _positions(grid.get_generators(), keys.generators)
     voltage = np.asarray(result.voltage)
     branches = grid.get_branches()
+    branch_keys = _positions(branches, keys.branches)
     angles = _case_angles(grid, document, voltage)
     dispatch = {key: float(active[i]) for i, key in enumerate(generator_keys)}
     return {
@@ -594,13 +652,22 @@ def run_opf(
                     float(s_to[i].imag),
                 ),
             }
-            for i, key in enumerate(_positions(branches, keys.branches))
+            for i, key in enumerate(branch_keys)
+        ]
+        + [
+            {
+                "key": key,
+                "p_from_mw": 0.0,
+                "loading_pct": loading_pct(_rate(branch), 0.0, 0.0, 0.0, 0.0),
+            }
+            for key, branch in keys.branches.items()
+            if key not in branch_keys
         ],
         "notes": notes,
     }
 
 
-def solve_faults(
+def fault_driver(
     grid: Any,
     keys: KeyMap,
     document: CaseDocument,
@@ -609,7 +676,7 @@ def solve_faults(
     r_fault_pu: float = 0.0,
     x_fault_pu: float = 0.0,
 ) -> Any | None:
-    """VeraGrid's results of a three-phase fault at each of ``buses``, a column each.
+    """VeraGrid's solved study of a three-phase fault at each of ``buses``, a column each.
 
     ``None`` where the power flow the faults start from has no solution.
     """
@@ -660,7 +727,23 @@ def solve_faults(
         pf_results3ph=None,
     )
     driver.run()
-    return driver.results
+    return driver
+
+
+def solve_faults(
+    grid: Any,
+    keys: KeyMap,
+    document: CaseDocument,
+    buses: list[str],
+    *,
+    r_fault_pu: float = 0.0,
+    x_fault_pu: float = 0.0,
+) -> Any | None:
+    """The results of ``fault_driver`` alone."""
+    driver = fault_driver(
+        grid, keys, document, buses, r_fault_pu=r_fault_pu, x_fault_pu=x_fault_pu
+    )
+    return None if driver is None else driver.results
 
 
 def run_short_circuit(
@@ -787,5 +870,6 @@ __all__ = [
     "run_opf",
     "run_pflow",
     "run_short_circuit",
+    "fault_driver",
     "solve_faults",
 ]

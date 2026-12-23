@@ -76,10 +76,18 @@ class Network:
             if branch["from"] not in fed:
                 continue
             f, t = self.place[branch["from"]], self.place[branch["to"]]
-            series = 1.0 / complex(branch["r_pu"] or 0.0, branch["x_pu"])
-            half = 0.5j * (branch["b_pu"] or 0.0)
+            # A transformer's impedances are on its own rating and first rated voltage, and its
+            # ratio on both rated voltages.
+            rated = [
+                (branch.get(name) or self.buses[branch[end]]["vn_kv"])
+                / self.buses[branch[end]]["vn_kv"]
+                for name, end in (("vn_from_kv", "from"), ("vn_to_kv", "to"))]
+            unit = rated[0] ** 2 * self.base / (branch.get("rate_mva") or self.base)
+            series = 1.0 / complex(branch["r_pu"] or 0.0, branch["x_pu"]) / unit
+            half = 0.5j * (branch["b_pu"] or 0.0) / unit
             tap = cmath.rect(
-                branch.get("tap") or 1.0, math.radians(branch.get("shift_deg") or 0.0))
+                (branch.get("tap") or 1.0) * rated[0] / rated[1],
+                math.radians(branch.get("shift_deg") or 0.0))
             for end, at, own, other in (
                 ("from", f, (series + half) / abs(tap) ** 2, -series / tap.conjugate()),
                 ("to", t, series + half, -series / tap)):

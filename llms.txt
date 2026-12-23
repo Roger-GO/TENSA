@@ -1,7 +1,7 @@
 # TENSA: API map for LLM agents
 
-TENSA is a web workbench + HTTP/WebSocket API around the ANDES power-system
-simulator. Everything the UI does goes through this API, so an agent can do
+TENSA is a web workbench + HTTP/WebSocket API for power-system analysis with four
+engines: ANDES, Sienna (NREL's Julia packages), pandapower and VeraGrid. Everything the UI does goes through this API, so an agent can do
 everything a human can. No authentication: the server trusts the local user and
 binds to 127.0.0.1 by default.
 
@@ -62,6 +62,33 @@ GET /engines                               → {"engines": [...]}  (every engine
 6. POST /sessions/{id}/reload              → back to pre-setup state (required to add MORE disturbances after a run)
 7. DELETE /sessions/{id}                   → cleanup
 
+## One analysis, one engine or several
+
+A session opens the case with ANDES or Sienna. Any analysis then runs on any engine that has it:
+TENSA translates the case, so there is nothing to open again.
+
+1. GET  /sessions/{id}/analyses            → {"analyses": [...]}: every analysis with "routine", "label", "group", "ready",
+                                             "missing" (what the case lacks: {need, detail}), "comparable", "engines" (which run it,
+                                             whether each is installed here, its own options and, where it takes fewer choices of a
+                                             common option than the others, "choices") and "options" (name, kind, unit, default,
+                                             choices, required, limits). Read the options here; do not guess them.
+2. POST /sessions/{id}/analyses            {"routine": "pflow", "engines": ["andes", "pandapower", "veragrid"],
+                                             "options": {...}, "engine_options": {"veragrid": {...}}}
+                                             → "outcomes", one per engine in the order asked: {engine, ran, seconds, document,
+                                             problem, notes}, and "comparisons" of each engine with the first that ran (empty with one
+                                             engine or an analysis that is not comparable). One engine's failure is its own "problem"
+                                             and hides no other answer. Elements are named by key in every engine. Results are in
+                                             document.tables (pflow, eig, opf, short_circuit, matrix, or study with summary, tables and
+                                             curves). For eig and tds also "load_model" impedance|power; for tds also "disturbances"
+                                             (null keeps the events of the open case). 422 with "missing" when the case is not ready.
+                                             The request waits for the slowest engine; it is a job of kind "analysis", which
+                                             DELETE /sessions/{id}/jobs/{job_id} stops.
+3. optional, before 2: POST /sessions/{id}/analyses/engines {"engines": ["veragrid"]} starts an engine's worker ahead of the
+                                             run, which loads for up to a minute the first time.
+4. GET  /export-formats                    → every file format, which engines read it, what it keeps and leaves out
+   POST /sessions/{id}/export              {"format": "psse"|"matpower"|"pandapower"|"veragrid"|"xlsx"|"andes-json"|"tensa-case",
+                                             "filename": "out", "overwrite": false} → {"files": [...], "notes": [...]}
+
 Key state rule: a session is "pre-setup" after case load / reload, and "setup" after the
 first PF/TDS run. Disturbances and topology edits (add/edit/delete elements) are
 REJECTED with 409 once setup has happened: the error's "recovery" field tells you to reload.
@@ -96,9 +123,9 @@ Case+topology:   POST /sessions/{id}/case · POST /sessions/{id}/reload · GET /
                  or past 250000 entries, 409 on an ANDES session, which has GET /sessions/{id}/ybus)
 Fidelity:        GET /sessions/{id}/fidelity  (the elements of the loaded case whose fidelity is not exact,
                  spec section 8: one entry per dynamic model that is known-difference:<id>, unverified or
-                 unsupported (with handling and reason), sorted by key; ANDES is the reference engine, so an
-                 ANDES session whose dynamics are all common models answers an empty list; 409 when no case
-                 has been loaded)
+                 unsupported (with handling and reason), sorted by key; the states are measured
+                 against ANDES's models, so an ANDES session whose dynamics are all common models answers an
+                 empty list; 409 when no case has been loaded)
 Keys:            GET /sessions/{id}/keys  (every element's key, each with bucket, model, idx and source, plus
                  "problems"; empty lists when no case is loaded. Every TopologyEntry also carries "key", the
                  topology carries "has_dynamics", and a pflow result carries "keys": per kind (bus, line,
@@ -107,8 +134,8 @@ Keys:            GET /sessions/{id}/keys  (every element's key, each with bucket
 Case document:   GET /sessions/{id}/case/neutral  (the loaded case in the engine-neutral form of spec section 5:
                  tensa_case 1, base_mva, freq_hz, source, buses, lines, transformers, generators, loads, shunts,
                  dynamics (key, unit, role, model; values and names null in this version, which "notes" says),
-                 events, ext; what the case does not give is null, never an engine default; both engines answer
-                 it; 409 when no case has been loaded)
+                 events, ext; what the case does not give is null, never an engine default; ANDES and
+                 Sienna sessions answer it; 409 when no case has been loaded)
 Power flow:      POST /sessions/{id}/pflow · GET /sessions/{id}/operating-point
 Dispatch:        POST /sessions/{id}/dispatch  (Sienna only; body {"network_model": "copper_plate"|"dc"|"ptdf"|"ac",
                  optional "duals": false, with ac optional "v_min_pu"/"v_max_pu": the voltage limits of the buses the
@@ -117,7 +144,7 @@ Dispatch:        POST /sessions/{id}/dispatch  (Sienna only; body {"network_mode
                  unit's constant term c0 included), objective_per_h (the solver's objective: the gencost curves
                  are read in $ of MW and the one period has no ramp limits, but the constant terms are left out)
                  and fixed_per_h (the sum of the c0, the difference between the two), generators keyed by neutral key gen:<bus>-<id> each with p_mw, bus, id and idx,
-                 slacks (every slack variable past 1e-6 MW), duals only when asked, parameters and expressions
+                 slacks (every slack variable past 1e-6 MW), duals and prices_usd_mwh (keyed bus:<number>) only when asked, flows_mw (dc), parameters and expressions
                  as PowerSimulations names them; ac (the full AC power flow equations, solved with Ipopt) also
                  returns buses (v_pu and angle_rad, keyed bus:<number>), each generator's q_mvar, branches
                  (p_from_mw, q_from_mvar, p_to_mw, q_to_mvar and the losses, keyed branch:<from>-<to>-<ckt>) and
@@ -248,7 +275,7 @@ Elements:        GET /topology/schema (every buildable model + typed params) · 
                  the topology's "undo" and "redo" name the edit each would act on, null when there is none; a delete put back takes
                  what it took the first time, and is refused with 422 and the list if anything else has come to depend on the element)
                  POST /sessions/{id}/blank (start empty system) · POST /sessions/{id}/save (write case file; format xlsx, json, raw or m;
-                 raw also writes <name>.dyr beside it when the case has dynamic models, named in dyr_filename, so either engine
+                 raw also writes <name>.dyr beside it when the case has dynamic models, named in dyr_filename, so any engine
                  can open the pair; a model PSS/E has no record for is skipped and named in the notes
                  (m is MATPOWER v2: power-flow data only, no dynamics, string bus idxes renumbered, bus area and zone written as zero,
                  the loads and shunts of a bus added up; what it leaves out is logged in GET /sessions/{id}/messages))

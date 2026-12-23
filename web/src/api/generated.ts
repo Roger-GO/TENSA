@@ -341,7 +341,9 @@ export interface paths {
          *     solve with HiGHS. With network_model ac the model holds the full AC power
          *     flow equations and is solved with Ipopt, and the answer also carries the
          *     bus voltages and angles, the generator reactive powers, the branch flows
-         *     at both ends and the losses. The generators are keyed by their neutral
+         *     at both ends and the losses; each bus is held to the voltage limits
+         *     of the case, and to v_min_pu and v_max_pu where the case gives none, and
+         *     a bus left without a limit is a 422. The generators are keyed by their neutral
          *     key, and every slack variable past 1e-6 MW is reported. Duals are read
          *     back only when asked for.
          */
@@ -942,6 +944,29 @@ export interface paths {
          * @description Write one exchange on the home worker, then run all side engines at once.
          */
         post: operations["runAnalyses"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{session_id}/analyses/engines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start engines ahead of a run, so that their first run waits less.
+         * @description Start the worker of each engine and answer at once, while they load their packages.
+         *
+         *     A run starts what it needs by itself, so this changes how long it takes and nothing else.
+         *     An engine that runs already is left as it is.
+         */
+        post: operations["startAnalysisEngines"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4380,10 +4405,20 @@ export interface components {
             network_model: "copper_plate" | "dc" | "ptdf" | "ac";
             /**
              * Duals
-             * @description Read the dual variables back and list them in the answer. The copper plate model has none; dc and ptdf may.
+             * @description Read the dual variables back and list them in the answer, with the price of energy they give: at every bus for dc and ac, one price for the whole system for copper_plate.
              * @default false
              */
             duals: boolean;
+            /**
+             * V Min Pu
+             * @description The lowest voltage, in per unit, at the buses the case gives no lower limit; read with the ac network model only.
+             */
+            v_min_pu?: number | null;
+            /**
+             * V Max Pu
+             * @description The highest voltage, in per unit, at the buses the case gives no upper limit; read with the ac network model only.
+             */
+            v_max_pu?: number | null;
         };
         /**
          * DispatchResponse
@@ -4466,6 +4501,20 @@ export interface components {
              * @description The dual variables, when the request asked for them; empty otherwise.
              */
             duals: components["schemas"]["DispatchDualSchema"][];
+            /**
+             * Prices Usd Mwh
+             * @description The price of one more MWh at each bus, in $/MWh, keyed by the neutral key (bus:<number>); empty unless the request asked for the duals and the network model has them.
+             */
+            prices_usd_mwh?: {
+                [key: string]: number;
+            };
+            /**
+             * Flows Mw
+             * @description The active flow of each branch, in MW, keyed by the neutral key; present only for the dc network model (the ac one has the flows at both ends in branches).
+             */
+            flows_mw?: {
+                [key: string]: number;
+            };
             /**
              * Slacks
              * @description Every slack variable whose value is past 1e-6 MW; empty when all are zero.
@@ -5240,6 +5289,35 @@ export interface components {
             raw?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /**
+         * EnginesStartRequest
+         * @description The body of POST /sessions/{id}/analyses/engines.
+         */
+        EnginesStartRequest: {
+            /**
+             * Engines
+             * @description Engines to start.
+             */
+            engines: string[];
+        };
+        /**
+         * EnginesStartResponse
+         * @description Which engines are started, and why another is not.
+         */
+        EnginesStartResponse: {
+            /**
+             * Started
+             * @description Engines whose worker runs, or is starting now.
+             */
+            started: string[];
+            /**
+             * Not Started
+             * @description Why an engine is not started, by its name; a run says the same.
+             */
+            not_started: {
+                [key: string]: string;
+            };
         };
         /**
          * ExampleList
@@ -11202,7 +11280,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The network model is not one of copper_plate, dc, ptdf, ac, or the case has no generator cost data (economic dispatch needs the gencost records of a MATPOWER case; a PSS/E .raw case carries none). */
+            /** @description The network model is not one of copper_plate, dc, ptdf, ac, or the case has no generator cost data (economic dispatch needs the gencost records of a MATPOWER case; a PSS/E .raw case carries none), or the ac network model has no voltage limits for a bus. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -12719,6 +12797,50 @@ export interface operations {
                 };
             };
             /** @description Unknown routine or engine, invalid options, or an unready case; missing lists its needs. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    startAnalysisEngines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnginesStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnginesStartResponse"];
+                };
+            };
+            /** @description Session not found or already closed. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description An engine this program does not know. */
             422: {
                 headers: {
                     [name: string]: unknown;
