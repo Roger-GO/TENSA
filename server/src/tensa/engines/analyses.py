@@ -206,6 +206,15 @@ for _engine in ("pandapower", "veragrid"):
         ),
     )
 ENGINE_OPTIONS[("pandapower", "short_circuit")] = (RATED_POWER_FACTOR,)
+ENGINE_OPTIONS[("veragrid", "opf")] = (
+    Option("quadratic_costs", "Take quadratic costs as they are", "flag", default=True,
+           help="For a DC network. Off, each curve is taken in four straight pieces."),
+    Option("losses", "Approximate the losses", "flag", default=False, help="For a DC network."),
+    Option("tolerance", "Tolerance", "number", "pu", default=1e-6, minimum=1e-12, maximum=1e-2,
+           help="For an AC network."),
+    Option("max_iterations", "Most iterations", "integer", default=200, minimum=1, maximum=10000,
+           help="For an AC network."),
+)
 ENGINE_OPTIONS.update(STUDY_ENGINE_OPTIONS)
 ENGINE_OPTIONS.update(
     {

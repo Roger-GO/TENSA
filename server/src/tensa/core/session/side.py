@@ -23,8 +23,9 @@ class SideSession:
     """The public handle of one side session.
 
     ``loaded`` is the fingerprint of the case the caller has loaded into the
-    worker, and ``notes`` what was said when it was loaded. The manager does not
-    interpret either. ``lock`` serializes a complete analysis, including loading
+    worker, ``notes`` what was said when it was loaded and ``names`` what this
+    engine calls the elements it names otherwise than the home session does. The
+    manager does not interpret any of them. ``lock`` serializes a complete analysis, including loading
     a changed case and running it. ``used`` orders the side sessions by their
     last use, so that room for a new one is made by closing the one idle longest.
     """
@@ -33,6 +34,7 @@ class SideSession:
     engine: str
     loaded: str | None = None
     notes: list[str] = field(default_factory=list)
+    names: dict[str, str] = field(default_factory=dict)
     used: float = field(default_factory=time.monotonic)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 

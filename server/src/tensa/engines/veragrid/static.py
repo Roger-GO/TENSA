@@ -430,6 +430,10 @@ def _cost_usd_h(document: CaseDocument, dispatch: dict[str, float]) -> float:
 
 # The least a MWh of load not served is taken to cost, which is VeraGrid's own value.
 _UNSERVED_USD_MWH = 1200.0
+#: Where VeraGrid's interior-point method stops, in place of its own 1e-4, which leaves
+#: the voltages and the cost short of the optimum in the fourth digit.
+OPF_TOLERANCE = 1e-6
+OPF_ITERATIONS = 200
 
 
 def _put_costs(document: CaseDocument, keys: KeyMap) -> bool:
@@ -474,6 +478,10 @@ def run_opf(
     network_model: str,
     v_min_pu: float | None = None,
     v_max_pu: float | None = None,
+    quadratic_costs: bool = True,
+    losses: bool = False,
+    tolerance: float = OPF_TOLERANCE,
+    max_iterations: int = OPF_ITERATIONS,
 ) -> dict[str, Any]:
     """Run the requested OPF. The cost is worked out from the case's own curves.
 
@@ -491,8 +499,8 @@ def run_opf(
             grid,
             scn_idx=0,
             options=vg.OptimalPowerFlowOptions(
-                # Left out, VeraGrid takes the linear part of a cost for the whole of it.
-                solver=vg.SolverType.LINEAR_OPF, quadratic_costs=quadratic
+                solver=vg.SolverType.LINEAR_OPF,
+                quadratic_costs=quadratic and quadratic_costs, add_losses_approximation=losses
             ),
         )
         active, reactive = np.asarray(result.generator_power), None
@@ -500,9 +508,12 @@ def run_opf(
         s_to, prices = -s_from, result.bus_shadow_prices
         if quadratic:
             notes.append(
-                "VeraGrid's DC optimal power flow takes a quadratic cost in four straight "
+                "VeraGrid's DC optimal power flow took each quadratic cost in four straight "
                 "pieces, so its dispatch can cost slightly more than the least there is and "
                 "its prices are the slopes of those pieces."
+                if quadratic_costs
+                else "Only the linear part of each cost decided the dispatch and the prices, so "
+                "it can cost more than the least there is. The cost given has the whole curves."
             )
         shed = float(np.sum(np.abs(np.asarray(result.load_shedding))))
         over = float(np.max(np.abs(np.asarray(result.overloads)), initial=0.0))
@@ -515,7 +526,13 @@ def run_opf(
         for bus in document.buses:
             device = keys.buses[bus.key]
             device.Vmin, device.Vmax = limits[bus.number]
-        result = vg.nonlinear_opf(grid, scn_idx=0)
+        result = vg.nonlinear_opf(
+            grid,
+            scn_idx=0,
+            opf_options=vg.OptimalPowerFlowOptions(
+                ips_tolerance=tolerance, ips_iterations=max_iterations
+            ),
+        )
         base = float(grid.Sbase)
         active, reactive = np.asarray(result.Pg) * base, np.asarray(result.Qg) * base
         s_from, s_to = np.asarray(result.Sf) * base, np.asarray(result.St) * base

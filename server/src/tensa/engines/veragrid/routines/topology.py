@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 
 from tensa.engines.routines import Answer
-from tensa.engines.veragrid.routines.contingency import _bridges
+from tensa.engines.veragrid.grid import splitting_branches
 from tensa.engines.veragrid.static import _number, _positions
 
 
@@ -81,7 +81,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     distance = _Walk(neighbours, references).distance
 
     islands = _islands(grid)
-    split = _bridges(grid)
+    split = splitting_branches(grid)
     bridges = {
         frozenset((first, second)): key for key, branch, first, second in joined if branch in split
     }

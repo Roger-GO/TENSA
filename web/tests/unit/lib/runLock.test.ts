@@ -14,7 +14,7 @@ import {
 describe('runLockNotice', () => {
   it('says why, the way out and what the reset keeps', () => {
     expect(runLockNotice(false)).toBe(
-      'A run has fixed the system. Reset run lets you edit again; the result stays in Analysis > Compare and in Run history.',
+      'A run has fixed the system. Reset run lets you edit again; the result stays in the Results bar and in Run history.',
     );
     expect(runLockNotice(false)).toBe(`${RUN_LOCK} ${RESET_RUN_KEEPS}`);
   });
