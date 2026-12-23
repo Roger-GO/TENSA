@@ -142,6 +142,36 @@ export function readOptions(options: readonly AnalysisOption[], drafts: OptionDr
   return { values, errors };
 }
 
+/** Of the engines, those that do not have a choice of an option they share. */
+export function enginesWithout(
+  engines: readonly AnalysisEngine[],
+  option: AnalysisOption,
+  choice: string,
+): string[] {
+  return engines
+    .filter((entry) => !(entry.choices[option.name] ?? [choice]).includes(choice))
+    .map((entry) => entry.engine);
+}
+
+/** The options whose choice, picked or as it came, one of the engines does not have. */
+export function choiceProblems(
+  options: readonly AnalysisOption[],
+  drafts: OptionDrafts,
+  engines: readonly AnalysisEngine[],
+  engineName: (engine: string) => string,
+): Record<string, string> {
+  return Object.fromEntries(
+    options.flatMap((option) => {
+      const choice = drafts[option.name] ?? option.default;
+      if (option.kind !== 'choice' || typeof choice !== 'string') return [];
+      const without = enginesWithout(engines, option, choice);
+      return without.length === 0
+        ? []
+        : [[option.name, `Not in ${without.map(engineName).join(' or ')}. Choose another.`]];
+    }),
+  );
+}
+
 /** Rows pasted from a spreadsheet: a line each, the cells in the order of the columns. */
 export function pastedRows(text: string, columns: readonly StudyColumn[]): RowDraft[] {
   return text

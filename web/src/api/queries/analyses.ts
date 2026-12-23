@@ -9,13 +9,16 @@ import { andesClient, TIMEOUTS } from '@/api/client';
 import type {
   AnalysesResponse,
   AnalysisReadiness,
+  AnalysisRoutine,
   ExportCaseRequest,
   ExportCaseResponse,
   ExportFormatsResponse,
   RunAnalysisRequest,
   RunAnalysisResponse,
 } from '@/api/analysisTypes';
+import type { components } from '@/api/generated';
 import { useAnalysesStore } from '@/store/analyses';
+import { isTerminalStatus } from '@/store/jobs';
 import { useSessionStore } from '@/store/session';
 
 /**
@@ -82,6 +85,30 @@ export function useRunAnalysis(): UseMutationResult<
       useAnalysesStore.getState().end(id, request, response, analysis),
     onError: (error, { request }, id) => {
       if (id !== undefined) useAnalysesStore.getState().end(id, request, error);
+    },
+  });
+}
+
+/**
+ * Stop the run of an analysis. Its job is looked up in the server's list, since the
+ * transitions the page is sent do not say which analysis a job runs. The run then
+ * answers as it always does, with each engine it stopped saying so.
+ */
+export function useStopAnalysis(): UseMutationResult<void, Error, AnalysisRoutine> {
+  const sessionId = useSessionStore((s) => s.sessionId);
+  return useMutation({
+    mutationFn: async (routine: AnalysisRoutine) => {
+      const path = sessionPath(sessionId, '/jobs');
+      const options = { timeoutMs: TIMEOUTS.sessionLifecycle };
+      const jobs = await andesClient.get<components['schemas']['JobRecord'][]>(path, options);
+      const job = jobs.find(
+        (entry) =>
+          entry.kind === 'analysis' &&
+          !isTerminalStatus(entry.status) &&
+          entry.request_summary?.['routine'] === routine,
+      );
+      if (job === undefined) throw new Error('The server has no such run going.');
+      await andesClient.delete<void>(`${path}/${encodeURIComponent(job.id)}`, options);
     },
   });
 }

@@ -13,10 +13,17 @@ import { AnalysisPanel } from '@/components/analyses/AnalysisPanel';
 import { useAnalysesStore } from '@/store/analyses';
 import { useCaseStore } from '@/store/case';
 import { useDisturbanceStore } from '@/store/disturbance';
-import { useJobsStore } from '@/store/jobs';
 import { useRunSlotStore } from '@/store/runSlot';
 import { useSessionStore } from '@/store/session';
-import { ANALYSES, PFLOW, RING, answerOf } from '../../helpers/analyses';
+import {
+  ANALYSES,
+  CONTINGENCY,
+  PFLOW,
+  RING,
+  answerOf,
+  engineOf,
+  option,
+} from '../../helpers/analyses';
 
 const get = vi.spyOn(andesClient, 'get');
 const del = vi.spyOn(andesClient, 'delete');
@@ -66,7 +73,6 @@ beforeEach(() => {
     runs: {},
     answered: { sessionId: null, engines: [] },
   });
-  useJobsStore.getState().clearJobs();
   useDisturbanceStore.getState().clearDisturbances();
   serve(ANALYSES);
   post.mockResolvedValue({ routine: '', outcomes: [], comparisons: [] } as never);
@@ -193,6 +199,41 @@ describe('the engines', () => {
     expect(screen.queryByTestId('analysis-tolerances')).toBeNull();
     await userEvent.click(runButton());
     expect(sent()).toMatchObject({ engines: ['pandapower'], tolerances: {} });
+  });
+
+  it('offers the choices every chosen engine has, and holds a run with another', async () => {
+    const kinds = option('kind', 'Matrix', 'choice', {
+      default: 'ptdf',
+      choices: ['ptdf', 'otdf', 'adjacency'],
+    });
+    serve([
+      {
+        ...CONTINGENCY,
+        options: [kinds],
+        engines: [
+          engineOf('pandapower', { choices: { kind: ['ptdf', 'otdf'] } }),
+          engineOf('veragrid', { choices: { kind: ['ptdf', 'adjacency'] } }),
+        ],
+      },
+    ]);
+    renderPanel();
+    await pick('contingency');
+    const select = screen.getByRole('combobox', { name: 'Matrix' });
+    expect(within(select).getByRole('option', { name: 'otdf' })).toBeEnabled();
+    expect(
+      within(select).getByRole('option', { name: 'adjacency (not in pandapower)' }),
+    ).toBeDisabled();
+    await userEvent.selectOptions(select, 'otdf');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'VeraGrid' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Not in VeraGrid. Choose another.');
+    await userEvent.click(runButton());
+    expect(post).not.toHaveBeenCalled();
+    await userEvent.selectOptions(select, 'ptdf');
+    await userEvent.click(runButton());
+    expect(sent()).toMatchObject({
+      options: { kind: 'ptdf' },
+      engines: ['pandapower', 'veragrid'],
+    });
   });
 
   it('has no tolerances for a study', async () => {
@@ -434,23 +475,14 @@ describe('a run', () => {
     renderPanel();
     await pick('contingency');
     await userEvent.click(runButton());
-    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
-    act(() => {
-      for (const [id, routine] of [
-        ['other', 'pflow'],
-        ['mine', 'contingency'],
-      ] as const)
-        useJobsStore.getState().upsertJob({
-          job_id: id,
-          kind: 'analysis',
-          status: 'running',
-          started_at: 1,
-          updated_at: 1,
-          can_cancel: true,
-          request_summary: { routine },
-        });
-    });
+    const job = { kind: 'analysis', status: 'running' };
+    get.mockResolvedValue([
+      { ...job, id: 'other', request_summary: { routine: 'pflow' } },
+      { ...job, id: 'before', status: 'done', request_summary: { routine: 'contingency' } },
+      { ...job, id: 'mine', request_summary: { routine: 'contingency' } },
+    ] as never);
     await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    await waitFor(() => expect(del).toHaveBeenCalled());
     expect(del.mock.calls.map(([path]) => path)).toEqual(['/sessions/sess-1/jobs/mine']);
     expect(runStatus()).toHaveTextContent('Sienna: stopping');
   });
