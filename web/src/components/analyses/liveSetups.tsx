@@ -11,6 +11,7 @@ import type { AnalysisReadiness, AnalysisRoutine } from '@/api/analysisTypes';
 import { ScheduledDisturbances } from '@/components/disturbance/ScheduledDisturbances';
 import { LoadingPanel } from '@/components/ui/Lazy';
 import { lazyNamed } from '@/lib/lazyNamed';
+import { RunFooter } from './RunFooter';
 import { RunSlot } from './RunSlot';
 
 // Each form is fetched when its analysis is picked: the Analysis tab is on the
@@ -42,7 +43,9 @@ export const LIVE_SETUPS: Readonly<Partial<Record<AnalysisRoutine, LiveSetup>>> 
     description: 'The voltages and flows of the case in steady state.',
     setup: () => (
       <div className="flex flex-col gap-3 p-3">
-        <RunSlot mode="pf" />
+        <RunFooter>
+          <RunSlot mode="pf" />
+        </RunFooter>
         {fetched(<PflowSetup runButton={false} />)}
       </div>
     ),
@@ -59,9 +62,9 @@ export const LIVE_SETUPS: Readonly<Partial<Record<AnalysisRoutine, LiveSetup>>> 
     description: 'The case stepped through time after a disturbance.',
     setup: () => (
       <div className="flex flex-col gap-3 pt-3">
-        <div className="px-3">
+        <RunFooter>
           <RunSlot mode="tds" />
-        </div>
+        </RunFooter>
         <section aria-label="Disturbances">
           <h3 className="text-foreground px-3 pb-1 text-xs font-medium">Disturbances</h3>
           <ScheduledDisturbances />

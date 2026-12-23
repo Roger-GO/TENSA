@@ -31,6 +31,9 @@ import {
   startingEngines,
   type OptionDrafts,
 } from './options';
+import { RunFooter } from './RunFooter';
+import { RunFooterContext } from './runFooterContext';
+import { RunStatus } from './RunStatus';
 import { TAKES_DISTURBANCES, TAKES_LOAD_MODEL } from './special';
 import { neutralDisturbances } from './studyDisturbances';
 import { TOLERANCE_FIELDS, readTolerances } from './tolerances';
@@ -56,50 +59,61 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
     ? LIVE_SETUPS[routine]
     : undefined;
 
+  const [foot, setFoot] = useState<HTMLElement | null>(null);
+
   return (
     <section
       aria-label={analysis.label}
       data-testid={`analysis-setup-${routine}`}
-      className="flex min-w-0 flex-col gap-3 pb-4"
+      className="flex h-full min-h-0 min-w-0 flex-col"
     >
-      <header className="flex flex-col gap-1 px-3">
-        <h2 className="text-foreground text-sm font-medium">{analysis.label}</h2>
-        <p className="text-muted-foreground text-xs">{analysis.description}</p>
-      </header>
-      {analysis.missing.length > 0 ? (
-        <div
-          data-testid="analysis-missing"
-          className="border-warning mx-3 flex flex-col gap-1 rounded border p-2 text-xs"
-        >
-          <p className="text-foreground font-medium">The case still needs</p>
-          <ul className="flex flex-col gap-1">
-            {analysis.missing.map((entry) => (
-              <li key={entry.need}>
-                <span className="text-foreground">{needLabel(entry.need)}: </span>
-                <span className="text-muted-foreground">{entry.detail}</span>
-              </li>
-            ))}
-          </ul>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto pt-3 pb-4">
+        <header className="flex flex-col gap-1 px-3">
+          <h2 className="text-foreground text-sm font-medium">{analysis.label}</h2>
+          <p className="text-muted-foreground text-xs">{analysis.description}</p>
+        </header>
+        {analysis.missing.length > 0 ? (
+          <div
+            data-testid="analysis-missing"
+            className="border-warning mx-3 flex flex-col gap-1 rounded border p-2 text-xs"
+          >
+            <p className="text-foreground font-medium">The case still needs</p>
+            <ul className="flex flex-col gap-1">
+              {analysis.missing.map((entry) => (
+                <li key={entry.need}>
+                  <span className="text-foreground">{needLabel(entry.need)}: </span>
+                  <span className="text-muted-foreground">{entry.detail}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        <div className="px-3">
+          <EngineChoice
+            engines={analysis.engines}
+            chosen={chosen}
+            sessionEngine={sessionEngine}
+            onChange={(engines) => setEngines(routine, engines)}
+          />
         </div>
-      ) : null}
-      <div className="px-3">
-        <EngineChoice
-          engines={analysis.engines}
-          chosen={chosen}
-          sessionEngine={sessionEngine}
-          onChange={(engines) => setEngines(routine, engines)}
-        />
+        <RunFooterContext value={foot}>
+          {live !== undefined ? (
+            <div data-testid="analysis-live-setup" className="border-border min-w-0 border-t">
+              <p className="text-muted-foreground px-3 pt-2 text-[11px]">
+                Runs in the open session, so its results also show on the diagram.
+              </p>
+              {live.setup()}
+            </div>
+          ) : (
+            <GenericSetup analysis={analysis} engines={chosen} />
+          )}
+        </RunFooterContext>
       </div>
-      {live !== undefined ? (
-        <div data-testid="analysis-live-setup" className="border-border min-w-0 border-t">
-          <p className="text-muted-foreground px-3 pt-2 text-[11px]">
-            Runs in the open session, so its results also show on the diagram.
-          </p>
-          {live.setup()}
-        </div>
-      ) : (
-        <GenericSetup analysis={analysis} engines={chosen} />
-      )}
+      <div
+        ref={setFoot}
+        data-testid="analysis-run-footer"
+        className="border-border flex max-h-1/2 shrink-0 flex-col gap-1.5 overflow-y-auto border-t p-3 empty:hidden"
+      />
     </section>
   );
 }
@@ -300,7 +314,7 @@ function GenericSetup({
           </div>
         </details>
       ) : null}
-      <div className="flex flex-col gap-1.5">
+      <RunFooter>
         <Button
           type="button"
           size="sm"
@@ -317,13 +331,14 @@ function GenericSetup({
             {held}
           </p>
         ) : null}
-        <p role="status" className="text-muted-foreground text-xs">
-          {running && activity?.state === 'running'
-            ? `Running on ${activity.engines.map(engineLabel).join(', ')}. The results open below when it is done.`
-            : tried && errorCount > 0
-              ? `Not started: ${errorCount === 1 ? 'one field needs' : `${errorCount} fields need`} a value that fits.`
-              : ''}
-        </p>
+        {!running && tried && errorCount > 0 ? (
+          <p role="status" className="text-muted-foreground text-xs">
+            Not started: {errorCount === 1 ? 'one field needs' : `${errorCount} fields need`} a
+            value that fits.
+          </p>
+        ) : (
+          <RunStatus routine={routine} />
+        )}
         {error !== null ? (
           <ProblemDetailsErrorSurface
             variant="banner"
@@ -337,7 +352,7 @@ function GenericSetup({
             }
           />
         ) : null}
-      </div>
+      </RunFooter>
     </div>
   );
 }
