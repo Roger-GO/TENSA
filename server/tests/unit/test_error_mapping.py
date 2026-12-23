@@ -247,12 +247,14 @@ def test_map_worker_error_setup_failed_canonical_status_is_422() -> None:
     assert WORKER_ERROR_HTTP_MAP["SetupFailedError"] == 422
 
 
-def test_map_worker_error_bare_tensa_error_category_falls_to_500() -> None:
-    """The bare ``AndesAppError`` category (snapshot-export 422 override is
-    route-local, NOT in the shared map) must fall through to the 500 default —
-    documenting that the snapshot override lives at the call site, not here."""
-    assert "AndesAppError" not in WORKER_ERROR_HTTP_MAP
-    http = map_worker_error(WorkerError("AndesAppError", "generic substrate failure"))
+def test_map_worker_error_an_engines_own_refusal_is_a_422_and_an_unknown_category_a_500() -> None:
+    """The bare ``AndesAppError`` is what an engine raises, in words for the user, for a case
+    or a run it cannot take. A category nobody listed is a fault of the server."""
+    refused = map_worker_error(WorkerError("AndesAppError", "VeraGrid takes no such case"))
+    assert refused.status_code == 422
+    assert "VeraGrid takes no such case" in str(refused.detail)
+    assert "SomethingElse" not in WORKER_ERROR_HTTP_MAP
+    http = map_worker_error(WorkerError("SomethingElse", "generic substrate failure"))
     assert http.status_code == 500
     detail = http.detail
     assert isinstance(detail, dict)
