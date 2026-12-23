@@ -44,6 +44,7 @@ const ENGINES_LIST = {
   engines: [
     {
       name: 'andes',
+      home: true,
       available: true,
       unavailable_reason: null,
       versions: {},

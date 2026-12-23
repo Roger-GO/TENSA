@@ -65,6 +65,7 @@ function makeProblemDetails(status: number, detail: string): ProblemDetails {
 function makeEngineWriting(name: string, write: string[]): EngineCapabilities {
   return {
     name,
+    home: true,
     available: true,
     unavailable_reason: null,
     versions: {},

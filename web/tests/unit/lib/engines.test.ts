@@ -22,6 +22,7 @@ import type { EngineCapabilities, EngineList } from '@/api/types';
 function makeEngine(name: string, routines: string[]): EngineCapabilities {
   return {
     name,
+    home: true,
     available: true,
     unavailable_reason: null,
     versions: {},
