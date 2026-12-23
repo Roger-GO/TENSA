@@ -1,12 +1,72 @@
 # Engines
 
-TENSA runs every study on one of two engines behind the same API: `andes` (ANDES 2.x, Python) and `sienna` (PowerSystems.jl for data, PowerFlows.jl, PowerSimulationsDynamics.jl for dynamics, PowerSimulations.jl for operations, in Julia). The routes, the JSON and the element keys are the same for both. This page says what an engine is, what each one can do, and how to compare them.
+TENSA has four engines behind one interface:
 
-## What an engine is
+| Name | Engine | How a case reaches it |
+|---|---|---|
+| `andes` | ANDES 2.x, in Python | A session opens the case in it |
+| `sienna` | PowerSystems.jl, PowerFlows.jl, PowerSimulationsDynamics.jl and PowerSimulations.jl, in Julia | A session opens the case in it, or TENSA translates the open case for it |
+| `pandapower` | pandapower 3.5, in Python | TENSA translates the open case for it |
+| `veragrid` | VeraGridEngine 7, in Python | TENSA translates the open case for it |
 
-An engine is the simulator a session runs on. A session is created for one engine and keeps it: comparison is two sessions on one study, not one session with two engines. A request that names no engine gets `andes`, and every route answers as it does today for an ANDES session.
+You open or build a system once. TENSA then looks at what the case holds and lists the analyses it can run: a case with no dynamic models gets no time-domain simulation, and one with no generator costs gets no optimal power flow. Each entry of the list says what is missing. When you run an analysis you choose the engine, or several of them, and with several their answers are compared beside the results.
 
-`POST /api/sessions` takes one optional field, `engine`:
+[Analyses](reference/analyses.md) lists every analysis with the engines that run it, what a case needs for it and its options.
+
+## Running an analysis
+
+In the UI, the **Analysis** tab of the right sidebar has the list. Pick an analysis, tick the engines, set its options and run it. The answers open in the results bar at the bottom.
+
+Over HTTP, `GET /api/sessions/{id}/analyses` answers the same list for the open case, and `POST` on the same path runs one:
+
+```bash
+curl -s -X POST $BASE/sessions/$SID/analyses \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "routine": "pflow",
+    "engines": ["andes", "pandapower", "veragrid"],
+    "options": {"tolerance": 1e-8},
+    "engine_options": {"pandapower": {"method": "iwamoto"}}
+  }'
+```
+
+`options` hold for every engine and `engine_options` for one. The answer has one entry of `outcomes` per engine, in the order you asked, and `comparisons` with the first engine that ran. An engine that fails has its reason in its own entry, and the others keep their results. An agent has the same calls as MCP tools ([Agents and MCP](agents.md)).
+
+## How a case is translated
+
+The case that is open is written once in a form no engine owns, the case document: buses, branches, generators, loads and shunts with their units, and the dynamic models. Every engine that did not open the case reads it from there or from a file written from it. Elements keep their [keys](#element-keys), so a bus or a line is the same one in every answer.
+
+Engines differ in what their data can say, and TENSA converts what differs: the base of an impedance, the rated voltage of a transformer, a load that depends on the voltage, bus numbers a file format has no place for. What cannot be converted is named in the notes of the run.
+
+## Saving and exporting
+
+**Save system** writes the workbook (`.xlsx`) that every session can open again. **Export** writes the case for one engine: `GET /api/export-formats` lists the formats with what each keeps and leaves out, and `POST /api/sessions/{id}/export` writes one.
+
+| Format | Files | Read by |
+|---|---|---|
+| `xlsx` | `.xlsx` | ANDES |
+| `andes-json` | `.json` | ANDES |
+| `psse` | `.raw`, and `.dyr` with dynamic models | ANDES, Sienna, VeraGrid |
+| `matpower` | `.m` | ANDES, Sienna, pandapower, VeraGrid |
+| `pandapower` | `.json` | pandapower |
+| `veragrid` | `.veragrid` | VeraGrid |
+| `tensa-case` | `.tensa.json`, the case document | nothing yet |
+
+## Installing an engine
+
+ANDES comes with TENSA. The others are extras:
+
+```bash
+pip install "tensa[pandapower,veragrid]"
+```
+
+Sienna needs `pip install "tensa[sienna]"`, Julia 1.13 (on `PATH` or in `TENSA_JULIA`) and a run of `tensa warm-cache --engine sienna`, again after a TENSA upgrade. Some studies of pandapower are solved by PowerModels and need that Julia as well.
+
+`GET /api/engines` lists every engine with its versions, what it can do and, for one that cannot start, the reason. It needs no session and loads no engine. An engine that is not installed still shows in the UI, with that reason.
+
+## The engine of a session
+
+A session opens its case in one engine, `andes` or `sienna`, and keeps it. `POST /api/sessions` takes it as `engine`, and `{}` means `andes`:
 
 ```bash
 curl -s -X POST $BASE/sessions \
@@ -14,42 +74,16 @@ curl -s -X POST $BASE/sessions \
   -d '{"engine": "sienna"}'
 ```
 
-No body or `{}` still means ANDES. `GET /api/sessions/{id}` reports the session's `engine`.
-
-`GET /api/engines` lists every engine the server can start, available or not, with what each can do. It needs no session and never loads an engine:
-
-```json
-{"engines": [{
-  "name": "sienna",
-  "available": true,
-  "unavailable_reason": null,
-  "versions": {"julia": "1.13.4", "PowerSystems": "5.12.5", "PowerFlows": "0.16.4", "PowerSimulationsDynamics": "0.16.2", "PowerSimulations": "0.34.2"},
-  "formats": {"read": ["psse-raw", "psse-dyr", "matpower"], "write": []},
-  "routines": ["matrices", "pflow", "eig", "tds", "dispatch", "uc", "sim"],
-  "ops": ["..."],
-  "models": {"GENROU": "exact", "TGOV1": "known-difference:tgov1-torque"},
-  "editing": true
-}]}
-```
-
-`available` is `false` with an `unavailable_reason` when Julia or the Sienna packages are not installed; ANDES is always available. Sienna needs `pip install "tensa[sienna]"`, Julia 1.13 (on `PATH` or `TENSA_JULIA`) and a run of `tensa warm-cache --engine sienna`, again after a TENSA upgrade; `unavailable_reason` says which is missing. `POST /sessions` with an engine that is not available answers 409 with the reason.
-
-In the UI, the engine picker in the top bar chooses the engine and shows each engine's package versions. Switching engine releases the session on the server first; a case opened under one engine is never reopened or replayed into a session of another. The web client gates on capabilities: a routine the engine lacks is shown with its reason ("CPF is not available with Sienna; it is with ANDES").
-
-## What each engine reads and runs
-
-From `capabilities.py` and `ops.py`:
+It decides which files the session opens, how the case can be edited and which routes of one engine it answers. It does not limit the analyses: those run in any engine that has them.
 
 | | `andes` | `sienna` |
 |---|---|---|
 | Formats read | `xlsx`, `json`, `psse-raw`, `psse-dyr`, `matpower` | `psse-raw`, `psse-dyr`, `matpower` |
-| Formats written | `xlsx`, `json`, `psse-raw`, `matpower` | none |
-| Routines | `pflow`, `tds`, `eig`, `cpf`, `se` | `matrices`, `pflow`, `eig`, `tds`, `dispatch`, `uc`, `sim` |
 | Editing | yes | yes, a subset |
 
 The Sienna editing subset, from `routine_options.edit`: a load (`PQ`: `p0`, `q0`, `u`), a generator (`PV` or `Slack`: `p0`, `v0`, `u`), a line or transformer (`Line`: `u`) and a shunt (`Shunt`: `g`, `b`, `u`), one param per edit; a `PQ` or a `Shunt` can be added on a bus and a load or a shunt deleted. Each edit, undo and redo rebuilds the System from the case file with the edit log applied.
 
-The Sienna-only routes:
+The routes only a Sienna session has:
 
 - **Network matrices.** `GET /api/sessions/{id}/network-matrix?kind=ptdf|lodf|ybus|incidence` builds the matrix with PowerNetworkMatrices, per unit on `base_mva`, with its axes in TENSA keys. The dense kinds answer `values` row by row; `ybus` answers its nonzero `entries` as `{row, col, re, im}`. An ANDES session answers 409 and keeps `GET /api/sessions/{id}/ybus`.
 - **AC power flow.** The same route takes the AC solvers of PowerFlows as `method`: `newton` (also `ac`, the default), `trust_region`, `levenberg_marquardt`, `robust_homotopy` and `gradient_descent`. All of them solve the same equations to the same tolerance from the voltages of the case, and one that does not get there answers `converged: false`. Gradient descent needs far more iterations than the others. `enforce_q_limits` holds the generators of a voltage-controlled bus to their reactive limits; the answer's messages name the buses that were held.
@@ -78,7 +112,7 @@ An op the engine's table lacks is answered by the worker's dispatch, not by the 
 
 Every element has a `key` built from the case, unique in it and the same in every engine that loads it: `bus:7`, `branch:7-8-1`, `gen:1-1`, `load:7-1`, `shunt:7-1`, and `gen:1-1/machine` for a dynamic model of a unit. `idx` stays, as the engine's own handle.
 
-Keys are the same in both engines because TENSA reads them itself. ANDES's PSS/E reader discards the circuit id of a branch and the id of a load or shunt; PowerSystems keeps the ids in component names but not file order. `engines/identity.py` reads the identity columns of a `.raw` or `.m` file itself (bus numbers, ends, ids, in file order), and each adapter matches its elements to that list: ANDES by order, Sienna by id. No adapter invents an id. The key sets of the two engines are equal for buses, lines, transformers, generators, loads and shunts on the cases both can open.
+Keys are the same in ANDES and Sienna because TENSA reads them itself. ANDES's PSS/E reader discards the circuit id of a branch and the id of a load or shunt; PowerSystems keeps the ids in component names but not file order. `engines/identity.py` reads the identity columns of a `.raw` or `.m` file itself (bus numbers, ends, ids, in file order), and each adapter matches its elements to that list: ANDES by order, Sienna by id. No adapter invents an id. The key sets of the two engines are equal for buses, lines, transformers, generators, loads and shunts on the cases both can open.
 
 `GET /api/sessions/{id}/keys` returns the whole map both ways. Every `TopologyEntry` carries `key`, and a power flow result carries `keys`, per kind, mapping the stringified `idx` of each result entry to its key.
 
