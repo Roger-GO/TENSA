@@ -20,7 +20,8 @@ from tensa.engines.compare import ComparisonInput, compare_documents
 from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.matrix_answer import KINDS, check_size, kinds_of
 from tensa.engines.results_doc import EngineBlock, matrix_document
-from tests._exchange import make_exchange
+from tests._awkward import AWKWARD, opened
+from tests._exchange import exchange_of
 
 ENGINES = ("pandapower", "veragrid")
 SHARED = [kind for kind in KINDS if set(ENGINES) <= set(KINDS[kind].engines)]
@@ -224,9 +225,10 @@ def test_the_factors_after_an_outage(ring: dict[str, Any]) -> None:
         np.testing.assert_allclose(_dense(answer, document), expected, atol=1e-9)
 
 
-@pytest.mark.parametrize("names", [("ieee14/ieee14.raw",), ("npcc/npcc.raw",)], ids=["ieee14", "npcc"])
-def test_the_engines_agree(names: tuple[str, ...], tmp_path: Path) -> None:
-    exchange = make_exchange(tmp_path, *names)
+@pytest.mark.parametrize("name", ["npcc", *sorted(AWKWARD)])
+def test_the_engines_agree(name: str, tmp_path: Path) -> None:
+    case = AWKWARD.get(name, ("npcc/npcc.raw", None))
+    exchange = exchange_of(opened(tmp_path, *case), tmp_path)
     states = _states(exchange)
     size = len(exchange["document"]["buses"])
     for kind in SHARED:
