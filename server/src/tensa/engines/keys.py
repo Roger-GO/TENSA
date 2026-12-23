@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
 
 def _clean_id(text: object) -> str:
@@ -111,6 +112,7 @@ class KeyBook:
     _entries: list[KeyEntry] = field(default_factory=list)
     _by_handle: dict[tuple[str, str], KeyEntry] = field(default_factory=dict)
     _by_key: dict[str, KeyEntry] = field(default_factory=dict)
+    _bus_numbers: dict[str, int] = field(default_factory=dict)
 
     def assign(self, entry: KeyEntry) -> KeyEntry:
         """Record ``entry`` and return the entry actually stored.
@@ -144,6 +146,14 @@ class KeyBook:
         self._by_handle[handle] = entry
         self._by_key[entry.key] = entry
         return entry
+
+    def number_buses(self, numbers: dict[str, int]) -> None:
+        """Keep the number of each bus, by its handle, for :meth:`bus_number`."""
+        self._bus_numbers = dict(numbers)
+
+    def bus_number(self, idx: Any) -> int | None:
+        """The number of the bus with this handle: its own, or the one it was given."""
+        return self._bus_numbers.get(str(idx))
 
     def key_of(self, model: str, idx: int | str) -> str | None:
         """The key of a ``(model, idx)`` handle, or ``None``."""

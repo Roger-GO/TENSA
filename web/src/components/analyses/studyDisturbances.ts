@@ -6,11 +6,12 @@
  * (`bus_fault`, `branch_trip`, `gen_trip`, ...), which name elements by key.
  * What has no such kind is said in a sentence and never left out.
  */
+import type { Disturbance } from '@/api/analysisTypes';
 import type { CaseEvent, DisturbanceSpec, TopologyEntry, TopologySummary } from '@/api/types';
 
 export interface NeutralDisturbances {
   /** Null: what the case itself sets, which no list has to repeat. */
-  disturbances: Record<string, unknown>[] | null;
+  disturbances: Disturbance[] | null;
   problems: string[];
 }
 
@@ -41,9 +42,9 @@ function switchings(
   topology: TopologySummary,
   list: readonly Switching[],
   problems: string[],
-): Record<string, unknown>[] {
+): Disturbance[] {
   const inService = new Map<string, boolean>();
-  const out: Record<string, unknown>[] = [];
+  const out: Disturbance[] = [];
   for (const { model, idx, t } of [...list].sort((a, b) => a.t - b.t)) {
     const branch = model === BRANCH_MODEL;
     const entry = branch
@@ -85,7 +86,7 @@ export function neutralDisturbances(
     return { disturbances: null, problems: [] };
   }
   const problems: string[] = [];
-  const out: Record<string, unknown>[] = [];
+  const out: Disturbance[] = [];
   const switched: Switching[] = [];
   for (const spec of scheduled) {
     if (spec.kind === 'toggle') {

@@ -18,8 +18,13 @@ import type {
 import { useAnalysesStore } from '@/store/analyses';
 import { useSessionStore } from '@/store/session';
 
-/** An analysis may compile an engine and run a long simulation on each. */
-const RUN_ANALYSIS_TIMEOUT_MS = 30 * 60 * 1000;
+/**
+ * As long as the server lets an engine calculate (`ANALYSIS_TIMEOUT`, six hours), and
+ * some more: a page that stops waiting ends the run, and it can be stopped by hand.
+ */
+const RUN_ANALYSIS_TIMEOUT_MS = 6.5 * 60 * 60 * 1000;
+/** A case written for another engine, which may have to start to write it. */
+const EXPORT_TIMEOUT_MS = 30 * 60 * 1000;
 
 function sessionPath(sessionId: string | null, path: string): string {
   if (sessionId === null) throw new Error('There is no session. Wait for one to start.');
@@ -59,29 +64,24 @@ export interface RunAnalysisVars {
  * Run one analysis on the engines of the request. That it runs, the answer and an
  * error all go to the analyses store, so they outlive the form it was asked from.
  */
-export function useRunAnalysis(): UseMutationResult<RunAnalysisResponse, Error, RunAnalysisVars> {
+export function useRunAnalysis(): UseMutationResult<
+  RunAnalysisResponse,
+  Error,
+  RunAnalysisVars,
+  number
+> {
   const sessionId = useSessionStore((s) => s.sessionId);
-  // An answer that arrives after the session was replaced is of another case.
-  const sameSession = () => useSessionStore.getState().sessionId === sessionId;
   return useMutation({
     mutationFn: async ({ request }: RunAnalysisVars) =>
       await andesClient.post<RunAnalysisResponse>(sessionPath(sessionId, '/analyses'), {
         body: request,
         timeoutMs: RUN_ANALYSIS_TIMEOUT_MS,
       }),
-    onMutate: ({ request }) => {
-      useAnalysesStore
-        .getState()
-        .setActivity(request.routine, { state: 'running', engines: request.engines });
-    },
-    onSuccess: (response, { request, analysis }) => {
-      if (!sameSession()) return;
-      useAnalysesStore.getState().setRun(request, response, analysis);
-      useAnalysesStore.getState().setActivity(request.routine, undefined);
-    },
-    onError: (error, { request }) => {
-      if (!sameSession()) return;
-      useAnalysesStore.getState().setActivity(request.routine, { state: 'failed', error });
+    onMutate: ({ request }) => useAnalysesStore.getState().begin(request, sessionId),
+    onSuccess: (response, { request, analysis }, id) =>
+      useAnalysesStore.getState().end(id, request, response, analysis),
+    onError: (error, { request }, id) => {
+      if (id !== undefined) useAnalysesStore.getState().end(id, request, error);
     },
   });
 }
@@ -106,7 +106,7 @@ export function useExportCase(): UseMutationResult<ExportCaseResponse, Error, Ex
     mutationFn: async (body: ExportCaseRequest) =>
       await andesClient.post<ExportCaseResponse>(sessionPath(sessionId, '/export'), {
         body,
-        timeoutMs: RUN_ANALYSIS_TIMEOUT_MS,
+        timeoutMs: EXPORT_TIMEOUT_MS,
       }),
     onSuccess: () => client.invalidateQueries({ queryKey: ['workspace-files'] }),
   });

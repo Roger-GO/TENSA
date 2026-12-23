@@ -1,5 +1,6 @@
 import { useImperativeHandle, useState } from 'react';
 import { cn } from '@/lib/cn';
+import { RunFooter } from '@/components/analyses/RunFooter';
 import { Button } from '@/components/ui/button';
 import { ProblemDetailsErrorSurface } from '@/components/error/ProblemDetailsErrorSurface';
 import {
@@ -293,25 +294,27 @@ export function CpfConfigPanel({
       aria-label="CPF run configuration"
       className={cn('flex flex-col gap-3', className)}
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        {renderRunButton ? (
-          renderRunButton({ onClick: handleRun, disabled: runDisabled })
-        ) : (
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            disabled={runDisabled}
-            onClick={handleRun}
-            data-testid={runButtonTestId}
-          >
-            {runLabel}
-          </Button>
-        )}
-        {runStatus}
-      </div>
+      <RunFooter>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {renderRunButton ? (
+            renderRunButton({ onClick: handleRun, disabled: runDisabled })
+          ) : (
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              disabled={runDisabled}
+              onClick={handleRun}
+              data-testid={runButtonTestId}
+            >
+              {runLabel}
+            </Button>
+          )}
+          {runStatus}
+        </div>
 
-      {runNote}
+        {runNote}
+      </RunFooter>
 
       {renderRunFollowUp ? renderRunFollowUp({ runWithMaxSteps }) : null}
 

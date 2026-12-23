@@ -25,21 +25,28 @@ def _copy(folder: Path, names: tuple[str, ...]) -> list[Path]:
 
 def make_exchange(folder: Path, *names: str) -> dict[str, Any]:
     """The exchange of the ANDES case ``names`` (the case file, then its ``.dyr``)."""
-    from tensa.core.dyr_writer import write_dyr
     from tensa.core.wrapper import Wrapper
-    from tensa.engines.andes.case_doc import build_case_document
-    from tensa.engines.doc_matpower import write_matpower_document
-    from tensa.engines.doc_raw import write_raw_document
 
     files = _copy(folder / "in", names)
     wrapper = Wrapper(workspace=folder)
     wrapper.load_case(files[0], files[1:] or None)
+    return exchange_of(wrapper, folder)
+
+
+def exchange_of(wrapper: Any, folder: Path) -> dict[str, Any]:
+    """The exchange of the case a wrapper has open, with its files in ``folder``."""
+    from tensa.core.dyr_writer import write_dyr
+    from tensa.engines.andes.case_doc import build_case_document
+    from tensa.engines.andes.exchange import names_for_dyr
+    from tensa.engines.doc_matpower import write_matpower_document
+    from tensa.engines.doc_raw import write_raw_document
+
     document = build_case_document(wrapper)
     raw, dyr = folder / "exchange.raw", folder / "exchange.dyr"
-    system = wrapper._require_loaded()
     write_raw_document(document, raw)
     write_matpower_document(document, folder / "exchange.m")
-    records = write_dyr(system, dyr).records
+    system = wrapper._require_loaded()
+    records = write_dyr(system, dyr, **names_for_dyr(wrapper, document)).records
     return {
         "document": document.model_dump(mode="json", by_alias=True),
         "raw": str(raw),
@@ -72,6 +79,11 @@ def andes_power_flow(folder: Path, *names: str) -> dict[str, dict[str, Any]]:
     files = _copy(folder / "andes", names)
     wrapper = Wrapper(workspace=folder)
     wrapper.load_case(files[0], files[1:] or None)
+    return power_flow_of(wrapper)
+
+
+def power_flow_of(wrapper: Any) -> dict[str, dict[str, Any]]:
+    """The same of the case a wrapper has open."""
     result = wrapper.run_pflow(tolerance=1e-8)
     assert result.converged
     key = {bucket: {str(i): k for i, k in found.items()} for bucket, found in result.keys.items()}

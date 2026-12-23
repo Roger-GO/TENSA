@@ -13,7 +13,13 @@ from tensa.engines.case_doc import CaseDocument
 from tensa.engines.costs import dispatch_cost
 from tensa.engines.distributed_slack import share_the_slack
 from tensa.engines.loading import loading_pct
-from tensa.engines.matrix_answer import check_kind, matrix_answer
+from tensa.engines.matrix_answer import (
+    SEVERAL_REFERENCES,
+    check_kind,
+    check_size,
+    matrix_answer,
+    without_another_way,
+)
 from tensa.engines.reactive_split import split_evenly
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.voltage_limits import opf_voltage_limits
@@ -34,6 +40,19 @@ _SOLVERS = {
     "holomorphic_embedding": "HELM",
     "linear_ac": "LACPF",
 }
+
+
+def newton_options(**settings: Any) -> Any:
+    """Newton's power flow and no other method, for ``vg.power_flow``.
+
+    By default VeraGrid goes on to other methods when one fails, the last of them the linear
+    one, whose voltages it then answers as those of a converged power flow.
+    """
+    import VeraGridEngine as vg
+
+    return vg.PowerFlowOptions(
+        solver_type=vg.SolverType.NR, retry_with_other_methods=False, **settings
+    )
 
 
 def _positions(devices: list[Any], mapping: dict[str, Any]) -> list[str]:
@@ -416,6 +435,8 @@ def run_dcpf(grid: Any, keys: KeyMap, document: CaseDocument) -> dict[str, Any]:
     }
 
 
+# The least a MWh of load not served is taken to cost, which is VeraGrid's own value.
+_UNSERVED_USD_MWH = 1200.0
 #: Where VeraGrid's interior-point method stops, in place of its own 1e-4, which leaves
 #: the voltages and the cost short of the optimum in the fourth digit.
 OPF_TOLERANCE = 1e-6
@@ -426,9 +447,12 @@ def _put_costs(document: CaseDocument, keys: KeyMap) -> bool:
     """Give the generators the case's costs, and say whether any is quadratic.
 
     VeraGrid's reader of MATPOWER files takes a cost of two coefficients for another curve.
-    A curve VeraGrid cannot hold is refused.
+    A curve VeraGrid cannot hold is refused. The DC optimal power flow may leave load unserved
+    and overload a branch, each at a price; both are put above what any unit costs, or a dear
+    unit would stand still while a branch is past its rating.
     """
     quadratic = False
+    dearest = 0.0
     for record in document.generators:
         cost = record.op.cost if record.op is not None else None
         if not record.in_service or cost is None:
@@ -442,6 +466,14 @@ def _put_costs(document: CaseDocument, keys: KeyMap) -> bool:
         unit = keys.generators[record.key]
         unit.Cost2, unit.Cost, unit.Cost0 = coefficients
         quadratic = quadratic or coefficients[0] != 0.0
+        for limit in (record.op.p_min_mw, record.op.p_max_mw) if record.op is not None else ():
+            dearest = max(dearest, abs(2.0 * coefficients[0] * (limit or 0.0) + coefficients[1]))
+    unserved = max(_UNSERVED_USD_MWH, 10.0 * dearest)
+    for load in keys.loads.values():
+        load.Cost = unserved
+    for branch in keys.branches.values():
+        # A MW less on a branch can take many MW of load at a bus far from it.
+        branch.Cost = 100.0 * unserved
     return quadratic
 
 
@@ -474,17 +506,21 @@ def run_opf(
             grid,
             scn_idx=0,
             options=vg.OptimalPowerFlowOptions(
+                solver=vg.SolverType.LINEAR_OPF,
                 quadratic_costs=quadratic and quadratic_costs, add_losses_approximation=losses
             ),
         )
         active, reactive = np.asarray(result.generator_power), None
         s_from = np.real(result.Sf) + 0j
         s_to, prices = -s_from, result.bus_shadow_prices
-        if quadratic and not quadratic_costs:
+        if quadratic:
             notes.append(
                 "VeraGrid's DC optimal power flow took each quadratic cost in four straight "
                 "pieces, so its dispatch can cost slightly more than the least there is and "
                 "its prices are the slopes of those pieces."
+                if quadratic_costs
+                else "Only the linear part of each cost decided the dispatch and the prices, so "
+                "it can cost more than the least there is. The cost given has the whole curves."
             )
         shed = float(np.sum(np.abs(np.asarray(result.load_shedding))))
         over = float(np.max(np.abs(np.asarray(result.overloads)), initial=0.0))
@@ -598,7 +634,7 @@ def solve_faults(
         # The case has them on the machine's base, VeraGrid on the system's.
         generator.R1 = float(record.r_source_pu or 0.0) * base_mva / float(record.mbase_mva)
         generator.X1 = float(record.x_subtransient_pu) * base_mva / float(record.mbase_mva)
-    options = vg.PowerFlowOptions()
+    options = newton_options()
     solved = vg.power_flow(grid, options)
     if not solved.converged:
         return None
@@ -683,18 +719,39 @@ _FAULT_METHOD = "three-phase fault on the solved power flow"
 def network_matrix(
     grid: Any, keys: KeyMap, document: CaseDocument, kind: object
 ) -> dict[str, Any]:
-    """PTDF, LODF or Ybus, in the shape every engine answers."""
-    import VeraGridEngine as vg
+    """One of the matrices VeraGrid has, in the shape every engine answers."""
+    from scipy import sparse  # type: ignore[import-untyped]
+    from VeraGridEngine.Compilers.circuit_to_data import compile_numerical_circuit_at
 
-    name = check_kind(kind)
-    if name == "ybus":
-        from VeraGridEngine.Compilers.circuit_to_data import compile_numerical_circuit_at
-
-        circuit = compile_numerical_circuit_at(circuit=grid, scn_idx=0, t_idx=None)
-        matrix: Any = circuit.get_admittance_matrices().Ybus.toarray()
+    name = check_kind(kind, "veragrid")
+    check_size(document, name)
+    circuit = compile_numerical_circuit_at(circuit=grid, scn_idx=0, t_idx=None)
+    branches = circuit.passive_branch_data
+    # VeraGrid makes these matrices for the network in service, one island at a time. Of a
+    # whole case it counts the branches out of service in, so their rows are taken out here.
+    alive = np.asarray(circuit.bus_data.active, dtype=bool)
+    runs = np.asarray(branches.active, dtype=bool) & alive[branches.F] & alive[branches.T]
+    in_service = sparse.diags(runs.astype(float))
+    first, second = in_service @ branches.Cf, in_service @ branches.Ct
+    if name in ("ptdf", "lodf"):
+        solved = linear_factors(grid)
+        matrix: Any = np.real(np.asarray(solved.PTDF if name == "ptdf" else solved.LODF))
+        if name == "lodf":
+            alone = without_another_way(np.real(np.asarray(solved.PTDF)), branches.F, branches.T)
+            matrix[:, alone & runs] = np.nan
+            np.fill_diagonal(matrix, -1.0)
+    elif name in ("ybus", "yf", "yt"):
+        made = circuit.get_admittance_matrices()
+        yf, yt = in_service @ made.Yf, in_service @ made.Yt
+        shunts = sparse.diags(circuit.get_Yshunt_bus_pu())
+        matrix = {"ybus": first.T @ yf + second.T @ yt + shunts, "yf": yf, "yt": yt}[name]
+    elif name in ("bbus", "bf"):
+        flows = in_service @ circuit.get_linear_admittance_matrices().Bf
+        matrix = flows if name == "bf" else (first - second).T @ flows
+    elif name == "incidence":
+        matrix = first - second
     else:
-        result = vg.linear_power_flow(grid, scn_idx=0)
-        matrix = result.PTDF if name == "ptdf" else result.LODF
+        matrix = circuit.compute_adjacency_matrix()
     return matrix_answer(
         document,
         name,
@@ -704,8 +761,28 @@ def network_matrix(
     )
 
 
+def linear_factors(grid: Any) -> Any:
+    """VeraGrid's shift and outage factors, without its habit of taking those past 1.2 for zero.
+
+    A network with a negative reactance, as the star of a three-winding transformer may have,
+    does have such factors. A part with two reference buses is refused: VeraGrid answers it
+    with zeros.
+    """
+    import VeraGridEngine as vg
+    from VeraGridEngine.Compilers.circuit_to_data import compile_numerical_circuit_at
+
+    circuit = compile_numerical_circuit_at(circuit=grid, scn_idx=0, t_idx=None)
+    if any(len(part.get_simulation_indices().vd) > 1 for part in circuit.split_into_islands()):
+        raise ElementValidationError(SEVERAL_REFERENCES)
+
+    options = vg.LinearAnalysisOptions(distribute_slack=False, correct_values=False)
+    return vg.linear_power_flow(grid, scn_idx=0, options=options)
+
+
 __all__ = [
+    "linear_factors",
     "network_matrix",
+    "newton_options",
     "run_dcpf",
     "run_opf",
     "run_pflow",

@@ -39,6 +39,14 @@ class AnalysisEngine(BaseModel):
     available: bool = Field(description="Whether this server can start the engine and has the study.")
     reason: str | None = Field(description="Why it is unavailable, including an install command when relevant.")
     options: list[AnalysisOption] = Field(description="Options only this engine takes.")
+    choices: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description=(
+            "The choices this engine has of an option all engines share, by option name. An "
+            "option that is not here is one it has every choice of; a run with another choice "
+            "is refused before it starts."
+        ),
+    )
 
 
 class AnalysisMissing(BaseModel):

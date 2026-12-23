@@ -198,7 +198,8 @@ describe('<ExportCaseDialog />', () => {
             type: 'about:blank',
             title: 'Conflict',
             status: 409,
-            detail: 'The file exists.',
+            detail:
+              'ieee14-copy.raw and ieee14-copy.dyr already there; pass overwrite=true to replace',
           }),
         );
       })
@@ -208,7 +209,9 @@ describe('<ExportCaseDialog />', () => {
     const user = userEvent.setup();
     renderDialog();
     await user.click(screen.getByTestId('export-confirm'));
-    expect(screen.getByTestId('export-conflict')).toHaveTextContent('Replace ieee14-copy?');
+    expect(screen.getByTestId('export-conflict')).toHaveTextContent(
+      'Replace ieee14-copy.raw and ieee14-copy.dyr?',
+    );
     await user.click(screen.getByRole('button', { name: 'Replace' }));
     expect(exportMutate).toHaveBeenLastCalledWith(
       { format: 'psse', filename: 'ieee14-copy', overwrite: true },
@@ -216,21 +219,25 @@ describe('<ExportCaseDialog />', () => {
     );
   });
 
-  it('shows the server message for another refusal', async () => {
+  it.each([
+    [422, 'Choose a name inside the workspace.'],
+    [409, 'VeraGrid is not installed.'],
+  ])('shows the server message of another refusal (%i)', async (status, detail) => {
     exportMutate.mockImplementation((_body: ExportCaseRequest, callbacks?: MutationCallbacks) => {
       callbacks?.onError?.(
         new ProblemDetailsError({
           type: 'about:blank',
           title: 'Unprocessable',
-          status: 422,
-          detail: 'Choose a name inside the workspace.',
+          status,
+          detail,
         }),
       );
     });
     const user = userEvent.setup();
     renderDialog();
     await user.click(screen.getByTestId('export-confirm'));
-    expect(screen.getByRole('alert')).toHaveTextContent('Choose a name inside the workspace.');
+    expect(screen.getByRole('alert')).toHaveTextContent(detail);
+    expect(screen.queryByTestId('export-replace')).toBeNull();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 

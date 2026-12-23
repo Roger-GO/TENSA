@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { kindLabel } from '@/components/shell/jobLabels';
+import { kindLabel, shortKindLabel } from '@/components/shell/jobLabels';
 
 describe('kindLabel', () => {
   it('calls the undo and redo of an add, an edit or a delete a change, whichever it was', () => {
@@ -17,6 +17,11 @@ describe('kindLabel', () => {
     expect(kindLabel('clone-redo')).toBe('Redo parameter edit');
     expect(kindLabel('clone-save-as')).toBe('Save parameter edits as case');
     expect(kindLabel('clone-reset')).toBe('Discard parameter edits');
+  });
+
+  it('names a run on chosen engines, in the list and in the chip', () => {
+    expect(kindLabel('analysis')).toBe('Analysis on chosen engines');
+    expect(shortKindLabel('analysis')).toBe('an analysis');
   });
 
   it('falls back to a title-cased kind for one it has no name for', () => {

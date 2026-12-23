@@ -44,6 +44,10 @@ function EngineStatus({ outcome }: { outcome: AnalysisOutcome }) {
   return null;
 }
 
+function reasonOf(outcome: AnalysisOutcome): string {
+  return outcome.problem?.detail ?? `${engineLabel(outcome.engine)} did not return a result.`;
+}
+
 function installCommand(recovery: unknown): string | null {
   if (typeof recovery === 'string') return recovery;
   if (recovery === null || typeof recovery !== 'object') return null;
@@ -59,21 +63,26 @@ function OutcomeBody({
   analysis,
   outcome,
   prefix,
+  alone = false,
 }: {
   routine: AnalysisRoutine;
   analysis: AnalysisReadiness | null;
   outcome: AnalysisOutcome;
   prefix: string;
+  /** The only engine of the run, whose failure is not told above the tabs. */
+  alone?: boolean;
 }) {
   const command = installCommand(outcome.problem?.recovery);
   const study = outcome.document?.tables?.study ?? null;
   return (
     <div className="flex flex-col gap-3">
       {!outcome.ran || outcome.problem !== null ? (
-        <div role="alert" className="text-danger flex flex-col gap-1 text-xs">
-          <p>
-            {outcome.problem?.detail ?? `${engineLabel(outcome.engine)} did not return a result.`}
-          </p>
+        <div
+          role={alone ? 'alert' : undefined}
+          data-testid={`analysis-failure-${outcome.engine}`}
+          className="text-danger flex flex-col gap-1 text-xs"
+        >
+          <p>{reasonOf(outcome)}</p>
           {command !== null ? (
             <code className="text-foreground bg-muted w-fit rounded px-1 py-0.5">{command}</code>
           ) : null}
@@ -116,8 +125,18 @@ function EngineResults({ routine, run }: { routine: AnalysisRoutine; run: Analys
   if (active === undefined) {
     return <p className="text-muted-foreground text-xs">The run returned no engine outcomes.</p>;
   }
+  const failed = outcomes.filter((outcome) => !outcome.ran || outcome.problem !== null);
   return (
     <div className="flex flex-col gap-3">
+      {outcomes.length > 1 && failed.length > 0 ? (
+        <ul role="alert" data-testid="analysis-failures" className="text-danger text-xs">
+          {failed.map((outcome) => (
+            <li key={outcome.engine}>
+              {engineLabel(outcome.engine)} failed: {reasonOf(outcome)}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {answers.length > 0 ? (
         <StudyDifferences
           answers={answers}
@@ -143,6 +162,7 @@ function EngineResults({ routine, run }: { routine: AnalysisRoutine; run: Analys
             analysis={run.analysis}
             outcome={active}
             prefix={`${routine}-${active.engine}`}
+            alone
           />
         </div>
       ) : (

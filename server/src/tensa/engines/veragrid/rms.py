@@ -27,6 +27,7 @@ from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.series_names import build_name
 from tensa.engines.veragrid.keymap import KeyMap
+from tensa.engines.veragrid.static import newton_options
 
 _CLEARING_STEPS = 12
 _CLEARING_DT = 1e-6
@@ -149,7 +150,7 @@ def _solved_power_flow(grid: Any) -> Any:
     """The operating point the dynamics start from."""
     import VeraGridEngine as vg
 
-    solved = vg.power_flow(grid)
+    solved = vg.power_flow(grid, newton_options())
     if not solved.converged:
         raise AndesAppError(
             "VeraGrid's power flow did not converge, so there is no operating point to start from"

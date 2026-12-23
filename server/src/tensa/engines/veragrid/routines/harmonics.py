@@ -11,7 +11,7 @@ import numpy as np
 from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import Answer
 from tensa.engines.veragrid.grid import _logger_sentences
-from tensa.engines.veragrid.static import _positions
+from tensa.engines.veragrid.static import _positions, newton_options
 
 _METHOD = (
     "VeraGrid solves a three-phase fundamental power flow and a phase-domain linear "
@@ -120,7 +120,6 @@ def _percent(value: complex, fundamental: complex) -> float | None:
 
 def run(state: Any, options: dict[str, Any]) -> Answer:
     """Solve the requested harmonic currents on a fresh grid."""
-    import VeraGridEngine as vg
     from VeraGridEngine.Simulations.Harmonics3phase.harmonic_driver import (
         Harmonics3phaseDriver,
     )
@@ -131,7 +130,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     _sequence_data(grid, keys, document, options)
     driver = Harmonics3phaseDriver(
         grid=grid,
-        options=vg.PowerFlowOptions(),
+        options=newton_options(),
         selected_orders=np.asarray(orders, dtype=float),
     )
     try:

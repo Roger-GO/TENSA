@@ -11,6 +11,7 @@ from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import Answer
 from tensa.engines.veragrid.grid import _logger_sentences
 from tensa.engines.veragrid.sequence import set_branches, set_machines
+from tensa.engines.veragrid.static import newton_options
 from tensa.engines.zero_sequence import OPEN_PU, unearthed_parts
 
 _METHOD = (
@@ -88,7 +89,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     set_machines(document, keys, options, float(grid.Sbase), "a fault")
     _companions(grid, [bus for bus in keys.buses.values() if bus.active])
     # The current is in proportion to the voltage before the fault, so that is solved closely.
-    settings = vg.PowerFlowOptions(tolerance=1.0e-10)
+    settings = newton_options(tolerance=1.0e-10)
     before = vg.power_flow(grid, settings)
     if not before.converged:
         return Answer(

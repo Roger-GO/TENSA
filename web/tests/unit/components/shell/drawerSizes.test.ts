@@ -63,8 +63,21 @@ describe('bottomDrawerSizes', () => {
   it('lets the drawer open in a column too short for both, and the diagram have the rest', () => {
     // 441 px: the column of a window 485 px high. The diagram would want
     // 63 % of it and an open drawer needs 39 %.
-    const { openMin, canvasMin } = bottomDrawerSizes(441);
+    const { strip, openMin, canvasMin } = bottomDrawerSizes(441);
     expect(openMin).toBeCloseTo(39, 0);
-    expect(canvasMin).toBeCloseTo(61, 0);
+    expect(canvasMin).toBeCloseTo(100 - openMin - strip, 0);
+  });
+
+  it('leaves room for the least height of both bars, whichever are open, in a window of any height', () => {
+    for (const column of [441, 500, 676, 700, 1000, 1400]) {
+      for (const [bars, needs] of [
+        [0, (s: { strip: number }) => 2 * s.strip],
+        [1, (s: { strip: number; openMin: number }) => s.strip + s.openMin],
+        [2, (s: { openMin: number }) => 2 * s.openMin],
+      ] as const) {
+        const sizes = bottomDrawerSizes(column, bars);
+        expect(sizes.canvasMin + needs(sizes), `${column}, ${bars} open`).toBeLessThanOrEqual(100);
+      }
+    }
   });
 });

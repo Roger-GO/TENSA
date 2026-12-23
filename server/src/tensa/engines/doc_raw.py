@@ -14,9 +14,11 @@ from tensa.engines.case_doc import (
     CaseDocument,
     CaseDocumentError,
     GeneratorRecord,
+    LineRecord,
     TransformerRecord,
     system_base,
 )
+from tensa.engines.file_numbers import device_id, numbered_for_files, numbering_notes
 
 # The four owners that close a generator and a branch record. PSS/E lets a file leave
 # them out and VeraGrid does not: it reads these two records in full only.
@@ -38,12 +40,6 @@ def _bus_type(bus: BusRecord) -> int:
     return {"pq": 1, "pv": 2, "ref": 3, "isolated": 4}[bus.type]
 
 
-def _document_id(key: str, bus: int, fallback: str) -> str:
-    """The id that rebuilds the document's key, including after id cleanup."""
-    prefix = f"{key.partition(':')[0]}:{bus}-"
-    return key[len(prefix) :] if key.startswith(prefix) else fallback
-
-
 def _transformer_lines(
     transformer: TransformerRecord,
     buses: dict[int, BusRecord],
@@ -51,9 +47,9 @@ def _transformer_lines(
 ) -> list[str]:
     """A four-line two-winding record with CZ=2 and CW=2.
 
-    The impedance stays on the transformer's own MVA and winding-voltage
-    bases. The winding voltages carry the off-nominal ratio, so a reader
-    reconstructs the same device without a conversion through the bus bases.
+    The impedance is on the transformer's own MVA and, with NOMV1 left at 0, on the
+    voltage of its first bus: readers differ in what they make of another rated voltage.
+    The winding voltages carry the off-nominal ratio.
     """
     if transformer.x_pu is None:
         raise CaseDocumentError(f"transformer {transformer.key} has no reactance")
@@ -68,6 +64,7 @@ def _transformer_lines(
         vn_to = to_bus.vn_kv if to_bus.vn_kv is not None else 1.0
     tap = 1.0 if transformer.tap is None else transformer.tap
     rating = _number(transformer.rate_a_mva)
+    on_bus_voltage = (vn_from / (from_bus.vn_kv or vn_from)) ** 2
     return [
         ", ".join(
             [
@@ -77,7 +74,7 @@ def _transformer_lines(
                 _quoted(transformer.ckt, 2),
                 "2",
                 "2",
-                "1.0",
+                "1",
                 "0.0",
                 "0.0",
                 "2",
@@ -89,8 +86,8 @@ def _transformer_lines(
         ),
         ", ".join(
             [
-                _number(transformer.r_pu),
-                repr(transformer.x_pu),
+                repr((transformer.r_pu or 0.0) * on_bus_voltage),
+                repr(transformer.x_pu * on_bus_voltage),
                 repr(rate),
             ]
         ),
@@ -133,6 +130,20 @@ def _charged_as_branch(ratio: float, transformer: TransformerRecord) -> bool:
     return bool(transformer.b_pu) and nominal
 
 
+def branches_in_raw_order(document: CaseDocument) -> list[LineRecord | TransformerRecord]:
+    """The lines and transformers in the order :func:`write_raw_document` writes them."""
+    buses = {bus.number: bus for bus in document.buses}
+    base_mva = system_base(document)
+
+    def in_branch_block(transformer: TransformerRecord) -> bool:
+        ratio = on_system_base(transformer, buses, base_mva)[1]
+        return _charged_as_branch(ratio, transformer)
+
+    # A stable sort: those written as branch records first, each group in its own order.
+    transformers = sorted(document.transformers, key=lambda item: not in_branch_block(item))
+    return [*document.lines, *transformers]
+
+
 def charging_shunts(document: CaseDocument) -> list[tuple[str, int, str, float, bool]]:
     """The fixed shunts that stand for the charging of transformers in a RAW file.
 
@@ -142,7 +153,7 @@ def charging_shunts(document: CaseDocument) -> list[tuple[str, int, str, float, 
     """
     base_mva = system_base(document)
     buses = {bus.number: bus for bus in document.buses}
-    taken = {(s.bus, _document_id(s.key, s.bus, s.id)) for s in document.shunts}
+    taken = {(s.bus, device_id(s.key, s.bus, s.id)) for s in document.shunts}
     answer: list[tuple[str, int, str, float, bool]] = []
     for transformer in document.transformers:
         scale, ratio = on_system_base(transformer, buses, base_mva)
@@ -202,7 +213,7 @@ def _generator_line(generator: GeneratorRecord, base_mva: float) -> str:
     return ", ".join(
         [
             str(generator.bus),
-            _quoted(_document_id(generator.key, generator.bus, generator.id), 2),
+            _quoted(device_id(generator.key, generator.bus, generator.id), 2),
             _number(generator.p_mw),
             _number(generator.q_mvar),
             _number(generator.q_max_mvar, 9999.0),
@@ -257,6 +268,7 @@ def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
     silently create a different network. All other defaults are format
     defaults for values the document does not carry.
     """
+    given, document = document, numbered_for_files(document)
     base_mva = system_base(document)
     buses = {bus.number: bus for bus in document.buses}
     lines = [
@@ -295,7 +307,7 @@ def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
             ", ".join(
                 [
                     str(load.bus),
-                    _quoted(_document_id(load.key, load.bus, load.id), 2),
+                    _quoted(device_id(load.key, load.bus, load.id), 2),
                     "1" if load.in_service else "0",
                     "1",
                     "1",
@@ -315,7 +327,7 @@ def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
             ", ".join(
                 [
                     str(shunt.bus),
-                    _quoted(_document_id(shunt.key, shunt.bus, shunt.id), 2),
+                    _quoted(device_id(shunt.key, shunt.bus, shunt.id), 2),
                     "1" if shunt.in_service else "0",
                     _number(shunt.g_mw),
                     _number(shunt.b_mvar),
@@ -344,7 +356,9 @@ def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
         )
     for transformer in document.transformers:
         scale, ratio = on_system_base(transformer, buses, base_mva)
-        if transformer.x_pu is not None and _charged_as_branch(ratio, transformer):
+        if _charged_as_branch(ratio, transformer):
+            if transformer.x_pu is None:
+                raise CaseDocumentError(f"transformer {transformer.key} has no reactance")
             lines.append(
                 _branch_line(
                     (transformer.from_bus, transformer.to_bus, transformer.ckt),
@@ -379,7 +393,7 @@ def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
     )
     path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
-    notes = format_defaults(document, "RAW")
+    notes = [*numbering_notes(given, document), *format_defaults(document, "RAW")]
     without_limits = sum(
         bus.v_min_pu is None or bus.v_max_pu is None for bus in document.buses
     )

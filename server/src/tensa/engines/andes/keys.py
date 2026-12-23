@@ -19,6 +19,7 @@ parameter is skipped rather than raised.
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Callable
 from functools import partial
 from typing import Any
@@ -212,7 +213,15 @@ def _assign_buses(
         number = _bus_number(idx)
         if number is not None:
             numeric.append(number)
-    next_free = max(numeric, default=0) + 1
+    # A bus with no number of its own keeps the one it was given before.
+    given = {
+        str(idx): held
+        for idx in idx_values
+        if _bus_number(idx) is None
+        and (held := book.bus_number(idx)) is not None
+        and held not in numeric
+    }
+    next_free = max([*numeric, *given.values()], default=0) + 1
     for idx in idx_values:
         number = _bus_number(idx)
         if number is not None:
@@ -226,6 +235,9 @@ def _assign_buses(
                 )
                 continue
             source = "engine"
+        elif str(idx) in given:
+            number = given[str(idx)]
+            source = "ordinal"
         else:
             number = next_free
             next_free += 1
@@ -235,6 +247,7 @@ def _assign_buses(
             )
         numbers[str(idx)] = number
         book.assign(KeyEntry(bus_key(number), "bus", "Bus", idx, source))
+    book.number_buses(numbers)
     return numbers, added
 
 
@@ -248,7 +261,10 @@ def _assign_lines(
     """Step 2: key every line and transformer of ``ss.Line``, in ANDES order.
 
     With an identity, the file's branch records are queued per unordered bus
-    pair, transformers and plain lines apart, and each ANDES line takes the
+    pair, transformers and plain lines apart. ANDES adds its lines in the order of
+    the records, so while a pair has as many lines as records each line takes the
+    next one, whatever its kind: a plain record between two rated voltages is a
+    transformer to ANDES. After an edit, when the counts differ, each line takes the
     next record of its pair and kind (of the other kind when its own is out),
     keeping the record's circuit, bus order and kind as its bucket. A line
     with an end on a bus the engine added gets an engine key. A line with no
@@ -305,6 +321,11 @@ def _assign_lines(
                 position
             )
 
+    records_of_pair = {
+        ends: sum(len(positions) for positions in by_kind.values())
+        for ends, by_kind in queues.items()
+    }
+
     # The circuits the file gives each unordered pair, so an ordinal circuit
     # never repeats one of them, whichever line of the pair ANDES lists first.
     file_ckts: dict[tuple[int, int], set[str]] = {}
@@ -335,6 +356,8 @@ def _assign_lines(
         if line_pair is not None and ends is not None:
             oriented.setdefault(line_pair, ends)
 
+    lines_of_pair = Counter(pair(i) for i in range(n) if raw_end(i) is None)
+
     for i in range(n):
         idx = idx_values[i] if i < len(idx_values) else i
         if identity is not None and raw_end(i) is not None:
@@ -353,6 +376,12 @@ def _assign_lines(
             by_kind = queues.get(line_pair)
             if by_kind is not None:
                 want_transformer = is_transformer_row(ss, i)
+                if lines_of_pair[line_pair] == records_of_pair[line_pair]:
+                    want_transformer = min(
+                        (kind for kind in (False, True) if by_kind[kind]),
+                        key=lambda kind: by_kind[kind][0],
+                        default=want_transformer,
+                    )
                 same_kind = by_kind[want_transformer]
                 if same_kind:
                     record_position = same_kind.pop(0)

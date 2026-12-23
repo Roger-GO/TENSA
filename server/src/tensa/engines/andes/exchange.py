@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import os
 import zipfile
 from pathlib import Path
@@ -12,7 +13,8 @@ from tensa.core.case_events import event_from_spec
 from tensa.core.disturbance import FaultSpec
 from tensa.core.dyr_writer import write_dyr
 from tensa.core.errors import AndesAppError
-from tensa.engines.andes.case_doc import build_case_document, neutral_events
+from tensa.engines.andes.case_doc import at_power_flow, build_case_document, neutral_events
+from tensa.engines.case_doc import CaseDocument
 from tensa.engines.exchange import (
     Exchange,
     as_disturbance,
@@ -20,6 +22,7 @@ from tensa.engines.exchange import (
     fingerprint,
     write_common,
 )
+from tensa.engines.file_numbers import numbered_for_files
 
 if TYPE_CHECKING:
     from tensa.core.wrapper import Wrapper
@@ -55,6 +58,60 @@ def _normalise_xlsx(path: Path) -> None:
     os.replace(temporary, path)
 
 
+def names_for_dyr(wrapper: Wrapper, document: CaseDocument) -> dict[str, dict[Any, Any]]:
+    """What the RAW file of ``document`` calls the generators and the buses of the System."""
+    book = wrapper.keys()
+    written = numbered_for_files(document)
+    ids: dict[Any, Any] = {record.key: record.id for record in written.generators}
+    numbers: dict[Any, Any] = {record.key: record.number for record in written.buses}
+
+    def by_idx(names: dict[Any, Any]) -> dict[Any, Any]:
+        return {entry.idx: name for key, name in names.items() if (entry := book.entry_of(key))}
+
+    return {"generator_ids": by_idx(ids), "bus_numbers": by_idx(numbers)}
+
+
+def at_operating_point(wrapper: Wrapper, document: CaseDocument) -> CaseDocument:
+    """``document`` with the voltages and outputs of the power flow, where one has converged.
+
+    After a time-domain run the System stands at the end of it, which is no power flow, and
+    the document keeps what the case says. So does a generator a machine has taken over, which
+    ANDES switches off when a run is prepared, its output with it.
+    """
+    ss = wrapper._require_loaded()  # noqa: SLF001
+    if not at_power_flow(ss):
+        return document
+    book = wrapper.keys()
+    base = float(ss.config.mva)
+    voltage = {
+        str(idx): (float(v), math.degrees(float(a)))
+        for idx, v, a in zip(ss.Bus.idx.v, ss.Bus.v.v, ss.Bus.a.v, strict=True)
+    }
+    output = {
+        str(idx): (float(p) * base, float(q) * base)
+        for model in (ss.PV, ss.Slack)
+        if model.n
+        for idx, u, p, q in zip(model.idx.v, model.u.v, model.p.v, model.q.v, strict=True)
+        if u
+    }
+
+    def held(record: Any, values: dict[str, tuple[float, float]], *names: str) -> Any:
+        entry = book.entry_of(record.key)
+        found = values.get(str(entry.idx)) if entry is not None else None
+        if found is None or not all(math.isfinite(value) for value in found):
+            return record
+        return record.model_copy(update=dict(zip(names, found, strict=True)))
+
+    buses = [held(bus, voltage, "v_pu", "angle_deg") for bus in document.buses]
+
+    return document.model_copy(
+        update={
+            "buses": buses,
+            "generators": [held(g, output, "p_mw", "q_mvar") for g in document.generators],
+        }
+    )
+
+
 def export_exchange(wrapper: Wrapper, directory: str) -> dict[str, Any]:
     """Write the case without changing the System, disturbances or edit log."""
     try:
@@ -67,14 +124,8 @@ def export_exchange(wrapper: Wrapper, directory: str) -> dict[str, Any]:
     # Rebuilding from the file and edit log leaves session disturbances out;
     # case events remain part of the case, as they should.
     system = wrapper._build_system(wrapper._edit_log)  # noqa: SLF001
-    generator_ids: dict[Any, str] = {}
-    book = wrapper.keys()
-    for generator in document.generators:
-        entry = book.entry_of(generator.key)
-        if entry is not None:
-            generator_ids[entry.idx] = generator.id
     dyr_path = target / "exchange.dyr"
-    report = write_dyr(system, dyr_path, generator_ids=generator_ids)
+    report = write_dyr(system, dyr_path, **names_for_dyr(wrapper, document))
     notes.extend(
         f"{skipped.model} {skipped.idx} has no PSS/E reader entry and was not written"
         for skipped in report.skipped
@@ -144,4 +195,4 @@ def _acting(wrapper: Wrapper, snapshot: Any) -> tuple[list[dict[str, Any]], list
     return told, notes
 
 
-__all__ = ["export_exchange"]
+__all__ = ["at_operating_point", "export_exchange", "names_for_dyr"]

@@ -16,6 +16,8 @@ from tensa.engines.case_doc import (
     BusRecord,
     CaseDocument,
     GeneratorRecord,
+    LineRecord,
+    TransformerRecord,
     system_base,
 )
 from tensa.engines.doc_raw import on_system_base
@@ -402,6 +404,13 @@ def build_network(
             max_vm_pu=bus.v_max_pu if bus.v_max_pu is not None else math.nan,
         )
 
+    def runs(branch: LineRecord | TransformerRecord) -> bool:
+        # pandapower would keep a line to a dead bus on its other bus, open at the far end.
+        ends = (buses[branch.from_bus], buses[branch.to_bus])
+        return branch.in_service and all(
+            bus.in_service and bus.type != "isolated" for bus in ends
+        )
+
     for line in document.lines:
         from_vn = buses[line.from_bus].vn_kv or 0.0
         to_vn = buses[line.to_bus].vn_kv or 0.0
@@ -426,7 +435,7 @@ def build_network(
                     x_ohm_per_km=x_pu * z_base,
                     c_nf_per_km=b_pu / (2.0 * math.pi * frequency * z_base) * 1.0e9,
                     max_i_ka=max_i_ka,
-                    in_service=line.in_service,
+                    in_service=runs(line),
                     name=line.key,
                     max_loading_percent=100.0 if rating is not None else math.nan,
                 )
@@ -445,7 +454,7 @@ def build_network(
                 vn_to_kv=to_vn,
                 tap=1.0,
                 shift_deg=0.0,
-                in_service=line.in_service,
+                in_service=runs(line),
                 rating=rating,
             )
             table = "trafo"
@@ -453,7 +462,7 @@ def build_network(
                 f"Line {line.key} joins different base voltages and is modelled "
                 "as a pi impedance branch, not as a line."
             )
-        row = BranchRow(line.key, line.from_bus, line.to_bus, table, index, rating, line.in_service)
+        row = BranchRow(line.key, line.from_bus, line.to_bus, table, index, rating, runs(line))
         if table == "trafo" and b_pu:
             half = b_pu * base_mva / 2.0
             _add_charging(built, row, half, half)
@@ -461,6 +470,10 @@ def build_network(
 
     for transformer in document.transformers:
         rate_mva = transformer.rate_mva or base_mva
+        scale, ratio = on_system_base(transformer, buses, base_mva)
+        from_vn = buses[transformer.from_bus].vn_kv or transformer.vn_from_kv or 1.0
+        to_vn = buses[transformer.to_bus].vn_kv or transformer.vn_to_kv or 1.0
+        rated_from = transformer.vn_from_kv or from_vn
         rating = transformer.rate_a_mva if transformer.rate_a_mva else None
         index = _transformer_parameters(
             built,
@@ -470,11 +483,14 @@ def build_network(
             r_pu=_value(transformer.r_pu),
             x_pu=_value(transformer.x_pu),
             rate_mva=rate_mva,
-            vn_from_kv=transformer.vn_from_kv or buses[transformer.from_bus].vn_kv or 0.0,
-            vn_to_kv=transformer.vn_to_kv or buses[transformer.to_bus].vn_kv or 0.0,
-            tap=transformer.tap or 1.0,
+            # pandapower has the impedance on the rated voltage of the second winding and the
+            # document on that of the first, so the second winding takes the same step off its
+            # bus, and the first one the rest of the ratio.
+            vn_from_kv=rated_from,
+            vn_to_kv=to_vn * rated_from / from_vn,
+            tap=ratio,
             shift_deg=_value(transformer.shift_deg),
-            in_service=transformer.in_service,
+            in_service=runs(transformer),
             rating=rating,
         )
         row = BranchRow(
@@ -484,10 +500,9 @@ def build_network(
             "trafo",
             index,
             rating,
-            transformer.in_service,
+            runs(transformer),
         )
         if transformer.b_pu:
-            scale, ratio = on_system_base(transformer, buses, base_mva)
             half = transformer.b_pu / scale * base_mva / 2.0
             # The charging stands behind the ideal ratio, on the first winding.
             _add_charging(built, row, half / ratio**2, half)
