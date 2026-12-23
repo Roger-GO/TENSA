@@ -408,3 +408,22 @@ def test_study_run_and_unavailable_listing(client: TestClient) -> None:
                 assert outcome["document"]["tables"]["study"]["routine"] == routine
             else:
                 assert outcome["problem"]["detail"]
+
+
+def test_engines_are_started_ahead_of_a_run(client: TestClient) -> None:
+    with _session(client) as session_id:
+        manager = client.app.state.session_manager
+        path = f"/api/sessions/{session_id}/analyses/engines"
+        answer = client.post(path, json={"engines": ["andes", "pandapower", "andes"]})
+        assert answer.status_code == 200, answer.text
+        assert answer.json() == {"started": ["andes", "pandapower"], "not_started": {}}
+        early = {engine: manager._side_sessions[(session_id, engine)] for engine in ("andes", "pandapower")}
+        assert all(manager.is_alive(side.session_id) for side in early.values())
+        # The run uses what was started, and asking again starts nothing more.
+        _all_ran(_run(client, session_id, "pflow", ["andes", "pandapower"])["outcomes"])
+        assert client.post(path, json={"engines": ["andes"]}).status_code == 200
+        for engine, side in early.items():
+            assert manager._side_sessions[(session_id, engine)] is side
+        assert client.post(path, json={"engines": ["psse"]}).status_code == 422
+    gone = client.post(path, json={"engines": ["andes"]})
+    assert gone.status_code == 404

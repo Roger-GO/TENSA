@@ -36,9 +36,12 @@ from tensa.api.schemas.analyses import (
     AnalysisOutcome,
     AnalysisRunRequest,
     AnalysisRunResponse,
+    EnginesStartRequest,
+    EnginesStartResponse,
 )
-from tensa.core.errors import ElementValidationError
+from tensa.core.errors import ElementValidationError, EngineUnavailableError
 from tensa.core.session import SessionExpiredError, SessionManager, WorkerError
+from tensa.core.session.side import SideSessionsFullError
 from tensa.engines import routine_unavailable_reason
 from tensa.engines.analyses import (
     ANALYSES,
@@ -309,6 +312,40 @@ def _comparisons(item: Analysis, outcomes: list[AnalysisOutcome], body: Analysis
                 }
             )
     return answer
+
+
+@router.post(
+    "/sessions/{session_id}/analyses/engines",
+    openapi_extra={"x-tensa-gui-location": "run-controls"},
+    operation_id="startAnalysisEngines",
+    summary="Start engines ahead of a run, so that their first run waits less.",
+    response_model=EnginesStartResponse,
+    responses={
+        404: {"model": ProblemDetails, "description": "Session not found or already closed."},
+        422: {"model": ProblemDetails, "description": "An engine this program does not know."},
+    },
+)
+async def start_analysis_engines(
+    session_id: str, body: EnginesStartRequest, request: Request
+) -> EnginesStartResponse:
+    """Start the worker of each engine and answer at once, while they load their packages.
+
+    A run starts what it needs by itself, so this changes how long it takes and nothing else.
+    An engine that runs already is left as it is.
+    """
+    manager = _manager(request)
+    started: list[str] = []
+    reasons: dict[str, str] = {}
+    for engine in dict.fromkeys(body.engines):
+        try:
+            await manager.side_session(session_id, engine)
+        except SessionExpiredError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (EngineUnavailableError, SideSessionsFullError) as exc:
+            reasons[engine] = str(exc)
+        else:
+            started.append(engine)
+    return EnginesStartResponse(started=started, not_started=reasons)
 
 
 async def _stop_sides(manager: SessionManager, home_id: str, body: AnalysisRunRequest) -> None:

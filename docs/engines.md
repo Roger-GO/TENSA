@@ -30,7 +30,7 @@ curl -s -X POST $BASE/sessions/$SID/analyses \
   }'
 ```
 
-`options` hold for every engine and `engine_options` for one. The answer has one entry of `outcomes` per engine, in the order you asked, and `comparisons` with the first engine that ran. An engine that fails has its reason in its own entry, and the others keep their results. An agent has the same calls as MCP tools ([Agents and MCP](agents.md)).
+`options` hold for every engine and `engine_options` for one. The answer has one entry of `outcomes` per engine, in the order you asked, and `comparisons` with the first engine that ran. An engine that fails has its reason in its own entry, and the others keep their results. The first run of an engine waits while it loads, up to a minute; `POST /api/sessions/{id}/analyses/engines` with `{"engines": ["veragrid"]}` starts it ahead, as the page does when you tick it. An agent has the same calls as MCP tools ([Agents and MCP](agents.md)).
 
 ## How a case is translated
 

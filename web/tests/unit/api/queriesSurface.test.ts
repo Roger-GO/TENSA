@@ -122,6 +122,7 @@ const PUBLIC_VALUES = [
   'useExportCase',
   'useExportFormats',
   'useRunAnalysis',
+  'useStartEngines',
   'useStopAnalysis',
   'CLONE_EDIT_BUSY_RETRY_DELAYS_MS',
   'SAVE_CASE_MUTATION_KEY',
