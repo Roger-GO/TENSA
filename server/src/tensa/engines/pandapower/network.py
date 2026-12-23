@@ -15,7 +15,6 @@ from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import (
     BusRecord,
     CaseDocument,
-    CostCurveRecord,
     GeneratorRecord,
     LineRecord,
     TransformerRecord,
@@ -103,48 +102,6 @@ def _say_shared_loads(built: BuiltNetwork) -> None:
                 f"pandapower gives all the power taken at {built.buses[bus].key} the mean voltage "
                 "dependence of its loads, so its solution there differs from the case."
             )
-
-
-def _cost_segments(cost: CostCurveRecord) -> list[list[float]]:
-    """Turn cost points into pandapower's interval/slope representation."""
-    points = cost.points or []
-    return [
-        [
-            float(points[i - 1][0]),
-            float(points[i][0]),
-            (float(points[i][1]) - float(points[i - 1][1]))
-            / (float(points[i][0]) - float(points[i - 1][0])),
-        ]
-        for i in range(1, len(points))
-    ]
-
-
-def _add_cost(net: Any, row: GeneratorRow, generator: GeneratorRecord) -> None:
-    """Attach the document's operations cost to one pandapower element."""
-    import pandapower as pp
-
-    op = generator.op
-    if op is None or op.cost is None:
-        return
-    cost = op.cost
-    if cost.kind == "polynomial":
-        coefficients = list(cost.coefficients or [])
-        if len(coefficients) > 3:
-            raise ElementValidationError(
-                f"generator {generator.key!r} has a polynomial cost of degree "
-                f"{len(coefficients) - 1}; pandapower takes at most a quadratic"
-            )
-        padded = [0.0] * (3 - len(coefficients)) + coefficients
-        pp.create_poly_cost(
-            net,
-            row.index,
-            row.table,
-            cp2_eur_per_mw2=float(padded[0]),
-            cp1_eur_per_mw=float(padded[1]),
-            cp0_eur=float(padded[2]),
-        )
-    else:
-        pp.create_pwl_cost(net, row.index, row.table, _cost_segments(cost))
 
 
 def _case_power_factor(generator: GeneratorRecord) -> float | None:
@@ -274,8 +231,6 @@ def _add_generator(
         in_service=generator.in_service,
     )
     built.generators.append(row)
-    if not short_circuit:
-        _add_cost(net, row, generator)
 
 
 def _transformer_parameters(
@@ -292,6 +247,7 @@ def _transformer_parameters(
     tap: float,
     shift_deg: float,
     in_service: bool,
+    rating: float | None,
 ) -> int:
     """Build the exact pi branch used by the MATPOWER cross-check.
 
@@ -318,6 +274,8 @@ def _transformer_parameters(
             trafo_model="pi",
             in_service=in_service,
             name=key,
+            # Of sn_mva, which is the base of the impedance and not the rating.
+            max_loading_percent=math.nan if rating is None else 100.0 * rating / rate_mva,
         )
     )
 
@@ -497,6 +455,7 @@ def build_network(
                 tap=1.0,
                 shift_deg=0.0,
                 in_service=runs(line),
+                rating=rating,
             )
             table = "trafo"
             built.notes.append(
@@ -515,6 +474,7 @@ def build_network(
         from_vn = buses[transformer.from_bus].vn_kv or transformer.vn_from_kv or 1.0
         to_vn = buses[transformer.to_bus].vn_kv or transformer.vn_to_kv or 1.0
         rated_from = transformer.vn_from_kv or from_vn
+        rating = transformer.rate_a_mva if transformer.rate_a_mva else None
         index = _transformer_parameters(
             built,
             key=transformer.key,
@@ -531,10 +491,8 @@ def build_network(
             tap=ratio,
             shift_deg=_value(transformer.shift_deg),
             in_service=runs(transformer),
+            rating=rating,
         )
-        rating = transformer.rate_a_mva if transformer.rate_a_mva else None
-        if rating is not None:
-            net.trafo.at[index, "max_loading_percent"] = 100.0
         row = BranchRow(
             transformer.key,
             transformer.from_bus,
@@ -558,8 +516,9 @@ def build_network(
                 "contributes no fault current."
             )
             continue
-        first_ref = generator.bus not in ref_seen
-        if built.buses[generator.bus].type == "ref":
+        # A unit that is off cannot hold the reference bus for the others there.
+        first_ref = generator.in_service and generator.bus not in ref_seen
+        if first_ref and built.buses[generator.bus].type == "ref":
             ref_seen.add(generator.bus)
         _add_generator(
             built,

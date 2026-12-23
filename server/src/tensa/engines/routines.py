@@ -140,6 +140,12 @@ _VOLTAGE_LIMITS = (
     Option("v_max_pu", "Highest voltage", "number", "pu", minimum=0.0,
            help="For the buses the case gives no limit. Left out, they are not checked."),
 )
+_AC_VOLTAGE_LIMITS = (
+    Option("v_min_pu", "Lowest voltage", "number", "pu", minimum=0.0,
+           help="For the buses the case gives no limit, with the AC network model."),
+    Option("v_max_pu", "Highest voltage", "number", "pu", minimum=0.0,
+           help="For the buses the case gives no limit, with the AC network model."),
+)
 
 ROUTINES: tuple[Routine, ...] = (
     Routine(
@@ -606,6 +612,7 @@ ROUTINES: tuple[Routine, ...] = (
         options=(
             *_PROFILE_OPTIONS,
             Option("network_model", "Network model", "choice", default="dc", choices=("dc", "ac")),
+            *_AC_VOLTAGE_LIMITS,
         ),
         summary=(Column("cost_usd", "Cost", unit="$"),
                  Column("not_solved", "Steps with no solution", unit="1")),

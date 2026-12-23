@@ -27,7 +27,8 @@ from typing import Any
 import numpy as np
 
 from tensa.core.errors import ElementValidationError
-from tensa.engines.case_doc import CostCurveRecord, GeneratorRecord
+from tensa.engines.case_doc import GeneratorRecord
+from tensa.engines.costs import convex_polynomial, convex_segments, dispatch_cost
 from tensa.engines.loading import loading_pct
 from tensa.engines.pandapower.network import BuiltNetwork
 from tensa.engines.sienna import environment
@@ -192,27 +193,9 @@ class Problem:
 
     def cost_per_hour(self, outputs: dict[str, float]) -> float:
         """What the dispatch costs, on the curves of the case."""
-        curves = {g.key: g.op.cost for g in self.built.document.generators if g.op is not None}
-        total = 0.0
-        for key in self.generators:
-            curve = curves[key]
-            assert curve is not None  # build_problem refused a unit without one
-            total += _cost_at(curve, outputs[key])
-        return total
-
-
-def _cost_at(cost: CostCurveRecord, p_mw: float) -> float:
-    if cost.kind == "polynomial":
-        total = 0.0
-        for coefficient in cost.coefficients or []:
-            total = total * p_mw + coefficient
-        return total
-    points = cost.points or []
-    # A convex curve is the highest of its own lines, past its ends as well.
-    return max(
-        c1 + (c2 - c1) / (p2 - p1) * (p_mw - p1)
-        for (p1, c1), (p2, c2) in zip(points, points[1:], strict=False)
-    )
+        return dispatch_cost(
+            self.built.document, {key: outputs[key] for key in self.generators}
+        )
 
 
 def _cost_data(generator: GeneratorRecord, base: float) -> dict[str, Any]:
@@ -221,27 +204,11 @@ def _cost_data(generator: GeneratorRecord, base: float) -> dict[str, Any]:
     if cost is None:
         raise ElementValidationError(f"{generator.key} has no cost curve, and this study needs one")
     if cost.kind == "polynomial":
-        given = [float(c) for c in cost.coefficients or []]
-        c2, c1, c0 = [0.0] * (3 - len(given)) + given
-        if c2 < 0.0:
-            raise ElementValidationError(
-                f"the cost of {generator.key} falls faster the more it gives (its quadratic "
-                "term is negative), and this study needs a curve that does not"
-            )
+        c2, c1, c0 = convex_polynomial(generator)
         return {"model": 2, "ncost": 3, "cost": [c2 * base * base, c1 * base, c0]}
-    points = [(float(p), float(c)) for p, c in cost.points or []]
-    slopes = [
-        (c2 - c1) / (p2 - p1) for (p1, c1), (p2, c2) in zip(points, points[1:], strict=False)
-    ]
-    if not slopes:
-        raise ElementValidationError(f"the cost curve of {generator.key} has fewer than two points")
-    if any(after < before - 1e-9 * abs(before) for before, after in zip(slopes, slopes[1:], strict=False)):
-        raise ElementValidationError(
-            f"the cost of {generator.key} falls faster the more it gives (a later segment is "
-            "cheaper than an earlier one), and this study needs a curve that does not"
-        )
-    flat = [value for p, c in points for value in (p / base, c)]
-    return {"model": 1, "ncost": len(points), "cost": flat}
+    convex_segments(generator)
+    flat = [value for p, c in cost.points or [] for value in (float(p) / base, float(c))]
+    return {"model": 1, "ncost": len(flat) // 2, "cost": flat}
 
 
 def _checked_generators(built: BuiltNetwork) -> dict[str, GeneratorRecord]:
