@@ -48,12 +48,19 @@ def _state(folder: Path) -> Any:
     return state
 
 
+_SEQUENCE = {
+    "line_r0_r1": 3.0, "line_x0_x1": 3.0, "line_b0_b1": 0.6, "transformer_connection": "YNyn",
+    "transformer_x0_x1": 1.0, "machine_x2_x1": 1.0, "machine_x0_x1": 0.5,
+}
+
+
 @pytest.mark.parametrize(
     ("study", "options"),
     [
         ("stochastic_pflow", {"load_sigma_pct": 1.0, "samples": 10}),
         ("cascade", {"outages": ["branch:20-30-1"]}),
         ("cpf", {}),
+        ("emt_eig", _SEQUENCE),
     ],
 )
 def test_a_study_does_not_answer_for_it(tmp_path: Path, study: str, options: dict[str, Any]) -> None:

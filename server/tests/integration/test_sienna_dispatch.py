@@ -341,6 +341,33 @@ def test_ac_two_bus(client: tuple[Any, Path]) -> None:
     )
 
 
+def test_ac_holds_the_limits_of_the_request_where_the_case_has_none(client: tuple[Any, Path]) -> None:
+    """The two-bus case with limits a reader has to make something of: bus 1's
+    are the wrong way round and bus 2's are 0 and 0, which is no limit. Without
+    limits in the request it is refused. With [0.9, 1.1] at both it is the
+    case above, and with [0.9, 1.0] the same search gives V1 = 1.0 at its
+    limit, V2 = 0.9849 and losses of 2.0842 MW."""
+    test_client, workspace = client
+    lines = _TWO_BUS_AC.replace("two_bus", "no_limits").splitlines()
+    first, second = (i for i, line in enumerate(lines) if line.endswith("1.1  0.9;"))
+    lines[first] = lines[first].replace("1.1  0.9;", "0.9  1.1;")
+    lines[second] = lines[second].replace("1.1  0.9;", "0  0;")
+    (workspace / "no_limits.m").write_text("\n".join(lines) + "\n")
+    session = _session(test_client, "no_limits.m")
+    refused = _dispatch(test_client, session, {"network_model": "ac"})
+    assert refused.status_code == 422, refused.text
+    assert "no voltage limits for bus:1, bus:2" in refused.json()["detail"]
+    for high, volts, losses in ((1.1, (1.1, 1.0855), 1.7099), (1.0, (1.0, 0.9849), 2.0842)):
+        body = {"network_model": "ac", "v_min_pu": 0.9, "v_max_pu": high}
+        response = _dispatch(test_client, session, body)
+        assert response.status_code == 200, response.text
+        answer = response.json()
+        found = [answer["buses"][key]["v_pu"] for key in ("bus:1", "bus:2")]
+        assert found == pytest.approx(volts, abs=2e-4)
+        assert answer["total_losses_mw"] == pytest.approx(losses, abs=1e-3)
+        assert any("no voltage limits for 2 of its 2 buses" in note for note in answer["notes"])
+
+
 def test_dc_case14_is_the_published_optimum(client: tuple[Any, Path]) -> None:
     """MATPOWER case14's DC OPF optimum is 7642.59 $/h (MATPOWER
     rundcopf('case14'))."""

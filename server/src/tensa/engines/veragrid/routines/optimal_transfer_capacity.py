@@ -19,7 +19,7 @@ from tensa.engines.routines import Answer
 from tensa.engines.veragrid.grid import splitting_branches
 from tensa.engines.veragrid.static import _positions, _rate, linear_factors
 
-_METHOD = (
+METHOD = (
     "VeraGrid's lossless DC optimal power flow raises the units of the sending area and lowers "
     "those of the receiving one, each within its own limits, until the active power on the "
     "branches that join the two areas is as high as the branch ratings allow. All other units "
@@ -37,7 +37,7 @@ _NO_RATING_MVA = 1.0e6
 _TOLERANCE_MW = 1.0e-2
 
 
-def _areas(document: CaseDocument, options: dict[str, Any]) -> tuple[int, int]:
+def find_areas(document: CaseDocument, options: dict[str, Any]) -> tuple[int, int]:
     sending, receiving = int(options["from_area"]), int(options["to_area"])
     known = {bus.area for bus in document.buses}
     for name, area in (("from_area", sending), ("to_area", receiving)):
@@ -104,7 +104,7 @@ def _balance(grid: Any, keys: Any) -> tuple[Any, set[Any]]:
     return flows, dead
 
 
-class _Transfer:
+class Transfer:
     """The grid of the study: balanced, with the units of the two areas free to move."""
 
     def __init__(self, state: Any, sending: int, receiving: int) -> None:
@@ -126,12 +126,18 @@ class _Transfer:
         self.ties = _ties(self.document, self.grid, self.keys, sending, receiving)
         self.notes: list[str] = list(state.notes)
         self.free = self._free_units()
+        self.flows: Any = None
+        self.start: dict[str, float] = {}
+        self._groups: dict[int, Any] = {}
+        self._prepare()
+
+    def begin(self) -> None:
+        """Start from the loads and outputs the grid has now, and hold the units to their limits."""
         self.flows, _dead = _balance(self.grid, self.keys)
         self.start = {
             key: float(unit.P) if unit.active else 0.0 for key, unit in self.keys.generators.items()
         }
         self._hold_limits()
-        self._prepare()
 
     def _free_units(self) -> dict[str, int]:
         """The units in service of the two areas, which need limits, and the area of each."""
@@ -222,21 +228,24 @@ class _Transfer:
         driver.run()
         return driver.results
 
-    def group(self, branch: Any) -> Any:
+    def group(self, taken: int) -> Any:
         """The outage of one branch, as VeraGrid's studies take it."""
+        if taken in self._groups:
+            return self._groups[taken]
         from VeraGridEngine.Devices.Events.contingency import Contingency
         from VeraGridEngine.Devices.Events.contingency_group import ContingencyGroup
 
-        group = ContingencyGroup(name=str(branch.name))
+        branch = self.branches[taken]
+        group = self._groups[taken] = ContingencyGroup(name=str(branch.name))
         self.grid.add_contingency_group(group)
         self.grid.add_contingency(Contingency(device=branch, group=group))
         return group
 
 
-class _Outages:
+class Outages:
     """The flows after the loss of each branch, from VeraGrid's outage factors."""
 
-    def __init__(self, transfer: _Transfer) -> None:
+    def __init__(self, transfer: Transfer) -> None:
         self.transfer = transfer
         split = splitting_branches(transfer.grid)
         self.taken = [
@@ -262,7 +271,7 @@ class _Outages:
         return excess, where
 
 
-def _solve(transfer: _Transfer, outages: _Outages | None) -> tuple[Any, str]:
+def highest_exchange(transfer: Transfer, outages: Outages | None) -> tuple[Any, str]:
     """The dispatch of the highest exchange, or None and what stands against one.
 
     The outages come in as they are found to matter: each round adds those that would put a
@@ -291,7 +300,7 @@ def _solve(transfer: _Transfer, outages: _Outages | None) -> tuple[Any, str]:
             if value > _TOLERANCE_MW and taken not in groups
         ]
         for taken in found:
-            groups[taken] = transfer.group(transfer.branches[taken])
+            groups[taken] = transfer.group(taken)
         if found:
             continue
         worst = int(np.argmax(excess)) if len(excess) else 0
@@ -304,7 +313,7 @@ def _solve(transfer: _Transfer, outages: _Outages | None) -> tuple[Any, str]:
         return result, ""
 
 
-def _limiting(transfer: _Transfer, outages: _Outages | None, flows: Any) -> str | None:
+def limiting_branch(transfer: Transfer, outages: Outages | None, flows: Any) -> str | None:
     """The branch at its rating, before any outage or else after one, with a note of it."""
     at_rating = [
         key
@@ -330,20 +339,21 @@ def _limiting(transfer: _Transfer, outages: _Outages | None, flows: Any) -> str 
 def run(state: Any, options: dict[str, Any]) -> Answer:
     """Move generation from the receiving area to the sending one as far as the limits let it."""
     _exchange, document, _grid, _keys = state.require()
-    transfer = _Transfer(state, *_areas(document, options))
-    outages = _Outages(transfer) if options["consider_contingencies"] else None
+    transfer = Transfer(state, *find_areas(document, options))
+    transfer.begin()
+    outages = Outages(transfer) if options["consider_contingencies"] else None
     before = transfer.exchange(transfer.flows)
     transfer.notes.append(f"Before anything moves, the exchange is {before:.6g} MW.")
-    result, status = _solve(transfer, outages)
+    result, status = highest_exchange(transfer, outages)
     if result is None:
-        return Answer(method=_METHOD, converged=False, status=status, notes=transfer.notes)
+        return Answer(method=METHOD, converged=False, status=status, notes=transfer.notes)
     flows = np.real(np.asarray(result.Sf))
     dispatch = np.asarray(result.generator_power, dtype=float)
     return Answer(
-        method=_METHOD,
+        method=METHOD,
         summary={
             "exchange_mw": transfer.exchange(flows),
-            "limiting_key": _limiting(transfer, outages, flows),
+            "limiting_key": limiting_branch(transfer, outages, flows),
         },
         tables={
             "branches": [
@@ -367,3 +377,14 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         },
         notes=transfer.notes,
     )
+
+
+__all__ = [
+    "METHOD",
+    "Outages",
+    "Transfer",
+    "find_areas",
+    "highest_exchange",
+    "limiting_branch",
+    "run",
+]

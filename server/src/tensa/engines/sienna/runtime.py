@@ -479,6 +479,8 @@ def _handle_run_dispatch(state: SiennaState, args: dict[str, Any]) -> Any:
         state.run_dispatch(
             network_model=args.get("network_model"),
             duals=bool(args.get("duals", False)),
+            v_min_pu=args.get("v_min_pu"),
+            v_max_pu=args.get("v_max_pu"),
         )
     )
 

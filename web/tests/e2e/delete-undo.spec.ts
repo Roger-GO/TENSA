@@ -12,6 +12,7 @@
  * `playwright.config.ts` says how to start the substrate.
  */
 import { test, expect, type Page } from './fixtures';
+import { openAnalysis } from './workbench';
 
 /** Key under which the UI remembers that the first-run coach was dismissed. */
 const FIRST_RUN_COACH_KEY = 'tensa:first-run-coach-v1';
@@ -98,6 +99,7 @@ test('delete a line of the case file, take it back with Undo, and put it back wi
   await expect(line).toHaveCount(0);
 
   // The case solves without the line.
+  await openAnalysis(page, 'pflow');
   await page.getByTestId('run-pflow-button').click();
   await expect(toast(page, /PF converged in \d+ iterations/)).toBeVisible({ timeout: 90_000 });
 
@@ -175,18 +177,21 @@ test('deleting the line the case trips warns about the trip and takes it too', a
     timeout: 30_000,
   });
   await expect(page.getByTestId('lines-grid-row-line-Line_8')).toHaveCount(0);
+  await openAnalysis(page, 'tds');
   await expect(events).not.toContainText('Line_8');
 
-  // Undo brings the line back with its trip, which the sidebar lists again, and
+  // Undo brings the line back with its trip, which the time-domain setup lists again, and
   // Redo takes both away again.
   await page.keyboard.press('Control+z');
   await expect(page.getByTestId('lines-grid-row-line-Line_8')).toHaveCount(1, {
     timeout: 30_000,
   });
+  await openAnalysis(page, 'tds');
   await expect(events).toContainText('Toggle Line Line_8');
   await page.keyboard.press('Control+Shift+z');
   await expect(page.getByTestId('lines-grid-row-line-Line_8')).toHaveCount(0, {
     timeout: 30_000,
   });
+  await openAnalysis(page, 'tds');
   await expect(events).not.toContainText('Line_8');
 });

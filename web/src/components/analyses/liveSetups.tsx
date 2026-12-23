@@ -154,7 +154,9 @@ export function sessionAnalyses(
             missing: [],
             comparable: false,
             options: [],
-            engines: [{ engine: sessionEngine, available: true, reason: null, options: [] }],
+            engines: [
+              { engine: sessionEngine, available: true, reason: null, options: [], choices: {} },
+            ],
             summary: [],
             tables: [],
             curves: [],

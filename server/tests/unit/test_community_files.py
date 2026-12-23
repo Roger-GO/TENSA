@@ -199,9 +199,9 @@ def test_the_andes_range_the_support_pages_quote_is_the_one_declared(document: s
 
 def test_the_support_pages_count_the_andes_contracts_as_the_file_does() -> None:
     text = _read("server/ANDES_VERSIONS.md")
-    assert "## The seventeen API contracts" in text
+    assert "## The eighteen API contracts" in text
     for document in ("SUPPORT.md", "docs/support.md"):
-        assert "seventeen" in _read(document)
+        assert "eighteen" in _read(document)
 
 
 # ---- the README and the first page of the docs ---------------------------------------------------

@@ -455,7 +455,8 @@ ROUTINES: tuple[Routine, ...] = (
     ),
     Routine(
         "emt", "Electromagnetic transients", "Dynamics", ("veragrid",), ("network", "machine-impedance"),
-        "The waveforms of the phases through a fault or a switching.",
+        "The waveforms of the phases, at rest or through a three-phase fault. Meant for small systems: a "
+        "network of a hundred buses or more takes many minutes and gigabytes of memory.",
         options=(
             Option("t_end", "End time", "number", "s", default=0.1, minimum=1e-4),
             Option("step", "Step", "number", "s", default=2e-5, minimum=1e-9),
@@ -1126,9 +1127,9 @@ STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
         Option("risk_tail_pct", "Share taken as the worst cases", "number", "%", default=15.0,
                minimum=0.0001, maximum=100.0),
         Option("not_served_usd_mwh", "Cost of load not served", "number", "$/MWh", minimum=0.0,
-               help="Left out, VeraGrid's own of 1200 $/MWh."),
+               help="Left out, ten times what the dearest unit costs, and 1200 $/MWh at the least."),
         Option("overload_usd_mwh", "Cost of flow over a rating", "number", "$/MWh", minimum=0.0,
-               help="Left out, VeraGrid's own of 100 $/MWh, at which a rating gives way before load does."),
+               help="Left out, a hundred times the cost of load not served, so that a rating is the last to give way."),
         Option("tolerance_pct", "Tolerance", "number", "%", default=0.1, minimum=0.0),
         Option("training_paths", "Paths in an iteration", "integer", "1", default=5, minimum=1),
         Option("policy_paths", "Paths the policy is tried on", "integer", "1", default=30, minimum=1),

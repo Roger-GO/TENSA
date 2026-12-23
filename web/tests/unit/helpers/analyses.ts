@@ -44,7 +44,7 @@ export function column(
 }
 
 export function engineOf(engine: string, more: Partial<AnalysisEngine> = {}): AnalysisEngine {
-  return { engine, available: true, reason: null, options: [], ...more };
+  return { engine, available: true, reason: null, options: [], choices: {}, ...more };
 }
 
 const VERAGRID_MISSING = 'VeraGrid is not installed (pip install "tensa[veragrid]").';

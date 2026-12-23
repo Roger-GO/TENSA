@@ -65,7 +65,24 @@ def _transformer_values(
     return ((transformer.r_pu or 0.0) * scale, transformer.x_pu * scale, charging, ratio)
 
 
-def write_matpower_document(document: CaseDocument, path: Path) -> list[str]:
+def _voltage_limits(bus: BusRecord, no_limit_as_zero: bool) -> tuple[float, float]:
+    """The ``Vmax`` and ``Vmin`` of a bus row.
+
+    A row cannot leave them out. A file for a person gets 1.1 and 0.9 where the case
+    has none; one for TENSA's own readers gets 0 and 0, which they take for no limit
+    (``case_facts``), so that nothing it holds passes for a limit of the case.
+    """
+    if (bus.v_max_pu is None or bus.v_min_pu is None) and no_limit_as_zero:
+        return 0.0, 0.0
+    return (
+        bus.v_max_pu if bus.v_max_pu is not None else 1.1,
+        bus.v_min_pu if bus.v_min_pu is not None else 0.9,
+    )
+
+
+def write_matpower_document(
+    document: CaseDocument, path: Path, *, no_limit_as_zero: bool = False
+) -> list[str]:
     """Write ``document`` as MATPOWER v2 and return its loss notes.
 
     ``gencost`` is written only when every in-service generator has a cost.
@@ -108,14 +125,13 @@ def write_matpower_document(document: CaseDocument, path: Path) -> list[str]:
                 bus.angle_deg or 0.0,
                 bus.vn_kv if bus.vn_kv is not None else 1.0,
                 bus.zone if bus.zone is not None else 1,
-                bus.v_max_pu if bus.v_max_pu is not None else 1.1,
-                bus.v_min_pu if bus.v_min_pu is not None else 0.9,
+                *_voltage_limits(bus, no_limit_as_zero),
             ]
         )
     without_limits = sum(
         bus.v_min_pu is None or bus.v_max_pu is None for bus in document.buses
     )
-    if without_limits:
+    if without_limits and not no_limit_as_zero:
         notes.append(
             f"{without_limits} buses have no voltage limits in the case; MATPOWER cannot omit them, "
             "so 0.9 and 1.1 pu are written for Vmin and Vmax."

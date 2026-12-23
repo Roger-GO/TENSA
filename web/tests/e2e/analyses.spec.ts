@@ -56,7 +56,8 @@ async function run(page: Page): Promise<{ outcomes: { engine: string; ran: boole
       (response) =>
         response.request().method() === 'POST' &&
         new URL(response.url()).pathname.endsWith('/analyses'),
-      { timeout: 110_000 },
+      // The first run of an engine starts it, a minute or more on a busy machine.
+      { timeout: 200_000 },
     ),
     page.getByTestId('analysis-run').click(),
   ]);
@@ -95,6 +96,8 @@ test('every analysis of the server is listed, with what the case and the engines
   await expect(page.getByTestId('run-pflow-button')).toBeEnabled();
 });
 
+test.setTimeout(300_000);
+
 test('one power flow on two engines is compared where its results are', async ({ page }) => {
   const analyses = await openAndList(page, 'ieee14_full.xlsx');
   const second = analyses
@@ -105,7 +108,10 @@ test('one power flow on two engines is compared where its results are', async ({
   await openAnalysis(page, 'pflow');
   await page.getByTestId(`analysis-engine-${second!.engine}`).check();
   await expect(page.getByTestId('analysis-tolerances')).toBeVisible();
+  // Run is in view with the whole form above it.
+  await expect(page.getByTestId('analysis-run')).toBeInViewport();
   const answer = await run(page);
+  await expect(page.getByTestId('analysis-run-status')).toContainText('ANDES: done in');
   expect(answer.outcomes).toMatchObject([
     { engine: 'andes', ran: true },
     { engine: second!.engine, ran: true },

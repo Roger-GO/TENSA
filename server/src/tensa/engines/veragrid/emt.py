@@ -25,6 +25,7 @@ from tensa.core.errors import AndesAppError, ElementValidationError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.sequence import set_branches, set_machines
+from tensa.engines.veragrid.static import newton_options
 from tensa.engines.zero_sequence import OPEN_PU, unearthed_parts
 
 PEAK = math.sqrt(2.0)
@@ -470,7 +471,7 @@ def build_emt_case(state: Any, options: dict[str, Any], fault_bus: str | None = 
             )
         fault = _add_fault_point(grid, keys.buses[fault_bus])
     _attach_models(grid, keys, document, options)
-    solved = vg.power_flow(grid, vg.PowerFlowOptions(tolerance=1e-10))
+    solved = vg.power_flow(grid, newton_options(tolerance=1e-10))
     if not solved.converged:
         raise NoPowerFlowError(
             "VeraGrid's power flow did not converge, so the waveforms have nothing to start from"

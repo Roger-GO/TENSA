@@ -88,7 +88,7 @@ _INSTRUCTIONS = (
     "add_example put a ready-made case in the workspace first) -> create_session -> "
     "load_case -> list_analyses -> run_analysis -> close_session. list_analyses says what "
     "can be calculated from the case as it stands, what is missing for the rest, and which "
-    "engines do each analysis. run_analysis runs one on one engine or on several at once "
+    "engines do each analysis; list_engines says why an engine is not available. run_analysis runs one on one engine or on several at once "
     "and compares their answers; it leaves the open case alone, so editing goes on after "
     "it. A session is opened with ANDES or Sienna, which hold the case; the other engines "
     "get it translated when they run an analysis. The tools run_pflow, run_tds, run_eig "
@@ -576,11 +576,15 @@ def run_dispatch(
     session_id: str,
     network_model: str = "copper_plate",
     duals: bool = False,
+    v_min_pu: float | None = None,
+    v_max_pu: float | None = None,
 ) -> Any:
     """Run the one-period economic dispatch of the loaded case (Sienna only).
 
     network_model is copper_plate (the default), dc, ptdf or ac (the full
-    AC equations, solved with Ipopt). The answer holds objective_check_per_h
+    AC equations, solved with Ipopt). With ac every bus is held to the case's
+    voltage limits; v_min_pu and v_max_pu are those of the buses the case
+    gives none, and are needed for them. The answer holds objective_check_per_h
     (the cost as MATPOWER counts it, recomputed from the dispatch and the
     file's gencost, the constant terms included), objective_per_h (the
     solver's objective in $/h, which leaves the constant terms out) and
@@ -593,6 +597,10 @@ def run_dispatch(
     body: dict[str, Any] = {"network_model": network_model}
     if duals:
         body["duals"] = True
+    if v_min_pu is not None:
+        body["v_min_pu"] = v_min_pu
+    if v_max_pu is not None:
+        body["v_max_pu"] = v_max_pu
     return _api("POST", f"/sessions/{session_id}/dispatch", body)
 
 

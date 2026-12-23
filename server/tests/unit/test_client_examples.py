@@ -1285,7 +1285,8 @@ def test_the_mcp_run_tools_send_the_engine_options_only_when_given(
 
 
 def test_every_mcp_tool_description_names_its_engines() -> None:
-    """Every tool's docstring names the engines that have it, except the sessionless ones."""
+    """Every tool's docstring names the engines of the sessions that have it, except the
+    sessionless ones and the ones any session answers, whose answers name the engines."""
     pytest.importorskip("mcp")
     from tensa import mcp_server
 
@@ -1296,22 +1297,29 @@ def test_every_mcp_tool_description_names_its_engines() -> None:
         "list_engines",
         "convert_result",
         "compare_results",
+        "list_export_formats",
+        "read_analysis_result",
+        "list_api",
+        "call_api",
     }
+    any_session = {"list_analyses", "describe_analysis", "run_analysis", "export_case"}
     source = Path(mcp_server.__file__).read_text(encoding="utf-8")
     declared = re.findall(r"^@mcp\.tool\(\)\ndef (\w+)", source, flags=re.MULTILINE)
     for name in declared:
         func = getattr(mcp_server, name)
         docstring = func.__doc__ or ""
-        if name not in sessionless:
+        if name in any_session:
+            assert "engine" in docstring, f"{name} does not say what it has to do with engines"
+        elif name not in sessionless:
             assert "Engines:" in docstring, f"{name} does not name its engines"
 
 
-def test_the_mcp_instructions_name_both_engines() -> None:
+def test_the_mcp_instructions_name_every_engine() -> None:
     pytest.importorskip("mcp")
     from tensa import mcp_server
 
-    assert "ANDES" in mcp_server._INSTRUCTIONS
-    assert "Sienna" in mcp_server._INSTRUCTIONS
+    for name in ("ANDES", "Sienna", "pandapower", "VeraGrid"):
+        assert name in mcp_server._INSTRUCTIONS
     assert "list_engines" in mcp_server._INSTRUCTIONS
 
 

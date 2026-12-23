@@ -352,7 +352,7 @@ def test_one_failure_does_not_hide_another_engine(client: TestClient) -> None:
         assert failed["ran"] is False
         assert failed["document"] is None
         assert failed["problem"]["detail"] == "deliberate test failure"
-        assert failed["problem"]["status"] == 500
+        assert failed["problem"]["status"] == 422
         assert ran["ran"] is True
         assert ran["document"]["tables"]["pflow"]["converged"] is True
         assert answer["comparisons"] == []

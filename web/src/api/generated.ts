@@ -341,7 +341,9 @@ export interface paths {
          *     solve with HiGHS. With network_model ac the model holds the full AC power
          *     flow equations and is solved with Ipopt, and the answer also carries the
          *     bus voltages and angles, the generator reactive powers, the branch flows
-         *     at both ends and the losses. The generators are keyed by their neutral
+         *     at both ends and the losses; each bus is held to the voltage limits
+         *     of the case, and to v_min_pu and v_max_pu where the case gives none, and
+         *     a bus left without a limit is a 422. The generators are keyed by their neutral
          *     key, and every slack variable past 1e-6 MW is reported. Duals are read
          *     back only when asked for.
          */
@@ -2272,6 +2274,13 @@ export interface components {
              * @description Options only this engine takes.
              */
             options: components["schemas"]["AnalysisOption"][];
+            /**
+             * Choices
+             * @description The choices this engine has of an option all engines share, by option name. An option that is not here is one it has every choice of; a run with another choice is refused before it starts.
+             */
+            choices?: {
+                [key: string]: string[];
+            };
         };
         /**
          * AnalysisListEntry
@@ -4373,10 +4382,20 @@ export interface components {
             network_model: "copper_plate" | "dc" | "ptdf" | "ac";
             /**
              * Duals
-             * @description Read the dual variables back and list them in the answer. The copper plate model has none; dc and ptdf may.
+             * @description Read the dual variables back and list them in the answer, with the price of energy they give: at every bus for dc and ac, one price for the whole system for copper_plate.
              * @default false
              */
             duals: boolean;
+            /**
+             * V Min Pu
+             * @description The lowest voltage, in per unit, at the buses the case gives no lower limit; read with the ac network model only.
+             */
+            v_min_pu?: number | null;
+            /**
+             * V Max Pu
+             * @description The highest voltage, in per unit, at the buses the case gives no upper limit; read with the ac network model only.
+             */
+            v_max_pu?: number | null;
         };
         /**
          * DispatchResponse
@@ -4459,6 +4478,20 @@ export interface components {
              * @description The dual variables, when the request asked for them; empty otherwise.
              */
             duals: components["schemas"]["DispatchDualSchema"][];
+            /**
+             * Prices Usd Mwh
+             * @description The price of one more MWh at each bus, in $/MWh, keyed by the neutral key (bus:<number>); empty unless the request asked for the duals and the network model has them.
+             */
+            prices_usd_mwh?: {
+                [key: string]: number;
+            };
+            /**
+             * Flows Mw
+             * @description The active flow of each branch, in MW, keyed by the neutral key; present only for the dc network model (the ac one has the flows at both ends in branches).
+             */
+            flows_mw?: {
+                [key: string]: number;
+            };
             /**
              * Slacks
              * @description Every slack variable whose value is past 1e-6 MW; empty when all are zero.
@@ -6496,13 +6529,13 @@ export interface components {
         };
         /**
          * MatrixTable
-         * @description A network matrix on key axes. Dense kinds use ``values``; ybus uses
+         * @description A network matrix on key axes. A real matrix uses ``values``; a complex one uses
          *     equally shaped ``re`` and ``im`` matrices, including explicit zeroes.
          */
         MatrixTable: {
             /**
              * Kind
-             * @description ptdf, lodf, ybus or incidence.
+             * @description One of ptdf, lodf, otdf, ybus, yf, yt, incidence, bbus, bf, adjacency.
              */
             kind: string;
             /**
@@ -11195,7 +11228,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The network model is not one of copper_plate, dc, ptdf, ac, or the case has no generator cost data (economic dispatch needs the gencost records of a MATPOWER case; a PSS/E .raw case carries none). */
+            /** @description The network model is not one of copper_plate, dc, ptdf, ac, or the case has no generator cost data (economic dispatch needs the gencost records of a MATPOWER case; a PSS/E .raw case carries none), or the ac network model has no voltage limits for a bus. */
             422: {
                 headers: {
                     [name: string]: unknown;

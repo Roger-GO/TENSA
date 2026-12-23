@@ -4,13 +4,15 @@
  * learns to take is in the form without a change here.
  */
 import { useId, useState, type ReactNode } from 'react';
-import type { AnalysisOption } from '@/api/analysisTypes';
+import type { AnalysisEngine, AnalysisOption } from '@/api/analysisTypes';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/Input';
 import { cn } from '@/lib/cn';
 import type { KeyedElement } from '@/lib/elementKeys';
+import { engineLabel } from '@/lib/engines';
 import { KeyPicker } from './KeyPicker';
 import {
+  enginesWithout,
   pastedRows,
   shortNumber,
   splitNumbers,
@@ -102,12 +104,23 @@ interface OptionFieldProps {
   /** Whether the user asked for a run, which is when an empty field is an error to show. */
   tried: boolean;
   elements: ReadonlyMap<string, KeyedElement>;
+  /** The engines chosen, which need not have every choice of an option. */
+  engines?: readonly AnalysisEngine[];
   onChange: (draft: OptionDraft | undefined) => void;
 }
 
-export function OptionField({ option, draft, error, tried, elements, onChange }: OptionFieldProps) {
+export function OptionField({
+  option,
+  draft,
+  error,
+  tried,
+  elements,
+  engines = [],
+  onChange,
+}: OptionFieldProps) {
   const id = useId();
-  const shownError = draft === undefined && !tried ? undefined : error;
+  const untouched = draft === undefined && (option.default ?? null) === null;
+  const shownError = untouched && !tried ? undefined : error;
   const label = `${option.label}${unitSuffix(option.unit)}`;
   const described = describedBy(id, option.help, shownError);
   const common = {
@@ -170,11 +183,15 @@ export function OptionField({ option, draft, error, tried, elements, onChange }:
           className={cn(FIELD_CONTROL, 'h-7')}
         >
           {hasDefault ? null : <option value="">{option.required ? 'Choose' : 'Not set'}</option>}
-          {option.choices.map((choice) => (
-            <option key={choice} value={choice}>
-              {choiceLabel(choice)}
-            </option>
-          ))}
+          {option.choices.map((choice) => {
+            const without = enginesWithout(engines, option, choice);
+            return (
+              <option key={choice} value={choice} disabled={without.length > 0}>
+                {choiceLabel(choice)}
+                {without.length > 0 ? ` (not in ${without.map(engineLabel).join(', ')})` : ''}
+              </option>
+            );
+          })}
         </select>
       );
       break;
@@ -393,6 +410,7 @@ export function OptionFields({
   errors,
   tried,
   elements,
+  engines = [],
   onChange,
 }: {
   options: readonly AnalysisOption[];
@@ -400,6 +418,7 @@ export function OptionFields({
   errors: Readonly<Record<string, string>>;
   tried: boolean;
   elements: ReadonlyMap<string, KeyedElement>;
+  engines?: readonly AnalysisEngine[];
   onChange: (drafts: Record<string, OptionDraft | undefined>) => void;
 }) {
   return (
@@ -412,6 +431,7 @@ export function OptionFields({
           error={errors[option.name]}
           tried={tried}
           elements={elements}
+          engines={engines}
           onChange={(draft) => onChange({ ...drafts, [option.name]: draft })}
         />
       ))}

@@ -51,6 +51,12 @@ function _optimizer_for(network)
     return HiGHS.Optimizer
 end
 
+# The constraint whose dual is the price of energy: the balance of each bus, or
+# of the whole network where the model has one balance.
+_balance_constraints(::Type{PSI.DCPPowerModel}) = [PSI.NodalBalanceActiveConstraint]
+_balance_constraints(::Type{PSI.ACPPowerModel}) = [PSI.NodalBalanceActiveConstraint]
+_balance_constraints(::Type) = [PSI.CopperPlateBalanceConstraint]
+
 # The quadratic, linear and constant coefficients of a generator's cost curve
 # as PowerSystems holds it, or nothing when the generator has no curve of that
 # shape. A MATPOWER gencost model 2 row is read by PowerSystems as a CostCurve
@@ -359,7 +365,7 @@ function _bus_shunts(sys)
 end
 
 """
-    dispatch_json(s::TS.Session; network_model, duals = false) -> String
+    dispatch_json(s::TS.Session; network_model, duals = false, voltage_limits_json = nothing) -> String
 
 Solve the one-period economic dispatch of the loaded case. `network_model` is
 "copper_plate", "dc", "ptdf" or "ac". The system is deep-copied first: the
@@ -389,25 +395,46 @@ lossless. The AC model leaves bus shunts out (PowerSimulations hands
 PowerModels no shunt table), so an AC dispatch of a case with fixed or
 switched shunts carries a warning note naming them. `slacks` lists every
 slack variable whose value is past 1e-6 MW (spec section 13: slack variables
-always read back and reported when non-zero). `duals` is empty unless
-`duals` is true; the copper plate model has no duals, the dc and ptdf models
-may. The build's folder under the session's scratch folder is removed before
+always read back and reported when non-zero). `duals` and `prices` are empty
+unless `duals` is true: the duals of the balance, of every bus for dc and ac
+and of the whole network for copper_plate and ptdf, as PowerSimulations has
+them, and the price at each bus in \$/MWh, which ptdf does not give. `flows` has
+the MW of every branch of the dc model, as that model works them out.
+The build's folder under the session's scratch folder is removed before
 the answer is returned.
 
 Throws an `ArgumentError` for a network model it does not know, an
 `ErrorException` with the no-cost-data message when no generator of the case
 has cost data, and an `ErrorException` whose first line is the status when
 the build or the solve does not succeed.
+
+`voltage_limits_json` is a JSON list of `[bus number, lowest, highest]` in per
+unit, one row for every bus: the limits an AC network is held to. They replace
+those of the System, since PowerSystems' reader makes up limits for a bus whose
+file gives none.
 """
 function dispatch_json(
     s::TS.Session;
     network_model::AbstractString,
     duals::Bool = false,
+    voltage_limits_json::Union{Nothing, AbstractString} = nothing,
 )::String
     network = _network_model(network_model)
     return _in_run_dir(s, "ed") do dir
-        _dispatch_json(s, dir, network, network_model, duals)
+        _dispatch_json(s, dir, network, network_model, duals, voltage_limits_json)
     end
+end
+
+# Give every bus of `sys` the voltage limits of the list, and refuse a list
+# that leaves one out.
+function _set_voltage_limits!(sys, voltage_limits_json::AbstractString)
+    limits = Dict(Int(row[1]) => (min = Float64(row[2]), max = Float64(row[3])) for row in JSON3.read(voltage_limits_json))
+    for bus in PSY.get_components(PSY.ACBus, sys)
+        number = PSY.get_number(bus)
+        haskey(limits, number) || throw(ArgumentError("no voltage limits are given for bus $(number)"))
+        PSY.set_voltage_limits!(bus, limits[number])
+    end
+    return nothing
 end
 
 function _dispatch_json(
@@ -416,8 +443,10 @@ function _dispatch_json(
     network,
     network_model::AbstractString,
     duals::Bool,
+    voltage_limits_json::Union{Nothing, AbstractString},
 )::String
     sys = deepcopy(s.sys)
+    voltage_limits_json === nothing || _set_voltage_limits!(sys, voltage_limits_json)
     base_mva = PSY.get_base_power(sys)
     costs = _costs_by_name(sys)
 
@@ -460,7 +489,12 @@ function _dispatch_json(
     res = Logging.with_logger(logger) do
         # The keyword is `network`: the template takes any keyword and keeps
         # the copper plate for one it does not know, so the model is checked.
-        template = PSI.template_economic_dispatch(; network = PSI.NetworkModel(network))
+        template = PSI.template_economic_dispatch(;
+            network = PSI.NetworkModel(
+                network;
+                duals = duals ? _balance_constraints(network) : DataType[],
+            ),
+        )
         PSI.get_network_model(template) isa PSI.NetworkModel{network} || throw(
             ErrorException("economic dispatch was built without the $(network_model) network model"),
         )
@@ -560,6 +594,37 @@ function _dispatch_json(
         end
     end
 
+    # The price at each bus, in $/MWh: what the balance of the bus, which
+    # PowerSimulations writes in per unit as what goes in less what goes out,
+    # is worth. The ptdf model has no balance of each bus and so gives none.
+    prices = Any[]
+    if duals && network in (PSI.DCPPowerModel, PSI.ACPPowerModel)
+        for row in eachrow(PSI.read_dual(res, "NodalBalanceActiveConstraint__ACBus"))
+            bus = PSY.get_component(PSY.ACBus, sys, String(row[:name]))
+            push!(prices, (bus = PSY.get_number(bus), price = -Float64(row[:value]) / base_mva))
+        end
+    elseif duals && network == PSI.CopperPlatePowerModel
+        balance = PSI.read_dual(res, "CopperPlateBalanceConstraint__System")
+        price = Float64(only(eachrow(balance))[:value]) / base_mva
+        for bus in PSY.get_components(PSY.ACBus, sys)
+            push!(prices, (bus = PSY.get_number(bus), price = price))
+        end
+    end
+    sort!(prices; by = x -> x.bus)
+
+    # The flows of the dc model as its own equations have them, in MW. A power
+    # flow solved again with the same dispatch gives others: this model takes
+    # x / (r^2 + x^2) for a branch and leaves its ratio out.
+    flows = Any[]
+    if network == PSI.DCPPowerModel
+        for name in PSI.list_variable_names(res)
+            startswith(String(name), "FlowActivePowerVariable__") || continue
+            for row in eachrow(PSI.read_variable(res, String(name)))
+                push!(flows, (name = String(row[:name]), p_mw = Float64(row[:value])))
+            end
+        end
+    end
+
     # Slack variables past 1e-6 MW. PowerSimulations names slack variables
     # with "Slack" in the variable key; the probe's run has none, so an empty
     # list is the common case.
@@ -620,6 +685,8 @@ function _dispatch_json(
         total_dispatch_mw = total_dispatch_mw,
         generators = generators,
         duals = duals_list,
+        prices = prices,
+        flows = flows,
         slacks = slacks,
         parameters = parameters,
         expressions = expressions,

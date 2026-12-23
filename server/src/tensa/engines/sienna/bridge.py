@@ -483,9 +483,17 @@ class JuliaBridge(JuliaHost):
         session: Any,
         network_model: str,
         duals: bool = False,
+        voltage_limits: Mapping[int, tuple[float, float]] | None = None,
     ) -> dict[str, Any]:
-        """Solve the one-period economic dispatch; loads the ops module on first call."""
+        """Solve the one-period economic dispatch; loads the ops module on first call.
+
+        ``voltage_limits`` are the lowest and highest voltage of every bus by its
+        number, which an AC network is held to."""
         self.start_ops()
+        limits = {}
+        if voltage_limits is not None:
+            rows = [[bus, low, high] for bus, (low, high) in voltage_limits.items()]
+            limits["voltage_limits_json"] = json.dumps(rows)
         return self._json(
             self._call(
                 "dispatch_json",
@@ -493,6 +501,7 @@ class JuliaBridge(JuliaHost):
                 _module=self._ts_ops,
                 network_model=network_model,
                 duals=duals,
+                **limits,
             )
         )
 

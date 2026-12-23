@@ -10,7 +10,19 @@ import numpy as np
 import pytest
 
 from tensa.core.errors import ElementValidationError
-from tests._emt_cases import answer, bus, exchange, line, load, phasors, transformer, unit, varied
+from tests._awkward import AWKWARD
+from tests._emt_cases import (
+    answer,
+    awkward,
+    bus,
+    exchange,
+    line,
+    load,
+    phasors,
+    transformer,
+    unit,
+    varied,
+)
 from tests._exchange import andes_power_flow, make_exchange
 
 _OMEGA = 2.0 * math.pi * 60.0
@@ -67,6 +79,23 @@ def test_a_case_with_one_of_everything_stays_in_its_steady_state(
     said = " ".join(result["notes"])
     assert "branch:5-4-2" in said and "gen:6-3" in said and "load:8-1" in said
     assert "bus:7, bus:8, bus:9" in said and f"connected {connection}" in said
+
+
+@pytest.mark.parametrize("name", sorted(AWKWARD))
+def test_an_awkward_system_stays_on_the_phasors_of_andes(tmp_path: Path, name: str) -> None:
+    case, solved = awkward(tmp_path, name)
+    result = answer(case, "emt", t_end=0.02, step=1e-4)
+    assert result["converged"], result["status"]
+    t, waves = _waves(result)
+    document = case["document"]
+    keys = {record["key"]: record["number"] for record in document["buses"]}
+    assert {line.split("|")[0] for line in waves} == {k for k, n in keys.items() if n in solved}
+    for line_name, wave in waves.items():
+        key, phase = line_name.split("|")
+        v = solved[keys[key]]
+        omega = 2.0 * math.pi * document["freq_hz"]
+        expected = _balanced(t, abs(v), float(np.angle(v)), phase, omega)
+        assert np.max(np.abs(wave - expected)) < 1e-3, line_name
 
 
 # A machine with no load behind a line: nothing flows until the far end is faulted.

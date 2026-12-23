@@ -67,7 +67,9 @@ def schema(reference: ModuleType) -> dict[str, Any]:
 @pytest.fixture(scope="module")
 def generated(reference: ModuleType, schema: dict[str, Any]) -> dict[str, str]:
     """The Reference pages, by path under ``docs/``, rendered from the live code."""
-    pages: dict[str, str] = reference.render_pages(schema, reference.build_cli_group())
+    pages: dict[str, str] = reference.render_pages(
+        schema, reference.build_cli_group(), reference.build_analyses()
+    )
     return pages
 
 
@@ -889,3 +891,29 @@ def test_the_command_line_reference_does_not_print_the_home_directory(
     page = generated[reference.CLI_PAGE]
     assert str(Path.home()) not in page
     assert "`~/.tensa/cases`" in page
+
+
+def test_the_analyses_reference_has_every_analysis_with_its_engines_and_options(
+    reference: ModuleType, generated: dict[str, str]
+) -> None:
+    from tensa.engines.registry import ENGINE_NAMES
+
+    page = generated[reference.ANALYSES_PAGE]
+    analyses, engine_options = reference.build_analyses()
+    assert set(ENGINE_NAMES) == set(reference.ENGINE_TITLES)
+    assert {need for item in analyses for need in item.needs} <= set(reference.NEEDS)
+    for item in analyses:
+        (section,) = re.findall(
+            rf"^## [^\n]* \{{ #{re.escape(item.routine)} \}}\n(.*?)(?=^## |\Z)",
+            page,
+            re.MULTILINE | re.DOTALL,
+        )
+        assert f"`{item.routine}`" in section
+        titles = [reference.ENGINE_TITLES[name] for name in item.engines]
+        assert f"- Engines: {', '.join(titles)}\n" in section, item.routine
+        for option in item.options:
+            assert f"| `{option.name}` | every one |" in section, (item.routine, option.name)
+        for name in item.engines:
+            for option in engine_options.get((name, item.routine), ()):
+                row = f"| `{option.name}` | {reference.ENGINE_TITLES[name]} |"
+                assert row in section, (item.routine, name, option.name)

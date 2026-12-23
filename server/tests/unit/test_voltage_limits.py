@@ -197,6 +197,20 @@ def test_ac_opf_without_limits_refuses_then_takes_the_request(engine: str, tmp_p
     assert _run(engine, tmp_path, document, {"network_model": "dc"})["converged"]
 
 
+@ENGINES
+def test_ac_opf_of_a_case_with_no_rating_is_that_of_a_rating_nothing_reaches(
+    engine: str, tmp_path: Path
+) -> None:
+    document = _opf_document()
+    unrated = _run(engine, tmp_path, document, {"network_model": "ac"})
+    document["lines"][0]["rate_a_mva"] = 5000.0
+    rated = _run(engine, tmp_path, document, {"network_model": "ac"})
+    assert unrated["converged"] and rated["converged"]
+    for key in ("bus:1", "bus:2"):
+        assert _voltage(unrated, key) == pytest.approx(_voltage(rated, key), abs=1e-3)
+    assert unrated["objective_usd_h"] == pytest.approx(rated["objective_usd_h"], rel=1e-5)
+
+
 def test_the_cases_limits_come_before_the_requests() -> None:
     document = _opf_document(maximum=0.95)
     del document["buses"][0]["v_max_pu"]

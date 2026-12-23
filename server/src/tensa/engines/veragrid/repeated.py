@@ -16,10 +16,15 @@ from typing import Any
 import numpy as np
 
 from tensa.engines.case_doc import CaseDocument
-from tensa.engines.distributed_slack import islands
 from tensa.engines.loading import loading_pct
+from tensa.engines.veragrid.grid import drop_empty_references
 from tensa.engines.veragrid.keymap import KeyMap
-from tensa.engines.veragrid.static import _number, _positions, _rate
+from tensa.engines.veragrid.static import (
+    _number,
+    _positions,
+    _rate,
+    islands_without_reference,
+)
 
 #: The largest mismatch of a solved power flow, in per unit of the system base.
 TOLERANCE_PU = 1.0e-10
@@ -84,7 +89,7 @@ class RepeatedPowerFlow:
         self.branches = grid.get_branches()
         self.branch_keys = _positions(self.branches, keys.branches)
         self.rates = [_rate(branch) for branch in self.branches]
-        self._without_unit = [key for key, _bus in self._drop_empty_references()]
+        drop_empty_references(grid)
         self.network = self._compile()
         self._scaled = (1.0, False)
         self._place = {key: i for i, key in enumerate(self.branch_keys)}
@@ -106,17 +111,6 @@ class RepeatedPowerFlow:
 
         return compile_numerical_circuit_at(self.grid)
 
-    def _drop_empty_references(self) -> list[tuple[str, Any]]:
-        """A reference bus is a source for VeraGrid with or without a unit in service. One
-        without holds nothing here, so no power comes from a unit the case does not have."""
-        supplied = {id(unit.bus) for unit in self.grid.get_generators() if unit.active}
-        dropped = []
-        for key, bus in zip(self.bus_keys, self.grid.buses, strict=True):
-            if bus.is_slack and id(bus) not in supplied:
-                bus.is_slack = False
-                dropped.append((key, bus))
-        return dropped
-
     @contextmanager
     def without(self, key: str | None) -> Iterator[None]:
         """One branch or unit out of service for as long as the block runs."""
@@ -134,7 +128,7 @@ class RepeatedPowerFlow:
             # decides as it compiles.
             unit, whole = self._units[key], self.network
             unit.active = False
-            dropped = self._drop_empty_references()
+            dropped = drop_empty_references(self.grid)
             try:
                 self.network = self._compile()
                 self.scale(self._scaled[0], generation_follows=self._scaled[1])
@@ -143,7 +137,7 @@ class RepeatedPowerFlow:
             finally:
                 self.network = whole
                 unit.active = True
-                for _key, bus in dropped:
+                for bus in dropped:
                     bus.is_slack = True
         else:
             yield
@@ -261,29 +255,7 @@ class RepeatedPowerFlow:
 
     def notes(self) -> list[str]:
         """What VeraGrid does with the parts of the case that have no reference bus."""
-        held = {
-            bus.number
-            for bus in self.document.buses
-            if bus.type == "ref" and bus.key not in self._without_unit
-        }
-        part = islands(self.document)
-        with_reference = {part[number] for number in held}
-        records = {bus.number: bus for bus in self.document.buses}
-        carried: dict[int, str] = {}
-        for unit in self.document.generators:
-            bus = records[unit.bus]
-            if (
-                unit.in_service
-                and bus.in_service
-                and bus.type == "pv"
-                and part[unit.bus] not in with_reference
-            ):
-                carried.setdefault(part[unit.bus], bus.key)
-        return [
-            f"The island of {key} has no reference bus with a unit in service: VeraGrid lets a "
-            "unit there that holds a voltage meet its balance."
-            for key in carried.values()
-        ]
+        return islands_without_reference(self.document)
 
 
 __all__ = ["TOLERANCE_PU", "RepeatedPowerFlow", "Solved"]

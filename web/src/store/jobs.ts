@@ -346,7 +346,8 @@ function mergeEnvelope(envelope: JobEventEnvelope, existing?: JobRecord): JobRec
     status: envelope.status,
     started_at: envelope.started_at ?? now,
     updated_at: envelope.updated_at ?? now,
-    can_cancel: envelope.can_cancel ?? false,
+    // A transition does not say it; an analysis can be stopped while it runs.
+    can_cancel: envelope.can_cancel ?? envelope.kind === 'analysis',
     request_summary: envelope.request_summary ?? {},
     repeated_count: envelope.repeated_count ?? 0,
   };

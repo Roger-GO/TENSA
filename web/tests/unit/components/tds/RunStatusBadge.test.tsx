@@ -116,7 +116,7 @@ describe('<RunStatusBadge />', () => {
     seedRun({ state: 'done', tCurrent: 5, tf: 5, converged: true });
     render(<RunStatusBadge />);
     expect(screen.getByTestId('tds-run-status-badge').getAttribute('title')).toContain(
-      'Open Analysis, then Plot',
+      'Open Plot in the Results bar',
     );
   });
 
