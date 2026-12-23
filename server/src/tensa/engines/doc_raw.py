@@ -12,6 +12,7 @@ from pathlib import Path
 from tensa.engines.case_doc import (
     BusRecord,
     CaseDocument,
+    CaseDocumentError,
     GeneratorRecord,
     TransformerRecord,
     system_base,
@@ -55,7 +56,7 @@ def _transformer_lines(
     reconstructs the same device without a conversion through the bus bases.
     """
     if transformer.x_pu is None:
-        raise ValueError(f"transformer {transformer.key} has no reactance")
+        raise CaseDocumentError(f"transformer {transformer.key} has no reactance")
     from_bus = buses[transformer.from_bus]
     to_bus = buses[transformer.to_bus]
     rate = transformer.rate_mva if transformer.rate_mva is not None else base_mva
@@ -330,7 +331,7 @@ def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
     lines.append("0 / END OF GENERATOR DATA, BEGIN BRANCH DATA")
     for line in document.lines:
         if line.x_pu is None:
-            raise ValueError(f"line {line.key} has no reactance")
+            raise CaseDocumentError(f"line {line.key} has no reactance")
         lines.append(
             _branch_line(
                 (line.from_bus, line.to_bus, line.ckt),

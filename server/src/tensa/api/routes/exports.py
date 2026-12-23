@@ -19,6 +19,7 @@ from tensa.api.schemas.exports import (
 from tensa.core.errors import EngineUnavailableError
 from tensa.core.session import SessionExpiredError, SessionManager, WorkerError
 from tensa.core.session.side import SideSessionsFullError
+from tensa.engines.case_doc import CaseDocumentError
 from tensa.engines.export_formats import EXPORT_FORMATS, ExportFormat, export_format
 from tensa.security.paths import WorkspacePathError, open_workspace_file_for_write
 
@@ -119,6 +120,8 @@ async def export_open_case(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except WorkerError as exc:
         raise map_worker_error(exc) from exc
+    except CaseDocumentError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except (FileExistsError, EngineUnavailableError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except SideSessionsFullError as exc:

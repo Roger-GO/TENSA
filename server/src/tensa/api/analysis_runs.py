@@ -8,6 +8,7 @@ engine package; the engines run in their own worker processes.
 
 from __future__ import annotations
 
+import asyncio
 import math
 import time
 from collections.abc import Callable, Mapping
@@ -29,6 +30,13 @@ from tensa.engines import routine_unavailable_reason
 from tensa.engines.analyses import analysis
 from tensa.engines.andes.case_doc import CONVERTER_MODELS
 from tensa.engines.capabilities import engine_capabilities
+from tensa.engines.case_doc import CaseDocument
+from tensa.engines.exchange_names import (
+    names_by_handle,
+    names_in_file,
+    renamed,
+    reversed_names,
+)
 from tensa.engines.ops import HOME_ENGINES
 from tensa.engines.results_doc import (
     EngineBlock,
@@ -153,6 +161,13 @@ def _opf_arguments(options: Mapping[str, Any], load_model: str | None) -> dict[s
     )
 
 
+def _veragrid_opf(options: Mapping[str, Any], load_model: str | None) -> dict[str, Any]:
+    own = ("quadratic_costs", "losses", "tolerance", "max_iterations")
+    return _opf_arguments(options, load_model) | _without_none(
+        {name: options.get(name) for name in own}
+    )
+
+
 def _short_circuit_arguments(
     options: Mapping[str, Any], load_model: str | None
 ) -> dict[str, Any]:
@@ -188,7 +203,7 @@ _OPERATIONS: dict[tuple[str, str], _Operation] = {
     ("veragrid", "tds"): _Operation("run_tds", _veragrid_tds),
     ("sienna", "opf"): _Operation("run_dispatch", _sienna_opf),
     ("pandapower", "opf"): _Operation("run_opf", _opf_arguments),
-    ("veragrid", "opf"): _Operation("run_opf", _opf_arguments),
+    ("veragrid", "opf"): _Operation("run_opf", _veragrid_opf),
     ("pandapower", "short_circuit"): _Operation("run_short_circuit", _short_circuit_arguments),
     ("veragrid", "short_circuit"): _Operation("run_short_circuit", _short_circuit_arguments),
     ("sienna", "matrices"): _Operation("network_matrix", _matrix_arguments),
@@ -600,8 +615,33 @@ async def load_side_case(
         if files.exchanged:
             wrote = "matpower_notes" if str(files.arguments.get("path", "")).endswith(".m") else "notes"
             side.notes = [*(str(note) for note in exchange.get(wrote, [])), *side.notes]
+        side.names = await _names_of_side(manager, home_id, engine, files, exchange, side)
         side.loaded = files.mark
     return list(side.notes)
+
+
+async def _names_of_side(
+    manager: SessionManager,
+    home_id: str,
+    engine: str,
+    files: _CaseFiles,
+    exchange: Mapping[str, Any],
+    side: Any,
+) -> dict[str, str]:
+    """What the side session calls the elements that have another key in the open case.
+
+    An engine that is given the case document keeps its keys, and so does the one that
+    reads the open case's own files.
+    """
+    path = files.arguments.get("path")
+    if files.op != "load_case" or path == exchange.get("case_path"):
+        return {}
+    if path in (exchange["raw"], exchange.get("matpower")):
+        document = CaseDocument.model_validate(exchange["document"])
+        return await asyncio.to_thread(names_in_file, document, str(path))
+    return names_by_handle(
+        await _home_keys(manager, home_id), await _home_keys(manager, side.session_id)
+    )
 
 
 def _acting(
@@ -721,6 +761,19 @@ async def _invoke(
     return finite_json(await manager.invoke(session_id, op, args, timeout=timeout))
 
 
+def _as_the_case_names_it(
+    document: ResultsDocument, notes: list[str], names: Mapping[str, str]
+) -> tuple[ResultsDocument, list[str]]:
+    """The answer with the open case's keys in place of the engine's own."""
+    if not names:
+        return document, notes
+    back = reversed_names(names)
+    whole = document.model_dump(mode="python", by_alias=True)
+    # The study is as it was asked, in the open case's keys already.
+    told = {name: value if name == "study" else renamed(value, back) for name, value in whole.items()}
+    return ResultsDocument.model_validate(told), [renamed(note, back) for note in notes]
+
+
 async def _document_for_run(
     manager: SessionManager,
     engine: str,
@@ -736,6 +789,7 @@ async def _document_for_run(
         request.engine_options.get(engine, {}),
         request.load_model,
     )
+    args = renamed(args, side.names)
     study: dict[str, Any] = {
         "routine": request.routine,
         "options": request.options,
@@ -746,6 +800,10 @@ async def _document_for_run(
     keys: list[dict[str, Any]] = []
     if request.routine == "tds":
         acting, notes = _acting(request, exchange)
+        in_engine = [
+            Disturbance.model_validate(renamed(item.model_dump(mode="json"), side.names))
+            for item in acting
+        ]
         told = [item.model_dump(mode="json", exclude_none=True) for item in acting]
         study["disturbances"] = told
         if engine in HOME_ENGINES:
@@ -753,7 +811,7 @@ async def _document_for_run(
                 manager,
                 engine,
                 side.session_id,
-                acting,
+                in_engine,
                 request.load_model or "impedance",
                 alone=True,
             )
@@ -886,6 +944,7 @@ async def run_on_engine(
             try:
                 notes.extend(await load_side_case(manager, home_id, engine, request, exchange, side))
                 document, said = await _document_for_run(manager, engine, request, exchange, side)
+                document, said = _as_the_case_names_it(document, said, side.names)
                 notes.extend(said)
             finally:
                 if spends_system:
@@ -901,6 +960,8 @@ async def run_on_engine(
         }
     except Exception as exc:  # noqa: BLE001 - one engine's failure is an outcome beside the others
         problem = _problem(exc)
+        if side is not None:
+            problem = renamed(problem, reversed_names(side.names))
     return EngineAnalysisOutcome(
         engine=engine,
         ran=document is not None,
