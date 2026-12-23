@@ -23,8 +23,8 @@ CASES = Path(__file__).parents[3] / "src/tensa/examples/cases"
 # Buses 1, 2 and 3 in a ring of three equal reactances, the one from 1 to 3 rated.
 RATED_MW = 45.0
 X_PU = 0.1
-# What VeraGrid takes a MWh not served and a MWh over a rating to cost.
-NOT_SERVED, OVERLOAD = 1200.0, 100.0
+# What a MWh not served and a MWh over a rating cost when a request gives no price.
+NOT_SERVED, OVERLOAD = 1200.0, 120000.0
 LOAD_MW = {2: 20.0, 3: 60.0}
 FIXED_USD_H = 7.0
 

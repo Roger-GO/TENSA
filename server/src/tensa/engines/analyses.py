@@ -288,6 +288,27 @@ def _network_missing(document: CaseDocument) -> Missing | None:
     return None
 
 
+def _reference_missing(document: CaseDocument) -> Missing | None:
+    """No engine solves a network that nothing holds the angle and the balance of."""
+    running = {unit.bus for unit in document.generators if unit.in_service}
+    references = [bus for bus in document.buses if bus.type == "ref"]
+    if any(bus.in_service and bus.number in running for bus in references):
+        return None
+    if not references:
+        detail = "The case has no reference bus. Add a slack generator."
+    else:
+        named = ", ".join(bus.key for bus in references[:5])
+        detail = (
+            f"No reference bus has a generator in service ({named}). Put one in service or add "
+            "a slack generator."
+        )
+    return Missing("network", detail)
+
+
+#: The analyses that read the case and solve nothing, so they need no reference bus.
+_WITHOUT_REFERENCE = frozenset({"matrices", "topology", "diagnostic", "inputs_analysis"})
+
+
 def _dynamics_missing(document: CaseDocument) -> Missing | None:
     """A machine or plant record must belong to a generator in service."""
     units = {generator.key for generator in document.generators if generator.in_service}
@@ -383,6 +404,9 @@ def readiness(document: CaseDocument) -> list[Readiness]:
             for need in item.needs
             if (problem := checks[need](document)) is not None
         )
+        if not missing and item.routine not in _WITHOUT_REFERENCE:
+            unheld = _reference_missing(document)
+            missing = () if unheld is None else (unheld,)
         answer.append(
             Readiness(
                 routine=item.routine,
