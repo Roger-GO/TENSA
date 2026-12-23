@@ -14,7 +14,7 @@ import numpy as np
 
 from tensa.engines.loading import loading_pct
 from tensa.engines.routines import Answer
-from tensa.engines.veragrid.routines.contingency import _bridges
+from tensa.engines.veragrid.grid import splitting_branches
 from tensa.engines.veragrid.static import _positions, _rate, newton_options
 
 _METHOD = (
@@ -65,7 +65,7 @@ def _driver(grid: Any, options: dict[str, Any]) -> Any:
             A branch that is past it with nothing out has a second entry for the worst outage.
             """
             branches = self.solved_grid.get_branches()
-            split = _bridges(self.solved_grid)
+            split = splitting_branches(self.solved_grid)
             taken = np.array(
                 [i for i, item in enumerate(branches) if item.active and id(item) not in split],
                 dtype=int,
@@ -186,7 +186,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         "nothing out is listed once more, for the worst outage, if one makes it worse.",
         "What an outage does to the voltages and the reactive power is not counted.",
     ]
-    split = len(_bridges(grid))
+    split = len(splitting_branches(grid))
     if split:
         notes.append(
             f"The loss of any of {split} branches would split the network, and is not among the "
