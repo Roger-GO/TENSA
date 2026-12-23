@@ -341,7 +341,9 @@ describe('a node React Flow has measured', () => {
     expect(onVerticalFace || onHorizontalFace).toBe(true);
     // The size goes back to React Flow with the node, so it measures it once.
     expect(node('load-PQ').measured).toEqual({ width: 80, height: 30 });
-    expect(hinted.measured).toBeUndefined();
+    // Until then the field is there and empty: without it React Flow forgets
+    // the handles of the node (`SldCanvasMeasured.test.tsx`).
+    expect(hinted.measured).toEqual({});
   });
 
   it('redraws nothing for a measurement that changes nothing', async () => {
