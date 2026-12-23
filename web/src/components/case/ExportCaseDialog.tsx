@@ -42,6 +42,15 @@ function refusalMessage(error: Error): string {
   return error.message;
 }
 
+/**
+ * The files of that name that are there, out of the server's refusal. Null for a 409
+ * of another kind (an engine that is not installed), which replacing does not answer.
+ */
+function filesInTheWay(error: Error): string | null {
+  if (!(error instanceof ProblemDetailsError) || error.status !== 409) return null;
+  return /^(.+) already there;/.exec(error.detail ?? '')?.[1] ?? null;
+}
+
 /** Write the open case into the workspace in a format another engine reads. */
 export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) {
   const selection = useCaseStore((s) => s.selection);
@@ -96,12 +105,9 @@ export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) 
         setResult(response);
       },
       onError: (cause) => {
-        if (cause instanceof ProblemDetailsError && cause.status === 409 && !overwrite) {
-          setConflict(name);
-          return;
-        }
-        setConflict(null);
-        setError(refusalMessage(cause));
+        const inTheWay = overwrite ? null : filesInTheWay(cause);
+        setConflict(inTheWay);
+        if (inTheWay === null) setError(refusalMessage(cause));
       },
     });
   };
@@ -109,6 +115,7 @@ export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        className="flex max-h-[calc(100dvh-2rem)] flex-col"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           filenameInput.current?.focus();
@@ -119,13 +126,18 @@ export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) 
         <DialogDescription className="mt-2">
           Writes the case as it is now into the workspace. The case you have open is not changed.
         </DialogDescription>
+        {/* The formats scroll; the name and the buttons stay in view under them. */}
         <form
+          className="flex min-h-0 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
             submit(false);
           }}
         >
-          <fieldset className="mt-4 flex flex-col gap-3">
+          <fieldset
+            data-testid="export-formats"
+            className="mt-4 flex min-h-24 flex-col gap-3 overflow-y-auto"
+          >
             <legend className="text-muted-foreground text-xs font-medium">Format</legend>
             {formatsQuery.isLoading ? (
               <p className="text-muted-foreground text-sm">Reading the export formats...</p>
@@ -196,7 +208,7 @@ export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) 
             ))}
           </fieldset>
 
-          <label className="mt-4 flex flex-col gap-1">
+          <label className="mt-4 flex shrink-0 flex-col gap-1">
             <span className="text-muted-foreground text-xs font-medium">
               Filename (without extension)
             </span>
@@ -234,7 +246,11 @@ export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) 
             </div>
           ) : null}
           {result !== null ? (
-            <div role="status" className="mt-4 text-sm" data-testid="export-result">
+            <div
+              role="status"
+              className="mt-4 max-h-40 shrink-0 overflow-y-auto text-sm"
+              data-testid="export-result"
+            >
               <p>Wrote {result.files.join(', ')}.</p>
               <p className="mt-2 font-medium">The file leaves these out</p>
               <ul className="list-disc pl-5" data-testid="export-notes">
@@ -245,7 +261,7 @@ export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) 
             </div>
           ) : null}
 
-          <DialogFooter className="mt-4">
+          <DialogFooter className="mt-4 shrink-0">
             {conflict !== null ? (
               <>
                 <Button

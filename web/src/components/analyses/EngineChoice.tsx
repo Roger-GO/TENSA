@@ -2,6 +2,7 @@
 import { useId } from 'react';
 import type { AnalysisEngine } from '@/api/analysisTypes';
 import { Button } from '@/components/ui/button';
+import { ClampedText } from '@/components/ui/ClampedText';
 import { engineLabel } from '@/lib/engines';
 import { toast } from '@/lib/toast';
 import { installCommandIn, onlyInSession } from './options';
@@ -73,14 +74,19 @@ export function EngineChoice({
               </span>
             </div>
             {!installed && reason !== null ? (
-              <div className="text-muted-foreground ml-5 flex flex-wrap items-center gap-1 text-[11px]">
-                <span className="break-words">{reason}</span>
+              <div className="text-muted-foreground ml-5 flex min-w-0 items-center gap-1 text-[11px]">
+                <ClampedText
+                  text={reason}
+                  className="truncate"
+                  testId={`analysis-engine-reason-${engine}`}
+                  moreLabel={`Why ${engineLabel(engine)} is not available`}
+                />
                 {command !== null ? (
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-6 px-2"
+                    className="h-6 shrink-0 px-2"
                     aria-label={`Copy the install command of ${engineLabel(engine)}`}
                     onClick={() => void copyCommand(command)}
                   >

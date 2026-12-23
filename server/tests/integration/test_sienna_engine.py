@@ -299,7 +299,7 @@ async def test_engines_lists_sienna(world: World) -> None:
     assert sienna["ops"] == _SIENNA_OPS
     assert sienna["formats"] == {"read": ["psse-raw", "psse-dyr", "matpower"], "write": []}
     assert sienna["routines"] == ["matrices", "pflow", "eig", "tds", "dispatch", "uc", "sim"]
-    assert sienna["routine_options"]["tds"]["disturbances"] == ["branch_trip", "bus_fault", "gen_trip"]
+    assert sienna["routine_options"]["tds"]["disturbances"] == ["branch_trip", "branch_close", "bus_fault", "gen_trip", "load_step", "setpoint", "set"]
     assert sienna["routine_options"]["tds"]["streaming"] is True
     assert sienna["editing"] is True
     assert sienna["routine_options"]["edit"]["addable"] == ["load", "shunt"]
@@ -864,8 +864,7 @@ async def test_tds_batch_against_the_api(world: World) -> None:
     assert "angle_rel|bus:7" in names
     assert not [n for n in names if n.startswith("rotor_angle_rel|")]
 
-    # A Toggle that closes a branch is refused (the Julia module has no
-    # branch_close), and an Alter is refused naming what the engine takes.
+    # An Alter is refused naming what the engine takes.
     resp = await c.post(
         f"/api/sessions/{sid}/disturbances",
         json={"disturbances": [{"kind": "alter", "model": "PQ", "dev_idx": "PQ_1", "src": "p0", "t": 1.0, "method": "*", "amount": 1.2}]},

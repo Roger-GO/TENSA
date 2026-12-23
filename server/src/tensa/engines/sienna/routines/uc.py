@@ -110,7 +110,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     for record in document.generators:
         if not record.in_service:
             rows.extend(
-                {"key": record.key, "step": step + 1, "on": False, "p_mw": 0.0}
+                {"key": record.key, "step": step, "on": False, "p_mw": 0.0}
                 for step in range(steps)
             )
             lines[record.key] = [0.0] * steps
@@ -123,7 +123,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         rows.extend(
             {
                 "key": record.key,
-                "step": step + 1,
+                "step": step,
                 "on": bool(generator.on[step]),
                 "p_mw": float(generator.p_mw[step]),
             }

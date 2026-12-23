@@ -15,7 +15,7 @@ from tensa.core.errors import ElementValidationError
 from tensa.engines.loading import loading_pct
 from tensa.engines.routines import Answer
 from tensa.engines.veragrid.keymap import KeyMap
-from tensa.engines.veragrid.static import _positions, _rate
+from tensa.engines.veragrid.static import _positions, _rate, newton_options
 
 _METHOD = (
     "VeraGrid's Newton power flow is solved after every stage, and each branch loaded past the "
@@ -70,7 +70,7 @@ class _Network:
         import VeraGridEngine as vg
 
         try:
-            result = vg.power_flow(self.grid, vg.PowerFlowOptions())
+            result = vg.power_flow(self.grid, newton_options())
         except (ValueError, RuntimeError, ArithmeticError, IndexError) as exc:
             raise _NoSolution(str(exc)) from exc
         voltage = np.abs(np.asarray(result.voltage))

@@ -38,6 +38,7 @@ function resetUi() {
 function siennaEngines(): EngineList {
   const andes: EngineCapabilities = {
     name: 'andes',
+    home: true,
     available: true,
     unavailable_reason: null,
     versions: {},
@@ -48,6 +49,7 @@ function siennaEngines(): EngineList {
   };
   const sienna = {
     name: 'sienna',
+    home: true,
     available: true,
     unavailable_reason: null,
     versions: {},

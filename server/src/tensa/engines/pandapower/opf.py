@@ -1,0 +1,205 @@
+"""The optimal power flow of pandapower on a case: its data, its limits, one solve.
+
+What pandapower's own functions would answer otherwise:
+
+- ``runopp`` holds the current of a branch, at 1 pu voltage, to its rating. The rating is in
+  MVA, and so is the loading this program reports, so the apparent power is limited here. That
+  way of pandapower 3.5 stops at an attribute scipy no longer has, which ``_hermitian`` lends it.
+- It has no curve that mixes a quadratic unit with a piecewise one, and leaves the cost at the
+  first point of a piecewise curve out. The first is refused, and the cost is worked out from
+  the curves of the case at the dispatch.
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import replace
+from typing import Any
+
+import numpy as np
+
+from tensa.core.errors import ElementValidationError
+from tensa.engines.costs import convex_polynomial, convex_segments, dispatch_cost
+from tensa.engines.pandapower.network import BuiltNetwork
+from tensa.engines.voltage_limits import opf_voltage_limits
+
+
+def _check(built: BuiltNetwork) -> None:
+    missing, crossed, curved, piecewise = [], [], [], []
+    for unit in built.document.generators:
+        if not unit.in_service:
+            continue
+        op = unit.op
+        if op is None or op.cost is None or op.p_min_mw is None or op.p_max_mw is None:
+            missing.append(unit.key)
+            continue
+        low, high = unit.q_min_mvar, unit.q_max_mvar
+        if low is not None and high is not None and low > high:
+            crossed.append(unit.key)
+        if op.cost.kind == "piecewise":
+            convex_segments(unit)
+            piecewise.append(unit.key)
+        elif convex_polynomial(unit)[0] != 0.0:
+            curved.append(unit.key)
+    if missing:
+        raise ElementValidationError(
+            "an OPF needs active-power limits and a cost on every generator in service; "
+            "missing on " + _named(missing)
+        )
+    if crossed:
+        raise ElementValidationError(
+            f"the lower reactive limit of these generators is above the upper one: {_named(crossed)}"
+        )
+    if curved and piecewise:
+        raise ElementValidationError(
+            "pandapower's OPF does not take piecewise linear costs together with quadratic ones; "
+            f"piecewise: {_named(piecewise)}; quadratic: {_named(curved)}"
+        )
+    if not any(row.table == "ext_grid" and row.in_service for row in built.generators):
+        raise ElementValidationError(
+            "an OPF needs a reference bus with a generator in service; the case has none"
+        )
+
+
+def _named(keys: list[str]) -> str:
+    more = f" and {len(keys) - 5} more" if len(keys) > 5 else ""
+    return ", ".join(keys[:5]) + more
+
+
+def _put_costs(built: BuiltNetwork) -> None:
+    import pandapower as pp
+
+    units = {unit.key: unit for unit in built.document.generators if unit.in_service}
+    rows = [row for row in built.generators if row.key in units]
+    kinds = {row.key: op.cost.kind for row in rows if (op := units[row.key].op) and op.cost}
+    linear = "piecewise" in kinds.values()
+    for row in rows:
+        unit = units[row.key]
+        if kinds[row.key] == "piecewise":
+            points = [list(segment) for segment in convex_segments(unit)]
+            pp.create_pwl_cost(built.net, row.index, row.table, points)
+            continue
+        c2, c1, c0 = convex_polynomial(unit)
+        if linear:
+            # pandapower makes the line itself otherwise, between the unit's limits, and
+            # divides by zero where they are the same.
+            pp.create_pwl_cost(built.net, row.index, row.table, [[0.0, 1.0, c1]])
+        else:
+            pp.create_poly_cost(
+                built.net,
+                row.index,
+                row.table,
+                cp2_eur_per_mw2=c2,
+                cp1_eur_per_mw=c1,
+                cp0_eur=c0,
+            )
+
+
+@contextmanager
+def _hermitian() -> Iterator[None]:
+    """Give the branch matrix of the second derivatives its ``H``, for one solve."""
+    from pandapower.pypower import d2ASbr_dV2 as module
+    from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
+
+    class WithHermitian(csr_matrix):  # type: ignore[misc]
+        @property
+        def H(self) -> Any:  # noqa: N802 - scipy's own name for it
+            return self.conj().T
+
+    own = module.d2Sbr_dV2
+    module.d2Sbr_dV2 = lambda ends, matrix, voltage, weight: own(
+        ends, WithHermitian(matrix), voltage, weight
+    )
+    try:
+        yield
+    finally:
+        module.d2Sbr_dV2 = own
+
+
+class OptimalPowerFlow:
+    """A case ready to be dispatched, at its own loads or at a multiple of them.
+
+    The network is a copy, so the one the session holds keeps its state.
+    """
+
+    def __init__(
+        self,
+        built: BuiltNetwork,
+        network_model: str,
+        *,
+        v_min_pu: float | None = None,
+        v_max_pu: float | None = None,
+    ) -> None:
+        if network_model not in ("dc", "ac"):
+            raise ElementValidationError(
+                f"network_model must be 'dc' or 'ac', got {network_model!r}"
+            )
+        _check(built)
+        self.dc = network_model == "dc"
+        self.built = replace(built, net=copy.deepcopy(built.net))
+        self.notes: list[str] = []
+        net = self.built.net
+        if not self.dc:
+            limits, self.notes = opf_voltage_limits(built.document, v_min_pu, v_max_pu)
+            numbers = list(limits)
+            net.bus.loc[numbers, "min_vm_pu"] = [limits[bus][0] for bus in numbers]
+            net.bus.loc[numbers, "max_vm_pu"] = [limits[bus][1] for bus in numbers]
+        _put_costs(self.built)
+        for table in ("ext_grid", "gen", "sgen"):
+            for column in ("min_p_mw", "max_p_mw", "min_q_mvar", "max_q_mvar"):
+                if column not in net[table]:
+                    net[table][column] = math.nan  # which it takes for no limit
+        if any(load.zip and any(load.zip.p[:2] + load.zip.q[:2]) for load in built.document.loads):
+            self.notes.append(
+                "pandapower's OPF takes every load as constant power, also those that follow "
+                "the voltage."
+            )
+
+    def solve(self, factor: float = 1.0) -> str | None:
+        """Dispatch the units with every load times ``factor``; why not, when it cannot."""
+        import pandapower as pp
+        from pandapower.optimal_powerflow import OPFNotConverged
+
+        net = self.built.net
+        net.load["scaling"] = factor
+        try:
+            if self.dc:
+                pp.rundcopp(net, numba=False)
+            else:
+                with _hermitian():
+                    pp.runopp(net, calculate_voltage_angles=True, numba=False, OPF_FLOW_LIM=0)
+        except (OPFNotConverged, np.linalg.LinAlgError, RuntimeError) as exc:
+            return str(exc)
+        return None
+
+    def outputs(self) -> dict[str, float]:
+        """The active power in MW of every unit the last solution runs: not that of one on a
+        bus without a reference."""
+        net = self.built.net
+        angle = net.res_bus["va_degree"].to_dict()
+        found: dict[str, float] = {}
+        for table in ("ext_grid", "gen", "sgen"):
+            power = net[f"res_{table}"]["p_mw"].to_dict()
+            for row in self.built.generators:
+                if row.table == table and row.in_service and math.isfinite(angle[row.bus]):
+                    found[row.key] = float(power[row.index])
+        return found
+
+    def unsupplied(self) -> list[str]:
+        """The buses in service that the last solution leaves without a reference."""
+        angle = self.built.net.res_bus["va_degree"].to_dict()
+        return [
+            bus.key
+            for number, bus in self.built.buses.items()
+            if bus.in_service and bus.type != "isolated" and not math.isfinite(angle[number])
+        ]
+
+    def cost(self, outputs: dict[str, float]) -> float:
+        """What a dispatch costs, in $/h."""
+        return dispatch_cost(self.built.document, outputs)
+
+
+__all__ = ["OptimalPowerFlow"]

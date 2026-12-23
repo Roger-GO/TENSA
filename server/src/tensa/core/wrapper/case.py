@@ -9,7 +9,7 @@ import tempfile
 import zipfile
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 
 from tensa.core.case_events import CaseEvent, events_in_case
 from tensa.core.codegen_cache import wait_for_background_warm
@@ -33,6 +33,7 @@ from tensa.core.wrapper.topology import TopologyMixin
 if TYPE_CHECKING:
     from andes.system import System
 
+    from tensa.core.wrapper import Wrapper
     from tensa.engines.identity import CaseIdentity
 
 
@@ -343,11 +344,10 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
 
         - ``xlsx`` — ANDES native, via ``andes.io.xlsx.write``.
         - ``json`` — ANDES JSON, via ``andes.io.json.write``.
-        - ``raw`` — PSS/E v33, via the substrate's hand-rolled writer
-          (``tensa.core.psse_writer.write_raw``). ANDES 2.0 has no
-          built-in PSS/E writer; the substrate ships one for the
-          power-flow data (Bus, PQ, Shunt, PV/Slack, Line, 2W
-          transformer). A ``.raw`` holds no dynamic data, so the dynamic
+        - ``raw``: PSS/E v33, written from the case document
+          (``tensa.engines.doc_raw``), which is also what the other
+          engines read, with the voltages and outputs of the power flow
+          when one has converged. A ``.raw`` holds no dynamic data, so the dynamic
           models of the case are written beside it, same stem, as a
           ``.dyr`` (``tensa.core.dyr_writer.write_dyr``) when the System
           has a dynamic device the writer writes. The path of that file
@@ -433,20 +433,26 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
 
                 andes_json.write(ss, str(tmp_path), overwrite=True)
             elif format == "raw":
-                from tensa.core.psse_writer import write_raw
+                from tensa.engines.andes.case_doc import build_case_document
+                from tensa.engines.andes.exchange import at_operating_point, names_for_dyr
+                from tensa.engines.doc_raw import write_raw_document
 
-                write_raw(ss, str(tmp_path))
+                wrapper = cast("Wrapper", self)
+                document = at_operating_point(wrapper, build_case_document(wrapper))
+                notes = write_raw_document(document, tmp_path)
                 # The dynamics beside the network, same stem, when the
                 # System has a dynamic device the writer writes. Written
                 # and validated the way the .raw is: a temporary file,
                 # then moved into place, nothing exposed on failure.
                 dyr_tmp = tmp_path.with_suffix(".dyr")
-                dyr_report = write_dyr(ss, str(dyr_tmp))
+                dyr_report = write_dyr(ss, str(dyr_tmp), **names_for_dyr(wrapper, document))
                 dyr_skipped = [
                     f"{s.model} {s.idx} has no PSS/E reader entry and was not written"
                     for s in dyr_report.skipped
                 ]
                 dyr_notes = list(dyr_report.notes)
+                if dyr_report.records:
+                    notes = [n for n in notes if "holds no dynamic model records" not in n]
                 if dyr_report.records:
                     if not dyr_tmp.exists() or dyr_tmp.stat().st_size == 0:
                         raise CaseSaveError(

@@ -9,7 +9,7 @@ import numpy as np
 
 from tensa.engines.routines import Answer
 from tensa.engines.veragrid.keymap import KeyMap
-from tensa.engines.veragrid.static import _positions
+from tensa.engines.veragrid.static import _positions, newton_options
 
 _METHOD = (
     "VeraGrid's continuation Newton method with pseudo-arc-length steps raises the injections "
@@ -134,7 +134,6 @@ def _reactive_demand(grid: Any, keys: KeyMap) -> tuple[Any, Any]:
 
 def _trace(grid: Any, keys: KeyMap, base: Any, reference_buses: set[int], direction: str) -> _Path:
     """Follow one set of voltage-holding units past the nose, with no reactive limit."""
-    import VeraGridEngine as vg
     from VeraGridEngine.enumerations import CpfParametrization
     from VeraGridEngine.Simulations.ContinuationPowerFlow.continuation_power_flow_driver import (
         ContinuationPowerFlowDriver,
@@ -157,7 +156,7 @@ def _trace(grid: Any, keys: KeyMap, base: Any, reference_buses: set[int], direct
             Vbase=np.asarray(base.voltage),
             Starget=_target_injections(grid, keys, start, reference_buses, direction),
         ),
-        pf_options=vg.PowerFlowOptions(control_q=False),
+        pf_options=newton_options(control_q=False),
         scn_idx=0,
     )
     results = driver.run_at(t_idx=None)
@@ -240,7 +239,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     nose_found = False
     status = "nose reached"
     while True:
-        base = vg.power_flow(grid, vg.PowerFlowOptions(tolerance=1.0e-10))
+        base = vg.power_flow(grid, newton_options(tolerance=1.0e-10))
         if not bool(base.converged):
             if not loading:
                 return Answer(
