@@ -345,7 +345,9 @@ describe('a reload of a page on Sienna', () => {
     await waitFor(() => expect(createBodies()).toHaveLength(1));
     await settled();
     expect(createBodies()).toEqual([{ engine: 'sienna' }]);
-    expect(second.error).not.toHaveBeenCalled();
+    // Said, and nothing more: that there is no session.
+    expect(second.error).toHaveBeenCalledTimes(1);
+    expect(second.error.mock.calls[0]?.[0]).toBe('TENSA could not start a session');
     expect(second.session.useSessionStore.getState().engine).toBe('sienna');
     expect(kept.engine()).toBe('sienna');
     expect(kept.mark()).toMatchObject({ primaryPath: 'ieee14.raw', engine: 'sienna' });
@@ -600,7 +602,8 @@ describe('an engine the server does not know in what the tab kept', () => {
     const p = await page();
     await waitFor(() => expect(createBodies()).toHaveLength(1));
     await settled();
-    expect(p.error).not.toHaveBeenCalled();
+    expect(p.error).toHaveBeenCalledTimes(1);
+    expect(p.error.mock.calls[0]?.[0]).toBe('TENSA could not start a session');
     expect(kept.engine()).toBe('sienna');
     expect(kept.mark()).toMatchObject({ engine: 'sienna' });
   });

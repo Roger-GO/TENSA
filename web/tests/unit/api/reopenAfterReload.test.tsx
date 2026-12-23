@@ -234,6 +234,27 @@ describe('useReopenAfterReload', () => {
     });
   });
 
+  it('leaves it to the case the user picked while the page waited for its session', async () => {
+    reloaded(ON_FILE, null);
+    // What a pick of another case sets until there is a session (`lib/openCase.ts`).
+    act(() => useCaseStore.getState().setLoadingPath('kundur.xlsx'));
+    act(() => useSessionStore.getState().setSessionId(parseSessionId('s-new')));
+    await settled();
+    expect(sent()).toEqual([]);
+    expect(useCaseStore.getState().loadingPath).toBe('kundur.xlsx');
+    expect(useReloadedCaseStore.getState().closed).toBeNull();
+  });
+
+  it('does not say a case is loading when the server gave the page no session', () => {
+    reloaded(ON_FILE, null);
+    expect(useCaseStore.getState().loadingPath).toBe('ieee14.raw');
+    act(() => useSessionStore.getState().setStartFailed('No room.'));
+    expect(useCaseStore.getState().loadingPath).toBeNull();
+    // A session asked for again brings it back.
+    act(() => useSessionStore.getState().setStartFailed(null));
+    expect(useCaseStore.getState().loadingPath).toBe('ieee14.raw');
+  });
+
   it('waits for the session, and says meanwhile which case is on its way back', async () => {
     reloaded({ primaryPath: 'ieee14.raw', addfiles: [] }, null);
     // Not "No case loaded", which is what a first visit reads.

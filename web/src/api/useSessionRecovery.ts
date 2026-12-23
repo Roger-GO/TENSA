@@ -113,6 +113,7 @@ import { hasUnsavedEdits, useEditJournalStore } from '@/store/editJournal';
 import { isOnFile, useReloadedCaseStore } from '@/store/reloadedCase';
 import { DEFAULT_ENGINE, engineLabel } from '@/lib/engines';
 import { baseName } from '@/lib/paths';
+import { pageIsLeaving } from '@/lib/pageLeaving';
 import { toast } from '@/lib/toast';
 import { RELOADED } from './useReopenAfterReload';
 
@@ -175,6 +176,33 @@ export function resetRecoveryLogger(): void {
 function reasonOf(err: unknown): string {
   if (err instanceof ProblemDetailsError) return err.detail ?? err.message;
   return err instanceof Error ? err.message : String(err);
+}
+
+const NOT_STARTED_TOAST_ID = 'session-not-started';
+
+/**
+ * The server gave the page no session. Without this the page looked ready, and
+ * every click on a case did nothing. The notice stays until a session is there.
+ */
+function sessionNotStarted(err: unknown): void {
+  const full = err instanceof ProblemDetailsError && err.status === 429;
+  const reason = full
+    ? 'The server has as many sessions open as it takes.'
+    : err instanceof ProblemDetailsError
+      ? reasonOf(err)
+      : 'The server did not answer.';
+  useSessionStore.getState().setStartFailed(reason);
+  toast.error('TENSA could not start a session', {
+    id: NOT_STARTED_TOAST_ID,
+    description: full
+      ? `${reason} Close another TENSA tab, then try again. The --max-sessions option of tensa serve allows more.`
+      : `${reason} No case can be opened until it does.`,
+    duration: Infinity,
+    action: {
+      label: 'Try again',
+      onClick: () => useSessionStore.getState().setStartFailed(null),
+    },
+  });
 }
 
 /** True from the first step of a switch until its release has an answer. */
@@ -267,6 +295,7 @@ export function useSessionRecovery(): void {
   const sessionId = useSessionStore((s) => s.sessionId);
   const clearRecoveryInProgress = useSessionStore((s) => s.clearRecoveryInProgress);
   const markRecoveryFailed = useSessionStore((s) => s.markRecoveryFailed);
+  const startFailed = useSessionStore((s) => s.startFailed);
   const hardReset = useSessionStore((s) => s.hardReset);
   const caseSelection = useCaseStore((s) => s.selection);
   const createSession = useCreateSession();
@@ -435,6 +464,8 @@ export function useSessionRecovery(): void {
     // observer with the new attempt's result.
     if (sessionId !== null) return;
     if (recoveryFailed) return;
+    // The server refused one: the user asks again (`sessionNotStarted`).
+    if (startFailed !== null) return;
     const now = Date.now();
     if (now - lastCreateAttemptRef.current < CREATE_DEBOUNCE_MS) return;
     lastCreateAttemptRef.current = now;
@@ -442,7 +473,7 @@ export function useSessionRecovery(): void {
     // ``createSession`` excluded from deps for the same reason as above.
     // The dep array tracks the gate's primitive inputs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, recoveryFailed, recoveryInProgress]);
+  }, [sessionId, recoveryFailed, recoveryInProgress, startFailed]);
 
   // ---- (8) Engine switch: a refused create, and the session that lands -----
   //
@@ -465,10 +496,14 @@ export function useSessionRecovery(): void {
   // them).
   const createError = createSession.error;
   const createIsError = createSession.isError;
+  /** Whether the notice that there is no session is on screen. */
+  const saidNotStartedRef = useRef(false);
   useEffect(() => {
     const store = useSessionStore.getState();
     if (sessionId !== null) {
       if (store.previousEngine !== null) store.setPreviousEngine(null);
+      if (saidNotStartedRef.current) toast.dismiss(NOT_STARTED_TOAST_ID);
+      saidNotStartedRef.current = false;
       return;
     }
     if (!createIsError || createError === null) return;
@@ -483,9 +518,21 @@ export function useSessionRecovery(): void {
       // recovery that is refused is left to the recovery's own failure, since
       // the case it holds would be reloaded into the fallback session.
       const refused = store.engine;
-      if (refused === null || refused === DEFAULT_ENGINE || store.recoveryInProgress) return;
-      if (!(createError instanceof ProblemDetailsError)) return;
-      if (createError.status !== 409 && createError.status !== 422) return;
+      if (store.recoveryInProgress) return;
+      const engineRefused =
+        refused !== null &&
+        refused !== DEFAULT_ENGINE &&
+        createError instanceof ProblemDetailsError &&
+        (createError.status === 409 || createError.status === 422);
+      if (!engineRefused) {
+        // A page that goes away ends its own requests, which is no refusal.
+        if (pageIsLeaving()) return;
+        // Nothing on the page works without a session, so it says that it has none.
+        lastCreateAttemptRef.current = 0;
+        saidNotStartedRef.current = true;
+        sessionNotStarted(createError);
+        return;
+      }
       // Fall back to the default engine, forget the kept one, and do not
       // reopen the case that was open under it.
       store.setEngine(null);
