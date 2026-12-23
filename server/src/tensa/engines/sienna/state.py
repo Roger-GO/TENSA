@@ -27,7 +27,7 @@ import os
 from collections.abc import Mapping
 from copy import deepcopy
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from tensa.core.disturbance import DisturbanceSpec, FaultSpec, ToggleSpec
 from tensa.core.edit_log import EditStep
@@ -79,10 +79,12 @@ from tensa.engines.sienna.dispatch import (
 )
 from tensa.engines.sienna.disturbances import (
     PendingDisturbance,
-    islanding_refusal,
+    Switching,
+    from_study,
     run_json_entries,
     to_pending,
     unit_key_of,
+    walk_switchings,
 )
 from tensa.engines.sienna.edit_log import (
     AddElementOp,
@@ -1451,33 +1453,47 @@ class SiennaState:
         take (``disturbances.to_pending``'s message). There is no pre-setup
         gate: a Sienna run builds its simulation from the held system each
         time, so a disturbance is accepted whenever a case is loaded.
+
+        A ``Toggle`` on a line changes the line from what it is at that time,
+        as it does under ANDES, so the second of two brings it back. One that
+        would island the network with what is held already is refused at once.
         """
         self._require_session()
         pending = to_pending(spec, self._key_book)
         if pending.neutral["kind"] == "branch_trip":
-            # A NetworkSwitch takes a whole admittance matrix and PSID refuses
-            # one that splits the network (spec section 4), so a branch trip
-            # that would island the system is refused here, before the run.
-            # Trips accumulate: two trips that together split the network
-            # refuse the second. A Toggle that puts a branch that is out of
-            # service back in maps to branch_trip in to_pending today; it is
-            # treated as a removal here (the branch connects nothing either
-            # way, so the check below refuses nothing for it).
-            trips = {
-                self._topology_branch_id(str(item.neutral["target"]))
-                for item in self._pending_disturbances
-                if item.neutral["kind"] == "branch_trip"
-            }
-            trip_key = str(pending.neutral["target"])
-            refusal = islanding_refusal(
-                self._topology_json or {}, trips, self._topology_branch_id(trip_key)
+            self._switched([*self._pending_disturbances, pending])
+        return self._hold(pending)
+
+    def add_neutral_disturbance(self, neutral: dict[str, Any]) -> str:
+        """Accept one disturbance of a study document for the next run
+        (``disturbances.from_study``), and answer its position as
+        :meth:`add_disturbance` does. Whether the branches it switches island
+        the network is known once all of them are, so the run says that."""
+        return self._hold(from_study(neutral, self.keys(), self.base_mva()))
+
+    def _switched(self, pending: list[PendingDisturbance]) -> list[Literal["trip", "close"]]:
+        """What each branch trip or closing of ``pending`` does, in order.
+        Raises :class:`DisturbanceValidationError` when one of them splits the
+        network as it is at that time, which PSID cannot simulate."""
+        switchings = [
+            Switching(
+                t=float(item.neutral["t"]),
+                action="toggle"
+                if item.spec is not None
+                else ("trip" if item.neutral["kind"] == "branch_trip" else "close"),
+                key=str(item.neutral["target"]),
+                branch=self._topology_branch_id(str(item.neutral["target"])),
             )
-            if refusal is not None:
-                # The message names the branch by its key, not by the
-                # topology's own ends and circuit.
-                raise DisturbanceValidationError(
-                    refusal.replace(self._topology_branch_id(trip_key), trip_key, 1)
-                )
+            for item in pending
+            if item.neutral["kind"] in ("branch_trip", "branch_close")
+        ]
+        done, refusal = walk_switchings(self._topology_json or {}, switchings)
+        if refusal is not None:
+            raise DisturbanceValidationError(refusal)
+        return done
+
+    def _hold(self, pending: PendingDisturbance) -> str:
+        """Put one disturbance on the pending list; its position as text."""
         self._pending_disturbances.append(pending)
         neutral = pending.neutral
         target = neutral.get("target") or neutral.get("bus")
@@ -1508,9 +1524,10 @@ class SiennaState:
 
     def list_disturbances(self) -> list[FaultSpec | ToggleSpec]:
         """The specs accepted since the last load or clear, in order, as the
-        ANDES wrapper's ``list_disturbances`` answers them."""
+        ANDES wrapper's ``list_disturbances`` answers them. A disturbance that
+        came in the neutral form has no spec and is not among them."""
         self._require_session()
-        return [item.spec for item in self._pending_disturbances]
+        return [item.spec for item in self._pending_disturbances if item.spec is not None]
 
     def clear_disturbances(self) -> None:
         """Forget the pending disturbances."""
@@ -1669,7 +1686,11 @@ class SiennaState:
                     inverter.parameter_set,
                 )
 
-        entries = run_json_entries(self._pending_disturbances, self._key_book)
+        entries = run_json_entries(
+            self._pending_disturbances,
+            self._key_book,
+            self._switched(self._pending_disturbances),
+        )
 
         hook: Any = on_step
         if abort_event is not None:

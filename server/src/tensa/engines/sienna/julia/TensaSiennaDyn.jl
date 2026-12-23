@@ -399,7 +399,7 @@ function _apply_load_model!(sys, load_model)
                 PSY.add_component!(
                     sys,
                     PSY.FixedAdmittance(;
-                        name = "tensa-zload-" * PSY.get_name(l),
+                        name = _converted_name(l),
                         available = true,
                         bus = bus,
                         Y = complex(p / v0^2, -q / v0^2),
@@ -413,6 +413,9 @@ function _apply_load_model!(sys, load_model)
     end
     return plan
 end
+
+# The FixedAdmittance the load model "impedance" makes of a load.
+_converted_name(l) = "tensa-zload-" * PSY.get_name(l)
 
 # Make a load draw (p, q) per unit on the system base as constant power.
 function _set_load_power!(l, p, q)
@@ -864,13 +867,16 @@ _is_number(x) = x isa Real && !(x isa Bool) && isfinite(x)
 _is_int(x) = _is_number(x) && isinteger(x)
 _text(x) = x isa AbstractString ? String(x) : (_is_int(x) ? string(Int(x)) : nothing)
 
-# Buses connected by the in-service branches, with the branches in `out`
-# left out; answers the number of connected parts.
-function _network_parts(sys, out)
+# The kinds an entry may have, as the refusal of any other names them.
+const _KINDS = ("branch_trip", "branch_close", "branch_change", "gen_trip", "bus_fault", "load_step", "setpoint")
+# The references of PSID's `ControlReferenceChange`, by the names of the study
+# document, and the angle of an infinite bus (`SourceBusVoltageChange`).
+const _SIGNALS = Dict("p_ref" => :P_ref, "v_ref" => :V_ref, "q_ref" => :Q_ref, "omega_ref" => :ω_ref, "angle_ref" => :θ_ref)
+
+# Number of connected parts of the network with the branches of `closed`.
+function _network_parts(sys, closed)
     adj = Dict{Int, Vector{Int}}()
-    for br in PSY.get_components(PSY.ACBranch, sys)
-        PSY.get_available(br) || continue
-        any(x -> x === br, out) && continue
+    for br in closed
         f, t = TS._arc_numbers(br)
         push!(get!(adj, f, Int[]), t)
         push!(get!(adj, t, Int[]), f)
@@ -893,11 +899,53 @@ function _network_parts(sys, out)
     return parts
 end
 
-# PSID trips a branch with `ybus_update!`, which exists for these types only.
-_trippable(br) = hasmethod(
-    PSID.ybus_update!,
-    Tuple{SparseMatrixCSC{Float32, Int}, typeof(br), Dict{Int, Int}, Float64},
-)
+_branch_text(c) = "branch $(c.from)-$(c.to) circuit $(c.ckt)"
+
+# The branch an entry names: by its name in the System where the entry gives
+# one (the circuit of a MATPOWER branch is a row number here, and not the
+# circuit of its key), otherwise by its ends and circuit.
+function _entry_branch(sys, e, f, t, ckt)
+    name = get(e, "name", nothing)
+    if name isa AbstractString
+        for br in PSY.get_components(PSY.ACBranch, sys)
+            TS._is_reported_branch(br) && PSY.get_name(br) == name && return br
+        end
+        # A branch that runs as a dynamic one keeps the name.
+        for br in PSY.get_components(PSY.DynamicBranch, sys)
+            PSY.get_name(br) == name && return br
+        end
+    end
+    br = TS._find_branch(sys, f, t, ckt)
+    br === nothing || return br
+    for d in PSY.get_components(PSY.DynamicBranch, sys)
+        minmax(TS._arc_numbers(d)...) == minmax(f, t) && TS._branch_ckt(PSY.get_name(d)) == ckt && return d
+    end
+    return nothing
+end
+
+# How a changed value is given: as the new value, or as what is done to the old.
+const _METHODS = Dict("=" => (old, v) -> v, "+" => +, "-" => -, "*" => *, "/" => /)
+
+# The generator an entry names among `pairs`: by its name in the System where
+# the entry gives one, otherwise by its bus and id.
+function _entry_generator(pairs, e, bus, id)
+    name = get(e, "name", nothing)
+    for (g, d) in pairs
+        PSY.get_name(g) == name && return (g, d)
+    end
+    for (g, d) in pairs
+        _bus_number(g) == bus && _gen_id(g) == id && return (g, d)
+    end
+    return nothing
+end
+
+# The bus and id of an entry's device, or the text of what is wrong with them.
+function _entry_device(e, what)
+    _is_int(e["bus"]) || return nothing, "bus must be a bus number"
+    id = _text(e["id"])
+    id === nothing && return nothing, "id must be a $(what) id"
+    return (Int(e["bus"]), id), nothing
+end
 
 # Check the disturbance list against `sys` (the copy the run is built from)
 # and answer (list of checked entries, nothing) or (nothing, error text). An
@@ -911,8 +959,6 @@ function _check_disturbances(text, tf::Float64, sys)
     end
     entries isa AbstractVector || return nothing, _MALFORMED * "disturbances must be a JSON list"
     checked = Any[]
-    base_parts = _network_parts(sys, ())
-    tripped = Any[]
     for (i, raw) in enumerate(entries)
         raw isa AbstractDict || return nothing, _MALFORMED * "entry $(i) is not an object"
         e = Dict{String, Any}(String(k) => v for (k, v) in pairs(raw))
@@ -921,42 +967,77 @@ function _check_disturbances(text, tf::Float64, sys)
         label = "entry $(i) ($(kind))"
         need(names...) = [n for n in names if !haskey(e, n)]
         within(x) = 0.0 < x < tf
-        if kind == "branch_trip"
-            miss = need("from", "to", "ckt", "t")
+        t = 0.0
+        if kind in _KINDS && kind != "bus_fault"
+            miss = kind in ("branch_trip", "branch_close", "branch_change") ? need("from", "to", "ckt", "t") :
+                   kind == "setpoint" ? need("bus", "id", "signal", "value", "t") : need("bus", "id", "t")
             isempty(miss) || return nothing, "$(label): missing $(join(miss, ", "))"
+            _is_number(e["t"]) || return nothing, "$(label): t must be a number"
+            t = Float64(e["t"])
+            within(t) || return nothing, "$(label): t = $(t) is outside (0, $(tf))"
+        end
+        if kind in ("branch_trip", "branch_close", "branch_change")
             (_is_int(e["from"]) && _is_int(e["to"])) || return nothing, "$(label): from and to must be bus numbers"
             ckt = _text(e["ckt"])
             ckt === nothing && return nothing, "$(label): ckt must be a circuit id"
-            _is_number(e["t"]) || return nothing, "$(label): t must be a number"
-            f, to, t = Int(e["from"]), Int(e["to"]), Float64(e["t"])
-            within(t) || return nothing, "$(label): t = $(t) is outside (0, $(tf))"
-            br = TS._find_branch(sys, f, to, ckt)
+            f, to = Int(e["from"]), Int(e["to"])
+            br = _entry_branch(sys, e, f, to, ckt)
             br === nothing && return nothing, "$(label): there is no branch $(f)-$(to) circuit $(ckt)"
-            PSY.get_available(br) || return nothing, "$(label): branch $(f)-$(to) circuit $(ckt) is out of service"
-            any(x -> x === br, tripped) && return nothing, "$(label): branch $(f)-$(to) circuit $(ckt) is tripped twice"
-            _trippable(br) || return nothing, "$(label): PSID cannot trip a $(nameof(typeof(br))) (branch $(f)-$(to) circuit $(ckt))"
-            if _network_parts(sys, vcat(tripped, [br])) > base_parts
-                return nothing, "$(label): tripping branch $(f)-$(to) circuit $(ckt) would split the network in two, which PSID cannot simulate"
+            br isa PSY.DynamicBranch &&
+                return nothing, "$(label): branch $(f)-$(to) circuit $(ckt) runs as a dynamic branch, which PSID cannot switch"
+            r = x = nothing
+            if kind == "branch_change"
+                r, x = get(e, "r_pu", nothing), get(e, "x_pu", nothing)
+                all(v -> v === nothing || _is_number(v), (r, x)) || return nothing, "$(label): r_pu and x_pu must be numbers"
+                r === nothing && x === nothing && return nothing, "$(label): give r_pu or x_pu"
             end
-            push!(tripped, br)
-            push!(checked, (kind = :branch_trip, index = i, t = t, branch = br))
+            change = get(_METHODS, get(e, "method", "="), nothing)
+            change === nothing && return nothing, "$(label): unknown method $(repr(e["method"]))"
+            push!(checked, (kind = Symbol(kind), index = i, t = t, branch = br, change = change, from = f, to = to, ckt = ckt,
+                            r = r === nothing ? nothing : Float64(r), x = x === nothing ? nothing : Float64(x)))
         elseif kind == "gen_trip"
-            miss = need("bus", "id", "t")
-            isempty(miss) || return nothing, "$(label): missing $(join(miss, ", "))"
-            _is_int(e["bus"]) || return nothing, "$(label): bus must be a bus number"
-            id = _text(e["id"])
-            id === nothing && return nothing, "$(label): id must be a generator id"
-            _is_number(e["t"]) || return nothing, "$(label): t must be a number"
-            bus, t = Int(e["bus"]), Float64(e["t"])
-            within(t) || return nothing, "$(label): t = $(t) is outside (0, $(tf))"
-            found = nothing
-            for (g, d) in _machines(sys)
-                _bus_number(g) == bus && _gen_id(g) == id && (found = (g, d); break)
-            end
+            address, wrong = _entry_device(e, "generator")
+            wrong === nothing || return nothing, "$(label): $(wrong)"
+            bus, id = address
+            found = _entry_generator(_machines(sys), e, bus, id)
             found === nothing && return nothing, "$(label): there is no generator with a dynamic model at bus $(bus) with id $(id)"
             any(c -> c.kind == :gen_trip && c.gen === found[1], checked) &&
                 return nothing, "$(label): generator at bus $(bus) id $(id) is tripped twice"
             push!(checked, (kind = :gen_trip, index = i, t = t, gen = found[1], dyn = found[2], bus = bus, id = id))
+        elseif kind == "load_step"
+            address, wrong = _entry_device(e, "load")
+            wrong === nothing || return nothing, "$(label): $(wrong)"
+            bus, id = address
+            p, q = get(e, "p_mw", nothing), get(e, "q_mvar", nothing)
+            all(v -> v === nothing || _is_number(v), (p, q)) || return nothing, "$(label): p_mw and q_mvar must be numbers"
+            p === nothing && q === nothing && return nothing, "$(label): give p_mw or q_mvar"
+            change = get(_METHODS, get(e, "method", "="), nothing)
+            change === nothing && return nothing, "$(label): unknown method $(repr(e["method"]))"
+            name = get(e, "name", nothing)
+            at_bus = [l for l in _loads(sys) if _bus_number(l) == bus]
+            hits = [l for l in at_bus if PSY.get_name(l) == name]
+            isempty(hits) && (hits = [l for l in at_bus if TS._load_id(PSY.get_name(l), bus) == id])
+            isempty(hits) && return nothing, "$(label): there is no load in service at bus $(bus) with id $(id)"
+            l = first(hits)
+            PSY.get_dynamic_injector(l) === nothing ||
+                return nothing, "$(label): the load at bus $(bus) id $(id) has a dynamic model, whose power PSID cannot set"
+            l isa Union{PSY.PowerLoad, PSY.StandardLoad, PSY.ExponentialLoad} ||
+                return nothing, "$(label): PSID has no change of a $(nameof(typeof(l))) (the load at bus $(bus) id $(id))"
+            push!(checked, (kind = :load_step, index = i, t = t, load = l, change = change,
+                            p = p === nothing ? nothing : Float64(p), q = q === nothing ? nothing : Float64(q)))
+        elseif kind == "setpoint"
+            address, wrong = _entry_device(e, "generator")
+            wrong === nothing || return nothing, "$(label): $(wrong)"
+            bus, id = address
+            signal = get(_SIGNALS, e["signal"], nothing)
+            signal === nothing && return nothing, "$(label): unknown signal $(repr(e["signal"])); the signals are $(join(sort(collect(keys(_SIGNALS))), ", "))"
+            _is_number(e["value"]) || return nothing, "$(label): value must be a number"
+            found = _entry_generator(_generators(sys), e, bus, id)
+            found === nothing && return nothing, "$(label): there is no generator in service at bus $(bus) with id $(id)"
+            change = get(_METHODS, get(e, "method", "="), nothing)
+            change === nothing && return nothing, "$(label): unknown method $(repr(e["method"]))"
+            push!(checked, (kind = :setpoint, index = i, t = t, change = change, gen = found[1], dyn = found[2], bus = bus, id = id,
+                            signal = signal, name = String(e["signal"]), value = Float64(e["value"])))
         elseif kind == "bus_fault"
             miss = need("bus", "t_on", "t_clear")
             isempty(miss) || return nothing, "$(label): missing $(join(miss, ", "))"
@@ -974,77 +1055,407 @@ function _check_disturbances(text, tf::Float64, sys)
             r < 0 && return nothing, "$(label): r_pu is negative"
             any(b -> PSY.get_number(b) == bus, PSY.get_components(PSY.ACBus, sys)) ||
                 return nothing, "$(label): there is no bus $(bus)"
-            for c in checked
-                c.kind == :bus_fault || continue
-                (t_on < c.t_clear && c.t_on < t_clear) &&
-                    return nothing, "$(label): overlaps the fault of entry $(c.index); faults may not overlap"
-            end
             push!(checked, (kind = :bus_fault, index = i, t_on = t_on, t_clear = t_clear, bus = bus, y = 1.0 / complex(r, x)))
         else
-            return nothing, "$(label): unknown kind $(kind); the kinds are branch_trip, gen_trip and bus_fault"
+            return nothing, "$(label): unknown kind $(kind); the kinds are $(join(_KINDS, ", "))"
         end
     end
+    _, err = _network_states(checked, sys)
+    err === nothing || return nothing, err
     return checked, nothing
 end
 
-# The network matrix PSID's run holds at a switching time, in PSID's own
-# rectangular form and arithmetic: the matrix PSID builds for this System
-# (`_get_ybus`: `PNM.Ybus(sys; include_constant_impedance_loads = false)`,
-# which holds the FixedAdmittance loads, made rectangular by
-# `transform_ybus_to_rectangular`), with every branch tripped before that time
-# taken out by PSID's own `ybus_update!(..., -1.0)`, exactly as a BranchTrip
-# does, and the fault's admittance added on the bus's diagonal entry.
-function _switch_matrix(base_rect, lookup, trips_before, fault_bus, y)
-    rect = copy(base_rect)
-    for br in trips_before
-        PSID.ybus_update!(rect, br, lookup, -1.0)
-    end
-    if fault_bus !== nothing
-        n = length(lookup)
-        i = lookup[fault_bus]
-        g, b = real(y), imag(y)
-        rect[i, i] += g
-        rect[i, i + n] += b
-        rect[i + n, i] -= b
-        rect[i + n, i + n] += g
-    end
-    return rect
+# What the network is at one time of a run: the branches in service, the
+# impedances that were changed (per unit on the system base) and the
+# admittance of the faults on it, by bus.
+struct _NetworkState
+    t::Float64
+    closed::Set{PSY.ACBranch}
+    impedances::Dict{PSY.ACBranch, ComplexF64}
+    faults::Dict{Int, ComplexF64}
 end
 
-# A NetworkSwitch that installs `rect` as it is. Its constructor takes the
-# complex matrix and checks that the network is connected; the faulted
-# matrix's pattern is the base one, so the base matrix is given to it and the
-# rectangular matrix is put in its place.
-function _network_switch(t, ycomplex, rect)
-    sw = PSID.NetworkSwitch(t, ycomplex)
-    sw.ybus_rectangular = rect
-    return sw
-end
-
-# PSID perturbations for the checked entries, in time order. At one instant
-# a network switch is applied before a trip, and a trip at the instant of a
-# switch is therefore not in the switch's matrix.
-function _perturbations(checked, sys)
-    ybus = PNM.Ybus(sys; include_constant_impedance_loads = false)
-    ycomplex = SparseMatrixCSC{ComplexF32, Int}(ybus[:, :])
-    lookup = ybus.lookup[1]
-    base_rect = PSID.transform_ybus_to_rectangular(ycomplex)
-    trips = [c for c in checked if c.kind == :branch_trip]
-    out = Tuple{Float64, Int, Int, PSID.Perturbation}[]
+# The states the network goes through, one per time something in it switches,
+# in time order: (states, nothing), or (nothing, error text) for a branch that
+# is tripped while it is out, closed while it is in, or whose trip splits the
+# network as it is at that time.
+function _network_states(checked, sys)
+    closed = Set{PSY.ACBranch}(br for br in PSY.get_components(PSY.ACBranch, sys) if PSY.get_available(br))
+    impedances = Dict{PSY.ACBranch, ComplexF64}()
+    faults = Dict{Int, ComplexF64}()
+    branch_kinds = (:branch_trip, :branch_close, :branch_change)
+    times = Float64[]
     for c in checked
-        if c.kind == :branch_trip
-            push!(out, (c.t, 1, c.index, PSID.BranchTrip(c.t, typeof(c.branch), PSY.get_name(c.branch))))
-        elseif c.kind == :gen_trip
+        c.kind in branch_kinds && push!(times, c.t)
+        c.kind == :bus_fault && append!(times, (c.t_on, c.t_clear))
+    end
+    parts = _network_parts(sys, closed)
+    states = _NetworkState[]
+    for t in sort!(unique(times))
+        last_trip = nothing
+        for c in checked
+            c.kind in branch_kinds && c.t == t || continue
+            label = "entry $(c.index) ($(c.kind))"
+            if c.kind == :branch_trip
+                c.branch in closed || return nothing, "$(label): $(_branch_text(c)) is " *
+                    (PSY.get_available(c.branch) ? "tripped twice: it is already out at t = $(t)" : "out of service")
+                delete!(closed, c.branch)
+                last_trip = c
+            elseif c.kind == :branch_close
+                c.branch in closed && return nothing, "$(label): $(_branch_text(c)) is already in service at t = $(t)"
+                push!(closed, c.branch)
+            else
+                z0 = get(impedances, c.branch) do
+                    PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
+                        complex(PSY.get_r(c.branch), PSY.get_x(c.branch))
+                    end
+                end
+                z = complex(c.r === nothing ? real(z0) : c.change(real(z0), c.r),
+                            c.x === nothing ? imag(z0) : c.change(imag(z0), c.x))
+                isfinite(z) || return nothing, "$(label): the impedance of $(_branch_text(c)) would not be a number"
+                iszero(z) && return nothing, "$(label): the impedance of $(_branch_text(c)) would be zero"
+                impedances[c.branch] = z
+            end
+        end
+        now = _network_parts(sys, closed)
+        if last_trip !== nothing && now > parts
+            return nothing, "entry $(last_trip.index) (branch_trip): tripping $(_branch_text(last_trip)) would split the network in two, which PSID cannot simulate"
+        end
+        parts = now
+        for c in checked
+            c.kind == :bus_fault || continue
+            # Faults on one bus at one time are in parallel. The sum is made
+            # afresh, so that nothing is left over when the last one clears.
+            (c.t_on == t || c.t_clear == t) || continue
+            on = [x.y for x in checked if x.kind == :bus_fault && x.bus == c.bus && x.t_on <= t < x.t_clear]
+            isempty(on) ? delete!(faults, c.bus) : (faults[c.bus] = sum(on))
+        end
+        push!(states, _NetworkState(t, copy(closed), copy(impedances), copy(faults)))
+    end
+    return states, nothing
+end
+
+# PSID's network matrix for `sys` with exactly the branches of `state` in
+# service. It is PSID's own function that builds the matrix, on the System
+# with the branches switched, rather than PSID's `BranchTrip`, which takes a
+# branch out of the matrix it has: that has no way back in, and for a
+# transformer with a tap ratio or a phase shift the terms it takes out are not
+# the ones PowerNetworkMatrices put there. `sys` is left as it was.
+function _network_matrix(sys, state::_NetworkState)
+    # The half of a branch's charging the adapter holds as a shunt goes with it.
+    charging = [(c, TS._charged_branch(sys, c)) for c in PSY.get_components(TS._adapter_shunt, PSY.FixedAdmittance, sys)]
+    restore = Function[]
+    function switch!(c, on)
+        was = PSY.get_available(c)
+        PSY.set_available!(c, on)
+        push!(restore, () -> PSY.set_available!(c, was))
+        return nothing
+    end
+    try
+        for br in PSY.get_components(PSY.ACBranch, sys)
+            br isa PSY.DynamicBranch && continue
+            on = br in state.closed
+            on == PSY.get_available(br) && continue
+            switch!(br, on)
+            for (c, of) in charging
+                of === br && switch!(c, on)
+            end
+        end
+        for (br, z) in state.impedances
+            PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
+                r, x = PSY.get_r(br), PSY.get_x(br)
+                push!(restore, () -> PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
+                    PSY.set_r!(br, r)
+                    PSY.set_x!(br, x)
+                end)
+                PSY.set_r!(br, real(z))
+                PSY.set_x!(br, imag(z))
+            end
+        end
+        rect, lookup = PSID._get_ybus(sys)
+        n = length(lookup)
+        for (bus, y) in state.faults
+            i = lookup[bus]
+            g, b = real(y), imag(y)
+            rect[i, i] += g
+            rect[i, i + n] += b
+            rect[i + n, i] -= b
+            rect[i + n, i + n] += g
+        end
+        return rect, lookup
+    finally
+        foreach(f -> f(), reverse(restore))
+    end
+end
+
+# A perturbation that installs a network matrix. PSID's `NetworkSwitch` does
+# the same, entry by entry of the full matrix.
+struct NetworkState <: PSID.Perturbation
+    time::Float64
+    ybus_rectangular::SparseMatrixCSC{Float32, Int}
+end
+
+function PSID.get_affect(::PSID.SimulationInputs, ::PSY.System, pert::NetworkState)
+    return (integrator) -> begin
+        live = PSID.get_ybus(integrator.p)
+        fill!(SparseArrays.nonzeros(live), 0.0f0)
+        for (i, j, v) in zip(SparseArrays.findnz(pert.ybus_rectangular)...)
+            live[i, j] = v
+        end
+        return nothing
+    end
+end
+
+# A perturbation whose action is worked out once PSID has built the run
+# (`_resolve!`): what a load draws and what a reference is at the start is
+# known only then. `apply` is given PSID's inputs.
+mutable struct RunEvent <: PSID.Perturbation
+    time::Float64
+    entry::Any
+    apply::Function
+end
+RunEvent(t, entry) = RunEvent(t, entry, inputs -> error("the event of entry $(entry.index) was not worked out"))
+PSID.get_affect(::PSID.SimulationInputs, ::PSY.System, pert::RunEvent) =
+    (integrator) -> (pert.apply(integrator.p); nothing)
+
+# PSID perturbations for the checked entries, in time order; at one instant
+# the network comes first. Answers (perturbations, nothing) or (nothing, error
+# text).
+function _perturbations(checked, sys)
+    out = Tuple{Float64, Int, Int, PSID.Perturbation}[]
+    states, err = _network_states(checked, sys)
+    err === nothing || return nothing, err
+    if !isempty(states)
+        _, lookup = PSID._get_ybus(sys)
+        for state in states
+            rect, now = _network_matrix(sys, state)
+            now == lookup || return nothing, "the network at t = $(state.t) does not have the buses it starts with, so PSID cannot switch to it"
+            push!(out, (state.t, 0, 0, NetworkState(state.t, rect)))
+        end
+    end
+    for c in checked
+        if c.kind == :gen_trip
             push!(out, (c.t, 1, c.index, PSID.GeneratorTrip(c.t, c.dyn)))
-        else
-            on = _switch_matrix(base_rect, lookup, [x.branch for x in trips if x.t < c.t_on], c.bus, c.y)
-            off = _switch_matrix(base_rect, lookup, [x.branch for x in trips if x.t < c.t_clear], nothing, 0.0)
-            push!(out, (c.t_on, 0, c.index, _network_switch(c.t_on, ycomplex, on)))
-            push!(out, (c.t_clear, 0, c.index, _network_switch(c.t_clear, ycomplex, off)))
+        elseif c.kind in (:load_step, :setpoint)
+            push!(out, (c.t, 1, c.index, RunEvent(c.t, c)))
         end
     end
     sort!(out; by = x -> (x[1], x[2], x[3]))
-    return PSID.Perturbation[x[4] for x in out]
+    return PSID.Perturbation[x[4] for x in out], nothing
+end
+
+# --- load steps ------------------------------------------------------------
+
+# The power, current and impedance parts of a load at the voltage the run
+# starts from, in per unit on the system base, as PSID reads them: the
+# current and impedance parts are powers at that voltage. A load that the load
+# model made an admittance is its impedance part. An ExponentialLoad has one
+# part, which is given as the first.
+function _load_parts(sys, l)
+    return PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
+        l isa PSY.StandardLoad || return (p = [PSY.get_active_power(l), 0.0, _converted_power(sys, l)[1]],
+                                          q = [PSY.get_reactive_power(l), 0.0, _converted_power(sys, l)[2]])
+        zp, zq = _converted_power(sys, l)
+        return (
+            p = [PSY.get_constant_active_power(l), PSY.get_current_active_power(l), PSY.get_impedance_active_power(l) + zp],
+            q = [PSY.get_constant_reactive_power(l), PSY.get_current_reactive_power(l), PSY.get_impedance_reactive_power(l) + zq],
+        )
+    end
+end
+
+function _converted_power(sys, l)
+    c = PSY.get_component(PSY.FixedAdmittance, sys, _converted_name(l))
+    c === nothing && return 0.0, 0.0
+    v2 = PSY.get_magnitude(PSY.get_bus(l))^2
+    return real(PSY.get_Y(c)) * v2, -imag(PSY.get_Y(c)) * v2
+end
+
+# The parts of a quantity that is to sum to `total`: the parts it starts with
+# in proportion, so the load keeps its dependence on voltage. A quantity that
+# starts at zero has no proportions, and goes into the part `into`.
+function _scaled_parts(parts, total, into)
+    old = sum(parts)
+    abs(old) > 1e-9 * max(1.0, sum(abs, parts)) && return parts .* (total / old)
+    out = copy(parts)
+    out[into] += total - old
+    return out
+end
+
+# The part a quantity that starts at zero goes into: that of the load model,
+# or for a load as the case has it the largest part of its other quantity.
+function _part_for(load_model, other)
+    load_model == "impedance" && return 3
+    load_model == "power" && return 1
+    return all(iszero, other) ? 1 : argmax(abs.(other))
+end
+
+# The change of a load's parts goes onto the ZIP load PSID holds at its bus,
+# through PSID's own setters, as its `LoadChange` does. `LoadChange` itself
+# works every change out from the load as it was read, so of two steps of one
+# load the second would come on top of the first, and it takes an admittance
+# not at all.
+function _resolve_load_steps!(events, sys, load_model)
+    base = PSY.get_base_power(sys)
+    steps = sort([e for e in events if e isa RunEvent && e.entry.kind == :load_step]; by = e -> (e.time, e.entry.index))
+    first_parts = Dict{Any, Any}()
+    at = Dict{Any, Any}()
+    for e in steps
+        l = e.entry.load
+        start = get!(() -> _load_parts(sys, l), first_parts, l)
+        was = get(at, l, start)
+        wanted(old, value) = e.entry.change(sum(old) * base, value) / base
+        p = e.entry.p === nothing ? was.p : _scaled_parts(start.p, wanted(was.p, e.entry.p), _part_for(load_model, start.q))
+        q = e.entry.q === nothing ? was.q : _scaled_parts(start.q, wanted(was.q, e.entry.q), _part_for(load_model, start.p))
+        all(isfinite, p) && all(isfinite, q) ||
+            return "entry $(e.entry.index) (load_step): the new power of $(PSY.get_name(l)) would not be a number"
+        at[l] = (p = p, q = q)
+        dp, dq = p .- was.p, q .- was.q
+        bus, name = PSY.get_name(PSY.get_bus(l)), PSY.get_name(l)
+        exponential = l isa PSY.ExponentialLoad
+        e.apply = inputs -> begin
+            w = only(x for x in PSID.get_static_loads(inputs) if PSY.get_name(x) == bus)
+            if exponential
+                held = PSID.get_exp_params(w)[PSID.get_exp_names(w)[name]]
+                held.P_exp += sum(dp)
+                held.Q_exp += sum(dq)
+                return nothing
+            end
+            PSID.set_P_power!(w, PSID.get_P_power(w) + dp[1])
+            PSID.set_P_current!(w, PSID.get_P_current(w) + dp[2])
+            PSID.set_P_impedance!(w, PSID.get_P_impedance(w) + dp[3])
+            PSID.set_Q_power!(w, PSID.get_Q_power(w) + dq[1])
+            PSID.set_Q_current!(w, PSID.get_Q_current(w) + dq[2])
+            PSID.set_Q_impedance!(w, PSID.get_Q_impedance(w) + dq[3])
+            return nothing
+        end
+    end
+    return nothing
+end
+
+# --- setpoints -------------------------------------------------------------
+
+# Whether any model of the run reads the reference `ref` of a device: whether
+# the residual at the start changes with it. Three values are tried, so that a
+# limit or a dead band does not hide it.
+function _is_read(sim, inputs, ref, value)
+    u = PSID.get_initial_conditions(sim)
+    du = zeros(length(u))
+    held = ref[]
+    residual() = (out = zeros(length(u)); sim.problem.f(out, du, u, inputs, 0.0); out)
+    try
+        at_start = residual()
+        for v in (value, held + 0.5, held - 0.5)
+            ref[] = v
+            residual() == at_start || return true
+        end
+    finally
+        ref[] = held
+        residual()
+    end
+    return false
+end
+
+# The power reference with which the governor of a machine holds the
+# mechanical power `tm` (per unit on the machine's base) at rated speed, as
+# PSID's own initialisation of the governor finds it, on copies. NaN when the
+# governor cannot hold it.
+function _governor_reference(static, wrapper, tm, p)
+    w, g = deepcopy(wrapper), deepcopy(static)
+    hasmethod(PSY.set_active_power!, Tuple{typeof(g), Float64}) && PSY.set_active_power!(g, p)
+    inner = zeros(PSID.GEN_INNER_VARS_SIZE)
+    inner[Int(PSID.τm_var)] = tm
+    inner[Int(PSID.τe_var)] = tm
+    PSID.set_P_ref(w, NaN)
+    Logging.with_logger(Logging.NullLogger()) do
+        try
+            PSID.initialize_tg!(zeros(length(PSID.get_ix_range(w))), g, w, inner)
+        catch
+            PSID.set_P_ref(w, NaN)
+        end
+    end
+    return PSID.get_P_ref(w)
+end
+
+# A setpoint changes the reference the device holds when the run starts, or
+# the one an earlier setpoint gave it, by its method. Its value is in per unit:
+# `p_ref` and `q_ref` of the system base, `v_ref` of the bus voltage,
+# `omega_ref` of the rated speed; `angle_ref` is in degrees. A governor's
+# `p_ref` is the mechanical power its reference calls for at rated speed: what
+# PSID calls P_ref is that power for some governors and the power times the
+# droop, or a gate opening, for others, so it moves by what the governor's own
+# initialisation gives for the two powers. Answers an error text or nothing.
+function _resolve_setpoints!(notes, events, sim)
+    inputs = PSID.get_simulation_inputs(sim)
+    lookup = PSID.get_lookup(inputs)
+    n = length(lookup)
+    u0 = PSID.get_initial_conditions(sim)
+    sys = PSID.get_system(sim)
+    now = Dict{Tuple{Int, String, Symbol}, Float64}()
+    for e in events
+        e isa RunEvent && e.entry.kind == :setpoint || continue
+        c = e.entry
+        label = "entry $(c.index) (setpoint)"
+        where_ = "the generator at bus $(c.bus) id $(c.id)"
+        static = PSY.get_component(typeof(c.gen), sys, PSY.get_name(c.gen))
+        injectors = c.dyn === nothing ? PSID.get_static_injectors : PSID.get_dynamic_injectors
+        if c.dyn === nothing
+            c.signal in (:V_ref, :θ_ref) ||
+                return "$(label): $(where_) is an infinite bus, which has a voltage (v_ref) and an angle (angle_ref) and no $(c.name)"
+        else
+            c.signal == :θ_ref && return "$(label): $(where_) has a dynamic model; only an infinite bus has an angle_ref"
+            c.signal == :V_ref && c.dyn isa PSY.DynamicGenerator && PSY.get_avr(c.dyn) isa PSY.AVRFixed &&
+                return "$(label): $(where_) has no exciter, so it has no voltage reference"
+        end
+        ix = PSID._find_device_index(inputs, c.dyn === nothing ? static : c.dyn)
+        w = injectors(inputs)[ix]
+        ref = getfield(w, c.signal)
+
+        # What the reference is at the start in the unit of the value, and
+        # PSID's own reference for a value in that unit.
+        held = ref[]
+        own = identity
+        if c.signal == :θ_ref
+            held, own = rad2deg(ref[]), deg2rad
+        elseif c.signal in (:P_ref, :Q_ref)
+            scale = PSY.get_base_power(c.dyn) / PSY.get_base_power(sys)
+            held, own = ref[] * scale, x -> x / scale
+            if c.signal == :P_ref && c.dyn isa PSY.DynamicGenerator
+                p, q = PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
+                    PSY.get_active_power(static), PSY.get_reactive_power(static)
+                end
+                i = lookup[c.bus]
+                machine = PSY.get_machine(c.dyn)
+                r = hasproperty(machine, :R) ? machine.R / scale : 0.0
+                held = p + r * (p^2 + q^2) / (u0[i]^2 + u0[i + n]^2)
+                output = PSY.get_active_power(static)
+                per = PSY.get_base_power(sys) / PSY.get_base_power(static)
+                start = held
+                at(x) = _governor_reference(static, w, x / scale, output + (x - start) * per)
+                own = x -> ref[] + at(x) - at(start)
+            end
+        end
+        key = (c.bus, c.id, c.signal)
+        was = get(now, key, held)
+        wanted = c.change(was, c.value)
+        isfinite(wanted) || return "$(label): the new $(c.name) of $(where_) would not be a number"
+        now[key] = wanted
+        value = own(wanted)
+        isfinite(value) ||
+            return "$(label): the $(nameof(typeof(PSY.get_prime_mover(c.dyn)))) of $(where_) cannot hold a p_ref of $(round(wanted; sigdigits = 6)) per unit within its limits"
+        _is_read(sim, inputs, ref, value) ||
+            return "$(label): no model of $(where_) reads $(c.name) ($(_reader_text(c.dyn, c.signal)))"
+        unit = c.signal == :θ_ref ? "degrees" : c.signal in (:P_ref, :Q_ref) ? "per unit of the system base" : "per unit"
+        _note!(notes, "info", "$(label): $(c.name) of $(where_) goes from $(round(was; sigdigits = 6)) to $(round(wanted; sigdigits = 6)) $(unit)")
+        e.apply = p -> (getfield(injectors(p)[ix], c.signal)[] = value; nothing)
+    end
+    return nothing
+end
+
+function _reader_text(d, signal)
+    d === nothing && return "it is an infinite bus"
+    d isa PSY.DynamicGenerator || return "it is a $(nameof(typeof(d)))"
+    signal == :V_ref && return "its exciter is a $(nameof(typeof(PSY.get_avr(d))))"
+    return "its governor is a $(nameof(typeof(PSY.get_prime_mover(d))))"
 end
 
 # ---------------------------------------------------------------------------
@@ -1186,7 +1597,8 @@ function tds_run_json(
                     return _fail(s, malformed ? "arguments" : "disturbances", replace(derr, _MALFORMED => ""), notes)
                 end
             end
-            perts = _perturbations(checked, sys)
+            perts, nerr = _perturbations(checked, sys)
+            nerr === nothing || return _fail(s, "disturbances", nerr, notes)
             sim_dir = _sim_dir(s)
             sim, err, build_s = _build(s, sys, sim_dir, (0.0, tf), perts)
             _take_notes!(notes, logger, s)
@@ -1194,6 +1606,10 @@ function tds_run_json(
                 _take_psid_notes!(notes, s, sim_dir)
                 return _fail(s, "build", err, notes)
             end
+
+            serr = _resolve_load_steps!(perts, sys, String(load_model))
+            serr === nothing && (serr = _resolve_setpoints!(notes, perts, sim))
+            serr === nothing || return _fail(s, "disturbances", serr, notes)
 
             inputs = PSID.get_simulation_inputs(sim)
             index = PSID.make_global_state_map(inputs)
