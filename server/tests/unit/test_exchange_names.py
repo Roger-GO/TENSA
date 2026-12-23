@@ -140,3 +140,24 @@ def test_a_file_with_the_engines_handles_is_matched_by_them() -> None:
     assert names_by_handle(rows("branch:1-2-2", "branch:2-3-1"), rows("branch:1-2-1", "branch:2-3-1")) == {
         "branch:1-2-2": "branch:1-2-1"
     }
+
+
+def test_a_key_of_what_an_engine_added_is_renamed_like_any_other() -> None:
+    names = {
+        "engine:andes:Bus:10": "bus:10",
+        "engine:andes:Line:Line_1": "branch:4-10-1",
+        "engine:andes:Line:Line_12": "branch:6-10-1",
+        "bus:North End": "bus:3",
+    }
+    value = {
+        "engine:andes:Line:Line_12": ["engine:andes:Bus:10", 1.0],
+        "note": "engine:andes:Line:Line_1 runs from bus:North End to engine:andes:Bus:10.",
+        "other": "engine:andes:Line:Line_123 and engine:andes:Bus:10-2",
+    }
+    there = renamed(value, names)
+    assert there == {
+        "branch:6-10-1": ["bus:10", 1.0],
+        "note": "branch:4-10-1 runs from bus:3 to bus:10.",
+        "other": value["other"],
+    }
+    assert renamed(there, reversed_names(names)) == value

@@ -99,13 +99,23 @@ def renamed(value: Any, names: Mapping[str, str]) -> Any:
     """``value`` with every key in it, in names and in sentences, called as ``names`` says."""
     if not names:
         return value
-    if isinstance(value, str):
-        return _KEY.sub(lambda found: _one(found.group(0), names), value)
-    if isinstance(value, Mapping):
-        return {renamed(name, names): renamed(item, names) for name, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [renamed(item, names) for item in value]
-    return value
+    # A key of what an engine added, or with a space in its name, is found as it is written.
+    whole = sorted((key for key in names if not _KEY.fullmatch(key)), key=len, reverse=True)
+    pattern = _KEY
+    if whole:
+        written = "|".join(re.escape(key) for key in whole)
+        pattern = re.compile(rf"(?<![\w:])(?:{written})(?![\w~]|[-.]\w)|{_KEY.pattern}")
+
+    def called(item: Any) -> Any:
+        if isinstance(item, str):
+            return pattern.sub(lambda found: _one(found.group(0), names), item)
+        if isinstance(item, Mapping):
+            return {called(name): called(inner) for name, inner in item.items()}
+        if isinstance(item, (list, tuple)):
+            return [called(inner) for inner in item]
+        return item
+
+    return called(value)
 
 
 def _one(key: str, names: Mapping[str, str]) -> str:
