@@ -516,7 +516,7 @@ def _loaded_dyr(state: SiennaState, workspace: Path) -> None:
 def test_run_eig_before_a_power_flow_is_refused(state: SiennaState, workspace: Path) -> None:
     raw, dyr = _kundur_dyr(workspace)
     state.load_case(raw, addfiles=[dyr], on_unsupported="drop")
-    with pytest.raises(EigPrerequisiteError, match="Run PFlow first"):
+    with pytest.raises(EigPrerequisiteError, match="Run the power flow first"):
         state.run_eig()
 
 
@@ -871,7 +871,7 @@ def test_matpower_row_numbers_on_case14() -> None:
     position in the facts' or the identity's lists (lines first) would be wrong."""
     case = _andes_cases_dir() / "matpower" / "case14.m"
     sent = julia_corrections(case, _document(case))
-    assert set(sent) == {"transformers", "line_charging"}
+    assert set(sent) == {"transformers", "line_charging", "unrated"}
     assert [row[:3] for row in sent["transformers"]] == [
         [4, 7, "8"],
         [4, 9, "9"],
@@ -888,6 +888,8 @@ def test_matpower_row_numbers_on_case14() -> None:
         number_of[(row[0], row[1])] for row in sent["line_charging"]
     ]
     assert len(sent["line_charging"]) == 17
+    # case14 rates no branch, so each of its rows is sent as one without a rating.
+    assert sorted(int(row[2]) for row in sent["unrated"]) == list(range(1, 21))
     # The tap and the charging values are the document's, untouched.
     document = _document(case)
     assert [row[3:] for row in sent["transformers"]] == [
@@ -951,7 +953,7 @@ def test_transformer_charging_goes_with_the_line_charging(tmp_path: Path) -> Non
     document = _document(case)
     assert document["transformer_charging"] == [[1, 2, "1", 0.05]]
     sent = julia_corrections(case, document)
-    assert set(sent) == {"transformers", "line_charging"}
+    assert set(sent) == {"transformers", "line_charging", "unrated"}
     assert sent["line_charging"] == [[2, 3, "2", 0.02], [3, 2, "3", 0.04], [1, 2, "1", 0.05]]
 
 
@@ -964,7 +966,7 @@ def test_a_raw_file_keeps_its_circuit_ids(workspace: Path) -> None:
 
 
 def test_what_the_bridge_is_sent(state: SiennaState, workspace: Path) -> None:
-    """The corrections as ``julia_corrections`` makes them (the two keys the
+    """The corrections as ``julia_corrections`` makes them (the keys the
     Julia module knows) and the document's voltage setpoints."""
     path = _kundur(workspace)
     state.load_case(path)

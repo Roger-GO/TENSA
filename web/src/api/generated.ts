@@ -266,9 +266,9 @@ export interface paths {
          * List the elements of the loaded case whose fidelity is not exact.
          * @description The fidelity report of the loaded case (spec section 8): one entry per
          *     dynamic model whose state is not ``exact`` for the session's engine, plus
-         *     one per record the engine dropped on load, sorted by key. ANDES is the
-         *     reference engine, so an ANDES session whose dynamics are all common models
-         *     answers an empty list.
+         *     one per record the engine dropped on load, sorted by key. The states are
+         *     found by comparison with ANDES, so an ANDES session whose dynamics are all
+         *     common models answers an empty list.
          */
         get: operations["getSessionFidelity"];
         put?: never;

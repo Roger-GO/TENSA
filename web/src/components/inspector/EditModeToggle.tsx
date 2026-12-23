@@ -67,7 +67,7 @@ export function EditModeToggle({ className }: EditModeToggleProps) {
   // before the case is run, whatever the mode is: say so, because the toggle
   // sits in the header of every selection.
   const tooltipLabel = streaming
-    ? 'TDS streaming — switch modes when the run completes.'
+    ? 'A TDS run is under way. Switch modes when it completes.'
     : isEdit
       ? 'Edit mode is on: controller parameters (exciters, governors) can be changed. Switch to Run mode to lock them.'
       : 'Switch to Edit mode to change controller parameters (exciters, governors). Bus, line, generator and load values are edited with the pencil beside them before the case is run.';

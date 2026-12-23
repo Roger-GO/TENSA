@@ -453,7 +453,7 @@ function DeleteDialogBody({
                     <button
                       type="button"
                       onClick={() => onDependentClick(entry)}
-                      title="Show this element in the Inspector"
+                      title="Show this element in the Properties tab"
                       data-testid={`delete-dependent-${entry.kind}-${String(entry.idx)}`}
                       className={cn(
                         LIST_ROW,

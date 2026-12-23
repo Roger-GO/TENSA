@@ -53,7 +53,7 @@ class SeMixin(WrapperBase):
         self._ensure_setup()
         if not bool(getattr(ss.PFlow, "converged", False)):
             raise SePrerequisiteError(
-                "Run PFlow first; SE requires a converged operating point."
+                "Run the power flow first; SE requires a converged operating point."
             )
 
         m = Measurements(ss)
@@ -172,7 +172,7 @@ class SeMixin(WrapperBase):
         self._ensure_setup()
         if not bool(getattr(ss.PFlow, "converged", False)):
             raise SePrerequisiteError(
-                "Run PFlow first; SE requires a converged operating point."
+                "Run the power flow first; SE requires a converged operating point."
             )
         if self._se_measurements is None:
             raise SePrerequisiteError(

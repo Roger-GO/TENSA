@@ -42,6 +42,7 @@ import {
   unheldQLimitText,
   visibleMessages,
 } from '@/lib/messages';
+import { midSentence } from '@/lib/midSentence';
 import { openPflowPanel } from '@/lib/openPflowPanel';
 import { toast } from '@/lib/toast';
 import { useRunReadiness } from '@/lib/useRunReadiness';
@@ -161,7 +162,7 @@ function LevelToggle({
       aria-pressed={shown}
       onClick={onToggle}
       data-testid={`messages-level-${level}`}
-      title={`${shown ? 'Hide' : 'Show'} the ${LEVEL_TOGGLE_LABEL[level].toLowerCase()}: ${LEVEL_TOGGLE_ABOUT[level]}`}
+      title={`${shown ? 'Hide' : 'Show'} the ${midSentence(LEVEL_TOGGLE_LABEL[level])}: ${LEVEL_TOGGLE_ABOUT[level]}`}
       className={cn(
         'inline-flex h-6 items-center gap-1.5 rounded-[var(--radius-sm)] px-2 text-xs',
         'focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none',

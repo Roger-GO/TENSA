@@ -159,12 +159,23 @@ export function buildHistogram(
 /** Cap on how many member indices we list in the detail panel. */
 const DETAIL_MEMBER_LIMIT = 12;
 
+/**
+ * What the count holds besides the generated measurements the Analysis tab counts: a run
+ * adds the angle of a reference bus, one for each island, where no angle is measured.
+ */
+function angleReferences(counted: number, generated: number | null): string {
+  if (generated === null || counted <= generated) return '';
+  const added = counted - generated;
+  return ` (${generated} generated and ${added} angle reference${added === 1 ? '' : 's'})`;
+}
+
 export function SEResidualChart({
   result: resultProp,
   className,
   binCount = DEFAULT_BIN_COUNT,
 }: SEResidualChartProps) {
   const storeResult = useAnalyzeStore((s) => s.seResult);
+  const generated = useAnalyzeStore((s) => s.seMeasurementsCount);
   const result = resultProp !== undefined ? resultProp : storeResult;
 
   const histogram = useMemo(() => {
@@ -255,15 +266,14 @@ export function SEResidualChart({
         )}
       >
         <span data-testid="se-residual-summary">
-          SE residual histogram —{' '}
+          SE residual histogram:{' '}
           <span className="text-foreground font-medium">{result.measurement_count}</span>{' '}
-          measurements, <span className="text-foreground font-medium">{result.iterations}</span>{' '}
-          iterations, J ={' '}
+          measurements{angleReferences(result.measurement_count, generated)},{' '}
+          <span className="text-foreground font-medium">{result.iterations}</span> iterations, J ={' '}
           <span className="text-foreground font-medium">{result.mismatch.toExponential(3)}</span>
           {result.flagged_indices.length > 0 ? (
             <>
-              {' '}
-              —{' '}
+              ,{' '}
               <span className="text-danger font-medium">
                 {result.flagged_indices.length} flagged
               </span>{' '}

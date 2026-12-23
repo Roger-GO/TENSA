@@ -126,7 +126,7 @@ function ResultsTab({ selected, entry, pflowResult, bases }: ResultsTabProps) {
   if (!pflowResult.converged) {
     return (
       <p className="text-muted-foreground text-xs">
-        PF did not converge — no results to display for this element.
+        The power flow did not converge, so there are no results for this element.
       </p>
     );
   }
@@ -331,7 +331,7 @@ export function ElementInspector({ className }: ElementInspectorProps) {
         onValueChange={(v) => setTab(v as 'properties' | 'results')}
         className="flex min-h-0 flex-1 flex-col"
       >
-        <TabsList aria-label="Inspector tabs">
+        <TabsList aria-label="Element tabs">
           <TabsTrigger value="properties">Properties</TabsTrigger>
           <TabsTrigger value="results">Results</TabsTrigger>
         </TabsList>

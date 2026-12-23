@@ -47,7 +47,7 @@ function movableHint(name: string, blocked: string | null): string {
  * drop on a bus connects it, which nothing on the draft shows.
  */
 function connectableHint(name: string): string {
-  return `${name.charAt(0).toUpperCase()}${name.slice(1)} is selected and is on no bus yet. To connect it, drag it onto the bar of a bus (the bar is marked while the draft lies on it), or pick the bus in its form in the Inspector. Drag it anywhere else to move it.`;
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)} is selected and is on no bus yet. To connect it, drag it onto the bar of a bus (the bar is marked while the draft lies on it), or pick the bus in its form in the Properties tab. Drag it anywhere else to move it.`;
 }
 
 export interface SldCanvasHintProps {

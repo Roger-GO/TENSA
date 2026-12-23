@@ -140,7 +140,7 @@ export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) 
           >
             <legend className="text-muted-foreground text-xs font-medium">Format</legend>
             {formatsQuery.isLoading ? (
-              <p className="text-muted-foreground text-sm">Reading the export formats...</p>
+              <p className="text-muted-foreground text-sm">Reading the export formats…</p>
             ) : null}
             {formatsQuery.isError ? (
               <p role="alert" className="text-sm">
@@ -304,7 +304,7 @@ export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) 
                   }
                   data-testid="export-confirm"
                 >
-                  {exportMutation.isPending ? 'Exporting...' : 'Export'}
+                  {exportMutation.isPending ? 'Exporting…' : 'Export'}
                 </Button>
               </>
             )}

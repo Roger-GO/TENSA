@@ -56,6 +56,7 @@ How a record is built, inverting ``read_add``:
 
 from __future__ import annotations
 
+import functools
 import importlib
 import logging
 import math
@@ -205,10 +206,12 @@ class DyrWriteReport:
     notes: list[str] = field(default_factory=list)
 
 
+@functools.cache
 def _dyr_yaml() -> dict[str, Any]:
-    """The installed ANDES's ``io/psse-dyr.yaml``. PyYAML comes with ANDES
-    and has no type stubs, so it is imported the way
-    ``tensa.core.dyr_columns`` imports it."""
+    """The installed ANDES's ``io/psse-dyr.yaml``, read once: parsing it takes a
+    tenth of a second or more, and a value of a record looks it up. No caller may
+    change what it returns. PyYAML comes with ANDES and has no type stubs, so it is
+    imported the way ``tensa.core.dyr_columns`` imports it."""
     import andes  # heavy import, kept lazy
 
     yaml = importlib.import_module("yaml")

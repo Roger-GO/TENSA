@@ -93,7 +93,7 @@ describe('RunReadinessNote', () => {
     render(withQueryClient(<RunReadinessNote routine="eig" testId="analyze-run-eig" />));
 
     expect(screen.getByTestId('analyze-run-eig-hint')).toHaveTextContent(
-      'Run PFlow first; EIG requires a converged operating point.',
+      'Run the power flow first; EIG requires a converged operating point.',
     );
     expect(screen.getByTestId('analyze-run-eig-hint-action')).toHaveTextContent('Run power flow');
   });

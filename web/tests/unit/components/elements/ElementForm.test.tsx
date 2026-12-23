@@ -746,18 +746,18 @@ describe('<ElementForm /> ties the bus and the static generator of a device', ()
   it('names the generators on each bus, and the bus and the user of each generator', () => {
     renderBatteryForm();
     expect(optionTexts('bus-idx-select')).toEqual([
-      '1 — BUS1 (generator: Slack 1 used by GENROU_1)',
-      '2 — BUS2 (generator: PV 2 used by GENROU_2)',
-      '3 — BUS3 (generator: PV_B)',
-      '4 — BUS4 (generators: PV 6, PV 7)',
-      '5 — BUS5',
+      '1: BUS1 (generator: Slack 1 used by GENROU_1)',
+      '2: BUS2 (generator: PV 2 used by GENROU_2)',
+      '3: BUS3 (generator: PV_B)',
+      '4: BUS4 (generators: PV 6, PV 7)',
+      '5: BUS5',
     ]);
     expect(optionTexts('gen-idx-select')).toEqual([
-      'PV-2 — G2 (bus 2, used by GENROU_2)',
-      'PV-PV_B — PV_B (bus 3)',
-      'PV-6 — G6 (bus 4)',
-      'PV-7 — G7 (bus 4)',
-      'Slack-1 — G1 (bus 1, used by GENROU_1)',
+      'PV-2: G2 (bus 2, used by GENROU_2)',
+      'PV-PV_B: PV_B (bus 3)',
+      'PV-6: G6 (bus 4)',
+      'PV-7: G7 (bus 4)',
+      'Slack-1: G1 (bus 1, used by GENROU_1)',
     ]);
     expect(screen.getByTestId('field-help-bus')).toHaveTextContent(
       'picking the generator below sets the bus',
@@ -777,11 +777,11 @@ describe('<ElementForm /> ties the bus and the static generator of a device', ()
       ),
     );
     expect(optionTexts('bus-idx-select')).toEqual([
-      '1 — BUS1',
-      '2 — BUS2',
-      '3 — BUS3',
-      '4 — BUS4',
-      '5 — BUS5',
+      '1: BUS1',
+      '2: BUS2',
+      '3: BUS3',
+      '4: BUS4',
+      '5: BUS5',
     ]);
   });
 
@@ -863,7 +863,7 @@ describe('<ElementForm /> ties the bus and the static generator of a device', ()
         />,
       ),
     );
-    expect(optionTexts('bus-idx-select')[2]).toBe('3 — BUS3 (generator: PV_B)');
+    expect(optionTexts('bus-idx-select')[2]).toBe('3: BUS3 (generator: PV_B)');
     await user.selectOptions(genSelect(), '1');
     expect(busSelect().value).toBe('1');
     expect(screen.getByTestId('field-note-bus')).toHaveTextContent('Set to bus 1');

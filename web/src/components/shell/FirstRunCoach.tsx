@@ -57,7 +57,7 @@ const STEP_COPY: Record<Exclude<CoachStep, null>, StepCopy> = {
     // Three lines in the card and no more: with a fourth the card reaches
     // down onto the sentence in the middle of the empty diagram, in a window
     // of a laptop's height.
-    body: 'Look at the Project tab of the left rail to pick a case file (try kundur or IEEE 14). Loading it brings up the diagram.',
+    body: 'Look at the Project tab of the left sidebar to pick a case file (try kundur or IEEE 14). Loading it brings up the diagram.',
     anchor: 'top-left',
     cta: 'Got it',
   },

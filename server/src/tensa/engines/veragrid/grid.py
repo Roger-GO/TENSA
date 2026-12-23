@@ -9,7 +9,7 @@ from typing import Any
 
 from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import CaseDocument, system_base, validate_case_document
-from tensa.engines.doc_raw import charging_shunts, on_system_base
+from tensa.engines.doc_raw import RAW_CHARGING, charging_shunts, on_system_base
 from tensa.engines.file_numbers import numbered_for_files
 from tensa.engines.keys import bus_key, generator_key, load_key, shunt_key
 from tensa.engines.veragrid.keymap import KeyMap
@@ -339,8 +339,11 @@ def build_grid(
         and "DYR assembly" not in text
         and "due to excessive nominal voltage difference" not in text
     ]
-    notes = [*exchange.get("notes", []), *remarks]
-    left_out = {} if for_opf else _units_left_out(opener.logger, exchange.get("dyr"))
+    # What the file read here leaves out, but for the charging, which _hold_branches puts
+    # back on the transformers.
+    left_out = exchange.get("matpower_notes" if for_opf else "notes", [])
+    notes = [*(note for note in left_out if not note.startswith(RAW_CHARGING)), *remarks]
+    without_models = {} if for_opf else _units_left_out(opener.logger, exchange.get("dyr"))
 
     controlled_buses = {bus.number for bus in document.buses if bus.type in ("pv", "ref")}
     for generator in grid.get_generators():
@@ -364,7 +367,7 @@ def build_grid(
     _map_branches(document, grid, keys, in_order=for_opf)
     _map_injections(document.generators, grid.get_generators(), keys.generators, generator_key, "generator", for_opf)
     for record in document.generators:
-        if (found := left_out.get((record.bus, str(record.id).strip()))) is not None:
+        if (found := without_models.get((record.bus, str(record.id).strip()))) is not None:
             models, reason = found
             keys.left_out[record.key] = f"{', '.join(models)}: {reason}"
     notes.extend(

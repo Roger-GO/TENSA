@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.matrix_answer import KINDS, check_kind, kinds_of
 from tensa.engines.routines import RATED_POWER_FACTOR, ROUTINES, STUDY_ENGINE_OPTIONS, Option
+from tensa.engines.zero_sequence import has_reactance
 
 
 @dataclass(frozen=True)
@@ -348,13 +349,13 @@ def _costs_missing(document: CaseDocument) -> Missing | None:
 def _impedance_missing(document: CaseDocument) -> Missing | None:
     """At least one generator in service needs a subtransient reactance."""
     if any(
-        generator.in_service and generator.x_subtransient_pu is not None
+        generator.in_service and has_reactance(generator)
         for generator in document.generators
     ):
         return None
     return Missing(
         "machine-impedance",
-        "No generator in service has a machine reactance to work out a fault current from. "
+        "No generator in service has a subtransient reactance, which this analysis needs. "
         "Open the case with its .dyr file, or add a machine to a generator.",
     )
 

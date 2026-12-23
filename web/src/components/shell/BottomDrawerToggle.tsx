@@ -4,7 +4,11 @@ import { SHORTCUTS } from '@/lib/shortcuts';
 import { withShortcut } from '@/lib/shortcutFormatter';
 import { cn } from '@/lib/cn';
 
-/** Toggle the System bar. Ctrl+J is bound to the same action. */
+/**
+ * Toggle the System bar. Ctrl+J is bound to the same action. The icon is a table, which is
+ * what the bar holds; the Results bar beside it has a curve. Whether the bar is open is
+ * said by the pressed look of the button and by its name.
+ */
 export function BottomDrawerToggle({ className }: { className?: string }) {
   const collapsed = useLayoutStore((s) => s.bottomDrawerCollapsed);
   const toggle = useLayoutStore((s) => s.toggleBottomDrawer);
@@ -37,8 +41,8 @@ export function BottomDrawerToggle({ className }: { className?: string }) {
         strokeWidth="2"
         className="h-4 w-4"
       >
-        <path d="M4 20h16" />
-        {collapsed ? <path d="M8 14l4-4 4 4" /> : <path d="M8 10l4 4 4-4" />}
+        <rect x="4" y="5" width="16" height="14" rx="1" />
+        <path d="M4 10h16M4 14.5h16M10 10v9" />
       </svg>
     </Button>
   );

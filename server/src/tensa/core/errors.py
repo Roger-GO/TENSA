@@ -60,6 +60,20 @@ class CaseLoadError(AndesAppError):
         self.message = message
 
 
+class UnsupportedModelsError(CaseLoadError):
+    """Raised when a case has dynamic models the session's engine does not have and the
+    load was not told to leave them out.
+
+    The message is worded for a client of the API. ``models`` holds the records it names
+    (``model``, ``bus``, ``id``), which the reply carries as structured extra, so a page
+    can word the refusal for its own reader.
+    """
+
+    def __init__(self, path: str, message: str, models: list[dict[str, str]]) -> None:
+        super().__init__(path, message)
+        self.models = models
+
+
 class CaseSaveError(AndesAppError):
     """Raised when saving the current System to a workspace file fails or
     would produce a corrupt artifact.
@@ -224,7 +238,7 @@ class CpfPrerequisiteError(AndesAppError):
     ANDES's ``CPF.init`` (``andes/routines/cpf.py:191``) only logs a warning
     when ``system.PFlow.converged`` is False (verified in Unit 1a spike). The
     substrate gates the call independently for a clean 409 with an
-    actionable "Run PFlow first" message. Mirrors the EIG gating pattern
+    actionable "Run the power flow first" message. Mirrors the EIG gating pattern
     (see :class:`EigPrerequisiteError`).
     """
 
@@ -266,7 +280,7 @@ class SePrerequisiteError(AndesAppError):
     ANDES's ``SE.init`` (``andes/routines/se.py:99``) only logs an error
     when ``system.PFlow.converged`` is False before returning False
     (verified in Unit 1a spike). The substrate gates the call
-    independently for a clean 409 with an actionable "Run PFlow first"
+    independently for a clean 409 with an actionable "Run the power flow first"
     message. Mirrors the EIG / CPF gating pattern.
 
     Also raised when ``Wrapper.run_se`` is invoked before
@@ -474,6 +488,24 @@ class EngineUnavailableError(AndesAppError):
         super().__init__(f"the {engine} engine is not available: {reason}")
         self.engine = engine
         self.reason = reason
+
+
+class JuliaUnavailableError(EngineUnavailableError):
+    """Raised when a study of an engine that is available needs Julia, which cannot start.
+
+    pandapower's optimisations beyond its optimal power flow run in the Julia project
+    the Sienna engine uses. The engine itself runs, so the message names the study
+    (``study``, where it is known) and what Julia lacks: ``reason`` is the environment
+    check's, which says how to set it up. Surfaced as HTTP 409.
+    """
+
+    def __init__(self, engine: str, reason: str, study: str = "this study") -> None:
+        super().__init__(engine, reason)
+        self.study = study
+        self.args = (
+            f"{study} with {engine} runs on Julia, in the environment the Sienna engine "
+            f"uses too, and that is not ready: {reason}",
+        )
 
 
 class SiennaError(AndesAppError):

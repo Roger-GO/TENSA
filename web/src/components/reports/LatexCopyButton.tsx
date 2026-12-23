@@ -180,7 +180,7 @@ export function LatexCopyButton({ tables, testIdSuffix, disabled }: LatexCopyBut
     }
     if (typeof navigator === 'undefined' || !navigator.clipboard) {
       toast.error(
-        'Clipboard API unavailable in this browser — copy the text manually from the report body.',
+        'This browser gives no access to the clipboard. Copy the text from the report itself.',
       );
       return;
     }

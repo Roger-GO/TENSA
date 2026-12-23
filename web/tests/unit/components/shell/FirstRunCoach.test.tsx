@@ -119,7 +119,7 @@ describe('<FirstRunCoach />', () => {
     render(<FirstRunCoach />);
     const card = screen.getByTestId('first-run-coach');
     expect(card.getAttribute('data-step')).toBe('1');
-    expect(card).toHaveTextContent(/Project tab of the left rail to pick a case file/);
+    expect(card).toHaveTextContent(/Project tab of the left sidebar to pick a case file/);
   });
 
   it('step 2 says where a power flow is run and where a fault is added', async () => {

@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useRunsStore } from '@/store/runs';
 import { usePlotStore } from '@/store/plot';
 import { cn } from '@/lib/cn';
+import { midSentence } from '@/lib/midSentence';
 import { usePlotRunId } from './overlayRuns';
 import { MAX_ELEMENTS, QUANTITIES, isQuantityOn, seriesOf, toggleQuantity } from './plotQuantities';
 
@@ -61,8 +62,8 @@ export function PlotQuantityToggles({ runId, className }: PlotQuantityTogglesPro
             data-testid={`plot-quantity-${q.group}-${q.field}`}
             title={
               count > MAX_ELEMENTS
-                ? `Show or hide ${q.label.toLowerCase()}: the first ${MAX_ELEMENTS} of ${count} ${q.noun}. Choose variables picks others.`
-                : `Show or hide ${q.label.toLowerCase()}`
+                ? `Show or hide ${midSentence(q.label)}: the first ${MAX_ELEMENTS} of ${count} ${q.noun}. Choose variables picks others.`
+                : `Show or hide ${midSentence(q.label)}`
             }
             onClick={() => setSelection(effectiveRunId, toggleQuantity(columnNames, selection, q))}
             className={cn(

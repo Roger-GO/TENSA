@@ -443,6 +443,59 @@ end
         @test err !== nothing && occursin("bus 2", sprint(showerror, err))
     end
 
+    @testset "ac: a branch with no rating, as a line, a transformer and a tap transformer" begin
+        # The reader makes up a rating out of the voltage limits: with limits of
+        # 0 (none) it comes to 0, which it takes for 1e6 pu. The model's numbers
+        # then range over 1e12, which PowerSimulations' own check of them cannot
+        # say without an error. With the limits handed over the optimum is that
+        # of the test above, whichever type the branch is read as; the ratio of
+        # 0.98 moves the tap transformer's voltages, so only its limits are held.
+        limits = JSON3.write([[1, 0.95, 1.03], [2, 0.9, 1.0]])
+        for (tap, type) in ((0, PSY.Line), (1.0, PSY.Transformer2W), (0.98, PSY.TapTransformer))
+            path = two_bus_ac_case(dir; tap = tap, name = "no_limits_$(nameof(type))")
+            text = replace(read(path, String), "1.1  0.9;" => "0  0;")
+            write(path, text)
+            row = tap == 0.98 ? """ "transformers": [[1, 2, "1", 0.98, 0.0]], """ : ""
+            for corrections in (nothing, """{$(row) "unrated": [[1, 2, "1"]]}""")
+                s = TensaSienna.load_case(path; scratch = mktempdir(), corrections = corrections)
+                @test length(collect(PSY.get_components(type, s.sys))) == 1
+                answer = JSON3.read(TensaSiennaOps.dispatch_json(s; network_model = "ac", voltage_limits_json = limits))
+                v = Dict(Int(row[:bus]) => Float64(row[:v_pu]) for row in answer[:buses])
+                @test abs(v[2] - 1.0) <= 1e-5
+                @test v[1] <= 1.03 + 1e-6
+                tap == 0.98 || @test abs(v[1] - 1.0248) <= 2e-4
+                @test abs(Float64(answer[:total_losses_mw]) - 2.0) <= 1e-3
+            end
+        end
+    end
+
+    @testset "a branch with no rating is held to none" begin
+        # One line of x = 1 pu from the cheap generator to a load of 90 MW. With
+        # voltage limits of 0.9 the reader makes up a rating of 0.9^2 / 1 pu, 81 MVA,
+        # which would leave 9 MW to the dear generator. The file rates nothing, so
+        # the cheap one carries it all: 900 $/h.
+        path = two_bus_ac_case(dir; name = "unrated")
+        text = read(path, String)
+        text = replace(text, "0.02  0.1  0.0" => "0.0  1.0  0.0", "1.1  0.9;" => "0.9  0.8;", "100.0  30.0  0" => "90.0  0.0  0")
+        write(path, text)
+        made_up = JSON3.read(TensaSiennaOps.dispatch_json(load_session(path); network_model = "dc"))
+        @test abs(dispatch_of(made_up)["gen-1"] - 81.0) <= 1e-3
+        for model in ("dc", "ptdf")
+            s = TensaSienna.load_case(path; scratch = mktempdir(), corrections = """{"unrated": [[1, 2, "1"]]}""")
+            answer = JSON3.read(TensaSiennaOps.dispatch_json(s; network_model = model))
+            @test abs(dispatch_of(answer)["gen-1"] - 90.0) <= 1e-4
+            @test abs(answer[:objective_per_h] - 900.0) <= 1e-3
+        end
+        # One the file does rate keeps its rating.
+        rated = replace(text, "0.0  1.0  0.0  0  0" => "0.0  1.0  0.0  60.0  0")
+        write(path, rated)
+        answer = JSON3.read(TensaSiennaOps.dispatch_json(load_session(path); network_model = "dc"))
+        @test abs(dispatch_of(answer)["gen-1"] - 60.0) <= 1e-4
+        # A branch the System does not hold is said.
+        s = TensaSienna.load_case(path; scratch = mktempdir(), corrections = """{"unrated": [[1, 3, "1"]]}""")
+        @test occursin("branch 1-3 circuit 1 has no rating in the file", TensaSienna.report_json(s))
+    end
+
     @testset "ac: a Transformer2W branch is in the flows and the losses" begin
         # The two-bus case with the branch's ratio exactly 1.0: PowerSystems
         # reads it as a Transformer2W, which with b = 0 is the same series

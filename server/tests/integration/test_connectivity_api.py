@@ -104,7 +104,7 @@ async def test_connectivity_stock_ieee14_returns_one_island(
     island. Per the plan: "no disturbance applied → island_count = 1".
     """
     sid = await _create_session_and_load(client, "ieee14.raw")
-    # Run PFlow first to commit setup (the connectivity route auto-calls
+    # Run the power flow first to commit setup (the connectivity route auto-calls
     # setup, but PF first matches the realistic UI flow).
     pf = await client.post(
         f"/api/sessions/{sid}/pflow",

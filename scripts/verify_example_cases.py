@@ -2024,8 +2024,7 @@ def render_markdown(report: dict[str, Any]) -> str:
     ]
     if any(c["kind"] == "cross-engine" for case in report["cases"] for c in case["checks"]):
         lines.append(
-            '"cross-engine" checks compare the two engines of this server with each other; '
-            "they verify the Sienna engine against ANDES, which is TENSA's reference engine."
+            '"cross-engine" checks compare the results of the Sienna engine with those of ANDES.'
         )
     cross = report.get("cross_engine")
     if cross is not None:

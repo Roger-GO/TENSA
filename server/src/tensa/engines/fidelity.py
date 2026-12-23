@@ -1,8 +1,8 @@
 """The fidelity states of the elements of a loaded case (spec section 8).
 
 Four states for one dynamic model of one element, for one engine: ``exact``,
-``known-difference:<id>``, ``unverified`` and ``unsupported``. ANDES is the
-reference engine for the models it has (spec section 8), so every model it
+``known-difference:<id>``, ``unverified`` and ``unsupported``. The
+states are found by comparison with ANDES (spec section 8), so every model it
 holds is exact; a Sienna model of the common set is a known difference where
 the register says so, exact where the audit register says so, and unverified
 otherwise, and a model only Sienna simulates stays unverified until it is
@@ -177,9 +177,9 @@ def model_state(engine: str, model: str, *, unsupported: bool) -> str:
     """The fidelity state of one dynamic model of one element, for one engine.
 
     - ``unsupported`` true: ``"unsupported"`` (the caller adds ``handling``).
-    - ANDES, any model: ``"exact"``. ANDES is the reference engine for the
-      models it has (spec section 8), so its own models are exact unless
-      unsupported.
+    - ANDES, any model: ``"exact"``. The states are found by
+      comparison with ANDES (spec section 8), so its own models are exact
+      unless unsupported.
     - Sienna, model in ``COMMON_MODELS`` with a register entry whose
       ``engines`` holds ``"sienna"``: ``"known-difference:<id>"``.
     - Sienna, model in ``COMMON_MODELS`` with ``("sienna", model)`` in

@@ -36,7 +36,7 @@ import { failJob, reconcileJobSuccess, registerJob } from './jobGlue';
  *
  * - 409 ``EigPrerequisiteError`` — substrate gates on
  *   ``ss.PFlow.converged`` independently (see Unit 1a spike). The
- *   AnalyzePanel catches this and shows a "Run PFlow first" empty
+ *   AnalyzePanel catches this and shows a "Run the power flow first" empty
  *   state.
  * - 422 ``EigComputationError`` — ANDES routine raised (singular
  *   Jacobian after regularization, etc.); surfaced as a banner.
@@ -232,7 +232,7 @@ function sharedEnforceQLimits(): boolean | null {
  *
  * - 409 ``CpfPrerequisiteError`` — substrate gates on
  *   ``ss.PFlow.converged`` independently (per Unit 1a spike). The
- *   AnalyzePanel catches this and shows a "Run PFlow first" empty
+ *   AnalyzePanel catches this and shows a "Run the power flow first" empty
  *   state with a CTA back to the PF view. Also when Q limits are to be
  *   enforced and the solved power flow leaves a generator past one: the
  *   same CTA runs the power flow with the shared switch on.
@@ -328,7 +328,7 @@ export interface SeGenerateMeasurementsVars {
  *
  * - 409 ``SePrerequisiteError`` — substrate gates on
  *   ``ss.PFlow.converged`` independently (per Unit 1a spike). The
- *   AnalyzePanel catches this and shows a "Run PFlow first" empty
+ *   AnalyzePanel catches this and shows a "Run the power flow first" empty
  *   state with a CTA back to the PF view.
  * - 422 — measurement-generation failure (rare; usually a model
  *   lookup raised inside ``add_bus_injection``).

@@ -87,7 +87,7 @@ def _handle_run_short_circuit(state: VeraGridState, args: dict[str, Any]) -> Any
     _exchange, document, _grid, _keys = state.require()
     # A grid of its own: the study writes source impedances and faults on it.
     grid, keys = state.fresh_grid()
-    return run_short_circuit(
+    answer = run_short_circuit(
         grid,
         keys,
         document,
@@ -95,6 +95,7 @@ def _handle_run_short_circuit(state: VeraGridState, args: dict[str, Any]) -> Any
         r_fault_pu=float(args.get("r_fault_pu", 0.0)),
         x_fault_pu=float(args.get("x_fault_pu", 0.0)),
     )
+    return answer | {"notes": [*state.notes, *answer["notes"]]}
 
 
 def _handle_network_matrix(state: VeraGridState, args: dict[str, Any]) -> Any:

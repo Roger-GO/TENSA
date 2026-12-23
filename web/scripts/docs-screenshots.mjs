@@ -134,20 +134,11 @@ async function loadCase(page, file) {
   await page.waitForTimeout(1_500);
 }
 
-/**
- * The app with a case open and its lines drawn. A case that has a layout beside it now and
- * then opens with its buses and devices and without one line, and stays so until it is opened
- * again, so a page like that is closed and another one is opened.
- */
+/** A page of its own with the app in it and a case open. */
 async function openCase(browser, file, viewport = SIZE) {
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    const page = await openApp(browser, viewport);
-    await loadCase(page, file);
-    if ((await page.locator('.react-flow__edge').count()) > 0) return page;
-    console.warn(`${file} opened without its lines, opening it again`);
-    await page.context().close();
-  }
-  throw new Error(`${file} opens without its lines every time`);
+  const page = await openApp(browser, viewport);
+  await loadCase(page, file);
+  return page;
 }
 
 /** Pick an analysis in the list of the Analysis tab, which shows its setup under the list. */

@@ -63,7 +63,8 @@ def _document(machine: bool = True) -> dict[str, Any]:
             {
                 "key": "gen:3-1", "bus": 3, "id": "1", "p_mw": 0.0, "q_mvar": 0.0,
                 "v_set_pu": 1.0, "q_min_mvar": -100.0, "q_max_mvar": 100.0,
-                "mbase_mva": 100.0, "r_source_pu": 0.0, "x_subtransient_pu": 0.1,
+                "mbase_mva": 100.0, "r_source_pu": 0.0,
+                "x_subtransient_pu": 0.1 if machine else None,
             },
         ],
         "loads": [
@@ -155,7 +156,7 @@ def test_fundamental_order_is_refused(small_exchange: dict[str, Any]) -> None:
 
 
 def test_missing_machine_impedance_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(ElementValidationError, match="gen:1-1.*subtransient"):
+    with pytest.raises(ElementValidationError, match="no generator in service has a subtransient"):
         _run(
             _exchange(tmp_path, machine=False),
             [{"key": "load:2-1", "order": 5, "percent": 5, "angle_deg": 0}],

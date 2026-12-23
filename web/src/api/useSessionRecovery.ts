@@ -111,6 +111,7 @@ import { useCaseStore } from '@/store/case';
 import { usePflowStore } from '@/store/pflow';
 import { hasUnsavedEdits, useEditJournalStore } from '@/store/editJournal';
 import { isOnFile, useReloadedCaseStore } from '@/store/reloadedCase';
+import { describeError } from '@/lib/describeError';
 import { DEFAULT_ENGINE, engineLabel } from '@/lib/engines';
 import { baseName } from '@/lib/paths';
 import { toast } from '@/lib/toast';
@@ -169,12 +170,6 @@ export function resetRecoveryLogger(): void {
     // eslint-disable-next-line no-console
     console.info(`[session-recovery] ${from} → ${to} at ${new Date(at).toISOString()}`);
   };
-}
-
-/** What the server said, in the words a toast can show. */
-function reasonOf(err: unknown): string {
-  if (err instanceof ProblemDetailsError) return err.detail ?? err.message;
-  return err instanceof Error ? err.message : String(err);
 }
 
 /** True from the first step of a switch until its release has an answer. */
@@ -236,7 +231,7 @@ export async function startSessionOver(name: string): Promise<EngineSwitchOutcom
     } catch (err) {
       const gone = err instanceof ProblemDetailsError && err.status === 404;
       if (!gone) {
-        toast.error(`Could not switch to ${label}: ${reasonOf(err)}`, {
+        toast.error(`Could not switch to ${label}: ${describeError(err)}`, {
           description: `You are still on ${engineLabel(from)}, with the case as it was.`,
         });
         return 'kept';
@@ -335,9 +330,9 @@ export function useSessionRecovery(): void {
       }
       wasFailedRef.current = false;
     } else if (next === 'failed') {
-      toast.error('Cannot reach substrate', {
+      toast.error('Cannot reach the server', {
         description:
-          'The session-create call has been retrying for more than 10 seconds. Reload the tab to start fresh.',
+          'No session could be started for more than 10 seconds. Reload the tab to start fresh.',
         action: {
           label: 'Reload',
           onClick: () => hardReset(),
@@ -494,7 +489,7 @@ export function useSessionRecovery(): void {
       const reason =
         createError.status === 422
           ? 'the server does not know this engine'
-          : reasonOf(createError).replace(/\.+$/, '');
+          : describeError(createError).replace(/\.+$/, '');
       toast.error(
         `${engineLabel(refused)} is not available any more: ${reason}. Started an ${engineLabel(DEFAULT_ENGINE)} session instead.`,
       );
@@ -522,7 +517,7 @@ export function useSessionRecovery(): void {
     const refused = store.engine ?? DEFAULT_ENGINE;
     store.setEngine(previousEngine);
     store.setPreviousEngine(null);
-    toast.error(`Could not switch to ${engineLabel(refused)}: ${reasonOf(createError)}`, {
+    toast.error(`Could not switch to ${engineLabel(refused)}: ${describeError(createError)}`, {
       description: `Starting a new ${engineLabel(previousEngine)} session instead.`,
     });
     createSession.reset();
@@ -571,7 +566,7 @@ export function useSessionRecovery(): void {
           }
           if (!recreated) {
             useEditJournalStore.getState().reset();
-            toast.error('Session expired — blank system lost', {
+            toast.error('Session expired. The blank system is lost.', {
               description:
                 'A blank system only lives in the active session and could not be recovered. Start a new blank system or load a case file.',
             });

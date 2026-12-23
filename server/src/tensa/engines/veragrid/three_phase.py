@@ -110,7 +110,7 @@ def prepare(
     from VeraGridEngine.enumerations import WindingType
 
     set_branches(document, keys, options)
-    set_machines(document, keys, options, float(grid.Sbase), "a power flow of the phases")
+    set_machines(document, keys, options, float(grid.Sbase))
     companions: dict[str, Any] = {}
     for key, branch in keys.branches.items():
         if not hasattr(branch, "conn_f"):
@@ -170,7 +170,8 @@ def solve(grid: Any, keys: KeyMap, companions: dict[str, Any]) -> Phases | str:
         ) from None
     errors = _logger_sentences(logger, "error")
     if not result.convergence_reports or not bool(result.converged) or errors:
-        return "; ".join(errors[:3]) or "the power flow of the phases did not converge"
+        said = [text for text in errors if "Did not converge" not in text]
+        return "; ".join(["the power flow of the phases did not converge", *said[:3]])
 
     volts = np.column_stack([result.voltage_A, result.voltage_B, result.voltage_C])
     out = np.column_stack([result.Sf_A, result.Sf_B, result.Sf_C])

@@ -154,43 +154,77 @@ def test_a_run_through_a_trip_a_load_step_and_a_setpoint(client: TestClient, sid
         assert row["rms_diff"] <= 1e-3, row
 
 
-@pytest.mark.parametrize("model", ["dc", "ac"])
-def test_an_optimal_power_flow_of_a_matpower_case(client: TestClient, sid: str, model: str) -> None:
-    """MATPOWER's own optima of case14 are 7642.59 $/h (DC) and 8081.53 $/h
-    (AC). PowerSimulations leaves the shunt at bus 9 out of an AC network,
-    which costs 0.08 percent, and says so."""
+_CASE14_USD_H = {"dc": 7642.59, "ac": 8081.53}
+"""MATPOWER's own optima of case14."""
+
+
+def _opf(outcome: Any) -> Any:
+    return outcome["document"]["tables"]["opf"]
+
+
+def test_a_dc_optimal_power_flow_of_a_matpower_case(client: TestClient, sid: str) -> None:
+    """No branch of case14 has a rating, so every bus has one price, in either engine."""
     _open(client, sid, "case14.m")
-    answer = _run(
-        client, sid, "opf", ["sienna", "pandapower"], options={"network_model": model}
-    )
-    sienna, pandapower = (
-        outcome["document"]["tables"]["opf"]["objective_per_h"] for outcome in answer["outcomes"]
-    )
-    published = {"dc": 7642.59, "ac": 8081.53}[model]
-    assert pandapower == pytest.approx(published, rel=1e-4)
-    assert sienna == pytest.approx(published, rel=1e-3 if model == "ac" else 1e-4)
-    if model == "ac":
-        assert any("leaves bus shunts out" in note for note in answer["outcomes"][0]["notes"])
+    answer = _run(client, sid, "opf", ["sienna", "pandapower"], options={"network_model": "dc"})
+    for outcome in answer["outcomes"]:
+        table = _opf(outcome)
+        assert table["objective_usd_h"] == pytest.approx(_CASE14_USD_H["dc"], rel=1e-4)
+        prices = [row["price_usd_mwh"] for row in table["buses"]]
+        assert len(prices) == 14 and len(table["branches"]) == 20
+        assert prices == pytest.approx([prices[0]] * 14, rel=1e-4)
+        assert prices[0] == pytest.approx(39.01, abs=0.05)
 
 
+@pytest.mark.parametrize("engine", ["sienna", "pandapower"])
+def test_an_ac_optimal_power_flow_of_a_matpower_case(
+    client: TestClient, sid: str, engine: str
+) -> None:
+    """PowerSimulations leaves the shunt at bus 9 out of an AC network, which costs
+    0.08 percent, and says so."""
+    _open(client, sid, "case14.m")
+    (outcome,) = _run(client, sid, "opf", [engine], options={"network_model": "ac"})["outcomes"]
+    tolerance = 1e-3 if engine == "sienna" else 1e-4
+    assert _opf(outcome)["objective_usd_h"] == pytest.approx(_CASE14_USD_H["ac"], rel=tolerance)
+    if engine == "sienna":
+        assert any("leaves bus shunts out" in note for note in outcome["notes"])
+
+
+@pytest.mark.parametrize("engine", ["sienna", "pandapower"])
 def test_a_case_without_voltage_limits_takes_those_of_the_request(
-    client: TestClient, sid: str
+    client: TestClient, sid: str, engine: str
 ) -> None:
     """case14 with its limits written as 0 and 0, which is none: an AC network
-    is refused without limits in the request and held to those it gives, by
-    either engine."""
+    is refused without limits in the request and held to those it gives."""
     _open(client, sid, "case14_no_limits.m")
-    body = {"routine": "opf", "engines": ["sienna"], "options": {"network_model": "ac"}}
+    body = {"routine": "opf", "engines": [engine], "options": {"network_model": "ac"}}
     answer = client.post(f"/api/sessions/{sid}/analyses", json=body)
     assert answer.status_code == 200, answer.text
     (outcome,) = answer.json()["outcomes"]
     assert outcome["ran"] is False
     assert "no voltage limits for bus:1" in outcome["problem"]["detail"]
-    options = {"network_model": "ac", "v_min_pu": 0.98, "v_max_pu": 1.02}
-    outcomes = _run(client, sid, "opf", ["sienna", "pandapower"], options=options)["outcomes"]
-    for outcome in outcomes:
-        volts = [row["v_pu"] for row in outcome["document"]["tables"]["opf"]["buses"]]
-        assert len(volts) == 14
-        assert min(volts) >= 0.98 - 1e-6
-        assert max(volts) == pytest.approx(1.02, abs=1e-5)
-        assert any("no voltage limits for 14 of its 14 buses" in note for note in outcome["notes"])
+    options = {"network_model": "ac", "v_min_pu": 0.97, "v_max_pu": 1.02}
+    (outcome,) = _run(client, sid, "opf", [engine], options=options)["outcomes"]
+    volts = [row["v_pu"] for row in _opf(outcome)["buses"]]
+    assert len(volts) == 14
+    assert min(volts) >= 0.97 - 1e-6
+    assert max(volts) == pytest.approx(1.02, abs=1e-5)
+    assert any("no voltage limits for 14 of its 14 buses" in note for note in outcome["notes"])
+    if engine == "sienna":
+        # From 0.98 up the case has no solution without the shunt of bus 9, which
+        # PowerSimulations' AC model leaves out (pandapower finds none either once
+        # the shunt is gone, and one with it), and the refusal says so.
+        body["options"] = {**options, "v_min_pu": 0.98}
+        (outcome,) = client.post(f"/api/sessions/{sid}/analyses", json=body).json()["outcomes"]
+        assert outcome["ran"] is False
+        assert "leaves bus shunts out" in outcome["problem"]["detail"]
+        assert "bus 9" in outcome["problem"]["detail"]
+
+
+def test_a_dc_power_flow_agrees_on_every_value(client: TestClient, sid: str) -> None:
+    """Angles, flows, and the voltages, which a DC power flow takes to be 1 pu at every
+    bus, the generators' included."""
+    _open(client, sid, "ieee14_full.xlsx")
+    (comparison,) = _run(client, sid, "dcpf", ["pandapower", "sienna"])["comparisons"]
+    rows = comparison["power_flow"]["rows"]
+    assert {row["key"] for row in rows if row["quantity"] == "voltage"} >= {"bus:1", "bus:14"}
+    assert [row for row in rows if row["within_tolerance"] is not True] == []

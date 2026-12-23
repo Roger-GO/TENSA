@@ -162,7 +162,7 @@ function CloneEditField({ model, idx, param, value, streamingLock, diff }: Clone
                 <span
                   tabIndex={0}
                   role="group"
-                  aria-label={`${param} — TDS streaming, editing available when the run completes`}
+                  aria-label={`${param}: a TDS run is under way, and editing is available when it completes`}
                   className="focus-visible:ring-ring inline-block w-full rounded-[var(--radius-sm)] focus-visible:ring-2 focus-visible:outline-none"
                 >
                   <Input
@@ -177,7 +177,7 @@ function CloneEditField({ model, idx, param, value, streamingLock, diff }: Clone
               </TooltipTrigger>
               <TooltipPortal>
                 <TooltipContent data-testid={`clone-edit-tds-tooltip-${param}`}>
-                  TDS streaming — edit available when the run completes.
+                  A TDS run is under way. Editing is available when it completes.
                 </TooltipContent>
               </TooltipPortal>
             </Tooltip>

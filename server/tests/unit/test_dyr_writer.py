@@ -225,3 +225,20 @@ def test_a_case_without_dynamics_writes_no_record(tmp_path: Path) -> None:
     report = write_dyr(original, tmp_path / "case.dyr")
     assert report.records == {}
     assert report.skipped == []
+
+
+def test_a_file_is_written_with_one_read_of_the_reader_s_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ANDES's table is large and every value of a record looks something up in it. Read
+    afresh for each, a 14-bus case took half a minute to write, before every analysis."""
+    import yaml
+
+    reads = []
+    parse = yaml.safe_load
+    monkeypatch.setattr(yaml, "safe_load", lambda text: reads.append(1) or parse(text))
+    _dyr_yaml.cache_clear()
+    system = _load(_CASES["ieee14"][0])
+    reads.clear()  # ANDES's own readers are not what is counted
+    assert write_dyr(system, tmp_path / "case.dyr").records
+    assert len(reads) == 1

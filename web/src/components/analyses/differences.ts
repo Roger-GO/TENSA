@@ -7,6 +7,7 @@ import type {
   TableRowDifferenceOut,
 } from '@/api/queries/compare';
 import { engineLabel } from '@/lib/engines';
+import { quantityInText } from '@/lib/quantityLabels';
 import { quantityUnit, shownValue, type TdsQuantity } from './tables';
 
 export interface DifferenceRows {
@@ -91,19 +92,24 @@ function seriesSentence(comparison: DocumentComparison, base: string): string {
   const largest = [...outside].sort((a, b) => b.max_diff - a.max_diff)[0];
   let sentence = `${label} differs from ${base} in ${outside.length} of ${comparison.series.length} series.`;
   if (largest !== undefined) {
-    sentence += ` The largest is ${compact(largest.max_diff)} ${largest.unit} at ${largest.key}.`;
+    const { max_diff, max_diff_t, rms_diff, unit, quantity, key } = largest;
+    sentence += ` The largest is ${compact(max_diff)} ${unit}, in the ${quantityInText(quantity)} of ${key} at ${Number(max_diff_t.toFixed(4))} s. The RMS difference of that series is ${compact(rms_diff)} ${unit}.`;
   }
   return sentence;
 }
+
+/** Why the largest difference of two series can be far above their RMS difference. */
+const AT_AN_EVENT =
+  'At the instant of a switching event the samples of two engines can lie on either side of it.';
 
 function modeSentence(comparison: DocumentComparison, base: string): string {
   const outside = comparison.eigenvalues.filter((row) => !row.within_tolerance);
   return `${engineLabel(comparison.engine)} differs from ${base} in ${outside.length} of ${comparison.eigenvalues.length} mode pairs.`;
 }
 
-type Verdict = 'agrees' | 'differs' | 'no-tolerance' | 'one-converged' | 'nothing-compared';
+export type Verdict = 'agrees' | 'differs' | 'no-tolerance' | 'one-converged' | 'nothing-compared';
 
-function verdictOf(comparison: DocumentComparison): Verdict {
+export function verdictOf(comparison: DocumentComparison): Verdict {
   const { power_flow } = comparison;
   if (power_flow != null && power_flow.converged_reference !== power_flow.converged_comparison)
     return 'one-converged';
@@ -156,6 +162,9 @@ export function differenceSentences(
       ? [
           `${names(agreeing)} ${agreeing.length === 1 ? 'agrees' : 'agree'} with ${base} within the tolerances.`,
         ]
+      : []),
+    ...(comparisons.some((comparison) => outsideRows(comparison).series.length > 0)
+      ? [AT_AN_EVENT]
       : []),
   ];
 }

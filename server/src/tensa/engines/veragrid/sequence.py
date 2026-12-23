@@ -11,6 +11,10 @@ from typing import Any
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.veragrid.keymap import KeyMap
+from tensa.engines.zero_sequence import named, without_reactance
+
+# The impedance of a machine that has none to give: VeraGrid divides by it.
+_OPEN_MACHINE_PU = 1.0e20
 
 
 def set_branches(document: CaseDocument, keys: KeyMap, options: dict[str, Any]) -> None:
@@ -43,25 +47,30 @@ def set_branches(document: CaseDocument, keys: KeyMap, options: dict[str, Any]) 
 
 
 def set_machines(
-    document: CaseDocument, keys: KeyMap, options: dict[str, Any], base_mva: float, what: str
+    document: CaseDocument, keys: KeyMap, options: dict[str, Any] | None, base_mva: float
 ) -> None:
     """The three sequences of the machines, on the system base.
 
-    ``what`` names the study, for the refusal of a unit in service without a reactance.
+    A unit without a reactance is open in all three. Without ``options`` only the positive
+    sequence is asked for.
     """
+    without = set(without_reactance(document))
     records = {record.key: record for record in document.generators}
     for key, unit in keys.generators.items():
         record = records[key]
         if not unit.active:
             continue
-        if not record.x_subtransient_pu or not record.mbase_mva:
-            raise ElementValidationError(
-                f"generator {key} has no subtransient reactance or no rating, which {what} needs"
-            )
+        if key in without:
+            unit.R1 = unit.R2 = unit.R0 = 0.0
+            unit.X1 = unit.X2 = unit.X0 = _OPEN_MACHINE_PU
+            continue
         # The case has them on the machine's base, VeraGrid on the system's.
-        scale = base_mva / float(record.mbase_mva)
-        unit.R1 = unit.R2 = unit.R0 = float(record.r_source_pu or 0.0) * scale
-        unit.X1 = float(record.x_subtransient_pu) * scale
+        scale = base_mva / float(record.mbase_mva or base_mva)
+        unit.R1 = float(record.r_source_pu or 0.0) * scale
+        unit.X1 = float(record.x_subtransient_pu or 0.0) * scale
+        if options is None:
+            continue
+        unit.R2 = unit.R0 = unit.R1
         unit.X2 = unit.X1 * options["machine_x2_x1"]
         unit.X0 = unit.X1 * options["machine_x0_x1"]
         for name in ("X2", "X0"):
@@ -70,6 +79,12 @@ def set_machines(
                     f"machine_{name.lower()}_x1 must be above 0: {key} has no resistance, so it "
                     "would have no impedance at all in that sequence"
                 )
+
+
+def no_fault_current(document: CaseDocument) -> list[str]:
+    """The note on the units ``set_machines`` leaves open."""
+    without = without_reactance(document)
+    return [f"No subtransient reactance, so no fault current: {named(without)}."] if without else []
 
 
 def add_companion(grid: Any, bus: Any) -> None:
@@ -87,4 +102,4 @@ def add_companion(grid: Any, bus: Any) -> None:
     )
 
 
-__all__ = ["add_companion", "set_branches", "set_machines"]
+__all__ = ["add_companion", "no_fault_current", "set_branches", "set_machines"]

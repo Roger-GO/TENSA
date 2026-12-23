@@ -114,6 +114,16 @@ describe('Results bar', () => {
     expect(useHistoryStore.getState().drawerOpen).toBe(true);
   });
 
+  it('scrolls the results that are laid out at their own height', () => {
+    render(<ResultsDrawer />, { wrapper });
+    // jsdom lays nothing out, so the class is what can be held here.
+    for (const tab of ['pf', 'eig', 'cpf', 'se']) {
+      expect(screen.getByTestId(`results-drawer-tab-content-${tab}`)).toHaveClass('overflow-auto');
+    }
+    // The plot has the height of the bar and scrolls nothing.
+    expect(screen.getByTestId('results-drawer-tab-content-plot')).not.toHaveClass('overflow-auto');
+  });
+
   it('counts violations beside their tab', () => {
     mockTopology = LIMITS_TOPOLOGY;
     usePflowStore.setState({ lastRun: limitsPflow(), lastSolved: limitsPflow() });

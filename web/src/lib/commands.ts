@@ -537,7 +537,7 @@ function useCommandSets(): CommandSets {
       },
       {
         id: 'workspace.export-case',
-        label: 'Export for another engine...',
+        label: 'Export for another engine…',
         description:
           'Writes the open case into the workspace in a format another engine reads, and lists anything that format leaves out.',
         group: 'workspace',
@@ -648,7 +648,7 @@ function useCommandSets(): CommandSets {
           }
           if (cloneInitialized) return 'No controller parameter has been changed yet.';
           return editMode === 'edit'
-            ? 'Nothing to undo since the run. Change a controller parameter in the Inspector first.'
+            ? 'Nothing to undo since the run. Change a controller parameter in the Properties tab first.'
             : 'Nothing to undo since the run. Switch to Edit mode to change a controller parameter.';
         },
         shortcut: 'ctrl+z, meta+z',
@@ -707,8 +707,8 @@ function useCommandSets(): CommandSets {
             : 'Switch to Edit mode (controller parameters)',
         description:
           editMode === 'edit'
-            ? 'Edit mode is on: controller parameters (exciters, governors) can be changed in the Inspector. Switch to Run mode to lock them.'
-            : 'Unlocks the controller parameters (exciters, governors) in the Inspector, and keeps your changes in a copy of the case, so the file you opened stays as it was. Bus, line, generator and load values are edited with the pencil beside them before the case is run, in either mode.',
+            ? 'Edit mode is on: controller parameters (exciters, governors) can be changed in the Properties tab. Switch to Run mode to lock them.'
+            : 'Unlocks the controller parameters (exciters, governors) in the Properties tab, and keeps your changes in a copy of the case, so the file you opened stays as it was. Bus, line, generator and load values are edited with the pencil beside them before the case is run, in either mode.',
         group: 'edit',
         keywords: ['edit', 'run', 'mode', 'toggle', 'inspector', 'controller', 'parameter'],
         action: () => setEditMode(editMode === 'edit' ? 'run' : 'edit'),
@@ -728,7 +728,7 @@ function useCommandSets(): CommandSets {
         unavailableReason: () => {
           if (sessionId === null || topology === null) return null;
           return editMode === 'edit'
-            ? 'Nothing to save yet. Change a controller parameter in the Inspector first.'
+            ? 'Nothing to save yet. Change a controller parameter in the Properties tab first.'
             : 'Nothing to save yet. Switch to Edit mode and change a controller parameter first.';
         },
         shortcut: 'ctrl+shift+s, meta+shift+s',
@@ -824,7 +824,7 @@ function useCommandSets(): CommandSets {
       // already used to close itself.
       {
         id: 'run.abort',
-        label: 'Abort run',
+        label: 'Stop run',
         group: 'run',
         keywords: ['abort', 'cancel', 'stop', 'halt', 'interrupt', 'tds', 'run'],
         action: () => {
@@ -1004,7 +1004,7 @@ function useCommandSets(): CommandSets {
       },
       {
         id: 'view.toggleRightInspector',
-        label: 'Toggle inspector',
+        label: 'Toggle right sidebar',
         group: 'view',
         keywords: ['inspector', 'right', 'panel', 'toggle', 'show', 'hide', 'properties'],
         action: () => {
@@ -1223,7 +1223,7 @@ function useCommandSets(): CommandSets {
       ).map<Command>(([noun, label, subject]) => ({
         id: `view.draw-${noun}`,
         label,
-        description: `Asks for two buses on the diagram: click the one it starts from and then the one it goes to, or drag from one to the other. ${subject} is placed between them as a draft, dashed, and is in the system once its form in the Inspector is filled in and added.`,
+        description: `Asks for two buses on the diagram: click the one it starts from and then the one it goes to, or drag from one to the other. ${subject} is placed between them as a draft, dashed, and is in the system once its form in the Properties tab is filled in and added.`,
         group: 'view',
         keywords: [
           'draw',
@@ -1486,7 +1486,7 @@ function useCommandSets(): CommandSets {
       // toggle does, so the registry's subscription set is unchanged.
       {
         id: 'help.model-doc',
-        label: 'Model documentation...',
+        label: 'Model documentation…',
         description:
           "Every model ANDES ships, by group, with ANDES's own documentation of each: parameters, variables and equations.",
         group: 'help',

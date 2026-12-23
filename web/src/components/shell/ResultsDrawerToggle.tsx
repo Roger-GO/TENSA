@@ -3,6 +3,7 @@ import { useLayoutStore } from '@/store/layout';
 import { withShortcut } from '@/lib/shortcutFormatter';
 import { cn } from '@/lib/cn';
 
+/** Toggle the Results bar. The icon is a curve on its axes; the System bar has a table. */
 export function ResultsDrawerToggle({ className }: { className?: string }) {
   const collapsed = useLayoutStore((s) => s.resultsCollapsed);
   const hasUnread = useLayoutStore((s) => s.drawerHasUnreadResults);
@@ -24,6 +25,9 @@ export function ResultsDrawerToggle({ className }: { className?: string }) {
       className={cn('relative px-2', 'data-[active=true]:bg-muted', className)}
     >
       <svg
+        data-testid={
+          collapsed ? 'top-bar-toggle-results-icon-expand' : 'top-bar-toggle-results-icon-collapse'
+        }
         aria-hidden="true"
         viewBox="0 0 24 24"
         fill="none"
@@ -31,8 +35,8 @@ export function ResultsDrawerToggle({ className }: { className?: string }) {
         strokeWidth="2"
         className="h-4 w-4"
       >
-        <path d="M4 20h16" />
-        {collapsed ? <path d="M8 14l4-4 4 4" /> : <path d="M8 10l4 4 4-4" />}
+        <path d="M4 4v16h16" />
+        <path d="M7.5 15l4-5 3 3 5-7" />
       </svg>
       {hasUnread ? (
         <span

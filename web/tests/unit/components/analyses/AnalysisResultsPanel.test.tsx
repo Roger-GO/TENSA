@@ -181,6 +181,85 @@ describe('AnalysisResultsPanel', () => {
     ).toBeDefined();
   });
 
+  it('says the engines agree where every value is within its tolerance, and keeps Show all', () => {
+    const comparison = emptyComparison('veragrid');
+    comparison.power_flow = {
+      converged_reference: true,
+      converged_comparison: true,
+      rows: [
+        {
+          quantity: 'angle_rel',
+          key: 'bus:9',
+          unit: 'rad',
+          reference: 1,
+          value: 1,
+          diff: 0,
+          within_tolerance: true,
+          tolerance: 0.001,
+        },
+      ],
+      unmatched: { missing_in_comparison: [], missing_in_reference: [] },
+    };
+    seed(runWith([outcome('andes'), outcome('veragrid')], [comparison]));
+    render(<AnalysisResultsPanel />);
+    expect(screen.getByTestId('analysis-difference-none-veragrid')).toHaveTextContent(
+      /within (its|the) tolerance/,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(screen.queryByTestId('analysis-difference-none-veragrid')).toBeNull();
+    // The quantity by its label, with its unit in a column.
+    const row = screen.getByTestId('analysis-difference-table-veragrid-row-angle_rel|bus:9');
+    expect(row).toHaveTextContent('Relative bus angle');
+    expect(row).toHaveTextContent('rad');
+    expect(row).not.toHaveTextContent('angle_rel');
+    fireEvent.click(screen.getByRole('button', { name: 'Show only outside the tolerances' }));
+    expect(screen.getByTestId('analysis-difference-none-veragrid')).toBeDefined();
+  });
+
+  it('words the refusal of a case with models an engine lacks for the page', () => {
+    seed(
+      runWith([
+        outcome('sienna', {
+          ran: false,
+          document: null,
+          problem: {
+            detail: 'Load it with on_unsupported "drop" to leave them out.',
+            category: 'CaseLoadError',
+            unsupported: [
+              { model: 'EXDC2', bus: '1', id: '1' },
+              { model: 'EXDC2', bus: '2', id: '1' },
+              { model: 'IEESGO', bus: '3', id: '1' },
+            ],
+          },
+        }),
+      ]),
+    );
+    render(<AnalysisResultsPanel />);
+    const failure = screen.getByTestId('analysis-failure-sienna');
+    expect(failure).toHaveTextContent('EXDC2 at buses 1, 2; IEESGO at bus 3');
+    expect(failure).toHaveTextContent('"Leave out models Sienna lacks"');
+    expect(failure).not.toHaveTextContent('on_unsupported');
+  });
+
+  it('gives the time-domain plot the height the results view has', () => {
+    const tds = outcome('andes');
+    tds.document = {
+      ...tds.document!,
+      series: [{ quantity: 'voltage', of: 'bus:1', unit: 'pu', t: [0, 1], y: [1, 1] }],
+      tables: {},
+    };
+    useAnalysesStore.setState({
+      runs: {
+        tds: { ...runWith([tds]), response: { routine: 'tds', outcomes: [tds], comparisons: [] } },
+      },
+      shown: 'tds',
+    });
+    render(<AnalysisResultsPanel />);
+    // jsdom lays nothing out: the plot is sized in units of the view, which is their box.
+    expect(screen.getByTestId('analysis-tds-plot').className).toContain('cqh');
+    expect(screen.getByTestId('analysis-results').className).toContain('[container-type:size]');
+  });
+
   it('does not draw a differences section for one engine', () => {
     seed(runWith([outcome('andes')]));
     render(<AnalysisResultsPanel />);
