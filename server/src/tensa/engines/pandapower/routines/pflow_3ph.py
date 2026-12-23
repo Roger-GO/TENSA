@@ -7,6 +7,8 @@ import copy
 import math
 from typing import Any
 
+import numpy as np
+
 from tensa.core.errors import ElementValidationError
 from tensa.engines.pandapower.network import BuiltNetwork, GeneratorRow
 from tensa.engines.routines import Answer
@@ -353,6 +355,17 @@ def _solve_once(net: Any, options: dict[str, Any]) -> str | None:
         ) from None
     except LoadflowNotConverged as exc:
         return str(exc)
+    # The outer loop goes on while a mismatch is above the tolerance, which one that is not a
+    # number never is: a run that diverged ends there and is called solved.
+    from pandapower.topology import unsupplied_buses
+
+    fed = net.bus.index[net.bus["in_service"].astype(bool)].difference(list(unsupplied_buses(net)))
+    volts = net.res_bus_3ph.loc[fed, ["vm_a_pu", "vm_b_pu", "vm_c_pu"]].to_numpy(dtype=float)
+    if not np.all(np.isfinite(volts)):
+        return (
+            "pandapower's three-phase iteration diverged. Only the reference carries negative "
+            "sequence there, so a weak reference or a large unbalance can leave it no solution."
+        )
     return None
 
 

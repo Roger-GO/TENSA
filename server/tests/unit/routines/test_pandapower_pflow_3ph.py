@@ -5,6 +5,7 @@ from __future__ import annotations
 import cmath
 import copy
 import math
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -250,3 +251,23 @@ def test_missing_machine_impedance_is_refused() -> None:
     state = _state(document)
     with pytest.raises(ElementValidationError, match="gen:1-1.*sequence networks need one"):
         _run(state, _options())
+
+
+def test_a_run_that_diverges_is_not_called_solved(tmp_path: Path) -> None:
+    """The reference of this case is weak against its loads, and carries the negative sequence
+    alone: pandapower's loop ends on voltages that are no numbers, which it calls solved."""
+    state = _state(make_exchange(tmp_path, "5bus/pjm5bus.xlsx")["document"])
+    answer = _run(state, _options([{"key": "load:1-1", "a": 0.4, "b": 0.35, "c": 0.25}]))
+    assert not answer["converged"]
+    assert "diverged" in answer["status"]
+    assert answer["tables"]["buses"] == []
+
+
+def test_a_bus_nothing_feeds_is_no_divergence() -> None:
+    document = _document()
+    document["buses"].append({"key": "bus:3", "number": 3, "vn_kv": 110.0, "type": "pq", "v_pu": 1.0})
+    answer = _run(_state(document), _options())
+    assert answer["converged"], answer["status"]
+    volts = {row["key"]: row["va_pu"] for row in answer["tables"]["buses"]}
+    assert volts["bus:3"] is None
+    assert volts["bus:2"] is not None
