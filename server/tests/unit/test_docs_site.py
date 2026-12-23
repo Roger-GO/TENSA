@@ -510,7 +510,7 @@ def test_the_tour_names_the_end_time_field_as_the_ui_labels_it(mkdocs: dict[str,
     panel = WEB_DIR / "src" / "components" / "tds" / "TdsConfigPanel.tsx"
     if not panel.is_file():
         pytest.skip("web/src/components/tds/TdsConfigPanel.tsx is not next to the tests")
-    assert "end time (s)" in panel.read_text(encoding="utf-8")
+    assert 'label="End time (tf, s)"' in panel.read_text(encoding="utf-8")
     tour = _hand_written(mkdocs)["ui-tour.md"]
     assert "the end time (10 s by default)" in tour
     assert "final time" not in tour
