@@ -62,8 +62,10 @@ class Outages:
         self._ends = np.array(
             [(place[branch.from_bus], place[branch.to_bus]) for branch in self._branches], dtype=int
         ).reshape(-1, 2)
+        runs = np.array([bus.in_service and bus.type != "isolated" for bus in document.buses])
         self._live = np.array([branch.in_service for branch in self._branches], dtype=bool)
-        self._references = np.array([bus.type == "ref" for bus in document.buses], dtype=bool)
+        self._live &= runs[self._ends].all(axis=1)
+        self._references = runs & np.array([bus.type == "ref" for bus in document.buses])
         units = [(unit.key, unit.bus) for unit in document.generators if unit.in_service]
         loads = [(load.key, load.bus) for load in document.loads if load.in_service]
         self._injections = [(key, place[bus]) for key, bus in units + loads]
