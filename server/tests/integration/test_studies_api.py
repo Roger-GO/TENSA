@@ -86,21 +86,58 @@ def test_gen_trip_toggles_the_machine(client: TestClient) -> None:
     assert max(abs(y - 1.0) for y in after) > 1e-3
 
 
-def test_load_step_is_refused_for_andes(client: TestClient) -> None:
+def test_a_load_step_moves_the_machines(client: TestClient) -> None:
+    """ANDES reads a constant-impedance load's power from its conductance, which the step
+    sets: more load slows the machines (an ``Alter`` of ``p0`` or ``Ppf`` moves nothing)."""
     pflow = client.post("/api/studies", json=_study({"tensa_study": 1, "routine": "pflow"}))
-    assert pflow.status_code == 200, pflow.text
-    loads = pflow.json()["outcomes"][0]["document"]["tables"]["pflow"]["loads"]
-    load_key = loads[0]["key"]
-    study = _tds_study({"kind": "load_step", "target": load_key, "t": 1.0, "p_mw": 1017.0, "q_mvar": 100.0})
-    response = client.post("/api/studies", json=_study(study))
-    assert response.status_code == 422, response.text
-    assert "constant impedance" in response.text
-
-
-def test_setpoint_is_refused_for_andes(client: TestClient) -> None:
+    load = pflow.json()["outcomes"][0]["document"]["tables"]["pflow"]["loads"][0]
     study = _tds_study(
-        {"kind": "setpoint", "target": "gen:2-1", "signal": "p_ref", "value": 0.7, "t": 1.0}
+        {
+            "kind": "load_step", "target": load["key"], "t": 1.0,
+            "p_mw": load["p_mw"] + 200.0, "q_mvar": load["q_mvar"],
+        }
     )
     response = client.post("/api/studies", json=_study(study))
-    assert response.status_code == 422, response.text
-    assert "p_ref" in response.text
+    assert response.status_code == 200, response.text
+    outcome = response.json()["outcomes"][0]
+    assert outcome["ran"] is True, outcome
+    (series,) = [
+        s
+        for s in outcome["document"]["series"]
+        if s["quantity"] == "rotor_speed" and s["of"] == "gen:1-1"
+    ]
+    speeds = list(zip(series["t"], series["y"], strict=True))
+    assert max(abs(y - 1.0) for t, y in speeds if t < 1.0) < 1e-4
+    assert speeds[-1][1] < 1.0 - 1e-4
+
+
+def test_a_step_of_a_power_reference_speeds_the_machines_up(client: TestClient) -> None:
+    """More turbine power on one unit with nothing more drawn raises every speed."""
+    study = _tds_study(
+        {
+            "kind": "setpoint", "target": "gen:2-1", "signal": "p_ref",
+            "value": 0.5, "method": "+", "t": 1.0,
+        }
+    )
+    response = client.post("/api/studies", json=_study(study))
+    assert response.status_code == 200, response.text
+    outcome = response.json()["outcomes"][0]
+    assert outcome["ran"] is True, outcome
+    (series,) = [
+        s
+        for s in outcome["document"]["series"]
+        if s["quantity"] == "rotor_speed" and s["of"] == "gen:1-1"
+    ]
+    speeds = list(zip(series["t"], series["y"], strict=True))
+    assert max(abs(y - 1.0) for t, y in speeds if t < 1.0) < 1e-4
+    assert speeds[-1][1] > 1.0 + 1e-5
+
+
+def test_a_reference_of_a_unit_the_case_does_not_have_is_refused(client: TestClient) -> None:
+    study = _tds_study(
+        {"kind": "setpoint", "target": "gen:99-1", "signal": "p_ref", "value": 0.7, "t": 1.0}
+    )
+    response = client.post("/api/studies", json=_study(study))
+    refused = response.status_code == 422 or not response.json()["outcomes"][0]["ran"]
+    assert refused, response.text
+    assert "gen:99-1" in response.text

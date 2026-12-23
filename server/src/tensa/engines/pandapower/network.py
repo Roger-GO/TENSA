@@ -17,13 +17,12 @@ from tensa.engines.case_doc import (
     CaseDocument,
     CostCurveRecord,
     GeneratorRecord,
+    system_base,
 )
+from tensa.engines.doc_raw import on_system_base
 
 # An unrated branch must not acquire a thermal constraint in an OPF.
 _UNRATED_CURRENT_KA = 1.0e9
-# IEC 60909 corrects a machine's impedance by its rated power factor, which no case
-# holds. 0.85 is a usual one for a large machine, and the answer says it was taken.
-_RATED_COS_PHI = 0.85
 
 
 @dataclass
@@ -71,8 +70,8 @@ class BuiltNetwork:
 
     @property
     def base_mva(self) -> float:
-        """The system base, with the same 100 MVA fallback as the case readers."""
-        return self.document.base_mva or 100.0
+        """The system base."""
+        return system_base(self.document)
 
     def branch_at(self, table: str, index: int) -> BranchRow:
         """The branch row occupying one pandapower result-table row."""
@@ -81,6 +80,27 @@ class BuiltNetwork:
 
 def _value(value: float | None, default: float = 0.0) -> float:
     return default if value is None else float(value)
+
+
+def _say_shared_loads(built: BuiltNetwork) -> None:
+    """Say where pandapower's voltage dependent loads are not those of the case.
+
+    It keeps one set of constant impedance and current parts for a bus, the plain mean of
+    those of its loads, and applies it to all the power taken there, less that of the units
+    that hold no voltage.
+    """
+    parts: dict[int, set[tuple[float, ...]]] = {}
+    for load in built.document.loads:
+        if load.in_service:
+            split = (*load.zip.p[:2], *load.zip.q[:2]) if load.zip else (0.0, 0.0, 0.0, 0.0)
+            parts.setdefault(load.bus, set()).add(split)
+    static = {row.bus for row in built.generators if row.table == "sgen" and row.in_service}
+    for bus, splits in parts.items():
+        if len(splits) > 1 or (bus in static and any(map(any, splits))):
+            built.notes.append(
+                f"pandapower gives all the power taken at {built.buses[bus].key} the mean voltage "
+                "dependence of its loads, so its solution there differs from the case."
+            )
 
 
 def _cost_segments(cost: CostCurveRecord) -> list[list[float]]:
@@ -125,21 +145,54 @@ def _add_cost(net: Any, row: GeneratorRow, generator: GeneratorRecord) -> None:
         pp.create_pwl_cost(net, row.index, row.table, _cost_segments(cost))
 
 
-def _machine_parameters(generator: GeneratorRecord, bus: BusRecord) -> dict[str, float]:
-    """Short-circuit parameters on pandapower's machine and ohmic bases."""
+def _case_power_factor(generator: GeneratorRecord) -> float | None:
+    """The turbine limit over the MVA rating, when it is a usable power factor."""
+    if generator.op is None or generator.op.p_max_mw is None or generator.mbase_mva is None:
+        return None
+    if generator.mbase_mva <= 0.0:
+        return None
+    factor = generator.op.p_max_mw / generator.mbase_mva
+    return factor if 0.0 < factor <= 1.0 else None
+
+
+def _machine_parameters(
+    generator: GeneratorRecord,
+    bus: BusRecord,
+    rated_power_factor: float | None,
+    base_mva: float,
+    *,
+    short_circuit: bool,
+) -> dict[str, float]:
+    """Short-circuit parameters on pandapower's machine and ohmic bases.
+
+    pandapower keeps one correction of IEC 60909 for a bus, the one of its last machine.
+    For a short circuit each machine's own is put into its impedance instead, all but the
+    voltage factor, and pandapower is told a power factor of 1, for which its correction is
+    that factor alone.
+    """
     reactance = generator.x_subtransient_pu
     if reactance is None:
         return {}
-    mbase = generator.mbase_mva or 100.0
+    factor = rated_power_factor if rated_power_factor is not None else _case_power_factor(generator)
+    mbase = generator.mbase_mva or base_mva
     voltage = bus.vn_kv or 0.0
     resistance = _value(generator.r_source_pu)
-    return {
+    parameters = {
         "sn_mva": mbase,
         "xdss_pu": float(reactance),
         "rdss_ohm": resistance * voltage * voltage / mbase,
         "vn_kv": voltage,
-        "cos_phi": _RATED_COS_PHI,
     }
+    if short_circuit and factor is not None:
+        own = 1.0 / (1.0 + float(reactance) * math.sqrt(max(1.0 - factor * factor, 0.0)))
+        parameters["xdss_pu"] *= own
+        parameters["rdss_ohm"] *= own
+        parameters["cos_phi"] = 1.0
+    elif factor is not None:
+        # A short-circuit build has already refused every machine without one.
+        # Other analyses do not use the rated power factor.
+        parameters["cos_phi"] = factor
+    return parameters
 
 
 def _add_generator(
@@ -148,6 +201,7 @@ def _add_generator(
     *,
     first_ref: bool,
     short_circuit: bool,
+    rated_power_factor: float | None,
 ) -> None:
     """Create one static generator, or one IEC machine in a short-circuit net."""
     import pandapower as pp
@@ -159,7 +213,9 @@ def _add_generator(
     p_mw = _value(generator.p_mw)
     q_mvar = _value(generator.q_mvar)
     vm_pu = generator.v_set_pu or bus.v_pu or 1.0
-    machine = _machine_parameters(generator, bus)
+    machine = _machine_parameters(
+        generator, bus, rated_power_factor, built.base_mva, short_circuit=short_circuit
+    )
     common: dict[str, Any] = {
         "bus": generator.bus,
         "p_mw": p_mw,
@@ -178,25 +234,19 @@ def _add_generator(
             limits["max_p_mw"] = generator.op.p_max_mw
 
     if short_circuit:
-        # An ext_grid is an external network equivalent, not a synchronous
-        # machine. Every contributing IEC machine is therefore a gen or sgen.
-        if bus_type == "pq":
-            index = pp.create_sgen(net, q_mvar=q_mvar, **common, **machine)
-            table = "sgen"
-        else:
-            index = pp.create_gen(
-                net,
-                vm_pu=vm_pu,
-                slack=is_ref and first_ref,
-                **common,
-                **machine,
-            )
-            table = "gen"
+        # An ext_grid is an external network equivalent, not a synchronous machine, and an
+        # sgen a current source with data no case holds. A machine feeds a fault through its
+        # subtransient impedance whether or not it holds a voltage, so each one is a gen.
+        index = pp.create_gen(net, vm_pu=vm_pu, slack=is_ref and first_ref, **common, **machine)
+        table = "gen"
     elif is_ref and first_ref:
         index = pp.create_ext_grid(
             net,
             vm_pu=vm_pu,
             va_degree=_value(bus.angle_deg),
+            # Only an OPF reads it: without, the voltage stays at its set-point there and
+            # the bus's limits are ignored.
+            controllable=True,
             **common,
             **limits,
         )
@@ -287,7 +337,52 @@ def _add_charging(built: BuiltNetwork, row: BranchRow, at_from: float, at_to: fl
         )
 
 
-def build_network(document: CaseDocument, *, short_circuit: bool = False) -> BuiltNetwork:
+def leaves_with(built: BuiltNetwork, row: BranchRow | GeneratorRow) -> bool:
+    """Whether the network changes when an element is taken out of service.
+
+    It does not when the element is off already. Nor does it when it is one of several units
+    of a reference bus: the ``ext_grid`` that stands for the first of them holds the voltage and
+    meets the balance for whichever are left.
+    """
+    if not row.in_service:
+        return False
+    if not isinstance(row, GeneratorRow) or not row.is_ref:
+        return True
+    return not any(
+        other.in_service and other.bus == row.bus and other is not row
+        for other in built.generators
+    )
+
+
+def _share_correction(built: BuiltNetwork) -> None:
+    """Make pandapower correct each machine of a bus by its own IEC 60909 factor.
+
+    It keeps one factor K_G for each bus, the last machine's, and divides the admittance of
+    them all by it, which is 12 % off for two equal machines of 0.1 and 0.4 pu. K_G is
+    proportional to 1 / (1 + x sin(phi)) on one bus, so the other machines' ratings are
+    scaled by the ratio of the factors, which gives the sum the standard asks for.
+    """
+    gens = built.net.gen
+    if gens.empty:
+        return
+    running = gens[gens["in_service"].astype(bool)]
+    # 1 + x sin(phi) of each machine, by its own rated power factor.
+    divisor = 1.0 + running["xdss_pu"] * (1.0 - running["cos_phi"] ** 2) ** 0.5
+    for _bus, machines in divisor.groupby(running["bus"]):
+        if len(machines) < 2:
+            continue
+        for index, value in machines.items():
+            scale = float(value) / float(machines.iloc[-1])
+            gens.at[index, "sn_mva"] *= scale
+            gens.at[index, "rdss_ohm"] /= scale
+
+
+def build_network(
+    document: CaseDocument,
+    *,
+    short_circuit: bool = False,
+    rated_power_factor: float | None = None,
+) -> BuiltNetwork:
     """Build a pandapower net from ``document``.
 
     A null or zero bus base voltage is refused because ohmic line parameters,
@@ -297,14 +392,43 @@ def build_network(document: CaseDocument, *, short_circuit: bool = False) -> Bui
     """
     import pandapower as pp
 
-    base_mva = document.base_mva or 100.0
+    base_mva = system_base(document)
     frequency = document.freq_hz or 60.0
     net = pp.create_empty_network(sn_mva=base_mva, f_hz=frequency)
     buses = {bus.number: bus for bus in document.buses}
     built = BuiltNetwork(net=net, document=document, buses=buses)
+    if short_circuit:
+        if rated_power_factor is not None and not 0.0 < rated_power_factor <= 1.0:
+            raise ElementValidationError("rated_power_factor must be greater than 0 and at most 1")
+        missing = [
+            generator.key
+            for generator in document.generators
+            if generator.x_subtransient_pu is not None
+            and rated_power_factor is None
+            and _case_power_factor(generator) is None
+        ]
+        if missing:
+            shown = ", ".join(missing[:5])
+            remainder = len(missing) - 5
+            if remainder > 0:
+                shown += f" and {remainder} more"
+            raise ElementValidationError(
+                "the rated power factor is unknown for machines "
+                f"{shown}; rated_power_factor sets it for every machine"
+            )
+        if rated_power_factor is not None:
+            built.notes.append(
+                "The IEC impedance correction uses the request's rated_power_factor for every machine."
+            )
+        else:
+            built.notes.append(
+                "The IEC impedance correction uses each machine's p_max_mw / mbase_mva as its rated power factor."
+            )
     if document.base_mva is None:
         built.notes.append("The case has no system MVA base; 100 MVA is used.")
-    for bus in document.buses:
+    # The reference buses first: the backward and forward sweep takes the first bus of the
+    # network for the one it starts from.
+    for bus in sorted(document.buses, key=lambda bus: bus.type != "ref"):
         if bus.vn_kv is None or bus.vn_kv <= 0.0:
             raise ElementValidationError(
                 f"bus {bus.key!r} has base voltage {bus.vn_kv!r}; "
@@ -316,10 +440,8 @@ def build_network(document: CaseDocument, *, short_circuit: bool = False) -> Bui
             index=bus.number,
             name=bus.name or bus.key,
             in_service=bus.in_service and bus.type != "isolated",
-            # The document has no voltage-limit fields. These are OPF limits,
-            # not power-flow limits, and their use is reported by run_opf.
-            min_vm_pu=0.9,
-            max_vm_pu=1.1,
+            min_vm_pu=bus.v_min_pu if bus.v_min_pu is not None else math.nan,
+            max_vm_pu=bus.v_max_pu if bus.v_max_pu is not None else math.nan,
         )
 
     for line in document.lines:
@@ -407,12 +529,8 @@ def build_network(document: CaseDocument, *, short_circuit: bool = False) -> Bui
             transformer.in_service,
         )
         if transformer.b_pu:
-            from_vn = buses[transformer.from_bus].vn_kv or 1.0
-            to_vn = buses[transformer.to_bus].vn_kv or 1.0
-            vn_from = transformer.vn_from_kv or from_vn
-            ratio = (transformer.tap or 1.0) * vn_from / from_vn
-            ratio *= to_vn / (transformer.vn_to_kv or to_vn)
-            half = transformer.b_pu * rate_mva * (from_vn / vn_from) ** 2 / 2.0
+            scale, ratio = on_system_base(transformer, buses, base_mva)
+            half = transformer.b_pu / scale * base_mva / 2.0
             # The charging stands behind the ideal ratio, on the first winding.
             _add_charging(built, row, half / ratio**2, half)
         built.branches.append(row)
@@ -428,7 +546,15 @@ def build_network(document: CaseDocument, *, short_circuit: bool = False) -> Bui
         first_ref = generator.bus not in ref_seen
         if built.buses[generator.bus].type == "ref":
             ref_seen.add(generator.bus)
-        _add_generator(built, generator, first_ref=first_ref, short_circuit=short_circuit)
+        _add_generator(
+            built,
+            generator,
+            first_ref=first_ref,
+            short_circuit=short_circuit,
+            rated_power_factor=rated_power_factor,
+        )
+    if short_circuit:
+        _share_correction(built)
 
     for load in document.loads:
         fractions = load.zip
@@ -463,5 +589,6 @@ def build_network(document: CaseDocument, *, short_circuit: bool = False) -> Bui
                 name=shunt.key,
             )
         )
+    _say_shared_loads(built)
 
     return built

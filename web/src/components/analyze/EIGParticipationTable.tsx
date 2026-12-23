@@ -3,6 +3,7 @@ import { List, type RowComponentProps } from 'react-window';
 import { cn } from '@/lib/cn';
 import { useEigParticipation } from '@/api/queries';
 import { useAnalyzeStore } from '@/store/analyze';
+import { useLayoutStore } from '@/store/layout';
 import { useHotkeys } from '@/lib/useHotkeys';
 import { Input } from '@/components/ui/Input';
 import { ExportMenu } from '@/components/export/ExportMenu';
@@ -171,6 +172,7 @@ function VirtualRow({ index, style, rows, ariaAttributes }: RowComponentProps<Vi
 export function EIGParticipationTable({ className, rows }: EIGParticipationTableProps) {
   const selectedModeId = useAnalyzeStore((s) => s.selectedModeId);
   const subMode = useAnalyzeStore((s) => s.subMode);
+  const resultsTab = useLayoutStore((s) => s.activeResultsTab);
 
   // ``rows`` prop overrides the query path entirely (used in tests);
   // when not supplied, fetch via the analyze store's selected mode.
@@ -194,10 +196,10 @@ export function EIGParticipationTable({ className, rows }: EIGParticipationTable
     'meta+slash, ctrl+slash',
     focusFilter,
     {
-      enabled: rows !== undefined || subMode === 'eig',
+      enabled: rows !== undefined || subMode === 'eig' || resultsTab === 'eig',
       enableOnFormTags: ['INPUT', 'TEXTAREA'],
     },
-    [focusFilter, subMode, rows],
+    [focusFilter, subMode, resultsTab, rows],
   );
 
   // Resolve rows: prop wins, otherwise the query.

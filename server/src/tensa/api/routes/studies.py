@@ -9,10 +9,15 @@ from typing import Any, Literal, cast
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import ValidationError
 
+from tensa.api.analysis_runs import (
+    _pflow_wire,
+    _streamed_tds,
+    _tds_args,
+    add_disturbances,
+)
 from tensa.api.body_limit import body_limited_route, json_number_bytes
 from tensa.api.error_mapping import map_worker_error
 from tensa.api.routes.compare import _pair_out, _row_out, _series_out
-from tensa.api.routes.pflow import _result_from_payload
 from tensa.api.routes.results_doc import _eig_result, _key_book, _pflow_result
 from tensa.api.schemas import (
     CompareResponse,
@@ -28,10 +33,9 @@ from tensa.api.schemas.studies import (
     StudyRequest,
     StudyResponse,
 )
-from tensa.api.schemas.tds import TdsTraces, TdsTraceSeries
+from tensa.api.schemas.tds import TdsTraces
 from tensa.core.errors import EngineUnavailableError
 from tensa.core.session import SessionExpiredError, SessionManager, WorkerError
-from tensa.core.stream import decode_batch
 from tensa.engines.compare import (
     CompareError,
     ComparisonInput,
@@ -50,7 +54,6 @@ from tensa.engines.results_doc import (
 )
 from tensa.engines.study_doc import (
     ROUTINE_OPS,
-    Disturbance,
     StudyDocError,
     StudyDocument,
     engines_refusing,
@@ -150,141 +153,6 @@ def _pflow_args(study: StudyDocument) -> dict[str, Any]:
     return args
 
 
-def _unit_member_entry(
-    keys: list[dict[str, Any]], unit_key: str, role: str
-) -> dict[str, Any] | None:
-    """The key entry of a member of a generating unit: ``<unit key>/<role>``,
-    or ``<unit key>/<role>:<kind>`` when two models of one role share a unit
-    (``unit_model_key`` in ``tensa.engines.keys``)."""
-    wanted = f"{unit_key}/{role}"
-    for entry in keys:
-        key = entry.get("key")
-        if key == wanted or (isinstance(key, str) and key.startswith(f"{wanted}:")):
-            return entry
-    return None
-
-
-def _disturbance_specs(
-    disturbance: Disturbance,
-    engine: str,
-    keys: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """The add_disturbance specs of one study disturbance (section 6.4)."""
-    if disturbance.kind == "bus_fault":
-        assert disturbance.bus is not None
-        # The bus's idx in this engine, from the session's key listing: an
-        # ANDES case's bus idx need not be its number, and ANDES keys it by type.
-        bus_entry = next((e for e in keys if e.get("key") == disturbance.bus), None)
-        if bus_entry is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=f"disturbance bus {disturbance.bus!r} is not a bus of the case",
-            )
-        return [
-            {
-                "kind": "fault",
-                "bus_idx": bus_entry["idx"],
-                "tf": disturbance.t_on,
-                "tc": disturbance.t_clear,
-                "xf": disturbance.x_pu,
-                "rf": disturbance.r_pu,
-            }
-        ]
-    assert disturbance.target is not None
-    entry = next((e for e in keys if e.get("key") == disturbance.target), None)
-    if entry is None:
-        raise StudyDocError(
-            f"disturbance target {disturbance.target!r} is not an element of "
-            f"the case as {engine} holds it"
-        )
-    model = str(entry["model"])
-    idx = entry["idx"]
-    if disturbance.kind in ("branch_trip", "branch_close"):
-        return [{"kind": "toggle", "model": model, "dev_idx": idx, "t": disturbance.t}]
-    if disturbance.kind == "gen_trip":
-        # A generator trip takes the unit's machine out, not the static
-        # generator: a Toggle on the PV leaves every rotor speed at 1.0, and a
-        # Toggle on the machine (the unit's ``/machine`` entry) trips it (on
-        # kundur_full a trip of GENROU 2 at 1 s swings the other three
-        # machines by 9e-3 to 1.1e-2 pu within 2 s; measured against ANDES).
-        machine = _unit_member_entry(keys, disturbance.target, "machine")
-        if machine is not None:
-            return [
-                {
-                    "kind": "toggle",
-                    "model": str(machine["model"]),
-                    "dev_idx": machine["idx"],
-                    "t": disturbance.t,
-                }
-            ]
-        # A unit with no machine (a static case) trips the static generator.
-        return [{"kind": "toggle", "model": model, "dev_idx": idx, "t": disturbance.t}]
-    if disturbance.kind == "load_step" and engine == "andes":
-        # The ANDES engine runs a time-domain study with its loads as constant
-        # impedance, which ANDES works out from p0 and q0 when the run starts:
-        # an Alter of p0 or Ppf at the step's time changes nothing (measured
-        # on kundur_full: every rotor speed identical to the run without it).
-        raise StudyDocError(
-            "a load_step has no effect on the ANDES engine: its time-domain run "
-            "holds loads as constant impedance from the start, so a change of "
-            "the load's power during the run is not applied; a bus fault, a branch "
-            "trip or a generator trip can be studied"
-        )
-    if disturbance.kind == "setpoint" and engine == "andes":
-        # ANDES has no parameter that takes a set-point in MW: a turbine
-        # governor's pref0 is scaled by its droop and paux0 is an auxiliary
-        # signal, and which of them a set-point of the specification means
-        # has not been checked against a reference.
-        raise StudyDocError(
-            f"setpoint {disturbance.signal!r} on {disturbance.target!r} has no "
-            "verified mapping on the ANDES engine; a parameter change "
-            "(kind 'param', naming the model's parameter) can be studied instead"
-        )
-    if disturbance.kind in ("load_step", "setpoint"):
-        # Another engine refuses what it does not take, naming what it takes.
-        return [
-            {
-                "kind": "alter",
-                "model": model,
-                "dev_idx": idx,
-                "src": "p0" if disturbance.kind == "load_step" else str(disturbance.signal),
-                "t": disturbance.t,
-                "method": "=",
-                "amount": disturbance.p_mw if disturbance.kind == "load_step" else disturbance.value,
-            }
-        ]
-    return [
-        {
-            "kind": "alter",
-            "model": model,
-            "dev_idx": idx,
-            "src": str(disturbance.param),
-            "t": disturbance.t,
-            "method": "=",
-            "amount": disturbance.value,
-        }
-    ]
-
-
-def _tds_args(study: StudyDocument, engine: str) -> dict[str, Any]:
-    """The run_tds args of a tds study's options."""
-    options = study.options
-    if "t_end" not in options:
-        raise StudyDocError("a tds study needs options.t_end")
-    args: dict[str, Any] = {"tf": options["t_end"]}
-    if "step" in options:
-        args["h"] = options["step"]
-    args["load_model"] = study.load_model or "impedance"
-    method = options.get("method")
-    if method is not None and engine == "andes":
-        if method == "adaptive":
-            raise StudyDocError("an andes tds study takes no adaptive method")
-        # ``default`` and ``fixed`` are the engine's own integrator: omit.
-    elif method is not None:
-        args["solver"] = method
-    return args
-
-
 def _filter_record(document: ResultsDocument, study: StudyDocument) -> ResultsDocument:
     """The document with its series filtered to the study's ``record`` list.
 
@@ -381,11 +249,9 @@ async def _run_study(
             None,
         )
     if study.routine == "tds":
-        keys_payload = await _invoke(mgr, sid, "list_keys", {}, LOAD_CASE_TIMEOUT)
-        keys: list[dict[str, Any]] = list(keys_payload.get("keys", keys_payload))
-        for disturbance in study.disturbances:
-            for spec in _disturbance_specs(disturbance, engine, keys):
-                await _invoke(mgr, sid, "add_disturbance", {"spec": spec}, LOAD_CASE_TIMEOUT)
+        keys = await add_disturbances(
+            mgr, engine, sid, study.disturbances, study.load_model or "impedance", alone=False
+        )
         # Both engines start a dynamic run from a solved power flow; a Sienna
         # session refuses one without it, and ANDES takes the disturbances
         # only before the power flow commits its setup, so it comes after them.
@@ -432,51 +298,6 @@ async def _run_study(
         mgr, sid, "run_dispatch", _dispatch_args(study), DISPATCH_TIMEOUT
     )
     return _empty_document(block, study), dict(payload)
-
-
-async def _streamed_tds(
-    mgr: SessionManager, sid: str, args: dict[str, Any]
-) -> tuple[Any, TdsTraces]:
-    """Run TDS as a stream, as the WebSocket route does, and collect its
-    frames into traces named by the stream's columns."""
-    names: list[str] = []
-    times: list[float] = []
-    rows: list[list[float]] = []
-
-    async def on_metadata(metadata: dict[str, Any]) -> None:
-        names.extend(str(name) for name in metadata.get("var_columns") or [])
-
-    async def on_frame(frame: bytes) -> None:
-        t, values = decode_batch(frame)
-        times.extend(float(v) for v in t)
-        rows.extend(values.tolist())
-
-    try:
-        payload = await mgr.invoke_streaming(
-            sid,
-            "run_tds",
-            {**args, "stream": True},
-            on_metadata=on_metadata,
-            on_frame=on_frame,
-            timeout=TDS_TIMEOUT,
-        )
-    except SessionExpiredError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
-    traces = TdsTraces(
-        t=times,
-        variables=[
-            TdsTraceSeries(name=name, values=[row[i] for row in rows])
-            for i, name in enumerate(names)
-        ],
-        truncated=False,
-    )
-    return payload, traces
-
-
-def _pflow_wire(payload: Any) -> dict[str, Any]:
-    """The worker's power flow answer in the shape ``POST /sessions/{id}/pflow``
-    answers it (bus maps keyed by strings), which ``_pflow_result`` reads."""
-    return _result_from_payload(dict(payload), run_id="study").model_dump(mode="json")
 
 
 def _case_paths(workspace: Any, case: StudyCaseRef) -> tuple[str, list[str]]:

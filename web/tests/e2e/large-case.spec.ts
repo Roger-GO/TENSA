@@ -10,6 +10,7 @@
  * case of 401 buses, since none of the bundled cases has that many.
  */
 import { test, expect } from './fixtures';
+import { showResults } from './workbench';
 import { openCase } from './sldDrawing';
 
 /** The example id, its file, its buses, the violations a power flow leaves, and the name of its first bus. */
@@ -61,11 +62,11 @@ for (const [id, file, buses, violations, firstBus] of LARGE) {
 
     // A power flow runs, and the violations are what the entry in the catalog says.
     await page.getByTestId('run-pflow-button').click();
-    await expect(page.getByTestId('bottom-drawer-tab-violations')).toHaveText(
+    await expect(page.getByTestId('results-drawer-tab-violations')).toHaveText(
       new RegExp(`^Violations\\s*${violations}$`),
       { timeout: 60_000 },
     );
-    await page.getByTestId('bottom-drawer-tab-violations').click();
+    await showResults(page, 'violations');
     await expect(page.getByTestId('bottom-drawer')).toContainText(`${violations} violation`);
     // Still no diagram after the run.
     await expect(page.locator('.react-flow__node')).toHaveCount(0);

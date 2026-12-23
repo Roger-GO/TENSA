@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 
 from tensa.core.errors import ElementValidationError
-from tensa.engines.case_doc import CaseDocument, LineRecord, TransformerRecord
+from tensa.engines.case_doc import CaseDocument, LineRecord, TransformerRecord, system_base
 
 KINDS: tuple[str, ...] = ("ptdf", "lodf", "ybus")
 
@@ -55,7 +55,7 @@ def matrix_answer(
         "n_rows": len(rows),
         "n_cols": len(cols),
         "complex": kind == "ybus",
-        "base_mva": document.base_mva or 100.0,
+        "base_mva": system_base(document),
         "rows": rows,
         "cols": cols,
         "ref_buses": None,

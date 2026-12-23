@@ -15,6 +15,7 @@
  * was run.
  */
 import { test, expect, type Page } from './fixtures';
+import { openAnalysis } from './workbench';
 
 const CASE_FILE = 'ieee14_full.xlsx';
 
@@ -84,8 +85,7 @@ test('CPF: limits change the nose, and the result says which generator it is due
     page.locator('[data-sonner-toast]').filter({ hasText: /PF converged in \d+ iterations/ }),
   ).toHaveCount(1, { timeout: 90_000 });
 
-  await page.getByRole('tab', { name: 'Analysis' }).click();
-  await page.getByTestId('analysis-sub-tab-cpf').click();
+  await openAnalysis(page, 'cpf');
 
   // ---- without limits: the load grows more than threefold --------------------
   await runCpf(page);

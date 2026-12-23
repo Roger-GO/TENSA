@@ -29,7 +29,7 @@ from tensa.engines.case_doc import (
     TransformerRecord,
     ZipFractions,
 )
-from tensa.engines.case_facts import CaseFactsError, read_matpower_facts
+from tensa.engines.case_facts import CaseFactsError, read_case_facts
 from tensa.engines.keys import branch_key, bus_key, generator_key, load_key, shunt_key
 from tensa.engines.roles import role_of_model
 
@@ -42,6 +42,11 @@ if TYPE_CHECKING:
 # The dynamic kinds the snapshot's ``generators`` bucket can hold beside the
 # static ones; they are machines, listed under ``dynamics``.
 _MACHINE_KINDS = frozenset({"GENROU", "GENCLS", "GENSAL", "GENSAE", "GENROE"})
+
+#: The models that feed a unit's current into the network where it has no machine.
+CONVERTER_MODELS = frozenset(
+    {"REGCA1", "REGCP1", "REGCV1", "REGCV2", "REGF1", "REGF2", "REGF3", "PVD1", "ESD1", "EV1", "EV2"}
+)
 
 
 def _number(value: Any) -> float | None:
@@ -142,82 +147,98 @@ def _device_id(
     return str(ordinal)
 
 
-def _neutral_event(
-    event: CaseEvent,
-    wrapper: Wrapper,
-    ss: Any,
-    notes: list[str],
-    toggle_action: str | None = None,
-) -> dict[str, Any] | None:
-    """One case event as a neutral event of spec section 6.4, or ``None``.
+def neutral_events(
+    events: list[CaseEvent], wrapper: Wrapper, ss: Any, notes: list[str]
+) -> list[tuple[CaseEvent, dict[str, Any]]]:
+    """Each timed event with its neutral form of spec section 6.4, in time order.
 
-    A ``Toggle`` on a line is a ``branch_trip``, on a generator a
-    ``gen_trip``; a ``Fault`` is a ``bus_fault``; an ``Alter`` is a ``set``.
-    Anything else is listed in ``notes`` and left out.
+    A ``Toggle`` on a line opens or closes the branch, one on a machine, a plant
+    or a static generator trips the unit, and one on a load is a load step to
+    nothing or back; on anything else, and for a unit that comes back, it is a
+    ``set`` of the device's status ``u``. A ``Fault`` is a ``bus_fault``. An
+    ``Alter`` of the power a load draws is a ``load_step``, with the load's other
+    power as it stands by then, and any other ``Alter`` a ``set`` with its
+    method. What cannot be told that way is named in ``notes``.
     """
-    book = wrapper.keys()
-    if event.kind == "fault":
-        bus = event.dev_idx
-        key = book.key_of("Bus", bus) if bus is not None else None
+    ordered = sorted(events, key=lambda event: event.t)
+    actions = _toggle_actions(ordered, ss)
+    base = _system_base_mva(ss)
+    if base is None:
+        notes.append("the case has no MVA base, so the events it holds are left out")
+        return []
+    loads: dict[str, tuple[float, float]] = {}
+    answer: list[tuple[CaseEvent, dict[str, Any]]] = []
+
+    def drawn(idx: Any) -> tuple[float, float]:
+        name = str(idx)
+        if name not in loads:
+            loads[name] = (
+                (_model_column(ss, "PQ", "p0").get(name) or 0.0) * base,
+                (_model_column(ss, "PQ", "q0").get(name) or 0.0) * base,
+            )
+        return loads[name]
+
+    for event in ordered:
+        if not _event_in_service(ss, event):
+            continue
+        told: dict[str, Any] = {"t": event.t, "source": event.source}
+        model = "Bus" if event.kind == "fault" else event.model or ""
+        key = wrapper.keys().key_of(model, event.dev_idx) if event.dev_idx is not None else None
         if key is None:
-            key = bus_key(int(bus)) if isinstance(bus, int) else f"bus:{bus}"
-        neutral: dict[str, Any] = {
-            "kind": "bus_fault",
-            "bus": key,
-            "t_on": event.t,
-            "source": event.source,
-        }
-        if event.tc is not None:
-            neutral["t_clear"] = event.tc
-        neutral["r_pu"] = _model_column(ss, "Fault", "rf").get(str(event.name))
-        neutral["x_pu"] = _model_column(ss, "Fault", "xf").get(str(event.name))
-        return neutral
-    if event.kind == "toggle":
-        model = event.model or ""
-        dev_idx = event.dev_idx
-        key = book.key_of(model, dev_idx) if dev_idx is not None else None
-        if model == "Line":
-            return {
-                "kind": "branch_close" if toggle_action == "close" else "branch_trip",
-                "target": key if key is not None else str(dev_idx),
-                "t": event.t,
-                "source": event.source,
-            }
-        if model in ("PV", "Slack", "GENROU", "GENCLS"):
-            if toggle_action == "close":
-                notes.append(
-                    f"case event {event.name!r}: putting generator {dev_idx} back "
-                    "in service has no neutral kind and is left out of the document"
-                )
-                return None
-            return {
-                "kind": "gen_trip",
-                "target": key if key is not None else str(dev_idx),
-                "t": event.t,
-                "source": event.source,
-            }
-        notes.append(
-            f"case event {event.name!r}: a Toggle on {model} has no neutral "
-            "kind and is left out of the document"
-        )
-        return None
-    if event.kind == "alter":
-        model = event.model or ""
-        dev_idx = event.dev_idx
-        key = book.key_of(model, dev_idx) if dev_idx is not None else None
-        return {
-            "kind": "set",
-            "target": key if key is not None else str(dev_idx),
-            "param": event.src,
-            "value": event.amount,
-            "t": event.t,
-            "source": event.source,
-        }
-    notes.append(
-        f"case event {event.name!r} of kind {event.kind!r} has no neutral "
-        "kind and is left out of the document"
-    )
-    return None
+            notes.append(
+                f"the event at {event.t:g} s acts on {model} {event.dev_idx}, which the case "
+                "has no key for, and is left out"
+            )
+            continue
+        if event.kind == "fault":
+            del told["t"]
+            told.update(kind="bus_fault", bus=key, t_on=event.t)
+            if event.tc is not None:
+                told["t_clear"] = event.tc
+            told["r_pu"] = _model_column(ss, "Fault", "rf").get(str(event.name))
+            told["x_pu"] = _model_column(ss, "Fault", "xf").get(str(event.name))
+        elif event.kind == "toggle":
+            opens = actions[id(event)] == "open"
+            if model == "Line":
+                told.update(kind="branch_trip" if opens else "branch_close", target=key)
+            elif opens and (
+                model in ("PV", "Slack")
+                or role_of_model(model) == "machine"
+                or model in CONVERTER_MODELS
+            ):
+                told.update(kind="gen_trip", target=key.split("/", 1)[0])
+            elif model == "PQ":
+                p_mw, q_mvar = (0.0, 0.0) if opens else drawn(event.dev_idx)
+                told.update(kind="load_step", target=key, p_mw=p_mw, q_mvar=q_mvar)
+            else:
+                told.update(kind="set", target=key, param="u", value=0.0 if opens else 1.0)
+        elif model == "PQ" and event.src in ("Ppf", "Qpf") and event.amount is not None:
+            p_mw, q_mvar = drawn(event.dev_idx)
+            method = event.method or "="
+            if event.src == "Ppf":
+                p_mw = altered(p_mw, method, event.amount, base)
+            else:
+                q_mvar = altered(q_mvar, method, event.amount, base)
+            loads[str(event.dev_idx)] = (p_mw, q_mvar)
+            told.update(kind="load_step", target=key, p_mw=p_mw, q_mvar=q_mvar)
+        else:
+            told.update(kind="set", target=key, param=event.src, value=event.amount)
+            if event.method not in (None, "="):
+                told["method"] = event.method
+        answer.append((event, told))
+    return answer
+
+
+def altered(value: float, method: str, amount: float, base: float) -> float:
+    """A power in MW after ANDES's ``Alter``, whose operand is per unit of ``base``
+    when it is added and a plain number when it scales."""
+    if method == "=":
+        return amount * base
+    if method == "+":
+        return value + amount * base
+    if method == "-":
+        return value - amount * base
+    return value * amount if method == "*" else value / amount
 
 
 def _event_in_service(ss: Any, event: CaseEvent) -> bool:
@@ -396,6 +417,47 @@ def _scaled(value: float | None, factor: float | None) -> float | None:
     return value * factor
 
 
+def _bus_voltage_limits(
+    number: int,
+    current_min: float | None,
+    current_max: float | None,
+    file_limits: dict[int, tuple[float, float]],
+    file_buses: set[int],
+    file_backed: bool,
+) -> tuple[float | None, float | None]:
+    """The case's limits, with a session edit winning over the file.
+
+    ANDES 2.0.0 leaves 0.9 and 1.1 on a RAW bus whose record has no NVLO/NVHI.
+    Those values are suppressed for a bus of the file, but a departure from them
+    is an edit. A bus added in the session keeps whatever the engine holds.
+    """
+    if not file_backed or number not in file_buses:
+        return current_min, current_max
+    pair = file_limits.get(number)
+    if pair is not None:
+        file_min, file_max = pair
+        minimum: float | None = file_min
+        maximum: float | None = file_max
+        if current_min is not None and not math.isclose(
+            current_min, file_min, rel_tol=0.0, abs_tol=1e-12
+        ):
+            minimum = current_min
+        if current_max is not None and not math.isclose(
+            current_max, file_max, rel_tol=0.0, abs_tol=1e-12
+        ):
+            maximum = current_max
+        return minimum, maximum
+    # A MATPOWER no-limit pair (0/0, or an inverted pair) can survive on the
+    # element too. It is the file's own absence of a limit, not a session edit.
+    if current_max is not None and current_max <= 0.0:
+        return None, None
+    if current_min is not None and current_max is not None and current_max < current_min:
+        return None, None
+    minimum = current_min if current_min is not None and abs(current_min - 0.9) > 1e-12 else None
+    maximum = current_max if current_max is not None and abs(current_max - 1.1) > 1e-12 else None
+    return minimum, maximum
+
+
 def build_case_document(wrapper: Wrapper) -> CaseDocument:
     """The neutral case document of the ANDES engine's loaded case.
 
@@ -411,6 +473,8 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
     # The case's stored values, which the snapshot's params do not carry.
     bus_v0 = _model_column(ss, "Bus", "v0")
     bus_a0 = _model_column(ss, "Bus", "a0")
+    bus_vmin = _model_column(ss, "Bus", "vmin")
+    bus_vmax = _model_column(ss, "Bus", "vmax")
     line_vn1 = _model_column(ss, "Line", "Vn1")
     line_vn2 = _model_column(ss, "Line", "Vn2")
     # Impedances and admittances as the case gave them, on each device's own
@@ -448,6 +512,19 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
         elif entry.kind == "PV":
             pv_buses.add(bus)
 
+    case_path = wrapper._case_path  # noqa: SLF001
+    file_limits: dict[int, tuple[float, float]] = {}
+    unread_limits: str | None = None
+    file_backed = case_path is not None and case_path.suffix.lower() in (".raw", ".m")
+    if case_path is not None and file_backed:
+        try:
+            file_limits = read_case_facts(case_path).voltage_limits
+        except (OSError, CaseFactsError) as exc:
+            unread_limits = (
+                f"the voltage limits in {case_path.name} could not be read: {type(exc).__name__}"
+            )
+    file_buses = set(identity.buses) if identity is not None else set()
+
     buses: list[BusRecord] = []
     without_vn = {str(idx) for idx in snapshot.buses_without_vn}
     area_slack: dict[int, int] = identity.area_slack_buses if identity is not None else {}
@@ -461,6 +538,14 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
             vn = None
         a0 = bus_a0.get(str(entry.idx))
         bus_type = _bus_type(number, ref_buses, pv_buses, identity)
+        v_min, v_max = _bus_voltage_limits(
+            number,
+            bus_vmin.get(str(entry.idx)),
+            bus_vmax.get(str(entry.idx)),
+            file_limits,
+            file_buses,
+            file_backed,
+        )
         buses.append(
             BusRecord(
                 key=book.key_of("Bus", entry.idx) or bus_key(number),
@@ -470,6 +555,8 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
                 type=bus_type,  # type: ignore[arg-type]
                 v_pu=bus_v0.get(str(entry.idx)),
                 angle_deg=math.degrees(a0) if a0 is not None else None,
+                v_max_pu=v_max,
+                v_min_pu=v_min,
                 area=_int_or_none(entry.params.get("area")),
                 zone=_int_or_none(entry.params.get("zone")),
                 area_slack=True if number in slack_marked else None,
@@ -551,10 +638,9 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
                 machine_values.setdefault(idx, {})[param] = value
     op_facts: dict[tuple[int, str], GeneratorOpFact] = {}
     unread_costs: str | None = None
-    case_path = wrapper._case_path  # noqa: SLF001
     if case_path is not None and case_path.suffix.lower() == ".m":
         try:
-            facts = read_matpower_facts(case_path.read_text(encoding="utf-8", errors="replace"))
+            facts = read_case_facts(case_path)
         except (OSError, CaseFactsError) as exc:
             # The case is open whatever became of its file since.
             unread_costs = f"the costs in {case_path.name} could not be read: {type(exc).__name__}"
@@ -712,18 +798,12 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
 
     notes: list[str] = []
     events: list[dict[str, Any]] = []
+    if unread_limits is not None:
+        notes.append(unread_limits)
     if unread_costs is not None:
         notes.append(unread_costs)
     case_events = [event for event in snapshot.events if event.source == "case"]
-    toggle_actions = _toggle_actions(case_events, ss)
-    for event in case_events:
-        if not _event_in_service(ss, event):
-            continue
-        neutral = _neutral_event(
-            event, wrapper, ss, notes, toggle_actions.get(id(event))
-        )
-        if neutral is not None:
-            events.append(neutral)
+    events.extend(neutral for _, neutral in neutral_events(case_events, wrapper, ss, notes))
     if dynamics:
         notes.append(DYNAMICS_NOTE)
 
@@ -756,4 +836,4 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
     )
 
 
-__all__ = ["build_case_document"]
+__all__ = ["CONVERTER_MODELS", "build_case_document", "neutral_events"]

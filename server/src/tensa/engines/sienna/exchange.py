@@ -7,7 +7,13 @@ from pathlib import Path
 from typing import Any
 
 from tensa.core.errors import AndesAppError
-from tensa.engines.exchange import Exchange, exchange_directory, fingerprint, write_common
+from tensa.engines.exchange import (
+    Exchange,
+    as_disturbance,
+    exchange_directory,
+    fingerprint,
+    write_common,
+)
 from tensa.engines.sienna.case_doc import build_case_document
 from tensa.engines.sienna.state import SiennaState
 
@@ -22,7 +28,7 @@ def export_exchange(state: SiennaState, directory: str) -> dict[str, Any]:
     document = build_case_document(
         topology, report, corrections, identity, book, case_path, addfiles
     )
-    raw, matpower, notes = write_common(document, target)
+    raw, matpower, notes, matpower_notes = write_common(document, target)
 
     own_dyr = next(
         (path for path in (addfiles or []) if path.suffix.lower() == ".dyr"), None
@@ -43,12 +49,14 @@ def export_exchange(state: SiennaState, directory: str) -> dict[str, Any]:
         native = {
             "path": str(raw),
             "addfiles": [str(dyr)] if dyr is not None else [],
+            "on_unsupported": state._on_unsupported,  # noqa: SLF001
             "has_events": has_events,
         }
     else:
         native = {
             "path": str(case_path),
             "addfiles": [str(path) for path in (addfiles or [])],
+            "on_unsupported": state._on_unsupported,  # noqa: SLF001
             "has_events": has_events,
         }
     answer = Exchange(
@@ -59,6 +67,11 @@ def export_exchange(state: SiennaState, directory: str) -> dict[str, Any]:
         native=native,
         fingerprint=fingerprint(document, dyr_bytes),
         notes=notes,
+        matpower_notes=matpower_notes,
+        case_path=str(case_path) if case_path is not None else None,
+        # A Sienna run goes through what the session added; the event records of a
+        # .dyr file act in no Sienna run, and the load report says so.
+        acting=[as_disturbance(item.neutral) for item in state._pending_disturbances],  # noqa: SLF001
     )
     return answer.as_dict()
 

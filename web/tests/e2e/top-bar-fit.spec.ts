@@ -24,8 +24,8 @@
  * menu in reach.
  */
 import { test, expect, type Page } from './fixtures';
+import { openAnalysis, startTds } from './workbench';
 import { MEDIUM_PX, NARROW_PX, WIDE_PX } from '../../src/components/shell/topBarLayout';
-import { DEFAULT_ENGINE, engineLabel } from '../../src/lib/engines';
 
 const CASE_FILE = 'ieee14_full.xlsx';
 
@@ -48,9 +48,6 @@ const STEP_WIDTHS = [
     WIDE_PX,
   ]),
 ].sort((a, b) => a - b);
-
-/** The engines whose labels the picker can show: those the client names, and the server's. */
-const KNOWN_ENGINES = [DEFAULT_ENGINE, 'sienna'];
 
 /** Key under which the UI remembers that the first-run coach was dismissed. */
 const FIRST_RUN_COACH_KEY = 'tensa:first-run-coach-v1';
@@ -75,37 +72,6 @@ async function onScreen(page: Page, testId: string): Promise<boolean> {
   const box = await page.getByTestId(testId).boundingBox();
   const width = page.viewportSize()?.width ?? 0;
   return box !== null && box.x >= 0 && box.x + box.width <= width;
-}
-
-/**
- * Put the longest engine label in the engine picker's trigger, the widest the picker
- * gets. The server of the tests runs one engine, so the label is written into the page:
- * each label the client or the server knows is measured in the trigger's own font, and
- * the widest is shown. Called before each width is checked, in case a render put the
- * live label back.
- */
-async function showLongestEngineLabel(page: Page, engines: readonly string[]): Promise<void> {
-  const labels = [...new Set(engines.map(engineLabel))];
-  const shown = await page.getByTestId('engine-picker-trigger').evaluate((trigger, all) => {
-    const span = trigger.querySelector('span');
-    if (span === null) throw new Error('the engine picker has no label');
-    const probe = span.cloneNode() as HTMLElement;
-    span.after(probe);
-    let widest = span.textContent ?? '';
-    let widestPx = -1;
-    for (const label of all) {
-      probe.textContent = label;
-      const px = probe.getBoundingClientRect().width;
-      if (px > widestPx) {
-        widestPx = px;
-        widest = label;
-      }
-    }
-    probe.remove();
-    span.textContent = widest;
-    return widest;
-  }, labels);
-  await expect(page.getByTestId('engine-picker-trigger')).toHaveText(shown);
 }
 
 /**
@@ -175,7 +141,6 @@ async function contentWidth(page: Page): Promise<number> {
 async function fitProblems(
   page: Page,
   widths: readonly number[],
-  engines: readonly string[],
   pass: string,
   beforeEach?: (width: number) => Promise<void>,
 ): Promise<string[]> {
@@ -183,7 +148,6 @@ async function fitProblems(
   for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });
     await beforeEach?.(width);
-    await showLongestEngineLabel(page, engines);
     const over = await overflow(page);
     // The figures for the report, so a run shows how much room each width has left.
     const content = Math.round(await contentWidth(page));
@@ -214,20 +178,17 @@ async function fitProblems(
 async function expectFitsWithRoomToSpare(
   page: Page,
   widths: readonly number[],
-  engines: readonly string[],
   state: string,
   beforeEach?: (width: number) => Promise<void>,
 ): Promise<void> {
-  const problems = await fitProblems(page, widths, engines, `${state}, as drawn`, beforeEach);
+  const problems = await fitProblems(page, widths, `${state}, as drawn`, beforeEach);
   await page.setViewportSize({ width: Math.max(...widths), height: 900 });
-  await showLongestEngineLabel(page, engines);
   try {
     const spacing = await spaceTextOutToWidening(page);
     problems.push(
       ...(await fitProblems(
         page,
         widths,
-        engines,
         `${state}, text spaced out by ${spacing}em (content ${WIDENING}x)`,
         beforeEach,
       )),
@@ -236,14 +197,6 @@ async function expectFitsWithRoomToSpare(
     await spaceText(page, null);
   }
   expect(problems, problems.join('\n')).toEqual([]);
-}
-
-/** Every engine the server lists, with the ones the client names itself. */
-async function enginesKnown(page: Page): Promise<string[]> {
-  const response = await page.request.get('/api/engines');
-  expect(response.ok()).toBe(true);
-  const body = (await response.json()) as { engines: Array<{ name: string }> };
-  return [...KNOWN_ENGINES, ...body.engines.map((engine) => engine.name)];
 }
 
 async function loadCaseAndRunPf(page: Page): Promise<void> {
@@ -274,18 +227,16 @@ test('top bar: nothing is cut off at laptop widths, and More holds what does not
 }) => {
   await loadCaseAndRunPf(page);
   const help = 'topbar-menu-help-trigger';
-  const engines = await enginesKnown(page);
 
-  // The run control in its time-domain mode, with Check initialisation offered in its
-  // menu: the widest the centre of the bar is while nothing runs.
-  await page.getByTestId('run-mode-tds').click();
+  // Check initialisation is in the menu beside the run control of a time-domain run.
+  await openAnalysis(page, 'tds');
   await page.getByTestId('run-actions-trigger').click();
   await expect(page.getByTestId('tds-init-check')).toBeVisible();
   await expect(page.getByTestId('tds-init-check')).not.toHaveAttribute('aria-disabled', 'true');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('run-actions-content')).toBeHidden();
 
-  await expectFitsWithRoomToSpare(page, [1100, ...STEP_WIDTHS], engines, 'after a power flow');
+  await expectFitsWithRoomToSpare(page, [1100, ...STEP_WIDTHS], 'after a power flow');
 
   // What is inline and what is in More, at each width.
   for (const width of [1100, ...STEP_WIDTHS]) {
@@ -312,21 +263,18 @@ test('top bar: nothing is cut off while a time-domain run streams, the longest t
   // solver covers a few simulated seconds per second), at one frame per simulated
   // second so the page stays free to answer the checks below. The widths in
   // `topBarLayout.ts` are sized for this state.
-  await page.getByTestId('bottom-drawer-tab-analysis').click();
-  await page.getByTestId('analysis-sub-tab-tds').click();
+  await openAnalysis(page, 'tds');
   await page.getByTestId('field-tds-config-tf').fill('1000');
   await page.getByTestId('field-tds-config-max-rate').fill('1');
-  await page.getByTestId('run-mode-tds').click();
-  await page.getByTestId('run-tds-button').click();
-  const abort = page.getByTestId('run-tds-button');
-  await expect(abort).toHaveText('Abort', { timeout: 60_000 });
+  await startTds(page);
+  const abort = page.getByTestId('top-bar-abort');
+  await expect(abort).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId('tds-run-status-badge')).toHaveAttribute('data-state', 'streaming');
   await expect(page.getByTestId('in-flight-chip')).toBeVisible();
-  const engines = await enginesKnown(page);
 
   // The run is what makes the bar this long: it must still be going at each width.
-  await expectFitsWithRoomToSpare(page, STEP_WIDTHS, engines, 'while streaming', (width) =>
-    expect(abort, `the run ended before ${width}px was checked`).toHaveText('Abort'),
+  await expectFitsWithRoomToSpare(page, STEP_WIDTHS, 'while streaming', (width) =>
+    expect(abort, `the run ended before ${width}px was checked`).toBeVisible(),
   );
 
   await abort.click();
@@ -346,7 +294,7 @@ test('top bar: at 1280 px the More menu opens Search, History and Theme, and its
   await expect(page.getByTestId('history-drawer-toggle')).toBeHidden();
   await page.getByTestId('topbar-menu-more-trigger').click();
   const menu = page.getByTestId('topbar-menu-more-content');
-  await expect(menu.getByRole('menuitem')).toHaveCount(9);
+  await expect(menu.getByRole('menuitem')).toHaveCount(10);
 
   // The units toggle left the bar too: its stand-in switches the units.
   await expect(page.getByTestId('units-toggle')).toBeHidden();

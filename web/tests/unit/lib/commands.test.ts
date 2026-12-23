@@ -47,6 +47,7 @@ import { useLayoutHistoryStore } from '@/store/layoutHistory';
 import { usePflowStore } from '@/store/pflow';
 import { usePflowHistoryStore } from '@/store/pflowHistory';
 import { NO_ELEMENT_NAMES } from '@/lib/elementNames';
+import { useAnalysesStore } from '@/store/analyses';
 import { useAnalyzeStore } from '@/store/analyze';
 import { useSweepStore } from '@/store/sweep';
 import { useRunModeStore } from '@/store/runMode';
@@ -1084,12 +1085,17 @@ describe('useCommandRegistry — v3 Unit 14 auto-route on Run', () => {
     },
   );
 
-  it('Run PFlow leaves the Analyze sub-mode alone (the PF tab is layout-only)', () => {
+  it('Run PFlow opens the power flow in the Analysis tab, on the engine of the session', () => {
     useAnalyzeStore.setState({ subMode: 'eig' });
+    useAnalysesStore.setState({ routine: 'eig', engines: { pflow: ['another'] } });
+    useSessionStore.setState({ engine: 'andes' });
     const { result } = renderHook(() => useCommandRegistry(), { wrapper });
     const cmd = result.current.find((c) => c.id === 'run.pflow');
     act(() => cmd?.action());
-    expect(useAnalyzeStore.getState().subMode).toBe('eig');
+    expect(useAnalyzeStore.getState().subMode).toBe('pflow');
+    expect(useAnalysesStore.getState().routine).toBe('pflow');
+    expect(useAnalysesStore.getState().engines.pflow).toEqual(['andes']);
+    expect(useLayoutStore.getState().rightSidebarTab).toBe('analysis');
   });
 });
 

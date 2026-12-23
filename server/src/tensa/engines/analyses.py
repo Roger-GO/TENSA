@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from tensa.engines.case_doc import CaseDocument
-from tensa.engines.routines import ROUTINES, Option
+from tensa.engines.routines import RATED_POWER_FACTOR, ROUTINES, STUDY_ENGINE_OPTIONS, Option
 
 
 @dataclass(frozen=True)
@@ -108,7 +108,13 @@ _BUILT_IN: tuple[Analysis, ...] = (
         True,
         "Operation",
         "The cheapest output of the generators that the network allows.",
-        (Option("network_model", "Network model", "choice", default="dc", choices=("dc", "ac")),),
+        (
+            Option("network_model", "Network model", "choice", default="dc", choices=("dc", "ac")),
+            Option("v_min_pu", "Lowest voltage where the case gives none", "number", "pu",
+                   minimum=0.0, help="For an AC network. The case's own limits come first."),
+            Option("v_max_pu", "Highest voltage where the case gives none", "number", "pu",
+                   minimum=0.0, help="For an AC network. The case's own limits come first."),
+        ),
     ),
     Analysis(
         "short_circuit",
@@ -178,19 +184,52 @@ ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
         ),
         "veragrid": (
             "newton",
-            "newton_predictor_corrector",
             "iwamoto",
             "levenberg_marquardt",
             "powell_dog_leg",
-            "gauss_newton",
             "fast_decoupled",
-            "decoupled_lu",
             "gauss_seidel",
             "holomorphic_embedding",
             "linear_ac",
         ),
     }.items()
 }
+
+for _engine in ("pandapower", "veragrid"):
+    ENGINE_OPTIONS[(_engine, "pflow")] += (
+        Option(
+            "distributed_slack",
+            "Share the slack among the generators",
+            "flag",
+            default=False,
+            help="Every generator in service covers a part of the losses, not the reference alone.",
+        ),
+    )
+ENGINE_OPTIONS[("pandapower", "short_circuit")] = (RATED_POWER_FACTOR,)
+ENGINE_OPTIONS[("veragrid", "opf")] = (
+    Option("quadratic_costs", "Take quadratic costs as they are", "flag", default=True,
+           help="For a DC network. Off, each curve is taken in four straight pieces."),
+    Option("losses", "Approximate the losses", "flag", default=False, help="For a DC network."),
+    Option("tolerance", "Tolerance", "number", "pu", default=1e-6, minimum=1e-12, maximum=1e-2,
+           help="For an AC network."),
+    Option("max_iterations", "Most iterations", "integer", default=200, minimum=1, maximum=10000,
+           help="For an AC network."),
+)
+ENGINE_OPTIONS.update(STUDY_ENGINE_OPTIONS)
+ENGINE_OPTIONS.update(
+    {
+        ("sienna", routine): (
+            Option(
+                "leave_out_unsupported",
+                "Leave out models Sienna lacks",
+                "flag",
+                default=False,
+                help="Off, a case with a dynamic model Sienna does not have is refused by name.",
+            ),
+        )
+        for routine in ("eig", "tds")
+    }
+)
 
 _BY_ROUTINE = {item.routine: item for item in ANALYSES}
 

@@ -1,0 +1,410 @@
+"""The analyses API against the real application and real engine workers."""
+
+from __future__ import annotations
+
+import importlib.util
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from tensa.api.app import make_app
+from tensa.core.examples import _andes_cases_dir
+from tensa.core.session import SessionManager, WorkerError
+from tensa.engines.analyses import ANALYSES
+
+pytestmark = pytest.mark.integration
+
+_ENGINES = ("andes", "pandapower", "veragrid")
+
+
+@pytest.fixture(scope="module")
+def client(tmp_path_factory: pytest.TempPathFactory) -> Iterator[TestClient]:
+    cases = _andes_cases_dir()
+    assert cases is not None
+    workspace = tmp_path_factory.mktemp("analyses-api") / "workspace"
+    workspace.mkdir(mode=0o700)
+    for folder, names in (
+        ("ieee14", ("ieee14.raw", "ieee14.dyr")),
+        ("kundur", ("kundur.raw", "kundur_gencls.dyr")),
+        ("ieee14", ("ieee14_full.xlsx",)),
+        ("wscc9", ("wscc9.xlsx",)),
+        ("ieee39", ("ieee39_full.xlsx",)),
+    ):
+        for name in names:
+            (workspace / name).write_bytes((cases / folder / name).read_bytes())
+    app = make_app(
+        workspace=workspace,
+        bind_host="127.0.0.1",
+        bind_port=8000,
+        extra_allowed_hosts=frozenset({"testserver"}),
+        extra_allowed_origins=frozenset({"http://testserver", "http://localhost"}),
+    )
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+@contextmanager
+def _session(
+    client: TestClient, raw: str = "ieee14.raw", dyr: str | None = None
+) -> Iterator[str]:
+    response = client.post("/api/sessions", json={"engine": "andes"})
+    assert response.status_code == 201, response.text
+    session_id = response.json()["session_id"]
+    try:
+        body: dict[str, Any] = {"primary_path": raw}
+        if dyr is not None:
+            body["addfiles"] = [dyr]
+        loaded = client.post(f"/api/sessions/{session_id}/case", json=body)
+        assert loaded.status_code == 200, loaded.text
+        yield session_id
+    finally:
+        client.delete(f"/api/sessions/{session_id}")
+
+
+def _all_ran(outcomes: list[dict[str, Any]]) -> None:
+    problems = [(row["engine"], row["problem"], row["notes"]) for row in outcomes if not row["ran"]]
+    assert problems == []
+
+
+def _run(
+    client: TestClient,
+    session_id: str,
+    routine: str,
+    engines: list[str],
+    **extra: Any,
+) -> Any:
+    response = client.post(
+        f"/api/sessions/{session_id}/analyses",
+        json={"routine": routine, "engines": engines, **extra},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _listing(client: TestClient, session_id: str) -> dict[str, Any]:
+    response = client.get(f"/api/sessions/{session_id}/analyses")
+    assert response.status_code == 200, response.text
+    return {row["routine"]: row for row in response.json()["analyses"]}
+
+
+def _voltages(outcome: dict[str, Any]) -> dict[str, float]:
+    return {
+        row["key"]: row["v_pu"]
+        for row in outcome["document"]["tables"]["pflow"]["buses"]
+    }
+
+
+def _angles(outcome: dict[str, Any]) -> dict[str, float]:
+    return {
+        row["key"]: row["angle_rad"]
+        for row in outcome["document"]["tables"]["pflow"]["buses"]
+    }
+
+
+def test_readiness_without_a_case_and_with_and_without_dynamics(
+    client: TestClient,
+) -> None:
+    created = client.post("/api/sessions", json={"engine": "andes"})
+    assert created.status_code == 201, created.text
+    bare = created.json()["session_id"]
+    try:
+        response = client.get(f"/api/sessions/{bare}/analyses")
+        assert response.status_code == 409, response.text
+    finally:
+        client.delete(f"/api/sessions/{bare}")
+
+    with _session(client) as session_id:
+        listing = _listing(client, session_id)
+        assert listing["pflow"]["ready"] is True
+        assert listing["eig"]["ready"] is False
+        assert [row["need"] for row in listing["eig"]["missing"]] == ["dynamics"]
+        assert ".dyr" in listing["eig"]["missing"][0]["detail"]
+        costs = client.post(
+            f"/api/sessions/{session_id}/analyses",
+            json={"routine": "opf", "engines": ["pandapower"]},
+        )
+        assert costs.status_code == 422, costs.text
+        assert any(row["need"] == "costs" for row in costs.json()["missing"])
+
+    with _session(client, dyr="ieee14.dyr") as session_id:
+        listing = _listing(client, session_id)
+        assert listing["eig"]["ready"] is True
+        assert listing["tds"]["ready"] is True
+        assert listing["short_circuit"]["ready"] is True
+
+
+@pytest.mark.parametrize("case", ["ieee14_full.xlsx", "wscc9.xlsx", "ieee39_full.xlsx"])
+def test_a_workbook_has_every_element_in_every_engine(client: TestClient, case: str) -> None:
+    """A workbook has no circuit numbers, and its branches run either way between two buses."""
+    with _session(client, case) as session_id:
+        answer = _run(client, session_id, "pflow", list(_ENGINES))
+        _all_ran(answer["outcomes"])
+        for comparison in answer["comparisons"]:
+            assert not any(comparison["power_flow"]["unmatched"].values())
+            assert comparison["power_flow"]["rows"]
+            assert all(
+                row["within_tolerance"] is not False for row in comparison["power_flow"]["rows"]
+            )
+
+
+def test_pflow_agrees_edits_reload_and_home_session_stays_usable(
+    client: TestClient,
+) -> None:
+    with _session(client) as session_id:
+        first = _run(client, session_id, "pflow", list(_ENGINES))
+        assert [row["engine"] for row in first["outcomes"]] == list(_ENGINES)
+        _all_ran(first["outcomes"])
+        reference = _voltages(first["outcomes"][0])
+        for outcome in first["outcomes"][1:]:
+            other = _voltages(outcome)
+            assert other.keys() == reference.keys()
+            assert max(abs(other[key] - reference[key]) for key in reference) < 1e-5
+        assert len(first["comparisons"]) == 2
+        for comparison in first["comparisons"]:
+            assert comparison["power_flow"]["rows"]
+            assert all(
+                row["within_tolerance"] is not False
+                for row in comparison["power_flow"]["rows"]
+            )
+
+        manager = client.app.state.session_manager
+        assert isinstance(manager, SessionManager)
+        # IEEE 14's first PQ is the 21.7 MW load at bus 2 on a 100 MVA base.
+        # TestClient runs the application in its own portal; ask that portal to
+        # drive the same async manager the routes use.
+        edited = client.portal.call(
+            manager.invoke,
+            session_id,
+            "edit_element",
+            {"model": "PQ", "idx": "PQ_1", "params": {"p0": 0.217 * 1.01}},
+        )
+        assert edited is not None
+        disturbance = client.portal.call(
+            manager.invoke,
+            session_id,
+            "add_disturbance",
+            {"spec": {"kind": "toggle", "model": "Line", "dev_idx": "Line_1", "t": 0.1}},
+        )
+        assert disturbance is not None
+
+        original_invoke = manager.invoke
+        loads: list[str] = []
+
+        async def counting_invoke(
+            sid: str,
+            op: str,
+            args: dict[str, Any] | None = None,
+            **kwargs: Any,
+        ) -> Any:
+            if op == "load_exchange":
+                loads.append(sid)
+            return await original_invoke(sid, op, args, **kwargs)
+
+        manager.invoke = counting_invoke  # type: ignore[method-assign]
+        try:
+            changed = _run(client, session_id, "pflow", list(_ENGINES))
+            assert len(loads) == 2
+            loads.clear()
+            again = _run(client, session_id, "pflow", list(_ENGINES))
+            assert loads == []
+        finally:
+            manager.invoke = original_invoke  # type: ignore[method-assign]
+
+        for before, after in zip(first["outcomes"], changed["outcomes"], strict=True):
+            old_angles = _angles(before)
+            new_angles = _angles(after)
+            assert abs(new_angles["bus:2"] - old_angles["bus:2"]) > 1e-6
+        assert all(row["ran"] for row in again["outcomes"])
+
+
+def test_eigenvalues_and_short_time_domain_on_two_engines(client: TestClient) -> None:
+    with _session(client, "kundur.raw", "kundur_gencls.dyr") as session_id:
+        eig = _run(client, session_id, "eig", ["andes", "veragrid"])
+        _all_ran(eig["outcomes"])
+        assert eig["outcomes"][0]["document"]["tables"]["eig"]["eigenvalues"]
+        assert eig["outcomes"][1]["document"]["tables"]["eig"]["eigenvalues"]
+        assert eig["comparisons"][0]["eigenvalues"]
+        assert all(
+            pair["within_tolerance"] for pair in eig["comparisons"][0]["eigenvalues"]
+        )
+
+        tds = _run(
+            client,
+            session_id,
+            "tds",
+            ["andes", "veragrid"],
+            options={"t_end": 0.5, "step": 1 / 120},
+            disturbances=[
+                {
+                    "kind": "bus_fault",
+                    "bus": "bus:8",
+                    "t_on": 0.1,
+                    "t_clear": 0.2,
+                    "r_pu": 0.0,
+                    "x_pu": 0.0001,
+                }
+            ],
+        )
+        _all_ran(tds["outcomes"])
+        for outcome in tds["outcomes"]:
+            assert outcome["document"]["series"]
+            assert max(series["t"][-1] for series in outcome["document"]["series"]) >= 0.49
+        assert tds["comparisons"][0]["series"]
+
+
+def _series(outcome: dict[str, Any], quantity: str, of: str) -> tuple[list[float], list[float]]:
+    row = next(
+        item
+        for item in outcome["document"]["series"]
+        if item["quantity"] == quantity and item["of"] == of
+    )
+    return row["t"], row["y"]
+
+
+def test_a_run_goes_through_what_acts_in_the_open_case_and_nothing_else(client: TestClient) -> None:
+    """The case's .dyr opens and closes branch 1-2; the session adds a fault."""
+    with _session(client, dyr="ieee14.dyr") as session_id:
+        # A power flow first: it closes the side System to disturbances.
+        assert _run(client, session_id, "pflow", ["andes"])["outcomes"][0]["ran"]
+        added = client.post(
+            f"/api/sessions/{session_id}/disturbances",
+            json={
+                "disturbances": [
+                    {"kind": "fault", "bus_idx": 4, "tf": 0.2, "tc": 0.25, "xf": 0.05, "rf": 0.0}
+                ]
+            },
+        )
+        assert added.status_code == 200, added.text
+        options = {"t_end": 1.5, "step": 1 / 120}
+        own = _run(client, session_id, "tds", ["andes"], options=options)["outcomes"][0]
+        assert own["ran"], own
+        told = own["document"]["study"]["disturbances"]
+        assert [(row["kind"], row.get("t", row.get("t_on"))) for row in told] == [
+            ("bus_fault", 0.2),
+            ("branch_trip", 1.0),
+            ("branch_close", 1.1),
+        ]
+        assert told[0]["bus"] == "bus:4" and told[0]["x_pu"] == 0.05
+        t, v = _series(own, "voltage", "bus:4")
+        steady = v[0]
+        assert min(y for x, y in zip(t, v, strict=True) if 0.2 < x < 0.25) < 0.8 * steady
+
+        # An empty list is a run in which nothing happens, whatever the file holds.
+        still = _run(client, session_id, "tds", ["andes"], options=options, disturbances=[])
+        t, v = _series(still["outcomes"][0], "voltage", "bus:4")
+        assert max(v) - min(v) < 1e-6
+
+
+@pytest.mark.parametrize("load_model", ["impedance", "power"])
+def test_a_load_step_draws_the_power_it_names(client: TestClient, load_model: str) -> None:
+    """The step's power is what the load draws at the voltage it started from."""
+    with _session(client, "kundur.raw", "kundur_gencls.dyr") as session_id:
+        solved = _run(client, session_id, "pflow", ["andes"])["outcomes"][0]
+        load = next(
+            row
+            for row in solved["document"]["tables"]["pflow"]["loads"]
+            if row["key"].startswith("load:7-")
+        )
+        runs = [
+            _run(
+                client, session_id, "tds", ["andes"],
+                options={"t_end": 0.3, "step": 1 / 120}, load_model=load_model,
+                disturbances=[
+                    {"kind": "load_step", "target": load["key"], "t": 0.1,
+                     "p_mw": p, "q_mvar": load["q_mvar"]}
+                ],
+            )["outcomes"][0]
+            for p in (load["p_mw"], load["p_mw"] + 200.0)
+        ]
+        _all_ran(runs)
+        # A step to what the load draws already moves nothing.
+        _, unmoved = _series(runs[0], "voltage", "bus:7")
+        _, moved = _series(runs[1], "voltage", "bus:7")
+        assert max(unmoved) - min(unmoved) < 1e-5
+        assert moved[0] - moved[-1] > 1e-3
+
+
+def test_one_failure_does_not_hide_another_engine(client: TestClient) -> None:
+    with _session(client) as session_id:
+        manager = client.app.state.session_manager
+        assert isinstance(manager, SessionManager)
+        original_invoke = manager.invoke
+
+        async def fail_one(
+            sid: str,
+            op: str,
+            args: dict[str, Any] | None = None,
+            **kwargs: Any,
+        ) -> Any:
+            if op == "run_pflow" and manager.engine_of(sid) == "pandapower":
+                raise WorkerError(category="AndesAppError", detail="deliberate test failure")
+            return await original_invoke(sid, op, args, **kwargs)
+
+        manager.invoke = fail_one  # type: ignore[method-assign]
+        try:
+            answer = _run(client, session_id, "pflow", ["pandapower", "andes"])
+        finally:
+            manager.invoke = original_invoke  # type: ignore[method-assign]
+        failed, ran = answer["outcomes"]
+        assert failed["ran"] is False
+        assert failed["document"] is None
+        assert failed["problem"]["detail"] == "deliberate test failure"
+        assert failed["problem"]["status"] == 500
+        assert ran["ran"] is True
+        assert ran["document"]["tables"]["pflow"]["converged"] is True
+        assert answer["comparisons"] == []
+
+
+def _study_with_a_module() -> tuple[str, str]:
+    for item in ANALYSES:
+        if not item.study:
+            continue
+        for engine in item.engines:
+            if importlib.util.find_spec(f"tensa.engines.{engine}.routines.{item.routine}"):
+                return item.routine, engine
+    raise AssertionError("the tree has no engine study module to exercise")
+
+
+def _study_without_a_module() -> tuple[str, str]:
+    for item in ANALYSES:
+        if not item.study:
+            continue
+        for engine in item.engines:
+            if not importlib.util.find_spec(f"tensa.engines.{engine}.routines.{item.routine}"):
+                return item.routine, engine
+    raise AssertionError("every declared study module unexpectedly exists")
+
+
+def test_study_run_and_unavailable_listing(client: TestClient) -> None:
+    routine, engine = _study_with_a_module()
+    missing_routine, missing_engine = _study_without_a_module()
+    with _session(client) as session_id:
+        listing = _listing(client, session_id)
+        unavailable = next(
+            row for row in listing[missing_routine]["engines"] if row["engine"] == missing_engine
+        )
+        assert unavailable["available"] is False
+        assert unavailable["reason"] == "This study is not part of this version yet."
+
+        options: dict[str, Any] = {}
+        if routine == "topology":
+            answer = _run(client, session_id, routine, [engine], options=options)
+            outcome = answer["outcomes"][0]
+            assert outcome["ran"] is True, outcome
+            study = outcome["document"]["tables"]["study"]
+            assert study["routine"] == "topology"
+            assert study["summary"]["islands"] == 1
+            assert len(study["tables"]["buses"]) == 14
+        else:
+            # Another landed study is exercised through its real worker op. A
+            # required input is deliberately omitted only when it has none;
+            # the outcome must then be a named refusal, never a made-up answer.
+            answer = _run(client, session_id, routine, [engine], options=options)
+            outcome = answer["outcomes"][0]
+            if outcome["ran"]:
+                assert outcome["document"]["tables"]["study"]["routine"] == routine
+            else:
+                assert outcome["problem"]["detail"]

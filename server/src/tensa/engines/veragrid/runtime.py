@@ -53,6 +53,8 @@ def _handle_run_pflow(state: VeraGridState, args: dict[str, Any]) -> Any:
         tolerance=args.get("tolerance"),
         max_iterations=args.get("max_iterations"),
         enforce_q_limits=bool(args.get("enforce_q_limits", False)),
+        method=args.get("method"),
+        distributed_slack=bool(args.get("distributed_slack", False)),
     )
 
 
@@ -65,7 +67,19 @@ def _handle_run_dcpf(state: VeraGridState, args: dict[str, Any]) -> Any:
 def _handle_run_opf(state: VeraGridState, args: dict[str, Any]) -> Any:
     _exchange, document, _grid, _keys = state.require()
     grid, keys = state.fresh_grid(for_opf=True)
-    return run_opf(grid, keys, document, network_model=str(args.get("network_model", "dc")))
+    return run_opf(
+        grid,
+        keys,
+        document,
+        network_model=str(args.get("network_model", "dc")),
+        v_min_pu=args.get("v_min_pu"),
+        v_max_pu=args.get("v_max_pu"),
+        **{
+            name: args[name]
+            for name in ("quadratic_costs", "losses", "tolerance", "max_iterations")
+            if args.get(name) is not None
+        },
+    )
 
 
 def _handle_run_short_circuit(state: VeraGridState, args: dict[str, Any]) -> Any:

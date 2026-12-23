@@ -124,6 +124,9 @@ WORKER_ERROR_HTTP_MAP: dict[str, int] = {
     "SeNonConvergentError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "SeUnderDeterminedError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "SeOptionError": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    # An engine's own refusal, in words for the user: what it cannot take of a case or a run.
+    "AndesAppError": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "CaseDocumentError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "ElementValidationError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "YbusTooLargeError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "ModelDocUnavailableError": status.HTTP_422_UNPROCESSABLE_CONTENT,

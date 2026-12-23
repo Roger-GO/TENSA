@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import math
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from tensa.engines.identity import (
     _BLOCKS_BY_REVISION,
@@ -169,7 +169,17 @@ class CaseFacts:
     ratings: tuple[RatingFact, ...] = ()
     generator_ops: tuple[GeneratorOpFact, ...] = ()
     source_impedances: tuple[SourceImpedanceFact, ...] = ()
+    voltage_limits: dict[int, tuple[float, float]] = field(default_factory=dict)
     notes: tuple[str, ...] = ()
+
+
+def _voltage_limit(maximum: float, minimum: float) -> tuple[float, float] | None:
+    """A usable ``(minimum, maximum)`` pair, or None for a format's no-limit value."""
+    if not math.isfinite(maximum) or not math.isfinite(minimum):
+        return None
+    if maximum <= 0.0 or maximum < minimum:
+        return None
+    return minimum, maximum
 
 
 def _record_setpoint(v_setpoints: dict[int, float], bus: int, vs: float) -> None:
@@ -283,11 +293,16 @@ def read_psse_raw_facts(text: str) -> CaseFacts:
             version = None
     if version is None:
         version = 33
-    if version not in _BLOCKS_BY_REVISION:
+    if version in (30, 31):
+        # These revisions have the same block order needed here as revision 32.
+        # Their bus records predate the normal voltage-limit fields at 33.
+        blocks = _BLOCKS_BY_REVISION[32]
+    elif version in _BLOCKS_BY_REVISION:
+        blocks = _BLOCKS_BY_REVISION[version]
+    else:
         raise CaseFactsError(
-            f"unsupported PSS/E RAW revision {version}; supported: 32, 33, 34"
+            f"unsupported PSS/E RAW revision {version}; supported: 30, 31, 32, 33, 34"
         )
-    blocks = _BLOCKS_BY_REVISION[version]
 
     base_kv: dict[int, float] = {}
     v_setpoints: dict[int, float] = {}
@@ -295,6 +310,7 @@ def read_psse_raw_facts(text: str) -> CaseFacts:
     transformer_facts: list[TransformerFact] = []
     rating_facts: list[RatingFact] = []
     source_impedances: list[SourceImpedanceFact] = []
+    voltage_limits: dict[int, tuple[float, float]] = {}
     notes: list[str] = []
 
     block_idx = -1 if version >= 34 else 0
@@ -349,7 +365,16 @@ def read_psse_raw_facts(text: str) -> CaseFacts:
             return
         row = record[0]
         if block == "bus":
-            base_kv[_int_field(row[0])] = _number(row, 2, 0.0)
+            bus_number = _int_field(row[0])
+            base_kv[bus_number] = _number(row, 2, 0.0)
+            # NVHI and NVLO exist from revision 33. At revisions 31 and 32 the
+            # two fields in these positions are EVHI and EVLO instead. Both
+            # normal fields must be present: a reader's own defaults are not
+            # limits stated by the case.
+            if version >= 33 and len(row) > 10 and row[9] and row[10]:
+                pair = _voltage_limit(float(row[9]), float(row[10]))
+                if pair is not None:
+                    voltage_limits[bus_number] = pair
         elif block == "gen":
             gen_bus = _int_field(row[0])
             gen_id = row[1].strip() if len(row) > 1 and row[1].strip() else "1"
@@ -418,6 +443,7 @@ def read_psse_raw_facts(text: str) -> CaseFacts:
         lines=tuple(line_facts),
         ratings=tuple(rating_facts),
         source_impedances=tuple(source_impedances),
+        voltage_limits=voltage_limits,
         notes=tuple(notes),
     )
 
@@ -439,9 +465,17 @@ def read_matpower_facts(text: str) -> CaseFacts:
     ``mpc.gen`` and the ``mpc.gencost`` rows, one entry per ``mpc.gen`` row in
     file order.
     """
+    bus_rows = _matpower_rows(text, "bus")
     gen_rows = _matpower_rows(text, "gen")
     branch_rows = _matpower_rows(text, "branch")
     gencost_rows = _matpower_rows(text, "gencost")
+
+    voltage_limits: dict[int, tuple[float, float]] = {}
+    for row in bus_rows:
+        if len(row) > 12:
+            pair = _voltage_limit(row[11], row[12])
+            if pair is not None:
+                voltage_limits[int(row[0])] = pair
 
     v_setpoints: dict[int, float] = {}
     for row in gen_rows:
@@ -546,6 +580,7 @@ def read_matpower_facts(text: str) -> CaseFacts:
         lines=tuple(line_facts),
         ratings=tuple(line_ratings + transformer_ratings),
         generator_ops=tuple(generator_ops),
+        voltage_limits=voltage_limits,
     )
 
 
@@ -612,6 +647,10 @@ def corrections_document(facts: CaseFacts) -> dict[str, object]:
             [fact.bus, fact.gen_id, fact.r, fact.x]
             for fact in facts.source_impedances
         ],
+        "voltage_limits": {
+            str(bus): [limits[0], limits[1]]
+            for bus, limits in facts.voltage_limits.items()
+        },
         "generator_ops": [
             {
                 "bus": op.bus,

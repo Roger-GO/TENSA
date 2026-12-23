@@ -15,7 +15,9 @@ from tensa.engines.routines import Answer
 def _capture(net: Any, built: BuiltNetwork, solved: bool) -> dict[str, Any]:
     """Copy one step's results out of the net before the next solve overwrites them."""
     if not solved:
-        return {"solved": False, "voltages": {}, "flows": {}}
+        # The load the step asked for, so that a reader sees where the solution was lost.
+        asked = float(net.load.p_mw[net.load.in_service.astype(bool)].sum())
+        return {"solved": False, "load_mw": asked, "voltages": {}, "flows": {}}
     voltages = {
         number: value
         for number in built.buses
@@ -140,11 +142,11 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             method=method,
             converged=False,
             status="no power flow in the series converged",
-            summary=summary,
+            summary={**summary, "energy_loss_mwh": None},
             notes=notes,
         )
     if not_solved:
-        notes.append("Steps whose power flow did not converge have null results.")
+        notes.append("A step whose power flow did not converge has its load and no results.")
     rows = [
         {
             "step": index,

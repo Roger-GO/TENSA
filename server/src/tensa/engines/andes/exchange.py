@@ -8,10 +8,18 @@ import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from tensa.core.case_events import event_from_spec
+from tensa.core.disturbance import FaultSpec
 from tensa.core.dyr_writer import write_dyr
 from tensa.core.errors import AndesAppError
-from tensa.engines.andes.case_doc import build_case_document
-from tensa.engines.exchange import Exchange, exchange_directory, fingerprint, write_common
+from tensa.engines.andes.case_doc import build_case_document, neutral_events
+from tensa.engines.exchange import (
+    Exchange,
+    as_disturbance,
+    exchange_directory,
+    fingerprint,
+    write_common,
+)
 
 if TYPE_CHECKING:
     from tensa.core.wrapper import Wrapper
@@ -54,7 +62,7 @@ def export_exchange(wrapper: Wrapper, directory: str) -> dict[str, Any]:
     except ValueError as exc:
         raise AndesAppError(str(exc)) from exc
     document = build_case_document(wrapper)
-    raw, matpower, notes = write_common(document, target)
+    raw, matpower, notes, matpower_notes = write_common(document, target)
 
     # Rebuilding from the file and edit log leaves session disturbances out;
     # case events remain part of the case, as they should.
@@ -103,6 +111,7 @@ def export_exchange(wrapper: Wrapper, directory: str) -> dict[str, Any]:
         _normalise_xlsx(xlsx_path)
         native = {"path": str(xlsx_path), "addfiles": [], "has_events": has_events}
 
+    acting, acting_notes = _acting(wrapper, snapshot)
     answer = Exchange(
         document=document.model_dump(mode="json", by_alias=True),
         raw=str(raw),
@@ -111,8 +120,28 @@ def export_exchange(wrapper: Wrapper, directory: str) -> dict[str, Any]:
         native=native,
         fingerprint=fingerprint(document, dyr_bytes),
         notes=notes,
+        matpower_notes=matpower_notes,
+        case_path=str(case_path) if case_path is not None else None,
+        acting=acting,
+        acting_notes=acting_notes,
     )
     return answer.as_dict()
+
+
+def _acting(wrapper: Wrapper, snapshot: Any) -> tuple[list[dict[str, Any]], list[str]]:
+    """The case's events and the session's disturbances, as study disturbances."""
+    ss = wrapper._ss  # noqa: SLF001
+    session = [(event_from_spec(spec), spec) for spec in wrapper.list_disturbances()]
+    impedances = {id(event): (spec.rf, spec.xf) for event, spec in session if isinstance(spec, FaultSpec)}
+    events = [event for event in snapshot.events if event.source == "case"]
+    notes: list[str] = []
+    told: list[dict[str, Any]] = []
+    # One list, because a second toggle of a device undoes the first whoever added it.
+    for event, neutral in neutral_events([*events, *(event for event, _ in session)], wrapper, ss, notes):
+        if id(event) in impedances:
+            neutral["r_pu"], neutral["x_pu"] = impedances[id(event)]
+        told.append(as_disturbance(neutral))
+    return told, notes
 
 
 __all__ = ["export_exchange"]

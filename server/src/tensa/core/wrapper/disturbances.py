@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from tensa.core.disturbance import AlterSpec, DisturbanceSpec, FaultSpec, ToggleSpec
@@ -14,6 +15,16 @@ from tensa.core.errors import (
 )
 from tensa.core.wrapper.base import WrapperBase, _sanitize_message
 from tensa.core.wrapper.params import _ALTERABLE_SERVICES
+
+# The value the equations read where a governor's declared ``pref0`` is read by none.
+_POWER_REFERENCE_READ = {"IEEEG1": "tm012", "HYGOV": "q0", "HYGOVDB": "q0"}
+
+
+def _is_read(model: Any, name: str) -> bool:
+    """Whether an equation of ``model`` that is evaluated during a run holds ``name``."""
+    held = [getattr(item, "e_str", None) for item in model.cache.all_vars.values()]
+    held += [getattr(item, "v_str", None) for item in model.services_var.values()]
+    return any(text and re.search(rf"\b{re.escape(name)}\b", str(text)) for text in held)
 
 
 class DisturbanceMixin(WrapperBase):
@@ -113,6 +124,82 @@ class DisturbanceMixin(WrapperBase):
         self._client_events.append((model_name, idx))
         return idx
 
+    def in_service_at(self, model: str, dev_idx: int | str, t: float) -> bool:
+        """Whether a device is in service just before ``t`` of the next run.
+
+        A ``Toggle`` changes a status whatever it is, so what one does depends on the
+        status the device starts with and on every switch of it that comes before.
+        """
+        ss = self._require_loaded()
+        found = getattr(ss, model)
+        idx = self._coerce_existing_idx(ss, model, dev_idx)
+        on = bool(found.u.v[list(found.idx.v).index(idx)])
+        toggle = ss.Toggle
+        rows = zip(toggle.u.v, toggle.model.v, toggle.dev.v, toggle.t.v, strict=True)
+        flips = sum(
+            1 for u, name, dev, at in rows if u and name == model and str(dev) == str(idx) and at <= t
+        )
+        return on != bool(flips % 2)
+
+    def setpoint_target(self, key: str, signal: str) -> dict[str, Any]:
+        """The device and the value an ``Alter`` changes to move a unit's reference.
+
+        ANDES names the references a model takes (``_setpoints``) and finds the
+        controller of a machine or a converter that has one. ``key`` is a generating
+        unit; ``signal`` is ``p_ref``, ``q_ref``, ``v_ref`` or ``omega_ref``. A unit
+        without a governor takes ``p_ref`` as its mechanical power, and one without an
+        exciter has no voltage reference.
+
+        ``per_unit`` is what one per unit of the reference is in the value found. It is
+        ``None`` where the value is the reference itself; where it is a number the value
+        has an offset too, and only a step of it can be told.
+
+        Some governors declare a reference that none of their equations read (contract 17
+        in ``ANDES_VERSIONS.md``): the value they do read is taken, or the reference is
+        refused, so that a step never passes without effect.
+        """
+        ss = self._require_loaded()
+        for entry in self.keys().entries():
+            if not entry.key.startswith(f"{key}/"):
+                continue
+            model = getattr(ss, entry.model, None)
+            group = ss.groups.get(getattr(model, "group", ""))
+            if group is None or not hasattr(type(group), "_setpoint_priority"):
+                continue
+            name = "pref" if signal == "omega_ref" else signal.replace("_", "")
+            try:
+                found, idx = group._resolve_setpoint(ss, entry.idx, name)  # noqa: SLF001
+            except KeyError:
+                continue
+            finally:
+                # ANDES keeps the lookup, and an element may still be added.
+                group.__dict__.pop("_ctrl_cache", None)
+            per_unit: float | None = None
+            if signal == "omega_ref":
+                source = "wref0"
+            elif signal == "v_ref" and found.class_name == entry.model and found.group == "SynGen":
+                # The machine's own is its field voltage.
+                continue
+            else:
+                source = found._setpoints[name]  # noqa: SLF001
+            if signal == "p_ref" and not _is_read(found, source):
+                source = _POWER_REFERENCE_READ.get(found.class_name, source)
+                if source == "q0":
+                    # The flow of a hydro turbine: the power is At (q0 - qNL).
+                    per_unit = 1.0 / float(found.At.v[list(found.idx.v).index(idx)])
+            if not _is_read(found, source):
+                raise DisturbanceValidationError(
+                    f"{key} has no reference {signal} to move: none of the equations of "
+                    f"{found.class_name} in ANDES reads one"
+                )
+            return {
+                "model": found.class_name,
+                "dev_idx": idx,
+                "src": source,
+                "per_unit": per_unit,
+            }
+        raise DisturbanceValidationError(f"{key} has no model that takes the reference {signal}")
+
     def list_disturbances(self) -> list[DisturbanceSpec]:
         """Return a defensive copy of the currently-recorded disturbance specs.
 
@@ -135,6 +222,26 @@ class DisturbanceMixin(WrapperBase):
         re-replay only what they want to keep.
         """
         self._disturbance_log = []
+
+    def silence_events(self) -> int:
+        """Take every timed event out of service, and answer how many there were.
+
+        For a System that is to go through a list of disturbances and nothing
+        else: the ``Fault``, ``Toggle`` and ``Alter`` devices its file holds stay
+        in it and do nothing. The disturbances added so far are among them, so the
+        log is emptied.
+        """
+        if self._ss is None:
+            raise NoCaseLoadedError("no case has been loaded")
+        if self._ss.is_setup:
+            raise DisturbanceCommitError()
+        silenced = 0
+        for name in ("Fault", "Toggle", "Alter"):
+            status = getattr(self._ss, name).u
+            silenced += sum(1 for value in status.v if value)
+            status.v = [0.0] * len(status.v)
+        self._disturbance_log = []
+        return silenced
 
     def replay_disturbances(self) -> int:
         """Re-add every spec in ``self._disturbance_log`` to the current System.

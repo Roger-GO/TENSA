@@ -83,7 +83,6 @@ from tensa.core.disturbance import AlterSpec, FaultSpec, ToggleSpec
 from tensa.core.errors import (
     AndesAppError,
     DisturbanceCommitError,
-    EigComputationError,
     ElementHasDependentsError,
     EngineUnsupportedError,
     NoCaseLoadedError,
@@ -373,8 +372,36 @@ def _routine_trees() -> tuple[str, ...]:
     zone, and the database holds time zones and nothing of a case. A Python the distribution
     packages keeps it under the interpreter's own tree, where it was quiet already; a
     Python from a toolcache or a framework build does not.
+
+    ``matplotlib``, which VeraGrid and pandapower import, keeps its list of the fonts of the
+    machine in a cache folder of its own, where :func:`_matplotlib_folders` looks for it.
     """
-    return tuple(_normalized_path(directory) for directory in zoneinfo.TZPATH)
+    return tuple(
+        _normalized_path(directory) for directory in (*zoneinfo.TZPATH, *_matplotlib_folders())
+    )
+
+
+def _matplotlib_folders() -> tuple[str, ...]:
+    """The folders ``matplotlib`` keeps its settings and font list in, as it chooses them.
+
+    Worked out here and not asked of the library, whose import takes seconds a worker of
+    ANDES has no need to spend.
+    """
+    own = os.environ.get("MPLCONFIGDIR")
+    if own:
+        return (own,)
+    home = os.path.expanduser("~")
+    folders = [os.path.join(home, ".matplotlib")]
+    if sys.platform == "win32":
+        local = os.environ.get("LOCALAPPDATA")
+        if local:
+            folders.append(os.path.join(local, "matplotlib"))
+    elif sys.platform.startswith("linux"):
+        for name, usual in (("XDG_CACHE_HOME", ".cache"), ("XDG_CONFIG_HOME", ".config")):
+            folders.append(
+                os.path.join(os.environ.get(name) or os.path.join(home, usual), "matplotlib")
+            )
+    return tuple(folders)
 
 
 def _remember_temp_path(made: set[str], path: object) -> None:
@@ -528,16 +555,8 @@ def _install_strict_fs_audit_hook(
 
 def _run_eig_andes(wrapper: Any, args: dict[str, Any]) -> Any:
     """The ANDES ``run_eig`` handler: ``EIG.run()`` takes no public arguments,
-    so a ``load_model`` that is not ``None`` is refused as an option the ANDES
-    engine does not have (it converts loads to constant impedance for the
-    analysis, which is what ``impedance`` asks for; the other two it cannot
-    do)."""
-    load_model = args.get("load_model")
-    if load_model is not None and load_model != "impedance":
-        raise EigComputationError(
-            "the ANDES engine converts loads to constant impedance for the "
-            f"eigenvalue analysis; load_model {load_model} is not available with it"
-        )
+    and ``load_model`` says what the loads are in it."""
+    wrapper.set_load_model(args.get("load_model"))
     return wrapper.run_eig()
 
 
@@ -648,6 +667,14 @@ def _handle_add_disturbance(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     return wrapper.add_disturbance(spec)
 
 
+def _handle_in_service_at(wrapper: Wrapper, args: dict[str, Any]) -> Any:
+    return wrapper.in_service_at(str(args["model"]), args["dev_idx"], float(args["t"]))
+
+
+def _handle_setpoint_target(wrapper: Wrapper, args: dict[str, Any]) -> Any:
+    return wrapper.setpoint_target(str(args["key"]), str(args["signal"]))
+
+
 def _handle_list_disturbances(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     """Return the current ``_disturbance_log`` as JSON-serialisable dicts.
 
@@ -672,6 +699,12 @@ def _handle_clear_disturbances(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     """Clear the disturbance replay log without touching the System."""
     wrapper.clear_disturbances()
     return None
+
+
+def _handle_silence_events(wrapper: Wrapper, args: dict[str, Any]) -> Any:
+    """Switch off what the case's own file has happen in time, before a run is set up."""
+    del args
+    return {"silenced": wrapper.silence_events()}
 
 
 def _handle_add_element(wrapper: Wrapper, args: dict[str, Any]) -> Any:
@@ -862,18 +895,9 @@ def _handle_run_eig(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     into ``{real, imag}`` pairs, damping ratios, frequencies, mode
     count, state names, ``tds_initialized`` flag).
 
-    ANDES's ``EIG.run()`` takes no public arguments, so a ``load_model``
-    that is not ``None`` and not ``impedance`` is refused as an option the
-    ANDES engine does not have: it converts loads to constant impedance
-    for the analysis, which is what ``impedance`` asks for, and the other
-    two it cannot do.
+    ``load_model`` says what the loads are in it (``impedance`` or ``power``).
     """
-    load_model = args.get("load_model")
-    if load_model is not None and load_model != "impedance":
-        raise EigComputationError(
-            "the ANDES engine converts loads to constant impedance for the "
-            f"eigenvalue analysis; load_model {load_model} is not available with it"
-        )
+    wrapper.set_load_model(args.get("load_model"))
     return _serialize_dataclass(wrapper.run_eig())
 
 
@@ -2040,14 +2064,7 @@ def _handle_run_tds(
     # client then sees fail, nor leave a bridge thread polling (a refusal sets
     # no ``abort_flag``). The route layers validate ``h`` and the integrator
     # too; the worker does not rely on that.
-    # ANDES turns loads into constant impedance for a time-domain run
-    # (PQ.config.p2z), which is what ``impedance`` asks for; it has no other.
-    load_model = args.get("load_model")
-    if load_model is not None and load_model != "impedance":
-        raise TdsRequestError(
-            "the ANDES engine converts loads to constant impedance for a "
-            f"time-domain run; load_model {load_model} is not available with it"
-        )
+    wrapper.set_load_model(args.get("load_model"))
     stream = bool(args.get("stream"))
     prep: _AndesStreamPrep | None = None
     if stream:
@@ -2295,9 +2312,12 @@ HANDLERS: dict[str, Callable[..., Any]] = {
     "case_document": _handle_case_document,
     "export_exchange": _handle_export_exchange,
     "add_disturbance": _handle_add_disturbance,
+    "in_service_at": _handle_in_service_at,
+    "setpoint_target": _handle_setpoint_target,
     "list_disturbances": _handle_list_disturbances,
     "replay_disturbances": _handle_replay_disturbances,
     "clear_disturbances": _handle_clear_disturbances,
+    "silence_events": _handle_silence_events,
     "add_element": _handle_add_element,
     "edit_element": _handle_edit_element,
     "create_blank": _handle_create_blank,

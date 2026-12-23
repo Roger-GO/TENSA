@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/Input';
 import { engineLabel } from '@/lib/engines';
 import { useTheme } from '@/lib/useTheme';
 import { buildComparisonPlot } from './differences';
+import { DASHES } from './plotStyle';
 import {
   buildTdsPlot,
   quantityUnit,
@@ -15,8 +16,6 @@ import {
   TDS_QUANTITIES,
   type TdsQuantity,
 } from './tables';
-
-const DASHES: readonly number[][] = [[], [6, 4], [2, 3], [9, 3, 2, 3], [1, 3]];
 
 export function ResultsTds({
   outcomes,

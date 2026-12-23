@@ -1,0 +1,278 @@
+/** The answers of studies in the Results bar, on one engine and on several. */
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  AnalysisOutcome,
+  AnalysisReadiness,
+  StudyAnswer,
+  StudyComparison,
+} from '@/api/analysisTypes';
+import { AnalysisResultsPanel } from '@/components/analyses/AnalysisResultsPanel';
+import { useAnalysesStore } from '@/store/analyses';
+import { useCaseStore } from '@/store/case';
+import { useSldStore } from '@/store/sld';
+import { CONTINGENCY, CPF, RING, answerOf } from '../../helpers/analyses';
+
+vi.mock('@/api/queries', () => ({}));
+vi.mock('@/components/plots/UPlot', () => ({
+  UPlot: ({
+    options,
+    data,
+  }: {
+    options: { series: { label?: string; dash?: number[] }[] };
+    data: number[][];
+  }) => (
+    <ul data-testid="mock-uplot" data-points={data[0]?.length}>
+      {options.series.slice(1).map((series, index) => (
+        <li key={index}>{`${series.label}|${(series.dash ?? []).join(' ')}`}</li>
+      ))}
+    </ul>
+  ),
+}));
+
+function outcome(engine: string, study: StudyAnswer): AnalysisOutcome {
+  return {
+    engine,
+    ran: true,
+    seconds: 1.5,
+    document: { tables: { study } } as never,
+    problem: null,
+    notes: [],
+  };
+}
+
+function show(
+  analysis: AnalysisReadiness | null,
+  outcomes: AnalysisOutcome[],
+  studies: { engine: string; study: StudyComparison }[] = [],
+) {
+  const routine = outcomes[0]!.document!.tables!.study!.routine;
+  useAnalysesStore.getState().setRun(
+    {
+      routine,
+      engines: outcomes.map((entry) => entry.engine),
+      options: {},
+      engine_options: {},
+      load_model: null,
+      disturbances: null,
+      tolerances: {},
+    },
+    { routine, outcomes, comparisons: studies },
+    analysis,
+  );
+  render(<AnalysisResultsPanel />);
+}
+
+const contingency = (loading: number) =>
+  answerOf('contingency', {
+    method: 'DC',
+    summary: { studied: 2, with_violations: 1, worst_key: 'branch:1-2-1', secure: false },
+    tables: {
+      outages: [
+        {
+          key: 'branch:1-2-1',
+          solved: true,
+          max_loading_pct: loading,
+          max_loading_key: 'branch:2-3-1',
+          v_min_pu: null,
+        },
+        {
+          key: 'branch:7-8-1',
+          solved: false,
+          max_loading_pct: null,
+          max_loading_key: null,
+          v_min_pu: null,
+        },
+      ],
+    },
+    notes: ['Generators keep their output.'],
+  });
+
+beforeEach(() => {
+  useCaseStore.setState({ topology: RING });
+  useSldStore.getState().setSelectedNodeId(null);
+});
+afterEach(() => {
+  cleanup();
+  useAnalysesStore.getState().clear();
+  useCaseStore.setState({ topology: null, selectedElement: null });
+});
+
+describe('the answer of one engine', () => {
+  it('shows the summary and the tables under the words of the server', () => {
+    show(CONTINGENCY, [outcome('sienna', contingency(123.456789))]);
+    expect(screen.getByRole('heading', { name: 'Contingency analysis' })).toBeInTheDocument();
+    expect(screen.queryByTestId('study-differences')).toBeNull();
+    const id = 'study-contingency-sienna';
+    expect(screen.getByTestId(`${id}-summary-with_violations`)).toHaveTextContent('1');
+    expect(screen.getByTestId(`${id}-summary-secure`)).toHaveTextContent('No');
+    const table = screen.getByTestId(`${id}-table-outages`);
+    expect(table).toHaveTextContent('Highest loading (%)');
+    expect(table).toHaveTextContent('123.4568');
+    // What the engine gives for no row is said, not drawn as an empty column.
+    expect(table).not.toHaveTextContent('Lowest voltage');
+    expect(screen.getByText('Not given by this engine: Lowest voltage.')).toBeInTheDocument();
+    expect(screen.getByText('Generators keep their output.')).toBeInTheDocument();
+  });
+
+  it('selects an element of the case from the summary, a row, and the second key of a row', async () => {
+    show(CONTINGENCY, [outcome('sienna', contingency(120))]);
+    await userEvent.click(
+      within(screen.getByTestId('study-contingency-sienna-summary-worst_key')).getByRole('button'),
+    );
+    expect(useCaseStore.getState().selectedElement).toEqual({ kind: 'line', idx: 'Line_1' });
+    useCaseStore.setState({ selectedElement: null });
+    await userEvent.click(screen.getByRole('row', { name: /branch:1-2-1/ }));
+    expect(useSldStore.getState().selectedNodeId).toBe('line-Line_1');
+    await userEvent.click(screen.getByRole('button', { name: 'branch:2-3-1' }));
+    expect(useSldStore.getState().selectedNodeId).toBe('line-Line_2');
+  });
+
+  it('leaves a key that is not in the open case as its text', () => {
+    show(CONTINGENCY, [
+      outcome('sienna', answerOf('contingency', { summary: { worst_key: 'branch:7-8-1' } })),
+    ]);
+    const worst = screen.getByTestId('study-contingency-sienna-summary-worst_key');
+    expect(worst).toHaveTextContent('branch:7-8-1');
+    expect(within(worst).queryByRole('button')).toBeNull();
+  });
+
+  it('reads an answer the list of analyses did not describe', () => {
+    show(null, [
+      outcome(
+        'andes',
+        answerOf('new_study', { summary: { total_mw: 1e-9 }, tables: { steps: [{ load_mw: 5 }] } }),
+      ),
+    ]);
+    expect(screen.getByRole('heading', { name: 'new study' })).toBeInTheDocument();
+    expect(screen.getByText('Total mw').parentElement).toHaveTextContent('1e-9');
+    expect(screen.getByRole('table', { name: 'Steps' })).toHaveTextContent('Load mw');
+  });
+
+  it('says so when it did not converge', () => {
+    show(CPF, [outcome('andes', answerOf('cpf', { converged: false, status: 'no nose' }))]);
+    expect(screen.getByRole('alert')).toHaveTextContent('did not converge: no nose');
+  });
+});
+
+describe('the curves', () => {
+  const curves = (count: number) => ({
+    voltage: {
+      x: [0, 1, 0.5],
+      lines: Object.fromEntries(
+        Array.from({ length: count }, (_, i) => [`bus:${i + 1}`, [1, 0.8, 0.5]]),
+      ),
+    },
+  });
+
+  it('draws them all while they are few, with no picker', () => {
+    show(CPF, [outcome('andes', answerOf('cpf', { curves: curves(1) }))]);
+    // The nose turns back, so its one line is drawn in two pieces.
+    expect(screen.getAllByText('bus:1|')).toHaveLength(2);
+    expect(screen.queryByRole('group', { name: /to plot/ })).toBeNull();
+  });
+
+  it('has a picker when they are many', async () => {
+    show(CPF, [outcome('andes', answerOf('cpf', { curves: curves(20) }))]);
+    expect(screen.getByText('12 of 20 lines drawn, up to 12 at once.')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'bus:15' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'bus:1' }));
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Filter the lines of Voltage against loading' }),
+      'bus:15',
+    );
+    await userEvent.click(screen.getByRole('checkbox', { name: 'bus:15' }));
+    expect(screen.queryAllByText('bus:1|')).toHaveLength(0);
+    expect(screen.getAllByText('bus:15|')).toHaveLength(2);
+  });
+});
+
+describe('several engines', () => {
+  const study: StudyComparison = {
+    routine: 'contingency',
+    quantities: [
+      {
+        quantity: 'outages.max_loading_pct',
+        label: 'Highest loading',
+        unit: '%',
+        largest: 2.5,
+        at: 'branch:1-2-1',
+        rms: 2.5,
+        compared: 1,
+      },
+      {
+        quantity: 'summary.studied',
+        label: 'Outages studied',
+        unit: '1',
+        largest: 0,
+        at: '',
+        rms: 0,
+        compared: 1,
+      },
+    ],
+    only: { reference: ['outages: branch:7-8-1'], other: [] },
+    disagreements: [{ quantity: 'summary.secure', at: '', reference: false, other: true }],
+  };
+
+  it('says where the second differs, above the answers of both', async () => {
+    show(
+      CONTINGENCY,
+      [outcome('sienna', contingency(120)), outcome('pandapower', contingency(122.5))],
+      [{ engine: 'pandapower', study }],
+    );
+    expect(screen.getByTestId('study-difference-sentence')).toHaveTextContent(
+      'pandapower does not match Sienna exactly in 1 of 2 quantities (the table has by how much); answers 1 entry differently; 1 row is in one of them only.',
+    );
+    const quantities = screen.getByTestId('study-difference-quantities-pandapower');
+    expect(quantities).toHaveTextContent('Outages, highest loading');
+    expect(screen.getByTestId('study-difference-disagreements-pandapower')).toHaveTextContent(
+      'Secure',
+    );
+    expect(screen.getByText('Only Sienna has 1 row')).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('analysis-engine-tab-pandapower'));
+    expect(screen.getByTestId('study-contingency-pandapower-table-outages')).toHaveTextContent(
+      '122.5',
+    );
+  });
+
+  it('says so when both answer the same, and lays their curves over each other', () => {
+    const answer = answerOf('cpf', {
+      curves: { voltage: { x: [0, 1], lines: { 'bus:1': [1, 0.8] } } },
+    });
+    show(
+      CPF,
+      [outcome('andes', answer), outcome('veragrid', answer)],
+      [
+        {
+          engine: 'veragrid',
+          study: {
+            ...study,
+            quantities: [],
+            only: { reference: [], other: [] },
+            disagreements: [],
+          },
+        },
+      ],
+    );
+    expect(screen.getByTestId('study-difference-sentence')).toHaveTextContent(
+      'VeraGrid gives the same values as ANDES.',
+    );
+    const overlay = within(screen.getByTestId('study-difference-curves-voltage'));
+    expect(overlay.getByText('ANDES: bus:1|')).toBeInTheDocument();
+    expect(overlay.getByText('VeraGrid: bus:1|6 4')).toBeInTheDocument();
+  });
+
+  it('shows no differences when one of the two failed', () => {
+    show(CONTINGENCY, [
+      outcome('sienna', contingency(120)),
+      {
+        ...outcome('pandapower', contingency(1)),
+        ran: false,
+        document: null,
+        problem: { detail: 'pandapower found no solution.' },
+      },
+    ]);
+    expect(screen.queryByTestId('study-differences')).toBeNull();
+  });
+});

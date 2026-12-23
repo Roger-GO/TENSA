@@ -10,6 +10,7 @@ import pytest
 
 from tensa.core.session import SessionManager
 from tensa.core.session import registry as registry_module
+from tensa.core.session.side import SideSessionsFullError
 
 
 @pytest.fixture
@@ -134,7 +135,7 @@ async def test_dead_side_worker_is_replaced_unloaded(
 
 
 @pytest.mark.integration
-async def test_side_session_cap_reports_how_many_are_running() -> None:
+async def test_room_is_made_by_closing_an_idle_side_session_and_never_a_busy_one() -> None:
     mgr = SessionManager(max_sessions=2, idle_timeout=180.0, max_side_sessions=1)
     await mgr.start()
     try:
@@ -142,11 +143,13 @@ async def test_side_session_cap_reports_how_many_are_running() -> None:
         second_home = await mgr.create_session("andes")
         first = await mgr.side_session(first_home, "andes")
 
-        with pytest.raises(RuntimeError, match=r"max_side_sessions.*1.*running"):
-            await mgr.side_session(second_home, "andes")
+        async with first.lock:
+            with pytest.raises(SideSessionsFullError, match="1 analyses are running"):
+                await mgr.side_session(second_home, "andes")
+            assert mgr.is_alive(first.session_id)
 
-        await mgr.drop_side_session(first_home, "andes")
         second = await mgr.side_session(second_home, "andes")
         assert second.session_id != first.session_id
+        assert not mgr.is_alive(first.session_id)
     finally:
         await mgr.shutdown()

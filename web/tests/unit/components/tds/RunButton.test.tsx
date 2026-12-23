@@ -625,7 +625,7 @@ describe('<RunButton /> v0.2 — PF branch (legacy v0.1 flow still works)', () =
     await waitFor(() =>
       expect(toastSuccessMock).toHaveBeenCalledWith('PF converged in 3 iterations.', {
         description:
-          'Kept as PF #1 under Analysis > Compare. The run has fixed the system: elements cannot be added or changed until Reset run, which keeps this result.',
+          'Kept as PF #1 in the Power flow results. The run has fixed the system: elements cannot be added or changed until Reset run, which keeps this result.',
         duration: 8000,
       }),
     );
@@ -1040,9 +1040,7 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
       // and nothing about edits while a reset would lose none.
       const said = toastInfoMock.mock.calls.at(-1)?.[1] as { description: string };
       expect(said.description).toBe(runHeldNotice(false));
-      expect(said.description).toContain(
-        'the result stays in Analysis > Compare and in Run history.',
-      );
+      expect(said.description).toContain('the result stays in the Results bar and in Run history.');
       expect(said.description).not.toContain('not saved yet');
       // Still the one run.
       expect(Object.keys(useRunsStore.getState().runs)).toEqual(['run-first']);
@@ -1189,7 +1187,7 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
       const [title, opts] = toastInfoMock.mock.calls[0] as [string, { description: string }];
       expect(title).toBe('No fault is set');
       expect(opts.description).toMatch(
-        /Neither the sidebar nor the case schedules.*Disturbances in the left sidebar \(Project tab\)/,
+        /Neither the list of disturbances nor the case schedules.*Disturbances in the time-domain setup \(Analysis tab\)/,
       );
       // It claims nothing about the curves.
       expect(opts.description).not.toMatch(/flat/);

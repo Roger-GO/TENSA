@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +20,16 @@ from tensa.engines.case_doc import CaseDocument
 
 @dataclass(frozen=True)
 class Exchange:
-    """The files and document one home engine hands to another engine."""
+    """The files and document one home engine hands to another engine.
+
+    ``acting`` is what a time-domain run of the open case would go through: the
+    case's own events and the disturbances added in the session, each as a
+    disturbance of the study document. ``acting_notes`` names what is not in it.
+    Neither counts for ``fingerprint``, since no engine loads them with the case.
+    ``notes`` is what the ``.raw`` and the ``.dyr`` do not hold of the case and
+    ``matpower_notes`` what the ``.m`` does not. ``case_path`` is the file the open
+    case was read from.
+    """
 
     document: dict[str, Any]
     raw: str
@@ -29,6 +38,10 @@ class Exchange:
     native: dict[str, Any] | None
     fingerprint: str
     notes: list[str]
+    acting: list[dict[str, Any]] = field(default_factory=list)
+    acting_notes: list[str] = field(default_factory=list)
+    matpower_notes: list[str] = field(default_factory=list)
+    case_path: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """The wire shape of the exchange."""
@@ -52,6 +65,20 @@ def fingerprint(document: CaseDocument, dyr_bytes: bytes) -> str:
     return digest.hexdigest()
 
 
+#: When a fault that is never cleared is told to clear, long after any run ends.
+NEVER_CLEARS_S = 1.0e6
+
+
+def as_disturbance(event: dict[str, Any]) -> dict[str, Any]:
+    """A neutral event as a study disturbance: no ``source``, no field left empty."""
+    told = {name: value for name, value in event.items() if name != "source" and value is not None}
+    if told["kind"] == "bus_fault":
+        told.setdefault("t_clear", told["t_on"] + NEVER_CLEARS_S)
+        told.setdefault("r_pu", 0.0)
+        told.setdefault("x_pu", 0.0)
+    return told
+
+
 def exchange_directory(
     workspace: Path | None, session_id: str | None, directory: str | os.PathLike[str]
 ) -> Path:
@@ -72,8 +99,10 @@ def exchange_directory(
 
 def write_common(
     document: CaseDocument, directory: Path
-) -> tuple[Path, Path | None, list[str]]:
+) -> tuple[Path, Path | None, list[str], list[str]]:
     """Write the document as PSS/E v33 and, when it has costs, MATPOWER.
+
+    The answer ends with what each file does not hold of the case.
 
     Both writers read the neutral document rather than an engine's objects, so
     bus numbers, circuit ids and device ids survive the trip into another engine.
@@ -82,13 +111,14 @@ def write_common(
 
     raw = directory / "exchange.raw"
     notes = list(write_raw_document(document, raw))
+    matpower_notes: list[str] = []
     matpower: Path | None = None
     if any(generator.op is not None and generator.op.cost is not None for generator in document.generators):
         from tensa.engines.doc_matpower import write_matpower_document
 
         matpower = directory / "exchange.m"
-        notes.extend(write_matpower_document(document, matpower))
-    return raw, matpower, notes
+        matpower_notes = write_matpower_document(document, matpower)
+    return raw, matpower, notes, matpower_notes
 
 
 __all__ = ["Exchange", "exchange_directory", "fingerprint", "write_common"]

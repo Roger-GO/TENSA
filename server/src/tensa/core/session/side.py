@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 import uuid
 from dataclasses import dataclass, field
 
@@ -13,18 +14,28 @@ from tensa.engines import engine_unavailable_reason
 from tensa.engines.ops import ENGINE_NAMES
 
 
+class SideSessionsFullError(RuntimeError):
+    """Every side session the server allows is running an analysis."""
+
+
 @dataclass
 class SideSession:
     """The public handle of one side session.
 
     ``loaded`` is the fingerprint of the case the caller has loaded into the
-    worker. The manager does not interpret it. ``lock`` serializes a complete
-    analysis, including loading a changed case and running it.
+    worker, ``notes`` what was said when it was loaded and ``names`` what this
+    engine calls the elements it names otherwise than the home session does. The
+    manager does not interpret any of them. ``lock`` serializes a complete analysis, including loading
+    a changed case and running it. ``used`` orders the side sessions by their
+    last use, so that room for a new one is made by closing the one idle longest.
     """
 
     session_id: str
     engine: str
     loaded: str | None = None
+    notes: list[str] = field(default_factory=list)
+    names: dict[str, str] = field(default_factory=dict)
+    used: float = field(default_factory=time.monotonic)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -61,9 +72,11 @@ class SideMixin(RegistryMixin):
                     and not existing_sess.closed
                     and existing_sess.process.is_alive()
                 ):
+                    existing.used = time.monotonic()
                     return existing
                 await self._drop_side_session_locked(key)
 
+            await self._make_side_room(key)
             # Reserve a slot while the subprocess starts. Without the reservation,
             # creations for different engines could all pass the cap together.
             with self._registry_lock:
@@ -73,9 +86,9 @@ class SideMixin(RegistryMixin):
                     if sess.home_id is not None and not sess.closed
                 )
                 if running + self._side_starting >= self._max_side_sessions:
-                    raise RuntimeError(
-                        "max_side_sessions cap reached "
-                        f"({running} side sessions running)"
+                    raise SideSessionsFullError(
+                        f"{running} analyses are running at once, which is as many as this "
+                        "server takes; run this one again when one of them has ended"
                     )
                 self._side_starting += 1
 
@@ -103,6 +116,37 @@ class SideMixin(RegistryMixin):
             finally:
                 with self._registry_lock:
                     self._side_starting -= 1
+
+    async def _make_side_room(self, wanted: tuple[str, str]) -> None:
+        """Close the side session idle longest when there is room for no other."""
+        with self._registry_lock:
+            running = sum(
+                1 for sess in self._sessions.values() if sess.home_id is not None and not sess.closed
+            )
+        if running + self._side_starting < self._max_side_sessions:
+            return
+        idle = [
+            (side.used, key)
+            for key, side in self._side_sessions.items()
+            if key != wanted and not side.lock.locked()
+        ]
+        if idle:
+            await self._drop_side_session_locked(min(idle)[1])
+
+    async def stop_side_session(self, home_id: str, engine: str, *, cooperative: bool) -> None:
+        """End what a side session is doing now; one that is not there is left so.
+
+        ``cooperative`` asks the run to stop and keeps the worker and its case.
+        Otherwise the worker is ended, since most calculations look at no flag
+        while they run, and the next analysis starts a new one.
+        """
+        side = self._side_sessions.get((home_id, engine))
+        if side is None:
+            return
+        if cooperative:
+            await self.signal_abort(side.session_id)
+        else:
+            await self.drop_side_session(home_id, engine)
 
     async def drop_side_session(self, home_id: str, engine: str) -> None:
         """Close and forget one side session. Dropping an unknown one is a no-op."""
