@@ -121,7 +121,7 @@ test('one power flow on two engines is compared where its results are', async ({
 });
 
 test('a study shows its answer in the Results bar', async ({ page }) => {
-  const analyses = await openAndList(page, 'ieee14_full.xlsx');
+  const analyses = await openAndList(page, 'kundur_full.xlsx');
   const study = analyses.find(
     (entry) =>
       entry.study &&
