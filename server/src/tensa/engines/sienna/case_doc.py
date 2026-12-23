@@ -283,7 +283,10 @@ def build_case_document(
 
         # Build the op block if we have operations data for this generator
         op_block = None
-        op_data = gen_ops_map.get((bus, device_id))
+        # PowerSystems names a MATPOWER generator by its row of the file, and the facts
+        # number the generators of each bus, as the keys do.
+        key = book.key_of(kind, name) or generator_key(bus, device_id)
+        op_data = gen_ops_map.get((bus, key.partition("-")[2]))
         if op_data is not None:
             cost = None
             cost_kind = op_data.get("cost_kind")
@@ -319,7 +322,7 @@ def build_case_document(
         source_r, source_x = source_impedances.get((bus, device_id), (None, None))
         generators.append(
             GeneratorRecord(
-                key=book.key_of(kind, name) or generator_key(bus, device_id),
+                key=key,
                 bus=bus,
                 id=device_id,
                 p_mw=_float(row.get("p_mw")),

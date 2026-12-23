@@ -1,0 +1,113 @@
+"""What the studies on PowerSimulations share: what they refuse, and how a failure reads."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from tensa.core.errors import ElementValidationError, SiennaError
+from tensa.engines.case_doc import CaseDocument
+from tensa.engines.costs import convex_polynomial, convex_segments
+
+# How PowerSimulations ends when no operation keeps the limits: it can say so while it
+# builds the model, when the solver takes it up, or after the solve.
+_NO_SOLUTION = ("did not build", "did not solve", "failed to initialize")
+
+_FIELDS = {
+    "ramp_up_mw_per_min": "ramp rate up",
+    "ramp_down_mw_per_min": "ramp rate down",
+    "min_up_h": "minimum time on",
+    "min_down_h": "minimum time off",
+}
+
+
+def case_document(state: Any) -> CaseDocument:
+    """The loaded case with its operations data, by the state's own builder."""
+    from tensa.engines.sienna.case_doc import build_case_document
+
+    return build_case_document(*state.case_document_parts())
+
+
+def named(keys: list[str]) -> str:
+    more = f" and {len(keys) - 5} more" if len(keys) > 5 else ""
+    return ", ".join(keys[:5]) + more
+
+
+def check_case(document: CaseDocument, network_model: str, *, commits: bool) -> list[str]:
+    """Refuse by name what the models cannot take, and say which data the case lacks.
+
+    ``commits`` is for a study that starts and stops units. HiGHS solves its integer problem
+    with straight costs only.
+    """
+    units = [unit for unit in document.generators if unit.in_service]
+    if not units:
+        raise ElementValidationError("the case has no generator in service")
+    missing: list[str] = []
+    bent: list[str] = []
+    for unit in units:
+        op = unit.op
+        if op is None or op.cost is None or op.p_min_mw is None or op.p_max_mw is None:
+            missing.append(unit.key)
+        elif op.cost.kind == "piecewise":
+            convex_segments(unit)
+            bent.append(unit.key)
+        elif convex_polynomial(unit)[0] != 0.0:
+            bent.append(unit.key)
+    if missing:
+        raise ElementValidationError(
+            "this study needs a cost curve and both active-power limits of every generator in "
+            f"service; missing on {named(missing)}"
+        )
+    if commits and bent:
+        raise ElementValidationError(
+            "the solver of this study, HiGHS, starts and stops units on straight cost curves "
+            f"only; these have a quadratic or piecewise one: {named(bent)}"
+        )
+    if network_model != "copper_plate":
+        shifters = [
+            branch.key for branch in document.transformers if branch.in_service and branch.shift_deg
+        ]
+        if shifters:
+            raise ElementValidationError(
+                "PowerSimulations' network model has no phase-shifting transformer, which the "
+                f"case has in service: {named(shifters)}"
+            )
+    if not commits:
+        return []
+    lacking: dict[tuple[str, ...], list[str]] = {}
+    for field, words in _FIELDS.items():
+        keys = tuple(u.key for u in units if u.op is not None and getattr(u.op, field) is None)
+        if keys:
+            lacking.setdefault(keys, []).append(words)
+    return [
+        f"The case gives {named(list(keys))} no {' and no '.join(words)}, so none holds there."
+        for keys, words in lacking.items()
+    ]
+
+
+def said(notes: list[str]) -> list[str]:
+    """The notes of a run, without what Sienna's packages log about their own work."""
+    return [note for note in dict.fromkeys(notes) if not note.startswith("Overwriting ")]
+
+
+def every_unit(document: CaseDocument, found: Any) -> None:
+    """Refuse an answer that has no output for a unit in service."""
+    absent = [u.key for u in document.generators if u.in_service and u.key not in found]
+    if absent:
+        raise ElementValidationError(
+            f"PowerSimulations has no model for these generators of the case: {named(absent)}"
+        )
+
+
+def attempt[T](solve: Callable[[], T]) -> tuple[T | None, str]:
+    """The answer of a solve, or None and how Sienna ended when no operation was found."""
+    try:
+        return solve(), ""
+    except SiennaError as exc:
+        text = str(exc).splitlines()[0] if str(exc) else ""
+        if not any(ending in text for ending in _NO_SOLUTION):
+            raise
+        return None, text.partition(":")[0]
+
+
+__all__ = ["attempt", "case_document", "check_case", "every_unit", "named", "said"]

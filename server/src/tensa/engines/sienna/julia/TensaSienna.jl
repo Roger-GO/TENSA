@@ -371,8 +371,13 @@ end
     _matpower_system(raw, shifted) -> PSY.System
 
 Read a MATPOWER case the way `PSY.System(raw; runchecks = false)` does
-(`PSY.PowerModelsData`, then `PSY.System` of it), with one repair between the
-two. MATPOWER applies a branch's phase shift whatever its ratio, a ratio of 0
+(`PSY.PowerModelsData`, then `PSY.System` of it), with two repairs between the
+two. A MATPOWER case gives every generator the same data, limits and a cost,
+and its `genfuel` and `gentype` are labels. PowerSystems chooses the type of a
+unit by them: a wind or hydro unit loses its limits and its cost, and one of
+a fuel it does not list, or a storage, is left out of the System. Without the
+labels every unit is a `ThermalStandard`, which holds all of its data. And
+MATPOWER applies a branch's phase shift whatever its ratio, a ratio of 0
 meaning 1 (`makeYbus`), so a row with a ratio of 0 and a shift is a phase
 shifter of ratio 1. PowerSystems' parser makes it a `PhaseShiftingTransformer`
 but sets the base voltages a transformer needs only for a row with a ratio,
@@ -395,6 +400,10 @@ function _matpower_system(raw, shifted)
         branch["base_voltage_from"] = data["bus"][branch["f_bus"]]["base_kv"]
         branch["base_voltage_to"] = data["bus"][branch["t_bus"]]["base_kv"]
         push!(shifted, (Int(branch["f_bus"]), Int(branch["t_bus"]), shift))
+    end
+    for generator in values(get(data, "gen", Dict{String, Any}()))
+        delete!(generator, "fuel")
+        delete!(generator, "type")
     end
     return PSY.System(pm; runchecks = false)
 end
@@ -1453,26 +1462,32 @@ function _apply_set!(sys, entry, base_mva, applied, refused)
                 throw(ArgumentError("in_service of $(key) must be true or false"))
             PSY.set_available!(component, value)
         elseif setter == :load_p
+            # The operations read a load off its maximum, which the case files' readers
+            # set to the load itself, so it goes with it.
             number = Float64(value)
             if component isa PSY.StandardLoad
                 PSY.set_constant_active_power!(component, number / base_mva)
+                PSY.set_max_constant_active_power!(component, number / base_mva)
                 if PSY.get_current_active_power(component) != 0.0 ||
                    PSY.get_impedance_active_power(component) != 0.0
                     note = "the load's current and impedance parts are unchanged"
                 end
             else
                 PSY.set_active_power!(component, number / base_mva)
+                PSY.set_max_active_power!(component, number / base_mva)
             end
         elseif setter == :load_q
             number = Float64(value)
             if component isa PSY.StandardLoad
                 PSY.set_constant_reactive_power!(component, number / base_mva)
+                PSY.set_max_constant_reactive_power!(component, number / base_mva)
                 if PSY.get_current_reactive_power(component) != 0.0 ||
                    PSY.get_impedance_reactive_power(component) != 0.0
                     note = "the load's current and impedance parts are unchanged"
                 end
             else
                 PSY.set_reactive_power!(component, number / base_mva)
+                PSY.set_max_reactive_power!(component, number / base_mva)
             end
         elseif setter == :gen_p
             PSY.set_active_power!(component, Float64(value) / base_mva)
