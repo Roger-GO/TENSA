@@ -25,6 +25,8 @@ from tensa.api.schemas.analyses import (
     AnalysisOutcome,
     AnalysisRunRequest,
     AnalysisRunResponse,
+    EnginesStartRequest,
+    EnginesStartResponse,
 )
 from tensa.api.schemas.cases import (
     AlterableParamsResponse,
@@ -109,6 +111,12 @@ from tensa.api.schemas.examples import (
     AddedExampleFile,
     ExampleList,
     ExampleListEntry,
+)
+from tensa.api.schemas.exports import (
+    ExportCaseRequest,
+    ExportCaseResponse,
+    ExportFormatOut,
+    ExportFormatsResponse,
 )
 from tensa.api.schemas.external_results import (
     ExternalResultsResponse,
@@ -291,6 +299,12 @@ __all__ = [
     "CloneSaveAsResponse",
     "CompareRequest",
     "CompareResponse",
+    "EnginesStartRequest",
+    "EnginesStartResponse",
+    "ExportCaseRequest",
+    "ExportCaseResponse",
+    "ExportFormatOut",
+    "ExportFormatsResponse",
     "MatrixComparisonOut",
     "MatrixEntryDifferenceOut",
     "ObjectiveDifferenceOut",

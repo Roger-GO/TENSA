@@ -47,8 +47,8 @@ SURFACE: dict[str, str] = {
 }
 
 # The names the old module's ``__all__`` listed that it did not define itself, plus
-# its type alias for the manager's ``invoke``.
-ELSEWHERE = {"SessionManager", "SessionInvoke", "WorkerDiedError"}
+# its type alias for the manager's ``invoke`` and the record of a side session, which came later.
+ELSEWHERE = {"SessionManager", "SessionInvoke", "SideSession", "WorkerDiedError"}
 
 # Every method of the one-file ``SessionManager``, and the module that defines it
 # now. The private ones are what the routes and the tests reach for.
@@ -80,6 +80,7 @@ METHODS: dict[str, str] = {
     "invoke_streaming": "registry",
     "signal_abort": "registry",
     "session_messages": "registry",
+    "_spawn_session": "registry",
     "list_sessions": "registry",
     "is_alive": "registry",
     "touch": "registry",
@@ -101,6 +102,16 @@ METHODS: dict[str, str] = {
     "get_sweep_buffer": "sweeps",
     "register_sweep_job": "sweeps",
     "_finish_sweep_job": "sweeps",
+    # Added with the analyses of several engines (design/multiengine/analyses.md, section 3).
+    "_stamp_home_activity": "registry",
+    "side_session": "side",
+    "stop_side_session": "side",
+    "drop_side_session": "side",
+    "_make_side_room": "side",
+    "_drop_side_session_locked": "side",
+    "_take_side_sessions": "side",
+    "_close_side_sessions": "side",
+    "_close_side_sessions_after_death": "side",
 }
 
 
@@ -154,10 +165,11 @@ def test_the_manager_has_no_method_the_single_file_did_not() -> None:
 
 @pytest.mark.unit
 def test_the_parts_are_put_together_in_one_order() -> None:
-    # Runs and sweeps build on the registry, which builds on the jobs surface, which
+    # Side sessions, runs and sweeps build on the registry, which builds on the jobs surface, which
     # builds on the shared state: the order the classes are listed in follows that.
     assert [klass.__module__.rsplit(".", 1)[-1] for klass in SessionManager.__mro__[:-1]] == [
         "session",
+        "side",
         "runs",
         "sweeps",
         "registry",

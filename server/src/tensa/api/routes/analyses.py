@@ -16,7 +16,17 @@ from tensa.api.analysis_runs import EngineAnalysisOutcome, finite_json, run_on_e
 from tensa.api.error_mapping import map_worker_error
 from tensa.api.routes.compare import _pair_out, _row_out, _series_out
 from tensa.api.schemas import (
+    AnalysisEngine,
+    AnalysisListEntry,
+    AnalysisListResponse,
+    AnalysisMissing,
+    AnalysisOption,
+    AnalysisOutcome,
+    AnalysisRunRequest,
+    AnalysisRunResponse,
     CompareResponse,
+    EnginesStartRequest,
+    EnginesStartResponse,
     MatrixComparisonOut,
     MatrixEntryDifferenceOut,
     NotComparableOut,
@@ -26,18 +36,6 @@ from tensa.api.schemas import (
     ProblemDetails,
     ShortCircuitComparisonOut,
     UnmatchedKeysOut,
-)
-from tensa.api.schemas.analyses import (
-    AnalysisEngine,
-    AnalysisListEntry,
-    AnalysisListResponse,
-    AnalysisMissing,
-    AnalysisOption,
-    AnalysisOutcome,
-    AnalysisRunRequest,
-    AnalysisRunResponse,
-    EnginesStartRequest,
-    EnginesStartResponse,
 )
 from tensa.core.errors import ElementValidationError, EngineUnavailableError
 from tensa.core.session import SessionExpiredError, SessionManager, WorkerError
