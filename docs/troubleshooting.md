@@ -123,6 +123,10 @@ Julia starts when the session's worker first needs it, and the first use of each
 
 A PSS/E `.raw` file carries no generator cost data, so the economic dispatch, the optimal power flow and the unit commitment take a MATPOWER `.m` case with `gencost` rows.
 
+### A pandapower study says it runs on Julia
+
+Some pandapower studies, such as optimal transmission switching, network expansion and the dispatch of storage, are solved by PowerModels, a Julia package, in the environment the Sienna engine uses. pandapower itself runs without it. The answer has the status 409 and ends in one of the reasons listed under [The Sienna engine is not available](#the-sienna-engine-is-not-available). To set Julia up, install the extra with `pip install "tensa[sienna]"`, install Julia, and run `tensa warm-cache --engine sienna`.
+
 ## Scripts and agents
 
 ### A request answers 422

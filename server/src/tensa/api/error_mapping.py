@@ -109,6 +109,7 @@ WORKER_ERROR_HTTP_MAP: dict[str, int] = {
     "SnapshotCollisionError": status.HTTP_409_CONFLICT,
     "EngineUnsupportedError": status.HTTP_409_CONFLICT,
     "EngineUnavailableError": status.HTTP_409_CONFLICT,
+    "JuliaUnavailableError": status.HTTP_409_CONFLICT,
     # --- 404 Not Found ---
     "ElementNotFoundError": status.HTTP_404_NOT_FOUND,
     "SnapshotNotFoundError": status.HTTP_404_NOT_FOUND,
