@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use TENSA in your work, please cite it using the metadata below."
 title: "TENSA"
-abstract: "An interactive, web-based workbench for power system modeling, simulation, and analysis, built on ANDES."
+abstract: "An interactive, web-based workbench for power system modeling, simulation, and analysis, with ANDES, Sienna, pandapower and VeraGrid as its engines."
 type: software
 authors:
   - family-names: "Gracia Otalvaro"

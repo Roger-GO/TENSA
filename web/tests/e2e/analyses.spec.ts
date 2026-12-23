@@ -6,7 +6,7 @@
  * What the server can run is read from the server: with ANDES alone the first test
  * still holds, and the ones that need another engine are skipped.
  */
-import { expect, test } from './fixtures';
+import { test, expect } from './fixtures';
 import type { Page } from './fixtures';
 import { openCase } from './sldDrawing';
 import { openAnalysis } from './workbench';

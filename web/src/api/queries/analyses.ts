@@ -3,6 +3,7 @@
  * its export to the file formats of each (`/export-formats`,
  * `/sessions/{id}/export`).
  */
+import { useEffect } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { andesClient, TIMEOUTS } from '@/api/client';
@@ -90,6 +91,31 @@ export function useRunAnalysis(): UseMutationResult<
       if (id !== undefined) useAnalysesStore.getState().end(id, request, error);
     },
   });
+}
+
+/** How long a choice of engines stands before they are started, so that one passed by is not. */
+const START_AFTER_MS = 1000;
+
+/**
+ * Start the workers of the engines chosen for a run while its form is filled in. An engine
+ * loads for up to a minute the first time, and a run starts what it needs by itself, so
+ * nothing is said of an engine that does not start here: the run says why. Null starts none.
+ */
+export function useStartEngines(engines: readonly string[] | null): void {
+  const sessionId = useSessionStore((s) => s.sessionId);
+  const wanted = engines?.join(' ') ?? '';
+  useEffect(() => {
+    if (wanted === '' || sessionId === null) return undefined;
+    const timer = setTimeout(() => {
+      andesClient
+        .post(sessionPath(sessionId, '/analyses/engines'), {
+          body: { engines: wanted.split(' ') },
+          timeoutMs: TIMEOUTS.caseLoad,
+        })
+        .catch(() => undefined);
+    }, START_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [wanted, sessionId]);
 }
 
 /**

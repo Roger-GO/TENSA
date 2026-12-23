@@ -78,7 +78,21 @@ open("fault.zip", "wb").write(record.content)
 
 Both take more settings, such as `t_start`, `t_end` and `settling_band` for the metrics and `station` and `trigger_t` for the record. The [route reference](reference/api.md) lists them.
 
-### Other analyses
+### Any analysis on any engine
+
+`GET /api/sessions/{id}/analyses` lists every analysis with its options, the engines that run it, and whether the open case is ready for it. `POST` on the same path runs one, on one engine or several. The session keeps the engine it was opened with, and TENSA translates the case for the others.
+
+```bash
+curl -s -X POST $BASE/sessions/$SID/analyses \
+  -H 'Content-Type: application/json' \
+  -d '{"routine": "short_circuit", "engines": ["pandapower", "veragrid"], "options": {"buses": ["bus:4"]}}'
+```
+
+[Engines](engines.md) describes the answer, how several engines are compared, and the export of a case to each engine's files. [Analyses](reference/analyses.md) has the options of every analysis.
+
+### Routes of one analysis
+
+These act on the open session itself.
 
 | Route | What it does |
 | --- | --- |

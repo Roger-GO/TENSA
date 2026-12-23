@@ -950,6 +950,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sessions/{session_id}/analyses/engines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start engines ahead of a run, so that their first run waits less.
+         * @description Start the worker of each engine and answer at once, while they load their packages.
+         *
+         *     A run starts what it needs by itself, so this changes how long it takes and nothing else.
+         *     An engine that runs already is left as it is.
+         */
+        post: operations["startAnalysisEngines"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/export-formats": {
         parameters: {
             query?: never;
@@ -5266,6 +5289,35 @@ export interface components {
             raw?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /**
+         * EnginesStartRequest
+         * @description The body of POST /sessions/{id}/analyses/engines.
+         */
+        EnginesStartRequest: {
+            /**
+             * Engines
+             * @description Engines to start.
+             */
+            engines: string[];
+        };
+        /**
+         * EnginesStartResponse
+         * @description Which engines are started, and why another is not.
+         */
+        EnginesStartResponse: {
+            /**
+             * Started
+             * @description Engines whose worker runs, or is starting now.
+             */
+            started: string[];
+            /**
+             * Not Started
+             * @description Why an engine is not started, by its name; a run says the same.
+             */
+            not_started: {
+                [key: string]: string;
+            };
         };
         /**
          * ExampleList
@@ -12745,6 +12797,50 @@ export interface operations {
                 };
             };
             /** @description Unknown routine or engine, invalid options, or an unready case; missing lists its needs. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    startAnalysisEngines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnginesStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnginesStartResponse"];
+                };
+            };
+            /** @description Session not found or already closed. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description An engine this program does not know. */
             422: {
                 headers: {
                     [name: string]: unknown;

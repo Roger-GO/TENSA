@@ -1,7 +1,7 @@
 # TENSA: API map for LLM agents
 
-TENSA is a web workbench + HTTP/WebSocket API around the ANDES power-system
-simulator. Everything the UI does goes through this API, so an agent can do
+TENSA is a web workbench + HTTP/WebSocket API for power-system analysis with four
+engines: ANDES, Sienna (NREL's Julia packages), pandapower and VeraGrid. Everything the UI does goes through this API, so an agent can do
 everything a human can. No authentication: the server trusts the local user and
 binds to 127.0.0.1 by default.
 
@@ -61,6 +61,33 @@ GET /engines                               → {"engines": [...]}  (every engine
                                              line_flows, generator_outputs, load_consumption
 6. POST /sessions/{id}/reload              → back to pre-setup state (required to add MORE disturbances after a run)
 7. DELETE /sessions/{id}                   → cleanup
+
+## One analysis, one engine or several
+
+A session opens the case with ANDES or Sienna. Any analysis then runs on any engine that has it:
+TENSA translates the case, so there is nothing to open again.
+
+1. GET  /sessions/{id}/analyses            → {"analyses": [...]}: every analysis with "routine", "label", "group", "ready",
+                                             "missing" (what the case lacks: {need, detail}), "comparable", "engines" (which run it,
+                                             whether each is installed here, its own options and, where it takes fewer choices of a
+                                             common option than the others, "choices") and "options" (name, kind, unit, default,
+                                             choices, required, limits). Read the options here; do not guess them.
+2. POST /sessions/{id}/analyses            {"routine": "pflow", "engines": ["andes", "pandapower", "veragrid"],
+                                             "options": {...}, "engine_options": {"veragrid": {...}}}
+                                             → "outcomes", one per engine in the order asked: {engine, ran, seconds, document,
+                                             problem, notes}, and "comparisons" of each engine with the first that ran (empty with one
+                                             engine or an analysis that is not comparable). One engine's failure is its own "problem"
+                                             and hides no other answer. Elements are named by key in every engine. Results are in
+                                             document.tables (pflow, eig, opf, short_circuit, matrix, or study with summary, tables and
+                                             curves). For eig and tds also "load_model" impedance|power; for tds also "disturbances"
+                                             (null keeps the events of the open case). 422 with "missing" when the case is not ready.
+                                             The request waits for the slowest engine; it is a job of kind "analysis", which
+                                             DELETE /sessions/{id}/jobs/{job_id} stops.
+3. optional, before 2: POST /sessions/{id}/analyses/engines {"engines": ["veragrid"]} starts an engine's worker ahead of the
+                                             run, which loads for up to a minute the first time.
+4. GET  /export-formats                    → every file format, which engines read it, what it keeps and leaves out
+   POST /sessions/{id}/export              {"format": "psse"|"matpower"|"pandapower"|"veragrid"|"xlsx"|"andes-json"|"tensa-case",
+                                             "filename": "out", "overwrite": false} → {"files": [...], "notes": [...]}
 
 Key state rule: a session is "pre-setup" after case load / reload, and "setup" after the
 first PF/TDS run. Disturbances and topology edits (add/edit/delete elements) are

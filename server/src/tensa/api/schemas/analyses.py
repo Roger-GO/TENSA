@@ -125,6 +125,30 @@ class AnalysisRunRequest(BaseModel):
         return self
 
 
+class EnginesStartRequest(BaseModel):
+    """The body of POST /sessions/{id}/analyses/engines."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    engines: list[str] = Field(min_length=1, description="Engines to start.")
+
+    @model_validator(mode="after")
+    def _check_request(self) -> EnginesStartRequest:
+        for engine in self.engines:
+            if engine not in ENGINE_NAMES:
+                raise ValueError(f"unknown engine {engine!r}")
+        return self
+
+
+class EnginesStartResponse(BaseModel):
+    """Which engines are started, and why another is not."""
+
+    started: list[str] = Field(description="Engines whose worker runs, or is starting now.")
+    not_started: dict[str, str] = Field(
+        description="Why an engine is not started, by its name; a run says the same."
+    )
+
+
 class AnalysisOutcome(BaseModel):
     """One engine's result or problem."""
 

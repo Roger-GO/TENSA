@@ -102,13 +102,13 @@ def _factors(
         key, step, factor = row["key"], row["step"], float(row["factor"])
         if str(row["scenario"]) not in names:
             raise ElementValidationError(f"scenario_steps names an unknown scenario {row['scenario']!r}")
-        if step != int(step) or not 1 <= step <= len(profile):
+        if step != int(step) or not 0 <= step < len(profile):
             raise ElementValidationError(
-                f"scenario_steps has step {step:g}; the profile has steps 1 to {len(profile)}"
+                f"scenario_steps has step {step:g}; the profile has steps 0 to {len(profile) - 1}"
             )
         if factor < 0.0:
             raise ElementValidationError("a factor of scenario_steps is negative")
-        place = (int(step) - 1, names.index(str(row["scenario"])))
+        place = (int(step), names.index(str(row["scenario"])))
         if not key:
             for values in loads.values():
                 values[place] *= factor

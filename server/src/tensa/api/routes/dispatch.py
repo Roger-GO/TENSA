@@ -40,9 +40,8 @@ def _manager(request: Request) -> SessionManager:
     openapi_extra={
         "x-tensa-gui-location": "none",
         "x-tensa-parity-deferred": (
-            "No web surface runs an economic dispatch yet; the route is for "
-            "scripts and agents. A later operations unit adds it to the run "
-            "drawer."
+            "The Analysis tab runs an optimal power flow through "
+            "runAnalysis; this route holds the same dispatch as Sienna answers it, for scripts."
         ),
     },
     operation_id="runDispatch",

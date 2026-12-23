@@ -11,7 +11,7 @@
 [![Built on ANDES](https://img.shields.io/badge/built%20on-CURENT%2FANDES-2563eb)](https://github.com/CURENT/andes)
 [![Agent-ready](https://img.shields.io/badge/agent--ready-llms.txt%20%2B%20MCP-8b5cf6)](./llms.txt)
 
-TENSA is a power system workbench that runs in your browser. You draw a network or open a case file and run studies on its one-line diagram, and anything you do there can also be scripted through the API. The computation is done by [ANDES](https://github.com/CURENT/andes), or by NREL's Sienna packages if you install the second engine.
+TENSA is a power system workbench that runs in your browser. You draw a network or open a case file and run studies on its one-line diagram, and anything you do there can also be scripted through the API. The computation is done by four engines, [ANDES](https://github.com/CURENT/andes), [Sienna](https://github.com/Sienna-Platform), [pandapower](https://github.com/e2nIEE/pandapower) and [VeraGrid](https://github.com/SanPen/VeraGrid). You open a system once, and TENSA translates it for whichever of them you run.
 
 ![TENSA showing an interactive single-line diagram with a solved power flow](docs/img/hero.jpeg)
 
@@ -24,6 +24,8 @@ It's meant for teaching, for exploratory dynamic studies where seeing the system
 - Eigenvalue analysis: small-signal modes at the operating point, with frequency and damping.
 - Continuation power flow: PV and QV curves up to the point where the power flow stops converging.
 - State estimation: bus voltages estimated from measurements TENSA can generate from a solved power flow.
+
+Those five are where most studies start. The app lists 48 analyses in all, among them optimal power flow, short circuit, contingencies, unit commitment, hosting capacity and protection. For the case that is open it says which ones can run and what the others still need, such as machine models or generator costs. 21 of them exist in more than one engine: tick several and their differences are shown beside the results.
 
 ## Quick start
 
@@ -67,14 +69,20 @@ node scripts/agent-demo.mjs http://127.0.0.1:18800
 
 ## Engines
 
-The default engine is ANDES. The optional `sienna` extra runs NREL's Sienna packages through Julia 1.13:
+ANDES comes with `pip install tensa`. pandapower and VeraGrid are Python packages too:
+
+```bash
+pip install "tensa[pandapower,veragrid]"
+```
+
+Sienna is written in Julia and needs Julia 1.13 on the machine:
 
 ```bash
 pip install "tensa[sienna]"
 tensa warm-cache --engine sienna
 ```
 
-Sienna adds network matrices, DC power flow, economic dispatch, unit commitment, and a day-ahead plus real-time simulation. A session runs one engine; run the same study in two sessions to compare results. [Engines](https://roger-go.github.io/TENSA/engines/) has the details.
+You choose the engine when you are about to run an analysis. An engine that is not installed is still listed, with the command that installs it. A case can be exported to the file formats of all four. [Engines](https://roger-go.github.io/TENSA/engines/) has the details, and [Analyses](https://roger-go.github.io/TENSA/reference/analyses/) lists what each engine runs.
 
 ## Scripts and agents
 
@@ -106,7 +114,7 @@ If you use TENSA in your work, please cite it. GitHub's "Cite this repository" b
 
 > Gracia Otalvaro, R. (2026). TENSA: an interactive web workbench for power system simulation. https://doi.org/10.5281/zenodo.24451319
 
-The underlying computation is ANDES. Please credit the [CURENT/ANDES](https://github.com/CURENT/andes) project by Cui et al. as well.
+Please cite the engine that did the computation as well. [Citing TENSA](https://roger-go.github.io/TENSA/citing/) has the reference for each.
 
 ## Contributing
 
