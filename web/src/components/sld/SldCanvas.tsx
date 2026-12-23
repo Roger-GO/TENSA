@@ -2219,10 +2219,9 @@ function SldCanvasInner({
           connector === undefined
             ? 0
             : Math.sign(Math.round(connector.points[1]![0] - connector.points[0]![0]));
-        // A node object without its measured size makes React Flow measure
-        // the node again, and report the size again, each time the object is
-        // replaced. Handing the size back keeps one measurement per node.
-        const measured = sizes.get(n.id);
+        // The size React Flow reported for this node, handed back so that it
+        // keeps one measurement per node (`NOT_MEASURED` until there is one).
+        const measured = sizes.get(n.id) ?? NOT_MEASURED;
         // The P / Q readout of a generator or load stands right of a
         // connector that runs straight out of the face it hangs off. Where
         // another connector runs through it there (a line lands on the bar
@@ -2247,7 +2246,7 @@ function SldCanvasInner({
             : undefined;
         return {
           ...n,
-          ...(measured !== undefined ? { measured } : {}),
+          measured,
           selected,
           className,
           data: {
@@ -4480,6 +4479,18 @@ function ConnectivityRecomputeButton() {
 }
 
 const NO_SIZES: ReadonlyMap<string, NodeSize> = new Map();
+/**
+ * The `measured` of a node whose size React Flow has not reported yet: there,
+ * and empty. A node handed over without the field is one to start afresh to
+ * React Flow, which forgets the handles it has read off it (`parseHandles` in
+ * `@xyflow/system`), and it reads them again only when the size of the node on
+ * the page changes. The size is read, and reported, between a render and the
+ * effect that hands the nodes of that render over, so nodes that were made
+ * before the report can arrive after it. Without the field they took the
+ * handles away for good, and an edge between nodes with no handles is not
+ * drawn.
+ */
+const NOT_MEASURED: NonNullable<Node['measured']> = {};
 const NO_IDS: readonly string[] = [];
 
 /**
