@@ -1071,6 +1071,18 @@ STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
         Option("flat_start", "Start from 1 pu", "flag", default=False,
                help="Off, it starts from the power flow of the case."),
     ),
+    ("veragrid", "se"): (
+        Option("solver", "Solver", "choice", default="newton",
+               choices=("newton", "gauss_newton", "levenberg_marquardt"),
+               help="Each ends at the same voltages. The last two take smaller steps, which "
+                    "helps from a start far from the answer. No solver of VeraGrid takes "
+                    "i_flow here: it reads the derivative of a current without its sign."),
+        Option("hold_reference_voltage", "Hold the voltage of the reference buses", "flag",
+               default=False, help="Off, it is estimated like any other; the angle is held "
+                                   "either way."),
+        Option("flat_start", "Start from 1 pu", "flag", default=False,
+               help="Off, it starts from the power flow of the case."),
+    ),
     ("veragrid", "opf_series"): (
         Option("ramps", "Hold the ramp limits", "flag", default=False,
                help="Of the units, between the steps. For the DC network."),

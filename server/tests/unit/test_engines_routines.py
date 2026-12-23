@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ast
 import sys
+from pathlib import Path
 from types import ModuleType
 from typing import Any
 
@@ -43,6 +45,21 @@ def test_every_row_is_well_formed() -> None:
                 assert option.kind != "choice" or check_options_of[option.name] in option.choices
         for table in item.tables:
             assert set(table.by) <= {column.name for column in table.columns}
+
+
+def test_every_engine_of_a_study_has_its_module() -> None:
+    import tensa.engines
+
+    root = Path(tensa.engines.__file__).parent
+    for item in ROUTINES:
+        for engine in item.engines:
+            module = root / engine / "routines" / f"{item.routine}.py"
+            assert module.is_file(), f"{engine} is listed for {item.routine} without a module"
+            defined = {
+                node.name for node in ast.parse(module.read_text(encoding="utf-8")).body
+                if isinstance(node, ast.FunctionDef)
+            }
+            assert "run" in defined, module.name
 
 
 def test_defaults_are_filled_and_missing_data_is_asked_for() -> None:
