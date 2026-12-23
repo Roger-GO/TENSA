@@ -174,6 +174,20 @@ def test_a_full_line_and_the_price_of_load_not_served(tmp_path: Path) -> None:
     assert cheap["summary"]["unserved_mwh"] == pytest.approx(20.0, abs=1e-6)
 
 
+def test_a_start_is_weighed_against_the_length_of_the_step(tmp_path: Path) -> None:
+    # 10 MW are left over for half an hour, worth 10 x 0.5 x 100 = 500 $. The unit that could
+    # give them is off: a start and 5 MWh of 10 $ cost 450 $ in the one case and 650 $ in the other.
+    for startup, runs in ((400.0, True), (600.0, False)):
+        units = [
+            _unit("gen:1-1", (0.0, 60.0), [10.0, 0.0]),
+            _unit("gen:2-1", (0.0, 40.0), [10.0, 0.0], initial_status="off", startup_usd=startup),
+        ]
+        answer = _run(tmp_path / str(startup), _document(units, 70.0), load_profile=[1.0],
+                      step_min=30.0, unserved_usd_mwh=100.0)
+        assert _on(answer)["gen:2-1"] == [runs]
+        assert answer["summary"]["cost_usd"] == pytest.approx(300.0 + (50.0 + startup if runs else 0.0))
+
+
 def test_a_reserve_brings_in_another_unit(tmp_path: Path) -> None:
     units = [
         _unit("gen:1-1", (0.0, 100.0), [10.0, 0.0]),
