@@ -17,6 +17,8 @@ from tensa.engines.case_doc import (
     CaseDocument,
     CostCurveRecord,
     GeneratorRecord,
+    LineRecord,
+    TransformerRecord,
     system_base,
 )
 from tensa.engines.doc_raw import on_system_base
@@ -444,6 +446,13 @@ def build_network(
             max_vm_pu=bus.v_max_pu if bus.v_max_pu is not None else math.nan,
         )
 
+    def runs(branch: LineRecord | TransformerRecord) -> bool:
+        # pandapower would keep a line to a dead bus on its other bus, open at the far end.
+        ends = (buses[branch.from_bus], buses[branch.to_bus])
+        return branch.in_service and all(
+            bus.in_service and bus.type != "isolated" for bus in ends
+        )
+
     for line in document.lines:
         from_vn = buses[line.from_bus].vn_kv or 0.0
         to_vn = buses[line.to_bus].vn_kv or 0.0
@@ -468,7 +477,7 @@ def build_network(
                     x_ohm_per_km=x_pu * z_base,
                     c_nf_per_km=b_pu / (2.0 * math.pi * frequency * z_base) * 1.0e9,
                     max_i_ka=max_i_ka,
-                    in_service=line.in_service,
+                    in_service=runs(line),
                     name=line.key,
                     max_loading_percent=100.0 if rating is not None else math.nan,
                 )
@@ -487,14 +496,14 @@ def build_network(
                 vn_to_kv=to_vn,
                 tap=1.0,
                 shift_deg=0.0,
-                in_service=line.in_service,
+                in_service=runs(line),
             )
             table = "trafo"
             built.notes.append(
                 f"Line {line.key} joins different base voltages and is modelled "
                 "as a pi impedance branch, not as a line."
             )
-        row = BranchRow(line.key, line.from_bus, line.to_bus, table, index, rating, line.in_service)
+        row = BranchRow(line.key, line.from_bus, line.to_bus, table, index, rating, runs(line))
         if table == "trafo" and b_pu:
             half = b_pu * base_mva / 2.0
             _add_charging(built, row, half, half)
@@ -514,7 +523,7 @@ def build_network(
             vn_to_kv=transformer.vn_to_kv or buses[transformer.to_bus].vn_kv or 0.0,
             tap=transformer.tap or 1.0,
             shift_deg=_value(transformer.shift_deg),
-            in_service=transformer.in_service,
+            in_service=runs(transformer),
         )
         rating = transformer.rate_a_mva if transformer.rate_a_mva else None
         if rating is not None:
@@ -526,7 +535,7 @@ def build_network(
             "trafo",
             index,
             rating,
-            transformer.in_service,
+            runs(transformer),
         )
         if transformer.b_pu:
             scale, ratio = on_system_base(transformer, buses, base_mva)
