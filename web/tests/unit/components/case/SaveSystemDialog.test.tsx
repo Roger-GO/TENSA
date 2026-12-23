@@ -327,6 +327,24 @@ describe('<SaveSystemDialog />', () => {
     expect(screen.getByText(/my-system\.raw/)).toBeInTheDocument();
   });
 
+  it('shows what the file does not hold, and stays open to be read', async () => {
+    const user = userEvent.setup();
+    const note = 'ESD1 1 was left out: PSS/E has no such model.';
+    nextPost = () =>
+      Promise.resolve({ filename: 'my-system.raw', bytes_written: 512, dyr_notes: [note] });
+    render(withQueryClient(<Owner />));
+    await user.click(screen.getByTestId('save-system-button'));
+    await user.click(screen.getByRole('radio', { name: /raw/i }));
+    await user.click(screen.getByTestId('save-confirm'));
+    expect(await screen.findByTestId('save-notes')).toHaveTextContent(note);
+    // Past the time a save without notes closes the dialog in.
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+    expect(screen.getByTestId('save-notes')).toBeInTheDocument();
+    // The dialog's own cross is called Close as well.
+    await user.click(screen.getAllByRole('button', { name: 'Close' })[0]!);
+    await waitFor(() => expect(screen.queryByTestId('save-notes')).toBeNull());
+  });
+
   it('says that a raw file comes with a .dyr when the case has dynamics', async () => {
     const user = userEvent.setup();
     render(withQueryClient(<Owner />));
