@@ -569,14 +569,17 @@ _GOVERNORS = {
 }
 
 
-@pytest.mark.parametrize("model", list(_GOVERNORS))
+@pytest.mark.parametrize(
+    ("model", "method"), [*((model, "+") for model in _GOVERNORS), ("HYGOV", "=")]
+)
 def test_a_step_of_the_power_reference_raises_the_turbine_by_it(
-    kundur_exchange: dict[str, Any], tmp_path: Path, model: str
+    kundur_exchange: dict[str, Any], tmp_path: Path, model: str, method: str
 ) -> None:
     """Less what the droop takes back at the speed the system settles at, on the system base.
 
     The turbine's power is the machine's electrical one, read off the network, and what its
-    damping takes at that speed.
+    damping takes at that speed. A power given outright is the one the unit starts from and
+    the step, which needs the no-load gate of a HYGOV as well.
     """
     mbase, base, step = 900.0, 100.0, 0.09
     machine = "8 0.03 0.4 0.05 6.5 1 1.8 1.7 0.3 0.55 0.25 0.2 0 0"
@@ -585,8 +588,12 @@ def test_a_step_of_the_power_reference_raises_the_turbine_by_it(
     exchange = _rewritten(
         kundur_exchange, tmp_path, kundur_exchange["document"], "\n".join(records) + "\n"
     )
-    change = {"kind": "setpoint", "target": "gen:1-1", "signal": "p_ref", "value": step}
-    run = _tds(exchange, [change | {"method": "+", "t": 0.5}], t_end=100.0, step=1.0 / 60.0)
+    change = {"kind": "setpoint", "target": "gen:1-1", "signal": "p_ref", "method": method}
+    value = step
+    if method == "=":
+        start = _tds(exchange, [], t_end=0.1, step=1.0 / 60.0)
+        value -= _drawn(exchange, start, 0.0)[1].real / base
+    run = _tds(exchange, [change | {"value": value, "t": 0.5}], t_end=100.0, step=1.0 / 60.0)
     speed = float(np.mean(run["rotor_speed|gen:1-1"][-300:])) - 1.0
     before, after = (-_drawn(exchange, run, t)[1].real / base for t in (0.0, 100.0))
     assert speed > 1e-4

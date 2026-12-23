@@ -11,9 +11,11 @@ import pytest
 from scipy.optimize import linear_sum_assignment
 
 from tensa.core.errors import ElementValidationError
+from tests._awkward import AWKWARD
 from tests._emt_cases import (
     SEQUENCE,
     answer,
+    awkward,
     bus,
     exchange,
     line,
@@ -138,6 +140,15 @@ def test_ieee14_has_the_modes_of_its_matrices(tmp_path: Path) -> None:
     _assert_same(_modes(result), expected, 1e-5)
     assert result["summary"]["unstable"] == 0
     assert any("a mode at zero: 5 in this case" in note for note in result["notes"])
+
+
+@pytest.mark.parametrize("name", sorted(AWKWARD))
+def test_an_awkward_system_has_the_modes_of_its_matrices(tmp_path: Path, name: str) -> None:
+    """At the voltages of ANDES's power flow, whatever its buses are called or numbered."""
+    case, solved = awkward(tmp_path, name)
+    result = answer(case, "emt_eig")
+    volts = {number: abs(v) for number, v in solved.items()}
+    _assert_same(_modes(result), network_modes(case["document"], volts, SEQUENCE), 1e-5)
 
 
 def test_a_line_between_two_nominal_voltages_stays_a_line(tmp_path: Path) -> None:
