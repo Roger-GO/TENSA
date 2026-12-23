@@ -35,6 +35,7 @@
  */
 import { test, expect, type Page } from './fixtures';
 import { openCopy } from './sldDrawing';
+import { openAnalysis } from './workbench';
 
 /** Key under which the UI remembers that the first-run coach was dismissed. */
 const FIRST_RUN_COACH_KEY = 'tensa:first-run-coach-v1';
@@ -294,6 +295,7 @@ test('a small gallery case is added, opened with its governors and the trip its 
   await expect(page.getByTestId('governors-grid-model-TG2')).toContainText('4');
   await expect(page.getByTestId(/^unit-chip-TG2-\d+$/)).toHaveCount(4);
   // The trip of the second line between buses 1 and 2 at 2 s is the file's, and says so.
+  await openAnalysis(page, 'tds');
   const trip = page.getByText('Toggle Line 6');
   await expect(trip).toBeVisible();
   await expect(page.getByText(/^Set by the case/).first()).toBeVisible();
@@ -337,6 +339,7 @@ test('the wind turbine gallery case is added and opened, with the four turbine m
   // None of them is left in the gutter as a badge of its own.
   await expect(page.locator('[data-orphan="true"]')).toHaveCount(0);
   // The line trip and its reclose are the file's.
+  await openAnalysis(page, 'tds');
   await expect(page.getByText('Set by the case (Toggler_1)')).toBeVisible();
   await expect(page.getByText('Set by the case (Toggler_2)')).toBeVisible();
 });
@@ -363,6 +366,8 @@ test('the steady-state gallery case is added and opened as a static case, and a 
   });
   await expect(page.getByText('118 buses', { exact: true })).toBeVisible();
   await expect(page.getByText('Static-only')).toBeVisible();
+
+  await openAnalysis(page, 'pflow');
 
   await page.getByTestId('run-pflow-button').click();
   await expect(page.getByTestId('results-drawer-tab-violations')).toContainText('6', {
@@ -415,6 +420,7 @@ test('a steady-state case bundled with TENSA credits its library, is added from 
 
   // Line 1-2 over its rating, the slack below its reactive minimum and three generators above
   // their maximum: what the entry's caveats list.
+  await openAnalysis(page, 'pflow');
   await page.getByTestId('run-pflow-button').click();
   await expect(page.getByTestId('results-drawer-tab-violations')).toHaveText(/Violations\s*5$/, {
     timeout: 60_000,
@@ -488,6 +494,7 @@ test('the RTS-GMLC case links its data use agreement, is listed with the whole n
 
   // The 21 generators above their reactive maximum and the one below its minimum, which a power
   // flow that does not enforce limits leaves: what the entry's caveats list.
+  await openAnalysis(page, 'pflow');
   await page.getByTestId('run-pflow-button').click();
   await expect(page.getByTestId('results-drawer-tab-violations')).toHaveText(/Violations\s*22$/, {
     timeout: 60_000,

@@ -22,6 +22,7 @@
  * IEEE 14 keeps its layout for the other specs.
  */
 import { test, expect, type Page } from './fixtures';
+import { openAnalysis } from './workbench';
 
 /** Key under which the UI remembers that the first-run coach was dismissed. */
 const FIRST_RUN_COACH_KEY = 'tensa:first-run-coach-v1';
@@ -156,6 +157,7 @@ test('a generator with its machine and controllers is one symbol, whose chain ca
   await expect(unit.getByTestId(/^unit-chip-/).and(page.locator('[data-selected]'))).toHaveCount(0);
 
   // ---- The power flow prints each unit's output once ---------------------
+  await openAnalysis(page, 'pflow');
   await page.getByTestId('run-pflow-button').click();
   await expect(page.getByTestId('generator-p-2')).toBeVisible({ timeout: 90_000 });
   await expect(page.getByTestId(/^generator-values-/)).toHaveCount(5);

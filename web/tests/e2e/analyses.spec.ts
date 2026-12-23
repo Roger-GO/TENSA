@@ -105,7 +105,10 @@ test('one power flow on two engines is compared where its results are', async ({
   await openAnalysis(page, 'pflow');
   await page.getByTestId(`analysis-engine-${second!.engine}`).check();
   await expect(page.getByTestId('analysis-tolerances')).toBeVisible();
+  // Run is in view with the whole form above it.
+  await expect(page.getByTestId('analysis-run')).toBeInViewport();
   const answer = await run(page);
+  await expect(page.getByTestId('analysis-run-status')).toContainText('ANDES: done in');
   expect(answer.outcomes).toMatchObject([
     { engine: 'andes', ran: true },
     { engine: second!.engine, ran: true },

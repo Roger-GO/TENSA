@@ -15,6 +15,7 @@
  * substrate.
  */
 import { test, expect, type Page } from './fixtures';
+import { openAnalysis } from './workbench';
 
 async function fillField(page: Page, fieldName: string, value: string | number): Promise<void> {
   const field = page.getByTestId(`field-${fieldName}`);
@@ -116,6 +117,7 @@ test.fixme('flagship: build a 3-bus system from scratch + run PF', async ({ page
   });
 
   // Run PF.
+  await openAnalysis(page, 'pflow');
   await page.getByTestId('run-pflow-button').click();
   await expect(page.getByTestId('pflow-success-toast')).toBeVisible({ timeout: 30_000 });
 
