@@ -138,6 +138,11 @@ The document of a study has its answer in `tables.study`, as `finish` made it. I
 comparison is `{"engine", "study": <answer of compare_answers>}` in place of the compare
 document of the seven others.
 
+`POST /sessions/{id}/analyses/engines` takes `{"engines": [str, ...]}` and starts the side
+session of each without a case, so that its packages load while the user fills in the form.
+It answers at once with `started` and `not_started` (the reason by engine). A run needs no
+such call before it, and the page makes it a second after an engine is chosen.
+
 ## 7. Worker ops of the analysis engines
 
 Both answer `load_exchange`, `list_keys`, `run_pflow`, `run_dcpf`, `run_opf`,
