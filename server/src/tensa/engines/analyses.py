@@ -7,10 +7,11 @@ be answered by the server process without starting a worker.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from tensa.engines.case_doc import CaseDocument
+from tensa.engines.matrix_answer import KINDS, check_kind, kinds_of
 from tensa.engines.routines import RATED_POWER_FACTOR, ROUTINES, STUDY_ENGINE_OPTIONS, Option
 
 
@@ -137,9 +138,12 @@ _BUILT_IN: tuple[Analysis, ...] = (
         ("network",),
         True,
         "Data",
-        "How a transfer or an outage moves the flows, or the bus admittances.",
+        "How a transfer or an outage moves the flows, and the matrices the network is solved by.",
         (
-            Option("kind", "Matrix", "choice", default="ptdf", choices=("ptdf", "lodf", "ybus")),
+            Option(
+                "kind", "Matrix", "choice", default="ptdf", choices=tuple(KINDS),
+                help=". ".join(f"{name}: {kind.text}" for name, kind in KINDS.items()) + ".",
+            ),
         ),
     ),
 )
@@ -206,6 +210,9 @@ for _engine in ("pandapower", "veragrid"):
         ),
     )
 ENGINE_OPTIONS[("pandapower", "short_circuit")] = (RATED_POWER_FACTOR,)
+ENGINE_OPTIONS[("pandapower", "matrices")] = (
+    Option("outage", "Branch out of service", "key", help="For the otdf matrix, which needs it."),
+)
 ENGINE_OPTIONS[("veragrid", "opf")] = (
     Option("quadratic_costs", "Take quadratic costs as they are", "flag", default=True,
            help="For a DC network. Off, each curve is taken in four straight pieces."),
@@ -232,6 +239,30 @@ ENGINE_OPTIONS.update(
 )
 
 _BY_ROUTINE = {item.routine: item for item in ANALYSES}
+
+
+#: The options every engine of an analysis takes, but not every choice of: the choices an
+#: engine has, and the check that refuses another by name.
+_CHOICES: dict[tuple[str, str], tuple[Callable[[str], tuple[str, ...]], Callable[..., str]]] = {
+    ("matrices", "kind"): (kinds_of, check_kind),
+}
+
+
+def engine_choices(engine: str, routine: str) -> dict[str, tuple[str, ...]]:
+    """What ``engine`` has of the choices of an option all engines share, by option.
+
+    An option that is not there is one the engine has every choice of.
+    """
+    return {
+        option: has(engine) for (name, option), (has, _) in _CHOICES.items() if name == routine
+    }
+
+
+def check_engine_choices(engine: str, routine: str, options: Mapping[str, object]) -> None:
+    """Refuse, by name, a choice that ``engine`` does not have."""
+    for (name, option), (_, check) in _CHOICES.items():
+        if name == routine:
+            check(options[option], engine)
 
 
 def analysis(routine: str) -> Analysis:

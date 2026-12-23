@@ -184,7 +184,7 @@ def _short_circuit_arguments(
 
 def _matrix_arguments(options: Mapping[str, Any], load_model: str | None) -> dict[str, Any]:
     del load_model
-    return {"kind": options["kind"]}
+    return {name: options[name] for name in ("kind", "outage") if options.get(name) is not None}
 
 
 _OPERATIONS: dict[tuple[str, str], _Operation] = {

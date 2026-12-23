@@ -93,7 +93,8 @@ list a user sees is both, in the order of `ANALYSES`.
     {"routine", "label", "group", "description", "study": bool,
      "ready": bool, "missing": [{"need", "detail"}], "comparable": bool,
      "options": [<option>],
-     "engines": [{"engine", "available": bool, "reason": str | null, "options": [<option>]}],
+     "engines": [{"engine", "available": bool, "reason": str | null, "options": [<option>],
+                  "choices": {option: [the choices this engine has]}}],
      "summary": [<column>], "tables": [<table>], "curves": [<curves>]}
 
 An option is `{"name", "label", "kind", "unit", "default", "required", "minimum", "maximum",
@@ -156,7 +157,12 @@ and `run_tds`. In every answer the idx of an element **is its key**.
   such value.
 - `run_short_circuit`: `{"fault_type": "three_phase", "method": str, "prefault": str,
   "buses": [{"key", "ik_ka", "sk_mva"}]}`: the initial symmetrical three-phase current.
-- `network_matrix`: the shape the Sienna runtime answers for the same `kind`.
+- `network_matrix`: the shape the Sienna runtime answers for the same `kind`. The kinds, their
+  axes and the engines that have each are `KINDS` of `engines/matrix_answer.py`: `ptdf`,
+  `lodf`, `ybus` and `incidence` in the three, `yf`, `yt`, `bbus` (ABA) and `bf` (BA) in
+  pandapower and VeraGrid, `otdf` (which needs `outage`, a branch) in pandapower alone and
+  `adjacency` in VeraGrid alone. An engine lists those it has under `choices` in
+  `GET /sessions/{id}/analyses`, and a run that asks it for another is a 422 before it starts.
 - `export_case` with `{"path": str}`: writes the engine's own file.
 
 A run that does not converge or that stops early is an answer with `converged: false`, the

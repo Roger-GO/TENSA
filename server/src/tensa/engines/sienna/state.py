@@ -62,6 +62,7 @@ from tensa.core.wrapper.ybus import MAX_YBUS_ENTRIES
 from tensa.engines.case_facts import corrections_document, read_case_facts
 from tensa.engines.identity import _matpower_rows, read_identity
 from tensa.engines.keys import KeyBook, KeyEntry
+from tensa.engines.matrix_answer import kinds_of
 from tensa.engines.series_names import build_name
 from tensa.engines.sienna.bridge import JuliaBridge
 from tensa.engines.sienna.convert import (
@@ -117,7 +118,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("tensa.notice")
 
 # The network matrix kinds the engine builds (spec section 6.1, ``matrices``).
-NETWORK_MATRIX_KINDS = frozenset({"ptdf", "lodf", "ybus", "incidence"})
+NETWORK_MATRIX_KINDS = frozenset(kinds_of("sienna"))
 
 
 class NetworkMatrixKindError(AndesAppError):
