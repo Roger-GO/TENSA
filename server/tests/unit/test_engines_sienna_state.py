@@ -27,6 +27,8 @@ from tensa.core.errors import (
 from tensa.engines.analyses import ENGINE_OPTIONS
 from tensa.engines.capabilities import engine_capabilities
 from tensa.engines.sienna import environment
+from tensa.engines.sienna.disturbances import run_json_entries
+from tensa.engines.sienna.runtime import _HANDLERS
 from tensa.engines.sienna.state import (
     AC_PFLOW_METHODS,
     PFLOW_METHODS,
@@ -764,6 +766,73 @@ def test_a_non_islanding_branch_trip_is_held(
     # The smallest new component is [3, 4, 8, 9, 10], sorted.
     assert "buses 3, 4, 8, 9, 10 lose their connection" in message
     assert state.list_disturbances() == [first, second]
+
+
+def _held(state: SiennaState, *disturbances: dict[str, Any]) -> list[dict[str, Any]]:
+    """What a run would be told of ``disturbances``, given to the worker op."""
+    handler = _HANDLERS["add_disturbance"]
+    state.clear_disturbances()
+    for item in disturbances:
+        handler(state, {"neutral": item})
+    return run_json_entries(
+        state._pending_disturbances,  # noqa: SLF001
+        state.keys(),
+        state._switched(state._pending_disturbances),  # noqa: SLF001
+    )
+
+
+def test_the_worker_op_takes_a_disturbance_of_a_study(state: SiennaState, workspace: Path) -> None:
+    state.load_case(_kundur(workspace))
+    key = next(e.key for e in state.keys().entries() if e.bucket == "load")
+    entry = state.keys().entry_of(key)
+    assert entry is not None
+    step = {"kind": "load_step", "target": key, "t": 1.0, "p_mw": 900.0, "q_mvar": 100.0}
+    (told,) = _held(state, step)
+    assert told == {
+        "kind": "load_step",
+        "bus": int(key.removeprefix("load:").split("-")[0]),
+        "id": key.split("-")[1],
+        "name": entry.idx,
+        "t": 1.0,
+        "p_mw": 900.0,
+        "q_mvar": 100.0,
+    }
+    # It has no spec of the disturbance route, so that listing leaves it out;
+    # clearing forgets it with the others.
+    assert state.list_disturbances() == []
+    assert len(state._pending_disturbances) == 1  # noqa: SLF001
+    state.clear_disturbances()
+    assert state._pending_disturbances == []  # noqa: SLF001
+
+
+def test_circuits_that_come_back_in_time_do_not_island(state: SiennaState, workspace: Path) -> None:
+    """The three circuits between buses 7 and 8 of Kundur one after the other,
+    each closed before the next opens, whatever order they are given in; all
+    three out at once is refused when the run is made."""
+    state.load_case(_kundur(workspace))
+
+    def at(kind: str, circuit: int, t: float) -> dict[str, Any]:
+        return {"kind": kind, "target": f"branch:7-8-{circuit}", "t": t}
+
+    trips = [at("branch_trip", 3, 3.0), at("branch_trip", 1, 1.0), at("branch_trip", 2, 2.0)]
+    told = _held(state, *trips, at("branch_close", 1, 1.5))
+    assert [(e["kind"], e["ckt"]) for e in told] == [
+        ("branch_trip", "3"),
+        ("branch_trip", "1"),
+        ("branch_trip", "2"),
+        ("branch_close", "1"),
+    ]
+    with pytest.raises(DisturbanceValidationError, match="tripping branch:7-8-3 islands"):
+        _held(state, *trips)
+
+
+def test_the_second_toggle_of_a_line_brings_it_back(state: SiennaState, workspace: Path) -> None:
+    state.load_case(_kundur(workspace))
+    idx = state.keys().entry_of("branch:7-8-1")
+    assert idx is not None
+    for t in (1.0, 2.0):
+        state.add_disturbance(ToggleSpec(model="Line", dev_idx=idx.idx, t=t))
+    assert state._switched(state._pending_disturbances) == ["trip", "close"]  # noqa: SLF001
 
 
 def test_no_case_raises(state: SiennaState) -> None:

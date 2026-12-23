@@ -112,7 +112,15 @@ def engine_capabilities(name: str) -> dict[str, Any]:
                 "tds": {
                     "streaming": True,
                     "abort": True,
-                    "disturbances": ["branch_trip", "bus_fault", "gen_trip"],
+                    "disturbances": [
+                        "branch_trip",
+                        "branch_close",
+                        "bus_fault",
+                        "gen_trip",
+                        "load_step",
+                        "setpoint",
+                        "set",
+                    ],
                     "options": {"load_model": ["impedance", "power", "as-case"]},
                     "ext": {
                         "dynamic_branches": True,

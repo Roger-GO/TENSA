@@ -309,7 +309,15 @@ def test_engine_capabilities_sienna_available(
         "tds": {
             "streaming": True,
             "abort": True,
-            "disturbances": ["branch_trip", "bus_fault", "gen_trip"],
+            "disturbances": [
+                "branch_trip",
+                "branch_close",
+                "bus_fault",
+                "gen_trip",
+                "load_step",
+                "setpoint",
+                "set",
+            ],
             "options": {"load_model": ["impedance", "power", "as-case"]},
             # The ext.sienna block of a run: dynamic branches and the PSID
             # inverter parameter sets a generator can be given.

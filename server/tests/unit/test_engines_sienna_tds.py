@@ -349,7 +349,7 @@ def test_disturbances_reach_the_bridge_in_pending_order() -> None:
     state.run_tds(tf=5.0)
     assert _run_kwargs(_bridge_of(state))["disturbances"] == [
         {"kind": "bus_fault", "bus": 7, "t_on": 1.0, "t_clear": 1.05, "r_pu": 0.0, "x_pu": 0.0001},
-        {"kind": "branch_trip", "from": 7, "to": 8, "ckt": "1", "t": 1.2},
+        {"kind": "branch_trip", "from": 7, "to": 8, "ckt": "1", "name": "line-7-8-1", "t": 1.2},
     ]
 
 
