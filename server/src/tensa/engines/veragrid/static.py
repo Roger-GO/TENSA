@@ -435,6 +435,8 @@ def run_dcpf(grid: Any, keys: KeyMap, document: CaseDocument) -> dict[str, Any]:
     }
 
 
+# The least a MWh of load not served is taken to cost, which is VeraGrid's own value.
+_UNSERVED_USD_MWH = 1200.0
 #: Where VeraGrid's interior-point method stops, in place of its own 1e-4, which leaves
 #: the voltages and the cost short of the optimum in the fourth digit.
 OPF_TOLERANCE = 1e-6
@@ -445,9 +447,12 @@ def _put_costs(document: CaseDocument, keys: KeyMap) -> bool:
     """Give the generators the case's costs, and say whether any is quadratic.
 
     VeraGrid's reader of MATPOWER files takes a cost of two coefficients for another curve.
-    A curve VeraGrid cannot hold is refused.
+    A curve VeraGrid cannot hold is refused. The DC optimal power flow may leave load unserved
+    and overload a branch, each at a price; both are put above what any unit costs, or a dear
+    unit would stand still while a branch is past its rating.
     """
     quadratic = False
+    dearest = 0.0
     for record in document.generators:
         cost = record.op.cost if record.op is not None else None
         if not record.in_service or cost is None:
@@ -461,6 +466,14 @@ def _put_costs(document: CaseDocument, keys: KeyMap) -> bool:
         unit = keys.generators[record.key]
         unit.Cost2, unit.Cost, unit.Cost0 = coefficients
         quadratic = quadratic or coefficients[0] != 0.0
+        for limit in (record.op.p_min_mw, record.op.p_max_mw) if record.op is not None else ():
+            dearest = max(dearest, abs(2.0 * coefficients[0] * (limit or 0.0) + coefficients[1]))
+    unserved = max(_UNSERVED_USD_MWH, 10.0 * dearest)
+    for load in keys.loads.values():
+        load.Cost = unserved
+    for branch in keys.branches.values():
+        # A MW less on a branch can take many MW of load at a bus far from it.
+        branch.Cost = 100.0 * unserved
     return quadratic
 
 
@@ -493,17 +506,21 @@ def run_opf(
             grid,
             scn_idx=0,
             options=vg.OptimalPowerFlowOptions(
+                solver=vg.SolverType.LINEAR_OPF,
                 quadratic_costs=quadratic and quadratic_costs, add_losses_approximation=losses
             ),
         )
         active, reactive = np.asarray(result.generator_power), None
         s_from = np.real(result.Sf) + 0j
         s_to, prices = -s_from, result.bus_shadow_prices
-        if quadratic and not quadratic_costs:
+        if quadratic:
             notes.append(
                 "VeraGrid's DC optimal power flow took each quadratic cost in four straight "
                 "pieces, so its dispatch can cost slightly more than the least there is and "
                 "its prices are the slopes of those pieces."
+                if quadratic_costs
+                else "Only the linear part of each cost decided the dispatch and the prices, so "
+                "it can cost more than the least there is. The cost given has the whole curves."
             )
         shed = float(np.sum(np.abs(np.asarray(result.load_shedding))))
         over = float(np.max(np.abs(np.asarray(result.overloads)), initial=0.0))

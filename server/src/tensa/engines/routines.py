@@ -644,6 +644,7 @@ ROUTINES: tuple[Routine, ...] = (
             *_PROFILE_OPTIONS,
             Option("from_area", "From area", "integer", required=True),
             Option("to_area", "To area", "integer", required=True),
+            Option("consider_contingencies", "With one branch out", "flag", default=True),
         ),
         summary=(Column("lowest_mw", "Lowest capacity left", unit="MW"),
                  Column("lowest_step", "At step", unit="1")),
@@ -754,6 +755,8 @@ ROUTINES: tuple[Routine, ...] = (
             Option("load_step_pct", "Step of the load", "number", "%", default=2.0),
             Option("from_hz", "Lowest frequency", "number", "Hz", default=0.1, minimum=0.0),
             Option("to_hz", "Highest frequency", "number", "Hz", default=5.0, minimum=0.001),
+            Option("load_model", "Loads in the simulation", "choice", default="impedance",
+                   choices=("impedance", "power")),
         ),
         summary=(Column("modes", "Modes found", unit="1"),
                  Column("least_damping_pct", "Least damping", unit="%")),
@@ -822,6 +825,8 @@ ROUTINES: tuple[Routine, ...] = (
                             Column("cost_usd_km", "Cost", unit="$/km"))),
             Option("lengths", "Line lengths", "rows", required=True,
                    columns=(Column("key", "Line", "key"), Column("km", "Length", unit="km"))),
+            Option("loss_value_usd_mw", "Worth of losses", "number", "$/MW", default=0.0, minimum=0.0,
+                   help="What a MW less of losses is worth in the cost, over the life of the line."),
             Option("evaluations", "Most evaluations", "integer", default=100, minimum=1),
         ),
         summary=(Column("capex_usd", "Cost of the best", unit="$"),
@@ -832,8 +837,8 @@ ROUTINES: tuple[Routine, ...] = (
                 _key("Line"), Column("conductor", "Conductor", "text"), Column("cost_usd", "Cost", unit="$"))),
             Table("choices", "Choices tried", ("choice",), (
                 Column("choice", "Choice", unit="1"), Column("capex_usd", "Cost", unit="$"),
-                Column("loss_mw", "Losses", unit="MW"), Column("overload_score", "Overload score", unit="1"),
-                Column("voltage_score", "Voltage score", unit="1"))),
+                Column("loss_mw", "Losses", unit="MW"), Column("overload_score", "Loading past the ratings, in all", unit="%"),
+                Column("voltage_score", "Voltage past the limits, in all", unit="pu"))),
         ),
     ),
     Routine(
@@ -1025,6 +1030,26 @@ STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
                     "injection is not measured; exact holds it at zero."),
         Option("flat_start", "Start from 1 pu", "flag", default=False,
                help="Off, it starts from the power flow of the case."),
+    ),
+    ("veragrid", "opf_series"): (
+        Option("ramps", "Hold the ramp limits", "flag", default=False,
+               help="Of the units, between the steps. For the DC network."),
+        Option("losses", "Approximate the losses", "flag", default=False,
+               help="For the DC network. A branch loses its flow times its resistance times its "
+                    "rating: the loss at its rating, and too much below it."),
+        Option("tolerance", "Tolerance", "number", "pu", default=1e-6, minimum=1e-12, maximum=1e-2,
+               help="For the AC network."),
+        Option("max_iterations", "Most iterations", "integer", default=200, minimum=1, maximum=10000,
+               help="For the AC network."),
+    ),
+    ("veragrid", "uc"): (
+        Option("reserve_pct", "Spinning reserve", "number", "%", default=0.0, minimum=0.0,
+               help="Of the load of a step, held by the running units below their limits."),
+        Option("losses", "With losses", "flag", default=False,
+               help="A DC branch loses its flow times its resistance times its rating: the loss "
+                    "at its rating, and too much below it. A branch without a rating loses nothing."),
+        Option("unserved_usd_mwh", "Price of load not served", "number", "$/MWh", minimum=0.0,
+               help="Left out, it is ten times the dearest unit, and at least 1200."),
     ),
     ("veragrid", "sigma"): (
         Option("embedding", "Embedding", "choice", default="dpr", choices=("dpr", "classical"),

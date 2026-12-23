@@ -214,8 +214,9 @@ ENGINE_OPTIONS[("pandapower", "matrices")] = (
     Option("outage", "Branch out of service", "key", help="For the otdf matrix, which needs it."),
 )
 ENGINE_OPTIONS[("veragrid", "opf")] = (
-    Option("quadratic_costs", "Take quadratic costs as they are", "flag", default=True,
-           help="For a DC network. Off, each curve is taken in four straight pieces."),
+    Option("quadratic_costs", "Count the quadratic part of a cost", "flag", default=True,
+           help="For a DC network, where each curve is taken in four straight pieces. Off, "
+                "only its linear part counts."),
     Option("losses", "Approximate the losses", "flag", default=False, help="For a DC network."),
     Option("tolerance", "Tolerance", "number", "pu", default=1e-6, minimum=1e-12, maximum=1e-2,
            help="For an AC network."),
