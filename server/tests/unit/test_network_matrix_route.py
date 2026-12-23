@@ -199,7 +199,7 @@ def test_ybus_route_entries_shape(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
 
 
 def test_ops_table() -> None:
-    assert engines_with_op("network_matrix") == ["sienna"]
+    assert set(engines_with_op("network_matrix")) == {"sienna", "pandapower", "veragrid"}
     caps = engine_capabilities("sienna")
     if caps["available"]:
         assert "network_matrix" in caps["ops"]

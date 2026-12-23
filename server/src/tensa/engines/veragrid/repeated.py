@@ -8,7 +8,7 @@ into them.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -23,6 +23,45 @@ from tensa.engines.veragrid.static import _number, _positions, _rate
 
 #: The largest mismatch of a solved power flow, in per unit of the system base.
 TOLERANCE_PU = 1.0e-10
+
+
+def profile_scale(keys: KeyMap, document: CaseDocument) -> Callable[[float], None]:
+    """Sets the loads and the schedule for a value of a load profile, as
+    :meth:`RepeatedPowerFlow.scale` does, on the devices of a grid that is compiled again."""
+    reference = {bus.number for bus in document.buses if bus.type == "ref"}
+    # Constant power, current and impedance.
+    parts = ("P", "Q", "Ir", "Ii", "G", "B")
+    loads = [
+        (load, {name: float(getattr(load, name)) for name in parts}) for load in keys.loads.values()
+    ]
+    units = [
+        (keys.generators[record.key], float(keys.generators[record.key].P))
+        for record in document.generators
+        if record.bus not in reference
+    ]
+    held = [
+        (keys.generators[record.key], float(keys.generators[record.key].P))
+        for record in document.generators
+        if record.bus in reference
+    ]
+
+    def scale(factor: float) -> None:
+        for load, values in loads:
+            for name, value in values.items():
+                setattr(load, name, value * factor)
+        for unit, p_mw in units:
+            unit.P = p_mw * factor if p_mw > 0.0 else p_mw
+        # A study may have written the balance into these.
+        for unit, p_mw in held:
+            unit.P = p_mw
+
+    return scale
+
+
+def at_steps(steps: list[int]) -> str:
+    """The steps a note is about, the first ten by number."""
+    named = ", ".join(str(step) for step in steps[:10]) + (", ..." if len(steps) > 10 else "")
+    return f"step {named}" if len(steps) == 1 else f"steps {named}"
 
 
 @dataclass(frozen=True)

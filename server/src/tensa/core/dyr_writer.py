@@ -5,7 +5,7 @@ ANDES 2.0 ships a PSS/E dynamic reader (``andes.io.psse.read_add``, driven by
 that reader: :func:`write_dyr` writes one record for every device of every
 dynamic model of the System that the reader can read back (a yaml entry whose
 ``destination`` is the device's model), so a ``.raw`` written by
-``tensa.core.psse_writer.write_raw`` plus the ``.dyr`` written here load
+``tensa.engines.doc_raw.write_raw_document`` plus the ``.dyr`` written here load
 through ANDES (and through PowerSystems) as the case they were written from.
 
 How a record is built, inverting ``read_add``:
@@ -21,7 +21,7 @@ How a record is built, inverting ``read_add``:
   ``GENSAL``) the bus and ``subidx`` of the static generator its ``gen``
   names; for a controller (``syn`` names a machine) the bus and ``subidx``
   of that machine's static generator. The id is the static generator's
-  ``subidx``, which is also the id ``write_raw`` writes for that generator
+  ``subidx``, which is also the id the ``.raw`` writer writes for that generator
   (``_generator_block`` numbers the generators of a bus from 1 in model
   order, and ANDES's raw reader numbers ``subidx`` the same way), so the two
   files written together name the same generators.
@@ -57,13 +57,13 @@ import importlib
 import logging
 import math
 import os
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from tensa.core.dyr_columns import PSSE_COLUMNS
-from tensa.core.psse_writer import raw_generator_ids
 
 if TYPE_CHECKING:
     from andes.system import System
@@ -236,6 +236,20 @@ def _param_value(model_obj: Any, name: str, position: int) -> Any:
     return values[position]
 
 
+def raw_generator_ids(ss: System) -> dict[Any, str]:
+    """The PSS/E machine id of each static generator, by its idx: ``1``, ``2``, ... per bus,
+    every ``PV`` and then every ``Slack``, a generator with no bus left out."""
+    ids: dict[Any, str] = {}
+    on_bus: Counter[str] = Counter()
+    for model in (ss.PV, ss.Slack):
+        for idx, bus in zip(model.idx.v, model.bus.v, strict=True):
+            if bus is None:
+                continue
+            on_bus[str(bus)] += 1
+            ids[idx] = str(on_bus[str(bus)])
+    return ids
+
+
 def _machine_of(ss: System, model_obj: Any, position: int) -> Any:
     """The machine (``SynGen`` idx) a device belongs to: the device itself
     for a machine model, its ``syn`` for a controller, the ``syn`` of its
@@ -259,7 +273,7 @@ def _bus_and_id(
     ss: System,
     model_obj: Any,
     position: int,
-    generator_ids: Mapping[Any, str] | None,
+    generator_ids: Mapping[Any, str],
 ) -> tuple[Any, Any] | None:
     """The ``BUS`` and ``ID`` of the record of device ``position``: the bus
     and ``subidx`` of the static generator the device's machine names (the
@@ -279,12 +293,7 @@ def _bus_and_id(
         bus = ss.StaticGen.get(src="bus", idx=gen_idx, attr="v")
     except Exception:  # noqa: BLE001 - no static generator means no record
         return None
-    # The document's id wins; otherwise use the id the .raw writer gives.
-    machine_id = (
-        generator_ids.get(gen_idx)
-        if generator_ids is not None and gen_idx in generator_ids
-        else raw_generator_ids(ss).get(gen_idx)
-    )
+    machine_id = generator_ids.get(gen_idx)
     if machine_id is None:
         return None
     return bus, machine_id
@@ -367,7 +376,8 @@ def _record_tokens(
     entry: dict[str, Any],
     model_obj: Any,
     position: int,
-    generator_ids: Mapping[Any, str] | None,
+    generator_ids: Mapping[Any, str],
+    bus_numbers: Mapping[Any, int],
 ) -> list[str] | None:
     """The tokens of one record (bus, model, id, values), or ``None`` when
     the device has no static generator to name."""
@@ -388,8 +398,10 @@ def _record_tokens(
         value = _column_value(ss, psse_model, model_obj, position, column, by_input)
         if value is None:
             value = 0
+        elif by_input.get(column) in ("busr", "busr2"):
+            value = bus_numbers.get(value, value)
         values.append(_number(value))
-    return [_number(bus), f"'{psse_model}'", _id_token(subidx), *values]
+    return [_number(bus_numbers.get(bus, bus)), f"'{psse_model}'", _id_token(subidx), *values]
 
 
 def _id_token(value: Any) -> str:
@@ -421,11 +433,15 @@ def write_dyr(
     ss: System,
     path: str | Path,
     generator_ids: Mapping[Any, str] | None = None,
+    bus_numbers: Mapping[Any, int] | None = None,
 ) -> DyrWriteReport:
     """Write the dynamic models of ``ss`` as a PSS/E ``.dyr`` file at
     ``path``, as the exact inverse of ANDES's reader. ``generator_ids`` maps a
-    static generator idx to the id an exchange document gives it and wins over
-    ``raw_generator_ids``. See the module docstring for the other rules."""
+    static generator idx to the id the ``.raw`` beside it gives it and wins over
+    ``raw_generator_ids``, and ``bus_numbers`` a bus idx to its number there, where
+    that is not the idx. See the module docstring for the other rules."""
+    generator_ids = {**raw_generator_ids(ss), **(generator_ids or {})}
+    bus_numbers = bus_numbers or {}
     yaml_spec = _dyr_yaml()
     # The PSS/E models whose destination is a model of the System, in the
     # write order: the listed models first, then any other reader entry.
@@ -474,7 +490,7 @@ def write_dyr(
         written = 0
         for position in range(n):
             tokens = _record_tokens(
-                ss, psse_model, entry, model_obj, position, generator_ids
+                ss, psse_model, entry, model_obj, position, generator_ids, bus_numbers
             )
             if tokens is None:
                 idx = model_obj.idx.v[position] if hasattr(model_obj, "idx") else str(position)

@@ -15,14 +15,13 @@ import numpy as np
 from tensa.core.errors import ElementValidationError
 from tensa.engines.distributed_slack import islands
 from tensa.engines.routines import Answer
-from tensa.engines.veragrid.routines.contingency import _bridges
+from tensa.engines.veragrid.grid import splitting_branches
 from tensa.engines.veragrid.routines.optimal_transfer_capacity import (
     _areas,
     _balance,
-    _outage_factors,
     _ties,
 )
-from tensa.engines.veragrid.static import _positions, _rate
+from tensa.engines.veragrid.static import _positions, _rate, linear_factors
 
 _METHOD = (
     "VeraGrid's DC flow factors. The units of the sending area go up and those of the receiving "
@@ -115,12 +114,12 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     taken: Any = np.zeros(0, dtype=int)
     factors: Any = np.zeros((len(branches), 0))
     if options["consider_contingencies"]:
-        split = _bridges(grid)
+        split = splitting_branches(grid)
         taken = np.array(
             [i for i, branch in enumerate(branches) if branch.active and id(branch) not in split],
             dtype=int,
         )
-        factors = _outage_factors(grid)[:, taken]
+        factors = np.real(np.asarray(linear_factors(grid).LODF))[:, taken]
         if split:
             notes.append(
                 f"The loss of any of {len(split)} branches would split the network, and is not "

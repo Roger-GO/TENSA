@@ -17,12 +17,13 @@ from pathlib import Path
 from typing import Any
 
 from tensa.engines.case_doc import CaseDocument, CaseDocumentError
+from tensa.engines.file_numbers import numbered_for_files
 from tensa.engines.identity import read_identity
-from tensa.engines.keys import branch_key, generator_key, load_key, shunt_key
+from tensa.engines.keys import branch_key, bus_key, generator_key, load_key, shunt_key
 
 #: The key of an element that can go by another name; the bar of a series name, the slash
 #: of a controller and the marks of a sentence end it.
-_KEY = re.compile(r"\b(?:branch|gen|load|shunt):[^\s|/,;:\"'()\[\]]+")
+_KEY = re.compile(r"\b(?:bus|branch|gen|load|shunt):[^\s|/,;:\"'()\[\]]+")
 
 
 def _numbered(keys: Iterable[str]) -> list[str]:
@@ -40,9 +41,20 @@ def names_in_file(document: CaseDocument, path: str | Path) -> dict[str, str]:
 
     Only those that differ are in it.
     """
+    from tensa.engines.doc_raw import branches_in_raw_order
+
     identity = read_identity(path)
-    names: dict[str, str] = {}
-    records: list[Any] = [*document.lines, *document.transformers]
+    written_as = numbered_for_files(document)
+    names = {
+        bus.key: bus_key(new.number)
+        for bus, new in zip(document.buses, written_as.buses, strict=True)
+    }
+    document = written_as
+    records: list[Any] = (
+        branches_in_raw_order(document)
+        if Path(path).suffix.lower() == ".raw"
+        else [*document.lines, *document.transformers]
+    )
     ends = [(record.from_bus, record.to_bus) for record in records]
     if ends != [(branch.from_bus, branch.to_bus) for branch in identity.branches]:
         raise CaseDocumentError(f"{Path(path).name} does not have the branches of the case")
@@ -87,13 +99,23 @@ def renamed(value: Any, names: Mapping[str, str]) -> Any:
     """``value`` with every key in it, in names and in sentences, called as ``names`` says."""
     if not names:
         return value
-    if isinstance(value, str):
-        return _KEY.sub(lambda found: _one(found.group(0), names), value)
-    if isinstance(value, Mapping):
-        return {renamed(name, names): renamed(item, names) for name, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [renamed(item, names) for item in value]
-    return value
+    # A key of what an engine added, or with a space in its name, is found as it is written.
+    whole = sorted((key for key in names if not _KEY.fullmatch(key)), key=len, reverse=True)
+    pattern = _KEY
+    if whole:
+        written = "|".join(re.escape(key) for key in whole)
+        pattern = re.compile(rf"(?<![\w:])(?:{written})(?![\w~]|[-.]\w)|{_KEY.pattern}")
+
+    def called(item: Any) -> Any:
+        if isinstance(item, str):
+            return pattern.sub(lambda found: _one(found.group(0), names), item)
+        if isinstance(item, Mapping):
+            return {called(name): called(inner) for name, inner in item.items()}
+        if isinstance(item, (list, tuple)):
+            return [called(inner) for inner in item]
+        return item
+
+    return called(value)
 
 
 def _one(key: str, names: Mapping[str, str]) -> str:

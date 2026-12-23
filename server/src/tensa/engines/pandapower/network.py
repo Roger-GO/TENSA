@@ -15,8 +15,9 @@ from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import (
     BusRecord,
     CaseDocument,
-    CostCurveRecord,
     GeneratorRecord,
+    LineRecord,
+    TransformerRecord,
     system_base,
 )
 from tensa.engines.doc_raw import on_system_base
@@ -103,48 +104,6 @@ def _say_shared_loads(built: BuiltNetwork) -> None:
             )
 
 
-def _cost_segments(cost: CostCurveRecord) -> list[list[float]]:
-    """Turn cost points into pandapower's interval/slope representation."""
-    points = cost.points or []
-    return [
-        [
-            float(points[i - 1][0]),
-            float(points[i][0]),
-            (float(points[i][1]) - float(points[i - 1][1]))
-            / (float(points[i][0]) - float(points[i - 1][0])),
-        ]
-        for i in range(1, len(points))
-    ]
-
-
-def _add_cost(net: Any, row: GeneratorRow, generator: GeneratorRecord) -> None:
-    """Attach the document's operations cost to one pandapower element."""
-    import pandapower as pp
-
-    op = generator.op
-    if op is None or op.cost is None:
-        return
-    cost = op.cost
-    if cost.kind == "polynomial":
-        coefficients = list(cost.coefficients or [])
-        if len(coefficients) > 3:
-            raise ElementValidationError(
-                f"generator {generator.key!r} has a polynomial cost of degree "
-                f"{len(coefficients) - 1}; pandapower takes at most a quadratic"
-            )
-        padded = [0.0] * (3 - len(coefficients)) + coefficients
-        pp.create_poly_cost(
-            net,
-            row.index,
-            row.table,
-            cp2_eur_per_mw2=float(padded[0]),
-            cp1_eur_per_mw=float(padded[1]),
-            cp0_eur=float(padded[2]),
-        )
-    else:
-        pp.create_pwl_cost(net, row.index, row.table, _cost_segments(cost))
-
-
 def _case_power_factor(generator: GeneratorRecord) -> float | None:
     """The turbine limit over the MVA rating, when it is a usable power factor."""
     if generator.op is None or generator.op.p_max_mw is None or generator.mbase_mva is None:
@@ -212,7 +171,12 @@ def _add_generator(
     is_ref = bus_type == "ref"
     p_mw = _value(generator.p_mw)
     q_mvar = _value(generator.q_mvar)
-    vm_pu = generator.v_set_pu or bus.v_pu or 1.0
+    vm_pu = generator.v_set_pu
+    if vm_pu is None:
+        # As the files of the exchange have it, so that every engine holds the same voltage.
+        vm_pu = 1.0
+        if generator.in_service:
+            built.notes.append(f"Generator {generator.key} has no voltage set-point; 1 pu is taken.")
     machine = _machine_parameters(
         generator, bus, rated_power_factor, built.base_mva, short_circuit=short_circuit
     )
@@ -272,8 +236,6 @@ def _add_generator(
         in_service=generator.in_service,
     )
     built.generators.append(row)
-    if not short_circuit:
-        _add_cost(net, row, generator)
 
 
 def _transformer_parameters(
@@ -290,6 +252,7 @@ def _transformer_parameters(
     tap: float,
     shift_deg: float,
     in_service: bool,
+    rating: float | None,
 ) -> int:
     """Build the exact pi branch used by the MATPOWER cross-check.
 
@@ -316,6 +279,8 @@ def _transformer_parameters(
             trafo_model="pi",
             in_service=in_service,
             name=key,
+            # Of sn_mva, which is the base of the impedance and not the rating.
+            max_loading_percent=math.nan if rating is None else 100.0 * rating / rate_mva,
         )
     )
 
@@ -444,6 +409,13 @@ def build_network(
             max_vm_pu=bus.v_max_pu if bus.v_max_pu is not None else math.nan,
         )
 
+    def runs(branch: LineRecord | TransformerRecord) -> bool:
+        # pandapower would keep a line to a dead bus on its other bus, open at the far end.
+        ends = (buses[branch.from_bus], buses[branch.to_bus])
+        return branch.in_service and all(
+            bus.in_service and bus.type != "isolated" for bus in ends
+        )
+
     for line in document.lines:
         from_vn = buses[line.from_bus].vn_kv or 0.0
         to_vn = buses[line.to_bus].vn_kv or 0.0
@@ -468,7 +440,7 @@ def build_network(
                     x_ohm_per_km=x_pu * z_base,
                     c_nf_per_km=b_pu / (2.0 * math.pi * frequency * z_base) * 1.0e9,
                     max_i_ka=max_i_ka,
-                    in_service=line.in_service,
+                    in_service=runs(line),
                     name=line.key,
                     max_loading_percent=100.0 if rating is not None else math.nan,
                 )
@@ -487,14 +459,15 @@ def build_network(
                 vn_to_kv=to_vn,
                 tap=1.0,
                 shift_deg=0.0,
-                in_service=line.in_service,
+                in_service=runs(line),
+                rating=rating,
             )
             table = "trafo"
             built.notes.append(
                 f"Line {line.key} joins different base voltages and is modelled "
                 "as a pi impedance branch, not as a line."
             )
-        row = BranchRow(line.key, line.from_bus, line.to_bus, table, index, rating, line.in_service)
+        row = BranchRow(line.key, line.from_bus, line.to_bus, table, index, rating, runs(line))
         if table == "trafo" and b_pu:
             half = b_pu * base_mva / 2.0
             _add_charging(built, row, half, half)
@@ -502,6 +475,11 @@ def build_network(
 
     for transformer in document.transformers:
         rate_mva = transformer.rate_mva or base_mva
+        scale, ratio = on_system_base(transformer, buses, base_mva)
+        from_vn = buses[transformer.from_bus].vn_kv or transformer.vn_from_kv or 1.0
+        to_vn = buses[transformer.to_bus].vn_kv or transformer.vn_to_kv or 1.0
+        rated_from = transformer.vn_from_kv or from_vn
+        rating = transformer.rate_a_mva if transformer.rate_a_mva else None
         index = _transformer_parameters(
             built,
             key=transformer.key,
@@ -510,15 +488,16 @@ def build_network(
             r_pu=_value(transformer.r_pu),
             x_pu=_value(transformer.x_pu),
             rate_mva=rate_mva,
-            vn_from_kv=transformer.vn_from_kv or buses[transformer.from_bus].vn_kv or 0.0,
-            vn_to_kv=transformer.vn_to_kv or buses[transformer.to_bus].vn_kv or 0.0,
-            tap=transformer.tap or 1.0,
+            # pandapower has the impedance on the rated voltage of the second winding and the
+            # document on that of the first, so the second winding takes the same step off its
+            # bus, and the first one the rest of the ratio.
+            vn_from_kv=rated_from,
+            vn_to_kv=to_vn * rated_from / from_vn,
+            tap=ratio,
             shift_deg=_value(transformer.shift_deg),
-            in_service=transformer.in_service,
+            in_service=runs(transformer),
+            rating=rating,
         )
-        rating = transformer.rate_a_mva if transformer.rate_a_mva else None
-        if rating is not None:
-            net.trafo.at[index, "max_loading_percent"] = 100.0
         row = BranchRow(
             transformer.key,
             transformer.from_bus,
@@ -526,10 +505,9 @@ def build_network(
             "trafo",
             index,
             rating,
-            transformer.in_service,
+            runs(transformer),
         )
         if transformer.b_pu:
-            scale, ratio = on_system_base(transformer, buses, base_mva)
             half = transformer.b_pu / scale * base_mva / 2.0
             # The charging stands behind the ideal ratio, on the first winding.
             _add_charging(built, row, half / ratio**2, half)
@@ -543,8 +521,9 @@ def build_network(
                 "contributes no fault current."
             )
             continue
-        first_ref = generator.bus not in ref_seen
-        if built.buses[generator.bus].type == "ref":
+        # A unit that is off cannot hold the reference bus for the others there.
+        first_ref = generator.in_service and generator.bus not in ref_seen
+        if first_ref and built.buses[generator.bus].type == "ref":
             ref_seen.add(generator.bus)
         _add_generator(
             built,

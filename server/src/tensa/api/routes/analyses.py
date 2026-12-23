@@ -40,7 +40,15 @@ from tensa.api.schemas.analyses import (
 from tensa.core.errors import ElementValidationError
 from tensa.core.session import SessionExpiredError, SessionManager, WorkerError
 from tensa.engines import routine_unavailable_reason
-from tensa.engines.analyses import ANALYSES, ENGINE_OPTIONS, Analysis, analysis, readiness
+from tensa.engines.analyses import (
+    ANALYSES,
+    ENGINE_OPTIONS,
+    Analysis,
+    analysis,
+    check_engine_choices,
+    engine_choices,
+    readiness,
+)
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.compare import CompareError, ComparisonInput, ComparisonResult, compare_documents
 from tensa.engines.results_doc import ResultsDocument
@@ -93,6 +101,9 @@ def _engine_out(item: Analysis, engine: str) -> AnalysisEngine:
         available=available,
         reason=reason,
         options=[_option_out(option) for option in ENGINE_OPTIONS.get((engine, item.routine), ())],
+        choices={
+            option: list(names) for option, names in engine_choices(engine, item.routine).items()
+        },
     )
 
 
@@ -167,6 +178,8 @@ def _checked(body: AnalysisRunRequest) -> tuple[Analysis, AnalysisRunRequest]:
             )
             for engine in body.engines
         }
+        for engine in body.engines:
+            check_engine_choices(engine, body.routine, options)
     except ElementValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return item, body.model_copy(update={"options": options, "engine_options": engine_options})

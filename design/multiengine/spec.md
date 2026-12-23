@@ -184,13 +184,13 @@ The Sienna power flow result is read back from the system after `solve_and_store
 
 | Kind | Fields | `andes` | `sienna` (PSID) |
 |---|---|---|---|
-| `branch_trip` | `target`, `t` | `Toggle` on the line | `BranchTrip` |
-| `branch_close` | `target`, `t` | `Toggle` | one `NetworkSwitch` with the Ybus that has the branch back (`BranchImpedanceChange` needs the branch in service and cannot restore it) |
+| `branch_trip` | `target`, `t` | `Toggle` on the line | as `branch_close` (PSID's `BranchTrip` takes the wrong admittances out for a transformer with a tap ratio) |
+| `branch_close` | `target`, `t` | `Toggle` | one `NetworkSwitch` with the Ybus of the network as it is after the switching, whatever went out or came back before (`BranchImpedanceChange` needs the branch in service and cannot restore it) |
 | `bus_fault` | `bus`, `t_on`, `t_clear`, `r_pu`, `x_pu` | `Fault` (`tf`, `tc`, `rf`, `xf`) | two `NetworkSwitch` events; the adapter builds the faulted Ybus (fault admittance on the bus's diagonal) and the cleared one |
 | `gen_trip` | `target`, `t` | `Toggle` on the machine | `GeneratorTrip` |
-| `load_step` | `target`, `t`, `p_mw`, `q_mvar` | `Alter` on the load | one `LoadChange` per signal, on the component `load_model` left the load with, value on the load's own base |
-| `setpoint` | `target` (a generating unit), `signal` (`p_ref`, `v_ref`, `q_ref`, `omega_ref`), `value`, `t` | `Alter` | `ControlReferenceChange` on the unit's dynamic injector |
-| `set` | `target`, `param`, `value`, `t` | `Alter` | engine-specific, `ext` only |
+| `load_step` | `target`, `t`, `p_mw`, `q_mvar` | `Alter` on the load | a perturbation of TENSA's own on the load's constant-power and constant-impedance parts, which draw the new powers at the voltage the load started from (PSID's `LoadChange` does not take a `FixedAdmittance`, and leaves the reactive power of a `PowerLoad` on the wrong base) |
+| `setpoint` | `target` (a generating unit), `signal` (`p_ref`, `v_ref`, `q_ref`, `omega_ref`), `value`, optional `method`, `t` | `Alter` | the reference the initialised device holds, changed by the method; `p_ref` and `q_ref` per unit of the system base, `v_ref` of the bus voltage |
+| `set` | `target`, `param`, `value`, optional `method`, `t` | `Alter` | the event it stands for: the switch of a branch or a unit, the powers of a load, `r_pu` and `x_pu` of a branch, `angle_deg` of an infinite bus; any other parameter is refused, since PSID changes none during a run |
 
 - The existing disturbance route and its `FaultSpec` (`bus_idx`, `tf`, `tc`, `xf`, `rf`), `ToggleSpec` and `AlterSpec` stay as they are for ANDES sessions. The study document's names map to them as the table shows (`t_on` is `tf`, `t_clear` is `tc`).
 - A `NetworkSwitch` takes a whole admittance matrix and PSID refuses one that splits the network. The Sienna adapter therefore owns a Ybus builder (PowerNetworkMatrices) and reports a disturbance that would island the system as unsupported for that engine, before the run.
@@ -357,7 +357,7 @@ Static (Phase 4):
 Dynamic (Phase 5):
 - Disturbance values are on the system base; each adapter converts. Every target is checked at build to exist and be of the right type. A disturbance that islands the network is refused or warned about by the study's `checks.islanding`.
 - A table maps the existing `CaseEvent` kinds to neutral kinds; events a restore replayed are not part of the case document.
-- `load_model` is a run option reported in the message log, never an edit. A `FixedAdmittance` cannot be the target of a `LoadChange`, so a study with a `load_step` keeps that load as a ZIP load, and the difference between how PowerFlows and PSID read its impedance part is handled there; the like-for-like `load_step` test decides the rule.
+- `load_model` is a run option reported in the message log, never an edit. A load that a `load_step` acts on stays a ZIP load whatever the `load_model`, since a `FixedAdmittance` is part of the network and cannot change by itself; with `impedance` all its power is in the impedance part. `test_engines_agree.py` holds the step to the one ANDES makes.
 - The stream's column plan moves behind the engine (`tds_stream_plan`: names, keys, a per-step `collect`), and the worker only encodes and sends. Names are fixed when the run starts and a resumed stream keeps them. `dae_vars` keep their engine names in every mode.
 - TENSA's `droop` and `ffr` controllers are ANDES-only until written for Sienna; capabilities say so.
 - `step` maps to the output grid (`saveat`) and the largest step (`dtmax`); capabilities publish which solver goes with which model (`ResidualModel` with `IDA`, `MassMatrixModel` with a mass-matrix solver).

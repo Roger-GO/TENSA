@@ -110,6 +110,10 @@ def _handle_eig_participation(state: SiennaState, args: dict[str, Any]) -> Any:
 
 
 def _handle_add_disturbance(state: SiennaState, args: dict[str, Any]) -> Any:
+    """``spec`` is a spec of the disturbance route, ``neutral`` a disturbance of
+    a study document (``study_doc.Disturbance``) without its null fields."""
+    if "neutral" in args:
+        return state.add_neutral_disturbance(dict(args["neutral"]))
     spec = TypeAdapter(DisturbanceSpec).validate_python(args["spec"])
     return state.add_disturbance(spec)
 

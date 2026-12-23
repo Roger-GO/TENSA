@@ -8,6 +8,7 @@ from typing import Any
 from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import CaseDocument, system_base, validate_case_document
 from tensa.engines.doc_raw import charging_shunts, on_system_base
+from tensa.engines.file_numbers import numbered_for_files
 from tensa.engines.keys import bus_key, generator_key, load_key, shunt_key
 from tensa.engines.veragrid.keymap import KeyMap
 
@@ -216,7 +217,7 @@ def build_grid(
     Other studies read PSS/E, with the dynamic file supplied through FileOpenOptions.
     File-open errors are refusals rather than a partially identified grid.
     """
-    document = validate_case_document(exchange["document"])
+    document = numbered_for_files(validate_case_document(exchange["document"]))
     if for_opf:
         filename = exchange.get("matpower")
         if filename is None:
@@ -259,8 +260,10 @@ def build_grid(
     if not for_opf:
         _drop_charging_shunts(document, grid)
     keys = KeyMap()
+    held = {bus.number: bus.key for bus in document.buses}
     for bus in grid.buses:
-        _put(keys.buses, bus_key(_number(bus.code)), bus)
+        number = _number(bus.code)
+        _put(keys.buses, held.get(number, bus_key(number)), bus)
     _map_branches(document, grid, keys, in_order=for_opf)
     _map_injections(document.generators, grid.get_generators(), keys.generators, generator_key, "generator", for_opf)
     _map_injections(document.loads, grid.get_loads(), keys.loads, load_key, "load", for_opf)
@@ -274,9 +277,6 @@ def build_grid(
             f"VeraGrid's DC power flow leaves out the {conductance:.4g} MW the shunts draw."
         )
     return grid, keys, notes
-
-
-__all__ = ["build_grid"]
 
 
 def splitting_branches(grid: Any) -> set[int]:
@@ -294,3 +294,6 @@ def splitting_branches(grid: Any) -> set[int]:
         for first, second in nx.bridges(simple)
         if graph.number_of_edges(first, second) == 1
     }
+
+
+__all__ = ["build_grid", "splitting_branches"]
