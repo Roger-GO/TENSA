@@ -149,7 +149,7 @@ export function enginesWithout(
   choice: string,
 ): string[] {
   return engines
-    .filter((entry) => !(entry.choices[option.name] ?? [choice]).includes(choice))
+    .filter((entry) => !(entry.choices?.[option.name] ?? [choice]).includes(choice))
     .map((entry) => entry.engine);
 }
 

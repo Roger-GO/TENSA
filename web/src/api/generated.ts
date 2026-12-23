@@ -2272,6 +2272,13 @@ export interface components {
              * @description Options only this engine takes.
              */
             options: components["schemas"]["AnalysisOption"][];
+            /**
+             * Choices
+             * @description The choices this engine has of an option all engines share, by option name. An option that is not here is one it has every choice of; a run with another choice is refused before it starts.
+             */
+            choices?: {
+                [key: string]: string[];
+            };
         };
         /**
          * AnalysisListEntry
@@ -6496,13 +6503,13 @@ export interface components {
         };
         /**
          * MatrixTable
-         * @description A network matrix on key axes. Dense kinds use ``values``; ybus uses
+         * @description A network matrix on key axes. A real matrix uses ``values``; a complex one uses
          *     equally shaped ``re`` and ``im`` matrices, including explicit zeroes.
          */
         MatrixTable: {
             /**
              * Kind
-             * @description ptdf, lodf, ybus or incidence.
+             * @description One of ptdf, lodf, otdf, ybus, yf, yt, incidence, bbus, bf, adjacency.
              */
             kind: string;
             /**

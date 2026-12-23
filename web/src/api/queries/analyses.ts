@@ -100,7 +100,7 @@ export function useStopAnalysis(): UseMutationResult<void, Error, AnalysisRoutin
     mutationFn: async (routine: AnalysisRoutine) => {
       const path = sessionPath(sessionId, '/jobs');
       const options = { timeoutMs: TIMEOUTS.sessionLifecycle };
-      const jobs = await andesClient.get<components['schemas']['JobRecord'][]>(path, options);
+      const jobs = await andesClient.get<components['schemas']['JobRecordSchema'][]>(path, options);
       const job = jobs.find(
         (entry) =>
           entry.kind === 'analysis' &&
