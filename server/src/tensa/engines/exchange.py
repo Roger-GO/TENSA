@@ -117,7 +117,7 @@ def write_common(
         from tensa.engines.doc_matpower import write_matpower_document
 
         matpower = directory / "exchange.m"
-        matpower_notes = write_matpower_document(document, matpower)
+        matpower_notes = write_matpower_document(document, matpower, no_limit_as_zero=True)
     return raw, matpower, notes, matpower_notes
 
 
