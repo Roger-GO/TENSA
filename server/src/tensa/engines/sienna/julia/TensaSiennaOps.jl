@@ -365,7 +365,7 @@ function _bus_shunts(sys)
 end
 
 """
-    dispatch_json(s::TS.Session; network_model, duals = false) -> String
+    dispatch_json(s::TS.Session; network_model, duals = false, voltage_limits_json = nothing) -> String
 
 Solve the one-period economic dispatch of the loaded case. `network_model` is
 "copper_plate", "dc", "ptdf" or "ac". The system is deep-copied first: the
@@ -407,16 +407,34 @@ Throws an `ArgumentError` for a network model it does not know, an
 `ErrorException` with the no-cost-data message when no generator of the case
 has cost data, and an `ErrorException` whose first line is the status when
 the build or the solve does not succeed.
+
+`voltage_limits_json` is a JSON list of `[bus number, lowest, highest]` in per
+unit, one row for every bus: the limits an AC network is held to. They replace
+those of the System, since PowerSystems' reader makes up limits for a bus whose
+file gives none.
 """
 function dispatch_json(
     s::TS.Session;
     network_model::AbstractString,
     duals::Bool = false,
+    voltage_limits_json::Union{Nothing, AbstractString} = nothing,
 )::String
     network = _network_model(network_model)
     return _in_run_dir(s, "ed") do dir
-        _dispatch_json(s, dir, network, network_model, duals)
+        _dispatch_json(s, dir, network, network_model, duals, voltage_limits_json)
     end
+end
+
+# Give every bus of `sys` the voltage limits of the list, and refuse a list
+# that leaves one out.
+function _set_voltage_limits!(sys, voltage_limits_json::AbstractString)
+    limits = Dict(Int(row[1]) => (min = Float64(row[2]), max = Float64(row[3])) for row in JSON3.read(voltage_limits_json))
+    for bus in PSY.get_components(PSY.ACBus, sys)
+        number = PSY.get_number(bus)
+        haskey(limits, number) || throw(ArgumentError("no voltage limits are given for bus $(number)"))
+        PSY.set_voltage_limits!(bus, limits[number])
+    end
+    return nothing
 end
 
 function _dispatch_json(
@@ -425,8 +443,10 @@ function _dispatch_json(
     network,
     network_model::AbstractString,
     duals::Bool,
+    voltage_limits_json::Union{Nothing, AbstractString},
 )::String
     sys = deepcopy(s.sys)
+    voltage_limits_json === nothing || _set_voltage_limits!(sys, voltage_limits_json)
     base_mva = PSY.get_base_power(sys)
     costs = _costs_by_name(sys)
 

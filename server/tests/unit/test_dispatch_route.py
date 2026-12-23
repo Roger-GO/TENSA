@@ -172,6 +172,12 @@ def test_ac_accepted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     response = client.post("/api/sessions/s1/dispatch", json={"network_model": "ac"})
     assert response.status_code == 200, response.text
     assert manager.calls == [("s1", "run_dispatch", {"network_model": "ac", "duals": False})]
+    manager.calls.clear()
+    limited = {"network_model": "ac", "v_min_pu": 0.9, "v_max_pu": 1.1}
+    client.post("/api/sessions/s1/dispatch", json=limited)
+    assert manager.calls == [("s1", "run_dispatch", {**limited, "duals": False})]
+    wrong = client.post("/api/sessions/s1/dispatch", json={**limited, "v_min_pu": -0.1})
+    assert wrong.status_code == 422
 
 
 def test_ac_answer_rekeyed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

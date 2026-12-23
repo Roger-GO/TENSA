@@ -15,8 +15,10 @@ from tensa.engines.case_doc import (
     TransformerRecord,
     ZipFractions,
 )
+from tensa.engines.case_facts import read_matpower_facts
 from tensa.engines.doc_matpower import write_matpower_document
 from tensa.engines.doc_raw import write_raw_document
+from tensa.engines.exchange import write_common
 from tensa.engines.identity import read_identity
 from tensa.engines.keys import branch_key, bus_key, generator_key, load_key, shunt_key
 from tensa.engines.op_series import CostCurveRecord, GeneratorOp
@@ -174,6 +176,56 @@ def test_piecewise_cost_and_missing_cost_note(tmp_path: Path) -> None:
     notes = write_matpower_document(document, target)
     assert "mpc.gencost" not in target.read_text(encoding="utf-8")
     assert any("at least one in-service generator has no cost" in note for note in notes)
+
+
+# By section of a RAW 33 file, the fields its format has as whole numbers. A
+# reader that types its columns (PowerSystems') refuses 1.0 for one of them.
+_WHOLE = {
+    "BUS": (0, 3, 4, 5, 6),
+    "LOAD": (0, 2, 3, 4, 11),
+    "FIXED SHUNT": (0, 2),
+    "GENERATOR": (0, 7, 14, 18, 20, 22, 24, 26),
+    "BRANCH": (0, 1, 13, 14, 16, 18, 20, 22),
+    "TRANSFORMER": (0, 1, 2, 4, 5, 6, 9, 11, 12),
+}
+
+
+def test_whole_number_fields_are_written_as_whole_numbers(tmp_path: Path) -> None:
+    raw = tmp_path / "ieee14.raw"
+    write_raw_document(_document(andes_case("ieee14/ieee14_full.xlsx"), tmp_path), raw)
+    section, seen, records = "BUS", [], raw.read_text().splitlines()[3:]
+    while section in _WHOLE:
+        seen.append(section)
+        line = records.pop(0)
+        while not line.startswith("0 /"):
+            fields = [field.strip() for field in line.split(",")]
+            for place in _WHOLE[section]:
+                assert fields[place].isdigit(), (section, place, line)
+            if section == "TRANSFORMER":
+                del records[:3]
+            line = records.pop(0)
+        section = line.partition("BEGIN ")[2].removesuffix(" DATA")
+    assert seen == list(_WHOLE)
+
+
+def test_the_exchange_invents_no_voltage_limits(tmp_path: Path) -> None:
+    """A MATPOWER file for a person holds 0.9 and 1.1 where the case has no limits, and
+    says so; the one an engine is handed reads back as without limits."""
+    document = _small_document()
+    document.buses[0].v_min_pu, document.buses[0].v_max_pu = 0.95, 1.05
+    document.generators[0].op = GeneratorOp(
+        p_min_mw=0.0,
+        p_max_mw=100.0,
+        cost=CostCurveRecord(kind="polynomial", coefficients=[0.0, 10.0]),
+    )
+    _raw, handed, _notes, notes = write_common(document, tmp_path)
+    assert handed is not None
+    assert read_matpower_facts(handed.read_text()).voltage_limits == {1: (0.95, 1.05)}
+    assert not any("voltage limits" in note for note in notes)
+    saved = tmp_path / "saved.m"
+    notes = write_matpower_document(document, saved)
+    assert read_matpower_facts(saved.read_text()).voltage_limits == {1: (0.95, 1.05), 2: (0.9, 1.1)}
+    assert any("1 buses have no voltage limits" in note for note in notes)
 
 
 def test_missing_reactance_names_key(tmp_path: Path) -> None:
