@@ -161,6 +161,19 @@ def test_closing_again(tmp_path: Path) -> None:
     assert passing["summary"]["clearing_s"] == pytest.approx(0.35)
 
 
+def test_every_shot_of_an_inverse_relay_goes_by_its_curve(tmp_path: Path) -> None:
+    relay = _relay("r", "2-3-1", recloses=1, dead_time_s=0.5, reclaim_s=3.0)
+    answer = _run(_state(tmp_path, _case()), [relay], 3)
+    trip = _inverse(_BASE / 0.475)
+    assert [(row["event"], row["t_s"]) for row in answer["tables"]["events"]] == [
+        ("relay trips", pytest.approx(trip, rel=1e-5)),
+        ("breaker opens", pytest.approx(trip + 0.05, rel=1e-5)),
+        ("breaker closes", pytest.approx(trip + 0.55, rel=1e-5)),
+        ("relay trips", pytest.approx(2.0 * trip + 0.55, rel=1e-5)),
+        ("breaker opens", pytest.approx(2.0 * trip + 0.6, rel=1e-5)),
+        ("relay locks out", pytest.approx(2.0 * trip + 0.6, rel=1e-5))]
+
+
 def test_a_disc_on_its_way_back(tmp_path: Path) -> None:
     # A relay on the second line behind a breaker that closes again. It runs for 0.35 s, turns
     # back for 0.5 s and runs on. Reset at once it would begin at the closing.
@@ -235,6 +248,18 @@ def test_ieee14_agrees_with_the_study_of_one_fault(tmp_path: Path) -> None:
     assert (first["relay"], first["branch"]) == (soonest["key"], soonest["key"])
     assert first["t_s"] == pytest.approx(soonest["trip_time_s"], rel=1e-5)
     assert first["current_ka"] == pytest.approx(soonest["current_ka"], rel=1e-5)
+    # Relays that all trip at one instant measure what the study of one fault gives each: a
+    # transformer's two ends are at two voltages.
+    ends = [(key, end) for key, _end in at for end in ("from", "to")]
+    measured = _run(state, [
+        {**_definite(f"{key} {end}", "", 0.1, pickup_ka=1e-6), "branch": key, "end": end}
+        for key, end in ends], 4)["tables"]["events"][:len(ends)]
+    alone = run_routine("veragrid", state, {"routine": "protection", "options": {
+        "fault_bus": "bus:4", "relays": [
+            {"key": key, "end": end, "curve": "standard", "pickup_ka": 1.0, "time_multiplier": 1.0}
+            for key, end in ends]}})["tables"]["relays"]
+    assert {row["relay"]: row["current_ka"] for row in measured} == pytest.approx(
+        {f"{row['key']} {row['end']}": row["current_ka"] for row in alone}, rel=1e-5)
     # Bus 4 has no unit, so with all of its branches open nothing feeds it.
     assert answer["summary"]["cleared"] is True and answer["summary"]["trips"] == len(at)
     # After the first opening: the fault of the case with that branch out of service.
