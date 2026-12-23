@@ -127,8 +127,11 @@ describe('AnalysisResultsPanel', () => {
       ]),
     );
     render(<AnalysisResultsPanel />);
+    expect(screen.getByRole('alert').textContent).toBe(
+      'VeraGrid failed: VeraGrid is not installed.',
+    );
     fireEvent.click(screen.getByTestId('analysis-engine-tab-veragrid'));
-    expect(screen.getByRole('alert').textContent).toContain('VeraGrid is not installed.');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.getByText('pip install tensa[veragrid]')).toBeDefined();
   });
 

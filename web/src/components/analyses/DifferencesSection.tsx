@@ -5,7 +5,7 @@ import type { TableRowDifferenceOut } from '@/api/queries/compare';
 import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
 import { Button } from '@/components/ui/button';
 import { engineLabel } from '@/lib/engines';
-import { differenceSentences, outsideRows } from './differences';
+import { differenceSentences, outsideRows, valueRows } from './differences';
 import { cellText } from './tables';
 import { ResultsTds } from './ResultsTds';
 
@@ -46,6 +46,8 @@ const tableColumns = (base: string, other: string): ColumnConfig<TableRowDiffere
   },
 ];
 
+const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+
 function ComparisonPart({
   comparison,
   base,
@@ -58,17 +60,21 @@ function ComparisonPart({
   const [showAll, setShowAll] = useState(false);
   const outside = outsideRows(comparison);
   const other = engineLabel(comparison.engine);
-  const tableRows = showAll ? (comparison.power_flow?.rows ?? []) : outside.table;
+  const tableRows = showAll ? valueRows(comparison) : outside.table;
   const seriesRows = showAll ? comparison.series : outside.series;
   const modeRows = showAll ? comparison.eigenvalues : outside.modes;
   const unmatched: string[] = [];
-  const pf = comparison.power_flow?.unmatched;
-  if ((pf?.missing_in_comparison.length ?? 0) > 0) {
-    unmatched.push(`Only ${base} has ${pf?.missing_in_comparison.length ?? 0} elements.`);
-  }
-  if ((pf?.missing_in_reference.length ?? 0) > 0) {
-    unmatched.push(`Only ${other} has ${pf?.missing_in_reference.length ?? 0} elements.`);
-  }
+  const sides = [
+    comparison.power_flow?.unmatched,
+    comparison.opf?.unmatched,
+    comparison.short_circuit?.unmatched,
+    comparison.matrix?.unmatched_rows,
+    comparison.matrix?.unmatched_cols,
+  ];
+  const onlyBase = new Set(sides.flatMap((side) => side?.missing_in_comparison ?? [])).size;
+  const onlyOther = new Set(sides.flatMap((side) => side?.missing_in_reference ?? [])).size;
+  if (onlyBase > 0) unmatched.push(`Only ${base} has ${counted(onlyBase, 'element')}.`);
+  if (onlyOther > 0) unmatched.push(`Only ${other} has ${counted(onlyOther, 'element')}.`);
   if (comparison.unmatched_series_reference.length > 0) {
     unmatched.push(`Only ${base} has ${comparison.unmatched_series_reference.length} series.`);
   }
@@ -217,12 +223,21 @@ function ComparisonPart({
           {line}
         </p>
       ))}
-      {comparison.not_comparable.map((row) => (
+      {[
+        ...(comparison.power_flow?.not_comparable ?? []),
+        ...(comparison.opf?.not_comparable ?? []),
+        ...comparison.not_comparable,
+      ].map((row) => (
         <p key={`${row.quantity}|${row.key}`} className="text-muted-foreground text-xs">
           {row.quantity} at {row.key} cannot be compared: {row.reason}
         </p>
       ))}
-      {comparison.errors.map((error) => (
+      {[
+        ...comparison.errors,
+        ...(comparison.opf?.notes ?? []),
+        ...(comparison.short_circuit?.notes ?? []),
+        ...(comparison.matrix?.notes ?? []),
+      ].map((error) => (
         <p key={error} className="text-muted-foreground text-xs">
           {error}
         </p>

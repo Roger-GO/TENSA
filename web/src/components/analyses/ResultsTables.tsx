@@ -169,7 +169,7 @@ function OpfTables({ document, prefix }: { document: AnalysisDocument; prefix: s
     <div className="flex flex-col gap-2">
       <p className="text-foreground text-xs" data-testid="analysis-opf-summary">
         Status: {table.status}. Objective:{' '}
-        {table.objective_usd_h === null
+        {table.objective_usd_h == null
           ? 'not reported'
           : `${cellText(table.objective_usd_h)} USD/h`}
         .
@@ -177,13 +177,13 @@ function OpfTables({ document, prefix }: { document: AnalysisDocument; prefix: s
       <Grid
         id={`${prefix}-generators`}
         label="Generators"
-        rows={table.generators.map((row) => ({ ...row, id: row.key }))}
+        rows={(table.generators ?? []).map((row) => ({ ...row, id: row.key }))}
         columns={[keyColumn, numberColumn('p_mw', 'P (MW)'), numberColumn('q_mvar', 'Q (MVAr)')]}
       />
       <Grid
         id={`${prefix}-buses`}
         label="Buses"
-        rows={table.buses.map((row) => ({
+        rows={(table.buses ?? []).map((row) => ({
           id: row.key,
           key: row.key,
           v_pu: row.v_pu,
@@ -200,7 +200,7 @@ function OpfTables({ document, prefix }: { document: AnalysisDocument; prefix: s
       <Grid
         id={`${prefix}-branches`}
         label="Branches"
-        rows={table.branches.map((row) => ({ ...row, id: row.key }))}
+        rows={(table.branches ?? []).map((row) => ({ ...row, id: row.key }))}
         columns={[
           keyColumn,
           numberColumn('p_from_mw', 'P from (MW)'),
@@ -223,7 +223,7 @@ function ShortCircuitTable({ document, prefix }: { document: AnalysisDocument; p
       <Grid
         id={`${prefix}-buses`}
         label="Short-circuit current and power by bus"
-        rows={table.buses.map((row) => ({ ...row, id: row.key }))}
+        rows={(table.buses ?? []).map((row) => ({ ...row, id: row.key }))}
         columns={[
           keyColumn,
           numberColumn('ik_ka', 'Current (kA)'),

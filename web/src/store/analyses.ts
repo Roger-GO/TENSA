@@ -54,9 +54,23 @@ export const EMPTY_FORM: AnalysisForm = {
   caseEvents: true,
 };
 
+export interface RunningAnalysis {
+  state: 'running';
+  /** Tells this run from another of the same analysis. */
+  id: number;
+  engines: string[];
+  /** Of those, the ones that have not answered in this session: they start first. */
+  starting: string[];
+  /** In ms since the epoch. */
+  startedAt: number;
+  /** True once the case was edited after the run began. */
+  stale: boolean;
+}
+
 /** An analysis that is running, or the error its last run ended in. */
-export type AnalysisActivity =
-  { state: 'running'; engines: string[] } | { state: 'failed'; error: Error };
+export type AnalysisActivity = RunningAnalysis | { state: 'failed'; error: Error };
+
+let lastRunId = 0;
 
 export interface AnalysesState {
   /** The analysis picked in the Analysis tab. */
@@ -70,7 +84,20 @@ export interface AnalysesState {
   forms: Partial<Record<AnalysisRoutine, AnalysisForm>>;
   setForm: (routine: AnalysisRoutine, change: Partial<AnalysisForm>) => void;
   activity: Partial<Record<AnalysisRoutine, AnalysisActivity>>;
-  setActivity: (routine: AnalysisRoutine, activity: AnalysisActivity | undefined) => void;
+  /** A run was sent off. Answers the id its end is told with. */
+  begin: (request: RunAnalysisRequest, sessionId: string | null) => number;
+  /**
+   * The run `id` ended, in an answer or an error. One that is no longer the run of its
+   * analysis (the case was closed, the session replaced) changes nothing.
+   */
+  end: (
+    id: number,
+    request: RunAnalysisRequest,
+    result: RunAnalysisResponse | Error,
+    analysis?: AnalysisReadiness | null,
+  ) => void;
+  /** The engines that have answered in a session, which are started by now. */
+  answered: { sessionId: string | null; engines: string[] };
   runs: Partial<Record<AnalysisRoutine, AnalysisRun>>;
   /** The analysis whose results the panel shows. */
   shown: AnalysisRoutine | null;
@@ -79,12 +106,13 @@ export interface AnalysesState {
     request: RunAnalysisRequest,
     response: RunAnalysisResponse,
     analysis?: AnalysisReadiness | null,
+    stale?: boolean,
   ) => void;
   markStale: () => void;
   clear: () => void;
 }
 
-export const useAnalysesStore = create<AnalysesState>((set) => ({
+export const useAnalysesStore = create<AnalysesState>((set, get) => ({
   routine: 'pflow',
   setRoutine: (routine) => set({ routine }),
   openSetup: (routine) => {
@@ -99,16 +127,57 @@ export const useAnalysesStore = create<AnalysesState>((set) => ({
       forms: { ...s.forms, [routine]: { ...(s.forms[routine] ?? EMPTY_FORM), ...change } },
     })),
   activity: {},
-  setActivity: (routine, activity) =>
-    set((s) => ({ activity: { ...s.activity, [routine]: activity } })),
+  begin: (request, sessionId) => {
+    lastRunId += 1;
+    const id = lastRunId;
+    set((s) => {
+      const answered = s.answered.sessionId === sessionId ? s.answered.engines : [];
+      const running: RunningAnalysis = {
+        state: 'running',
+        id,
+        engines: request.engines,
+        starting: request.engines.filter((engine) => !answered.includes(engine)),
+        startedAt: Date.now(),
+        stale: false,
+      };
+      return {
+        answered: { sessionId, engines: answered },
+        activity: { ...s.activity, [request.routine]: running },
+      };
+    });
+    return id;
+  },
+  end: (id, request, result, analysis = null) => {
+    const { routine } = request;
+    const running = get().activity[routine];
+    if (running?.state !== 'running' || running.id !== id) return;
+    if (result instanceof Error) {
+      set((s) => ({ activity: { ...s.activity, [routine]: { state: 'failed', error: result } } }));
+      return;
+    }
+    set((s) => ({
+      activity: { ...s.activity, [routine]: undefined },
+      answered: {
+        ...s.answered,
+        engines: [
+          ...new Set([
+            ...s.answered.engines,
+            ...result.outcomes.filter((outcome) => outcome.ran).map((outcome) => outcome.engine),
+          ]),
+        ],
+      },
+    }));
+    get().setRun(request, result, analysis, running.stale);
+  },
+  answered: { sessionId: null, engines: [] },
   runs: {},
   shown: null,
   show: (routine) => set({ shown: routine }),
-  setRun: (request, response, analysis = null) =>
+  setRun: (request, response, analysis = null, stale = false) =>
     set((s) => ({
       runs: {
         ...s.runs,
-        [request.routine]: { request, response, analysis, at: Date.now(), stale: false },
+        [request.routine]: { request, response, analysis, at: Date.now(), stale },
       },
       shown: request.routine,
     })),
@@ -118,6 +187,12 @@ export const useAnalysesStore = create<AnalysesState>((set) => ({
         Object.entries(s.runs).flatMap(([routine, run]) =>
           run === undefined ? [] : [[routine, { ...run, stale: true }]],
         ),
+      ),
+      activity: Object.fromEntries(
+        Object.entries(s.activity).map(([routine, activity]) => [
+          routine,
+          activity?.state === 'running' ? { ...activity, stale: true } : activity,
+        ]),
       ),
     })),
   clear: () => set({ runs: {}, shown: null, forms: {}, activity: {} }),
