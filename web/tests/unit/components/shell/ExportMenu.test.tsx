@@ -22,14 +22,16 @@ import { usePflowStore } from '@/store/pflow';
 import { usePflowHistoryStore } from '@/store/pflowHistory';
 import { useRunsStore } from '@/store/runs';
 import { useAnalyzeStore } from '@/store/analyze';
+import { queryKeys } from '@/api/queries';
 import { useSessionStore } from '@/store/session';
 import { useCaseStore } from '@/store/case';
 import { useBundleStore } from '@/store/bundle';
 import { useSnapshotStore } from '@/store/snapshot';
 import { useReportDialogStore } from '@/store/reportDialog';
 import { useLayoutStore } from '@/store/layout';
+import { subscribePaletteDialog } from '@/lib/commands';
 import { subscribeSldCommand, type SldCommand } from '@/store/sld';
-import { parseSessionId, parseWorkspacePath } from '@/api/types';
+import { parseSessionId, parseWorkspacePath, type TopologySummary } from '@/api/types';
 
 function withProviders(ui: ReactNode) {
   const client = new QueryClient({
@@ -223,6 +225,28 @@ describe('<ExportMenu />', () => {
     // The line under the name is the reason then, not what the entry leads to.
     expect(screen.queryByTestId('topbar-menu-export-figure-note')).toBeNull();
     unsubscribe();
+  });
+
+  it('lists the export of the case first, and it opens the same dialog as the Workspace menu', async () => {
+    const client = new QueryClient();
+    client.setQueryDefaults(['topology'], { staleTime: Infinity });
+    client.setQueryData(queryKeys.topology(parseSessionId('test-session-id')), {
+      buses: [],
+    } as unknown as TopologySummary);
+    const asked: string[] = [];
+    const stop = subscribePaletteDialog((key) => asked.push(key));
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={client}>
+        <ExportMenu />
+      </QueryClientProvider>,
+    );
+    await user.click(screen.getByTestId('topbar-menu-export-trigger'));
+    const items = screen.getAllByRole('menuitem');
+    expect(items[0]).toBe(screen.getByTestId('topbar-menu-export-case'));
+    await user.click(items[0]!);
+    stop();
+    expect(asked).toEqual(['export-case']);
   });
 
   it('Escape closes the menu', async () => {
