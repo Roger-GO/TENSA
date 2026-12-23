@@ -15,7 +15,7 @@ import numpy as np
 from tensa.engines.loading import loading_pct
 from tensa.engines.routines import Answer
 from tensa.engines.veragrid.routines.contingency import _bridges
-from tensa.engines.veragrid.static import _positions, _rate
+from tensa.engines.veragrid.static import _positions, _rate, newton_options
 
 _METHOD = (
     "An AC power flow of VeraGrid finds the overloads of the intact case, and its outage factors "
@@ -126,8 +126,7 @@ def _driver(grid: Any, options: dict[str, Any]) -> Any:
             # There are no candidates of this kind.
             shunt_cost_per_mvar=0.0,
         ),
-        # Off, or VeraGrid answers a case without a solution with that of a linear method.
-        pf_options=vg.PowerFlowOptions(retry_with_other_methods=False),
+        pf_options=newton_options(),
     )
 
 

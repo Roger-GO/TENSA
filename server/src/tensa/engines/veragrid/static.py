@@ -35,6 +35,19 @@ _SOLVERS = {
 }
 
 
+def newton_options(**settings: Any) -> Any:
+    """Newton's power flow and no other method, for ``vg.power_flow``.
+
+    By default VeraGrid goes on to other methods when one fails, the last of them the linear
+    one, whose voltages it then answers as those of a converged power flow.
+    """
+    import VeraGridEngine as vg
+
+    return vg.PowerFlowOptions(
+        solver_type=vg.SolverType.NR, retry_with_other_methods=False, **settings
+    )
+
+
 def _positions(devices: list[Any], mapping: dict[str, Any]) -> list[str]:
     """Keys in a VeraGrid result array's order, matched by object identity."""
     by_identity = {id(device): key for key, device in mapping.items()}
@@ -610,7 +623,7 @@ def solve_faults(
         # The case has them on the machine's base, VeraGrid on the system's.
         generator.R1 = float(record.r_source_pu or 0.0) * base_mva / float(record.mbase_mva)
         generator.X1 = float(record.x_subtransient_pu) * base_mva / float(record.mbase_mva)
-    options = vg.PowerFlowOptions()
+    options = newton_options()
     solved = vg.power_flow(grid, options)
     if not solved.converged:
         return None
@@ -718,6 +731,7 @@ def network_matrix(
 
 __all__ = [
     "network_matrix",
+    "newton_options",
     "run_dcpf",
     "run_opf",
     "run_pflow",
