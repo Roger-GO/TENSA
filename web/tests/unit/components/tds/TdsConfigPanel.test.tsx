@@ -7,6 +7,8 @@
  * value. Validation rules are duplicated against ``validateTdsConfig``
  * deliberately so a regression in either layer surfaces here.
  */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -21,6 +23,11 @@ import {
   TDS_VAR_GROUPS,
   useUiStore,
 } from '@/store/ui';
+
+/** What `GET /engines` says of ANDES's routines; a test of the server holds it to this file. */
+const andesRoutineOptions = JSON.parse(
+  readFileSync(path.resolve(process.cwd(), 'tests/fixtures/andes-routine-options.json'), 'utf8'),
+) as EngineCapabilities['routine_options'];
 
 function resetUi() {
   useUiStore.setState({
@@ -46,6 +53,7 @@ function siennaEngines(): EngineList {
     routines: ['pflow', 'tds', 'eig', 'cpf', 'se'],
     ops: [],
     editing: true,
+    routine_options: andesRoutineOptions,
   };
   const sienna = {
     name: 'sienna',
@@ -97,6 +105,21 @@ describe('<TdsConfigPanel />', () => {
     expect(within(vars).getByTestId('tds-config-var-gen_power')).not.toBeChecked();
     expect(within(vars).getByTestId('tds-config-var-line_flow')).not.toBeChecked();
     expect(within(vars).getByTestId('tds-config-var-load_pq')).not.toBeChecked();
+  });
+
+  it('offers an ANDES session everything ANDES lists', () => {
+    useSessionStore.setState({ engine: 'andes', engines: siennaEngines() });
+    render(<TdsConfigPanel />);
+    for (const id of [
+      'tds-config-integrator',
+      'tds-config-vars',
+      'tds-config-advanced',
+      'tds-config-dae-vars',
+      'tds-config-controllers',
+      'tds-config-load-model',
+    ]) {
+      expect(screen.getByTestId(id)).toBeInTheDocument();
+    }
   });
 
   it('renders a checkbox for every TDS_VAR_GROUPS entry', () => {

@@ -7,6 +7,7 @@ No subprocess is spawned here; the integration coverage of the routes lives in
 
 from __future__ import annotations
 
+import json
 import typing
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,7 @@ from pydantic import ValidationError
 
 from tensa.api.app import make_app
 from tensa.api.error_mapping import WORKER_ERROR_HTTP_MAP
-from tensa.api.schemas import CreateSessionRequest, SaveCaseRequest
+from tensa.api.schemas import CreateSessionRequest, SaveCaseRequest, TdsRunRequest
 from tensa.core.errors import EngineUnavailableError, EngineUnsupportedError
 from tensa.core.example_catalog import SUPPORTED_CASE_EXTENSIONS
 from tensa.core.worker import HANDLERS
@@ -223,14 +224,12 @@ def test_engine_capabilities_andes() -> None:
         "models",
         "editing",
     }
-    # The power flow methods of core/pflow_options.py, by name, and the load models of
-    # core/wrapper/load_model.py.
-    loads = {"options": {"load_model": ["impedance", "power"]}}
-    assert caps["routine_options"] == {
-        "pflow": {"methods": ["NR", "dishonest", "NK"]},
-        "eig": loads,
-        "tds": loads,
-    }
+    # The power flow methods of core/pflow_options.py, by name, the load models of
+    # core/wrapper/load_model.py and the fields of a run request, as the tests of the page
+    # read them: a control hides when the engine does not list its field.
+    fixture = Path(__file__).parents[3] / "web/tests/fixtures/andes-routine-options.json"
+    assert caps["routine_options"] == json.loads(fixture.read_text(encoding="utf-8"))
+    assert set(caps["routine_options"]["tds"]["fields"]) <= set(TdsRunRequest.model_fields)
     assert caps["available"] is True
     assert caps["unavailable_reason"] is None
     assert isinstance(caps["versions"]["andes"], str)

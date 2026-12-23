@@ -12,6 +12,7 @@ import {
   engineLoadModels,
   enginePflowMethods,
   engineRoutineOptions,
+  engineTakesTdsField,
   engineRoutines,
   engineSaveFormats,
   engineTakesAndesPflowOptions,
@@ -211,6 +212,26 @@ describe('engineRoutineOptions', () => {
     expect(engineRoutineOptions(undefined, 'sienna', 'tds')).toBeNull();
     expect(engineRoutineOptions(null, 'sienna', 'tds')).toBeNull();
     expect(engineRoutineOptions(siennaWithRoutineOptions(), null, 'tds')).toBeNull();
+  });
+});
+
+describe('engineTakesTdsField', () => {
+  const list = {
+    engines: [
+      { ...makeEngine('andes', ['tds']), routine_options: { tds: { fields: ['vars'] } } },
+      { ...makeEngine('sienna', ['tds']), routine_options: { tds: { streaming: true } } },
+    ],
+  } as unknown as EngineList;
+
+  it('goes by the fields the engine lists, and by none where it lists none', () => {
+    expect(engineTakesTdsField(list, 'andes', 'vars')).toBe(true);
+    expect(engineTakesTdsField(list, 'andes', 'integrator')).toBe(false);
+    expect(engineTakesTdsField(list, 'sienna', 'vars')).toBe(false);
+  });
+
+  it('is true until the list is loaded', () => {
+    expect(engineTakesTdsField(null, 'andes', 'integrator')).toBe(true);
+    expect(engineTakesTdsField(list, null, 'integrator')).toBe(true);
   });
 });
 
