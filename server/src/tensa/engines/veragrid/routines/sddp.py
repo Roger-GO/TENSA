@@ -20,9 +20,6 @@ from tensa.engines.veragrid.grid import _logger_sentences
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.static import _OPF_SLACK_MW, OVERLOAD_TIMES, _positions, _put_costs
 
-# VeraGrid's own prices of a MWh, as the options say.
-_NOT_SERVED_USD_MWH = 1200.0
-_OVERLOAD_USD_MWH = 100.0
 _METHOD = "Stochastic dual dynamic programming on a {network}"
 
 
@@ -227,12 +224,6 @@ def _put_unit_costs(
 ) -> bool:
     """Give the units their costs, and say whether any is quadratic."""
     quadratic = _put_costs(document, keys)
-    # The two prices of the options, which VeraGrid's own stand in for: the price of an
-    # overload has a part in the policy, so it is not put out of reach as in a single dispatch.
-    for load in keys.loads.values():
-        load.Cost = _NOT_SERVED_USD_MWH
-    for branch in keys.branches.values():
-        branch.Cost = _OVERLOAD_USD_MWH
     for unit in keys.generators.values():
         # The program has powers per unit and is scaled back with the base, its fixed costs too.
         unit.Cost0 = float(unit.Cost0) / float(grid.Sbase)

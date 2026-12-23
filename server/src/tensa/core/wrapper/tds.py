@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Literal, get_args
 import numpy as np
 
 from tensa.core.errors import SetupFailedError, TdsRequestError, short_repr
+from tensa.core.open_lines import give_open_lines_their_admittance
 from tensa.core.tds_controllers import ControllerBank, ControllerSpec, controller_catalogue
 from tensa.core.tds_steps import land_on_time
 from tensa.core.wrapper.base import WrapperBase
@@ -445,6 +446,8 @@ class TdsMixin(WrapperBase):
         def _callpert(t: float, system: System) -> None:
             nonlocal callpert_count
             callpert_count += 1
+            if callpert_count == 1:
+                give_open_lines_their_admittance(system)
             land_on_time(system)
             if abort_flag is not None and abort_flag.is_set():
                 system.TDS.busted = True
