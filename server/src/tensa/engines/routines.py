@@ -167,30 +167,43 @@ ROUTINES: tuple[Routine, ...] = (
             Option("measurements", "Measurements", "rows",
                    help="Left out, they are made from the power flow of the case with the noise below.",
                    columns=(
-                       Column("type", "Quantity (v, p_inj, q_inj, p_flow, q_flow)", "text"),
+                       Column("type", "Quantity (v, angle, p_inj, q_inj, p_flow, q_flow, i_flow)", "text"),
                        Column("key", "Bus or branch", "key"),
                        Column("end", "Branch end (from, to)", "text"),
-                       Column("value", "Value (pu, MW, MVAr)"),
+                       Column("value", "Value (pu, deg, MW, MVAr, kA)"),
                        Column("sigma", "Standard deviation"),
                    )),
             Option("sigma_v_pu", "Voltage noise", "number", "pu", default=0.004, minimum=1e-9),
             Option("sigma_power_mw", "Power noise", "number", "MW", default=1.0, minimum=1e-9),
             Option("noise", "Add noise", "flag", default=True),
             Option("seed", "Random seed", "integer", default=1, minimum=0),
+            Option("remove_bad_data", "Take bad data out", "flag", default=False,
+                   help="Takes out the measurement with the largest normalised residual and "
+                        "estimates again, until none is over the limit."),
+            Option("residual_limit", "Largest normalised residual", "number", "1", default=3.0,
+                   minimum=0.1),
+            Option("tolerance", "Tolerance", "number", "pu", minimum=1e-12, maximum=1.0,
+                   help="Left out, the engine's own."),
+            Option("max_iterations", "Most iterations", "integer", minimum=1, maximum=10000,
+                   help="Left out, the engine's own."),
         ),
         summary=(
             Column("objective", "Weighted sum of squares", unit="1"),
             Column("degrees_of_freedom", "Degrees of freedom", unit="1"),
             Column("chi2_limit", "Chi-square limit at 95 %", unit="1"),
             Column("bad_data", "Bad data suspected", "flag"),
+            Column("removed", "Measurements taken out", unit="1"),
         ),
         tables=(
             Table("buses", "Estimated voltages", ("key",), (
                 _key("Bus"), Column("v_pu", "Voltage", unit="pu"), Column("angle_deg", "Angle", unit="deg"))),
             Table("measurements", "Measurements", ("type", "key", "end"), (
                 Column("type", "Quantity", "text"), _key(), Column("end", "End", "text"),
-                Column("value", "Measured"), Column("estimate", "Estimated"),
-                Column("normalised_residual", "Difference over its deviation", unit="1"))),
+                Column("value", "Measured"), Column("sigma", "Standard deviation"),
+                Column("estimate", "Estimated"),
+                Column("weighted_residual", "Difference over the standard deviation", unit="1"),
+                Column("normalised_residual", "Normalised residual", unit="1"),
+                Column("used", "Used", "flag"))),
         ),
     ),
     Routine(
@@ -966,6 +979,33 @@ STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
         Option("share_slack", "Share the imbalance", "flag", default=False,
                help="For ptdf_projected: every bus that holds a voltage takes a part of the "
                     "difference between generation and load, not the reference alone."),
+    ),
+    ("andes", "se"): (
+        Option("estimator", "Estimator", "choice", default="least_squares",
+               choices=("least_squares", "least_absolute"),
+               help="least_absolute gives a bad measurement less of a say."),
+        Option("flat_start", "Start from 1 pu", "flag", default=False,
+               help="Off, it starts from the power flow of the case."),
+    ),
+    ("pandapower", "se"): (
+        Option("estimator", "Estimator", "choice", default="least_squares",
+               choices=("least_squares", "least_absolute", "huber", "quadratic_constant",
+                        "quadratic_linear"),
+               help="All but least_squares give a bad measurement less of a say. huber is the "
+                    "Schweppe-Huber generalised M estimator, which goes through the measurements "
+                    "three at a time and is slow past a few hundred of them."),
+        Option("optimiser", "Optimiser", "choice", default="truncated_newton",
+               choices=("truncated_newton", "newton_cg", "l_bfgs_b"),
+               help="For the two quadratic estimators."),
+        Option("break_point", "Break point of the estimator", "number", "1", default=3.0, minimum=0.01,
+               help="For the last three estimators: the standard deviations from which a "
+                    "difference counts for less."),
+        Option("zero_injection", "Buses without a unit or a load", "choice", default="none",
+               choices=("none", "measured", "exact"),
+               help="measured adds an injection of zero with a deviation of 0.001 pu where the "
+                    "injection is not measured; exact holds it at zero."),
+        Option("flat_start", "Start from 1 pu", "flag", default=False,
+               help="Off, it starts from the power flow of the case."),
     ),
     ("veragrid", "sigma"): (
         Option("embedding", "Embedding", "choice", default="dpr", choices=("dpr", "classical"),
