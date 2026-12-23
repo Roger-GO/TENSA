@@ -52,6 +52,7 @@ from tensa.core.errors import (
     PflowRequestError,
     SiennaError,
     TdsRequestError,
+    UnsupportedModelsError,
     short_repr,
 )
 from tensa.core.messages import PathScrubber
@@ -548,15 +549,19 @@ class SiennaState:
         if unsupported and on_unsupported == "refuse":
             del session
             self._drop_case()
-            records = "; ".join(
-                f"{row.get('model')} at bus {row.get('bus')}, id {row.get('id')}"
+            models = [
+                {name: str(row.get(name)) for name in ("model", "bus", "id")}
                 for row in unsupported
+            ]
+            records = "; ".join(
+                f"{row['model']} at bus {row['bus']}, id {row['id']}" for row in models
             )
-            raise CaseLoadError(
+            raise UnsupportedModelsError(
                 path.name,
                 f"the Sienna engine does not support these dynamic records: "
                 f'{records}. Load it with on_unsupported "drop" to leave these '
                 f"out, or use the ANDES engine.",
+                models,
             )
 
         # Keys: keep the book when the same file content is loaded again,
@@ -908,7 +913,7 @@ class SiennaState:
         # The same gate as the ANDES engine's, on this session's own record.
         if self._pflow_json is None or not self._pflow_json.get("converged"):
             raise EigPrerequisiteError(
-                "Run PFlow first; EIG requires a converged operating point."
+                "Run the power flow first; EIG requires a converged operating point."
             )
         if self._dc_pflow_last():
             raise EigPrerequisiteError(_DC_NOT_AN_OPERATING_POINT)
