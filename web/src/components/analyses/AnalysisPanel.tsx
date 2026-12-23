@@ -91,7 +91,8 @@ export function AnalysisPanel() {
         {list.isError ? (
           <div role="alert" className="text-danger flex items-center gap-2 text-xs">
             <span>
-              The list of analyses could not be read. What the open session runs itself is here.
+              The list of analyses could not be read ({list.error.message}). What the open session
+              runs itself is here.
             </span>
             <Button type="button" variant="outline" size="sm" onClick={() => void list.refetch()}>
               Retry

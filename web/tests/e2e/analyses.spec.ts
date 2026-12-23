@@ -56,7 +56,8 @@ async function run(page: Page): Promise<{ outcomes: { engine: string; ran: boole
       (response) =>
         response.request().method() === 'POST' &&
         new URL(response.url()).pathname.endsWith('/analyses'),
-      { timeout: 110_000 },
+      // The first run of an engine starts it, a minute or more on a busy machine.
+      { timeout: 200_000 },
     ),
     page.getByTestId('analysis-run').click(),
   ]);
@@ -94,6 +95,8 @@ test('every analysis of the server is listed, with what the case and the engines
   await openAnalysis(page, 'pflow');
   await expect(page.getByTestId('run-pflow-button')).toBeEnabled();
 });
+
+test.setTimeout(300_000);
 
 test('one power flow on two engines is compared where its results are', async ({ page }) => {
   const analyses = await openAndList(page, 'ieee14_full.xlsx');

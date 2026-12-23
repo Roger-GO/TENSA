@@ -20,6 +20,7 @@ import type { components } from '@/api/generated';
 import { useAnalysesStore } from '@/store/analyses';
 import { isTerminalStatus } from '@/store/jobs';
 import { useSessionStore } from '@/store/session';
+import { BUSY_READ } from './busyRead';
 
 /**
  * As long as the server lets an engine calculate (`ANALYSIS_TIMEOUT`, six hours), and
@@ -54,6 +55,8 @@ export function useAnalyses(
       }),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
+    // Asked for as a case opens, when the other reads of the case are too.
+    ...BUSY_READ,
   });
 }
 
@@ -110,6 +113,7 @@ export function useStopAnalysis(): UseMutationResult<void, Error, AnalysisRoutin
       if (job === undefined) throw new Error('The server has no such run going.');
       await andesClient.delete<void>(`${path}/${encodeURIComponent(job.id)}`, options);
     },
+    onSuccess: (_, routine) => useAnalysesStore.getState().stopped(routine),
   });
 }
 
