@@ -35,6 +35,7 @@
  */
 import { test, expect, reloadWithCase, type Page } from './fixtures';
 import { openCase } from './sldDrawing';
+import { openAnalysis } from './workbench';
 
 /** Key under which the UI remembers that the first-run coach was dismissed. */
 const FIRST_RUN_COACH_KEY = 'tensa:first-run-coach-v1';
@@ -189,6 +190,7 @@ test('a row of the palette opens the form on its model by a click and places a d
   await expect(page.getByTestId('draft-node-draft-1')).toHaveCount(0);
 
   // ---- A run locks the system, and the palette says so ----------------------
+  await openAnalysis(page, 'pflow');
   await page.getByTestId('run-pflow-button').click();
   await expect(page.getByTestId('component-library-hint')).toContainText(
     'A run has fixed the system.',
@@ -238,9 +240,10 @@ test('a reload opens the case again, on whichever tab the sidebar is, with the e
   await page.goto('/');
   await openCase(page, CASE_WITH_EVENT);
   const sidebar = page.getByRole('complementary', { name: 'Case navigation' });
-  const disturbances = page.getByTestId('left-sidebar-section-disturbances');
+  const disturbances = page.getByTestId('scheduled-disturbances');
   const toast = (text: string | RegExp) =>
     page.locator('[data-sonner-toast]').filter({ hasText: text });
+  await openAnalysis(page, 'tds');
   await expect(disturbances).toContainText('Toggle Line Line_8');
 
   // An edit that no file holds: the limit of a bus, changed in its table.
@@ -278,6 +281,7 @@ test('a reload opens the case again, on whichever tab the sidebar is, with the e
 
   await projectTab(page).click();
   await expect(sidebar).toContainText(/Loaded case\s*kundur_full\.xlsx/);
+  await openAnalysis(page, 'tds');
   await expect(disturbances).toContainText('Toggle Line Line_8');
   await expect(page.getByTestId(`saved-cases-recent-${CASE_WITH_EVENT}`)).toBeVisible();
 
