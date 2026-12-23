@@ -72,9 +72,8 @@ def _voltage_limits(bus: BusRecord, no_limit_as_zero: bool) -> tuple[float, floa
     has none; one for TENSA's own readers gets 0 and 0, which they take for no limit
     (``case_facts``), so that nothing it holds passes for a limit of the case.
     """
-    if bus.v_max_pu is None or bus.v_min_pu is None:
-        if no_limit_as_zero:
-            return 0.0, 0.0
+    if (bus.v_max_pu is None or bus.v_min_pu is None) and no_limit_as_zero:
+        return 0.0, 0.0
     return (
         bus.v_max_pu if bus.v_max_pu is not None else 1.1,
         bus.v_min_pu if bus.v_min_pu is not None else 0.9,
