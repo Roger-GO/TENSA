@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 from typing import Any
 
@@ -92,6 +93,13 @@ def test_the_heat_balance_of_a_loaded_line() -> None:
         row["r_pu"] / row["r_before_pu"], rel=0.01)
 
 
+def test_a_loaded_line_out_of_the_sun() -> None:
+    state = _state(_case(300.0))
+    answer = _run(state, sun_w_m2=0.0)
+    assert answer["summary"]["hottest_celsius"] == pytest.approx(
+        _balance(_amperes(answer, state), sun=0.0), abs=1.0)
+
+
 def test_the_voltages_are_those_of_the_hot_resistance() -> None:
     answer = _run(_state(_case(300.0)))
     hot = answer["tables"]["lines"][0]["r_pu"]
@@ -158,19 +166,45 @@ def test_the_temperature_on_its_way() -> None:
     assert (off - 50.0) / (still - 50.0) == pytest.approx((early - 50.0) / (settled - 50.0), abs=0.05)
 
 
-def test_the_rise_in_proportion_to_the_losses() -> None:
-    # At its rating of 380 MVA the line is 30 K over the air. The losses go with the square of the
-    # current and with the resistance: rise / 30 = (I / I_rated)^2 R(T) / R(70).
+@pytest.mark.parametrize("rise", [30.0, 100.0, 200.0])
+def test_the_rise_in_proportion_to_the_losses(rise: float) -> None:
+    # At its rating of 380 MVA the line is ``rise`` over the air. The losses go with the square of the
+    # current and with the resistance: dT / rise = (I / I_rated)^2 R(T) / R(40 + rise).
     state = _state(_case(300.0))
     no_weather = {"wind_m_s": None, "wind_angle_deg": None, "sun_w_m2": None}
     options = {name: value for name, value in _WEATHER.items() if name not in no_weather}
     answer = run_routine("pandapower", state, {"routine": "line_temperature", "options": {
         **options, "model": "rated_rise",
-        "lines": [{"key": _LINE, "r_ref_celsius": 25.0, "alpha": _DRAKE["alpha"], "rated_rise_k": 30.0}]}})
+        "lines": [{"key": _LINE, "r_ref_celsius": 25.0, "alpha": _DRAKE["alpha"], "rated_rise_k": rise}]}})
     row = answer["tables"]["lines"][0]
     share = _amperes(answer, state) / (380.0 / math.sqrt(3.0) / 0.22)
-    hot = row["r_pu"] / (row["r_before_pu"] * (1.0 + _DRAKE["alpha"] * 45.0))
-    assert row["celsius"] == pytest.approx(40.0 + 30.0 * share**2 * hot, abs=1e-4)
+    hot = row["r_pu"] / (row["r_before_pu"] * (1.0 + _DRAKE["alpha"] * (15.0 + rise)))
+    assert row["celsius"] == pytest.approx(40.0 + rise * share**2 * hot, abs=1e-4)
+
+
+def test_pandapower_s_own_solution_where_it_has_one() -> None:
+    import pandapower as pp
+
+    state = _state(_case(300.0))
+    answer = _run(state)
+    net = copy.deepcopy(state.require_built().net)
+    at = net.line.index[net.line["in_service"]]
+    for column in ("r_ohm_per_km", "x_ohm_per_km"):
+        net.line[column] /= 40.0
+    net.line["length_km"], net.line["tdpf"] = 40.0, False
+    net.line.loc[at, "tdpf"] = True
+    for name, value in {
+        "alpha": _DRAKE["alpha"], "reference_temperature_degree_celsius": 25.0,
+        "air_temperature_degree_celsius": 40.0, "temperature_degree_celsius": 40.0,
+        "conductor_outer_diameter_m": 0.02814, "wind_speed_m_per_s": 0.61,
+        "wind_angle_degree": 90.0, "solar_radiation_w_per_sq_m": 1000.0,
+        "solar_absorptivity": 0.5, "emissivity": 0.5,
+    }.items():
+        net.line[name] = value
+    pp.runpp(net, tdpf=True, init="flat", max_iteration=100, tolerance_mva=1e-9, numba=False)
+    assert answer["summary"]["hottest_celsius"] == pytest.approx(
+        net.res_line.at[at[0], "temperature_degree_celsius"], abs=1e-4)
+    assert answer["summary"]["loss_mw"] == pytest.approx(net.res_line["pl_mw"].sum(), rel=1e-7)
 
 
 def test_ieee14_heats_only_what_is_listed(tmp_path: Any) -> None:
@@ -194,9 +228,17 @@ def test_ieee14_heats_only_what_is_listed(tmp_path: Any) -> None:
 
 def test_no_common_solution_and_a_conductor_that_burns() -> None:
     assert "did not converge" in _run(_state(_case(9000.0)))["status"]
-    answer = _run(_state(_case(300.0)), {"diameter_mm": 2.0})
-    assert not answer["converged"]
-    assert "no longer holds" in answer["status"] or "no common solution" in answer["status"]
+    state = _state(_case(350.0))
+    burnt = _run(state, {"diameter_mm": 2.0})
+    assert not burnt["converged"] and "no longer holds" in burnt["status"]
+    # 5000 K at the rating: each kelvin more adds more heat than the air takes for it.
+    endless = run_routine("pandapower", state, {"routine": "line_temperature", "options": {
+        "air_celsius": 40.0, "model": "rated_rise", "lines": [
+            {"key": _LINE, "r_ref_celsius": 25.0, "alpha": 0.004, "rated_rise_k": 5000.0}]}})
+    assert not endless["converged"] and "heats without end" in endless["status"]
+    # At 800 MW the line has a solution cold and none once it is warm.
+    collapsed = _run(_state(_case(800.0)))
+    assert not collapsed["converged"] and "as warm as they get" in collapsed["status"]
 
 
 @pytest.mark.parametrize(("row", "options", "message"), [
