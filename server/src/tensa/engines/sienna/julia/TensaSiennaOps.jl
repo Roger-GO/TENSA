@@ -364,6 +364,13 @@ function _bus_shunts(sys)
     return sort!(out)
 end
 
+# PowerSimulations 0.34 looks at the range of a model's numbers before it solves it,
+# only to warn of one over 1e9, and its warning cannot be written: it is handed the
+# constraint with its index where it takes the constraint, throws a MethodError, and the
+# solve fails. A branch without a rating (5e5 pu, squared in an AC network) is such a
+# range, and so is a large case with small coefficients, so the look is left out.
+const CHECK_NUMERICAL_BOUNDS = false
+
 """
     dispatch_json(s::TS.Session; network_model, duals = false, voltage_limits_json = nothing) -> String
 
@@ -508,6 +515,7 @@ function _dispatch_json(
             horizon = Hour(1),
             name = "tensa_ed",
             store_variable_names = true,
+            check_numerical_bounds = CHECK_NUMERICAL_BOUNDS,
         )
         # Spec section 12: simulation files only under the session's scratch.
         built = PSI.build!(model; output_dir = dir)
@@ -906,6 +914,7 @@ function _uc_json(
             resolution = Minute(resolution_min),
             name = "tensa_uc",
             store_variable_names = true,
+            check_numerical_bounds = CHECK_NUMERICAL_BOUNDS,
         )
         # Spec section 12: simulation files only under the session's scratch.
         built = PSI.build!(model; output_dir = dir)
@@ -1267,6 +1276,7 @@ function _sim_json(
                     interval = Hour(24),
                     resolution = Hour(1),
                     store_variable_names = true,
+                    check_numerical_bounds = CHECK_NUMERICAL_BOUNDS,
                 ),
                 PSI.DecisionModel(
                     template_rt,
@@ -1277,6 +1287,7 @@ function _sim_json(
                     interval = Minute(15),
                     resolution = Minute(15),
                     store_variable_names = true,
+                    check_numerical_bounds = CHECK_NUMERICAL_BOUNDS,
                 ),
             ],
         )

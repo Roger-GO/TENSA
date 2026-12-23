@@ -445,7 +445,9 @@ put back what PowerSystems read differently from the file:
   branch PowerSystems holds as a transformer, which it keeps on the `from` end
   only: the `from` half in the primary shunt (`_set_primary_shunt!`), the
   `to` half on the arc's `to` bus as a `PSY.FixedAdmittance` named
-  `charging-<from>-<to>-<ckt>`;
+  `charging-<from>-<to>-<ckt>`; and `unrated` `[from, to, ckt]` takes the
+  rating PowerSystems makes up for a branch whose file gives none, out of the
+  voltage limits of its buses, off again (`UNRATED_PU`);
 - a MATPOWER row with a ratio of 0 and a phase shift is read as the phase
   shifter of ratio 1 it is (`_matpower_system`);
 - a PV bus with no generator in service is made a PQ bus
@@ -665,7 +667,13 @@ function _set_primary_shunt!(sys, br, y_system::ComplexF64)
     return nothing
 end
 
-# The file's ratios and line charging put back (decision 25).
+# The rating of a branch that has none, per unit: one no flow comes near. PowerSystems'
+# own value for it, twice this, does not last: whenever it checks a System it puts a
+# rating worked out of the line's impedance in its place.
+const UNRATED_PU = PSY.INFINITE_BOUND / 2
+
+# The file's ratios and line charging put back (decision 25), and the ratings it
+# does not give taken off.
 function _apply_corrections!(sys, corrections, applied, notes)
     obj = JSON3.read(corrections)
     PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
@@ -695,6 +703,15 @@ function _apply_corrections!(sys, corrections, applied, notes)
             elseif abs(tap - 1.0) > 1e-9
                 _note!(notes, "branch $(PSY.get_name(br)) is a $(nameof(typeof(br))), which has no ratio; the file's ratio $(tap) is not applied")
             end
+        end
+        for entry in get(obj, :unrated, [])
+            from_bus, to_bus, ckt = Int(entry[1]), Int(entry[2]), String(string(entry[3]))
+            br = _find_branch(sys, from_bus, to_bus, ckt)
+            if br === nothing
+                _note!(notes, "branch $(from_bus)-$(to_bus) circuit $(ckt) has no rating in the file, and the System does not hold it")
+                continue
+            end
+            PSY.set_rating!(br, UNRATED_PU)
         end
         for entry in get(obj, :line_charging, [])
             from_bus, to_bus, ckt = Int(entry[1]), Int(entry[2]), String(string(entry[3]))

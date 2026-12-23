@@ -23,14 +23,14 @@ def _andes_case(name: str) -> Path:
     return Path(andes.__file__).parent / "cases" / "kundur" / name
 
 
-def _build() -> tuple:
+def _build(corrections: dict | None = None) -> tuple:
     topology = json.loads((SAMPLES / "kundur.topology.json").read_text())
     report = json.loads((SAMPLES / "kundur.report.json").read_text())
     case_path = _andes_case("kundur.raw")
     identity = read_identity(case_path)
     book = assign_sienna_keys(topology, identity, KeyBook())
     document = build_case_document(
-        topology, report, None, identity, book, case_path, None
+        topology, report, corrections, identity, book, case_path, None
     )
     return document, topology, book
 
@@ -79,14 +79,14 @@ def test_branch_buckets_follow_the_json_kind_not_the_andes_rule() -> None:
     assert all(record.tap == 1.0 for record in document.transformers)
 
 
-def test_rate_a_is_the_files_rating_not_the_invented_one() -> None:
-    document, topology, _book = _build()
-    # The corrections document is None here, so the JSON's rate_mva is used;
-    # with one, file_ratings wins. The JSON's rates are PowerSystems' invented
-    # ones (kundur.raw gives no branch a rating), thousands of MVA.
-    by_key = {record.key: record for record in document.lines}
-    line = by_key["branch:5-6-1"]
-    assert line.rate_a_mva == pytest.approx(2407.995106993262)
+def test_rate_a_is_the_files_rating_not_the_one_the_system_holds() -> None:
+    # kundur.raw gives no branch a rating, and the System holds one no flow comes
+    # near, which must not be read as a rating of the case.
+    corrections = json.loads((SAMPLES / "kundur.corrections.json").read_text())
+    document, topology, _book = _build(corrections)
+    assert all(row["rate_mva"] > 1e7 for row in topology["branches"])
+    assert all(record.rate_a_mva == 0.0 for record in document.lines)
+    assert all(record.rate_a_mva == 0.0 for record in document.transformers)
 
 
 def test_transformer_voltages_come_from_the_buses() -> None:
