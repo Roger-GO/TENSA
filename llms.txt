@@ -117,7 +117,7 @@ Dispatch:        POST /sessions/{id}/dispatch  (Sienna only; body {"network_mode
                  unit's constant term c0 included), objective_per_h (the solver's objective: the gencost curves
                  are read in $ of MW and the one period has no ramp limits, but the constant terms are left out)
                  and fixed_per_h (the sum of the c0, the difference between the two), generators keyed by neutral key gen:<bus>-<id> each with p_mw, bus, id and idx,
-                 slacks (every slack variable past 1e-6 MW), duals only when asked, parameters and expressions
+                 slacks (every slack variable past 1e-6 MW), duals and prices_usd_mwh (keyed bus:<number>) only when asked, flows_mw (dc), parameters and expressions
                  as PowerSimulations names them; ac (the full AC power flow equations, solved with Ipopt) also
                  returns buses (v_pu and angle_rad, keyed bus:<number>), each generator's q_mvar, branches
                  (p_from_mw, q_from_mvar, p_to_mw, q_to_mvar and the losses, keyed branch:<from>-<to>-<ckt>) and

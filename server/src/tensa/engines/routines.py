@@ -455,7 +455,8 @@ ROUTINES: tuple[Routine, ...] = (
     ),
     Routine(
         "emt", "Electromagnetic transients", "Dynamics", ("veragrid",), ("network", "machine-impedance"),
-        "The waveforms of the phases through a fault or a switching.",
+        "The waveforms of the phases, at rest or through a three-phase fault. Meant for small systems: a "
+        "network of a hundred buses or more takes many minutes and gigabytes of memory.",
         options=(
             Option("t_end", "End time", "number", "s", default=0.1, minimum=1e-4),
             Option("step", "Step", "number", "s", default=2e-5, minimum=1e-9),
