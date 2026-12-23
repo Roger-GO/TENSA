@@ -44,6 +44,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
  */
 export type JobKind =
   // routines
+  | 'analysis'
   | 'pflow'
   | 'tds-batch'
   | 'tds-stream'
@@ -163,15 +164,17 @@ export const MAX_TERMINAL = 100;
 export const LOCAL_ID_PREFIX = 'local:';
 
 /**
- * Long-running STREAMING kinds that legitimately stay in-flight for the whole
- * run (a TDS integration or a parameter sweep can run far longer than any
+ * Long-running kinds that legitimately stay in-flight for the whole run (a TDS
+ * integration, a parameter sweep or an analysis on chosen engines can run far longer than any
  * fixed timeout) and so are EXCLUDED from the staleness sweep. Their terminal
- * state arrives over the dedicated TDS / sweep streams, not the invoke path.
+ * state arrives over the dedicated TDS / sweep streams, or with the answer of
+ * the analysis.
  * Everything NOT in this set is an invoke-backed op whose terminal event must
  * arrive promptly — if it hasn't by ``STALE_INFLIGHT_THRESHOLD_S`` the sweep
  * marks it failed (see ``sweepStaleJobs``).
  */
 export const STREAMING_KINDS: ReadonlySet<JobKind> = new Set<JobKind>([
+  'analysis',
   'tds-stream',
   'tds-batch',
   'sweep',

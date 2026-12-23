@@ -255,6 +255,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sessions/{session_id}/fidelity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the elements of the loaded case whose fidelity is not exact.
+         * @description The fidelity report of the loaded case (spec section 8): one entry per
+         *     dynamic model whose state is not ``exact`` for the session's engine, plus
+         *     one per record the engine dropped on load, sorted by key. ANDES is the
+         *     reference engine, so an ANDES session whose dynamics are all common models
+         *     answers an empty list.
+         */
+        get: operations["getSessionFidelity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sessions/{session_id}/pflow": {
         parameters: {
             query?: never;
@@ -290,6 +314,97 @@ export interface paths {
         get: operations["getOperatingPoint"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{session_id}/dispatch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Solve the one-period economic dispatch of the loaded case (Sienna only).
+         * @description Solve the one-period economic dispatch of the loaded case of a Sienna
+         *     session, with PowerSimulations: on a deep copy of the system every load is
+         *     given a one-step forecast, the ramp limits are taken off (one period has
+         *     nothing to ramp from), and the cost curves are labelled as natural units
+         *     so the objective is the true cost in $/h of power in MW; the answer
+         *     carries the solver's objective and the cost recomputed from the dispatch
+         *     and the file's own gencost coefficients, which agree. The linear models
+         *     solve with HiGHS. With network_model ac the model holds the full AC power
+         *     flow equations and is solved with Ipopt, and the answer also carries the
+         *     bus voltages and angles, the generator reactive powers, the branch flows
+         *     at both ends and the losses. The generators are keyed by their neutral
+         *     key, and every slack variable past 1e-6 MW is reported. Duals are read
+         *     back only when asked for.
+         */
+        post: operations["runDispatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{session_id}/uc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Solve the unit commitment of the loaded case (Sienna only).
+         * @description Solve the unit commitment of the loaded case of a Sienna session, with
+         *     PowerSimulations: on a deep copy of the system every generator starts off
+         *     (so a generator on in the first period pays its start-up), every load is
+         *     given the request's profile as one forecast over the horizon, the cost
+         *     curves are labelled as natural units so the objective is the true cost in
+         *     $, and a ramp limit of 0 from the file (no data) becomes no limit. The
+         *     answer lists, per period, each generator's on/off and MW, the cost split
+         *     into energy, start-up and fixed, the solver's objective beside the cost
+         *     recomputed from the file's own gencost coefficients, and every slack
+         *     variable past 1e-6 MW. The generators are keyed by their neutral key.
+         */
+        post: operations["runUnitCommitment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{session_id}/sim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run the day-ahead unit commitment and real-time dispatch of the loaded case (Sienna only).
+         * @description Run the two-stage simulation of the loaded case of a Sienna session,
+         *     with PowerSimulations: a day-ahead unit commitment at hourly resolution
+         *     over the day (every generator starting off, so one on in the first hour
+         *     pays its start-up), then a real-time economic dispatch at 15 minutes held
+         *     to that commitment through a SemiContinuousFeedforward, one simulation
+         *     step over the day. The request's load profile is the time series of every
+         *     load, held constant within each hour for the real-time stage. The answer
+         *     lists, per stage and per period, each generator's on/off (day-ahead) and
+         *     MW, the cost of each stage recomputed from its dispatch and the file's
+         *     own gencost coefficients, and every slack variable past 1e-6 MW. The
+         *     generators are keyed by their neutral key.
+         */
+        post: operations["runSim"];
         delete?: never;
         options?: never;
         head?: never;
@@ -780,6 +895,93 @@ export interface paths {
          *     two documents disagree about what the number is.
          */
         post: operations["compareResults"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/studies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run one study on several engines and compare the results documents.
+         * @description Run one study on each named engine, one after the other, and compare
+         *     each engine's results document against the first engine's that ran. An
+         *     engine whose op table lacks the study's routine answers its refusal beside
+         *     the others' results, and no session is made for it.
+         */
+        post: operations["runStudy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{session_id}/analyses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List every analysis, its readiness and the engines that can run it.
+         * @description Read the home worker's case document; no exchange is written for a listing.
+         */
+        get: operations["listAnalyses"];
+        put?: never;
+        /**
+         * Run one analysis on several side-session engines and compare their answers.
+         * @description Write one exchange on the home worker, then run all side engines at once.
+         */
+        post: operations["runAnalyses"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/export-formats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The formats a case can be exported to, and which engines read each.
+         * @description Every format, those this installation cannot write with the reason.
+         */
+        get: operations["listExportFormats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{session_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write the open case to the workspace in the format of any engine.
+         * @description The open case stays as it is, its edits included, which the files hold.
+         */
+        post: operations["exportCase"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2046,6 +2248,301 @@ export interface components {
             params: string[];
         };
         /**
+         * AnalysisEngine
+         * @description One engine's availability and private options for an analysis.
+         */
+        AnalysisEngine: {
+            /**
+             * Engine
+             * @description The engine's registry name.
+             */
+            engine: string;
+            /**
+             * Available
+             * @description Whether this server can start the engine and has the study.
+             */
+            available: boolean;
+            /**
+             * Reason
+             * @description Why it is unavailable, including an install command when relevant.
+             */
+            reason: string | null;
+            /**
+             * Options
+             * @description Options only this engine takes.
+             */
+            options: components["schemas"]["AnalysisOption"][];
+        };
+        /**
+         * AnalysisListEntry
+         * @description The listing of one analysis, independent of any engine implementation.
+         */
+        AnalysisListEntry: {
+            /**
+             * Routine
+             * @description The routine's wire name.
+             */
+            routine: string;
+            /**
+             * Label
+             * @description The routine's human-readable label.
+             */
+            label: string;
+            /**
+             * Group
+             * @description The group the run controls show it under.
+             */
+            group: string;
+            /**
+             * Description
+             * @description What the analysis calculates.
+             */
+            description: string;
+            /**
+             * Study
+             * @description Whether it runs through run_routine.
+             */
+            study: boolean;
+            /**
+             * Ready
+             * @description Whether the loaded case meets every requirement.
+             */
+            ready: boolean;
+            /**
+             * Missing
+             * @description Unmet requirements; empty when ready.
+             */
+            missing: components["schemas"]["AnalysisMissing"][];
+            /**
+             * Comparable
+             * @description Whether two engines' answers can be compared.
+             */
+            comparable: boolean;
+            /**
+             * Options
+             * @description Options accepted by every listed engine.
+             */
+            options: components["schemas"]["AnalysisOption"][];
+            /**
+             * Engines
+             * @description The engines in the analysis table's order.
+             */
+            engines: components["schemas"]["AnalysisEngine"][];
+            /**
+             * Summary
+             * @description Summary columns of a study; empty otherwise.
+             */
+            summary: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Tables
+             * @description Result tables of a study; empty otherwise.
+             */
+            tables: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Curves
+             * @description Curve declarations of a study; empty otherwise.
+             */
+            curves: {
+                [key: string]: unknown;
+            }[];
+        };
+        /**
+         * AnalysisListResponse
+         * @description The answer of GET /sessions/{id}/analyses.
+         */
+        AnalysisListResponse: {
+            /**
+             * Analyses
+             * @description Every analysis, in contract table order.
+             */
+            analyses: components["schemas"]["AnalysisListEntry"][];
+        };
+        /**
+         * AnalysisMissing
+         * @description One case requirement that is not met.
+         */
+        AnalysisMissing: {
+            /**
+             * Need
+             * @description The requirement's name.
+             */
+            need: string;
+            /**
+             * Detail
+             * @description What the case lacks and how to add it.
+             */
+            detail: string;
+        };
+        /**
+         * AnalysisOption
+         * @description One option a client can draw a form control from.
+         */
+        AnalysisOption: {
+            /**
+             * Name
+             * @description The option's wire name.
+             */
+            name: string;
+            /**
+             * Label
+             * @description The option's human-readable label.
+             */
+            label: string;
+            /**
+             * Kind
+             * @description The control kind, from OptionKind.
+             */
+            kind: string;
+            /**
+             * Unit
+             * @description The unit, empty when the value has none.
+             */
+            unit: string;
+            /**
+             * Default
+             * @description The value used when the option is omitted.
+             */
+            default: unknown;
+            /**
+             * Required
+             * @description Whether the caller must supply a value.
+             */
+            required: boolean;
+            /**
+             * Minimum
+             * @description The inclusive lower bound, when there is one.
+             */
+            minimum: number | null;
+            /**
+             * Maximum
+             * @description The inclusive upper bound, when there is one.
+             */
+            maximum: number | null;
+            /**
+             * Choices
+             * @description The allowed values of a choice option.
+             */
+            choices: string[];
+            /**
+             * Help
+             * @description What the option changes and what omission means.
+             */
+            help: string;
+            /**
+             * Columns
+             * @description The columns of a rows option.
+             */
+            columns: {
+                [key: string]: unknown;
+            }[];
+        };
+        /**
+         * AnalysisOutcome
+         * @description One engine's result or problem.
+         */
+        AnalysisOutcome: {
+            /**
+             * Engine
+             * @description The engine's registry name.
+             */
+            engine: string;
+            /**
+             * Ran
+             * @description Whether the engine produced a results document.
+             */
+            ran: boolean;
+            /**
+             * Seconds
+             * @description Wall-clock seconds spent on this outcome.
+             */
+            seconds: number;
+            /** @description The results document, or null on failure. */
+            document: components["schemas"]["ResultsDocument"] | null;
+            /**
+             * Problem
+             * @description The failure's status, category, detail and recovery, or null on success.
+             */
+            problem: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Notes
+             * @description Everything the exchange or run could not represent.
+             */
+            notes: string[];
+        };
+        /**
+         * AnalysisRunRequest
+         * @description The body of POST /sessions/{id}/analyses.
+         */
+        AnalysisRunRequest: {
+            /**
+             * Routine
+             * @description The analysis to run.
+             */
+            routine: string;
+            /**
+             * Engines
+             * @description Engines to run, in outcome order.
+             */
+            engines: string[];
+            /**
+             * Options
+             * @description Options common to every engine.
+             */
+            options?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Engine Options
+             * @description Options for one named engine.
+             */
+            engine_options?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /**
+             * Load Model
+             * @description The load model of an eigenvalue or time-domain run.
+             */
+            load_model?: ("impedance" | "power") | null;
+            /**
+             * Disturbances
+             * @description What acts in a time-domain run; null keeps the open case's events and disturbances.
+             */
+            disturbances?: components["schemas"]["Disturbance"][] | null;
+            /** @description Tolerances of the comparisons. */
+            tolerances?: components["schemas"]["Tolerances"];
+        };
+        /**
+         * AnalysisRunResponse
+         * @description The answer of POST /sessions/{id}/analyses.
+         */
+        AnalysisRunResponse: {
+            /**
+             * Routine
+             * @description The routine that ran.
+             */
+            routine: string;
+            /**
+             * Outcomes
+             * @description One outcome per requested engine, in request order.
+             */
+            outcomes: components["schemas"]["AnalysisOutcome"][];
+            /**
+             * Comparisons
+             * @description Each running outcome after the first compared with the first that ran.
+             */
+            comparisons: {
+                [key: string]: unknown;
+            }[];
+        };
+        /**
          * BlankSystemResponse
          * @description Response body for ``POST /sessions/{id}/blank`` (201).
          *
@@ -2060,6 +2557,7 @@ export interface components {
         Body_importBundle: {
             /**
              * File
+             * Format: binary
              * @description Reproducibility bundle ``.zip`` (the same format produced by ``POST /api/sessions/{id}/bundle/export``).
              */
             file: string;
@@ -2086,6 +2584,7 @@ export interface components {
         Body_uploadProfile: {
             /**
              * File
+             * Format: binary
              * @description CSV or XLSX file. CSV inputs are transcoded to xlsx (single sheet named ``profile``) for uniformity with ANDES's preferred input format.
              */
             file: string;
@@ -2356,6 +2855,16 @@ export interface components {
              */
             angle_deg?: number | null;
             /**
+             * V Max Pu
+             * @description The upper voltage limit the case gives, per unit of vn_kv; null when it gives none.
+             */
+            v_max_pu?: number | null;
+            /**
+             * V Min Pu
+             * @description The lower voltage limit the case gives, per unit of vn_kv; null when it gives none.
+             */
+            v_min_pu?: number | null;
+            /**
              * Area
              * @description The area number, when the case has one.
              */
@@ -2441,6 +2950,8 @@ export interface components {
              * @description The dynamic models of the generating units.
              */
             dynamics?: components["schemas"]["DynamicRecord"][];
+            /** @description The time series the case carries; null when it carries none. */
+            series?: components["schemas"]["CaseSeries"] | null;
             /**
              * Events
              * @description What the case file says happens in time, as neutral events.
@@ -2520,6 +3031,24 @@ export interface components {
              * @description Alter only: the operand applied via ``method``.
              */
             amount?: number | null;
+        };
+        /**
+         * CaseSeries
+         * @description The time series of a case or a study: load profiles over one horizon.
+         *     The horizon's length is the longest profile's; a shorter profile's last
+         *     factor holds to the end.
+         */
+        CaseSeries: {
+            /**
+             * Start
+             * @description The horizon's start as an ISO 8601 date-time; null means the engine's default (the Sienna adapter uses 2026-01-01T00:00:00, the date its dispatch already uses).
+             */
+            start?: string | null;
+            /**
+             * Load
+             * @description The load profiles; at most one with applies_to "*".
+             */
+            load?: components["schemas"]["SeriesProfile"][];
         };
         /** CaseSize */
         CaseSize: {
@@ -2857,6 +3386,12 @@ export interface components {
              * @description Per-series problems (times that run backwards, too few samples, no overlap); one bad series does not fail the request.
              */
             errors: string[];
+            /** @description The OPF comparison, when both sides have one. */
+            opf?: components["schemas"]["OpfComparisonOut"] | null;
+            /** @description The short-circuit comparison, when both sides have one. */
+            short_circuit?: components["schemas"]["ShortCircuitComparisonOut"] | null;
+            /** @description The matrix comparison, when both sides have one. */
+            matrix?: components["schemas"]["MatrixComparisonOut"] | null;
         };
         /**
          * ComplexNumberModel
@@ -2982,7 +3517,7 @@ export interface components {
              * @description Which builder the result goes through.
              * @enum {string}
              */
-            kind: "pflow" | "tds" | "eig";
+            kind: "pflow" | "tds" | "eig" | "dispatch";
             /**
              * Engine
              * @description The engine that produced the result (``andes``, ``sienna``).
@@ -3039,6 +3574,44 @@ export interface components {
              * @description What the answer does not say in the document, such as a truncated result.
              */
             notes?: string[];
+        };
+        /**
+         * CostCurveRecord
+         * @description One generator's variable cost, as the case file gives it.
+         *
+         *     A MATPOWER gencost model 2 row is a polynomial; model 1 is a piecewise
+         *     linear curve. The numbers are the file's own, in $/MW^n h and $/h on the
+         *     system MVA base, never converted: PowerSystems reads them labelled
+         *     DEVICE_BASE and the dispatch relabels them NATURAL_UNITS, so the document
+         *     holds what the file holds.
+         */
+        CostCurveRecord: {
+            /**
+             * Kind
+             * @description polynomial for a MATPOWER gencost model 2 row, piecewise for model 1.
+             * @enum {string}
+             */
+            kind: "polynomial" | "piecewise";
+            /**
+             * Coefficients
+             * @description For polynomial: the coefficients highest degree first, as the gencost row lists them (a, b, c for a quadratic a*P^2 + b*P + c, in $/MW^2h, $/MWh, $/h).
+             */
+            coefficients?: number[] | null;
+            /**
+             * Points
+             * @description For piecewise: the (MW, $/h) points in the row's order, each a two-element list.
+             */
+            points?: number[][] | null;
+            /**
+             * Startup Usd
+             * @description The start-up cost, in $ (the gencost row's second column).
+             */
+            startup_usd?: number | null;
+            /**
+             * Shutdown Usd
+             * @description The shut-down cost, in $ (the gencost row's third column).
+             */
+            shutdown_usd?: number | null;
         };
         /**
          * CpfGeneratorIncrease
@@ -3643,6 +4216,385 @@ export interface components {
             name?: string | null;
         };
         /**
+         * DispatchBranchSchema
+         * @description One branch of an AC dispatch: flows at both ends and the losses.
+         */
+        DispatchBranchSchema: {
+            /**
+             * From Bus
+             * @description The number of the from bus.
+             */
+            from_bus: number;
+            /**
+             * To Bus
+             * @description The number of the to bus.
+             */
+            to_bus: number;
+            /**
+             * Ckt
+             * @description The branch's circuit id, from its key.
+             */
+            ckt: string;
+            /**
+             * P From Mw
+             * @description Active power into the branch at its from end, in MW.
+             */
+            p_from_mw: number;
+            /**
+             * Q From Mvar
+             * @description Reactive power into the branch at its from end, in MVAr.
+             */
+            q_from_mvar: number;
+            /**
+             * P To Mw
+             * @description Active power into the branch at its to end, in MW.
+             */
+            p_to_mw: number;
+            /**
+             * Q To Mvar
+             * @description Reactive power into the branch at its to end, in MVAr.
+             */
+            q_to_mvar: number;
+            /**
+             * Losses Mw
+             * @description The branch's active losses, p_from_mw + p_to_mw, in MW.
+             */
+            losses_mw: number;
+            /**
+             * Losses Mvar
+             * @description The branch's reactive losses, q_from_mvar + q_to_mvar, in MVAr.
+             */
+            losses_mvar: number;
+            /**
+             * Idx
+             * @description The PowerSystems component name of the branch (the engine's handle).
+             */
+            idx: string;
+        };
+        /**
+         * DispatchBusSchema
+         * @description One bus of an AC dispatch.
+         */
+        DispatchBusSchema: {
+            /**
+             * V Pu
+             * @description The bus voltage magnitude, in per unit.
+             */
+            v_pu: number;
+            /**
+             * Bus
+             * @description The bus number.
+             */
+            bus: number;
+            /**
+             * Angle Rad
+             * @description The bus voltage angle, in radians.
+             */
+            angle_rad: number;
+            /**
+             * Idx
+             * @description The PowerSystems component name of the bus (the engine's handle).
+             */
+            idx: string;
+        };
+        /**
+         * DispatchDualRowSchema
+         * @description One row of a dual variable.
+         */
+        DispatchDualRowSchema: {
+            /**
+             * Element
+             * @description The element the row is for, as PowerSimulations names it.
+             */
+            element: string;
+            /**
+             * Value
+             * @description The dual value of the row.
+             */
+            value: number;
+        };
+        /**
+         * DispatchDualSchema
+         * @description One dual variable of the dispatch, read back when duals was true.
+         */
+        DispatchDualSchema: {
+            /**
+             * Name
+             * @description The dual variable's name, as PowerSimulations names it.
+             */
+            name: string;
+            /**
+             * Rows
+             * @description The dual's rows.
+             */
+            rows: components["schemas"]["DispatchDualRowSchema"][];
+        };
+        /**
+         * DispatchGeneratorSchema
+         * @description One dispatched generator.
+         */
+        DispatchGeneratorSchema: {
+            /**
+             * P Mw
+             * @description The dispatched active power, in MW.
+             */
+            p_mw: number;
+            /**
+             * Bus
+             * @description The number of the bus the generator is on.
+             */
+            bus: number;
+            /**
+             * Id
+             * @description The generator's id on its bus, from its key; for a generator the key book does not hold, the one the engine reads off its name.
+             */
+            id: string;
+            /**
+             * Idx
+             * @description The PowerSystems component name of the generator (the engine's handle).
+             */
+            idx: string;
+            /**
+             * Q Mvar
+             * @description The dispatched reactive power, in MVAr; present only for the ac network model.
+             */
+            q_mvar?: number | null;
+        };
+        /**
+         * DispatchRequest
+         * @description The body of ``POST /sessions/{id}/dispatch``.
+         */
+        DispatchRequest: {
+            /**
+             * Network Model
+             * @description The network model of the dispatch: copper_plate (no network), dc, ptdf or ac (the full AC power flow equations, solved with Ipopt).
+             * @enum {string}
+             */
+            network_model: "copper_plate" | "dc" | "ptdf" | "ac";
+            /**
+             * Duals
+             * @description Read the dual variables back and list them in the answer. The copper plate model has none; dc and ptdf may.
+             * @default false
+             */
+            duals: boolean;
+        };
+        /**
+         * DispatchResponse
+         * @description The result of a one-period economic dispatch of a Sienna session.
+         */
+        DispatchResponse: {
+            /**
+             * Status
+             * @description completed when the dispatch solved.
+             */
+            status: string;
+            /**
+             * Engine
+             * @description The engine that ran the dispatch: sienna.
+             */
+            engine: string;
+            /**
+             * Network Model
+             * @description The network model the dispatch used.
+             */
+            network_model: string;
+            /**
+             * Objective Per H
+             * @description The solver's objective, in $/h: the cost curves are labelled as natural units before the model is built, so the objective is the cost of the dispatch with power in MW. It has no gencost constant term: PowerSystems keeps that term apart from the curve and PowerSimulations' dispatch does not charge it, so objective_per_h + fixed_per_h = objective_check_per_h.
+             */
+            objective_per_h: number;
+            /**
+             * Objective Check Per H
+             * @description The cost of the dispatch as MATPOWER counts it, in $/h: a*P^2 + b*P + c0 of every dispatched generator, recomputed from the dispatch in MW and the case file's own gencost coefficients, the constant term c0 included for every unit (every available unit is on in a dispatch).
+             */
+            objective_check_per_h: number;
+            /**
+             * Fixed Per H
+             * @description The sum of the gencost constant terms c0 of the dispatched generators, in $/h: what objective_check_per_h holds and objective_per_h does not.
+             */
+            fixed_per_h: number;
+            /**
+             * Base Mva
+             * @description The system MVA base.
+             */
+            base_mva: number;
+            /**
+             * Total Load Mw
+             * @description The total load of the case, in MW.
+             */
+            total_load_mw: number;
+            /**
+             * Total Dispatch Mw
+             * @description The sum of the dispatched generator powers, in MW.
+             */
+            total_dispatch_mw: number;
+            /**
+             * Generators
+             * @description The dispatched generators, keyed by the neutral key (gen:<bus>-<id>), each with its MW, bus, id and idx, and its MVAr for the ac network model.
+             */
+            generators: {
+                [key: string]: components["schemas"]["DispatchGeneratorSchema"];
+            };
+            /**
+             * Buses
+             * @description The bus voltages and angles, keyed by the neutral key (bus:<number>); present only for the ac network model.
+             */
+            buses?: {
+                [key: string]: components["schemas"]["DispatchBusSchema"];
+            };
+            /**
+             * Branches
+             * @description The branch flows at both ends and the losses, keyed by the neutral key (branch:<from>-<to>-<ckt>); present only for the ac network model.
+             */
+            branches?: {
+                [key: string]: components["schemas"]["DispatchBranchSchema"];
+            };
+            /**
+             * Total Losses Mw
+             * @description The total active losses, in MW; present only for the ac network model.
+             */
+            total_losses_mw?: number | null;
+            /**
+             * Duals
+             * @description The dual variables, when the request asked for them; empty otherwise.
+             */
+            duals: components["schemas"]["DispatchDualSchema"][];
+            /**
+             * Slacks
+             * @description Every slack variable whose value is past 1e-6 MW; empty when all are zero.
+             */
+            slacks: components["schemas"]["DispatchSlackSchema"][];
+            /**
+             * Parameters
+             * @description The parameter names of the optimization model, as PowerSimulations names them.
+             */
+            parameters: string[];
+            /**
+             * Expressions
+             * @description The expression names of the optimization model, as PowerSimulations names them.
+             */
+            expressions: string[];
+            /**
+             * Keys
+             * @description The keys lookup: under "generator", "bus" and "branch", the PowerSystems component name of each element of the answer mapped to its neutral key.
+             */
+            keys: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
+            /**
+             * Notes
+             * @description What the Julia side logged at warning level and above while the dispatch ran.
+             */
+            notes: string[];
+            /**
+             * Extra
+             * @description Reserved; absent.
+             */
+            extra?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * DispatchSlackSchema
+         * @description One slack variable whose value is not zero (past 1e-6 MW).
+         */
+        DispatchSlackSchema: {
+            /**
+             * Variable
+             * @description The slack variable's name, as PowerSimulations names it.
+             */
+            variable: string;
+            /**
+             * Element
+             * @description The element the slack is on, as PowerSimulations names it.
+             */
+            element: string;
+            /**
+             * Value
+             * @description The slack's value, in MW.
+             */
+            value: number;
+        };
+        /**
+         * Disturbance
+         * @description One disturbance of a study (section 6.4).
+         */
+        Disturbance: {
+            /**
+             * Kind
+             * @description What happens.
+             * @enum {string}
+             */
+            kind: "branch_trip" | "branch_close" | "bus_fault" | "gen_trip" | "load_step" | "setpoint" | "set";
+            /**
+             * Target
+             * @description The key it acts on; ``bus_fault`` uses ``bus``.
+             */
+            target?: string | null;
+            /**
+             * Bus
+             * @description The bus key of a ``bus_fault``.
+             */
+            bus?: string | null;
+            /**
+             * T
+             * @description When it happens, in seconds.
+             */
+            t?: number | null;
+            /**
+             * T On
+             * @description When a fault is applied, in seconds.
+             */
+            t_on?: number | null;
+            /**
+             * T Clear
+             * @description When a fault is cleared, in seconds.
+             */
+            t_clear?: number | null;
+            /**
+             * R Pu
+             * @description Fault resistance, per unit.
+             */
+            r_pu?: number | null;
+            /**
+             * X Pu
+             * @description Fault reactance, per unit.
+             */
+            x_pu?: number | null;
+            /**
+             * P Mw
+             * @description Active power of a load step, in MW.
+             */
+            p_mw?: number | null;
+            /**
+             * Q Mvar
+             * @description Reactive power of a load step, in MVAr.
+             */
+            q_mvar?: number | null;
+            /**
+             * Signal
+             * @description The reference a setpoint changes.
+             */
+            signal?: ("p_ref" | "v_ref" | "q_ref" | "omega_ref") | null;
+            /**
+             * Param
+             * @description The parameter a ``set`` changes.
+             */
+            param?: string | null;
+            /**
+             * Value
+             * @description The value a setpoint or a ``set`` takes. ``p_ref`` and ``q_ref`` are per unit of the system base, ``v_ref`` of the bus voltage. An engine's own reference may hold a steady error, so a step (``method`` ``+``) is what two engines can be compared on.
+             */
+            value?: number | null;
+            /**
+             * Method
+             * @description How a ``set`` applies its value; left out, the value replaces the old one.
+             */
+            method?: ("=" | "+" | "-" | "*" | "/") | null;
+        };
+        /**
          * DisturbanceAck
          * @description One entry in the response to ``POST /sessions/{id}/disturbances``.
          */
@@ -3720,6 +4672,17 @@ export interface components {
              * @description The largest command, in MW, discharging or charging. ``null`` uses the device's own limit: the smaller of its power limit ``pmx`` and its current limit ``ialim``.
              */
             p_max?: number | null;
+        };
+        /**
+         * DynamicBranchSpec
+         * @description One branch to simulate dynamically (PSID's ``DynamicBranch``).
+         */
+        DynamicBranchSpec: {
+            /**
+             * Target
+             * @description A branch key, ``branch:<from>-<to>-<ckt>``.
+             */
+            target: string;
         };
         /**
          * DynamicRecord
@@ -4141,7 +5104,7 @@ export interface components {
         EngineBlock: {
             /**
              * Name
-             * @description The engine's registry name: ``andes`` or ``sienna``.
+             * @description The engine's registry name.
              */
             name: string;
             /**
@@ -4159,9 +5122,14 @@ export interface components {
         EngineCapabilities: {
             /**
              * Name
-             * @description The engine's name (``andes``, ``sienna``).
+             * @description The engine's name (``andes``, ``sienna``, ``pandapower``, ``veragrid``).
              */
             name: string;
+            /**
+             * Home
+             * @description Whether the engine opens case files and holds a session's editable case.
+             */
+            home: boolean;
             /**
              * Available
              * @description Whether this build can start a session for the engine.
@@ -4232,6 +5200,39 @@ export interface components {
              * @description Every engine the server knows, available or not, in a fixed order.
              */
             engines: components["schemas"]["EngineCapabilities"][];
+        };
+        /**
+         * EngineStudyOutcome
+         * @description What one engine did with the study: its results document, or the
+         *     problem document of its refusal.
+         */
+        EngineStudyOutcome: {
+            /**
+             * Engine
+             * @description The engine's registry name.
+             */
+            engine: string;
+            /**
+             * Ran
+             * @description Whether the engine ran the study.
+             */
+            ran: boolean;
+            /** @description The results document; null when refused. */
+            document?: components["schemas"]["ResultsDocument"] | null;
+            /**
+             * Problem
+             * @description The problem document of the refusal (status 409, category engine_unsupported); null when run.
+             */
+            problem?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Raw
+             * @description The engine's own answer for a routine the results document has no table for yet (matrices, dispatch).
+             */
+            raw?: {
+                [key: string]: unknown;
+            } | null;
         };
         /**
          * ExampleList
@@ -4334,6 +5335,101 @@ export interface components {
              * @description Whether every file the case copies can be found: in the installed ANDES, or in this package. ``false`` for a case that has no file (``external``), and for an ANDES case the installed release does not hold.
              */
             available: boolean;
+        };
+        /**
+         * ExportCaseRequest
+         * @description Body of ``POST /sessions/{id}/export``.
+         */
+        ExportCaseRequest: {
+            /**
+             * Format
+             * @description A format of ``GET /export-formats``.
+             */
+            format: string;
+            /**
+             * Filename
+             * @description Where to write in the workspace. The extension is added when it is left out; a format of two files writes the second beside the first.
+             */
+            filename: string;
+            /**
+             * Overwrite
+             * @description Replace files that are there already.
+             * @default false
+             */
+            overwrite: boolean;
+        };
+        /**
+         * ExportCaseResponse
+         * @description Response of ``POST /sessions/{id}/export``.
+         */
+        ExportCaseResponse: {
+            /**
+             * Files
+             * @description The files written, relative to the workspace.
+             */
+            files: string[];
+            /**
+             * Notes
+             * @description What of this case the files do not hold as it was.
+             */
+            notes: string[];
+        };
+        /**
+         * ExportFormatOut
+         * @description One format a case can be written in.
+         */
+        ExportFormatOut: {
+            /**
+             * Format
+             * @description The format's name, as an export request gives it.
+             */
+            format: string;
+            /**
+             * Label
+             * @description The format's name for a reader.
+             */
+            label: string;
+            /**
+             * Extensions
+             * @description The files' extensions, one for each file.
+             */
+            extensions: string[];
+            /**
+             * Read By
+             * @description The engines that open the file.
+             */
+            read_by: string[];
+            /**
+             * Available
+             * @description Whether this installation can write it.
+             */
+            available: boolean;
+            /**
+             * Reason
+             * @description Why it cannot, with what to install; null when it can.
+             */
+            reason: string | null;
+            /**
+             * Keeps
+             * @description What of a case the files hold.
+             */
+            keeps: string[];
+            /**
+             * Leaves Out
+             * @description What of a case they have no place for.
+             */
+            leaves_out: string[];
+        };
+        /**
+         * ExportFormatsResponse
+         * @description Response of ``GET /export-formats``.
+         */
+        ExportFormatsResponse: {
+            /**
+             * Formats
+             * @description Every format, in a fixed order.
+             */
+            formats: components["schemas"]["ExportFormatOut"][];
         };
         /**
          * ExternalResultsResponse
@@ -4508,6 +5604,113 @@ export interface components {
             hold: number;
         };
         /**
+         * FidelityEntry
+         * @description One element of the loaded case whose fidelity is not exact.
+         */
+        FidelityEntry: {
+            /**
+             * Key
+             * @description The element's key, as GET /sessions/{id}/keys gives it.
+             */
+            key: string;
+            /**
+             * Model
+             * @description The TENSA kind of the dynamic model, e.g. TGOV1.
+             */
+            model: string;
+            /**
+             * State
+             * @description The fidelity state: known-difference:<id>, unverified or unsupported. Elements that are exact are not listed.
+             */
+            state: string;
+            /**
+             * Handling
+             * @description Only on an unsupported entry: what the adapter did, dropped.
+             */
+            handling?: string | null;
+            /**
+             * Reason
+             * @description Only on an unsupported entry: why the engine cannot hold the model.
+             */
+            reason?: string | null;
+            /**
+             * Detail
+             * @description Only on a known-difference entry: the register entry's summary.
+             */
+            detail?: string | null;
+        };
+        /**
+         * FidelityReport
+         * @description The elements of the loaded case whose fidelity is not exact.
+         */
+        FidelityReport: {
+            /**
+             * Session Id
+             * @description The session this report is for.
+             */
+            session_id: string;
+            /**
+             * Engine
+             * @description The engine the session runs.
+             */
+            engine: string;
+            /**
+             * Entries
+             * @description One entry per element that is not exact, sorted by key.
+             */
+            entries: components["schemas"]["FidelityEntry"][];
+        };
+        /**
+         * GeneratorOp
+         * @description The operations data of one generator: what dispatch, unit commitment
+         *     and simulation read. Null where the case gives nothing; a PSS/E .raw has
+         *     none of these fields and its generators carry no ``op`` block at all.
+         */
+        GeneratorOp: {
+            /**
+             * P Min Mw
+             * @description The lower active power limit, in MW (MATPOWER PMIN, column 10).
+             */
+            p_min_mw?: number | null;
+            /**
+             * P Max Mw
+             * @description The upper active power limit, in MW (MATPOWER PMAX, column 9).
+             */
+            p_max_mw?: number | null;
+            /**
+             * Ramp Up Mw Per Min
+             * @description The ramp-up limit, in MW per minute: MATPOWER's RAMP_AGC (MW/min) where it is non-zero, else RAMP_10 (MW in 10 minutes) divided by 10; null where both are 0 (the file gives no ramp data, and 0 must never become a limit). It is the limit the Sienna engine's unit commitment and simulation enforce.
+             */
+            ramp_up_mw_per_min?: number | null;
+            /**
+             * Ramp Down Mw Per Min
+             * @description The ramp-down limit, in MW per minute, same rule as ramp_up_mw_per_min.
+             */
+            ramp_down_mw_per_min?: number | null;
+            /**
+             * Min Up H
+             * @description The minimum up time, in hours; null where the case gives none.
+             */
+            min_up_h?: number | null;
+            /**
+             * Min Down H
+             * @description The minimum down time, in hours; null where the case gives none.
+             */
+            min_down_h?: number | null;
+            /** @description The variable cost curve; null where the case has no cost data. */
+            cost?: components["schemas"]["CostCurveRecord"] | null;
+            /**
+             * Initial P Mw
+             * @description The output the unit commitment starts from, in MW; the case's PG.
+             */
+            initial_p_mw?: number | null;
+            /**
+             * Initial Status
+             * @description Whether the unit is committed at the start of the horizon; null where the case does not say (a MATPOWER case: on when in service).
+             */
+            initial_status?: ("on" | "off") | null;
+        };
+        /**
          * GeneratorOutput
          * @description Per-generator PF output. Active + reactive injection at the
          *     generator's terminal bus, plus the terminal voltage (pu). A generator that
@@ -4596,6 +5799,23 @@ export interface components {
              */
             mbase_mva?: number | null;
             /**
+             * R Source Pu
+             * @description The source resistance (ZR of a PSS/E record), per unit on mbase_mva.
+             */
+            r_source_pu?: number | null;
+            /**
+             * X Source Pu
+             * @description The source reactance (ZX of a PSS/E record), per unit on mbase_mva.
+             */
+            x_source_pu?: number | null;
+            /**
+             * X Subtransient Pu
+             * @description The machine's direct-axis subtransient reactance (the transient one of a classical machine), per unit on mbase_mva; null for a generator with no machine.
+             */
+            x_subtransient_pu?: number | null;
+            /** @description The operations data (limits, ramps, cost, initial state); null for a case that has none, which is every PSS/E .raw case. */
+            op?: components["schemas"]["GeneratorOp"] | null;
+            /**
              * In Service
              * @description Whether the generator is in service.
              * @default true
@@ -4672,6 +5892,22 @@ export interface components {
             max: number;
         };
         /**
+         * InverterSpec
+         * @description A PSID inverter attached to a generator that has no .dyr record.
+         */
+        InverterSpec: {
+            /**
+             * Target
+             * @description A generator key, ``gen:<bus>-<id>``.
+             */
+            target: string;
+            /**
+             * Parameter Set
+             * @description An id of ``INVERTER_PARAMETER_SETS``.
+             */
+            parameter_set: string;
+        };
+        /**
          * JobRecordSchema
          * @description HTTP-visible shape of a ``_JobRegistry`` record.
          *
@@ -4690,7 +5926,7 @@ export interface components {
              * @description Discriminator for the routine kind (``pflow``, ``tds-stream``, ``eig``, ``cpf``, ``cpf-qv``, ``se``, ``sweep``, ``snapshot-*``, ``bundle-*``, ``element-*``, ``clone-*``, etc.). The full enum lives in ``tensa.core.jobs.JobKind``.
              * @enum {string}
              */
-            kind: "pflow" | "tds-batch" | "tds-stream" | "eig" | "cpf" | "cpf-qv" | "se" | "se-measurements" | "sweep" | "snapshot-save" | "snapshot-restore" | "snapshot-delete" | "bundle-export" | "bundle-import" | "case-load" | "case-reload" | "case-save" | "element-add" | "element-edit" | "element-delete" | "element-undo" | "element-redo" | "disturbance-commit" | "pmu-add" | "pmu-delete" | "profile-upload" | "profile-add" | "profile-delete" | "clone-init" | "clone-edit" | "clone-undo" | "clone-redo" | "clone-save-as" | "clone-reset";
+            kind: "pflow" | "tds-batch" | "tds-stream" | "eig" | "cpf" | "cpf-qv" | "se" | "se-measurements" | "sweep" | "analysis" | "snapshot-save" | "snapshot-restore" | "snapshot-delete" | "bundle-export" | "bundle-import" | "case-load" | "case-reload" | "case-save" | "element-add" | "element-edit" | "element-delete" | "element-undo" | "element-redo" | "disturbance-commit" | "pmu-add" | "pmu-delete" | "profile-upload" | "profile-add" | "profile-delete" | "clone-init" | "clone-edit" | "clone-undo" | "clone-redo" | "clone-save-as" | "clone-reset";
             /**
              * Status
              * @description Lifecycle state: ``pending`` (registered), ``running`` (worker actively executing), ``done`` (completed successfully), ``failed`` (worker raised; ``problem`` populated), or ``cancelled`` (cooperative-abort succeeded).
@@ -5219,6 +6455,83 @@ export interface components {
             in_service: boolean;
         };
         /**
+         * MatrixComparisonOut
+         * @description The bounded matrix comparison.
+         */
+        MatrixComparisonOut: {
+            /** Kind */
+            kind: string;
+            /** Differences */
+            differences: components["schemas"]["MatrixEntryDifferenceOut"][];
+            /** Outside Tolerance */
+            outside_tolerance: number;
+            /** Compared Entries */
+            compared_entries: number;
+            unmatched_rows: components["schemas"]["UnmatchedKeysOut"];
+            unmatched_cols: components["schemas"]["UnmatchedKeysOut"];
+            /** Notes */
+            notes?: string[];
+        };
+        /**
+         * MatrixEntryDifferenceOut
+         * @description One matrix entry difference.
+         */
+        MatrixEntryDifferenceOut: {
+            /** Row Key */
+            row_key: string;
+            /** Col Key */
+            col_key: string;
+            /** Part */
+            part: string;
+            /** Reference */
+            reference: number;
+            /** Value */
+            value: number;
+            /** Diff */
+            diff: number;
+            /** Within Tolerance */
+            within_tolerance: boolean;
+            /** Tolerance */
+            tolerance: number;
+        };
+        /**
+         * MatrixTable
+         * @description A network matrix on key axes. Dense kinds use ``values``; ybus uses
+         *     equally shaped ``re`` and ``im`` matrices, including explicit zeroes.
+         */
+        MatrixTable: {
+            /**
+             * Kind
+             * @description ptdf, lodf, ybus or incidence.
+             */
+            kind: string;
+            /**
+             * Row Keys
+             * @description Keys of the row axis, in matrix order.
+             */
+            row_keys: string[];
+            /**
+             * Col Keys
+             * @description Keys of the column axis, in matrix order.
+             */
+            col_keys: string[];
+            /**
+             * Values
+             * @description Dense values, row by row; null where a factor has no value.
+             */
+            values?: (number | null)[][] | null;
+            /**
+             * Re
+             * @description Real parts for a complex matrix.
+             */
+            re?: number[][] | null;
+            /**
+             * Im
+             * @description Imaginary parts for a complex matrix.
+             */
+            im?: number[][] | null;
+        };
+        /**
          * MetricExtremum
          * @description A value of the signal and when it is reached.
          */
@@ -5422,6 +6735,320 @@ export interface components {
             reason: string;
         };
         /**
+         * ObjectiveDifferenceOut
+         * @description The OPF objective compared with a relative tolerance.
+         */
+        ObjectiveDifferenceOut: {
+            /** Reference */
+            reference: number;
+            /** Value */
+            value: number;
+            /** Diff */
+            diff: number;
+            /** Relative Diff */
+            relative_diff: number | null;
+            /** Within Tolerance */
+            within_tolerance: boolean;
+            /** Tolerance */
+            tolerance: number;
+        };
+        /**
+         * OpfBranchRow
+         * @description One branch of an optimal power flow.
+         */
+        OpfBranchRow: {
+            /**
+             * Key
+             * @description The branch's key.
+             */
+            key: string;
+            /**
+             * P From Mw
+             * @description Active power into the from end, in MW.
+             */
+            p_from_mw: number;
+            /**
+             * Loading Pct
+             * @description Loading, in percent.
+             */
+            loading_pct?: number | null;
+        };
+        /**
+         * OpfBusRow
+         * @description One bus of an optimal power flow, including its locational price.
+         */
+        OpfBusRow: {
+            /**
+             * Key
+             * @description The bus's key.
+             */
+            key: string;
+            /**
+             * V Pu
+             * @description Voltage magnitude, per unit.
+             */
+            v_pu?: number | null;
+            /**
+             * Angle Rad
+             * @description Voltage angle, in radians.
+             */
+            angle_rad?: number | null;
+            /**
+             * Price Usd Mwh
+             * @description Locational price, in $/MWh.
+             */
+            price_usd_mwh?: number | null;
+        };
+        /**
+         * OpfComparisonOut
+         * @description The optimal power flow comparison.
+         */
+        OpfComparisonOut: {
+            /** Rows */
+            rows: components["schemas"]["TableRowDifferenceOut"][];
+            unmatched: components["schemas"]["UnmatchedKeysOut"];
+            /** Not Comparable */
+            not_comparable?: components["schemas"]["NotComparableOut"][];
+            objective?: components["schemas"]["ObjectiveDifferenceOut"] | null;
+            /** Notes */
+            notes?: string[];
+        };
+        /**
+         * OpfGeneratorRow
+         * @description One generator of an optimal power flow.
+         */
+        OpfGeneratorRow: {
+            /**
+             * Key
+             * @description The generator's key.
+             */
+            key: string;
+            /**
+             * P Mw
+             * @description Active power injected, in MW.
+             */
+            p_mw: number;
+            /**
+             * Q Mvar
+             * @description Reactive power injected, in MVAr.
+             */
+            q_mvar?: number | null;
+        };
+        /**
+         * OpfTable
+         * @description The optimal power flow table; values a network model lacks are null.
+         */
+        OpfTable: {
+            /**
+             * Status
+             * @description The solver's termination status.
+             */
+            status: string;
+            /**
+             * Objective Usd H
+             * @description Objective, in $/h.
+             */
+            objective_usd_h?: number | null;
+            /**
+             * Network Model
+             * @description The network model that was solved, dc or ac.
+             */
+            network_model: string;
+            /** Generators */
+            generators?: components["schemas"]["OpfGeneratorRow"][];
+            /** Buses */
+            buses?: components["schemas"]["OpfBusRow"][];
+            /** Branches */
+            branches?: components["schemas"]["OpfBranchRow"][];
+        };
+        /**
+         * OptimizationDualTable
+         * @description One dual variable of the model.
+         */
+        OptimizationDualTable: {
+            /**
+             * Name
+             * @description The dual's name as PowerSimulations names it.
+             */
+            name: string;
+            /**
+             * Unit
+             * @description The unit the values are in, $/MWh for a balance dual.
+             */
+            unit: string;
+            /**
+             * Rows
+             * @description One row per element.
+             */
+            rows?: components["schemas"]["OptimizationRow"][];
+        };
+        /**
+         * OptimizationExpressionTable
+         * @description One expression of the model (a derived quantity, such as production cost).
+         */
+        OptimizationExpressionTable: {
+            /**
+             * Name
+             * @description The expression's name as PowerSimulations names it.
+             */
+            name: string;
+            /**
+             * Unit
+             * @description The unit the values are in.
+             */
+            unit: string;
+            /**
+             * Rows
+             * @description One row per element.
+             */
+            rows?: components["schemas"]["OptimizationRow"][];
+        };
+        /**
+         * OptimizationParameterTable
+         * @description One parameter of the model (a time series the model read).
+         */
+        OptimizationParameterTable: {
+            /**
+             * Name
+             * @description The parameter's name as PowerSimulations names it.
+             */
+            name: string;
+            /**
+             * Unit
+             * @description The unit the values are in.
+             */
+            unit: string;
+            /**
+             * Rows
+             * @description One row per element.
+             */
+            rows?: components["schemas"]["OptimizationRow"][];
+        };
+        /**
+         * OptimizationRow
+         * @description One row of an optimization table: an element's value at one time step.
+         */
+        OptimizationRow: {
+            /**
+             * Element
+             * @description What the row is for: a key (gen:1-1, load:7-1) where the row is an element of the case, or the PowerSimulations name where it is not (a system-wide slack or balance).
+             */
+            element: string;
+            /**
+             * T
+             * @description The time steps of the horizon, in hours from its start.
+             */
+            t: number[];
+            /**
+             * Y
+             * @description The value at each step; null is a gap.
+             */
+            y: (number | null)[];
+        };
+        /**
+         * OptimizationSlackRow
+         * @description One slack variable whose value is past 1e-6 at some step (spec section
+         *     13: slack variables always read back and reported when non-zero).
+         */
+        OptimizationSlackRow: {
+            /**
+             * Variable
+             * @description The slack variable's name as PowerSimulations names it.
+             */
+            variable: string;
+            /**
+             * Element
+             * @description The element the slack is on, as PowerSimulations names it.
+             */
+            element: string;
+            /**
+             * T
+             * @description The time steps where the slack is non-zero, in hours.
+             */
+            t: number[];
+            /**
+             * Y
+             * @description The slack's value at each of those steps, in MW.
+             */
+            y: number[];
+        };
+        /**
+         * OptimizationTable
+         * @description The optimization table of a results document: what the model held and
+         *     what it decided. The template is recorded verbatim (spec section 13).
+         */
+        OptimizationTable: {
+            /**
+             * Routine
+             * @description The operations routine that ran.
+             * @enum {string}
+             */
+            routine: "dispatch" | "uc" | "sim";
+            /**
+             * Template
+             * @description The template as run: its name (economic_dispatch, unit_commitment) or the explicit device formulations, the network model, horizon and resolution, stored verbatim.
+             */
+            template: {
+                [key: string]: unknown;
+            };
+            /**
+             * Status
+             * @description The solver's termination status as PowerSimulations reports it.
+             */
+            status: string;
+            /**
+             * Objective Usd
+             * @description The objective value, in $ for the whole horizon.
+             */
+            objective_usd?: number | null;
+            /**
+             * Variables
+             * @description The decision variables read back.
+             */
+            variables?: components["schemas"]["OptimizationVariableTable"][];
+            /**
+             * Duals
+             * @description The duals read back; empty when none were asked for.
+             */
+            duals?: components["schemas"]["OptimizationDualTable"][];
+            /**
+             * Parameters
+             * @description The parameters (time series) the model read.
+             */
+            parameters?: components["schemas"]["OptimizationParameterTable"][];
+            /**
+             * Expressions
+             * @description The expressions read back.
+             */
+            expressions?: components["schemas"]["OptimizationExpressionTable"][];
+            /**
+             * Slacks
+             * @description Every slack variable past 1e-6 at some step; empty when all are zero.
+             */
+            slacks?: components["schemas"]["OptimizationSlackRow"][];
+        };
+        /**
+         * OptimizationVariableTable
+         * @description One decision variable of the model, one row per element.
+         */
+        OptimizationVariableTable: {
+            /**
+             * Name
+             * @description The variable's name as PowerSimulations names it (ActivePowerVariable__ThermalStandard).
+             */
+            name: string;
+            /**
+             * Unit
+             * @description The unit the values are in: MW, MVA, $/h or 1 (a commitment state).
+             */
+            unit: string;
+            /**
+             * Rows
+             * @description One row per element.
+             */
+            rows?: components["schemas"]["OptimizationRow"][];
+        };
+        /**
          * ParticipationFactorModel
          * @description One per-state participation factor row entry.
          */
@@ -5511,6 +7138,11 @@ export interface components {
             rows: components["schemas"]["TableRowDifferenceOut"][];
             /** @description Keys present on one side only. */
             unmatched: components["schemas"]["UnmatchedKeysOut"];
+            /**
+             * Not Comparable
+             * @description Values with a null on either side.
+             */
+            not_comparable?: components["schemas"]["NotComparableOut"][];
         };
         /**
          * PflowGeneratorRow
@@ -5663,7 +7295,7 @@ export interface components {
             enforce_q_limits?: boolean | null;
             /**
              * Method
-             * @description The solver the session's engine runs. An ANDES session takes ``"NR"`` Newton-Raphson (the default), ``"dishonest"`` the same but reusing the Jacobian after the first ``n_factorize`` iterations, ``"NK"`` Newton-Krylov from SciPy; one of those three, case-sensitively. ``NK`` stops by SciPy's own rule, so ``tolerance``, ``max_iterations`` and ``linesearch`` do not apply to it, and its result reports ``iterations`` as 0. A Sienna session takes ``"ac"`` (the default), ``"dc"`` or ``"ptdf-dc"``; a DC method takes neither ``tolerance`` nor ``max_iterations``. Left out, the case's own setting stands.
+             * @description The solver the session's engine runs. An ANDES session takes ``"NR"`` Newton-Raphson (the default), ``"dishonest"`` the same but reusing the Jacobian after the first ``n_factorize`` iterations, ``"NK"`` Newton-Krylov from SciPy; one of those three, case-sensitively. ``NK`` stops by SciPy's own rule, so ``tolerance``, ``max_iterations`` and ``linesearch`` do not apply to it, and its result reports ``iterations`` as 0. A Sienna session takes ``"ac"`` or ``"newton"`` (the default), ``"trust_region"``, ``"levenberg_marquardt"``, ``"robust_homotopy"``, ``"gradient_descent"``, ``"dc"`` or ``"ptdf-dc"``; a DC method takes neither ``tolerance`` nor ``max_iterations``. Left out, the case's own setting stands.
              */
             method?: string | null;
             /**
@@ -5705,7 +7337,7 @@ export interface components {
             enforce_q_limits: boolean;
             /**
              * Method
-             * @description The solver the run used. For an ANDES session: ``NR`` (Newton-Raphson), ``dishonest`` (Newton-Raphson that reuses the Jacobian after the first ``n_factorize`` iterations) or ``NK`` (Newton-Krylov from SciPy, which stops by SciPy's own rule: it reads neither ``tolerance`` nor ``max_iterations`` and keeps no iteration count). For a Sienna session: ``NR`` for the AC power flow, ``dc`` or ``ptdf-dc`` for a DC power flow.
+             * @description The solver the run used. For an ANDES session: ``NR`` (Newton-Raphson), ``dishonest`` (Newton-Raphson that reuses the Jacobian after the first ``n_factorize`` iterations) or ``NK`` (Newton-Krylov from SciPy, which stops by SciPy's own rule: it reads neither ``tolerance`` nor ``max_iterations`` and keeps no iteration count). For a Sienna session: ``NR``, ``trust_region``, ``levenberg_marquardt``, ``robust_homotopy`` or ``gradient_descent`` for the AC power flow, ``dc`` or ``ptdf-dc`` for a DC power flow.
              */
             method?: string | null;
             /**
@@ -5885,6 +7517,22 @@ export interface components {
              * @default false
              */
             built: boolean;
+        };
+        /**
+         * RecordSpec
+         * @description One quantity to record (section 6.5's catalogue, with ``*`` wildcards).
+         */
+        RecordSpec: {
+            /**
+             * Quantity
+             * @description The quantity, a series quantity of the catalogue.
+             */
+            quantity: string;
+            /**
+             * Of
+             * @description What it is of: a key, or ``<kind>:*`` for every element of a kind.
+             */
+            of: string;
         };
         /**
          * RecoveryDescriptor
@@ -6095,15 +7743,30 @@ export interface components {
         };
         /**
          * ResultsTables
-         * @description The tables of a results document: a power flow under ``pflow``, the
-         *     eigenvalues under ``eig``; either, both or neither. Each name holds its own
-         *     table only, and no other name is taken.
+         * @description The optional tables of a results document. Each name holds its own
+         *     table only, and readers of older documents see null for a table added
+         *     later.
          */
         ResultsTables: {
             /** @description The power flow table. */
             pflow?: components["schemas"]["PflowTable"] | null;
             /** @description The eigenvalue table. */
             eig?: components["schemas"]["EigenvalueTable"] | null;
+            /** @description The operations table of a dispatch, uc or sim run. */
+            optimization?: components["schemas"]["OptimizationTable"] | null;
+            /** @description The optimal power flow table. */
+            opf?: components["schemas"]["OpfTable"] | null;
+            /** @description The short-circuit table. */
+            short_circuit?: components["schemas"]["ShortCircuitTable"] | null;
+            /** @description The network matrix table. */
+            matrix?: components["schemas"]["MatrixTable"] | null;
+            /**
+             * Study
+             * @description The finished answer of a study run through run_routine.
+             */
+            study?: {
+                [key: string]: unknown;
+            } | null;
         };
         /**
          * SaveCaseRequest
@@ -6149,6 +7812,16 @@ export interface components {
              * @description Size in bytes of the file just written, as reported by ``os.stat``.
              */
             bytes_written: number;
+            /**
+             * Dyr Filename
+             * @description Workspace-relative path of the PSS/E ``.dyr`` written beside the case file when ``format`` is ``raw`` and the system has dynamic models; ``null`` otherwise. Load the pair by passing it as the addfile of the ``.raw``.
+             */
+            dyr_filename?: string | null;
+            /**
+             * Dyr Notes
+             * @description What the ``.dyr`` writer could not write or wrote as another model: the dynamic devices no PSS/E reader entry covers, and a model written under another name (TGOV1N as TGOV1). Empty when no ``.dyr`` was written or nothing was left out.
+             */
+            dyr_notes?: string[];
             /**
              * Job Id
              * @description Job-registry id mirroring the case-save routine (kind ``case-save``). ``null`` on legacy responses.
@@ -6507,6 +8180,29 @@ export interface components {
             damping?: components["schemas"]["DampingEstimate"] | null;
         };
         /**
+         * SeriesProfile
+         * @description One load profile: factors over a horizon at a resolution, multiplying
+         *     the load's ``p_mw`` (and ``q_mvar`` at the same factor). A factor of 1.0
+         *     is the case as loaded.
+         */
+        SeriesProfile: {
+            /**
+             * Applies To
+             * @description The load key (load:7-1) the profile multiplies, or "*" for every load of the case.
+             */
+            applies_to: string;
+            /**
+             * Resolution S
+             * @description The time between two factors, in seconds.
+             */
+            resolution_s: number;
+            /**
+             * Factors
+             * @description The multiplier at each step, from the horizon's start; each >= 0.
+             */
+            factors: number[];
+        };
+        /**
          * SessionDescriptor
          * @description Response shape for session create / read.
          */
@@ -6530,7 +8226,7 @@ export interface components {
             workspace_id: string;
             /**
              * Engine
-             * @description The engine the session runs (``andes``, ``sienna``). A session is created for one engine and keeps it; the capabilities of the engine are listed by ``GET /engines``, not repeated here.
+             * @description The engine the session runs (``andes``, ``sienna``, ``pandapower``, ``veragrid``). A session is created for one engine and keeps it; the capabilities of the engine are listed by ``GET /engines``, not repeated here.
              */
             engine: string;
         };
@@ -6618,6 +8314,61 @@ export interface components {
              * @description How many messages were lost to the caps (the worker keeps 1000 between two replies, the session keeps the latest 2000), over the session's life. Clearing the log does not count.
              */
             dropped: number;
+        };
+        /**
+         * ShortCircuitBusRow
+         * @description The initial symmetrical three-phase fault quantities at one bus.
+         */
+        ShortCircuitBusRow: {
+            /**
+             * Key
+             * @description The bus's key.
+             */
+            key: string;
+            /**
+             * Ik Ka
+             * @description Initial symmetrical short-circuit current, in kA.
+             */
+            ik_ka: number;
+            /**
+             * Sk Mva
+             * @description Initial short-circuit power, in MVA.
+             */
+            sk_mva: number;
+        };
+        /**
+         * ShortCircuitComparisonOut
+         * @description The short-circuit comparison.
+         */
+        ShortCircuitComparisonOut: {
+            /** Rows */
+            rows: components["schemas"]["TableRowDifferenceOut"][];
+            unmatched: components["schemas"]["UnmatchedKeysOut"];
+            /** Notes */
+            notes?: string[];
+        };
+        /**
+         * ShortCircuitTable
+         * @description The short-circuit table, with the calculation assumptions recorded.
+         */
+        ShortCircuitTable: {
+            /**
+             * Fault Type
+             * @description The fault type; three_phase for these analyses.
+             */
+            fault_type: string;
+            /**
+             * Method
+             * @description The calculation method the engine used.
+             */
+            method: string;
+            /**
+             * Prefault
+             * @description The prefault voltage assumption.
+             */
+            prefault: string;
+            /** Buses */
+            buses?: components["schemas"]["ShortCircuitBusRow"][];
         };
         /**
          * ShuntRecord
@@ -6754,6 +8505,204 @@ export interface components {
              * @description ISO 8601 timestamp recorded by the client at save time. The server does NOT regenerate this on write; it stores the value the client sent so collaborative-edit conflict detection (a future feature) has a single source of truth.
              */
             last_modified: string;
+        };
+        /**
+         * SiennaExtSpec
+         * @description The ``ext.sienna`` block of a TDS request.
+         */
+        SiennaExtSpec: {
+            /**
+             * Dynamic Branches
+             * @description Branches simulated with their own dynamics (PSID's DynamicBranch) instead of as a static admittance, by branch key.
+             */
+            dynamic_branches?: components["schemas"]["DynamicBranchSpec"][];
+            /**
+             * Inverters
+             * @description Generators without a dynamic model that run as a PSID inverter, each with one of the parameter sets the capabilities list.
+             */
+            inverters?: components["schemas"]["InverterSpec"][];
+        };
+        /**
+         * SimGeneratorSeriesSchema
+         * @description One generator's series in one stage.
+         */
+        SimGeneratorSeriesSchema: {
+            /**
+             * Bus
+             * @description The number of the bus the generator is on.
+             */
+            bus: number;
+            /**
+             * Id
+             * @description The generator's id on its bus, from its key.
+             */
+            id: string;
+            /**
+             * Idx
+             * @description The PowerSystems component name (the engine's handle).
+             */
+            idx: string;
+            /**
+             * Values
+             * @description The value at each step of the stage: MW for dispatch, 0 or 1 for commitment. Step i of the day-ahead stage is hour i of the day from 2026-01-01T00:00:00; step j of the real-time stage is 15 minutes times j.
+             */
+            values: number[];
+        };
+        /**
+         * SimRequest
+         * @description The body of ``POST /sessions/{id}/sim``.
+         */
+        SimRequest: {
+            /**
+             * Load Profile
+             * @description The load profile of the day: 96 fractions of each load's max active power, one per 15-minute step (1.0 is the case's load). The day-ahead stage aggregates four consecutive steps into one hourly value.
+             */
+            load_profile: number[];
+            /**
+             * Network Model
+             * @description The network model of both stages: copper_plate (no network), dc or ptdf.
+             * @default copper_plate
+             * @enum {string}
+             */
+            network_model: "copper_plate" | "dc" | "ptdf";
+        };
+        /**
+         * SimResponse
+         * @description The result of a two-stage simulation of a Sienna session.
+         */
+        SimResponse: {
+            /**
+             * Status
+             * @description completed when the simulation solved.
+             */
+            status: string;
+            /**
+             * Engine
+             * @description The engine that ran the simulation: sienna.
+             */
+            engine: string;
+            /**
+             * Network Model
+             * @description The network model both stages used.
+             */
+            network_model: string;
+            /**
+             * Base Mva
+             * @description The system MVA base.
+             */
+            base_mva: number;
+            /**
+             * Interval Minutes
+             * @description The interval between the two stages, in minutes: 60 (the day-ahead resolution).
+             */
+            interval_minutes: number;
+            /**
+             * Stages
+             * @description The two stages: DA (unit commitment, hourly) then RT (economic dispatch, 15 minutes).
+             */
+            stages: components["schemas"]["SimStageSchema"][];
+            /**
+             * Slacks
+             * @description Every slack variable of either stage whose value is past 1e-6 MW; empty when all are zero.
+             */
+            slacks: components["schemas"]["SimSlackSchema"][];
+            /**
+             * Keys
+             * @description The keys lookup: under "generator", the PowerSystems component name of each generator of the answer mapped to its neutral key.
+             */
+            keys: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
+            /**
+             * Notes
+             * @description What the Julia side logged at warning level and above while the simulation ran.
+             */
+            notes: string[];
+            /**
+             * Extra
+             * @description Reserved; absent.
+             */
+            extra?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * SimSlackSchema
+         * @description One slack variable whose value is not zero (past 1e-6 MW).
+         */
+        SimSlackSchema: {
+            /**
+             * Variable
+             * @description The slack variable's name, as PowerSimulations names it.
+             */
+            variable: string;
+            /**
+             * Element
+             * @description The element the slack is on, as PowerSimulations names it.
+             */
+            element: string;
+            /**
+             * Time
+             * @description The step the slack is in, as an ISO timestamp.
+             */
+            time: string;
+            /**
+             * Value
+             * @description The slack's value, in MW.
+             */
+            value: number;
+        };
+        /**
+         * SimStageSchema
+         * @description One stage of the simulation.
+         */
+        SimStageSchema: {
+            /**
+             * Name
+             * @description The stage's name: DA (day-ahead) or RT (real-time).
+             */
+            name: string;
+            /**
+             * Kind
+             * @description The stage's kind: uc for DA, dispatch for RT.
+             */
+            kind: string;
+            /**
+             * Resolution Minutes
+             * @description The step length of the stage: 60 for DA, 15 for RT.
+             */
+            resolution_minutes: number;
+            /**
+             * Steps
+             * @description The number of steps: 24 for DA, 96 for RT.
+             */
+            steps: number;
+            /**
+             * Horizon Hours
+             * @description The horizon each step optimizes over, in hours: 24 for DA, 1 for RT.
+             */
+            horizon_hours: number;
+            /**
+             * Objective
+             * @description The stage's cost over the day, in $, recomputed from its dispatch and the case file's own gencost coefficients (the day-ahead stage's includes the start-up costs and the gencost constant term per committed hour).
+             */
+            objective: number;
+            /**
+             * Commitment
+             * @description Per-generator on/off by step (0 or 1), keyed by the neutral key (gen:<bus>-<id>); only the day-ahead uc stage has it.
+             */
+            commitment: {
+                [key: string]: components["schemas"]["SimGeneratorSeriesSchema"];
+            };
+            /**
+             * Dispatch
+             * @description Per-generator active power by step, in MW, keyed by the neutral key.
+             */
+            dispatch: {
+                [key: string]: components["schemas"]["SimGeneratorSeriesSchema"];
+            };
         };
         /**
          * SkippedSeries
@@ -6900,6 +8849,136 @@ export interface components {
              * @description Job-registry id mirroring this sweep. Additive and IDENTICAL to ``sweep_id`` — the two fields alias the same value, with ``sweep_id`` preserved for backward compatibility. ``GET /sessions/{id}/jobs/{job_id}`` returns the matching ``JobRecord`` (kind ``sweep``).
              */
             job_id?: string | null;
+        };
+        /**
+         * StudyCaseRef
+         * @description The case every engine's session is created from: the primary file and
+         *     its addfiles, as ``POST /sessions/{id}/case`` takes them.
+         */
+        StudyCaseRef: {
+            /**
+             * Primary Path
+             * @description The case file, relative to the workspace.
+             */
+            primary_path: string;
+            /**
+             * Addfiles
+             * @description Further files (a .dyr beside a .raw).
+             */
+            addfiles?: string[];
+        };
+        /**
+         * StudyDocument
+         * @description The study document, field by field the section 6 JSON.
+         */
+        StudyDocument: {
+            /**
+             * Tensa Study
+             * @description Document version. A reader refuses a newer major.
+             */
+            tensa_study: number;
+            /**
+             * Routine
+             * @description The routine the study runs.
+             * @enum {string}
+             */
+            routine: "pflow" | "tds" | "eig" | "matrices" | "dispatch";
+            /**
+             * Options
+             * @description The neutral options of section 6.2.
+             */
+            options?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Load Model
+             * @description How loads behave in ``tds`` and ``eig``.
+             */
+            load_model?: ("impedance" | "power" | "as-case") | null;
+            /**
+             * Disturbances
+             * @description What happens in a ``tds`` study.
+             */
+            disturbances?: components["schemas"]["Disturbance"][];
+            /**
+             * Record
+             * @description What a ``tds`` study records.
+             */
+            record?: components["schemas"]["RecordSpec"][];
+            /**
+             * Ext
+             * @description Engine-specific blocks, one per engine name.
+             */
+            ext?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        /**
+         * StudyRequest
+         * @description The body of ``POST /studies``.
+         */
+        StudyRequest: {
+            /** @description The case every engine's session is created from. */
+            case: components["schemas"]["StudyCaseRef"];
+            /**
+             * Engines
+             * @description The engines to run the study on, in the order to run them.
+             */
+            engines: string[];
+            /** @description The study document. */
+            study: components["schemas"]["StudyDocument"];
+            /** @description The tolerances of the comparison; defaults are in ``engines/compare.py``. */
+            tolerances?: components["schemas"]["StudyTolerances"];
+        };
+        /**
+         * StudyResponse
+         * @description The answer of ``POST /studies``.
+         */
+        StudyResponse: {
+            /**
+             * Outcomes
+             * @description One per requested engine, in the request's order.
+             */
+            outcomes: components["schemas"]["EngineStudyOutcome"][];
+            /**
+             * Comparisons
+             * @description One entry per engine after the first that ran: its document compared against the first engine that ran, as ``POST /compare`` answers, with an added ``engine`` field naming the comparison side.
+             */
+            comparisons?: {
+                [key: string]: unknown;
+            }[];
+        };
+        /**
+         * StudyTolerances
+         * @description Tolerances of the comparison, with the defaults of
+         *     ``tensa.engines.compare``; section 10: "Tolerances are part of the
+         *     request, with defaults".
+         */
+        StudyTolerances: {
+            /**
+             * Quantities
+             * @description Absolute tolerance per quantity, in the quantity's unit.
+             */
+            quantities?: {
+                [key: string]: number;
+            };
+            /**
+             * Frequency Hz
+             * @description Tolerance on the frequency of a matched mode, in hertz.
+             */
+            frequency_hz?: number;
+            /**
+             * Damping Ratio
+             * @description Tolerance on the damping ratio of a matched mode.
+             */
+            damping_ratio?: number;
+            /**
+             * Max Mode Distance
+             * @description The largest distance in 1/s at which two eigenvalues count as one mode.
+             */
+            max_mode_distance?: number;
         };
         /**
          * SupportedModels
@@ -7446,6 +9525,13 @@ export interface components {
              */
             dae_vars?: string[] | null;
             /**
+             * Names
+             * @description How the series are named (spec section 6.5). ``engine`` (the default) is the names as the engine gives them, byte for byte what a request without the field answers. ``neutral`` names each series ``<quantity>|<key>`` (``voltage|bus:7``, ``rotor_speed|gen:1-1``, a ``dae_vars`` variable ``state|<key>#<variable>``), and a streamed run adds the relative quantities: ``angle_rel|<bus key>`` for every bus against the reference bus when ``bus_v`` is streamed, and ``rotor_angle_rel|<unit key>`` for every machine, against the inertia-weighted mean, when ``gen_state`` is. A series that has no neutral name is refused with 422 before anything runs. A Sienna session's names are already neutral; the field is accepted there and changes nothing. The streaming ``start_tds`` frame takes the same field.
+             * @default engine
+             * @enum {string}
+             */
+            names: "engine" | "neutral";
+            /**
              * Integrator
              * @description DAE integrator. ``"trapezoidal"`` (default) is ANDES's fixed-step Implicit Trapezoidal Method (``ss.TDS.config.method = "trapezoid"``), stepping at ``h``. ``"backeuler"`` is fixed-step backward Euler (``method = "backeuler"``), first order and so more damped, also stepping at ``h``. ``"trap_adapt"`` is the trapezoidal method with a variable step (``method = "trap_adapt"``) chosen from an estimate of the local error, one step against two half steps, held to ``rtol`` and ``atol``. ``"qndf"`` is the variable-order, variable-step QNDF (NDF) method (``method = "qndf"``). The two variable-step integrators run with ``fixt = 0``, ignore ``h`` and take ``rtol``, ``atol``, ``max_step`` and ``min_step`` from ``tds_config_overrides`` (the Auto preset is ``rtol=1e-3, atol=1e-6, max_step=0.05``). Any integrator can follow any other on the same System except ``qndf``, which keeps a history: after a run with another integrator it is refused with 422 until the case is reloaded.
              * @default trapezoidal
@@ -7457,6 +9543,8 @@ export interface components {
              * @description Controllers that act while the run goes: each reads the frequency once a sample ``period`` and sets the power of a battery or another distributed generation device, on top of the device's own set-point. Two kinds, picked by ``type``: ``droop`` (power in proportion to the frequency deviation beyond a dead band) and ``ffr`` (a fixed power, once, for a set time when the frequency leaves a threshold or moves too fast). Powers are in MW, positive discharging, and frequencies in Hz. ``GET /sessions/{id}/tds/controllers`` lists the devices that can be named. A controller that names a device the case does not have is refused with 422 before anything runs. What each did comes back in the result's ``controllers``; when the run ends the devices' inputs are as they were. A later run that names the same controllers and goes on from where this one stopped (a larger ``tf``) keeps their state, so an ``ffr`` that has fired does not fire again. After a reload or a restored snapshot they start afresh, and it can. The streaming ``start_tds`` frame takes the same field. Sweeps do not take controllers.
              */
             controllers?: (components["schemas"]["DroopController"] | components["schemas"]["FfrController"])[] | null;
+            /** @description Sienna-native dynamic components for this run (spec section 6.2): ``dynamic_branches`` marks branches to simulate dynamically (PSID's DynamicBranch) and ``inverters`` attaches a PSID inverter model from a published parameter set to a generator that has no dynamic record. An ANDES session refuses the field with 422, as does the streaming ``start_tds`` frame. ``GET /engines`` lists the parameter sets under the Sienna engine's tds routine options. */
+            ext_sienna?: components["schemas"]["SiennaExtSpec"] | null;
             /**
              * Tds Config Overrides
              * @description Optional adaptive-integrator tolerance overrides. Supported keys are ``rtol`` (→ ``ss.TDS.config.reltol``), ``atol`` (→ ``ss.TDS.config.abstol``), ``max_step`` (→ ``ss.TDS.config.dtmax``) and ``min_step`` (→ ``ss.TDS.config.dtmin_adapt``, the smallest step a variable-step integrator may shrink to), or the name of any ``ss.TDS.config`` field. An unknown key is refused with 422. So is a value that ANDES would take and then misbehave on: ``tstep`` must be finite and greater than 0, ``max_step`` (``dtmax``) and ``min_step`` (``dtmin_adapt``) finite and not negative (0 lets ANDES choose), ``fixt`` 0 or 1, and every other value a finite number. The tolerances and the two bounds apply to ``trap_adapt`` and ``qndf`` only: the fixed-step integrators ignore ``reltol/abstol`` and use ``h`` for stepping.
@@ -7772,6 +9860,11 @@ export interface components {
              */
             x_pu?: number | null;
             /**
+             * B Pu
+             * @description The total charging susceptance, half at each winding, per unit on rate_mva and vn_from_kv; null where the engine reports none.
+             */
+            b_pu?: number | null;
+            /**
              * Rate Mva
              * @description The MVA base the impedances are given on.
              */
@@ -7807,6 +9900,266 @@ export interface components {
              * @default true
              */
             in_service: boolean;
+        };
+        /**
+         * UcCostSchema
+         * @description The objective split over the horizon.
+         */
+        UcCostSchema: {
+            /**
+             * Energy
+             * @description The energy cost over the horizon, in $.
+             */
+            energy: number;
+            /**
+             * Startup
+             * @description The start-up cost over the horizon, in $.
+             */
+            startup: number;
+            /**
+             * Fixed
+             * @description The fixed cost over the horizon, in $.
+             */
+            fixed: number;
+            /**
+             * Total
+             * @description The total cost over the horizon, in $.
+             */
+            total: number;
+        };
+        /**
+         * UcGeneratorSchema
+         * @description One committed generator.
+         */
+        UcGeneratorSchema: {
+            /**
+             * Bus
+             * @description The number of the bus the generator is on.
+             */
+            bus: number;
+            /**
+             * Id
+             * @description The generator's id on its bus, from its key.
+             */
+            id: string;
+            /**
+             * Idx
+             * @description The PowerSystems component name (the engine's handle).
+             */
+            idx: string;
+            /**
+             * On
+             * @description Committed (true) or not, per period.
+             */
+            on: boolean[];
+            /**
+             * P Mw
+             * @description The dispatched active power per period, in MW.
+             */
+            p_mw: number[];
+            /**
+             * Energy
+             * @description The generator's energy cost over the horizon, in $: the quadratic and linear gencost terms at the dispatched MW, times the period length in hours.
+             */
+            energy: number;
+            /**
+             * Startup
+             * @description The generator's start-up cost over the horizon, in $.
+             */
+            startup: number;
+            /**
+             * Fixed
+             * @description The generator's fixed cost over the horizon, in $: the gencost constant term c0 ($/h) per committed period, times the period length in hours.
+             */
+            fixed: number;
+        };
+        /**
+         * UcOverrideSchema
+         * @description What the request adds to one generator, beyond the case file.
+         */
+        UcOverrideSchema: {
+            /**
+             * Startup Cost
+             * @description Start-up cost in $, added to the gencost row's STARTUP (the row's second number, which the shipped cases carry as 0).
+             */
+            startup_cost?: number | null;
+            /**
+             * Min Up H
+             * @description Minimum up time in hours; MATPOWER has no column for it, so only the request can give one.
+             */
+            min_up_h?: number | null;
+            /**
+             * Min Down H
+             * @description Minimum down time in hours; MATPOWER has no column for it.
+             */
+            min_down_h?: number | null;
+            /**
+             * Must Run
+             * @description Commit the generator in every period.
+             */
+            must_run?: boolean | null;
+        };
+        /**
+         * UcRequest
+         * @description The body of ``POST /sessions/{id}/uc``.
+         */
+        UcRequest: {
+            /**
+             * Network Model
+             * @description The network model of the commitment: copper_plate (no network), dc or ptdf.
+             * @enum {string}
+             */
+            network_model: "copper_plate" | "dc" | "ptdf";
+            /**
+             * Horizon H
+             * @description The horizon in hours, 1 to 168.
+             */
+            horizon_h: number;
+            /**
+             * Resolution Min
+             * @description The period length in minutes.
+             * @enum {integer}
+             */
+            resolution_min: 15 | 30 | 60;
+            /**
+             * Series
+             * @description One load factor per period, applied to every load's max active power; one positive finite number per period, horizon_h * 60 / resolution_min of them.
+             */
+            series: number[];
+            /**
+             * Overrides
+             * @description Per-generator additions keyed by the generator's key (gen:<bus>-<id>): start-up cost, minimum up and down times, must-run.
+             */
+            overrides?: {
+                [key: string]: components["schemas"]["UcOverrideSchema"];
+            };
+        };
+        /**
+         * UcResponse
+         * @description The result of a unit commitment of a Sienna session.
+         */
+        UcResponse: {
+            /**
+             * Status
+             * @description completed when the commitment solved.
+             */
+            status: string;
+            /**
+             * Engine
+             * @description The engine that ran the commitment: sienna.
+             */
+            engine: string;
+            /**
+             * Network Model
+             * @description The network model the commitment used.
+             */
+            network_model: string;
+            /**
+             * Horizon H
+             * @description The horizon, in hours.
+             */
+            horizon_h: number;
+            /**
+             * Resolution Min
+             * @description The period length, in minutes.
+             */
+            resolution_min: number;
+            /**
+             * Periods
+             * @description The period start times, ISO strings, one per period.
+             */
+            periods: string[];
+            /**
+             * Base Mva
+             * @description The system MVA base.
+             */
+            base_mva: number;
+            /**
+             * Objective
+             * @description The solver's objective over the horizon, in $. The gencost constant term is put on the model as c0 times the period length per committed period, so it equals objective_check, except that PowerSimulations leaves the constant term of a must-run generator out of its objective.
+             */
+            objective: number;
+            /**
+             * Objective Check
+             * @description The cost recomputed from the commitment and dispatch and the case file's own gencost coefficients, in $; equal to objective within solver tolerance.
+             */
+            objective_check: number;
+            /** @description The objective split: energy, start-up, fixed, total, in $. */
+            cost: components["schemas"]["UcCostSchema"];
+            /**
+             * Total Load Mw
+             * @description The total load per period, in MW.
+             */
+            total_load_mw: number[];
+            /**
+             * Generators
+             * @description The generators, keyed by the neutral key (gen:<bus>-<id>).
+             */
+            generators: {
+                [key: string]: components["schemas"]["UcGeneratorSchema"];
+            };
+            /**
+             * Slacks
+             * @description Every slack variable whose value is past 1e-6 MW; empty when all are zero.
+             */
+            slacks: components["schemas"]["UcSlackSchema"][];
+            /**
+             * Parameters
+             * @description The parameter names of the optimization model, as PowerSimulations names them.
+             */
+            parameters: string[];
+            /**
+             * Expressions
+             * @description The expression names of the optimization model, as PowerSimulations names them.
+             */
+            expressions: string[];
+            /**
+             * Keys
+             * @description The keys lookup: under "generator", the PowerSystems component name of each generator of the answer mapped to its neutral key.
+             */
+            keys: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
+            /**
+             * Notes
+             * @description What the Julia side logged at warning level and above while the commitment ran.
+             */
+            notes: string[];
+            /**
+             * Extra
+             * @description Reserved; absent.
+             */
+            extra?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * UcSlackSchema
+         * @description One slack variable whose value is not zero (past 1e-6 MW).
+         */
+        UcSlackSchema: {
+            /**
+             * Variable
+             * @description The slack variable's name, as PowerSimulations names it.
+             */
+            variable: string;
+            /**
+             * Element
+             * @description The element the slack is on, as PowerSimulations names it.
+             */
+            element: string;
+            /**
+             * Time
+             * @description The period the slack is in, as an ISO timestamp.
+             */
+            time: string;
+            /**
+             * Value
+             * @description The slack's value, in MW.
+             */
+            value: number;
         };
         /**
          * UnmatchedKeysOut
@@ -7916,7 +10269,7 @@ export interface components {
              * @description What the outputs were compared with: ``independent-solver``, ``published``, ``stored-solution``, ``ring-down`` (a mode seen in a time-domain run) or ``regression-baseline`` (TENSA's own earlier output, so not a verification).
              * @enum {string}
              */
-            kind: "independent-solver" | "published" | "stored-solution" | "ring-down" | "regression-baseline";
+            kind: "independent-solver" | "published" | "stored-solution" | "ring-down" | "regression-baseline" | "cross-engine";
             /**
              * Reference
              * @description The reference, named so it can be found.
@@ -8649,6 +11002,55 @@ export interface operations {
             };
         };
     };
+    getSessionFidelity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FidelityReport"];
+                };
+            };
+            /** @description Session not found or already closed. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No case has been loaded into this session yet. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     runPflow: {
         parameters: {
             query?: never;
@@ -8747,6 +11149,165 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    runDispatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DispatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DispatchResponse"];
+                };
+            };
+            /** @description Session not found or already closed. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No case has been loaded into this session yet, or the session's engine does not run a dispatch (an ANDES session has none). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The network model is not one of copper_plate, dc, ptdf, ac, or the case has no generator cost data (economic dispatch needs the gencost records of a MATPOWER case; a PSS/E .raw case carries none). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    runUnitCommitment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UcRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UcResponse"];
+                };
+            };
+            /** @description Session not found or already closed. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No case has been loaded into this session yet, or the session's engine does not run a unit commitment (an ANDES session has none). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request is not one the engine takes (network model, horizon, resolution, series length, an override), or the case has no generator cost data (a PSS/E .raw case carries none; use a MATPOWER case). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    runSim: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SimRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimResponse"];
+                };
+            };
+            /** @description Session not found or already closed. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No case has been loaded into this session yet, or the session's engine does not run a simulation (an ANDES session has none). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The load profile is not 96 finite numbers at or above 0, the network model is not one of copper_plate, dc, ptdf, or the case has no generator cost data (a PSS/E .raw case carries none; use a MATPOWER case). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
         };
@@ -9981,6 +12542,259 @@ export interface operations {
             };
             /** @description The body is malformed or a limit is exceeded, a document has problems (the detail names the side and each problem), or the two documents give one series different units. A series that only cannot be compared (too few samples, no overlap) is not an error: it is listed in ``not_comparable``. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    runStudy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyResponse"];
+                };
+            };
+            /** @description A session was closed under the study. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description An engine is not available; the detail says why. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the limit; refused before it is read. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body or the study document is malformed, or an engine's run failed in a way the study cannot report as a refusal. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The study did not finish in time over all engines. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listAnalyses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisListResponse"];
+                };
+            };
+            /** @description Session not found or already closed. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No case has been loaded into this session. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The session id or request is malformed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    runAnalyses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalysisRunRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisRunResponse"];
+                };
+            };
+            /** @description Session not found or already closed. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No case is loaded, or the home session is busy. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unknown routine or engine, invalid options, or an unready case; missing lists its needs. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listExportFormats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportFormatsResponse"];
+                };
+            };
+        };
+    };
+    exportCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportCaseRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportCaseResponse"];
+                };
+            };
+            /** @description Session not found or no case loaded. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description A file of that name is there and ``overwrite`` was not set, the name is that of the open case, or the engine that writes the format is not installed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unknown format or a name that is refused. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many analyses are running. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11834,7 +14648,7 @@ export interface operations {
     listJobs: {
         parameters: {
             query?: {
-                kind?: ("pflow" | "tds-batch" | "tds-stream" | "eig" | "cpf" | "cpf-qv" | "se" | "se-measurements" | "sweep" | "snapshot-save" | "snapshot-restore" | "snapshot-delete" | "bundle-export" | "bundle-import" | "case-load" | "case-reload" | "case-save" | "element-add" | "element-edit" | "element-delete" | "element-undo" | "element-redo" | "disturbance-commit" | "pmu-add" | "pmu-delete" | "profile-upload" | "profile-add" | "profile-delete" | "clone-init" | "clone-edit" | "clone-undo" | "clone-redo" | "clone-save-as" | "clone-reset") | null;
+                kind?: ("pflow" | "tds-batch" | "tds-stream" | "eig" | "cpf" | "cpf-qv" | "se" | "se-measurements" | "sweep" | "analysis" | "snapshot-save" | "snapshot-restore" | "snapshot-delete" | "bundle-export" | "bundle-import" | "case-load" | "case-reload" | "case-save" | "element-add" | "element-edit" | "element-delete" | "element-undo" | "element-redo" | "disturbance-commit" | "pmu-add" | "pmu-delete" | "profile-upload" | "profile-add" | "profile-delete" | "clone-init" | "clone-edit" | "clone-undo" | "clone-redo" | "clone-save-as" | "clone-reset") | null;
                 /** @description Optional lifecycle-state filter (pending/running/done/failed/cancelled). */
                 status?: ("pending" | "running" | "done" | "failed" | "cancelled") | null;
             };

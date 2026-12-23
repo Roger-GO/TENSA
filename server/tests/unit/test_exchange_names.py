@@ -51,6 +51,8 @@ def _document() -> CaseDocument:
         "transformers": [
             branch("branch:5-6-1", (6, 5), "1", 0.21, **ratio),
             branch("branch:5-6-4", (6, 5), "4", 0.22, **ratio),
+            # With charging and at its nominal ratio, a branch record in a RAW file.
+            {**branch("branch:5-6-8", (6, 5), "8", 0.23, **ratio), "b_pu": 0.02, "tap": 1.0},
         ],
         "generators": [
             {"key": f"gen:{number}-{ident}", "bus": number, "id": ident, "p_mw": p,

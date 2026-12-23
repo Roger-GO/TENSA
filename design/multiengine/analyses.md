@@ -93,7 +93,8 @@ list a user sees is both, in the order of `ANALYSES`.
     {"routine", "label", "group", "description", "study": bool,
      "ready": bool, "missing": [{"need", "detail"}], "comparable": bool,
      "options": [<option>],
-     "engines": [{"engine", "available": bool, "reason": str | null, "options": [<option>]}],
+     "engines": [{"engine", "available": bool, "reason": str | null, "options": [<option>],
+                  "choices": {option: [the choices this engine has]}}],
      "summary": [<column>], "tables": [<table>], "curves": [<curves>]}
 
 An option is `{"name", "label", "kind", "unit", "default", "required", "minimum", "maximum",
@@ -156,7 +157,12 @@ and `run_tds`. In every answer the idx of an element **is its key**.
   such value.
 - `run_short_circuit`: `{"fault_type": "three_phase", "method": str, "prefault": str,
   "buses": [{"key", "ik_ka", "sk_mva"}]}`: the initial symmetrical three-phase current.
-- `network_matrix`: the shape the Sienna runtime answers for the same `kind`.
+- `network_matrix`: the shape the Sienna runtime answers for the same `kind`. The kinds, their
+  axes and the engines that have each are `KINDS` of `engines/matrix_answer.py`: `ptdf`,
+  `lodf`, `ybus` and `incidence` in the three, `yf`, `yt`, `bbus` (ABA) and `bf` (BA) in
+  pandapower and VeraGrid, `otdf` (which needs `outage`, a branch) in pandapower alone and
+  `adjacency` in VeraGrid alone. An engine lists those it has under `choices` in
+  `GET /sessions/{id}/analyses`, and a run that asks it for another is a 422 before it starts.
 - `export_case` with `{"path": str}`: writes the engine's own file.
 
 A run that does not converge or that stops early is an answer with `converged: false`, the
@@ -199,6 +205,43 @@ Measured with pandapower 3.5.6 and VeraGridEngine 7.0.4 against ANDES 2.0.0.
   and TGOV1 0.6468 Hz against 0.6473, IEEE 14 within 0.03 rad/s) and so does a cleared
   fault on Kundur (relative angles within 2 degrees at a 1/120 s step).
 - VeraGrid's first power flow takes about 20 s, while numba compiles.
+
+Of ANDES:
+
+- `Line.tap` is the ratio of the two bus voltages; `Vn1` only sets the base of the impedance.
+  The document's `tap` is between the rated voltages.
+- A `ZIP` load holds its power at the voltage of the power flow, the document at 1 pu.
+  `load_step` still gives `p_mw` at the voltage the load runs at.
+- A time-domain run switches off the static generators a machine replaces (`u.v`). The status
+  the case has is in `u.vin`.
+- Loads in a time-domain run read `Ppf` and `Qpf`, or `Req` and `Xeq`, never `p0` and `q0`.
+  Their weights are fixed once `TDS.init()` has run.
+- `IEEEG1`, `HYGOV`, `HYGOVDB` and `HYGOV4` do not read their `pref0`, and `REGF1`, `REGF2` and
+  `REGF3` do not read `Pref` and `Qref`.
+- A `Toggle` flips whatever the state is at its time.
+
+Of the files:
+
+- A bus number is 1 to 999997 in a RAW file, where a record that starts with 0 ends its section.
+  `engines/file_numbers.py` renumbers a case that has others, and the keys stay.
+- PowerSystems checks the type of every RAW field, so the metering code `CM` is an integer.
+- An engine that reads a written file names a branch by its place in the file.
+  `engines/exchange_names.py` gives the key back.
+
+Of pandapower:
+
+- A transformer's impedance is on the rated voltage of the second winding. The document has it
+  on that of the first.
+- `tolerance_mva` is compared with a mismatch in per unit.
+- `runopp` holds an `ext_grid` at its set-point unless `controllable=True`.
+- `net._ppc["internal"]` is that of an older run after any method but Newton's.
+
+Of VeraGrid:
+
+- Some power flow methods answer with a linear estimate when Newton's method fails, and say
+  nothing. `newton_options()` turns that off.
+- Its MATPOWER reader takes a cost with two coefficients for another curve.
+- An EMT run needs a shell at every bus.
 
 ## 10. The studies
 

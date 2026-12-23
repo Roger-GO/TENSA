@@ -1,8 +1,8 @@
 """``write_dyr``: a case's dynamic models written as a PSS/E ``.dyr`` that ANDES
 reads back into the same models with the same parameters.
 
-Each example case is loaded from its ``.xlsx``, written as ``.raw`` (the
-existing ``write_raw``) and ``.dyr`` (``write_dyr``), and read back by ANDES
+Each example case is loaded from its ``.xlsx``, saved as ``.raw`` with its
+``.dyr`` (``write_dyr``), and read back by ANDES
 with the column put-back TENSA's load applies (``put_back_dyr_columns``). The
 two Systems must hold the same dynamic models with the same parameters, solve
 the same power flow, and give the same time-domain run with a bus fault.
@@ -11,6 +11,7 @@ the same power flow, and give the same time-domain run with a bus fault.
 from __future__ import annotations
 
 import math
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -19,9 +20,9 @@ import pytest
 andes = pytest.importorskip("andes")
 
 from tensa.core.dyr_columns import put_back_dyr_columns  # noqa: E402
-from tensa.core.dyr_writer import _dyr_yaml, _links_of, write_dyr  # noqa: E402
+from tensa.core.dyr_writer import _dyr_yaml, _links_of, raw_generator_ids, write_dyr  # noqa: E402
 from tensa.core.examples import _andes_cases_dir  # noqa: E402
-from tensa.core.psse_writer import raw_generator_ids, write_raw  # noqa: E402
+from tensa.core.wrapper import Wrapper  # noqa: E402
 
 andes.config_logger(stream_level=50)
 
@@ -58,8 +59,12 @@ def _round_trip(case: Path, tmp_path: Path) -> tuple[Any, Any, Any]:
     written from it, and the writer's report."""
     original = _load(case)
     raw, dyr = tmp_path / "case.raw", tmp_path / "case.dyr"
-    write_raw(original, raw)
-    report = write_dyr(original, dyr)
+    wrapper = Wrapper(workspace=tmp_path)
+    copy = tmp_path / f"original{case.suffix}"
+    shutil.copyfile(case, copy)
+    wrapper.load_case(copy)
+    wrapper.save_case("raw", str(raw))
+    report = write_dyr(original, tmp_path / "report.dyr")
     back = _load(raw, dyr)
     put_back_dyr_columns(back, [dyr], notify=False)
     return original, back, report

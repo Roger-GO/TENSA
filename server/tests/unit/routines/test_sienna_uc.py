@@ -136,9 +136,9 @@ def test_hand_dispatch_and_missing_data_notes(monkeypatch: pytest.MonkeyPatch) -
     # By hand, the $10/MWh unit serves 100 MWh for $1000; the $25/MWh unit stays off.
     assert answer["summary"] == {"cost_usd": 1000.0, "unserved_mwh": 0.0}
     rows = {(row["key"], row["step"]): row for row in answer["tables"]["units"]}
-    assert rows["gen:7-1", 1]["p_mw"] == 100.0
-    assert rows["gen:7-2", 1]["on"] is False
-    assert rows["gen:7-3", 1] == {"key": "gen:7-3", "step": 1, "on": False, "p_mw": 0.0}
+    assert rows["gen:7-1", 0]["p_mw"] == 100.0
+    assert rows["gen:7-2", 0]["on"] is False
+    assert rows["gen:7-3", 0] == {"key": "gen:7-3", "step": 0, "on": False, "p_mw": 0.0}
     assert answer["curves"]["dispatch"]["x"] == [0.0]
     assert state.calls[0]["horizon_h"] == 1
     assert any("gen:7-1" in note and "not a constraint" in note for note in answer["notes"])

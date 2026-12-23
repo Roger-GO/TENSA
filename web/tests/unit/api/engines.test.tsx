@@ -32,6 +32,7 @@ const ENGINES: EngineList = {
   engines: [
     {
       name: 'andes',
+      home: true,
       available: true,
       unavailable_reason: null,
       versions: { andes: '2.0.0' },

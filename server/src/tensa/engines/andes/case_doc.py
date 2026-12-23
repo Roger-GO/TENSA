@@ -458,6 +458,26 @@ def _bus_voltage_limits(
     return minimum, maximum
 
 
+def at_power_flow(ss: Any) -> bool:
+    """Whether the System stands at a converged power flow and not at the end of a run."""
+    return bool(getattr(ss.PFlow, "converged", False)) and not float(ss.dae.t) > 0.0
+
+
+def split_at_one_pu(
+    power: float | None, parts: list[float], voltage: float
+) -> tuple[float | None, list[float]]:
+    """A load given as its power at ``voltage`` and how much of that is constant impedance,
+    current and power, as its power at 1 pu and the parts of that. Parts that do not add up
+    to the whole are taken as shares of it."""
+    given = sum(parts)
+    shares = [parts[0] / voltage**2, parts[1] / voltage, parts[2]]
+    whole = sum(shares)
+    if given == 0.0 or whole == 0.0:
+        return power, [0.0, 0.0, 1.0]
+    at_one_pu = None if power is None else power * whole / given
+    return at_one_pu, [share / whole for share in shares]
+
+
 def build_case_document(wrapper: Wrapper) -> CaseDocument:
     """The neutral case document of the ANDES engine's loaded case.
 
@@ -468,8 +488,24 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
     ss = wrapper._require_loaded()  # noqa: SLF001 - the builder reads the System
     book = wrapper.keys()
     identity = wrapper._identity  # noqa: SLF001 - the identity the wrapper read
+
+    def number_of(idx: Any) -> int | None:
+        """The number of a bus, which a bus with a name was given with its key."""
+        number = book.bus_number(idx)
+        return number if number is not None else _int_or_none(idx)
+
     base_mva = _system_base_mva(ss)
     freq_hz = _system_frequency_hz(ss)
+    # As the case has it, whatever a run has switched since: a time-domain run turns off
+    # every static generator a machine takes over.
+    status = {
+        model: _input_column(ss, model, "u")
+        for model in ("Bus", "Line", "PQ", "Shunt", "PV", "Slack")
+    }
+
+    def in_service(entry: TopologyEntry) -> bool:
+        return status[entry.kind].get(str(entry.idx), 1.0) != 0.0
+
     # The case's stored values, which the snapshot's params do not carry.
     bus_v0 = _model_column(ss, "Bus", "v0")
     bus_a0 = _model_column(ss, "Bus", "a0")
@@ -504,7 +540,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
     ref_buses: set[int] = set()
     pv_buses: set[int] = set()
     for entry in snapshot.generators:
-        bus = _int_or_none(entry.params.get("bus"))
+        bus = number_of(entry.params.get("bus"))
         if bus is None:
             continue
         if entry.kind == "Slack":
@@ -530,7 +566,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
     area_slack: dict[int, int] = identity.area_slack_buses if identity is not None else {}
     slack_marked = set(area_slack.values())
     for entry in snapshot.buses:
-        number = _int_or_none(entry.idx)
+        number = number_of(entry.idx)
         if number is None:
             continue
         vn = _number(entry.params.get("Vn"))
@@ -560,15 +596,15 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
                 area=_int_or_none(entry.params.get("area")),
                 zone=_int_or_none(entry.params.get("zone")),
                 area_slack=True if number in slack_marked else None,
-                in_service=_number(entry.params.get("u")) != 0.0,
+                in_service=in_service(entry),
             )
         )
 
     used_ckts: set[tuple[int, int, str]] = set()
     lines: list[LineRecord] = []
     for entry in snapshot.lines:
-        from_bus = _int_or_none(entry.params.get("bus1"))
-        to_bus = _int_or_none(entry.params.get("bus2"))
+        from_bus = number_of(entry.params.get("bus1"))
+        to_bus = number_of(entry.params.get("bus2"))
         if from_bus is None or to_bus is None:
             continue
         ckt = _branch_ckt(identity, from_bus, to_bus, used_ckts)
@@ -583,18 +619,26 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
                 x_pu=_scaled(line_x.get(idx), ratio),
                 b_pu=_scaled(line_b.get(idx), 1.0 / ratio if ratio else None),
                 rate_a_mva=_number(entry.params.get("rate_a")),
-                in_service=_number(entry.params.get("u")) != 0.0,
+                in_service=in_service(entry),
             )
         )
 
+    bus_vn = {bus.number: bus.vn_kv for bus in buses}
     transformers: list[TransformerRecord] = []
     for entry in snapshot.transformers:
-        from_bus = _int_or_none(entry.params.get("bus1"))
-        to_bus = _int_or_none(entry.params.get("bus2"))
+        from_bus = number_of(entry.params.get("bus1"))
+        to_bus = number_of(entry.params.get("bus2"))
         if from_bus is None or to_bus is None:
             continue
         ckt = _branch_ckt(identity, from_bus, to_bus, used_ckts)
         phi = _number(entry.params.get("phi"))
+        tap = _number(entry.params.get("tap"))
+        vn_from, vn_to = line_vn1.get(str(entry.idx)), line_vn2.get(str(entry.idx))
+        if tap is not None and vn_from and vn_to:
+            # ANDES has the ratio between the voltages of the buses, the document between
+            # the rated voltages of the windings.
+            tap *= (bus_vn.get(from_bus) or vn_from) / vn_from
+            tap /= (bus_vn.get(to_bus) or vn_to) / vn_to
         transformers.append(
             TransformerRecord(
                 key=book.key_of("Line", entry.idx) or branch_key(from_bus, to_bus, ckt),
@@ -605,16 +649,16 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
                 x_pu=line_x.get(str(entry.idx)),
                 b_pu=line_b.get(str(entry.idx)),
                 rate_mva=line_sn.get(str(entry.idx)),
-                vn_from_kv=line_vn1.get(str(entry.idx)),
-                vn_to_kv=line_vn2.get(str(entry.idx)),
-                tap=_number(entry.params.get("tap")),
+                vn_from_kv=vn_from,
+                vn_to_kv=vn_to,
+                tap=tap,
                 shift_deg=math.degrees(phi) if phi is not None else None,
                 rate_a_mva=_number(entry.params.get("rate_a")),
-                in_service=_number(entry.params.get("u")) != 0.0,
+                in_service=in_service(entry),
             )
         )
 
-    used_ids: set[tuple[int, str]] = set()
+    used_ids: dict[str, set[tuple[int, str]]] = {"generator": set(), "load": set(), "shunt": set()}
     generators: list[GeneratorRecord] = []
     machine_entries: list[TopologyEntry] = []
     static_entries: list[TopologyEntry] = []
@@ -625,7 +669,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
             static_entries.append(entry)
     # The document lists the units in bus order, as the file does; ANDES lists
     # the PV entries before the Slack wherever their buses fall.
-    static_entries.sort(key=lambda entry: _int_or_none(entry.params.get("bus")) or 0)
+    static_entries.sort(key=lambda entry: number_of(entry.params.get("bus")) or 0)
     machine_by_gen = {
         str(entry.params.get("gen")): entry
         for entry in machine_entries
@@ -648,10 +692,10 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
             for op_fact in facts.generator_ops:
                 op_facts[(op_fact.bus, op_fact.gen_id)] = op_fact
     for entry in static_entries:
-        bus = _int_or_none(entry.params.get("bus"))
+        bus = number_of(entry.params.get("bus"))
         if bus is None:
             continue
-        device_id = _device_id(identity, "generator", bus, used_ids)
+        device_id = _device_id(identity, "generator", bus, used_ids["generator"])
         p0 = _number(entry.params.get("p0"))
         q0 = gen_q0.get(str(entry.idx))
         qmin = _number(entry.params.get("qmin"))
@@ -669,7 +713,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
                 ramp_down_mw_per_min=fact.ramp_down_mw_per_min if fact is not None else None,
                 cost=_cost_of(fact) if fact is not None else None,
                 initial_p_mw=p0 * base_mva if p0 is not None and base_mva is not None else None,
-                initial_status="on" if _number(entry.params.get("u")) != 0.0 else "off",
+                initial_status="on" if in_service(entry) else "off",
             )
         machine = machine_by_gen.get(idx)
         machine_idx = str(machine.idx) if machine is not None else ""
@@ -699,13 +743,15 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
                 x_source_pu=x_source,
                 x_subtransient_pu=x_subtransient,
                 op=op,
-                in_service=_number(entry.params.get("u")) != 0.0,
+                in_service=in_service(entry),
             )
         )
 
-    zip_by_load: dict[str, ZipFractions] = {}
+    zip_by_load: dict[str, tuple[list[float], list[float]]] = {}
+    zip_status = _input_column(ss, "ZIP", "u")
+    uneven: list[str] = []
     for entry in snapshot.loads:
-        if entry.kind != "ZIP":
+        if entry.kind != "ZIP" or zip_status.get(str(entry.idx), 1.0) == 0.0:
             continue
         pq_ref = entry.params.get("pq")
         if pq_ref is None:
@@ -718,26 +764,41 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
         kqp = _number(entry.params.get("kqp"))
         if None in (kpz, kpi, kpp, kqz, kqi, kqp):
             continue
-        zip_by_load[str(pq_ref)] = ZipFractions(
-            p=[kpz / 100.0, kpi / 100.0, kpp / 100.0],  # type: ignore[operator]
-            q=[kqz / 100.0, kqi / 100.0, kqp / 100.0],  # type: ignore[operator]
-        )
+        p_parts = [kpz / 100.0, kpi / 100.0, kpp / 100.0]  # type: ignore[operator]
+        q_parts = [kqz / 100.0, kqi / 100.0, kqp / 100.0]  # type: ignore[operator]
+        if any(abs(sum(parts) - 1.0) > 1e-9 for parts in (p_parts, q_parts)):
+            uneven.append(str(pq_ref))
+        zip_by_load[str(pq_ref)] = (p_parts, q_parts)
 
+    voltages = {bus.number: bus.v_pu for bus in buses}
+    solved = at_power_flow(ss)
+    if solved:
+        voltages |= {
+            number: _number(v)
+            for idx, v in _model_column(ss, "Bus", "v").items()
+            if (number := number_of(idx)) is not None
+        }
     loads: list[LoadRecord] = []
     for entry in snapshot.loads:
         if entry.kind != "PQ":
             continue
-        bus = _int_or_none(entry.params.get("bus"))
+        bus = number_of(entry.params.get("bus"))
         if bus is None:
             continue
-        device_id = _device_id(identity, "load", bus, used_ids)
+        device_id = _device_id(identity, "load", bus, used_ids["load"])
         p0 = _number(entry.params.get("p0"))
         q0 = _number(entry.params.get("q0"))
         # An ANDES PQ is constant power in the file: [0, 0, 1] for both, and a
-        # ZIP device that names the load overrides with its own split.
-        zip_split = zip_by_load.get(str(entry.idx)) or ZipFractions(
-            p=[0.0, 0.0, 1.0], q=[0.0, 0.0, 1.0]
-        )
+        # ZIP device that names the load overrides with its own split. ANDES splits the
+        # power the load has at the voltage of the power flow, the document the power at
+        # 1 pu, so the split is carried over at the voltage of the bus: the solved one, or
+        # the one the case gives while there is no power flow.
+        zip_split = ZipFractions(p=[0.0, 0.0, 1.0], q=[0.0, 0.0, 1.0])
+        if (split := zip_by_load.get(str(entry.idx))) is not None:
+            voltage = voltages.get(bus) or 1.0
+            p0, p_parts = split_at_one_pu(p0, split[0], voltage)
+            q0, q_parts = split_at_one_pu(q0, split[1], voltage)
+            zip_split = ZipFractions(p=p_parts, q=q_parts)
         loads.append(
             LoadRecord(
                 key=book.key_of("PQ", entry.idx) or load_key(bus, device_id),
@@ -746,16 +807,16 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
                 p_mw=p0 * base_mva if p0 is not None and base_mva is not None else None,
                 q_mvar=q0 * base_mva if q0 is not None and base_mva is not None else None,
                 zip=zip_split,
-                in_service=_number(entry.params.get("u")) != 0.0,
+                in_service=in_service(entry),
             )
         )
 
     shunts: list[ShuntRecord] = []
     for entry in snapshot.shunts:
-        bus = _int_or_none(entry.params.get("bus"))
+        bus = number_of(entry.params.get("bus"))
         if bus is None:
             continue
-        device_id = _device_id(identity, "shunt", bus, used_ids)
+        device_id = _device_id(identity, "shunt", bus, used_ids["shunt"])
         # On the system base, whatever the shunt's own Sn and Vn (the
         # snapshot's shunts are ANDES's ``Shunt`` model).
         ratio = shunt_ratio.get(str(entry.idx))
@@ -769,7 +830,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
                 id=device_id,
                 g_mw=g * base_mva if g is not None and base_mva is not None else None,
                 b_mvar=b * base_mva if b is not None and base_mva is not None else None,
-                in_service=_number(entry.params.get("u")) != 0.0,
+                in_service=in_service(entry),
             )
         )
 
@@ -798,6 +859,16 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
 
     notes: list[str] = []
     events: list[dict[str, Any]] = []
+    if zip_by_load and not solved:
+        notes.append(
+            "ANDES holds a load that depends on the voltage at its power for the voltage of the "
+            "power flow; with none solved yet, the voltages the case gives are taken for it."
+        )
+    if uneven:
+        notes.append(
+            "the constant impedance, current and power parts of these loads do not add up to "
+            "100 % in the case and are taken as shares of the whole: " + ", ".join(uneven)
+        )
     if unread_limits is not None:
         notes.append(unread_limits)
     if unread_costs is not None:
@@ -836,4 +907,4 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
     )
 
 
-__all__ = ["CONVERTER_MODELS", "build_case_document", "neutral_events"]
+__all__ = ["CONVERTER_MODELS", "at_power_flow", "build_case_document", "neutral_events"]

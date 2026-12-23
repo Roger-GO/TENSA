@@ -16,7 +16,7 @@ import numpy as np
 from tensa.core.errors import ElementValidationError
 from tensa.engines.loading import loading_pct
 from tensa.engines.routines import Answer
-from tensa.engines.veragrid.static import _rate
+from tensa.engines.veragrid.static import _rate, newton_options
 
 # What a combination with no power flow solution counts for in VeraGrid's ranking, in its own
 # units: far above any score, and finite, since the ranking takes differences.
@@ -94,7 +94,6 @@ class _Problem:
     plot_x_idx, plot_y_idx = 4, 1
 
     def __init__(self, state: Any, rows: list[dict[str, Any]], options: dict[str, Any]) -> None:
-        import VeraGridEngine as vg
         from VeraGridEngine.Devices.Aggregation.investment import Investment
         from VeraGridEngine.Devices.Aggregation.investments_group import InvestmentsGroup
         from VeraGridEngine.Devices.Branches.line import Line
@@ -121,7 +120,7 @@ class _Problem:
             self.grid.add_investment(
                 Investment(device=line, name=row["name"], CAPEX=row["capex"], group=group)
             )
-        self.own = PowerFlowInvestmentProblem(self.grid, vg.PowerFlowOptions(), 0)
+        self.own = PowerFlowInvestmentProblem(self.grid, newton_options(), 0)
         self.x_min, self.x_max = self.own.x_min, self.own.x_max
         self.rates = [_rate(branch) for branch in self.grid.get_branches()]
         low, high = options["v_min_pu"], options["v_max_pu"]

@@ -107,9 +107,9 @@ export function AnalysisPanel() {
           />
         ) : null}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto pt-3">
+      <div className="min-h-0 flex-1">
         {analysis === null ? (
-          <p className="text-muted-foreground px-3 text-xs">
+          <p className="text-muted-foreground p-3 text-xs">
             Pick an analysis from the list to set it up.
           </p>
         ) : (

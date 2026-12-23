@@ -12,7 +12,7 @@ from typing import Any
 import numpy as np
 
 from tensa.engines.routines import Answer
-from tensa.engines.veragrid.static import _positions, _rate
+from tensa.engines.veragrid.static import _positions, _rate, newton_options
 
 _METHOD = (
     "VeraGrid solves an AC power flow for each sample. Every load is drawn by itself from a "
@@ -52,7 +52,6 @@ def _spread(name: str, unit: str, values: Any) -> list[dict[str, float]]:
 
 def run(state: Any, options: dict[str, Any]) -> Answer:
     """Solve the samples one after the other and sum up those that have a solution."""
-    import VeraGridEngine as vg
     from VeraGridEngine.Compilers.circuit_to_data import compile_numerical_circuit_at
     from VeraGridEngine.Simulations.PowerFlow.power_flow_worker import multi_island_pf_nc
 
@@ -72,7 +71,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         for part, values in zip(("S", "I", "Y"), whole, strict=True):
             setattr(circuit.load_data, part, values * row)
         try:
-            result = multi_island_pf_nc(nc=circuit, options=vg.PowerFlowOptions())
+            result = multi_island_pf_nc(nc=circuit, options=newton_options())
         except (ValueError, RuntimeError, ArithmeticError, IndexError):
             continue
         voltage = np.abs(np.asarray(result.voltage))

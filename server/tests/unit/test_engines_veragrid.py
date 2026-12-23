@@ -153,17 +153,17 @@ def test_ac_optimal_power_flow_costs_what_pglib_publishes(rts24: dict[str, Any])
 
 
 def test_dc_optimal_power_flow_finds_the_least_cost(rts24: dict[str, Any]) -> None:
-    """Quadratic curves are taken as they are; in straight pieces the dispatch costs more."""
+    """A quadratic curve counts in four pieces; by its linear part alone the dispatch costs more."""
     answer = _dispatch(rts24["state"], "run_opf", {"network_model": "dc"})
     assert answer["converged"]
     # PGLib-OPF's baseline gives 6.1001e+04 for its DC model.
     assert answer["objective_usd_h"] == pytest.approx(61001.0, rel=5e-4)
-    pieces = _dispatch(
+    linear = _dispatch(
         rts24["state"], "run_opf", {"network_model": "dc", "quadratic_costs": False}
     )
-    assert answer["objective_usd_h"] < pieces["objective_usd_h"] < 61001.0 * 1.005
-    assert any("four straight" in note for note in pieces["notes"])
-    assert not any("four straight" in note for note in answer["notes"])
+    assert answer["objective_usd_h"] < linear["objective_usd_h"] < 61001.0 * 1.005
+    assert any("Only the linear part" in note for note in linear["notes"])
+    assert any("four straight" in note for note in answer["notes"])
 
 
 def test_dc_optimal_power_flow_with_losses_serves_them(rts24: dict[str, Any]) -> None:
