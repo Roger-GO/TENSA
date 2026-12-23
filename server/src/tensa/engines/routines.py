@@ -1090,7 +1090,7 @@ STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
                         Column("load_factor", "Load, times the profile", unit="pu"))),
         Option("scenario_steps", "Values of a scenario at a step", "rows",
                help="Multiplies one load, or the largest output of one unit, at one step of one "
-                    "scenario, steps counted from 1. An empty key is every load.",
+                    "scenario, steps counted from 0. An empty key is every load.",
                columns=(Column("scenario", "Scenario", "text"), Column("key", "Load or unit", "key"),
                         Column("step", "Step", unit="1"), Column("factor", "Times", unit="pu"))),
         Option("transitions", "Chances from one stage to the next", "rows",
