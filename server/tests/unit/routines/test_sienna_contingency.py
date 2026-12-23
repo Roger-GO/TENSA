@@ -187,6 +187,15 @@ def test_a_part_that_has_no_reference_in_the_case_itself(monkeypatch: pytest.Mon
     assert [row["max_loading_pct"] for row in answer["tables"]["outages"]] == pytest.approx([70.0, 35.0])
 
 
+def test_a_bus_out_of_service_takes_its_branches_with_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    buses = [bus.model_dump() for bus in _case().buses]
+    buses[4]["in_service"] = False
+    answer, _state = _run(monkeypatch, _case(buses=buses), outages=["branch:1-2-1"], method="ac")
+    # Bus 6 hangs off bus 5 and goes too: 45 - 5 = 40 MW on the circuit that is left.
+    row = answer["tables"]["outages"][0]
+    assert row["max_loading_pct"] == pytest.approx(80.0) and row["v_min_key"] == "bus:4"
+
+
 def test_voltage_limits_are_the_case_s_and_else_the_request_s(
     monkeypatch: pytest.MonkeyPatch) -> None:
     buses = [bus.model_dump() for bus in _case().buses]
