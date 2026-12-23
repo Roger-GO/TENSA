@@ -11,6 +11,7 @@
  * what ANDES solves. `playwright.config.ts` says how to start the substrate.
  */
 import { test, expect, type Page } from './fixtures';
+import { openAnalysis } from './workbench';
 
 const CASE_FILE = 'ieee14_full.xlsx';
 const BUS_COUNT = 14;
@@ -83,6 +84,8 @@ test('rate a line in its table, run PF, and the loading is judged against the ra
     .filter({ hasText: 'Changed rate_a of Line Line_1' });
   await expect(confirmation).toBeVisible();
   await expect(confirmation).toContainText('Undo (Ctrl+Z or Edit > Undo) takes it back');
+
+  await openAnalysis(page, 'pflow');
 
   await page.getByTestId('run-pflow-button').click();
   await expect(

@@ -131,3 +131,25 @@ def test_no_case_loaded_raises() -> None:
     state = SiennaState(workspace=None, session_id=None, owner_pid=None)
     with pytest.raises(NoCaseLoadedError, match="no case has been loaded"):
         state.case_document_parts()
+
+
+def test_a_unit_of_a_matpower_case_has_the_cost_of_its_own_row() -> None:
+    """PowerSystems names the unit by its row (``gen-2`` at bus 2); on its bus it is the first."""
+    import andes
+
+    topology, corrections = (
+        json.loads((SAMPLES / f"case14_m.{part}.json").read_text())
+        for part in ("topology", "corrections")
+    )
+    case_path = Path(andes.__file__).parent / "cases" / "matpower" / "case14.m"
+    identity = read_identity(case_path)
+    book = assign_sienna_keys(topology, identity, KeyBook())
+    document = build_case_document(topology, {}, corrections, identity, book, case_path, None)
+    costs = {g.key: g.op.cost.coefficients for g in document.generators if g.op and g.op.cost}
+    assert costs == {
+        "gen:1-1": [0.0430292599, 20.0, 0.0],
+        "gen:2-1": [0.25, 20.0, 0.0],
+        "gen:3-1": [0.01, 40.0, 0.0],
+        "gen:6-1": [0.01, 40.0, 0.0],
+        "gen:8-1": [0.01, 40.0, 0.0],
+    }

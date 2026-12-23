@@ -171,7 +171,7 @@ def test_unsolved_step_has_gaps_and_energy_only_from_solved_steps() -> None:
 def test_no_solved_step_is_a_failed_answer() -> None:
     answer = _run(_State(fail_at=1.0), load_profile=[1.0])
     assert not answer["converged"]
-    assert answer["summary"] == {"steps": 1, "not_solved": 1, "energy_loss_mwh": 0.0}
+    assert answer["summary"] == {"steps": 1, "not_solved": 1, "energy_loss_mwh": None}
     assert answer["tables"]["steps"] == []
 
 

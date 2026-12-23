@@ -88,7 +88,7 @@ _INSTRUCTIONS = (
     "add_example put a ready-made case in the workspace first) -> create_session -> "
     "load_case -> list_analyses -> run_analysis -> close_session. list_analyses says what "
     "can be calculated from the case as it stands, what is missing for the rest, and which "
-    "engines do each analysis. run_analysis runs one on one engine or on several at once "
+    "engines do each analysis; list_engines says why an engine is not available. run_analysis runs one on one engine or on several at once "
     "and compares their answers; it leaves the open case alone, so editing goes on after "
     "it. A session is opened with ANDES or Sienna, which hold the case; the other engines "
     "get it translated when they run an analysis. The tools run_pflow, run_tds, run_eig "

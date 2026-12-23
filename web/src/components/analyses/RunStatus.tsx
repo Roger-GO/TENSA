@@ -6,12 +6,10 @@
  */
 import { useEffect, useState } from 'react';
 import type { AnalysisRoutine } from '@/api/analysisTypes';
-import { useCancelJob } from '@/api/queries';
+import { useStopAnalysis } from '@/api/queries';
 import { Button } from '@/components/ui/button';
 import { engineLabel } from '@/lib/engines';
 import { useAnalysesStore, type RunningAnalysis } from '@/store/analyses';
-import { isTerminalStatus, useJobsStore } from '@/store/jobs';
-import { useSessionStore } from '@/store/session';
 
 function duration(seconds: number): string {
   return seconds < 60
@@ -32,19 +30,8 @@ function Elapsed({ since }: { since: number }) {
 }
 
 function Running({ routine, activity }: { routine: AnalysisRoutine; activity: RunningAnalysis }) {
-  const sessionId = useSessionStore((s) => s.sessionId);
-  const jobId = useJobsStore(
-    (s) =>
-      Object.values(s.jobs).find(
-        (job) =>
-          job.kind === 'analysis' &&
-          job.can_cancel &&
-          !isTerminalStatus(job.status) &&
-          job.request_summary['routine'] === routine,
-      )?.id ?? null,
-  );
-  const cancel = useCancelJob();
-  const stopping = cancel.isPending || cancel.isSuccess;
+  const stop = useStopAnalysis();
+  const stopping = stop.isPending || stop.isSuccess;
   return (
     <div className="text-muted-foreground flex flex-col gap-1 text-xs">
       <ul role="status" data-testid="analysis-run-status">
@@ -61,21 +48,21 @@ function Running({ routine, activity }: { routine: AnalysisRoutine; activity: Ru
       </ul>
       <div className="flex items-center gap-2">
         <Elapsed since={activity.startedAt} />
-        {sessionId !== null && jobId !== null && !stopping ? (
+        {!stopping ? (
           <Button
             type="button"
             variant="outline"
             size="sm"
             className="h-6 px-2"
-            onClick={() => cancel.mutate({ sessionId, jobId })}
+            onClick={() => stop.mutate(routine)}
           >
             Stop
           </Button>
         ) : null}
       </div>
-      {cancel.isError ? (
+      {stop.isError ? (
         <p role="alert" className="text-danger">
-          The run could not be stopped: {cancel.error.message}
+          The run could not be stopped: {stop.error.message}
         </p>
       ) : null}
     </div>

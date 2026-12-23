@@ -1,4 +1,4 @@
-"""Every outage of a list at every step of a load profile, by one rule for every engine.
+"""The outages of a list, once or at every step of a load profile, by one rule for every engine.
 
 An engine gives the flows of its network with one element out. What the study makes of them
 is here: the worst outage of each step, how full each branch gets, and how often it is past
@@ -93,6 +93,102 @@ def read_outages(document: CaseDocument, requested: Sequence[str] | None) -> lis
     if not found:
         raise ElementValidationError("there is no branch or generator to take out")
     return found
+
+
+def _unsolved_row(key: str) -> dict[str, Any]:
+    return {
+        "key": key,
+        "solved": False,
+        "max_loading_pct": None,
+        "max_loading_key": None,
+        "v_min_pu": None,
+        "v_min_key": None,
+        "v_max_pu": None,
+        "v_max_key": None,
+        "violations": 0,
+    }
+
+
+class OutageReader:
+    """Reads one solved outage for the ``contingency`` study. What counts as a violation is one
+    loading limit, and each bus's own voltage limits with those of the request where the case
+    has none."""
+
+    def __init__(
+        self,
+        branch_keys: Sequence[str],
+        bus_keys: Sequence[str],
+        document: CaseDocument,
+        options: dict[str, Any],
+    ) -> None:
+        self.branch_keys, self.bus_keys = branch_keys, bus_keys
+        self.loading = float(options["loading_limit_pct"])
+        records = {bus.key: bus for bus in document.buses}
+        self.low, self.high = (
+            [
+                options[name] if (own := getattr(records[key], name)) is None else own
+                for key in self.bus_keys
+            ]
+            for name in ("v_min_pu", "v_max_pu")
+        )
+
+    def read(
+        self, outage: str, loadings: Any, voltages: list[float | None] | None
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """The row of one solved outage and its violations."""
+        row = {**_unsolved_row(outage), "solved": True}
+        found: list[tuple[str, str, float, float]] = []
+        if not np.all(np.isnan(loadings)):
+            worst = int(np.nanargmax(loadings))
+            row.update(max_loading_pct=loadings[worst], max_loading_key=self.branch_keys[worst])
+        for place in np.flatnonzero(loadings > self.loading).tolist():
+            found.append((self.branch_keys[place], "loading", loadings[place], self.loading))
+        # A bus without supply has no voltage to check.
+        for key, size, low, high in zip(
+            self.bus_keys, voltages or [None] * len(self.bus_keys), self.low, self.high, strict=True
+        ):
+            if size is None:
+                continue
+            if row["v_min_pu"] is None or size < row["v_min_pu"]:
+                row.update(v_min_pu=size, v_min_key=key)
+            if row["v_max_pu"] is None or size > row["v_max_pu"]:
+                row.update(v_max_pu=size, v_max_key=key)
+            if low is not None and size < low:
+                found.append((key, "v_min", size, float(low)))
+            if high is not None and size > high:
+                found.append((key, "v_max", size, float(high)))
+        row["violations"] = len(found)
+        return row, [
+            {"outage": outage, "key": key, "quantity": quantity, "value": float(value), "limit": at}
+            for key, quantity, value, at in found
+        ]
+
+
+def outage_answer(
+    outages: Sequence[str],
+    answers: dict[str, tuple[dict[str, Any], list[dict[str, Any]]]],
+    *,
+    method: str,
+    notes: list[str],
+) -> Answer:
+    """The ``contingency`` study: what :class:`OutageReader` read of each outage that has a
+    solution, in the order they were asked for."""
+    rows = [answers[key][0] if key in answers else _unsolved_row(key) for key in outages]
+    not_solved = len(outages) - len(answers)
+    return Answer(
+        method=method,
+        status="solved" if not_solved == 0 else f"{not_solved} outage(s) did not solve",
+        summary={
+            "studied": len(rows),
+            "with_violations": sum(row["violations"] > 0 for row in rows),
+            "not_solved": not_solved,
+        },
+        tables={
+            "outages": rows,
+            "violations": [item for key in outages if key in answers for item in answers[key][1]],
+        },
+        notes=notes,
+    )
 
 
 def _first_highest(values: Any) -> Any:
@@ -438,4 +534,12 @@ def study_outages(
     )
 
 
-__all__ = ["DcNetwork", "OutageNetwork", "dc_outages", "read_outages", "study_outages"]
+__all__ = [
+    "DcNetwork",
+    "OutageNetwork",
+    "OutageReader",
+    "dc_outages",
+    "outage_answer",
+    "read_outages",
+    "study_outages",
+]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import cmath
 import math
 from collections.abc import Mapping
 from pathlib import Path
@@ -199,9 +200,13 @@ def _sequence_modes(
         coils.append(({d["bus"]: 1.0}, d["r_source_pu"] * scale,
                       d["x_subtransient_pu"] * scale * ratio))
     for d in here("loads"):
-        square = volts[d["bus"]] ** 2 * base
+        v = volts[d["bus"]]
+        parts = d["zip"] or {"p": [0.0, 0.0, 1.0], "q": [0.0, 0.0, 1.0]}
+        p, q = d["p_mw"], d["q_mvar"]
+        p *= parts["p"][0] * v**2 + parts["p"][1] * v + parts["p"][2]
+        q *= parts["q"][0] * v**2 + parts["q"][1] * v + parts["q"][2]
         # What feeds active power is a source of current, which has no part in the modes.
-        across(d["bus"], max(d["p_mw"], 0.0) / square, -d["q_mvar"] / square)
+        across(d["bus"], max(p, 0.0) / v**2 / base, -q / v**2 / base)
     for d in here("shunts"):
         across(d["bus"], d["g_mw"] / base, d["b_mvar"] / base)
 
@@ -220,6 +225,26 @@ def _sequence_modes(
     above, below = eigvals(slope, mass, homogeneous_eigvals=True)
     finite = np.abs(below) > 1e-10 * np.abs(above)
     return np.asarray(above[finite] / below[finite])
+
+
+def awkward(folder: Path, name: str) -> tuple[dict[str, Any], dict[int, complex]]:
+    """A system of ``tests/_awkward.py`` and the phasors ANDES finds, by bus number.
+
+    A file with no dynamic data gives its units no reactance, so they are given one here.
+    """
+    from tests._awkward import AWKWARD, opened
+    from tests._exchange import exchange_of, power_flow_of
+
+    wrapper = opened(folder, *AWKWARD[name])
+    solved = power_flow_of(wrapper)["bus"]
+    case = exchange_of(wrapper, folder)
+    for record in case["document"]["generators"]:
+        if not record["x_subtransient_pu"]:
+            record.update(r_source_pu=0.002, x_subtransient_pu=0.2)
+    return case, {
+        record["number"]: cmath.rect(*solved[record["key"]])
+        for record in case["document"]["buses"] if record["in_service"]
+    }
 
 
 def network_modes(

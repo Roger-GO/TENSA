@@ -713,8 +713,8 @@ end
     # an hour); generator B (bus 2), 30 $/MWh, 0 to 300 MW, no ramp data; a
     # load at bus 3 of 100 MW whose profile is 100, 300, 300 MW over three
     # hours. With `wind_first` the file has a wind unit (out of service) on
-    # bus 1 as row 1, so A is row 2 and B row 3: a row that is not a thermal
-    # unit comes before A on its bus. `startup_a` is A's start-up cost.
+    # bus 1 as row 1, so A is row 2 and B row 3: a row that is not
+    # dispatched comes before A on its bus. `startup_a` is A's start-up cost.
     function ramp_case(dir; wind_first = false, startup_a = 0.0)
         wind = wind_first ?
             ["  1  0  0  9999  -9999  1.0  100.0  0  100.0  0  0  0  0  0  0  0  0  0  0  0  0;"] :
@@ -808,7 +808,9 @@ end
         # 100 MW and limit A to 180 MW in hour 2: 11900 $).
         path = ramp_case(dir; wind_first = true, startup_a = 500.0)
         s = load_session(path)
-        @test PSY.get_component(PSY.ThermalStandard, s.sys, "gen-1") === nothing
+        # The label of row 1 takes nothing from it: it is a unit like the others.
+        wind = PSY.get_component(PSY.ThermalStandard, s.sys, "gen-1")
+        @test wind !== nothing && !PSY.get_available(wind)
         @test PSY.get_component(PSY.ThermalStandard, s.sys, "gen-2") !== nothing
         answer = ramp_run(s, ramp_ops(; wind_first = true))
         gens = uc_of(answer)

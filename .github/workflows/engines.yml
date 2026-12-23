@@ -1,0 +1,78 @@
+name: engines
+
+# The pandapower and VeraGrid engines are extras that the jobs of server.yml do
+# not install, so their tests skip there. This workflow installs both and runs
+# every test that names one of them. The tests that also need Julia are marked
+# `sienna` and run in sienna.yml.
+
+on:
+  push:
+    branches: [main, "improve/**"]
+    paths:
+      - "server/src/**"
+      - "server/tests/**"
+      - "server/pyproject.toml"
+      - "scripts/junit_annotations.py"
+      - ".github/workflows/engines.yml"
+  pull_request:
+    paths:
+      - "server/src/**"
+      - "server/tests/**"
+      - "server/pyproject.toml"
+      - "scripts/junit_annotations.py"
+      - ".github/workflows/engines.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engines:
+    name: pandapower and VeraGrid (part ${{ matrix.part }} of 4)
+    runs-on: ubuntu-latest
+    # VeraGrid compiles its kernels in each process, which takes a minute or two.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: server/pyproject.toml
+
+      - name: Install tensa with both engines
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e "./server[dev,pandapower,veragrid]"
+
+      # Every fourth file of the list, so that a new test file is in one part
+      # without being named here. A test that skips because one of the engines
+      # is missing fails the job, since both are meant to be there.
+      - name: Tests that name either engine
+        working-directory: server
+        run: |
+          mapfile -t files < <(grep -rlE "pandapower|veragrid" tests --include="test_*.py" | sort | awk "NR % 4 == ${{ matrix.part }} % 4")
+          echo "${#files[@]} files"
+          python -m pytest -m "not acceptance and not sienna" -rs --durations=15 \
+            --junitxml="$RUNNER_TEMP/junit-engines.xml" "${files[@]}" | tee "$RUNNER_TEMP/engines.log"
+          if grep -E "^SKIPPED.*((pandapower|VeraGridEngine) is not installed|could not import '(pandapower|VeraGridEngine)')" "$RUNNER_TEMP/engines.log"; then
+            echo "::error title=engines::a test skipped because an engine is missing"
+            exit 1
+          fi
+
+      - name: Annotate the failed tests
+        if: failure()
+        run: python scripts/junit_annotations.py "$RUNNER_TEMP/junit-engines.xml"

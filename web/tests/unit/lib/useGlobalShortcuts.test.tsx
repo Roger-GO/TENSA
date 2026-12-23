@@ -452,6 +452,24 @@ describe('<GlobalShortcuts /> — Undo and Redo', () => {
     expect(redoMutate).not.toHaveBeenCalled();
   });
 
+  it.each(['option', 'radio'])('Ctrl+Z works with the focus on an element of role %s', (role) => {
+    MOCK_TOPOLOGY = { ...emptyTopology(), undo: DELETE };
+    render(
+      withProviders(
+        <>
+          <GlobalShortcuts />
+          <div data-testid="picked" />
+        </>,
+      ),
+    );
+    // As a browser reflects the attribute, which is what the library reads.
+    const picked = screen.getByTestId('picked');
+    picked.setAttribute('role', role);
+    Object.defineProperty(picked, 'role', { value: role });
+    press('z', 'KeyZ', { ctrlKey: true }, picked);
+    expect(undoMutate).toHaveBeenCalledTimes(1);
+  });
+
   it('Ctrl+Shift+Z, Cmd+Shift+Z and Ctrl+Y each put it back', () => {
     MOCK_TOPOLOGY = { ...emptyTopology(), redo: DELETE };
     render(withProviders(<GlobalShortcuts />));

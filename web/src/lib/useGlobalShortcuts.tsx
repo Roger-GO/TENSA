@@ -62,12 +62,21 @@ const SHORTCUT_OPTS: Options = {
   // Override per-binding when the binding wants to fire from inside
   // a form tag (the palette's ⌘K registration does this directly,
   // not through this hook).
-  enableOnFormTags: false,
+  // Nothing is typed into an option of a list or a radio, where the focus is after an
+  // analysis is picked; the lib counts both as form tags.
+  enableOnFormTags: ['option', 'radio'],
   enableOnContentEditable: false,
   preventDefault: true,
   // Checked before the lib prevents the default itself, so it only sees what
   // another listener (a Radix layer closing on Esc) did.
-  ignoreEventWhen: (event) => event.defaultPrevented,
+  // An open select finds an option by the letters typed, so there only a key with Ctrl
+  // or Cmd is a shortcut.
+  ignoreEventWhen: (event) =>
+    event.defaultPrevented ||
+    (!event.ctrlKey &&
+      !event.metaKey &&
+      event.target instanceof Element &&
+      event.target.closest('[role="option"], [role="radio"]') !== null),
 };
 
 /**

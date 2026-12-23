@@ -8,7 +8,7 @@ that module; it is the dispatch counterpart of ``PflowRequestError``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from tensa.core.errors import AndesAppError, short_repr
@@ -95,6 +95,10 @@ class DispatchResult:
     expressions: list[str]
     keys: dict[str, dict[str, str]]
     notes: list[str]
+    prices_usd_mwh: dict[str, float] = field(default_factory=dict)
+    """By bus key; empty unless the duals were asked for and the model has them."""
+    flows_mw: dict[str, float] = field(default_factory=dict)
+    """By branch key, of the dc model; the ac one has them in ``branches``."""
 
 
 def dispatch_result(dispatch: dict[str, Any], book: KeyBook) -> DispatchResult:
@@ -188,6 +192,16 @@ def dispatch_result(dispatch: dict[str, Any], book: KeyBook) -> DispatchResult:
         expressions=[_text(name) for name in dispatch.get("expressions", [])],
         keys={"generator": generator_keys, "bus": bus_keys, "branch": branch_keys},
         notes=notes,
+        prices_usd_mwh={
+            key_by_idx["bus"][str(_int(row.get("bus")))]: _float(row.get("price"))
+            for row in _rows(dispatch, "prices")
+            if str(_int(row.get("bus"))) in key_by_idx["bus"]
+        },
+        flows_mw={
+            key_by_idx["branch"][_text(row.get("name"))]: _float(row.get("p_mw"))
+            for row in _rows(dispatch, "flows")
+            if _text(row.get("name")) in key_by_idx["branch"]
+        },
     )
 
 
