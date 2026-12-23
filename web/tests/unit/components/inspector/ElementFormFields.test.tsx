@@ -206,7 +206,7 @@ describe('<ElementFormFields />', () => {
       // What every place locked by a run says. Nothing was edited since the
       // case was opened, so it does not say that a reset loses anything.
       expect(banner).toHaveTextContent(
-        'A run has fixed the system. Reset run lets you edit again; the result stays in Analysis > Compare and in Run history.',
+        'A run has fixed the system. Reset run lets you edit again; the result stays in the Results bar and in Run history.',
       );
       expect(banner).not.toHaveTextContent('not saved yet');
       await user.click(within(banner).getByRole('button', { name: 'Reset run' }));

@@ -165,8 +165,8 @@ def test_ieee14_matches_a_separate_solve(ieee14_exchange: dict[str, Any]) -> Non
 
 
 @pytest.mark.parametrize("key, message", [
-    ("branch:99-100-1", "unknown outage key"),
-    ("load:2-1", "unknown outage key"),
+    ("branch:99-100-1", "not a branch or generator"),
+    ("load:2-1", "not a branch or generator"),
 ])
 def test_refuses_unknown_outages(small_exchange: dict[str, Any], key: str, message: str) -> None:
     with pytest.raises(Exception, match=message):

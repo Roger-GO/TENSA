@@ -23,6 +23,7 @@
  * partial trace.
  */
 import { test, expect } from './fixtures';
+import { openAnalysis } from './workbench';
 
 test.fixme('flagship: load IEEE 14 → fault at t=1 → run TDS → abort mid-run → verify aborted state', async ({
   page,
@@ -34,9 +35,8 @@ test.fixme('flagship: load IEEE 14 → fault at t=1 → run TDS → abort mid-ru
   await page.getByRole('button', { name: /^Load$/ }).click();
   await expect(page.getByTestId('bus-node-1')).toBeVisible({ timeout: 30_000 });
 
-  // Switch the right-dock top region to the DisturbancePanel.
-  await page.getByTestId('panel-picker-tab-disturbance').click();
-  await expect(page.getByTestId('disturbance-panel')).toBeVisible();
+  // The disturbances of a run are in its setup.
+  await openAnalysis(page, 'tds');
 
   // Add a fault on bus 4 at t=1, cleared at t=1.1.
   await page.getByTestId('add-disturbance-button').click();
@@ -51,10 +51,7 @@ test.fixme('flagship: load IEEE 14 → fault at t=1 → run TDS → abort mid-ru
   await dialog.getByTestId('add-event-save').click();
   await expect(dialog).not.toBeVisible();
 
-  // Switch to Analyze panel → TDS sub-mode (TDS config form moved
-  // here in Unit 6 per KTD-6), set tf=2, enable gen_state.
-  await page.getByTestId('panel-picker-tab-analyze').click();
-  await page.getByTestId('analyze-sub-mode-tds').click();
+  // Set tf=2, enable gen_state.
   await expect(page.getByTestId('tds-config-panel')).toBeVisible();
   const tfField = page.getByTestId('field-tds-config-tf');
   await tfField.fill('2');
@@ -66,19 +63,19 @@ test.fixme('flagship: load IEEE 14 → fault at t=1 → run TDS → abort mid-ru
   // App auto-switches to the Plot panel when the run starts.
   await expect(page.getByTestId('plot-panel-content')).toBeVisible({ timeout: 10_000 });
   // Status badge reflects streaming.
-  await expect(page.getByTestId('run-status-badge')).toContainText(/streaming/i, {
+  await expect(page.getByTestId('tds-run-status-badge')).toContainText(/streaming/i, {
     timeout: 10_000,
   });
   // At least one chart group rendered.
   await expect(page.getByTestId('time-series-plot')).toBeVisible();
 
   // Mid-run abort.
-  await page.getByTestId('run-tds-button').click();
-  await expect(page.getByTestId('run-status-badge')).toContainText(/aborted/i, {
+  await page.getByTestId('top-bar-abort').click();
+  await expect(page.getByTestId('tds-run-status-badge')).toContainText(/aborted/i, {
     timeout: 30_000,
   });
 
   // Reset back to idle so a follow-on run is possible.
-  await page.getByTestId('run-tds-button').click();
+  await page.getByTestId('top-bar-reset-run').click();
   await expect(page.getByTestId('run-tds-button')).toHaveText(/run tds/i);
 });

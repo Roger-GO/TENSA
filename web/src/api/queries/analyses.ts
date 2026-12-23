@@ -40,8 +40,9 @@ export function useAnalyses(
     queryKey: ['analyses', sessionId, revision],
     enabled: enabled && sessionId !== null,
     queryFn: async () =>
+      // The session's worker reads the case for it, after what it is doing now.
       await andesClient.get<AnalysesResponse>(sessionPath(sessionId, '/analyses'), {
-        timeoutMs: TIMEOUTS.workspace,
+        timeoutMs: TIMEOUTS.caseLoad,
       }),
     placeholderData: keepPreviousData,
     staleTime: 60_000,

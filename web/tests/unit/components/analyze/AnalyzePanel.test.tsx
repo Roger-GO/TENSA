@@ -145,18 +145,14 @@ describe('<AnalyzePanel />', () => {
     expect(screen.getByTestId('eig-empty')).toBeInTheDocument();
   });
 
-  it('the EIG sub-mode shows the Parameter sweep section below the damping chart', async () => {
+  it('the setup of the EIG sub-mode holds the form of a parameter sweep', async () => {
     const user = userEvent.setup();
     render(withQueryClient(<AnalyzePanel />));
     await user.click(screen.getByTestId('analyze-sub-mode-eig'));
-    const sweep = screen.getByTestId('eig-sweep');
-    expect(sweep).toHaveTextContent('Parameter sweep');
-    expect(screen.getByTestId('eig-sweep-empty')).toHaveTextContent(
-      'Run a sweep to see the root locus.',
+    expect(within(screen.getByTestId('eig-setup')).getByTestId('eig-sweep')).toHaveTextContent(
+      'Parameter sweep',
     );
-    // Below the damping chart in the sub-mode's stack.
-    const damping = screen.getByTestId('eig-damping-chart');
-    expect(damping.compareDocumentPosition(sweep) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(within(screen.getByTestId('eig-results')).queryByTestId('eig-sweep')).toBeNull();
   });
 
   it('the single EIG run still posts an empty body when the sweep section is untouched', async () => {

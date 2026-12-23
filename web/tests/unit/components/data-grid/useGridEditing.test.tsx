@@ -448,7 +448,7 @@ describe('useGridEditing: after a run', () => {
     expect(latest.canEdit(BUS1, column('vmin'))).toBe(false);
     // The sentence every place locked by a run has: why, the way out, what it keeps.
     expect(latest.lockedReason).toBe(
-      'A run has fixed the system. Reset run lets you edit again; the result stays in Analysis > Compare and in Run history.',
+      'A run has fixed the system. Reset run lets you edit again; the result stays in the Results bar and in Run history.',
     );
     expect(latest.hint).toBe(latest.lockedReason);
     const reset = screen.getByTestId('grid-reset-run');
