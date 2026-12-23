@@ -499,6 +499,7 @@ def test_engine_unavailable_error_message_and_attributes() -> None:
 def test_engine_errors_map_to_409() -> None:
     assert WORKER_ERROR_HTTP_MAP["EngineUnsupportedError"] == 409
     assert WORKER_ERROR_HTTP_MAP["EngineUnavailableError"] == 409
+    assert WORKER_ERROR_HTTP_MAP["JuliaUnavailableError"] == 409
 
 
 def test_create_session_request_body_shapes() -> None:

@@ -10,7 +10,7 @@ from __future__ import annotations
 import importlib
 import importlib.util
 
-from tensa.core.errors import EngineUnavailableError
+from tensa.core.errors import EngineUnavailableError, JuliaUnavailableError
 from tensa.engines.base import EngineRuntime
 from tensa.engines.ops import ENGINE_NAMES
 
@@ -67,13 +67,14 @@ def engine_unavailable_reason(name: str) -> str | None:
     return None
 
 
-def routine_unavailable_reason(engine: str, routine: str) -> str | None:
-    """Why ``engine`` cannot run the analysis ``routine`` here, or ``None`` when it can.
+def routine_unavailable(engine: str, routine: str) -> EngineUnavailableError | None:
+    """What keeps ``engine`` from the analysis ``routine`` here, or ``None`` when nothing does.
 
     An engine that can start may still lack what one of its analyses needs: pandapower's
     optimisations beyond the optimal power flow run in Julia, which its Python package
     does not bring. The analyses table says which (``Analysis.requires``); the reason
-    says how to install it. Nothing is started to find out.
+    says how to install it, and the error is a :class:`JuliaUnavailableError`, as the
+    engine itself is available. Nothing is started to find out.
     """
     from tensa.engines.analyses import analysis
 
@@ -82,11 +83,19 @@ def routine_unavailable_reason(engine: str, routine: str) -> str | None:
         raise ValueError(f"{item.label} is not an analysis of {engine}")
     reason = engine_unavailable_reason(engine)
     if reason is not None:
-        return reason
+        return EngineUnavailableError(engine, reason)
     if item.requires.get(engine) == "julia":
         from tensa.engines.sienna.environment import sienna_unavailable_reason
 
         reason = sienna_unavailable_reason()
         if reason is not None:
-            return f"{item.label} of {engine} runs in the Julia environment TENSA ships: {reason}"
+            return JuliaUnavailableError(engine, reason, item.label)
     return None
+
+
+def routine_unavailable_reason(engine: str, routine: str) -> str | None:
+    """:func:`routine_unavailable` in words, for a list that has the engine beside them."""
+    problem = routine_unavailable(engine, routine)
+    if problem is None or isinstance(problem, JuliaUnavailableError):
+        return None if problem is None else str(problem)
+    return problem.reason

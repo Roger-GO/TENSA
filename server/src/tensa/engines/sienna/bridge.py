@@ -69,7 +69,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy
 
-from tensa.core.errors import EngineUnavailableError, SiennaError
+from tensa.core.errors import EngineUnavailableError, JuliaUnavailableError, SiennaError
 from tensa.core.messages import PathScrubber
 from tensa.engines.sienna import environment
 
@@ -188,7 +188,7 @@ class JuliaHost:
     project, the start and the errors.
     """
 
-    #: The engine an :class:`EngineUnavailableError` names.
+    #: The engine whose study or session this Julia runs.
     engine = "sienna"
     #: The first module's name in Julia.
     module = "TensaSienna"
@@ -202,6 +202,11 @@ class JuliaHost:
     def _module_path(self) -> Path:
         """The file of the first module."""
         return environment.module_path()
+
+    def _unavailable(self, reason: str) -> EngineUnavailableError:
+        """The error for a Julia that is not there: the study cannot run, though its
+        engine, which is not a Julia package, is available."""
+        return JuliaUnavailableError(self.engine, reason)
 
     @property
     def started(self) -> bool:
@@ -219,11 +224,11 @@ class JuliaHost:
             return
         reason = environment.sienna_unavailable_reason()
         if reason is not None:
-            raise EngineUnavailableError(self.engine, reason)
+            raise self._unavailable(reason)
         executable = environment.julia_executable()
         if executable is None:
             # The check above already covers this; it is here for the type.
-            raise EngineUnavailableError(self.engine, "Julia was not found")
+            raise self._unavailable("Julia was not found")
         self._set_environment(executable, environment.sienna_project())
         out, err = io.StringIO(), io.StringIO()
         try:
@@ -248,9 +253,7 @@ class JuliaHost:
                     f"the Sienna Julia environment at {name} cannot be written to, "
                     f"and juliapkg keeps its lock and state there ({first})"
                 )
-            raise EngineUnavailableError(
-                self.engine, f"Julia could not start: {first}"
-            ) from exc
+            raise self._unavailable(f"Julia could not start: {first}") from exc
         self._log_printed(out.getvalue() + err.getvalue())
         self._jl = jl
         self._ts = getattr(jl, self.module)
@@ -283,8 +286,8 @@ class JuliaHost:
             text = self._scrub(str(exc))
             log.debug("Julia could not load the %s module: %s", what, text)
             first = _first_line(text, type(exc).__name__)
-            raise EngineUnavailableError(
-                self.engine, f"Julia could not load the {what} module: {first}"
+            raise self._unavailable(
+                f"Julia could not load the {what} module: {first}"
             ) from exc
         self._log_printed(out.getvalue() + err.getvalue())
         return getattr(self._jl, module)
@@ -326,7 +329,7 @@ class JuliaHost:
         """
         module = self._ts if _module is None else _module
         if module is None:
-            raise EngineUnavailableError(self.engine, "Julia has not been started")
+            raise self._unavailable("Julia has not been started")
         try:
             return getattr(module, name)(*args, **kwargs)
         except TypeError as exc:
@@ -363,6 +366,10 @@ class JuliaBridge(JuliaHost):
         self._ts_dyn: Any = None
         self._ts_net: Any = None
         self._ts_ops: Any = None
+
+    def _unavailable(self, reason: str) -> EngineUnavailableError:
+        """The Sienna engine is this Julia, so without it the engine is unavailable."""
+        return EngineUnavailableError(self.engine, reason)
 
     @property
     def dynamics_started(self) -> bool:

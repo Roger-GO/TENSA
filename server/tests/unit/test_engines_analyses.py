@@ -179,7 +179,8 @@ def test_what_a_study_needs_beside_its_engine_is_data_with_an_install_hint(
     monkeypatch.setattr(environment, "sienna_unavailable_reason", lambda: "run: tensa warm-cache")
     reason = routine_unavailable_reason("pandapower", "switching")
     assert reason is not None
-    assert reason.startswith("Optimal transmission switching of pandapower runs in the Julia")
+    assert reason.startswith("Optimal transmission switching with pandapower runs on Julia")
+    assert "not available" not in reason
     assert reason.endswith("run: tensa warm-cache")
     # The same engine's other studies need no Julia, and with Julia there these go too.
     assert routine_unavailable_reason("pandapower", "topology") is None
