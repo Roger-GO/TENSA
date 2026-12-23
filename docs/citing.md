@@ -1,6 +1,6 @@
 # Citing TENSA
 
-If TENSA is part of work you publish, please cite it, and cite ANDES, which does the computation.
+If TENSA is part of work you publish, please cite it, and cite the engine that did the computation: ANDES, Sienna, pandapower or VeraGrid. The results of an analysis name it.
 
 ## TENSA
 
@@ -26,7 +26,7 @@ TENSA's DOI is [10.5281/zenodo.24451319](https://doi.org/10.5281/zenodo.24451319
 
 ## ANDES
 
-TENSA runs on [ANDES](https://github.com/CURENT/andes), whose authors ask that work that uses it cite their paper:
+The authors of [ANDES](https://github.com/CURENT/andes) ask that work that uses it cite their paper:
 
 > Cui, H., Li, F., and Tomsovic, K. (2021). Hybrid Symbolic-Numeric Framework for Power System Modeling and Analysis. IEEE Transactions on Power Systems, 36(2), 1373-1384. [doi:10.1109/TPWRS.2020.3017019](https://doi.org/10.1109/TPWRS.2020.3017019)
 
@@ -46,3 +46,19 @@ TENSA runs on [ANDES](https://github.com/CURENT/andes), whose authors ask that w
 ## An example case
 
 Each example case has its own references: the paper that gives its system and, for some, the dataset its file comes from. The **Cite** button of a case in the **Example cases** dialog copies them as text or as BibTeX, and `tensa examples cite <id>` prints them (`--bibtex` for BibTeX). [Example cases](examples.md) lists them for every case, with the license each one is under.
+
+## Sienna
+
+[Sienna](https://github.com/Sienna-Platform) is a family of Julia packages from NREL. TENSA holds a case in PowerSystems.jl, whichever of the others an analysis uses:
+
+> Lara, J. D., Barrows, C., Thom, D., Krishnamurthy, D., and Callaway, D. (2021). PowerSystems.jl: A power system data management package for large scale modeling. SoftwareX, 15, 100747. [doi:10.1016/j.softx.2021.100747](https://doi.org/10.1016/j.softx.2021.100747)
+
+The repository of each package says how to cite that package.
+
+## pandapower
+
+> Thurner, L., Scheidler, A., Schäfer, F., Menke, J.-H., Dollichon, J., Meier, F., Meinecke, S., and Braun, M. (2018). Pandapower: An Open-Source Python Tool for Convenient Modeling, Analysis, and Optimization of Electric Power Systems. IEEE Transactions on Power Systems, 33(6), 6510-6521. [doi:10.1109/TPWRS.2018.2829021](https://doi.org/10.1109/TPWRS.2018.2829021)
+
+## VeraGrid
+
+VeraGrid was called GridCal in earlier releases. Its [repository](https://github.com/SanPen/VeraGrid) is the place to cite. Name the version you ran; `GET /api/engines` lists the version of every engine that is installed.

@@ -39,9 +39,8 @@ def _manager(request: Request) -> SessionManager:
     openapi_extra={
         "x-tensa-gui-location": "none",
         "x-tensa-parity-deferred": (
-            "No web surface reads the network matrices yet; the route is for "
-            "scripts and agents. A later unit adds it to the network-analysis "
-            "results panel."
+            "The Analysis tab reads the matrices through "
+            "runAnalysis; this route holds one matrix as Sienna answers it, for scripts."
         ),
     },
     operation_id="getNetworkMatrix",
