@@ -1,12 +1,13 @@
 /**
  * Screenshots for the documentation site (docs/img/ui-*.jpg): the window after a power flow,
- * a time-domain run with a fault, the eigenvalue plot and the continuation power flow curve.
- * The UI tour (docs/ui-tour.md) shows them, so rerun this after a change that moves the
- * layout the tour describes. It also takes docs/img/hero.jpeg, the picture at the top of the
- * README and of the site's first page.
+ * an analysis on two engines with the differences between them, a time-domain run with a
+ * fault, the eigenvalue plot and the continuation power flow curve. The UI tour (docs/ui-tour.md)
+ * shows them, so rerun this after a change that moves the layout the tour describes. It also
+ * takes docs/img/hero.jpeg, the picture at the top of the README and of the site's first page.
  *
- * Prereqs: a running server with the built SPA and a fresh workspace (a new workspace is
- * seeded with the IEEE 14 and Kundur cases the script opens), e.g.
+ * Prereqs: a running server with the built SPA, the VeraGrid engine (the `veragrid` extra) and
+ * a fresh workspace (a new workspace is seeded with the IEEE 14 and Kundur cases the script
+ * opens), e.g.
  *   tensa serve --port 18800 --workspace "$(mktemp -d)" --max-sessions 16
  * The hero is taken of the Kundur case arranged wide, and the script keeps that arrangement
  * beside the case in the workspace (kundur_full.xlsx.layout.json), as the app keeps one made
@@ -15,10 +16,10 @@
  * Run:
  *   cd web && node scripts/docs-screenshots.mjs [baseUrl] [outDir]
  *
- * Output: ui-overview.jpg, ui-tds.jpg, ui-eig.jpg, ui-cpf.jpg and hero.jpeg in outDir
- * (../docs/img by default), each a JPEG 1600 pixels wide: the four of the tour 1000 high,
- * the hero a little higher. The three after the first show the results view (Ctrl+Shift+M),
- * which gives a plot the whole window.
+ * Output: ui-overview.jpg, ui-analyses.jpg, ui-tds.jpg, ui-eig.jpg, ui-cpf.jpg and hero.jpeg
+ * in outDir (../docs/img by default), each a JPEG 1600 pixels wide: the five of the tour 1000
+ * high, the hero a little higher. The last three of the tour show the results view
+ * (Ctrl+Shift+M), which gives a plot the whole window.
  */
 import { chromium } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
@@ -30,11 +31,11 @@ const SIZE = { width: 1600, height: 1000 };
 /**
  * The window of the hero picture: smaller, and drawn at a scale that makes the picture as
  * wide as the others, so that its text can still be read where a page shows it at half size.
- * It is no narrower than this because the line over the diagram is whole from about 1360
- * pixels on and cut short with an ellipsis under that, and as high as the Project tab needs
- * to end under the heading of its last part and not half way through the text below it.
+ * It is no narrower than this because the tabs of the Results bar show whole from about here
+ * on and are cut short at 1400 pixels, and it is as high as the Project tab needs to show the
+ * whole of its last part.
  */
-const HERO_SIZE = { width: 1400, height: 920 };
+const HERO_SIZE = { width: 1460, height: 960 };
 /**
  * The hero has more on it than the pictures of the tour, and every visitor of the README
  * loads it. A slightly lower quality than theirs keeps its file from growing.
@@ -133,7 +134,32 @@ async function loadCase(page, file) {
   await page.waitForTimeout(1_500);
 }
 
+/**
+ * The app with a case open and its lines drawn. A case that has a layout beside it now and
+ * then opens with its buses and devices and without one line, and stays so until it is opened
+ * again, so a page like that is closed and another one is opened.
+ */
+async function openCase(browser, file, viewport = SIZE) {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const page = await openApp(browser, viewport);
+    await loadCase(page, file);
+    if ((await page.locator('.react-flow__edge').count()) > 0) return page;
+    console.warn(`${file} opened without its lines, opening it again`);
+    await page.context().close();
+  }
+  throw new Error(`${file} opens without its lines every time`);
+}
+
+/** Pick an analysis in the list of the Analysis tab, which shows its setup under the list. */
+async function pickAnalysis(page, routine) {
+  await page.getByTestId('right-sidebar-tab-analysis').click();
+  await page.getByTestId(`analysis-option-${routine}`).click();
+  await page.getByTestId(`analysis-setup-${routine}`).waitFor();
+  await page.waitForTimeout(600);
+}
+
 async function runPowerFlow(page) {
+  await pickAnalysis(page, 'pflow');
   await page.getByTestId('run-pflow-button').click();
   await page
     .locator('[data-sonner-toast]')
@@ -174,16 +200,28 @@ async function refuseCutText(page) {
   }
 }
 
-/** The results view: the diagram steps aside and the analysis tabs get the window. */
+/**
+ * A three-phase fault on bus 4 of IEEE 14, applied at 1.0 s and cleared at 1.1 s (the times
+ * the form proposes), added in the setup of the time-domain simulation.
+ */
+async function addFaultOnBus4(page) {
+  await page.getByTestId('scheduled-disturbances-add').click();
+  const dialog = page.getByTestId('add-event-dialog');
+  await dialog.locator('select').nth(1).selectOption({ label: '4 — BUS4' });
+  await page.getByTestId('add-event-save').click();
+  await dialog.waitFor({ state: 'detached' });
+}
+
+/** Leave the tabs of the System bar and no more, which gives its height to what is above. */
+async function collapseSystemBar(page) {
+  await page.getByRole('button', { name: 'Collapse the System bar to its tabs' }).click();
+  await page.getByRole('button', { name: 'Open the System bar' }).waitFor();
+}
+
+/** The results view: the diagram steps aside and the Results bar gets the window. */
 async function showResultsView(page) {
   await page.keyboard.press('Control+Shift+M');
   await page.waitForTimeout(1_500);
-}
-
-async function openAnalysis(page, sub) {
-  await page.getByRole('tab', { name: 'Analysis', exact: true }).click();
-  await page.getByTestId(`analysis-sub-tab-${sub}`).click();
-  await page.waitForTimeout(600);
 }
 
 /**
@@ -228,43 +266,48 @@ async function shoot(page, name, quality = 82) {
 mkdirSync(OUT_DIR, { recursive: true });
 const browser = await chromium.launch();
 try {
-  // The window after a power flow: five areas, numbered.
-  let page = await openApp(browser);
-  await loadCase(page, 'ieee14_full.xlsx');
+  // The window after a power flow: six areas, numbered.
+  let page = await openCase(browser, 'ieee14_full.xlsx');
   await runPowerFlow(page);
   await markRegions(page, [
     { testId: 'top-bar', number: 1, dx: 596, dy: 9 },
     { testId: 'app-shell-left-sidebar', number: 2, dx: 250, dy: 40 },
     { testId: 'app-shell-canvas', number: 3, dx: 830, dy: 250 },
-    { testId: 'app-shell-right-inspector', number: 4, dx: 8, dy: 8 },
-    { testId: 'app-shell-bottom-drawer', number: 5, dx: 1000, dy: 8 },
+    { testId: 'app-shell-right-inspector', number: 4, dx: 160, dy: 43 },
+    { testId: 'app-shell-results-drawer', number: 5, dx: 880, dy: 6 },
+    { testId: 'app-shell-bottom-drawer', number: 6, dx: 880, dy: 6 },
   ]);
   await shoot(page, 'ui-overview.jpg');
   await page.context().close();
 
-  // A fault on bus 4, applied at 1.0 s and cleared at 1.1 s, and the voltages it moves.
-  page = await openApp(browser);
-  await loadCase(page, 'ieee14_full.xlsx');
-  await page.getByTestId('run-mode-tds').click();
-  await page.getByRole('button', { name: 'Add fault' }).first().click();
-  const dialog = page.getByTestId('add-event-dialog');
-  await dialog.locator('select').nth(1).selectOption({ label: '4 — BUS4' });
-  await page.getByTestId('add-event-save').click();
+  // The same fault on two engines, set up in the Analysis tab, with what they differ by.
+  page = await openCase(browser, 'ieee14_full.xlsx');
+  await pickAnalysis(page, 'tds');
+  await addFaultOnBus4(page);
+  await page.getByTestId('analysis-engine-veragrid').check();
+  await collapseSystemBar(page);
+  await page.getByTestId('analysis-run').click();
+  await page.getByTestId('analysis-differences').waitFor({ timeout: 300_000 });
+  await dismissToasts(page);
+  await shoot(page, 'ui-analyses.jpg');
+  await page.context().close();
+
+  // The run of the open session with that fault, and the voltages it moves.
+  page = await openCase(browser, 'ieee14_full.xlsx');
+  await pickAnalysis(page, 'tds');
+  await addFaultOnBus4(page);
   await page.getByTestId('run-tds-button').click();
-  await page.getByTestId('run-tds-button').filter({ hasText: 'Reset run' }).waitFor({
-    timeout: 120_000,
-  });
+  await page.getByTestId('top-bar-reset-run').waitFor({ timeout: 120_000 });
   await dismissToasts(page);
   await showResultsView(page);
   await shoot(page, 'ui-tds.jpg');
   await page.context().close();
 
   // Eigenvalues of the Kundur two-area system after its power flow.
-  page = await openApp(browser);
-  await loadCase(page, 'kundur_full.xlsx');
+  page = await openCase(browser, 'kundur_full.xlsx');
   await runPowerFlow(page);
-  await openAnalysis(page, 'eig');
-  await page.getByRole('button', { name: 'Run EIG' }).first().click();
+  await pickAnalysis(page, 'eig');
+  await page.getByTestId('analyze-run-eig').click();
   await page.waitForTimeout(8_000);
   // The scatter starts on the poorly damped modes only; the picture shows all of them.
   await page.getByRole('button', { name: 'All modes' }).click();
@@ -275,29 +318,23 @@ try {
   await page.context().close();
 
   // The continuation power flow of IEEE 14: the nose curve of every bus voltage.
-  page = await openApp(browser);
-  await loadCase(page, 'ieee14_full.xlsx');
+  page = await openCase(browser, 'ieee14_full.xlsx');
   await runPowerFlow(page);
-  await openAnalysis(page, 'cpf');
-  await page.getByRole('button', { name: 'Run CPF', exact: true }).first().click();
+  await pickAnalysis(page, 'cpf');
+  await page.getByTestId('analyze-run-cpf').click();
   await page.waitForTimeout(10_000);
   await dismissToasts(page);
   await showResultsView(page);
   await shoot(page, 'ui-cpf.jpg');
   await page.context().close();
 
-  // The hero: Kundur's two-area system arranged wide, after a power flow, with a bus picked
-  // so that the Inspector shows its result. The drawer is down to its tabs, which gives the
-  // diagram the height of the window, and the diagram is fitted once the Inspector has
-  // opened and taken its part of the width.
+  // The hero: Kundur's two-area system arranged wide, after a power flow, with the list of
+  // analyses beside it. The System bar is down to its tabs, as the Results bar is until it is
+  // opened, which gives the diagram the height of the window.
   await arrangeBuses('kundur_full.xlsx', HERO_BUSES);
-  page = await openApp(browser, HERO_SIZE);
-  await loadCase(page, 'kundur_full.xlsx');
+  page = await openCase(browser, 'kundur_full.xlsx', HERO_SIZE);
   await runPowerFlow(page);
-  await page.getByRole('button', { name: 'Collapse the drawer to its tabs' }).click();
-  await page.getByRole('button', { name: 'Open the drawer' }).waitFor();
-  await page.getByTestId('bus-node-7').click();
-  await page.waitForTimeout(1_000);
+  await collapseSystemBar(page);
   await fitDiagram(page);
   await refuseCutText(page);
   await shoot(page, 'hero.jpeg', HERO_QUALITY);
