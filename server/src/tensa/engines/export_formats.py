@@ -14,6 +14,14 @@ _LIMITS = "Voltage and power limits"
 _SERIES = "Time series"
 _LAYOUT = "Diagram layout"
 
+#: The parts of a case ``doc_raw.beyond_the_network`` names, as the formats list them.
+EXPORT_PARTS = {
+    "dynamics": _DYNAMICS,
+    "events": _EVENTS,
+    "series": _SERIES,
+    "costs": _COSTS,
+}
+
 
 @dataclass(frozen=True)
 class ExportFormat:
@@ -52,11 +60,11 @@ EXPORT_FORMATS: tuple[ExportFormat, ...] = (
     ),
     ExportFormat(
         "pandapower", "pandapower network", (".json",), ("pandapower",),
-        (_NETWORK, _LIMITS, _COSTS), (_DYNAMICS, _EVENTS, _SERIES, _LAYOUT), "pandapower",
+        (_NETWORK, _LIMITS), (_DYNAMICS, _EVENTS, _COSTS, _SERIES, _LAYOUT), "pandapower",
     ),
     ExportFormat(
         "veragrid", "VeraGrid grid", (".veragrid",), ("veragrid",),
-        (_NETWORK, _LIMITS, _COSTS), (_DYNAMICS, _EVENTS, _SERIES, _LAYOUT), "veragrid",
+        (_NETWORK, _LIMITS), (_DYNAMICS, _EVENTS, _COSTS, _SERIES, _LAYOUT), "veragrid",
     ),
     ExportFormat(
         "tensa-case", "TENSA case document", (".tensa.json",), (),
@@ -73,4 +81,4 @@ def export_format(name: str) -> ExportFormat:
     return _BY_NAME[name]
 
 
-__all__ = ["EXPORT_FORMATS", "ExportFormat", "export_format"]
+__all__ = ["EXPORT_FORMATS", "EXPORT_PARTS", "ExportFormat", "export_format"]

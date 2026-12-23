@@ -435,7 +435,7 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
             elif format == "raw":
                 from tensa.engines.andes.case_doc import build_case_document
                 from tensa.engines.andes.exchange import at_operating_point, names_for_dyr
-                from tensa.engines.doc_raw import write_raw_document
+                from tensa.engines.doc_raw import RAW_HOLDS_NO, write_raw_document
 
                 wrapper = cast("Wrapper", self)
                 document = at_operating_point(wrapper, build_case_document(wrapper))
@@ -452,7 +452,7 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
                 ]
                 dyr_notes = list(dyr_report.notes)
                 if dyr_report.records:
-                    notes = [n for n in notes if "holds no dynamic model records" not in n]
+                    notes = [n for n in notes if n != RAW_HOLDS_NO["dynamics"]]
                 if dyr_report.records:
                     if not dyr_tmp.exists() or dyr_tmp.stat().st_size == 0:
                         raise CaseSaveError(

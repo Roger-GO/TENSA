@@ -20,8 +20,9 @@ from tensa.api.analysis_runs import load_side_case
 from tensa.core.layout import carry_layout_sidecar
 from tensa.core.session import SessionManager
 from tensa.core.session_dirs import SESSIONS_DIRNAME, remove_tree
-from tensa.engines.case_doc import validate_case_document
-from tensa.engines.export_formats import ExportFormat
+from tensa.engines.case_doc import DYNAMICS_NOTE, CaseDocument, validate_case_document
+from tensa.engines.doc_raw import RAW_HOLDS_NO, beyond_the_network, format_defaults
+from tensa.engines.export_formats import EXPORT_PARTS, ExportFormat
 from tensa.engines.study_doc import Disturbance
 
 #: Reading a large case into another engine and writing it can take minutes.
@@ -81,11 +82,9 @@ async def _write(
     document = validate_case_document(exchange["document"])
     if fmt.format == "psse":
         files = [Path(exchange["raw"])]
-        notes = [str(note) for note in exchange["notes"]]
         if exchange.get("dyr"):
             files.append(Path(exchange["dyr"]))
-            notes = [note for note in notes if "holds no dynamic model records" not in note]
-        return files, notes
+        return files, [str(note) for note in exchange["notes"]]
     if fmt.format == "matpower":
         from tensa.engines.doc_matpower import write_matpower_document
 
@@ -119,11 +118,30 @@ async def _write(
                 side.session_id, "export_case", {"path": str(path)}, timeout=EXPORT_TIMEOUT
             )
             notes.extend(str(note) for note in answer.get("notes", []))
-            if document.dynamics:
-                notes.append(
-                    f"The dynamic models are not in the file; {fmt.label} is written with the network."
-                )
-    return [path], notes
+    return [path], _of_the_file_written(fmt, document, notes)
+
+
+def _of_the_file_written(
+    fmt: ExportFormat, document: CaseDocument, notes: list[str]
+) -> list[str]:
+    """``notes`` with what the case has and the file does not, said of the file itself.
+
+    An engine can have read the case from a RAW file on the way. What that file has no
+    place for is lost to the one written, but the user never sees a RAW file.
+    """
+    missing = [
+        EXPORT_PARTS[part]
+        for part in beyond_the_network(document)
+        if EXPORT_PARTS[part] in fmt.leaves_out or RAW_HOLDS_NO[part] in notes
+    ]
+    in_raw = format_defaults(document, "RAW")
+    of_raw = {DYNAMICS_NOTE, *RAW_HOLDS_NO.values(), *in_raw}
+    told = [note for note in notes if note not in of_raw]
+    if any(note in in_raw for note in notes):
+        told.extend(format_defaults(document, fmt.label))
+    if missing:
+        told.append(f"The case has parts that are not in the file: {', '.join(missing).lower()}.")
+    return told
 
 
 def _same(first: Path, second: Path) -> bool:

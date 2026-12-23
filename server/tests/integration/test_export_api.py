@@ -97,6 +97,12 @@ def _agree(found: dict[int, float], expected: dict[int, float]) -> None:
     assert max(abs(found[bus] - expected[bus]) for bus in expected) < 1e-5
 
 
+def _of_this_file(notes: list[str]) -> None:
+    """The notes say what the file written lacks, and nothing of a file made on the way."""
+    assert any("not in the file" in note and "dynamic models" in note for note in notes)
+    assert not any("RAW" in note for note in notes), notes
+
+
 @pytest.mark.parametrize(
     ("fmt", "files"),
     [
@@ -144,7 +150,7 @@ def test_pandapower_opens_its_file(
     import pandapower as pp
 
     answer = _export(client, session, "pandapower", "out-pp.json")
-    assert any("dynamic" in note for note in answer["notes"])
+    _of_this_file(answer["notes"])
     net = pp.from_json(str(workspace / "out-pp.json"))
     pp.runpp(net, tolerance_mva=1e-8)
     numbers = net.bus["name"].astype(str).str.extract(r"(\d+)$")[0].astype(int)
@@ -158,7 +164,7 @@ def test_veragrid_opens_its_file(
 ) -> None:
     import VeraGridEngine as vg
 
-    _export(client, session, "veragrid", "out-vg.veragrid")
+    _of_this_file(_export(client, session, "veragrid", "out-vg.veragrid")["notes"])
     grid = vg.open_file(str(workspace / "out-vg.veragrid"))
     solved = vg.power_flow(grid, vg.PowerFlowOptions(tolerance=1e-8))
     assert solved.converged
