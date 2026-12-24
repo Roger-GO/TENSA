@@ -16,7 +16,10 @@ export interface SummaryRow {
   q: number | null;
 }
 
-/** The rows in the order they add up: generation = load + shunts + losses. */
+/**
+ * The rows in the order they add up: generation = load + shunts + losses, with the slack
+ * under the generation it is a part of.
+ */
 export function summaryRows(summary: PflowSummary): SummaryRow[] {
   return [
     {
@@ -25,6 +28,14 @@ export function summaryRows(summary: PflowSummary): SummaryRow[] {
       title: 'What the in-service generators produce.',
       p: summary.generation_p,
       q: summary.generation_q ?? null,
+    },
+    {
+      id: 'slack',
+      label: 'of which slack',
+      title:
+        'The part of the generation the slack generator makes up: whatever the other generators and the loads leave it, losses included.',
+      p: summary.slack_p ?? null,
+      q: summary.slack_q ?? null,
     },
     {
       id: 'load',
@@ -48,14 +59,6 @@ export function summaryRows(summary: PflowSummary): SummaryRow[] {
         'What the lines and transformers absorb: active power as heat, reactive power net of their charging (negative when charging dominates).',
       p: summary.loss_p,
       q: summary.loss_q ?? null,
-    },
-    {
-      id: 'slack',
-      label: 'of which slack',
-      title:
-        'The part of the generation the slack generator makes up: whatever the other generators and the loads leave it, losses included.',
-      p: summary.slack_p ?? null,
-      q: summary.slack_q ?? null,
     },
   ];
 }

@@ -10,6 +10,7 @@ import { parseRunId, parseWorkspacePath } from '@/api/types';
 import type { PflowResult, PflowSettings, PflowSummary as Summary } from '@/api/types';
 import { useCaseStore } from '@/store/case';
 import { usePflowStore } from '@/store/pflow';
+import { useSessionStore } from '@/store/session';
 import { usePflowHistoryStore } from '@/store/pflowHistory';
 import { DEFAULT_LAYOUT, useLayoutStore } from '@/store/layout';
 import { NO_ELEMENT_NAMES } from '@/lib/elementNames';
@@ -93,6 +94,21 @@ describe('<PflowSummary />', () => {
     expect(cell('slack', 1)).toBe('-21.62');
     expect(screen.getByRole('columnheader', { name: 'P (MW)' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Q (MVAr)' })).toBeInTheDocument();
+  });
+
+  it('lists the slack under the generation it is a part of', () => {
+    usePflowStore.setState({ lastRun: result() });
+    render(<PflowSummary />);
+    const names = screen.getAllByRole('rowheader').map((row) => row.textContent);
+    expect(names.indexOf('of which slack')).toBe(names.indexOf('Generation') + 1);
+  });
+
+  it('names the engine the values are of', () => {
+    useSessionStore.setState({ engine: 'andes' });
+    usePflowStore.setState({ lastRun: result({ settings: SETTINGS }) });
+    render(<PflowSummary />);
+    expect(screen.getByTestId('pflow-summary-settings')).toHaveTextContent('Ran in ANDES with');
+    useSessionStore.setState({ engine: null });
   });
 
   it('says how the run went and what it ran with', () => {

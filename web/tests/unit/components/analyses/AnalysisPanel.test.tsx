@@ -112,6 +112,18 @@ describe('engines started ahead of a run', () => {
   });
 });
 
+describe('where the results are', () => {
+  it('says that a run on several engines leaves the diagram as it is', async () => {
+    renderPanel();
+    await screen.findByTestId('analysis-option-pflow');
+    expect(screen.queryByTestId('analysis-not-on-diagram')).toBeNull();
+    await userEvent.click(screen.getByRole('checkbox', { name: /pandapower/ }));
+    expect(screen.getByTestId('analysis-not-on-diagram')).toHaveTextContent(
+      'Choose ANDES alone to have them there too.',
+    );
+  });
+});
+
 describe('the list', () => {
   it('asks for a case when none is open, and asks the server nothing', () => {
     useCaseStore.setState({ selection: null, topology: null });

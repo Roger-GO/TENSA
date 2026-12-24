@@ -136,6 +136,12 @@ export interface ReloadedCaseState {
   /** The case a reload interrupted, until a case is open again; `null` otherwise. */
   closed: OpenCaseMark | null;
   /**
+   * True while the page opens that case again, until its edits are in the
+   * session as well: another case opened between two of them would get the rest.
+   */
+  reopening: boolean;
+  setReopening: (reopening: boolean) => void;
+  /**
    * Take a change of the open case: keep the mark on what is open now, and
    * drop what the reload interrupted, which a case opened or a system started
    * since has answered.
@@ -153,6 +159,8 @@ export interface ReloadedCaseState {
 
 export const useReloadedCaseStore = create<ReloadedCaseState>((set) => ({
   closed: readOpenCaseMark(),
+  reopening: false,
+  setReopening: (reopening) => set({ reopening }),
   follow: (selection) => {
     // The engine the case is open under, left out for the default engine.
     const engine = useSessionStore.getState().engine;

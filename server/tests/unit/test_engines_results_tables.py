@@ -67,6 +67,34 @@ def test_opf_builder_and_comparison_worked_differences() -> None:
     assert [(row.quantity, row.key) for row in result.opf.not_comparable] == [("q", "gen:1-1")]
 
 
+def test_what_neither_result_has_is_not_listed() -> None:
+    """Two DC solutions have no reactive power: on 200 buses the list of it was all one saw."""
+    answer = _opf_answer()
+    answer["generators"] = [{"key": "gen:1-1", "p_mw": 100.0, "q_mvar": None}]
+    answer["objective_usd_h"] = None
+    document = opf_document(answer, engine=ENGINE, study=None)
+    result = _compare(document, document)
+    assert result.opf is not None
+    assert result.opf.not_comparable == []
+
+
+def test_two_dispatches_of_one_cost_are_explained() -> None:
+    """The PEGASE cases price every unit alike, so two solvers dispatch them apart."""
+    reference = opf_document(_opf_answer(), engine=ENGINE, study=None)
+    moved = _opf_answer()
+    moved["generators"] = [{"key": "gen:1-1", "p_mw": 140.0, "q_mvar": None}]
+
+    def notes(answer: dict[str, object]) -> list[str]:
+        result = _compare(reference, opf_document(answer, engine=ENGINE, study=None))
+        assert result.opf is not None
+        return result.opf.notes
+
+    assert any("more than one dispatch" in note for note in notes(moved))
+    assert notes(_opf_answer()) == []
+    moved["objective_usd_h"] = 1100.0
+    assert not any("more than one dispatch" in note for note in notes(moved))
+
+
 def test_opf_unmatched_rows_and_null_objective() -> None:
     reference_answer = _opf_answer()
     reference_answer["objective_usd_h"] = None

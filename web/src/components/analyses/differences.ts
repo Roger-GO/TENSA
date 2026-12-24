@@ -7,7 +7,7 @@ import type {
   TableRowDifferenceOut,
 } from '@/api/queries/compare';
 import { engineLabel } from '@/lib/engines';
-import { quantityInText } from '@/lib/quantityLabels';
+import { quantityInText, quantityLabel } from '@/lib/quantityLabels';
 import { quantityUnit, shownValue, type TdsQuantity } from './tables';
 
 export interface DifferenceRows {
@@ -45,6 +45,29 @@ export function valueRows(comparison: DocumentComparison): TableRowDifferenceOut
       unit: '',
     })),
   ];
+}
+
+/** Elements a line names before it only counts them. */
+const NAMED = 3;
+
+/** What could not be compared: one line for a quantity and a reason, not one for an element. */
+export function notComparedLines(comparison: DocumentComparison): string[] {
+  const groups = new Map<string, { quantity: string; reason: string; keys: string[] }>();
+  for (const { quantity, key, reason } of [
+    ...(comparison.power_flow?.not_comparable ?? []),
+    ...(comparison.opf?.not_comparable ?? []),
+    ...comparison.not_comparable,
+  ]) {
+    const name = `${quantity}|${reason}`;
+    const group = groups.get(name) ?? { quantity, reason, keys: [] };
+    group.keys.push(key);
+    groups.set(name, group);
+  }
+  return [...groups.values()].map(({ quantity, reason, keys }) => {
+    const rest = keys.length - NAMED;
+    const elements = keys.slice(0, NAMED).join(', ') + (rest > 0 ? ` and ${rest} more` : '');
+    return `${quantityLabel(quantity)} at ${elements} is not compared: ${reason}.`;
+  });
 }
 
 export function outsideRows(comparison: DocumentComparison): DifferenceRows {
