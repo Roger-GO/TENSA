@@ -496,7 +496,7 @@ describe('the options', () => {
     await pick('protection');
     await user.click(screen.getByRole('button', { name: 'Add a row' }));
     await user.selectOptions(screen.getByLabelText(/^Branch end/), 'to');
-    await user.click(screen.getByRole('combobox', { name: /^Branch/ }));
+    await user.click(screen.getByRole('combobox', { name: /^Branch(?! end)/ }));
     const offered = screen.getAllByRole('option').map((entry) => entry.textContent);
     expect(offered.some((text) => text?.startsWith('branch:'))).toBe(true);
     expect(offered.some((text) => /^(bus|load|gen):/.test(text ?? ''))).toBe(false);

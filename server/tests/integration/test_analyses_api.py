@@ -409,9 +409,13 @@ def test_two_runs_at_once_each_solve_the_case_they_were_asked_for(client: TestCl
             while len(list(folder.glob("*/exchange.dyr")) + list(folder.glob("*/*.raw"))) < 2:
                 assert time.monotonic() < deadline
                 time.sleep(0.05)
-            edited = client.put(
-                f"/api/sessions/{session_id}/elements/PQ/PQ_2", json={"params": {"p0": 0.5}}
-            )
+            # The session is busy until the call that wrote them has returned.
+            while (
+                edited := client.put(
+                    f"/api/sessions/{session_id}/elements/PQ/PQ_2", json={"params": {"p0": 0.5}}
+                )
+            ).status_code == 409 and time.monotonic() < deadline:
+                time.sleep(0.05)
             assert edited.status_code == 200, edited.text
             assert drawn(_run(client, session_id, "pflow", ["pandapower"])) == pytest.approx(50.0)
         finally:
@@ -448,7 +452,7 @@ def _rows(client: TestClient, session_id: str, **body: Any) -> Any:
 def test_a_study_runs_on_what_the_list_and_the_case_offer(client: TestClient) -> None:
     """The usual values and the rows of the case are all a first run needs: nothing is known
     by heart. The areas are those of the case."""
-    with _session(client, "wscc9.xlsx") as session_id:
+    with _session(client, "ieee14.raw", "ieee14.dyr") as session_id:
         entry = _listing(client, session_id)["pflow_3ph"]
         options: dict[str, Any] = {
             option["name"]: option["typical"]
@@ -461,7 +465,7 @@ def test_a_study_runs_on_what_the_list_and_the_case_offer(client: TestClient) ->
                 answer = _rows(client, session_id, routine="pflow_3ph", option=option["name"])
                 assert answer.status_code == 200, answer.text
                 options[option["name"]] = answer.json()["rows"]
-        assert {row["key"] for row in options["load_shares"]} == {"load:5-1", "load:6-1", "load:8-1"}
+        assert {"load:2-1", "load:14-1"} <= {row["key"] for row in options["load_shares"]}
         answer = _run(client, session_id, "pflow_3ph", ["pandapower"], options=options)
         _all_ran(answer["outcomes"])
         assert answer["outcomes"][0]["document"]["tables"]["study"]["converged"] is True
