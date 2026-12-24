@@ -36,6 +36,7 @@ def client(tmp_path_factory: pytest.TempPathFactory) -> Iterator[TestClient]:
         "ieee14/ieee14_full.xlsx",
         "kundur/kundur.raw",
         "kundur/kundur_gencls.dyr",
+        "kundur/kundur_full.xlsx",
         "matpower/case14.m",
     ):
         source = cases / path
@@ -100,6 +101,23 @@ def test_the_eigenvalues_of_kundur_agree(client: TestClient, sid: str) -> None:
     (comparison,) = _run(client, sid, "eig", ["andes", "sienna"])["comparisons"]
     assert comparison["eigenvalues"]
     assert [pair for pair in comparison["eigenvalues"] if not pair["within_tolerance"]] == []
+
+
+def test_a_comparison_says_what_the_engines_model_differently(client: TestClient, sid: str) -> None:
+    """Sienna has no EXDC2, and its TGOV1 hands the machine another torque."""
+    _open(client, sid, "kundur_full.xlsx")
+    options = {"engine_options": {"sienna": {"leave_out_unsupported": True}}}
+    answer = _run(client, sid, "eig", ["andes", "sienna"], **options)
+    (comparison,) = answer["comparisons"]
+    without, governor = comparison["model_notes"]
+    assert without == (
+        "Sienna ran without these models, which it does not have: "
+        "EXDC2 of gen:1-1, gen:2-1, gen:3-1, gen:4-1."
+    )
+    assert governor.startswith("TGOV1 is not the same model in every engine: ")
+    sienna = next(row for row in answer["outcomes"] if row["engine"] == "sienna")
+    assert {without, governor} <= set(sienna["notes"])
+    assert not any("event" in note for note in sienna["notes"])
 
 
 def test_a_run_through_a_trip_a_load_step_and_a_setpoint(client: TestClient, sid: str) -> None:

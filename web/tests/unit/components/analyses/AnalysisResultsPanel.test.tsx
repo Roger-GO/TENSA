@@ -216,6 +216,36 @@ describe('AnalysisResultsPanel', () => {
     expect(screen.getByTestId('analysis-difference-none-veragrid')).toBeDefined();
   });
 
+  it('says above the differences what the engines do not model alike', () => {
+    const comparison = emptyComparison('sienna');
+    comparison.model_notes = ['Sienna ran without these models: EXDC2 of gen:1-1.'];
+    comparison.eigenvalues = [
+      {
+        index_ref: 22,
+        index_new: 10,
+        eigenvalue_ref_re: -0.6,
+        eigenvalue_ref_im: 6.9,
+        eigenvalue_new_re: -0.7,
+        eigenvalue_new_im: 6.9,
+        distance: 0.1,
+        frequency_hz_ref: 1.1,
+        frequency_hz_new: 1.1,
+        damping_ratio_ref: 0.087,
+        damping_ratio_new: 0.101,
+        within_tolerance: false,
+      },
+    ];
+    seed(runWith([outcome('andes'), outcome('sienna')], [comparison]));
+    render(<AnalysisResultsPanel />);
+    expect(screen.getByTestId('analysis-difference-models-sienna').textContent).toContain(
+      'EXDC2 of gen:1-1',
+    );
+    // A mode has a number, not a measure.
+    const modes = screen.getByTestId('analysis-difference-modes-sienna');
+    expect(modes.textContent).toContain('22');
+    expect(modes.textContent).not.toContain('22.000');
+  });
+
   it('words the refusal of a case with models an engine lacks for the page', () => {
     seed(
       runWith([

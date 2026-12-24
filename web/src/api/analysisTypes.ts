@@ -132,7 +132,12 @@ export type AnalysisOutcome = Omit<Schemas['AnalysisOutcome'], 'document' | 'pro
 };
 
 /** `engine`'s results document compared with the first engine's. */
-export type DocumentComparison = CompareResponse & { engine: string; study?: null };
+export type DocumentComparison = CompareResponse & {
+  engine: string;
+  study?: null;
+  /** What the two engines model otherwise than each other, or without, in sentences. */
+  model_notes?: string[];
+};
 
 /** `engine`'s answer to a study compared with the first engine's. */
 export interface StudyEngineComparison {

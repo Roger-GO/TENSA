@@ -282,7 +282,14 @@ def _comparison(reference: ResultsDocument, other: ResultsDocument, body: Analys
     return response.model_dump(mode="json")
 
 
-def _comparisons(item: Analysis, outcomes: list[AnalysisOutcome], body: AnalysisRunRequest) -> list[dict[str, Any]]:
+def _comparisons(
+    item: Analysis,
+    outcomes: list[AnalysisOutcome],
+    body: AnalysisRunRequest,
+    model_notes: dict[str, list[str]],
+) -> list[dict[str, Any]]:
+    """The answers after the first compared with it, each with what the two engines model
+    otherwise than each other as far as TENSA knows it."""
     ran = [outcome for outcome in outcomes if outcome.ran and outcome.document is not None]
     if len(ran) < 2 or not item.comparable:
         return []
@@ -307,6 +314,11 @@ def _comparisons(item: Analysis, outcomes: list[AnalysisOutcome], body: Analysis
                 {
                     "engine": outcome.engine,
                     **_comparison(reference.document, outcome.document, body),
+                    "model_notes": list(
+                        dict.fromkeys(
+                            [*model_notes[reference.engine], *model_notes[outcome.engine]]
+                        )
+                    ),
                 }
             )
     return answer
@@ -449,7 +461,14 @@ async def run_analyses(
         for outcome in raw_outcomes
     ]
     answer = AnalysisRunResponse(
-        routine=body.routine, outcomes=outcomes, comparisons=_comparisons(item, outcomes, checked)
+        routine=body.routine,
+        outcomes=outcomes,
+        comparisons=_comparisons(
+            item,
+            outcomes,
+            checked,
+            {outcome.engine: outcome.model_notes for outcome in raw_outcomes},
+        ),
     )
     # In particular a VeraGrid dynamic answer can carry NaN after a failed step.
     return AnalysisRunResponse.model_validate(finite_json(answer.model_dump(mode="json")))
