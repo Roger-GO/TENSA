@@ -137,7 +137,8 @@ def open_workspace_file_for_andes(
             canonical = candidate.resolve(strict=True)
         except FileNotFoundError as exc:
             raise WorkspacePathError(
-                f"workspace file does not exist: {client_path!r}"
+                f"workspace file does not exist: {client_path!r}. GET /api/workspace/files lists "
+                "the files there are"
             ) from exc
         except OSError as exc:
             # e.g. WinError 123 (invalid file name) for reserved characters.
@@ -156,7 +157,8 @@ def open_workspace_file_for_andes(
         fd = os.open(str(candidate), flags)
     except FileNotFoundError as exc:
         raise WorkspacePathError(
-            f"workspace file does not exist: {client_path!r}"
+            f"workspace file does not exist: {client_path!r}. GET /api/workspace/files lists "
+                "the files there are"
         ) from exc
     except OSError as exc:
         # ELOOP from O_NOFOLLOW = symlink at the leaf
