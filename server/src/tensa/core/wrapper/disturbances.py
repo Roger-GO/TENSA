@@ -13,7 +13,7 @@ from tensa.core.errors import (
     ElementValidationError,
     NoCaseLoadedError,
 )
-from tensa.core.wrapper.base import WrapperBase, _sanitize_message
+from tensa.core.wrapper.base import WrapperBase, _sanitize_message, held_text
 from tensa.core.wrapper.params import _ALTERABLE_SERVICES
 
 # The value the equations read where a governor's declared ``pref0`` is read by none.
@@ -58,6 +58,20 @@ class DisturbanceMixin(WrapperBase):
                 return candidate  # type: ignore[no-any-return]
         return raw
 
+    @classmethod
+    def _acting_on(cls, ss: Any, model_name: str, raw: int | str) -> int | str:
+        """The idx of the device a disturbance acts on, or the refusal of one that is not
+        there. ANDES would take it and fail in ``setup()``, which costs a reload."""
+        held = getattr(getattr(getattr(ss, model_name, None), "idx", None), "v", None)
+        if held is None:
+            raise DisturbanceValidationError(f"there is no model {model_name!r} to disturb")
+        idx = cls._coerce_existing_idx(ss, model_name, raw)
+        if idx not in list(held):
+            raise DisturbanceValidationError(
+                f"no {model_name} with idx {raw!r} to disturb. {held_text(list(held))}"
+            )
+        return idx
+
     def add_disturbance(self, spec: DisturbanceSpec) -> int | str:
         """Add a disturbance to the pre-setup System. Returns the assigned
         ANDES idx of the created device.
@@ -78,7 +92,7 @@ class DisturbanceMixin(WrapperBase):
 
         if isinstance(spec, FaultSpec):
             kwargs = {
-                "bus": self._coerce_existing_idx(self._ss, "Bus", spec.bus_idx),
+                "bus": self._acting_on(self._ss, "Bus", spec.bus_idx),
                 "tf": spec.tf,
                 "tc": spec.tc,
                 "xf": spec.xf,
@@ -88,7 +102,7 @@ class DisturbanceMixin(WrapperBase):
         elif isinstance(spec, ToggleSpec):
             kwargs = {
                 "model": spec.model,
-                "dev": self._coerce_existing_idx(self._ss, spec.model, spec.dev_idx),
+                "dev": self._acting_on(self._ss, spec.model, spec.dev_idx),
                 "t": spec.t,
             }
             model_name = "Toggle"
@@ -98,9 +112,14 @@ class DisturbanceMixin(WrapperBase):
             # to the current value of ``src``. The old code passed ``value`` and
             # every Alter failed at add() with "Mandatory parameter method
             # missing", so load-increase / parameter-alter were 100% broken.
+            if not hasattr(getattr(self._ss, spec.model, None), spec.src):
+                raise DisturbanceValidationError(
+                    f"{spec.model} has no parameter {spec.src!r} to change. It has "
+                    f"{', '.join(self.alterable_params(spec.model))}."
+                )
             kwargs = {
                 "model": spec.model,
-                "dev": self._coerce_existing_idx(self._ss, spec.model, spec.dev_idx),
+                "dev": self._acting_on(self._ss, spec.model, spec.dev_idx),
                 "src": spec.src,
                 "t": spec.t,
                 "method": spec.method,

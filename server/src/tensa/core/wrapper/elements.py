@@ -31,7 +31,7 @@ from tensa.core.esd1 import MODEL as ESD1_MODEL
 from tensa.core.esd1 import check_edit as check_esd1_edit
 from tensa.core.esd1 import log_base_notice as log_esd1_base_notice
 from tensa.core.esd1 import prepare_add as prepare_esd1_add
-from tensa.core.wrapper.base import _sanitize_message
+from tensa.core.wrapper.base import _sanitize_message, held_text
 from tensa.core.wrapper.case import CaseMixin
 from tensa.core.wrapper.params import _PARAMS_BY_MODEL, allowed_param_names
 from tensa.core.wrapper.results import (
@@ -44,6 +44,10 @@ from tensa.core.wrapper.topology import _system_base_mva
 
 if TYPE_CHECKING:
     from andes.system import System
+
+
+#: References that ANDES declares and that say only what an element belongs to.
+_LABEL_PARAMS = frozenset({"area", "zone", "owner"})
 
 
 class ElementsMixin(CaseMixin):
@@ -64,7 +68,8 @@ class ElementsMixin(CaseMixin):
         needing a reload. Which params are references, and to which group or
         model, is read from the model's own ``IdxParam`` declarations, so every
         model the builder takes is covered. A value that names no device is
-        left as it is, for ANDES to refuse in its own words.
+        refused here: ANDES would take it and fail in ``setup()``. The area,
+        zone and owner of a bus are numbers of their own and name no device.
         """
         idx_params = getattr(getattr(ss, model, None), "idx_params", None)
         if not isinstance(idx_params, dict):
@@ -73,9 +78,10 @@ class ElementsMixin(CaseMixin):
             raw = params.get(name)
             if raw is None or isinstance(raw, bool):
                 continue
-            candidates = cls._reference_targets(ss, getattr(param, "model", None))
-            if not candidates:
+            target = getattr(param, "model", None)
+            if name in _LABEL_PARAMS or not isinstance(target, str) or raw == "":
                 continue
+            candidates = cls._reference_targets(ss, target)
             try:
                 if raw in candidates:
                     continue
@@ -86,6 +92,11 @@ class ElementsMixin(CaseMixin):
                 if str(candidate) == raw_str:
                     params[name] = candidate
                     break
+            else:
+                raise ElementValidationError(
+                    f"{name} of the {model} names {raw!r}, which is not in the system. "
+                    + held_text(candidates)
+                )
 
     @staticmethod
     def _reference_targets(ss: Any, target: Any) -> list[Any]:
