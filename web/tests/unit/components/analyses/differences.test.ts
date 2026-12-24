@@ -3,6 +3,7 @@ import type { DocumentComparison, AnalysisDocument } from '@/api/analysisTypes';
 import {
   buildComparisonPlot,
   differenceSentences,
+  notComparedLines,
   outsideRows,
 } from '@/components/analyses/differences';
 
@@ -54,6 +55,21 @@ describe('analysis differences', () => {
     expect(differenceSentences([same, { ...same, engine: 'pandapower' }], 'andes')).toEqual([
       'pandapower and VeraGrid agree with ANDES within the tolerances.',
     ]);
+  });
+
+  it('says once for a quantity what could not be compared, however many elements it has', () => {
+    const reason = 'only one of the two results has a value';
+    const rows = Array.from({ length: 245 }, (_, i) => ({
+      quantity: 'q_from',
+      key: `branch:${i + 1}`,
+      reason,
+    }));
+    const missing = pflow({ not_comparable: [...rows, { quantity: 'q', key: 'gen:1-1', reason }] });
+    expect(notComparedLines(comparison({ power_flow: missing }))).toEqual([
+      `q_from at branch:1, branch:2, branch:3 and 242 more is not compared: ${reason}.`,
+      `q at gen:1-1 is not compared: ${reason}.`,
+    ]);
+    expect(notComparedLines(comparison({ power_flow: pflow() }))).toEqual([]);
   });
 
   it('claims no agreement where nothing was judged', () => {

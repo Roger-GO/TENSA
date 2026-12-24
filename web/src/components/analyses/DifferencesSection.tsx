@@ -5,7 +5,7 @@ import type { TableRowDifferenceOut } from '@/api/queries/compare';
 import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
 import { Button } from '@/components/ui/button';
 import { engineLabel } from '@/lib/engines';
-import { differenceSentences, outsideRows, valueRows } from './differences';
+import { differenceSentences, notComparedLines, outsideRows, valueRows } from './differences';
 import { cellText } from './tables';
 import { ResultsTds } from './ResultsTds';
 
@@ -223,13 +223,9 @@ function ComparisonPart({
           {line}
         </p>
       ))}
-      {[
-        ...(comparison.power_flow?.not_comparable ?? []),
-        ...(comparison.opf?.not_comparable ?? []),
-        ...comparison.not_comparable,
-      ].map((row) => (
-        <p key={`${row.quantity}|${row.key}`} className="text-muted-foreground text-xs">
-          {row.quantity} at {row.key} cannot be compared: {row.reason}
+      {notComparedLines(comparison).map((line) => (
+        <p key={line} className="text-muted-foreground text-xs">
+          {line}
         </p>
       ))}
       {[

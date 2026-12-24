@@ -278,7 +278,7 @@ class PflowComparisonOut(BaseModel):
         ..., description="Keys present on one side only."
     )
     not_comparable: list[NotComparableOut] = Field(
-        default_factory=list, description="Values with a null on either side."
+        default_factory=list, description="Values that only one of the two results has."
     )
 
 

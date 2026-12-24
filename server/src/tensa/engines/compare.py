@@ -728,10 +728,12 @@ def _compare_nullable_rows(
     *,
     tolerance: float | None,
 ) -> tuple[list[TableRowDifference], UnmatchedKeys, list[NotComparable]]:
-    """Compare present numbers and list a null on either side separately.
+    """Compare present numbers and list a null on one side separately.
 
     Key sets are compared before nulls are removed, so a DC reactive value is
-    not misreported as an unmatched generator, branch or load.
+    not misreported as an unmatched generator, branch or load. Where neither side has
+    a value (the reactive power of two DC solutions) there is nothing to compare, and
+    nothing to say.
     """
     unmatched = UnmatchedKeys(
         missing_in_comparison=sorted(reference.keys() - value.keys()),
@@ -743,12 +745,14 @@ def _compare_nullable_rows(
     for key in sorted(reference.keys() & value.keys()):
         ref_value = reference[key]
         new_value = value[key]
+        if ref_value is None and new_value is None:
+            continue
         if ref_value is None or new_value is None:
             not_comparable.append(
                 NotComparable(
                     quantity=quantity,
                     key=key,
-                    reason="a null on either side is not a difference and cannot be compared",
+                    reason="only one of the two results has a value",
                 )
             )
         else:
@@ -811,12 +815,14 @@ def _opf_comparison(
     objective: ObjectiveDifference | None = None
     ref_objective = reference.objective_usd_h
     new_objective = comparison.objective_usd_h
-    if ref_objective is None or new_objective is None:
+    if ref_objective is None and new_objective is None:
+        pass
+    elif ref_objective is None or new_objective is None:
         not_comparable.append(
             NotComparable(
                 quantity="objective",
                 key="opf",
-                reason="a null objective on either side cannot be compared",
+                reason="only one of the two results has a value",
             )
         )
     else:
@@ -844,6 +850,17 @@ def _opf_comparison(
         )
     if reference.status != comparison.status:
         notes.append(f"OPF statuses differ: {reference.status} and {comparison.status}")
+    if (
+        reference.network_model == comparison.network_model
+        and objective is not None
+        and objective.within_tolerance
+        and any(row.unit == "MW" and row.within_tolerance is False for row in rows)
+    ):
+        notes.append(
+            "The two costs are within the tolerance of each other, so the case has more than one "
+            "dispatch at about the least cost and each engine gives one of them. The flows, "
+            "angles and prices follow the dispatch."
+        )
     return OpfComparison(
         rows=rows,
         unmatched=UnmatchedKeys(
