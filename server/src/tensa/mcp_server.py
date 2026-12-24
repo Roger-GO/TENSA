@@ -1193,7 +1193,18 @@ def _run_named(result_id: str) -> _Run:
     return run
 
 
-def _run_answer(run: _Run, wait_s: float) -> Any:
+def _so_far(run: _Run) -> dict[str, Any]:
+    """The answers of the engines that have ended, in a run whose others still go."""
+    path = f"/sessions/{run.session_id}/analyses/{run.body['routine']}/so-far"
+    try:
+        found = _api("GET", path)
+    except _ToolError:  # none has begun yet, or the last one has just ended
+        return {"outcomes": [], "waiting": run.body["engines"]}
+    short, cut = _fitted(found, run.rows)
+    return {**(short or {}), "cut": cut}
+
+
+def _run_answer(run: _Run, wait_s: float, so_far: bool = False) -> Any:
     """What a run found, once it has ended within ``wait_s`` seconds, or that it goes on."""
     if not 0 <= wait_s <= _MOST_WAIT:
         raise _ToolError(f"wait_s has to be from 0 to {_MOST_WAIT:g}")
@@ -1205,6 +1216,7 @@ def _run_answer(run: _Run, wait_s: float) -> Any:
             "engines": run.body["engines"],
             "seconds": round(time.monotonic() - run.began, 1),
             "next": "wait_for_analysis waits for it, stop_analysis ends it",
+            **(_so_far(run) if so_far else {}),
         }
     if run.problem is not None:
         raise _ToolError(run.problem)
@@ -1282,13 +1294,15 @@ def run_analysis(
 
 @mcp.tool()
 @_sized
-def wait_for_analysis(result_id: str, wait_s: float = 45) -> Any:
+def wait_for_analysis(result_id: str, wait_s: float = 45, so_far: bool = False) -> Any:
     """Wait for an analysis that run_analysis left running, on whichever engine it runs.
 
     Answers what run_analysis would have as soon as it ends, or "state": "running" with the
-    seconds it has taken when it has not ended after wait_s seconds (0 to 600).
+    seconds it has taken when it has not ended after wait_s seconds (0 to 600). With
+    so_far, a run still going also shows the answers of the engines that have ended, with
+    their comparisons, and names the others under waiting.
     """
-    return _run_answer(_run_named(result_id), wait_s)
+    return _run_answer(_run_named(result_id), wait_s, so_far)
 
 
 @mcp.tool()
