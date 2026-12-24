@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import math
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ import pytest
 from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import CaseDocument, validate_case_document
 from tensa.engines.doc_raw import write_raw_document
+from tensa.engines.veragrid.grid import build_grid
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.rms import run_eig, run_tds
 from tests._exchange import andes_system, make_exchange
@@ -650,3 +652,91 @@ def test_a_second_trip_of_one_unit_is_left_out(
     run = _tds(kundur_exchange, trips, notes=notes)
     assert "gen_trip gen:2-1 at 1.5 s: it is out of service by then." in notes
     assert np.array_equal(run["voltage|bus:2"], tripped["voltage|bus:2"])
+
+
+def test_kundur_with_every_control_has_andes_modes(tmp_path: Path) -> None:
+    """Its machines and exciters have no saturation, which ANDES writes with numbers that
+    are one in a .dyr file: read as such, VeraGrid took none of the units."""
+    exchange = make_exchange(tmp_path, "kundur/kundur_full.xlsx")
+    grid, keys, notes = build_grid(exchange)
+    assert not keys.left_out, notes
+    answer = run_eig(grid, keys, load_model="impedance")
+    ours = [complex(z["real"], z["imag"]) for z in answer["eigenvalues"]]
+    for mode in _positive_modes(_andes_modes(exchange)):
+        if mode.imag > 3.0:
+            nearest = min(ours, key=lambda z: abs(z - mode))
+            assert abs(nearest - mode) < 0.05, (mode, nearest)
+
+
+def test_a_unit_veragrid_cannot_take_is_refused_with_its_reason(tmp_path: Path) -> None:
+    exchange = make_exchange(tmp_path, "kundur/kundur_full.xlsx")
+    dyr = Path(exchange["dyr"])
+    # A saturation that falls as the voltage rises, in the exciter on bus 3 alone.
+    lines = dyr.read_text(encoding="utf-8").splitlines()
+    at = next(i for i, line in enumerate(lines) if line.startswith("3 'EXDC2'"))
+    words = lines[at].split()
+    words[-5:-1] = ["2", "0.5", "3", "0.1"]
+    lines[at] = " ".join(words)
+    dyr.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    grid, keys, notes = build_grid(exchange)
+    assert list(keys.left_out) == ["gen:3-1"]
+    assert not any(str(tmp_path) in note for note in notes)
+    with pytest.raises(AndesAppError) as refused:
+        run_eig(grid, keys, load_model="impedance")
+    said = str(refused.value)
+    assert "gen:3-1 (GENROU, EXDC2, TGOV1: " in said
+    assert "saturation" in said
+    assert "gen:1-1" not in said
+
+
+class _SetWhileRunning:
+    """An abort event that is set once it has been asked for a while."""
+
+    def __init__(self, asked: int) -> None:
+        self._left = asked
+
+    def is_set(self) -> bool:
+        self._left -= 1
+        return self._left < 0
+
+
+def test_a_run_that_is_stopped_keeps_what_it_had_solved(kundur_exchange: dict[str, Any]) -> None:
+    grid, keys, document = _grid_and_keys(kundur_exchange)
+    from VeraGridEngine.Simulations.Rms.numerical import back_euler_fx
+
+    taken = 0
+    stop = _SetWhileRunning(10**9)
+    advance = back_euler_fx.BackEulerImplicitIntegration._advance_macro_step
+
+    def advance_and_stop(solver: Any, step_idx: int, run: Any, factors: Any) -> bool:
+        nonlocal taken
+        taken += 1
+        if taken == 40:
+            stop._left = 0
+            # The watcher looks every 50 ms.
+            time.sleep(0.3)
+        return bool(advance(solver, step_idx, run, factors))
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            back_euler_fx.BackEulerImplicitIntegration, "_advance_macro_step", advance_and_stop
+        )
+        result = run_tds(
+            grid,
+            keys,
+            document=document,
+            t_end=5.0,
+            step=0.01,
+            disturbances=[],
+            load_model="impedance",
+            abort_event=stop,
+        )
+    assert result["status"] == "cancelled"
+    assert result["converged"] is False
+    assert result["message"] == "The run was stopped at t = 0.4 s of the requested 5 s."
+    assert result["traces"]["t"][-1] == pytest.approx(0.4)
+    voltages = next(
+        row["values"] for row in result["traces"]["variables"] if row["name"].startswith("voltage|")
+    )
+    assert len(voltages) == 41
+    assert min(voltages) > 0.9

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+import re
+from pathlib import Path
 from typing import Any
 
 from tensa.core.errors import AndesAppError
@@ -31,6 +33,52 @@ def _logger_sentences(logger: Any, severity: str) -> list[str]:
         if text:
             sentences.append(text)
     return sentences
+
+
+#: How VeraGrid's reader begins the reason it left the dynamic records of a unit out.
+_NOT_READ = re.compile(r"^DYR assembly (?:not activated: )?")
+
+
+def _records_by_line(dyr: str) -> dict[int, tuple[int, str, str]]:
+    """The bus, the machine id and the model of each record of a .dyr file, by its first line."""
+    found: dict[int, tuple[int, str, str]] = {}
+    waiting: list[str] = []
+    first = 0
+    for number, line in enumerate(Path(dyr).read_text(encoding="utf-8").splitlines(), start=1):
+        parts = line.split("/")
+        for place, part in enumerate(parts):
+            words = part.replace("'", " ").replace(",", " ").split()
+            if words and not waiting:
+                first = number
+            waiting += words
+            if place < len(parts) - 1:
+                if len(waiting) >= 3 and waiting[0].isdigit():
+                    found[first] = (int(waiting[0]), waiting[2], waiting[1])
+                waiting = []
+    return found
+
+
+def _units_left_out(logger: Any, dyr: str | None) -> dict[tuple[int, str], tuple[list[str], str]]:
+    """The units whose dynamic records VeraGrid left out: their models, and the reason it gave.
+
+    It leaves out every record of a unit for a fault in one, says so once a record, and
+    names the record by its line in the file alone.
+    """
+    if dyr is None:
+        return {}
+    by_line = _records_by_line(dyr)
+    left: dict[tuple[int, str], tuple[list[str], str]] = {}
+    for row in logger.to_df().to_dict(orient="records"):
+        message = str(row.get("Message", ""))
+        if row.get("Class") != "DYR" or not _NOT_READ.match(message):
+            continue
+        try:
+            bus, ident, model = by_line[int(row["Value"])]
+        except (KeyError, TypeError, ValueError):
+            continue
+        models, _reason = left.setdefault((bus, ident), ([], _NOT_READ.sub("", message)))
+        models.append(model)
+    return left
 
 
 def _number(code: object) -> int:
@@ -283,17 +331,19 @@ def build_grid(
         raise AndesAppError("VeraGrid refused the case: " + "; ".join(errors))
     # A tap that falls between two steps of a tap changer the case does not describe is
     # kept as it is, and _hold_branches undoes what the other remark is about, so neither
-    # tells a user anything.
+    # tells a user anything. Records of the .dyr file it left out are told by unit below.
     remarks = [
         text
         for text in _logger_sentences(opener.logger, "warning")
         if "tap position is not integer" not in text
+        and "DYR assembly" not in text
         and "due to excessive nominal voltage difference" not in text
     ]
     # What the file read here leaves out, but for the charging, which _hold_branches puts
     # back on the transformers.
     left_out = exchange.get("matpower_notes" if for_opf else "notes", [])
     notes = [*(note for note in left_out if not note.startswith(RAW_CHARGING)), *remarks]
+    without_models = {} if for_opf else _units_left_out(opener.logger, exchange.get("dyr"))
 
     controlled_buses = {bus.number for bus in document.buses if bus.type in ("pv", "ref")}
     for generator in grid.get_generators():
@@ -316,6 +366,13 @@ def build_grid(
             bus.Vmin, bus.Vmax = 0.9, 1.1
     _map_branches(document, grid, keys, in_order=for_opf)
     _map_injections(document.generators, grid.get_generators(), keys.generators, generator_key, "generator", for_opf)
+    for record in document.generators:
+        if (found := without_models.get((record.bus, str(record.id).strip()))) is not None:
+            models, reason = found
+            keys.left_out[record.key] = f"{', '.join(models)}: {reason}"
+    notes.extend(
+        f"VeraGrid left out the dynamic models of {key} ({said})." for key, said in keys.left_out.items()
+    )
     if for_opf:
         notes.extend(_place_loads_and_shunts(document, grid, keys))
     else:

@@ -127,11 +127,11 @@ describe('<RecoveryActionButton />', () => {
     expect(reloadMutateMock).not.toHaveBeenCalled();
   });
 
-  it('open-pf (readiness-only kind) → routes identically to run-pflow', async () => {
+  it('open-pf (readiness-only kind) → runs the power flow and stays on the routine', async () => {
     render(<RecoveryActionButton recovery={desc('open-pf', 'Run power flow')} />);
     await userEvent.click(screen.getByTestId('recovery-action'));
-    expect(setActiveRoutineMock).toHaveBeenCalledWith('pflow');
-    expect(openSessionAnalysisMock).toHaveBeenCalledWith('pflow');
+    expect(setActiveRoutineMock).not.toHaveBeenCalled();
+    expect(openSessionAnalysisMock).not.toHaveBeenCalled();
     expect(pflowMutateMock).toHaveBeenCalledTimes(1);
   });
 

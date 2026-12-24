@@ -83,17 +83,25 @@ def _written_params(model: str) -> list[str]:
     return sorted(str(target) for target in entry["outputs"] if str(target) not in links)
 
 
+def _saturation_as_written(row: dict[str, float]) -> dict[str, float]:
+    """``row`` with a saturation ANDES has switched off as a .dyr file has it: all zero."""
+    for names, off in ((("S10", "S12"), (0, 1)), (("E1", "SE1", "E2", "SE2"), (0, 0, 1, 1))):
+        if all(name in row for name in names) and tuple(row[name] for name in names) == off:
+            row.update(dict.fromkeys(names, 0.0))
+    return row
+
+
 def _parameter_sets(ss: Any, model: str, params: list[str]) -> list[tuple[float, ...]]:
     """Every device of ``model`` as the tuple of ``params``, sorted, so two
     Systems compare without matching devices one by one."""
     obj = getattr(ss, model)
     rows = []
     for position in range(obj.n):
-        row = []
+        row = {}
         for name in params:
             value = getattr(obj, name).v[position]
-            row.append(float("nan") if value is None else float(value))
-        rows.append(tuple(row))
+            row[name] = float("nan") if value is None else float(value)
+        rows.append(tuple(_saturation_as_written(row).values()))
     return sorted(rows, key=lambda r: tuple(-1e300 if math.isnan(x) else x for x in r))
 
 
@@ -158,6 +166,34 @@ def test_h_is_written_as_m_over_2(tmp_path: Path) -> None:
     tokens = first.replace("/", " ").split()
     # BUS 'GENROU' ID Td10 Td20 Tq10 Tq20 H ...: H is the eighth token.
     assert float(tokens[7]) == float(original.GENROU.M.v[0]) / 2
+
+
+def _record(dyr: Path, model: str) -> list[float]:
+    """The values of the first record of ``model``, after its bus and id."""
+    records = dyr.read_text(encoding="utf-8").split("/")
+    first = next(text for text in records if f"'{model}'" in text)
+    return [float(word) for word in first.split()[3:]]
+
+
+def test_a_saturation_andes_has_off_is_off_in_the_file(tmp_path: Path) -> None:
+    """ANDES switches it off with S(1.0) = 0 and S(1.2) = 1, and an exciter's with
+    E1 = SE1 = 0 and E2 = SE2 = 1: a saturated machine to every other reader."""
+    original = _load(_CASES["kundur"][0])
+    assert (original.GENROU.S10.v[0], original.GENROU.S12.v[0]) == (0, 1)
+    assert [getattr(original.EXDC2, name).v[0] for name in ("E1", "SE1", "E2", "SE2")] == [0, 0, 1, 1]
+    dyr = tmp_path / "case.dyr"
+    write_dyr(original, dyr)
+    assert _record(dyr, "GENROU")[-2:] == [0, 0]
+    assert _record(dyr, "EXDC2")[-4:] == [0, 0, 0, 0]
+
+
+def test_a_saturation_that_is_on_is_written_as_it_is(tmp_path: Path) -> None:
+    original = _load(_CASES["ieee14"][0])
+    dyr = tmp_path / "case.dyr"
+    write_dyr(original, dyr)
+    held = [original.GENROU.S10.v[0], original.GENROU.S12.v[0]]
+    assert held[0] > 0
+    assert _record(dyr, "GENROU")[-2:] == held
 
 
 def test_records_name_the_generator_ids_the_raw_writes(tmp_path: Path) -> None:

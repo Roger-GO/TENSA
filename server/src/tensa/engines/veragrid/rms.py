@@ -100,16 +100,25 @@ def _machine_model(generator: Any) -> str:
 
 
 def _check_machines(keys: KeyMap) -> None:
-    """Refuse a static-only generating unit before VeraGrid solves silently."""
-    for key, generator in keys.generators.items():
-        if not generator.active:
-            continue
-        model = _machine_model(generator)
-        if model == "no dynamic model":
-            raise AndesAppError(
-                f"generator {key} has model 'no dynamic model': VeraGrid requires "
-                "an RMS machine model for eigenvalues and time-domain simulation"
-            )
+    """Refuse a unit in service with no machine model before VeraGrid solves silently."""
+    without = [
+        key
+        for key, generator in keys.generators.items()
+        if generator.active and _machine_model(generator) == "no dynamic model"
+    ]
+    if not without:
+        return
+    reasons = [
+        f"it could not take the models of {key} ({said})"
+        for key in without
+        if (said := keys.left_out.get(key)) is not None
+    ]
+    static = [key for key in without if key not in keys.left_out]
+    if static:
+        reasons.append(f"the case has no machine model for {_listed(static)}")
+    raise AndesAppError(
+        "VeraGrid needs a machine model on every generator in service: " + "; ".join(reasons)
+    )
 
 
 def _logger_errors(driver: Any) -> list[str]:
@@ -723,6 +732,22 @@ def _required_column(
     return column
 
 
+class _SolverThatKeeps:
+    """VeraGrid's solver, and what it had solved when it returned.
+
+    The driver throws the answer of a solver away when the run was cancelled, and leaves
+    zeros in its results.
+    """
+
+    def __init__(self, solver: Any) -> None:
+        self._solver = solver
+        self.solved: tuple[Any, Any, bool, bool] | None = None
+
+    def simulate(self) -> tuple[Any, Any, bool, bool]:
+        self.solved = self._solver.simulate()
+        return self.solved
+
+
 def run_tds(
     grid: Any,
     keys: KeyMap,
@@ -739,7 +764,8 @@ def run_tds(
     ``document`` identifies the case being run; device identity and result
     columns come from ``keys`` and VeraGrid's uid maps. If ``abort_event`` is
     supplied, a watcher calls ``driver.cancel()``, whose cancel checker is
-    consulted by the solver between accepted chunks of work.
+    consulted by the solver between accepted chunks of work, and the answer holds
+    the samples up to there with the status ``cancelled``.
     """
     del document  # The loaded grid and KeyMap are the executable form of this document.
     from VeraGridEngine.enumerations import DynamicIntegrationMethod
@@ -754,7 +780,14 @@ def run_tds(
     notes = attach_rms(grid, load_model)
     notes += _add_disturbances(grid, keys, disturbances, load_model)
     pf_results = _solved_power_flow(grid)
-    driver = RmsSimulationDriver(
+    kept: list[_SolverThatKeeps] = []
+
+    class Driver(RmsSimulationDriver):  # type: ignore[misc]
+        def _build_back_euler_solver(self, *args: Any, **kwargs: Any) -> Any:
+            kept.append(_SolverThatKeeps(super()._build_back_euler_solver(*args, **kwargs)))
+            return kept[-1]
+
+    driver = Driver(
         grid,
         RmsOptions(
             time_step=step,
@@ -785,8 +818,9 @@ def run_tds(
             watcher.join(timeout=1.0)
 
     results = driver.results
-    if results is None:
-        cancelled = abort_event is not None and abort_event.is_set()
+    cancelled = abort_event is not None and abort_event.is_set()
+    solved = kept[-1].solved if kept else None
+    if results is None or (cancelled and solved is None):
         message = (
             "The VeraGrid run was cancelled before it produced results."
             if cancelled
@@ -801,7 +835,8 @@ def run_tds(
             "failed",
             notes,
         )
-    samples = values[:, :, 0]
+    whole = values.shape[0]
+    samples = values[:, :, 0] if solved is None else np.asarray(solved[1], dtype=float)
     times = np.arange(samples.shape[0], dtype=float) * step
     columns: list[tuple[str, int]] = []
     for key, bus in keys.buses.items():
@@ -860,10 +895,17 @@ def run_tds(
     ]
     final_t = float(times[-1]) if len(times) else 0.0
     reached_end = final_t >= t_end - 1e-9
-    converged = bool(results.converged[0]) and count == samples.shape[0] and reached_end
+    converged = (
+        bool(results.converged[0] if solved is None else solved[3])
+        and count == whole
+        and reached_end
+    )
     if converged:
         status = "success"
         message = f"VeraGrid's solver converged to t = {final_t:g} s."
+    elif cancelled and count == samples.shape[0]:
+        status = "cancelled"
+        message = f"The run was stopped at t = {final_t:g} s of the requested {t_end:g} s."
     else:
         status = "failed"
         message = (

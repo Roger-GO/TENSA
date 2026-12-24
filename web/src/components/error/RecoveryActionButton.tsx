@@ -9,7 +9,8 @@
  * Routing table (`recovery.kind` → side effect):
  *
  * - `reload-case` / `SetupFailed` → `useReloadCase().mutate(sessionId)`.
- * - `run-pflow` / `open-pf` → select the PF run mode (`useRunModeStore`),
+ * - `open-pf` → run the power flow, and stay on the routine that waits for it.
+ * - `run-pflow` → select the PF run mode (`useRunModeStore`),
  *   open the Analysis tab on it (`openSessionAnalysis`), AND run the
  *   power flow, so the one click does what the label says.
  * - `retry` → re-run the failed mutation. The variables live on the
@@ -108,8 +109,12 @@ function useRecoveryHandler(
         pending: reloadCase.isPending,
       };
 
-    case 'run-pflow':
     case 'open-pf':
+      // Shown beside the Run button of a routine that starts from a power flow:
+      // the user stays on that routine, whose button the run makes ready.
+      return { onActivate: runPflow, pending: pflowRunning };
+
+    case 'run-pflow':
       // Select the PF run mode AND surface the Analyze panel's PF sub-mode
       // so the user lands on the prerequisite routine, then run it: a button
       // that only navigated left the user to find the Run PF button unaided.
