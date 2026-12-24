@@ -198,8 +198,8 @@ describe('analysis differences', () => {
       ] as unknown as DocumentComparison['series'],
     });
     expect(differenceSentences([answer, { ...answer, engine: 'pandapower' }], 'andes')).toEqual([
-      'VeraGrid differs from ANDES in 2 of 3 series. The furthest apart is the bus voltage of bus:4: 0.663 pu at most, at 1.0001 s, and 0.0171 pu RMS, where it moves over 0.7 pu.',
-      'pandapower differs from ANDES in 2 of 3 series. The furthest apart is the bus voltage of bus:4: 0.663 pu at most, at 1.0001 s, and 0.0171 pu RMS, where it moves over 0.7 pu.',
+      'VeraGrid follows ANDES to within 2.4 % RMS of how far a quantity moves. The furthest apart is the bus voltage of bus:4, which moves over 0.7 pu and is 0.0171 pu RMS apart, 0.663 pu at most, at 1.0001 s. 2 of 3 series go past the tolerance at some instant.',
+      'pandapower follows ANDES to within 2.4 % RMS of how far a quantity moves. The furthest apart is the bus voltage of bus:4, which moves over 0.7 pu and is 0.0171 pu RMS apart, 0.663 pu at most, at 1.0001 s. 2 of 3 series go past the tolerance at some instant.',
       'At the instant of a switching event the samples of two engines can lie on either side of it.',
     ]);
     // Nothing to explain where the series agree.
@@ -231,5 +231,33 @@ describe('analysis differences', () => {
     expect([...(plot.data[1] as Float64Array)]).toEqual([0, NaN, 180]);
     expect([...(plot.data[2] as Float64Array)]).toEqual([NaN, NaN, 90]);
     expect(plot.series.map((series) => series.label)).toEqual(['ANDES: bus:1', 'VeraGrid: bus:1']);
+  });
+
+  it('orders series of different units by how far each moves, and says when one hardly does', () => {
+    const row = (quantity: string, key: string, unit: string, rms: number, swing: number) => ({
+      quantity,
+      key,
+      unit,
+      max_diff: rms * 2,
+      max_diff_t: 2,
+      rms_diff: rms,
+      swing_ref: swing,
+      points: 100,
+      within_tolerance: false,
+      tolerance: 0.001,
+    });
+    // The angle is further apart as a number, the speed for how far it moves.
+    const rows = [
+      row('angle', 'bus:1', 'rad', 0.02, 2),
+      row('rotor_speed', 'gen:1-1', 'pu', 0.004, 0.01),
+    ];
+    const told = comparison({ series: rows as unknown as DocumentComparison['series'] });
+    expect(differenceSentences([told], 'andes')[0]).toContain(
+      'to within 40 % RMS of how far a quantity moves. The furthest apart is the rotor speed of gen:1-1',
+    );
+    const still = comparison({
+      series: [row('angle', 'bus:1', 'rad', 0.02, 0)] as unknown as DocumentComparison['series'],
+    });
+    expect(differenceSentences([still], 'andes')[0]).toContain('which hardly moves in ANDES');
   });
 });

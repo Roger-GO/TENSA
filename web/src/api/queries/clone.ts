@@ -16,8 +16,8 @@ import type {
 } from '@/api/types';
 import { useCaseStore } from '@/store/case';
 import { useEditJournalStore } from '@/store/editJournal';
-import { useSessionStore } from '@/store/session';
 import { queryKeys } from './keys';
+import { useReadableSession } from './caseReady';
 import { failJob, reconcileJobSuccess, registerJob } from './jobGlue';
 
 /**
@@ -249,7 +249,7 @@ export function useCloneDiff(
   model: string | null,
   idx: string | null,
 ): UseQueryResult<CloneDiffResponse, Error> {
-  const sessionId = useSessionStore((s) => s.sessionId);
+  const sessionId = useReadableSession();
   const cloneInitialized = useCaseStore((s) => s.cloneInitialized);
   const enabled =
     sessionId !== null &&

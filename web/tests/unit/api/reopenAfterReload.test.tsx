@@ -24,10 +24,16 @@ vi.mock('@/store/editJournal', async () => {
 
 import { makeQueryClient } from '@/api/queries';
 import { useReopenAfterReload } from '@/api/useReopenAfterReload';
-import { parseSessionId } from '@/api/types';
+import { parseSessionId, parseWorkspacePath } from '@/api/types';
 import { toast } from '@/lib/toast';
 import { __resetCascadeForTests, wireStoreCascade } from '@/store';
 import { useCaseStore } from '@/store/case';
+import {
+  __rereadDisturbancesForTests,
+  blankFaultSpec,
+  DISTURBANCES_STORAGE_KEY,
+  useDisturbanceStore,
+} from '@/store/disturbance';
 import {
   JOURNAL_STORAGE_KEY,
   hasUnsavedEdits,
@@ -188,6 +194,29 @@ describe('useReopenAfterReload', () => {
     expect(error).not.toHaveBeenCalled();
     // The mark is answered: the page is no longer reopening anything.
     expect(useReloadedCaseStore.getState().closed).toBeNull();
+  });
+
+  it('puts the scheduled disturbances back once the case is open, and keeps them for the next reload', async () => {
+    const fault = { ...blankFaultSpec(), bus_idx: '7' };
+    useDisturbanceStore.getState().addDisturbance(fault);
+    const kept = window.sessionStorage.getItem(DISTURBANCES_STORAGE_KEY);
+    // The page starts over: an empty store, and what the tab kept.
+    useDisturbanceStore.getState().clearDisturbances();
+    window.sessionStorage.setItem(DISTURBANCES_STORAGE_KEY, kept!);
+    __rereadDisturbancesForTests();
+
+    reloaded(ON_FILE);
+    await waitFor(() => expect(useCaseStore.getState().selection).not.toBeNull());
+
+    const { disturbances, committed } = useDisturbanceStore.getState();
+    expect(disturbances.map((d) => d.spec)).toEqual([fault]);
+    expect(committed).toBe(false);
+    expect(window.sessionStorage.getItem(DISTURBANCES_STORAGE_KEY)).toBe(kept);
+
+    // They are of that case: another one opened after it has none.
+    useCaseStore.getState().setCase({ primaryPath: parseWorkspacePath('b.xlsx'), addfiles: [] });
+    expect(useDisturbanceStore.getState().disturbances).toEqual([]);
+    expect(window.sessionStorage.getItem(DISTURBANCES_STORAGE_KEY)).toBeNull();
   });
 
   it('replays the edits the tab kept onto the case, in order, and says so', async () => {

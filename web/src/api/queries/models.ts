@@ -14,7 +14,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import { andesClient, TIMEOUTS } from '@/api/client';
 import { retryWhileBusy } from '@/api/replayJournal';
 import type { components } from '@/api/generated';
-import { useSessionStore } from '@/store/session';
+import { useReadableSession } from './caseReady';
 import { queryKeys } from './keys';
 
 /** ``GET /sessions/{id}/models``: the models ANDES ships, grouped as ANDES groups them. */
@@ -35,7 +35,7 @@ type ModelDoc = components['schemas']['ModelDoc'];
  *   models.
  */
 export function useSupportedModels(): UseQueryResult<SupportedModels, Error> {
-  const sessionId = useSessionStore((s) => s.sessionId);
+  const sessionId = useReadableSession();
   return useQuery({
     queryKey: sessionId ? queryKeys.models(sessionId) : ['models', 'noop'],
     enabled: sessionId !== null,
@@ -68,7 +68,7 @@ export function useSupportedModels(): UseQueryResult<SupportedModels, Error> {
  * - 422: ANDES failed to write the documentation of that model.
  */
 export function useModelDoc(model: string | null): UseQueryResult<ModelDoc, Error> {
-  const sessionId = useSessionStore((s) => s.sessionId);
+  const sessionId = useReadableSession();
   return useQuery({
     queryKey:
       sessionId !== null && model !== null

@@ -15,7 +15,16 @@ import type { ReactNode } from 'react';
 import {
   makeQueryClient,
   __resetRecoveryDebounceForTests,
+  useAnalyses,
+  useCloneDiff,
+  useDaeVariables,
+  useEigParticipation,
+  useModelDoc,
+  useNetworkMatrix,
+  useReport,
   useSaveCase,
+  useSupportedModels,
+  useTdsControllers,
   useTopology,
 } from '@/api/queries';
 import { useSessionRecovery } from '@/api/useSessionRecovery';
@@ -48,6 +57,19 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 function problem(status: number, detail: string): Response {
   return jsonResponse({ type: 'about:blank', title: 'Refused', status, detail }, status);
+}
+
+function busy(): Response {
+  return jsonResponse(
+    {
+      type: 'about:blank',
+      title: 'Conflict',
+      status: 409,
+      detail: 'session is busy with an in-flight operation',
+      recovery: { kind: 'wait-for-job', label: 'Wait' },
+    },
+    409,
+  );
 }
 
 function record(...ops: JournalOp[]): void {
@@ -409,8 +431,97 @@ describe('useSessionRecovery rebuilds edits from the journal', () => {
 
     expect(calls).toEqual(['POST /api/sessions', 'POST /api/sessions/sess-new/case']);
     expect(successSpy).not.toHaveBeenCalled();
-    expect(infoSpy).toHaveBeenCalledWith('Unsaved edits lost', expect.anything());
+    expect(infoSpy).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalledWith(
+      'Could not reopen ieee14.raw',
+      expect.objectContaining({
+        description:
+          'The session was lost, and the new one refused the case: parse error. The edits made to it are lost.',
+      }),
+    );
     expect(useEditJournalStore.getState().entries).toEqual([]);
+    expect(useCaseStore.getState().selection).toBeNull();
+  });
+
+  it('waits for a session whose worker takes long over its first request', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      useCaseStore.setState({ selection: FILE_CASE });
+      const freeAt = Date.now() + 30_000;
+      answers['POST /api/sessions/sess-new/case'] = () =>
+        Date.now() < freeAt ? busy() : jsonResponse(TOPOLOGY);
+
+      recover();
+      await vi.advanceTimersByTimeAsync(35_000);
+      await recovered();
+
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(useCaseStore.getState().selection).toEqual(FILE_CASE);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the case and its edits when the load gets no answer, and tries again when asked', async () => {
+    useCaseStore.setState({ selection: FILE_CASE });
+    record({ op: 'add', model: 'Bus', params: { idx: 15 } });
+    answers['POST /api/sessions/sess-new/case'] = () => {
+      throw new TypeError('Failed to fetch');
+    };
+
+    recover();
+    await recovered();
+
+    expect(useCaseStore.getState().selection).toEqual(FILE_CASE);
+    expect(useEditJournalStore.getState().entries).toHaveLength(1);
+    const [title, options] = errorSpy.mock.calls[0] ?? [];
+    expect(title).toBe('Could not reopen ieee14.raw');
+    expect(options?.description).toBe(
+      'The session was lost, and the case is not in the new one yet: The server did not answer. The edits made to it are kept.',
+    );
+
+    delete answers['POST /api/sessions/sess-new/case'];
+    act(() => {
+      (options?.action as { onClick: () => void }).onClick();
+    });
+    await waitFor(() => expect(calls).toContain('POST /api/sessions/sess-new/elements'));
+    await recovered();
+    expect(calls.filter((call) => call === 'POST /api/sessions')).toHaveLength(1);
+  });
+
+  it('keeps every other read off the replacement session too', async () => {
+    useCaseStore.setState({ selection: FILE_CASE, cloneInitialized: true });
+    let before: string[] = [];
+    answers['POST /api/sessions/sess-new/case'] = () => {
+      before = calls.filter((call) => call.startsWith('GET /api/sessions/sess-new/'));
+      return jsonResponse(TOPOLOGY);
+    };
+    const client = makeQueryClient();
+    renderHook(
+      () => {
+        useSessionRecovery();
+        useAnalyses(true, 'rev');
+        useDaeVariables('', 5);
+        useTdsControllers();
+        useNetworkMatrix('ptdf', true);
+        useSupportedModels();
+        useModelDoc('GENROU');
+        useReport('pflow', true);
+        useEigParticipation(0);
+        useCloneDiff('GENROU', '1');
+      },
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+    act(() => useSessionStore.getState().resetSession());
+    await recovered();
+
+    expect(before).toEqual([]);
+    // They read the session once the case is in it.
+    await waitFor(() => expect(calls).toContain('GET /api/sessions/sess-new/analyses'));
   });
 
   it('keeps the case queries off the replacement session until recovery ends, so they cannot hold it', async () => {

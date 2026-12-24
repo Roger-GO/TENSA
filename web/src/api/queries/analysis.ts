@@ -22,6 +22,7 @@ import { usePflowOptionsStore } from '@/store/pflowOptions';
 import { useSessionStore } from '@/store/session';
 import { cpfRequestBody, type CpfRunOptions } from '@/lib/cpfOptions';
 import { queryKeys } from './keys';
+import { useReadableSession } from './caseReady';
 import { failJob, reconcileJobSuccess, registerJob } from './jobGlue';
 
 /**
@@ -172,7 +173,7 @@ export function useEigSweepRun(): UseMutationResult<EigSweepResponse, Error, Eig
 export function useEigParticipation(
   modeIdx: number | null,
 ): UseQueryResult<EigParticipationResponse, Error> {
-  const sessionId = useSessionStore((s) => s.sessionId);
+  const sessionId = useReadableSession();
   const enabled = sessionId !== null && modeIdx !== null;
   return useQuery({
     queryKey:

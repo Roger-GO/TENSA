@@ -1,4 +1,4 @@
-import { ProblemDetailsError } from '@/api/client';
+import { NetworkError, ProblemDetailsError } from '@/api/client';
 import { unsupportedModels } from './unsupportedModels';
 
 /**
@@ -15,5 +15,7 @@ export function describeError(err: unknown): string {
     }
     return err.detail ?? err.title ?? `HTTP ${err.status}`;
   }
+  // Its message names the address that was asked for, which says nothing to a user.
+  if (err instanceof NetworkError) return 'The server did not answer';
   return err instanceof Error ? err.message : String(err);
 }

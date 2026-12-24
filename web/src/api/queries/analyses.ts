@@ -23,6 +23,7 @@ import { useAnalysesStore } from '@/store/analyses';
 import { isTerminalStatus } from '@/store/jobs';
 import { useSessionStore } from '@/store/session';
 import { BUSY_READ } from './busyRead';
+import { useReadableSession } from './caseReady';
 
 /**
  * As long as the server lets an engine calculate (`ANALYSIS_TIMEOUT`, six hours), and
@@ -46,7 +47,7 @@ export function useAnalyses(
   enabled: boolean,
   revision: string,
 ): UseQueryResult<AnalysesResponse, Error> {
-  const sessionId = useSessionStore((s) => s.sessionId);
+  const sessionId = useReadableSession();
   return useQuery({
     queryKey: ['analyses', sessionId, revision],
     enabled: enabled && sessionId !== null,

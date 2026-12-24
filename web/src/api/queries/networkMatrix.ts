@@ -7,7 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { andesClient, TIMEOUTS } from '@/api/client';
 import type { components } from '@/api/generated';
-import { useSessionStore } from '@/store/session';
+import { useReadableSession } from './caseReady';
 
 /** The matrices the route builds. */
 export type NetworkMatrixKind = 'ptdf' | 'lodf' | 'ybus' | 'incidence';
@@ -25,7 +25,7 @@ export function useNetworkMatrix(
   kind: NetworkMatrixKind,
   enabled: boolean,
 ): UseQueryResult<NetworkMatrixResponse, Error> {
-  const sessionId = useSessionStore((s) => s.sessionId);
+  const sessionId = useReadableSession();
   return useQuery({
     queryKey: ['network-matrix', sessionId, kind],
     enabled: enabled && sessionId !== null,

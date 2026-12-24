@@ -34,6 +34,10 @@
  *   them off again (``removeAgainWith``), with any put on the list in between
  *   that act on what the delete takes.
  *
+ * - A reload of the page keeps the list, as it keeps the edits: every change is
+ *   written to the tab's ``sessionStorage``, and once the case is open again
+ *   ``useReopenAfterReload`` puts it back (``restoreAfterReload``).
+ *
  * NO commit happens in this slice. Unit 7 wires the actual
  * ``POST /sessions/{id}/disturbances`` call when "Run TDS" fires; this
  * slice exposes ``markCommitted`` so Unit 7 can report success back.
@@ -241,6 +245,9 @@ export interface DisturbanceState {
    */
   removeAgainWith: (key: string, also?: readonly string[]) => number;
 
+  /** Put back the list a reload of the page interrupted. Returns how many came back. */
+  restoreAfterReload: () => number;
+
   /** Mark the current list as committed (called from Unit 7 on commit success). */
   markCommitted: () => void;
 
@@ -270,6 +277,32 @@ function generateId(): string {
  */
 export function __setUuidFactoryForTests(fn: (() => string) | null): void {
   uuidFactory = fn ?? (() => uuidv4());
+}
+
+export const DISTURBANCES_STORAGE_KEY = 'tensa:disturbances-v1';
+
+type KeptDisturbances = Pick<DisturbanceState, 'disturbances' | 'removedWith'>;
+
+function readKept(): KeptDisturbances | null {
+  try {
+    const raw = sessionStorage.getItem(DISTURBANCES_STORAGE_KEY);
+    if (raw === null) return null;
+    const { disturbances, removedWith } = JSON.parse(raw) as Partial<KeptDisturbances>;
+    const whole = (d: Partial<DisturbanceLocal> | null) =>
+      typeof d?.id === 'string' && ['fault', 'toggle', 'alter'].includes(d.spec?.kind ?? '');
+    if (!Array.isArray(disturbances) || !disturbances.every(whole)) return null;
+    return { disturbances, removedWith: removedWith ?? {} };
+  } catch {
+    return null; // No storage, or something else under the key: nothing was kept.
+  }
+}
+
+/** What the page had scheduled when it was reloaded, until the case is open again. */
+let beforeReload = readKept();
+
+/** Test-only helper: read the kept list again, as a page that starts does. */
+export function __rereadDisturbancesForTests(): void {
+  beforeReload = readKept();
 }
 
 export const useDisturbanceStore = create<DisturbanceState>((set, get) => ({
@@ -367,6 +400,14 @@ export const useDisturbanceStore = create<DisturbanceState>((set, get) => ({
     return before - get().disturbances.length;
   },
 
+  restoreAfterReload: () => {
+    const kept = beforeReload;
+    beforeReload = null;
+    if (kept === null) return 0;
+    set({ ...kept, dirty: true, committed: false });
+    return kept.disturbances.length;
+  },
+
   markCommitted: () => {
     set({ dirty: false, committed: true });
   },
@@ -375,6 +416,25 @@ export const useDisturbanceStore = create<DisturbanceState>((set, get) => ({
     set({ dirty: true });
   },
 }));
+
+useDisturbanceStore.subscribe((state, before) => {
+  if (state.disturbances === before.disturbances && state.removedWith === before.removedWith) {
+    return;
+  }
+  try {
+    const { disturbances, removedWith } = state;
+    if (disturbances.length === 0 && Object.keys(removedWith).length === 0) {
+      sessionStorage.removeItem(DISTURBANCES_STORAGE_KEY);
+    } else {
+      sessionStorage.setItem(
+        DISTURBANCES_STORAGE_KEY,
+        JSON.stringify({ disturbances, removedWith }),
+      );
+    }
+  } catch {
+    // Storage unavailable or full: a reload of the page then loses the list.
+  }
+});
 
 /**
  * Sort disturbances by (time ascending, insertion order). Pure helper —

@@ -59,8 +59,9 @@
  *    a snapshot restore), the old behaviour applies: the file is reloaded and
  *    the user is told what was lost.
  * 4. **Clear flag:** clear ``recoveryInProgress`` once the re-load and the
- *    replay settle (success OR error — a failed re-load surfaces normally
- *    rather than pinning the spinner forever).
+ *    replay settle (success OR error). A re-load the server refuses closes the
+ *    case and says why; one that got no answer, or only "busy" for a minute,
+ *    keeps the case and its edits, and the notice has a Try again.
  *
  * Per-instance debounce: prevent rapid-fire create attempts from
  * re-render loops. Allows at most one mutate() call per second from this
@@ -104,7 +105,7 @@ import { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCreateSession, useLoadCase } from './queries';
 import { andesClient, ProblemDetailsError, TIMEOUTS } from './client';
-import { retryWhileBusy } from './replayJournal';
+import { isBusyRefusal, RELOAD_RETRY_DELAYS_MS, retryWhileBusy } from './replayJournal';
 import { recreateBlankSystem, replayEditsInto, reportReplay } from './restoreEdits';
 import { useSessionStore, writeKeptEngine, RECOVERY_STUCK_TIMEOUT_MS } from '@/store/session';
 import { useCaseStore } from '@/store/case';
@@ -196,6 +197,28 @@ function sessionNotStarted(err: unknown): void {
     action: {
       label: 'Try again',
       onClick: () => useSessionStore.getState().setStartFailed(null),
+    },
+  });
+}
+
+const NOT_REOPENED_TOAST_ID = 'case-not-reopened';
+
+/**
+ * The new session is there and the case did not get into it. The page still has the
+ * case and its edits, so the notice stays until they are asked for again: raising
+ * the flag runs the restore against the session there is.
+ */
+function caseNotReopened(name: string, err: unknown): void {
+  toast.error(`Could not reopen ${name}`, {
+    id: NOT_REOPENED_TOAST_ID,
+    description: `The session was lost, and the case is not in the new one yet: ${describeError(err)}. The edits made to it are kept.`,
+    duration: Infinity,
+    action: {
+      label: 'Try again',
+      onClick: () => {
+        if (useSessionStore.getState().sessionId !== null)
+          useSessionStore.setState({ recoveryInProgress: true });
+      },
     },
   });
 }
@@ -643,19 +666,29 @@ export function useSessionRecovery(): void {
     void (async () => {
       try {
         let loaded = true;
+        let loadError: unknown = null;
         try {
-          await retryWhileBusy(() =>
-            loadCase.mutateAsync({
-              sessionId,
-              request: {
-                primary_path: primaryPath,
-                addfiles: addfiles.length > 0 ? addfiles : null,
-              },
-            }),
+          await retryWhileBusy(
+            () =>
+              loadCase.mutateAsync({
+                sessionId,
+                request: {
+                  primary_path: primaryPath,
+                  addfiles: addfiles.length > 0 ? addfiles : null,
+                },
+              }),
+            RELOAD_RETRY_DELAYS_MS,
           );
-        } catch {
-          // The load error surfaces normally (the mutation's own error state).
+          toast.dismiss(NOT_REOPENED_TOAST_ID);
+        } catch (err) {
+          if (pageIsLeaving()) return;
+          if (!(err instanceof ProblemDetailsError) || isBusyRefusal(err)) {
+            // That says nothing about the case, so the page keeps it and its edits.
+            caseNotReopened(baseName(primaryPath), err);
+            return;
+          }
           loaded = false;
+          loadError = err;
         }
         if (loaded && replayEntries.length > 0) {
           const outcome = await replayEditsInto(sessionId, queryClient, replayEntries);
@@ -676,15 +709,23 @@ export function useSessionRecovery(): void {
         // The journal's edits did not come back with the file (it could not replay
         // them, or the re-load failed), so it starts over.
         useEditJournalStore.getState().reset();
-        if (hadPendingEdits) {
+        if (!loaded) {
+          // The server will not have the case any more (its file is gone, say): the
+          // page would go on showing one that no session holds.
+          useCaseStore.getState().clearCase();
+          toast.error(`Could not reopen ${baseName(primaryPath)}`, {
+            id: NOT_REOPENED_TOAST_ID,
+            description: `The session was lost, and the new one refused the case: ${describeError(loadError).replace(/\.+$/, '')}.${hadPendingEdits ? ' The edits made to it are lost.' : ''}`,
+            duration: 12_000,
+          });
+        } else if (hadPendingEdits) {
           toast.info('Unsaved edits lost', {
             description:
               'The session expired while you had pending edits. The case was reloaded from its file; your changes were not saved.',
           });
         }
       } finally {
-        // Drop out of the recovery state regardless of success/error so the
-        // user sees any load error normally.
+        // Drop out of the recovery state regardless of success/error.
         clearRecoveryInProgress();
       }
     })();

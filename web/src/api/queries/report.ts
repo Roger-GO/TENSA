@@ -2,7 +2,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { andesClient, TIMEOUTS } from '@/api/client';
-import { useSessionStore } from '@/store/session';
+import { useReadableSession } from './caseReady';
 import { queryKeys } from './keys';
 import type { ReportRoutine } from './keys';
 
@@ -43,7 +43,7 @@ export function useReport(
   routine: ReportRoutine,
   hasRunResult: boolean,
 ): UseQueryResult<ReportResponse, Error> {
-  const sessionId = useSessionStore((s) => s.sessionId);
+  const sessionId = useReadableSession();
   const enabled = sessionId !== null && hasRunResult;
   return useQuery({
     queryKey: enabled ? queryKeys.report(sessionId, routine) : ['report', 'noop', routine],
