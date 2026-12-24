@@ -537,6 +537,8 @@ class _CaseFiles:
     op: str
     arguments: dict[str, Any]
     mark: str
+    # A file of the exchange, whose notes the engine does not know of. An engine that is
+    # handed the whole exchange tells the notes of what it reads itself.
     exchanged: bool
 
 
@@ -557,7 +559,7 @@ def case_files(
     fingerprint = str(exchange["fingerprint"])
     if engine not in HOME_ENGINES:
         document = {name: value for name, value in exchange.items() if not name.startswith("acting")}
-        return _CaseFiles("load_exchange", document, fingerprint, True)
+        return _CaseFiles("load_exchange", document, fingerprint, False)
     needs = analysis(routine).needs
     native = exchange.get("native") if engine == home_engine else None
     source = native or {

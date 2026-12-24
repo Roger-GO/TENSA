@@ -426,6 +426,17 @@ def write_raw_document(
             "A RAW transformer record holds no charging, so that of these transformers is "
             "written as fixed shunts at their two buses: " + ", ".join(charged)
         )
+    return notes
+
+
+def left_out_of_raw(document: CaseDocument) -> list[str]:
+    """What a case has that no RAW record is for.
+
+    It is news to someone who is given the file. The engines of an exchange are given the
+    rest beside it: the dynamics in the ``.dyr``, the costs in the ``.m``, the events and the
+    series in the document.
+    """
+    notes: list[str] = []
     if document.dynamics:
         notes.append("A RAW file holds no dynamic model records; the dynamics are not written.")
     if document.events:
@@ -437,4 +448,4 @@ def write_raw_document(
     return notes
 
 
-__all__ = ["voltage_limits", "write_raw_document"]
+__all__ = ["left_out_of_raw", "voltage_limits", "write_raw_document"]

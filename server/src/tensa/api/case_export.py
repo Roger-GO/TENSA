@@ -21,6 +21,7 @@ from tensa.core.layout import carry_layout_sidecar
 from tensa.core.session import SessionManager
 from tensa.core.session_dirs import SESSIONS_DIRNAME, remove_tree
 from tensa.engines.case_doc import validate_case_document
+from tensa.engines.doc_raw import left_out_of_raw
 from tensa.engines.export_formats import ExportFormat
 from tensa.engines.study_doc import Disturbance
 
@@ -81,7 +82,7 @@ async def _write(
     document = validate_case_document(exchange["document"])
     if fmt.format == "psse":
         files = [Path(exchange["raw"])]
-        notes = [str(note) for note in exchange["notes"]]
+        notes = [*(str(note) for note in exchange["notes"]), *left_out_of_raw(document)]
         if exchange.get("dyr"):
             files.append(Path(exchange["dyr"]))
             notes = [note for note in notes if "holds no dynamic model records" not in note]
