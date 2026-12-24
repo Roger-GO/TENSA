@@ -19,8 +19,9 @@ from typing import Any
 import numpy as np
 
 from tensa.engines.routines import Answer
-from tensa.engines.veragrid.grid import _logger_sentences
+from tensa.engines.veragrid.grid import _logger_sentences, leave_out_unreferenced
 from tensa.engines.veragrid.static import _positions
+from tensa.engines.zero_sequence import named
 
 _TOLERANCE_PU = 1e-9
 # How far a sigma may be from what the solved voltages make it, in pu.
@@ -69,6 +70,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
 
     method, limits = _METHOD[options["embedding"]], bool(options["enforce_q_limits"])
     grid, keys = state.fresh_grid()
+    left_out = leave_out_unreferenced(grid, keys)
     settings = {"tolerance": _TOLERANCE_PU, "control_q": limits, "retry_with_other_methods": False}
     solved = vg.power_flow(grid, vg.PowerFlowOptions(**settings))
     if not bool(solved.converged):
@@ -78,6 +80,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         )
     voltage = np.asarray(solved.voltage)
     grid, keys = state.fresh_grid()
+    leave_out_unreferenced(grid, keys)
     driver = SigmaAnalysisDriver(
         grid=grid,
         options=vg.PowerFlowOptions(**settings),
@@ -120,6 +123,11 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
                 "distance": None if sigma is None else distance_to_collapse(sigma),
             }
         )
+    if left_out:
+        notes.append(
+            f"No reference bus with a unit in service reaches {named(left_out)}, so there is no "
+            "source to measure a sigma from there."
+        )
     supplied = int(np.count_nonzero(voltage))
     if unsettled and len(unsettled) == supplied - len(reference):
         return Answer(
@@ -127,12 +135,12 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             status="; ".join(errors) or "the series of the embedding did not settle at any bus",
         )
     if unsettled:
-        named = ", ".join(unsettled[:5]) + (" and others" if len(unsettled) > 5 else "")
         notes.append(
-            f"The series did not settle at {len(unsettled)} buses, which have no sigma: {named}."
+            f"The series did not settle at {len(unsettled)} buses, which have no sigma: {named(unsettled)}."
         )
-    if supplied < len(names):
-        notes.append(f"{len(names) - supplied} buses are not supplied and have no sigma.")
+    dark = len(names) - supplied - len(left_out)
+    if dark:
+        notes.append(f"{dark} buses are not supplied and have no sigma.")
     notes.append(
         "Sigma is measured from the voltages without injections, with the shunts and the line "
         "charging counted as injections. A bus the reference holds has a sigma of zero."

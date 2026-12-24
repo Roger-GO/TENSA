@@ -161,3 +161,32 @@ def test_missing_machine_impedance_is_refused(tmp_path: Path) -> None:
             _exchange(tmp_path, machine=False),
             [{"key": "load:2-1", "order": 5, "percent": 5, "angle_deg": 0}],
         )
+
+
+@pytest.mark.parametrize(("kind", "unit"), [("pv", True), ("ref", False), ("pq", False)])
+def test_a_part_without_a_reference_is_left_out_by_name(
+    tmp_path: Path, kind: str, unit: bool
+) -> None:
+    """Buses 3 and 4 have a unit but no reference, a reference but no unit, or neither."""
+    made = _document()
+    made["buses"][2]["type"] = kind
+    made["generators"][1]["in_service"] = unit
+    made["loads"][1]["p_mw"] = 20.0
+    document = validate_case_document(made)
+    raw = tmp_path / "case.raw"
+    write_raw_document(document, raw)
+    exchange = {
+        "document": document.model_dump(mode="json", by_alias=True), "raw": str(raw), "dyr": None,
+        "matpower": None, "native": None, "fingerprint": "test", "notes": [],
+    }
+    fed = {"key": "load:2-1", "order": 5.0, "percent": 10.0, "angle_deg": 0.0}
+    dark = {**fed, "key": "load:4-1"}
+    answer = _run(exchange, [fed, dark])
+    assert answer["converged"], answer["status"]
+    distortion = {row["key"]: row for row in answer["tables"]["distortion"]}
+    assert distortion["bus:2"]["thd_a_pct"] > 1.0
+    assert distortion["bus:4"]["thd_a_pct"] is None
+    assert any("reaches load:4-1" in note for note in answer["notes"])
+    assert any("bus:3, bus:4" in note for note in answer["notes"])
+    with pytest.raises(ElementValidationError, match="reaches load:4-1"):
+        _run(exchange, [dark])

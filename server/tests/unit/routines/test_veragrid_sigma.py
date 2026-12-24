@@ -211,3 +211,34 @@ def test_reactive_limits_bring_the_collapse_nearer(ieee14: Any) -> None:
 def test_an_embedding_it_does_not_have_is_refused(ieee14: Any) -> None:
     with pytest.raises(ElementValidationError, match="embedding must be one of dpr, classical"):
         _run(ieee14, embedding="newton")
+
+
+@pytest.mark.parametrize(("kind", "unit"), [("pv", True), ("ref", False), ("pq", False)])
+def test_a_part_without_a_reference_is_left_out_by_name(
+    tmp_path: Path, kind: str, unit: bool
+) -> None:
+    """Buses 3 and 4 have a unit but no reference, a reference but no unit, or neither. The
+    sigma of the rest is the one it has alone."""
+    alone = _document(120.0, 50.0)
+    made = _document(120.0, 50.0)
+    made["buses"] += [
+        {"key": "bus:3", "number": 3, "vn_kv": 110.0, "type": kind, "v_pu": 1.0, "angle_deg": 0.0},
+        {"key": "bus:4", "number": 4, "vn_kv": 110.0, "type": "pq", "v_pu": 1.0, "angle_deg": 0.0},
+    ]
+    made["lines"].append({"key": "branch:3-4-1", "from": 3, "to": 4, "ckt": "1", "r_pu": R,
+                          "x_pu": X, "b_pu": 0.0})
+    made["generators"].append(
+        {"key": "gen:3-1", "bus": 3, "id": "1", "p_mw": 10.0, "q_mvar": 0.0, "v_set_pu": 1.0,
+         "q_min_mvar": -90.0, "q_max_mvar": 90.0, "in_service": unit})
+    made["loads"].append({"key": "load:4-1", "bus": 4, "id": "1", "p_mw": 10.0, "q_mvar": 1.0})
+    folders = [tmp_path / "alone", tmp_path / "both"]
+    for folder in folders:
+        folder.mkdir()
+    expected = _rows(_run(_state(folders[0], alone)))["bus:2"]
+    answer = _run(_state(folders[1], made))
+    assert answer["converged"], answer["status"]
+    rows = _rows(answer)
+    assert rows["bus:2"]["distance"] == pytest.approx(expected["distance"], abs=1e-6)
+    assert rows["bus:3"]["distance"] is None and rows["bus:4"]["distance"] is None
+    assert any("reaches bus:3, bus:4" in note for note in answer["notes"])
+    assert answer["summary"]["critical_key"] == "bus:2"

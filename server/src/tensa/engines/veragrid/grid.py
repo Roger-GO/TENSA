@@ -345,6 +345,34 @@ def drop_empty_references(grid: Any) -> list[Any]:
     return dropped
 
 
+def leave_out_unreferenced(grid: Any, keys: KeyMap) -> list[str]:
+    """Switch off each part of the network without a reference bus that has a unit in service,
+    and answer the keys of its buses that were in service.
+
+    For a study that measures from the reference buses. Where a part has none, VeraGrid's
+    power flow lets a unit there that holds a voltage take the place, or gives the part no
+    voltage at all, and a method that then solves for every other bus has nothing to hold.
+    """
+    drop_empty_references(grid)
+    near: dict[int, list[Any]] = {}
+    for branch in grid.get_branches():
+        first, second = branch.bus_from, branch.bus_to
+        if branch.active and first.active and second.active:
+            near.setdefault(id(first), []).append(second)
+            near.setdefault(id(second), []).append(first)
+    waiting = [bus for bus in grid.buses if bus.active and bus.is_slack]
+    reached = {id(bus) for bus in waiting}
+    while waiting:
+        for bus in near.get(id(waiting.pop()), []):
+            if id(bus) not in reached:
+                reached.add(id(bus))
+                waiting.append(bus)
+    left_out = [key for key, bus in keys.buses.items() if bus.active and id(bus) not in reached]
+    for key in left_out:
+        keys.buses[key].active = False
+    return left_out
+
+
 def splitting_branches(grid: Any) -> set[int]:
     """The branches (by ``id``) whose loss alone splits the network."""
     import networkx as nx
