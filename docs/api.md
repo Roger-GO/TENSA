@@ -10,7 +10,7 @@ The server also publishes the API itself: `GET /openapi.json` is the OpenAPI sch
 - **JSON bodies need a content type.** A request with a JSON body must send `Content-Type: application/json`. The `json=` argument of `httpx` and `requests` does, but `curl -d` and the `data=` argument of `requests` do not, and without the header the body is not read and the route answers 422.
 - **No authentication.** The server trusts the local user and accepts only requests that name its own address in the `Host` and `Origin` headers. See [Concepts](concepts.md#trust-model).
 - **Case paths are relative to the workspace.** `"ieee14_full.xlsx"` names a file in the directory given to `--workspace`. An absolute path, or one with `..`, is refused with a 400. Put a file there with `POST /api/workspace/files?name=<file>`, whose body is the file's bytes (not a multipart form, which answers 415).
-- **Identifiers are strings.** A bus, line or generator is named by the `idx` ANDES gives it, as in `"7"` or `"Line_6"`. A reference from one device to another (`bus`, `gen`, `syn`) can be sent as `"5"` or `5`.
+- **Identifiers are strings.** The routes that change the case or run it in the session's own engine name a bus, line or generator by its `idx`, as in `"7"` or `"Line_6"`, which the topology lists. The analyses name it by its key, as in `bus:7` or `branch:7-8-1`, which is the same in every engine and which `GET /api/sessions/{id}/keys` lists. A reference from one device to another (`bus`, `gen`, `syn`) can be sent as `"5"` or `5`.
 - **Health check.** `GET /api/health` needs no session and answers `{"status": "ok", ...}` with the TENSA and ANDES versions, the open sessions against the `--max-sessions` limit, and whether the code ANDES generates is ready. It never waits for a worker, so it answers while a run holds every session: it is the call for a script that waits for the server to come up, a process supervisor or a container health check.
 
 ## The workflow
@@ -90,6 +90,17 @@ curl -s -X POST $BASE/sessions/$SID/analyses \
 
 [Engines](engines.md) describes the answer, how several engines are compared, and the export of a case to each engine's files. [Analyses](reference/analyses.md) has the options of every analysis.
 
+The listing also says how to fill a request in. An option names the kinds of element its keys are of (`elements`), an option that takes rows names its columns and which of them a row needs, `elements` beside the analyses has the first keys of the case, and `disturbances` the kinds a time-domain run takes with their fields. A disturbance of a run names its element by key:
+
+```bash
+curl -s -X POST $BASE/sessions/$SID/analyses \
+  -H 'Content-Type: application/json' \
+  -d '{"routine": "tds", "engines": ["andes", "veragrid"], "options": {"t_end": 5},
+       "disturbances": [{"kind": "bus_fault", "bus": "bus:7", "t_on": 1.0, "t_clear": 1.1, "r_pu": 0, "x_pu": 0.05}]}'
+```
+
+A request that cannot run is refused with a 422 before any engine starts. The answer says what to send instead: the options there are, the keys the case has, or, in `missing`, what the case lacks. An analysis is a job, so `GET .../jobs?kind=analysis` finds it from another connection and `DELETE .../jobs/{job_id}` stops it.
+
 ### Routes of one analysis
 
 These act on the open session itself.
@@ -115,7 +126,7 @@ Every error the server raises itself is an RFC 7807 problem document:
   "type": "about:blank",
   "title": "Not Found",
   "status": 404,
-  "detail": "session 'nope' is not active",
+  "detail": "session 'nope' is not active: it was closed, or the server was started again. Create a session and load the case again.",
   "instance": null,
   "recovery": null
 }
@@ -132,7 +143,7 @@ Every error the server raises itself is an RFC 7807 problem document:
 | 422 | The request does not match its schema, or ANDES refused it. A JSON body sent without its content type is one |
 | 429 | The session cap is reached. Close a session and try again |
 
-A request that fails validation answers 422 as one of these documents, and its `detail` names the fields at fault, as in `request body failed validation: [{'type': 'missing', 'loc': ('body', 'primary_path'), ...}]`.
+A request that fails validation answers 422 as one of these documents, and its `detail` names the fields at fault, as in `the request is not valid: primary_path is required`.
 
 ## WebSockets
 
