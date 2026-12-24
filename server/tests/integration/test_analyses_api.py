@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
+import threading
+import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from typing import Any
 
@@ -11,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tensa.api.app import make_app
+from tensa.api.routes import analyses as analyses_routes
 from tensa.core.examples import _andes_cases_dir
 from tensa.core.session import SessionManager, WorkerError
 from tensa.engines.analyses import ANALYSES
@@ -358,56 +363,23 @@ def test_one_failure_does_not_hide_another_engine(client: TestClient) -> None:
         assert answer["comparisons"] == []
 
 
-def _study_with_a_module() -> tuple[str, str]:
-    for item in ANALYSES:
-        if not item.study:
-            continue
-        for engine in item.engines:
-            if importlib.util.find_spec(f"tensa.engines.{engine}.routines.{item.routine}"):
-                return item.routine, engine
-    raise AssertionError("the tree has no engine study module to exercise")
-
-
-def _study_without_a_module() -> tuple[str, str]:
-    for item in ANALYSES:
-        if not item.study:
-            continue
-        for engine in item.engines:
-            if not importlib.util.find_spec(f"tensa.engines.{engine}.routines.{item.routine}"):
-                return item.routine, engine
-    raise AssertionError("every declared study module unexpectedly exists")
-
-
-def test_study_run_and_unavailable_listing(client: TestClient) -> None:
-    routine, engine = _study_with_a_module()
-    missing_routine, missing_engine = _study_without_a_module()
+def test_every_study_has_its_module_and_one_runs(client: TestClient) -> None:
+    """What the table promises of an engine is in the tree."""
+    absent = [
+        (item.routine, engine)
+        for item in ANALYSES
+        if item.study
+        for engine in item.engines
+        if importlib.util.find_spec(f"tensa.engines.{engine}.routines.{item.routine}") is None
+    ]
+    assert absent == []
     with _session(client) as session_id:
-        listing = _listing(client, session_id)
-        unavailable = next(
-            row for row in listing[missing_routine]["engines"] if row["engine"] == missing_engine
-        )
-        assert unavailable["available"] is False
-        assert unavailable["reason"] == "This study is not part of this version yet."
-
-        options: dict[str, Any] = {}
-        if routine == "topology":
-            answer = _run(client, session_id, routine, [engine], options=options)
-            outcome = answer["outcomes"][0]
-            assert outcome["ran"] is True, outcome
-            study = outcome["document"]["tables"]["study"]
-            assert study["routine"] == "topology"
-            assert study["summary"]["islands"] == 1
-            assert len(study["tables"]["buses"]) == 14
-        else:
-            # Another landed study is exercised through its real worker op. A
-            # required input is deliberately omitted only when it has none;
-            # the outcome must then be a named refusal, never a made-up answer.
-            answer = _run(client, session_id, routine, [engine], options=options)
-            outcome = answer["outcomes"][0]
-            if outcome["ran"]:
-                assert outcome["document"]["tables"]["study"]["routine"] == routine
-            else:
-                assert outcome["problem"]["detail"]
+        outcome = _run(client, session_id, "topology", ["pandapower"])["outcomes"][0]
+        assert outcome["ran"] is True, outcome
+        study = outcome["document"]["tables"]["study"]
+        assert study["routine"] == "topology"
+        assert study["summary"]["islands"] == 1
+        assert len(study["tables"]["buses"]) == 14
 
 
 def test_engines_are_started_ahead_of_a_run(client: TestClient) -> None:
@@ -427,3 +399,50 @@ def test_engines_are_started_ahead_of_a_run(client: TestClient) -> None:
         assert client.post(path, json={"engines": ["psse"]}).status_code == 422
     gone = client.post(path, json={"engines": ["andes"]})
     assert gone.status_code == 404
+
+
+def test_a_run_tells_what_it_has_before_its_last_engine_answers(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The one engine held back keeps nobody from the answers of the others."""
+    let_go = threading.Event()
+    real = analyses_routes.run_on_engine
+
+    async def held(manager: Any, home_id: str, engine: str, *rest: Any) -> Any:
+        while engine == "veragrid" and not let_go.is_set():
+            await asyncio.sleep(0.05)
+        return await real(manager, home_id, engine, *rest)
+
+    monkeypatch.setattr(analyses_routes, "run_on_engine", held)
+    engines = ["veragrid", "andes", "pandapower"]
+    with _session(client) as session_id, ThreadPoolExecutor(1) as pool:
+        path = f"/api/sessions/{session_id}/analyses/pflow/so-far"
+        assert client.get(path).status_code == 404
+        run = pool.submit(_run, client, session_id, "pflow", engines)
+        try:
+            give_up = time.monotonic() + 120
+            sizes = []
+            while time.monotonic() < give_up:
+                answer = client.get(path)
+                if answer.status_code == 200:
+                    so_far = answer.json()
+                    sizes.append(len(so_far["outcomes"]))
+                    assert len(so_far["waiting"]) == 3 - sizes[-1]
+                    if so_far["waiting"] == ["veragrid"]:
+                        break
+                time.sleep(0.1)
+            assert sizes == sorted(sizes) and sizes[-1] == 2
+            _all_ran(so_far["outcomes"])
+            assert [row["engine"] for row in so_far["outcomes"]] == ["andes", "pandapower"]
+            assert [row["engine"] for row in so_far["comparisons"]] == ["pandapower"]
+            jobs = client.get(f"/api/sessions/{session_id}/jobs").json()
+            assert next(job for job in jobs if job["kind"] == "analysis")["progress"] == (
+                pytest.approx(2 / 3)
+            )
+            assert client.get(path.replace("pflow", "dcpf")).status_code == 404
+        finally:
+            let_go.set()
+        whole = run.result(timeout=120)
+        assert [row["engine"] for row in whole["outcomes"]] == engines
+        assert len(whole["comparisons"]) == 2
+        assert client.get(path).status_code == 404

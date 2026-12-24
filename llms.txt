@@ -82,7 +82,9 @@ TENSA translates the case, so there is nothing to open again.
                                              curves). For eig and tds also "load_model" impedance|power; for tds also "disturbances"
                                              (null keeps the events of the open case). 422 with "missing" when the case is not ready.
                                              The request waits for the slowest engine; it is a job of kind "analysis", which
-                                             DELETE /sessions/{id}/jobs/{job_id} stops.
+                                             DELETE /sessions/{id}/jobs/{job_id} stops. While it goes,
+                                             GET /sessions/{id}/analyses/{routine}/so-far has the engines that
+                                             answered already ("outcomes", "comparisons") and the "waiting" ones.
 3. optional, before 2: POST /sessions/{id}/analyses/engines {"engines": ["veragrid"]} starts an engine's worker ahead of the
                                              run, which loads for up to a minute the first time.
 4. GET  /export-formats                    → every file format, which engines read it, what it keeps and leaves out

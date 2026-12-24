@@ -154,6 +154,12 @@ export interface RunAnalysisResponse {
   comparisons: AnalysisComparison[];
 }
 
+/** The answers a run that is still going has already. */
+export interface AnalysisSoFar extends RunAnalysisResponse {
+  /** The engines that have not answered yet. */
+  waiting: string[];
+}
+
 export type ExportFormat = Schemas['ExportFormatOut'];
 export type ExportFormatsResponse = Schemas['ExportFormatsResponse'];
 export type ExportCaseRequest = Required<Schemas['ExportCaseRequest']>;

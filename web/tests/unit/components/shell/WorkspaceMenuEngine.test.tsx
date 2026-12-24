@@ -53,7 +53,7 @@ describe('Open this case with another engine', () => {
     render(<WorkspaceMenu />, { wrapper });
     await user.click(screen.getByTestId('topbar-menu-workspace-trigger'));
     const item = await screen.findByTestId('topbar-menu-workspace-open-with-sienna');
-    expect(item).toHaveTextContent('Open this case with Sienna...');
+    expect(item).toHaveTextContent('Open this case with Sienna…');
     expect(item).toHaveTextContent(
       'Needed only for editing and for the routines this engine alone has.',
     );

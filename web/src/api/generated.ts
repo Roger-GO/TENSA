@@ -973,6 +973,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sessions/{session_id}/analyses/{routine}/so-far": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the answers a run that is still going has already.
+         * @description The outcomes of the engines that have answered, compared with each other, and the
+         *     engines still to come.
+         *
+         *     An engine that starts for the first time can take a minute longer than another, and
+         *     ``POST /sessions/{id}/analyses`` answers when the last one is done. The progress of the
+         *     run's job (``/jobs/events``) moves each time an engine answers. A run that has ended is
+         *     not here any more: its request has the whole answer.
+         */
+        get: operations["readAnalysisSoFar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/export-formats": {
         parameters: {
             query?: never;
@@ -2573,6 +2599,34 @@ export interface components {
             comparisons: {
                 [key: string]: unknown;
             }[];
+        };
+        /**
+         * AnalysisSoFarResponse
+         * @description The answers a run that is still going has already.
+         */
+        AnalysisSoFarResponse: {
+            /**
+             * Routine
+             * @description The routine that ran.
+             */
+            routine: string;
+            /**
+             * Outcomes
+             * @description The outcomes of the engines that have answered, in request order.
+             */
+            outcomes: components["schemas"]["AnalysisOutcome"][];
+            /**
+             * Comparisons
+             * @description Each running outcome after the first compared with the first that ran.
+             */
+            comparisons: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Waiting
+             * @description The engines that have not answered yet.
+             */
+            waiting: string[];
         };
         /**
          * BlankSystemResponse
@@ -12847,6 +12901,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readAnalysisSoFar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                routine: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisSoFarResponse"];
+                };
+            };
+            /** @description The session has no such run going. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

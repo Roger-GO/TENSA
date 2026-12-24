@@ -57,3 +57,49 @@ describe('a run that was stopped', () => {
     expect(store().runs.contingency?.response.outcomes[1]?.problem?.category).toBe('Any');
   });
 });
+
+describe('a run that is still going', () => {
+  const soFar = (engines: string[], waiting: string[]) =>
+    ({
+      routine: 'contingency',
+      outcomes: engines.map((engine) => outcome(engine)),
+      comparisons: [],
+      waiting,
+    }) as never;
+
+  beforeEach(() => store().clear());
+
+  it('opens on its first answer and leaves what the user looks at alone after it', () => {
+    const id = store().begin(REQUEST, 's');
+    store().soFar(id, REQUEST, soFar([], ['pandapower', 'veragrid']));
+    expect(store().runs.contingency).toBeUndefined();
+    store().soFar(id, REQUEST, soFar(['pandapower'], ['veragrid']));
+    expect(store().shown).toBe('contingency');
+    expect(store().runs.contingency?.waiting).toEqual(['veragrid']);
+    store().show('pflow');
+    endWith(id, [outcome('pandapower'), outcome('veragrid')]);
+    expect(store().shown).toBe('pflow');
+    expect(store().runs.contingency?.waiting).toEqual([]);
+    expect(store().runs.contingency?.id).toBe(id);
+    // Another run of it is a new result.
+    endWith(store().begin(REQUEST, 's'), [outcome('pandapower')]);
+    expect(store().shown).toBe('contingency');
+  });
+
+  it('keeps what it had, with nothing to wait for, when its request fails', () => {
+    const id = store().begin(REQUEST, 's');
+    store().soFar(id, REQUEST, soFar(['pandapower'], ['veragrid']));
+    store().end(id, REQUEST, new Error('lost'));
+    expect(store().runs.contingency?.response.outcomes).toHaveLength(1);
+    expect(store().runs.contingency?.waiting).toEqual([]);
+  });
+
+  it('takes no answer of a run that was replaced or stopped', () => {
+    const old = store().begin(REQUEST, 's');
+    const id = store().begin(REQUEST, 's');
+    store().soFar(old, REQUEST, soFar(['pandapower'], ['veragrid']));
+    store().stopped('contingency');
+    store().soFar(id, REQUEST, soFar(['pandapower'], ['veragrid']));
+    expect(store().runs.contingency).toBeUndefined();
+  });
+});

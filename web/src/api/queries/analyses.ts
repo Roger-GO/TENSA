@@ -18,6 +18,7 @@ import type {
   RunAnalysisResponse,
 } from '@/api/analysisTypes';
 import type { components } from '@/api/generated';
+import { followAnalysis } from '@/api/followAnalysis';
 import { useAnalysesStore } from '@/store/analyses';
 import { isTerminalStatus } from '@/store/jobs';
 import { useSessionStore } from '@/store/session';
@@ -68,8 +69,9 @@ export interface RunAnalysisVars {
 }
 
 /**
- * Run one analysis on the engines of the request. That it runs, the answer and an
- * error all go to the analyses store, so they outlive the form it was asked from.
+ * Run one analysis on the engines of the request. That it runs, the answers as they
+ * come and an error all go to the analyses store, so they outlive the form it was asked
+ * from.
  */
 export function useRunAnalysis(): UseMutationResult<
   RunAnalysisResponse,
@@ -84,7 +86,13 @@ export function useRunAnalysis(): UseMutationResult<
         body: request,
         timeoutMs: RUN_ANALYSIS_TIMEOUT_MS,
       }),
-    onMutate: ({ request }) => useAnalysesStore.getState().begin(request, sessionId),
+    onMutate: ({ request, analysis }) => {
+      const id = useAnalysesStore.getState().begin(request, sessionId);
+      if (request.engines.length > 1 && sessionId !== null) {
+        followAnalysis(id, request, analysis, sessionId);
+      }
+      return id;
+    },
     onSuccess: (response, { request, analysis }, id) =>
       useAnalysesStore.getState().end(id, request, response, analysis),
     onError: (error, { request }, id) => {
