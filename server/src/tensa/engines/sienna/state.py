@@ -1871,6 +1871,7 @@ class SiennaState:
             "integrator": "ida",
             # completed, aborted or failed: what a streamed run's end reports.
             "status": status,
+            "message": answer.get("error") if status == "failed" else None,
             "traces": {
                 "t": t_values,
                 "variables": variables,

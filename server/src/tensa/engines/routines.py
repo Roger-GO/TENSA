@@ -22,6 +22,8 @@ from typing import Any, Literal
 from tensa.core.errors import AndesAppError, ElementValidationError
 
 ColumnKind = Literal["key", "text", "number", "flag"]
+#: The kinds of element a key can name, as ``GET /sessions/{id}/keys`` calls them.
+ElementKind = Literal["bus", "line", "transformer", "generator", "load", "shunt"]
 OptionKind = Literal["number", "integer", "flag", "choice", "text", "key", "keys", "numbers", "rows"]
 
 
@@ -33,6 +35,20 @@ class Column:
     label: str
     kind: ColumnKind = "number"
     unit: str = ""
+
+
+@dataclass(frozen=True)
+class Cell(Column):
+    """A column of the rows an option takes: what a client writes in it.
+
+    A ``required`` cell is in every row. One that only some rows need says so in ``help``,
+    and the engine refuses a row that lacks it.
+    """
+
+    required: bool = True
+    choices: tuple[str, ...] = ()
+    elements: tuple[ElementKind, ...] = ()
+    help: str = ""
 
 
 @dataclass(frozen=True)
@@ -63,7 +79,8 @@ class Curves:
 
 @dataclass(frozen=True)
 class Option:
-    """One thing a study can be asked. ``columns`` are those of a ``rows`` option."""
+    """One thing a study can be asked. ``columns`` are those of a ``rows`` option, and
+    ``elements`` the kinds of element a ``key`` or ``keys`` option names."""
 
     name: str
     label: str
@@ -75,7 +92,8 @@ class Option:
     maximum: float | None = None
     choices: tuple[str, ...] = ()
     help: str = ""
-    columns: tuple[Column, ...] = ()
+    columns: tuple[Cell, ...] = ()
+    elements: tuple[ElementKind, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -110,6 +128,34 @@ def _key(label: str = "Element") -> Column:
     return Column("key", label, "key")
 
 
+#: The time curves a relay of the study of protection operations can have, by VeraGrid's names.
+#: The one that is drawn point by point is left out: a row has no place for the points.
+SEQUENCE_CURVES = (
+    "Definite time", "IEC standard inverse", "IEC very inverse", "IEC extremely inverse",
+    "IEC long-time inverse", "IEC short-time inverse", "IEEE moderately inverse",
+    "IEEE very inverse", "IEEE extremely inverse",
+)
+_BUS: tuple[ElementKind, ...] = ("bus",)
+_BRANCH: tuple[ElementKind, ...] = ("line", "transformer")
+_LOAD: tuple[ElementKind, ...] = ("load",)
+_END = Cell("end", "Branch end", "text", choices=("from", "to"))
+_LOAD_SHARES = Option(
+    "load_shares", "Load by phase", "rows", required=True,
+    help="The part of a load on each phase, which add up to 1. A load not listed is balanced.",
+    columns=(Cell("key", "Load", "key", elements=_LOAD), Cell("a", "Phase a", unit="1"),
+             Cell("b", "Phase b", unit="1"), Cell("c", "Phase c", unit="1")),
+)
+_OUTAGES = Option(
+    "outages", "Elements to take out", "keys", elements=(*_BRANCH, "generator"),
+    help="Branches and generators. Left out, every branch in service.",
+)
+_STORAGE = Option(
+    "storage", "Storage", "rows", required=True,
+    columns=(Cell("name", "Name", "text"), Cell("bus", "Bus", "key", elements=_BUS),
+             Cell("p_max_mw", "Power", unit="MW"), Cell("energy_mwh", "Energy", unit="MWh"),
+             Cell("start_pct", "Charge at the start", unit="%"),
+             Cell("efficiency_pct", "Efficiency each way", unit="%")),
+)
 _SEQUENCE_OPTIONS = (
     Option("line_r0_r1", "Lines, R0/R1", "number", required=True, minimum=0.0,
            help="Zero-sequence over positive-sequence resistance of the lines."),
@@ -173,11 +219,15 @@ ROUTINES: tuple[Routine, ...] = (
             Option("measurements", "Measurements", "rows",
                    help="Left out, they are made from the power flow of the case with the noise below.",
                    columns=(
-                       Column("type", "Quantity (v, angle, p_inj, q_inj, p_flow, q_flow, i_flow)", "text"),
-                       Column("key", "Bus or branch", "key"),
-                       Column("end", "Branch end (from, to)", "text"),
-                       Column("value", "Value (pu, deg, MW, MVAr, kA)"),
-                       Column("sigma", "Standard deviation"),
+                       Cell("type", "Quantity", "text",
+                            choices=("v", "angle", "p_inj", "q_inj", "p_flow", "q_flow", "i_flow"),
+                            help="The first four are of a bus, the others of a branch end."),
+                       Cell("key", "Bus or branch", "key", elements=(*_BUS, *_BRANCH)),
+                       Cell("end", "Branch end", "text", required=False, choices=("from", "to"),
+                            help="Of a branch. Left out for a bus."),
+                       Cell("value", "Value",
+                            help="In pu for v, degrees for angle, MW and MVAr for power and kA for i_flow."),
+                       Cell("sigma", "Standard deviation", help="In the unit of the value."),
                    )),
             Option("sigma_v_pu", "Voltage noise", "number", "pu", default=0.004, minimum=1e-9),
             Option("sigma_power_mw", "Power noise", "number", "MW", default=1.0, minimum=1e-9),
@@ -217,8 +267,7 @@ ROUTINES: tuple[Routine, ...] = (
         ("network", "ratings"),
         "Takes the elements out one at a time and lists what goes past a limit.",
         options=(
-            Option("outages", "Elements to take out", "keys",
-                   help="Branches and generators. Left out, every branch in service."),
+            _OUTAGES,
             Option("method", "Network model", "choice", default="dc", choices=("dc", "ac")),
             Option("loading_limit_pct", "Loading limit", "number", "%", default=100.0, minimum=1.0),
             *_VOLTAGE_LIMITS,
@@ -249,7 +298,7 @@ ROUTINES: tuple[Routine, ...] = (
         options=(
             Option("fault_type", "Fault", "choice", default="line_to_ground",
                    choices=("line_to_ground", "line_to_line", "double_line_to_ground")),
-            Option("buses", "Buses", "keys", help="Left out, every bus."),
+            Option("buses", "Buses", "keys", elements=_BUS, help="Left out, every bus."),
             Option("r_fault_pu", "Fault resistance", "number", "pu", default=0.0, minimum=0.0,
                    help="From each faulted phase to earth, or between the two phases of a line-to-line "
                         "fault. On the system base."),
@@ -264,10 +313,7 @@ ROUTINES: tuple[Routine, ...] = (
         "pflow_3ph", "Three-phase power flow", "Power flow", ("pandapower", "veragrid"), ("network",),
         "The power flow of each phase, for loads that are not the same on all three.",
         options=(
-            Option("load_shares", "Load by phase", "rows", required=True,
-                   help="The part of a load on each phase. A load not listed is balanced.",
-                   columns=(Column("key", "Load", "key"), Column("a", "Phase a"),
-                            Column("b", "Phase b"), Column("c", "Phase c"))),
+            _LOAD_SHARES,
             *_SEQUENCE_OPTIONS,
         ),
         summary=(Column("max_unbalance_pct", "Highest voltage unbalance (V2/V1)", unit="%"),
@@ -407,7 +453,8 @@ ROUTINES: tuple[Routine, ...] = (
         "cascade", "Cascading outages", "Security", ("veragrid",), ("network", "ratings"),
         "Trips what is overloaded after an outage, again and again, until nothing is.",
         options=(
-            Option("outages", "First elements out", "keys", required=True),
+            Option("outages", "First elements out", "keys", required=True,
+                   elements=(*_BRANCH, "generator")),
             Option("trip_loading_pct", "A branch trips at", "number", "%", default=100.0, minimum=1.0),
         ),
         summary=(Column("stages", "Stages", unit="1"), Column("load_lost_mw", "Load lost", unit="MW"),
@@ -420,7 +467,7 @@ ROUTINES: tuple[Routine, ...] = (
         "How much more generation or load each bus can take before a limit is met.",
         options=(
             Option("kind", "What is added", "choice", default="generation", choices=("generation", "load")),
-            Option("buses", "Buses", "keys", help="Left out, every bus."),
+            Option("buses", "Buses", "keys", elements=_BUS, help="Left out, every bus."),
         ),
         tables=(Table("buses", "Capacity", ("key",), (
             _key("Bus"), Column("capacity_mw", "Capacity", unit="MW"))),),
@@ -439,9 +486,10 @@ ROUTINES: tuple[Routine, ...] = (
         "The harmonic voltages the given harmonic currents cause.",
         options=(
             Option("sources", "Harmonic currents", "rows", required=True,
-                   columns=(Column("key", "Load", "key"), Column("order", "Order", unit="1"),
-                            Column("percent", "Percent of its fundamental current", unit="%"),
-                            Column("angle_deg", "Angle", unit="deg"))),
+                   columns=(Cell("key", "Load", "key", elements=_LOAD),
+                            Cell("order", "Order", unit="1", help="Above 1, as 5 or 7."),
+                            Cell("percent", "Percent of its fundamental current", unit="%"),
+                            Cell("angle_deg", "Angle", unit="deg"))),
             *_SEQUENCE_OPTIONS,
         ),
         tables=(
@@ -460,10 +508,10 @@ ROUTINES: tuple[Routine, ...] = (
         options=(
             Option("t_end", "End time", "number", "s", default=0.1, minimum=1e-4),
             Option("step", "Step", "number", "s", default=2e-5, minimum=1e-9),
-            Option("fault_bus", "Faulted bus", "key", help="Left out, nothing acts."),
+            Option("fault_bus", "Faulted bus", "key", elements=_BUS, help="Left out, nothing acts."),
             Option("fault_start", "Fault at", "number", "s", default=0.02, minimum=0.0),
             Option("fault_end", "Cleared at", "number", "s", default=0.06, minimum=0.0),
-            Option("record_buses", "Buses to record", "keys", help="Left out, every bus."),
+            Option("record_buses", "Buses to record", "keys", elements=_BUS, help="Left out, every bus."),
             *_SEQUENCE_OPTIONS,
         ),
         summary=(Column("final_t", "Reached", unit="s"),),
@@ -494,10 +542,12 @@ ROUTINES: tuple[Routine, ...] = (
         "Which of the candidate lines are worth building, cost against overloads and losses.",
         options=(
             Option("candidates", "Candidate lines", "rows", required=True,
-                   columns=(Column("name", "Name", "text"), Column("from_key", "From bus", "key"),
-                            Column("to_key", "To bus", "key"), Column("r_pu", "R", unit="pu"),
-                            Column("x_pu", "X", unit="pu"), Column("b_pu", "B", unit="pu"),
-                            Column("rate_mva", "Rating", unit="MVA"), Column("capex", "Cost", unit="M$"))),
+                   columns=(Cell("name", "Name", "text"),
+                            Cell("from_key", "From bus", "key", elements=_BUS),
+                            Cell("to_key", "To bus", "key", elements=_BUS),
+                            Cell("r_pu", "R", unit="pu"), Cell("x_pu", "X", unit="pu"),
+                            Cell("b_pu", "B", unit="pu"), Cell("rate_mva", "Rating", unit="MVA", required=False),
+                            Cell("capex", "Cost", unit="M$"))),
             Option("evaluations", "Most evaluations", "integer", default=100, minimum=1),
             *_VOLTAGE_LIMITS,
         ),
@@ -512,11 +562,7 @@ ROUTINES: tuple[Routine, ...] = (
         "Dispatch over a horizon with storage, by stochastic dual dynamic programming.",
         options=(
             *_PROFILE_OPTIONS,
-            Option("storage", "Storage", "rows", required=True,
-                   columns=(Column("name", "Name", "text"), Column("bus", "Bus", "key"),
-                            Column("p_max_mw", "Power", unit="MW"), Column("energy_mwh", "Energy", unit="MWh"),
-                            Column("start_pct", "Charge at the start", unit="%"),
-                            Column("efficiency_pct", "Efficiency each way", unit="%"))),
+            _STORAGE,
             Option("iterations", "Most iterations", "integer", default=20, minimum=1),
         ),
         summary=(Column("cost_usd", "Expected cost", unit="$"), Column("lower_bound_usd", "Lower bound", unit="$"),
@@ -534,11 +580,12 @@ ROUTINES: tuple[Routine, ...] = (
         "When each overcurrent relay trips for a three-phase fault at a bus.",
         options=(
             Option("relays", "Relays", "rows", required=True,
-                   columns=(Column("key", "Branch", "key"), Column("end", "End (from, to)", "text"),
-                            Column("curve", "IEC curve (standard, very, extremely)", "text"),
-                            Column("pickup_ka", "Pickup current", unit="kA"),
-                            Column("time_multiplier", "Time multiplier", unit="1"))),
-            Option("fault_bus", "Faulted bus", "key", required=True),
+                   columns=(Cell("key", "Branch", "key", elements=_BRANCH), _END,
+                            Cell("curve", "IEC curve", "text",
+                                 choices=("standard", "very", "extremely")),
+                            Cell("pickup_ka", "Pickup current", unit="kA"),
+                            Cell("time_multiplier", "Time multiplier", unit="1"))),
+            Option("fault_bus", "Faulted bus", "key", required=True, elements=_BUS),
         ),
         tables=(Table("relays", "Relays", ("key", "end"), (
             _key("Branch"), Column("end", "End", "text"), Column("current_ka", "Current", unit="kA"),
@@ -566,7 +613,8 @@ ROUTINES: tuple[Routine, ...] = (
         "equivalent", "Network equivalent", "Data", ("pandapower", "veragrid"), ("network",),
         "Replaces the part of the network outside the chosen buses with a smaller one.",
         options=(
-            Option("keep", "Buses to keep", "keys", required=True),
+            Option("keep", "Buses to keep", "keys", required=True, elements=_BUS,
+                   help="The reference buses have to be among them."),
             Option("method", "Equivalent", "choice", default="ward", choices=("ward",)),
         ),
         summary=(Column("buses_before", "Buses before", unit="1"), Column("buses_after", "Buses after", unit="1")),
@@ -596,8 +644,7 @@ ROUTINES: tuple[Routine, ...] = (
         "Takes the elements out one at a time at every step of a load profile.",
         options=(
             *_PROFILE_OPTIONS,
-            Option("outages", "Elements to take out", "keys",
-                   help="Branches and generators. Left out, every branch in service."),
+            _OUTAGES,
             Option("method", "Network model", "choice", default="dc", choices=("dc", "ac")),
             Option("loading_limit_pct", "Loading limit", "number", "%", default=100.0, minimum=1.0),
             Option("generation_follows", "Generators follow the load", "flag", default=True,
@@ -681,10 +728,7 @@ ROUTINES: tuple[Routine, ...] = (
         "A three-phase power flow at every step of a load profile.",
         options=(
             *_PROFILE_OPTIONS,
-            Option("load_shares", "Load by phase", "rows", required=True,
-                   help="The part of a load on each phase. A load not listed is balanced.",
-                   columns=(Column("key", "Load", "key"), Column("a", "Phase a"),
-                            Column("b", "Phase b"), Column("c", "Phase c"))),
+            _LOAD_SHARES,
             *_SEQUENCE_OPTIONS,
         ),
         summary=(Column("not_solved", "Steps with no solution", unit="1"),
@@ -703,12 +747,15 @@ ROUTINES: tuple[Routine, ...] = (
         "Moves the taps of the given transformers until each holds the voltage it is set to.",
         options=(
             Option("controls", "Tap changers", "rows", required=True,
-                   columns=(Column("key", "Transformer", "key"), Column("bus", "Bus it holds", "key"),
-                            Column("v_set_pu", "Voltage", unit="pu"),
-                            Column("band_pu", "Width of the band", unit="pu"),
-                            Column("step_pct", "Step of the ratio", unit="%"),
-                            Column("lowest", "Lowest position", unit="1"),
-                            Column("highest", "Highest position", unit="1"))),
+                   columns=(Cell("key", "Transformer", "key", elements=("transformer",)),
+                            Cell("bus", "Bus it holds", "key", elements=_BUS),
+                            Cell("v_set_pu", "Voltage", unit="pu"),
+                            Cell("band_pu", "Width of the band", unit="pu"),
+                            Cell("step_pct", "Step of the ratio", unit="%"),
+                            Cell("lowest", "Lowest position", unit="1",
+                                 help="A whole number, 0 or less: 0 is the ratio of the case."),
+                            Cell("highest", "Highest position", unit="1",
+                                 help="A whole number, 0 or more."))),
         ),
         summary=(Column("held", "Voltages held", unit="1"),
                  Column("at_limit", "Taps at their last position", unit="1")),
@@ -730,22 +777,28 @@ ROUTINES: tuple[Routine, ...] = (
             Option("lines", "Conductors", "rows", required=True,
                    help="With the weather model a line needs its length and the diameter of one conductor. "
                         "conductors is how many share the current of a phase, one where left out.",
-                   columns=(Column("key", "Line", "key"), Column("r_ref_celsius", "R is given at", unit="degC"),
-                            Column("alpha", "Temperature coefficient", unit="1/K"),
-                            Column("length_km", "Length", unit="km"),
-                            Column("diameter_mm", "Conductor diameter", unit="mm"),
-                            Column("conductors", "Conductors of a phase", unit="1"),
-                            Column("heat_capacity_j_m_k", "Heat capacity of a conductor", unit="J/(m K)"),
-                            Column("start_celsius", "Temperature at the start", unit="degC"),
-                            Column("rated_rise_k", "Rise over the air at the rating", unit="K"))),
+                   columns=(Cell("key", "Line", "key", elements=("line",)),
+                            Cell("r_ref_celsius", "R is given at", unit="degC"),
+                            Cell("alpha", "Temperature coefficient", unit="1/K"),
+                            Cell("length_km", "Length", unit="km", required=False,
+                                 help="Needed by the weather model."),
+                            Cell("diameter_mm", "Conductor diameter", unit="mm", required=False,
+                                 help="Needed by the weather model."),
+                            Cell("conductors", "Conductors of a phase", unit="1", required=False),
+                            Cell("heat_capacity_j_m_k", "Heat capacity of a conductor", unit="J/(m K)",
+                                 required=False, help="Needed with after_s."),
+                            Cell("start_celsius", "Temperature at the start", unit="degC",
+                                 required=False, help="Needed with after_s."),
+                            Cell("rated_rise_k", "Rise over the air at the rating", unit="K",
+                                 required=False, help="Needed by the rated_rise model."))),
             Option("air_celsius", "Air temperature", "number", "degC", required=True, minimum=-80.0),
             Option("model", "Heating", "choice", default="weather", choices=("weather", "rated_rise"),
                    help="weather: the heat balance of the conductor in the wind and the sun. rated_rise: the "
                         "temperature over the air goes with the losses, from the rise at the rating."),
-            Option("wind_m_s", "Wind speed", "number", "m/s", minimum=0.0, help="For the weather model."),
+            Option("wind_m_s", "Wind speed", "number", "m/s", minimum=0.0, help="Needed by the weather model."),
             Option("wind_angle_deg", "Wind angle to the line", "number", "deg", minimum=0.0, maximum=90.0,
-                   help="For the weather model."),
-            Option("sun_w_m2", "Solar radiation", "number", "W/m2", minimum=0.0, help="For the weather model."),
+                   help="Needed by the weather model."),
+            Option("sun_w_m2", "Solar radiation", "number", "W/m2", minimum=0.0, help="Needed by the weather model."),
             Option("absorptivity", "Part of the sunlight taken up", "number", "1", default=0.5, minimum=0.0,
                    maximum=1.0),
             Option("emissivity", "Emissivity", "number", "1", default=0.5, minimum=0.0, maximum=1.0),
@@ -768,7 +821,7 @@ ROUTINES: tuple[Routine, ...] = (
         "Finds the oscillations in a simulated response by the matrix pencil method.",
         options=(
             Option("t_end", "End time", "number", "s", default=10.0, minimum=0.1),
-            Option("load", "Load that steps", "key", required=True),
+            Option("load", "Load that steps", "key", required=True, elements=_LOAD),
             Option("load_step_pct", "Step of the load", "number", "%", default=2.0),
             Option("from_hz", "Lowest frequency", "number", "Hz", default=0.1, minimum=0.0),
             Option("to_hz", "Highest frequency", "number", "Hz", default=5.0, minimum=0.001),
@@ -788,22 +841,27 @@ ROUTINES: tuple[Routine, ...] = (
         "Which relays trip after a fault, when, and what the current is after each breaker opens.",
         options=(
             Option("relays", "Relays", "rows", required=True,
-                   columns=(Column("name", "Name", "text"), Column("branch", "Branch", "key"),
-                            Column("end", "Branch end (from, to)", "text"),
-                            Column("pickup_ka", "Pick-up current", unit="kA"),
-                            Column("time_dial", "Time dial", unit="1"),
-                            Column("curve", "Curve", "text"),
-                            Column("breaker_s", "Breaker time", unit="s"),
-                            Column("delay_s", "Delay, for a definite time", unit="s"),
-                            Column("instantaneous_ka", "Trips at once from", unit="kA"),
-                            Column("reset_s", "Disc back from full travel in", unit="s"),
-                            Column("opens", "Opens another branch", "key"),
-                            Column("recloses", "Closes again, times (up to 4)", unit="1"),
-                            Column("dead_time_s", "Open before it closes again", unit="s"),
-                            Column("reclaim_s", "Below pick-up until it counts anew", unit="s")),
+                   columns=(Cell("name", "Name", "text"),
+                            Cell("branch", "Branch", "key", elements=_BRANCH), _END,
+                            Cell("pickup_ka", "Pick-up current", unit="kA"),
+                            Cell("time_dial", "Time dial", unit="1", required=False,
+                                 help="Needed by every curve but Definite time."),
+                            Cell("curve", "Curve", "text", choices=SEQUENCE_CURVES),
+                            Cell("breaker_s", "Breaker time", unit="s"),
+                            Cell("delay_s", "Delay, for a definite time", unit="s", required=False,
+                                 help="Needed by the curve Definite time, and by it alone."),
+                            Cell("instantaneous_ka", "Trips at once from", unit="kA", required=False),
+                            Cell("reset_s", "Disc back from full travel in", unit="s", required=False),
+                            Cell("opens", "Opens another branch", "key", required=False,
+                                 elements=_BRANCH),
+                            Cell("recloses", "Closes again, times (up to 4)", unit="1", required=False),
+                            Cell("dead_time_s", "Open before it closes again", unit="s",
+                                 required=False, help="Needed with recloses."),
+                            Cell("reclaim_s", "Below pick-up until it counts anew", unit="s",
+                                 required=False, help="Needed with recloses.")),
                    help="From the pick-up current on. What is left empty after the breaker time "
                         "the relay does not have."),
-            Option("fault_bus", "Faulted bus", "key", required=True),
+            Option("fault_bus", "Faulted bus", "key", required=True, elements=_BUS),
             Option("r_fault_pu", "Fault resistance", "number", "pu", default=0.0, minimum=0.0,
                    help="On the system base."),
             Option("x_fault_pu", "Fault reactance", "number", "pu", default=0.0, minimum=0.0,
@@ -851,12 +909,12 @@ ROUTINES: tuple[Routine, ...] = (
         "Which conductor of a list each line should have, cost against overloads and losses.",
         options=(
             Option("conductors", "Conductors", "rows", required=True,
-                   columns=(Column("name", "Name", "text"), Column("vn_kv", "For voltage", unit="kV"),
-                            Column("r_ohm_km", "R", unit="ohm/km"), Column("x_ohm_km", "X", unit="ohm/km"),
-                            Column("b_us_km", "B", unit="uS/km"), Column("rate_ka", "Rated current", unit="kA"),
-                            Column("cost_usd_km", "Cost", unit="$/km"))),
+                   columns=(Cell("name", "Name", "text"), Cell("vn_kv", "For voltage", unit="kV"),
+                            Cell("r_ohm_km", "R", unit="ohm/km"), Cell("x_ohm_km", "X", unit="ohm/km"),
+                            Cell("b_us_km", "B", unit="uS/km"), Cell("rate_ka", "Rated current", unit="kA"),
+                            Cell("cost_usd_km", "Cost", unit="$/km"))),
             Option("lengths", "Line lengths", "rows", required=True,
-                   columns=(Column("key", "Line", "key"), Column("km", "Length", unit="km"))),
+                   columns=(Cell("key", "Line", "key", elements=("line",)), Cell("km", "Length", unit="km"))),
             Option("loss_value_usd_mw", "Worth of losses", "number", "$/MW", default=0.0, minimum=0.0,
                    help="What a MW less of losses is worth in the cost, over the life of the line."),
             Option("evaluations", "Most evaluations", "integer", default=100, minimum=1),
@@ -906,7 +964,8 @@ ROUTINES: tuple[Routine, ...] = (
         ("network", "ratings", "costs"),
         "Which branches to open so that the dispatch costs least.",
         options=(
-            Option("switchable", "Branches that can open", "keys", help="Left out, every branch in service."),
+            Option("switchable", "Branches that can open", "keys", elements=_BRANCH,
+                   help="Left out, every branch in service."),
             Option("time_limit_s", "Longest search", "number", "s", default=60.0, minimum=1.0),
         ),
         summary=(Column("cost_usd_h", "Cost", unit="$/h"),
@@ -925,10 +984,12 @@ ROUTINES: tuple[Routine, ...] = (
         "The cheapest of the candidate lines that lets the network serve its load.",
         options=(
             Option("candidates", "Candidate lines", "rows", required=True,
-                   columns=(Column("name", "Name", "text"), Column("from_key", "From bus", "key"),
-                            Column("to_key", "To bus", "key"), Column("r_pu", "R", unit="pu"),
-                            Column("x_pu", "X", unit="pu"), Column("b_pu", "B", unit="pu"),
-                            Column("rate_mva", "Rating", unit="MVA"), Column("capex", "Cost", unit="M$"))),
+                   columns=(Cell("name", "Name", "text"),
+                            Cell("from_key", "From bus", "key", elements=_BUS),
+                            Cell("to_key", "To bus", "key", elements=_BUS),
+                            Cell("r_pu", "R", unit="pu", required=False), Cell("x_pu", "X", unit="pu"),
+                            Cell("b_pu", "B", unit="pu", required=False), Cell("rate_mva", "Rating", unit="MVA"),
+                            Cell("capex", "Cost", unit="M$"))),
             Option("time_limit_s", "Longest search", "number", "s", default=60.0, minimum=1.0),
         ),
         summary=(Column("capex", "Cost", unit="M$"), Column("built", "Lines built", unit="1"),
@@ -948,11 +1009,7 @@ ROUTINES: tuple[Routine, ...] = (
         "The cheapest dispatch over a load profile when the given storage can move energy in time.",
         options=(
             *_PROFILE_OPTIONS,
-            Option("storage", "Storage", "rows", required=True,
-                   columns=(Column("name", "Name", "text"), Column("bus", "Bus", "key"),
-                            Column("p_max_mw", "Power", unit="MW"), Column("energy_mwh", "Energy", unit="MWh"),
-                            Column("start_pct", "Charge at the start", unit="%"),
-                            Column("efficiency_pct", "Efficiency each way", unit="%"))),
+            _STORAGE,
             Option("time_limit_s", "Longest search", "number", "s", default=60.0, minimum=1.0),
         ),
         summary=(Column("cost_usd", "Cost", unit="$"),
@@ -991,18 +1048,46 @@ def _check_number(option: Option, value: Any) -> None:
         raise ElementValidationError(f"{option.name} must be {option.maximum:g} or less, got {value:g}")
 
 
+def _row_text(option: Option) -> str:
+    """What a row of ``option`` holds, for a refusal."""
+    needed = ", ".join(column.name for column in option.columns if column.required)
+    others = ", ".join(column.name for column in option.columns if not column.required)
+    return f"a row holds {needed}" + (f", and can hold {others}" if others else "")
+
+
+def _empty(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
 def _check_rows(option: Option, value: Any) -> None:
     names = {column.name for column in option.columns}
     if not isinstance(value, list) or not all(isinstance(row, dict) for row in value):
-        raise ElementValidationError(f"{option.name} must be a list of rows")
+        raise ElementValidationError(f"{option.name} must be a list of rows; {_row_text(option)}")
     for place, row in enumerate(value, start=1):
-        if set(row) - names:
+        where = f"row {place} of {option.name}"
+        unknown = sorted(set(row) - names)
+        if unknown:
             raise ElementValidationError(
-                f"row {place} of {option.name} has {sorted(set(row) - names)[0]!r}, which is not a column of it"
+                f"{where} has {unknown[0]!r}, which is not a column of it; {_row_text(option)}"
             )
         for column in option.columns:
-            if column.kind == "number" and row.get(column.name) is not None and not _finite(row[column.name]):
-                raise ElementValidationError(f"{column.name} in row {place} of {option.name} must be a number")
+            cell = row.get(column.name)
+            if _empty(cell):
+                continue
+            if column.kind == "number" and not _finite(cell):
+                raise ElementValidationError(f"{column.name} in {where} must be a number, got {cell!r}")
+            if column.kind in ("text", "key") and not isinstance(cell, str):
+                raise ElementValidationError(f"{column.name} in {where} must be a text, got {cell!r}")
+            if column.choices and cell not in column.choices:
+                raise ElementValidationError(
+                    f"{column.name} in {where} must be one of {', '.join(column.choices)}, got {cell!r}"
+                )
+        absent = [
+            column.name for column in option.columns
+            if column.required and _empty(row.get(column.name))
+        ]
+        if absent:
+            raise ElementValidationError(f"{where} has no {', '.join(absent)}; {_row_text(option)}")
 
 
 RATED_POWER_FACTOR = Option(
@@ -1113,17 +1198,21 @@ STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
     ("veragrid", "sddp"): (
         Option("scenarios", "Scenarios", "rows",
                help="What the load can turn out to be in a stage. Left out, it is the profile.",
-               columns=(Column("name", "Name", "text"), Column("probability", "Probability", unit="1"),
-                        Column("load_factor", "Load, times the profile", unit="pu"))),
+               columns=(Cell("name", "Name", "text"),
+                        Cell("probability", "Probability", unit="1", help="Those of all add up to 1."),
+                        Cell("load_factor", "Load, times the profile", unit="pu"))),
         Option("scenario_steps", "Values of a scenario at a step", "rows",
                help="Multiplies one load, or the largest output of one unit, at one step of one "
                     "scenario, steps counted from 0. An empty key is every load.",
-               columns=(Column("scenario", "Scenario", "text"), Column("key", "Load or unit", "key"),
-                        Column("step", "Step", unit="1"), Column("factor", "Times", unit="pu"))),
+               columns=(Cell("scenario", "Scenario", "text"),
+                        Cell("key", "Load or unit", "key", required=False,
+                             elements=(*_LOAD, "generator")),
+                        Cell("step", "Step", unit="1"), Cell("factor", "Times", unit="pu"))),
         Option("transitions", "Chances from one stage to the next", "rows",
                help="Left out, a stage does not depend on the one before.",
-               columns=(Column("from_scenario", "From", "text"), Column("to_scenario", "To", "text"),
-                        Column("probability", "Probability", unit="1"))),
+               columns=(Cell("from_scenario", "From", "text"), Cell("to_scenario", "To", "text"),
+                        Cell("probability", "Probability", unit="1",
+                             help="Those that lead on from one scenario add up to 1."))),
         Option("steps_per_stage", "Steps in a stage", "integer", "1", default=1, minimum=1,
                help="The scenario is known for a whole stage and unknown beyond it."),
         Option("network", "Network", "choice", default="dc", choices=("dc", "no_limits")),
@@ -1161,6 +1250,36 @@ def check_options(
     return check_values(item.label, (*item.options, *own), given)
 
 
+def kinds_text(elements: tuple[ElementKind, ...]) -> str:
+    """The kinds of element a key can name: ``a line or a transformer``."""
+    return " or ".join(f"a {name}" for name in elements) or "an element"
+
+
+_KIND_TEXT: dict[OptionKind, str] = {
+    "number": "a number",
+    "integer": "a whole number",
+    "flag": "true or false",
+    "text": "a text",
+    "numbers": "a list of numbers",
+}
+
+
+def _needed_text(option: Option) -> str:
+    """An option that was left out, with what it is, for a refusal."""
+    if option.kind == "choice":
+        what = f"one of {', '.join(option.choices)}"
+    elif option.kind == "rows":
+        what = f"a list of rows; {_row_text(option)}"
+    elif option.kind == "key":
+        what = f"the key of {kinds_text(option.elements)}"
+    elif option.kind == "keys":
+        what = f"a list of keys, each of {kinds_text(option.elements)}"
+    else:
+        what = _KIND_TEXT[option.kind]
+    unit = f" in {option.unit}" if option.unit not in ("", "1") else ""
+    return f"{option.name} ({option.label}: {what}{unit})"
+
+
 def check_values(
     label: str, options: tuple[Option, ...], given: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -1169,17 +1288,16 @@ def check_values(
     known = {option.name for option in options}
     unknown = sorted(set(given) - known)
     if unknown:
-        raise ElementValidationError(f"{label} has no option {unknown[0]!r}")
+        raise ElementValidationError(
+            f"{label} has no option {unknown[0]!r}; "
+            + (f"its options are {', '.join(option.name for option in options)}" if options else "it takes none")
+        )
     answer: dict[str, Any] = {}
     for option in options:
         value = given.get(option.name)
         if value is None:
             value = option.default
-        if value is None or (option.required and value == []):
-            if option.required:
-                raise ElementValidationError(
-                    f"{label} needs {option.name} ({option.label}); the case does not have it"
-                )
+        if value is None:
             answer[option.name] = None
             continue
         if option.kind in ("number", "integer"):
@@ -1192,7 +1310,7 @@ def check_values(
         elif option.kind in ("text", "key") and not isinstance(value, str):
             raise ElementValidationError(f"{option.name} must be a text, got {value!r}")
         elif option.kind == "keys" and not (isinstance(value, list) and all(isinstance(v, str) for v in value)):
-            raise ElementValidationError(f"{option.name} must be a list of keys")
+            raise ElementValidationError(f"{option.name} must be a list of keys, got {value!r}")
         elif option.kind == "numbers":
             if not isinstance(value, list):
                 raise ElementValidationError(f"{option.name} must be a list of numbers")
@@ -1201,7 +1319,20 @@ def check_values(
             value = [float(number) for number in value]
         elif option.kind == "rows":
             _check_rows(option, value)
+            value = [
+                {c.name: None if _empty(row.get(c.name)) else row[c.name] for c in option.columns}
+                for row in value
+            ]
         answer[option.name] = value
+    absent = [
+        option for option in options
+        if option.required and option.default is None and answer[option.name] in (None, [])
+    ]
+    if absent:
+        raise ElementValidationError(
+            f"{label} needs {'; '.join(_needed_text(option) for option in absent)}. "
+            f"The case does not hold {'it' if len(absent) == 1 else 'them'}, so the request has to."
+        )
     return answer
 
 

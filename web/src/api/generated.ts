@@ -2273,6 +2273,99 @@ export interface components {
             params: string[];
         };
         /**
+         * AnalysisCell
+         * @description One column of the rows an option takes.
+         */
+        AnalysisCell: {
+            /**
+             * Name
+             * @description The column's wire name.
+             */
+            name: string;
+            /**
+             * Label
+             * @description The column's human-readable label.
+             */
+            label: string;
+            /**
+             * Kind
+             * @description number, text or key.
+             */
+            kind: string;
+            /**
+             * Unit
+             * @description The unit, empty when the value has none.
+             */
+            unit: string;
+            /**
+             * Required
+             * @description Whether every row must hold it.
+             */
+            required: boolean;
+            /**
+             * Choices
+             * @description The allowed values; empty when any will do.
+             */
+            choices: string[];
+            /**
+             * Elements
+             * @description The kinds of element a key names.
+             */
+            elements: string[];
+            /**
+             * Help
+             * @description When a row needs it and what it means.
+             */
+            help: string;
+        };
+        /**
+         * AnalysisDisturbance
+         * @description One kind of disturbance and the fields it takes.
+         */
+        AnalysisDisturbance: {
+            /**
+             * Kind
+             * @description The value of the disturbance's kind.
+             */
+            kind: string;
+            /**
+             * Text
+             * @description What it does.
+             */
+            text: string;
+            /**
+             * Elements
+             * @description The kinds of element it acts on; empty for any.
+             */
+            elements: string[];
+            /**
+             * Required
+             * @description The fields it needs.
+             */
+            required: string[];
+            /**
+             * Optional
+             * @description The fields it can have.
+             */
+            optional: string[];
+        };
+        /**
+         * AnalysisElements
+         * @description The elements of one kind in the open case.
+         */
+        AnalysisElements: {
+            /**
+             * Count
+             * @description How many there are.
+             */
+            count: number;
+            /**
+             * First
+             * @description The keys of the first ones. GET /sessions/{id}/keys lists them all.
+             */
+            first: string[];
+        };
+        /**
          * AnalysisEngine
          * @description One engine's availability and private options for an analysis.
          */
@@ -2356,6 +2449,16 @@ export interface components {
              */
             options: components["schemas"]["AnalysisOption"][];
             /**
+             * Takes
+             * @description What a request can hold beside options: load_model, disturbances.
+             */
+            takes: string[];
+            /**
+             * Result
+             * @description Where in an outcome's document the answer is.
+             */
+            result: string;
+            /**
              * Engines
              * @description The engines in the analysis table's order.
              */
@@ -2392,6 +2495,23 @@ export interface components {
              * @description Every analysis, in contract table order.
              */
             analyses: components["schemas"]["AnalysisListEntry"][];
+            /**
+             * Elements
+             * @description What keys the case has, by the kind of element an option names.
+             */
+            elements: {
+                [key: string]: components["schemas"]["AnalysisElements"];
+            };
+            /**
+             * Areas
+             * @description The area numbers of the case's buses.
+             */
+            areas: number[];
+            /**
+             * Disturbances
+             * @description The kinds of disturbance a time-domain run takes, with their fields.
+             */
+            disturbances: components["schemas"]["AnalysisDisturbance"][];
         };
         /**
          * AnalysisMissing
@@ -2468,9 +2588,12 @@ export interface components {
              * Columns
              * @description The columns of a rows option.
              */
-            columns: {
-                [key: string]: unknown;
-            }[];
+            columns: components["schemas"]["AnalysisCell"][];
+            /**
+             * Elements
+             * @description The kinds of element a key or keys option names, as elements of the listing has them.
+             */
+            elements: string[];
         };
         /**
          * AnalysisOutcome
@@ -4621,12 +4744,12 @@ export interface components {
             x_pu?: number | null;
             /**
              * P Mw
-             * @description Active power of a load step, in MW.
+             * @description The active power a load draws from t on, in MW.
              */
             p_mw?: number | null;
             /**
              * Q Mvar
-             * @description Reactive power of a load step, in MVAr.
+             * @description The reactive power a load draws from t on, in MVAr.
              */
             q_mvar?: number | null;
             /**
@@ -4646,7 +4769,7 @@ export interface components {
             value?: number | null;
             /**
              * Method
-             * @description How a ``set`` applies its value; left out, the value replaces the old one.
+             * @description How a ``set`` or a ``setpoint`` applies its value; left out, the value replaces the old one.
              */
             method?: ("=" | "+" | "-" | "*" | "/") | null;
         };

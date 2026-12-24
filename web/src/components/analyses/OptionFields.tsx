@@ -205,6 +205,7 @@ export function OptionField({
           id={id}
           label={option.label}
           elements={elements}
+          kinds={option.elements}
           value={value}
           multiple={option.kind === 'keys'}
           invalid={shownError !== undefined}
@@ -331,9 +332,24 @@ function RowsField({
                     id={cellId}
                     label={`${column.label}, row ${index + 1}`}
                     elements={elements}
+                    kinds={column.elements}
                     value={text === '' ? [] : [text]}
                     onChange={(keys) => setCell(index, column.name, keys[0] ?? '')}
                   />
+                ) : column.choices.length > 0 ? (
+                  <select
+                    id={cellId}
+                    value={text}
+                    onChange={(event) => setCell(index, column.name, event.target.value)}
+                    className={cn(FIELD_CONTROL, 'h-7')}
+                  >
+                    <option value="">{column.required ? 'Choose' : 'Not set'}</option>
+                    {column.choices.map((choice) => (
+                      <option key={choice} value={choice}>
+                        {choiceLabel(choice)}
+                      </option>
+                    ))}
+                  </select>
                 ) : (
                   <Input
                     id={cellId}
@@ -343,6 +359,9 @@ function RowsField({
                     className="h-7 px-1.5 text-xs"
                   />
                 )}
+                {column.help !== '' ? (
+                  <p className="text-muted-foreground text-[11px] leading-snug">{column.help}</p>
+                ) : null}
               </div>
             );
           })}

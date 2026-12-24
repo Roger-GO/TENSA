@@ -390,7 +390,7 @@ def test_the_reliability_test_system_costs_what_pglib_publishes(tmp_path: Path) 
     [
         ({"storage": [{**STORE, "bus": "bus:9"}]}, "bus:9"),
         ({"storage": [STORE, STORE]}, "two storages"),
-        ({"storage": [{**STORE, "name": " "}]}, "needs a name"),
+        ({"storage": [{**STORE, "name": " "}]}, "has no name"),
         ({"storage": [{**STORE, "p_max_mw": 0.0}]}, "p_max_mw"),
         ({"storage": [{**STORE, "energy_mwh": -1.0}]}, "energy_mwh"),
         ({"storage": [{**STORE, "start_pct": 101.0}]}, "start_pct"),

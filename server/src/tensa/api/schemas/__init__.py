@@ -17,6 +17,9 @@ importable from here.
 from __future__ import annotations
 
 from tensa.api.schemas.analyses import (
+    AnalysisCell,
+    AnalysisDisturbance,
+    AnalysisElements,
     AnalysisEngine,
     AnalysisListEntry,
     AnalysisListResponse,
@@ -274,6 +277,9 @@ __all__ = [
     "AddedExample",
     "AddedExampleFile",
     "AlterSpec",
+    "AnalysisCell",
+    "AnalysisDisturbance",
+    "AnalysisElements",
     "AnalysisEngine",
     "AnalysisListEntry",
     "AnalysisListResponse",

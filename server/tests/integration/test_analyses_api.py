@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import importlib.util
+import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -368,24 +371,20 @@ def _study_with_a_module() -> tuple[str, str]:
     raise AssertionError("the tree has no engine study module to exercise")
 
 
-def _study_without_a_module() -> tuple[str, str]:
-    for item in ANALYSES:
-        if not item.study:
-            continue
-        for engine in item.engines:
-            if not importlib.util.find_spec(f"tensa.engines.{engine}.routines.{item.routine}"):
-                return item.routine, engine
-    raise AssertionError("every declared study module unexpectedly exists")
-
-
-def test_study_run_and_unavailable_listing(client: TestClient) -> None:
+def test_study_run_and_unavailable_listing(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     routine, engine = _study_with_a_module()
-    missing_routine, missing_engine = _study_without_a_module()
+    # Every study of the table has its module now, so one is taken away here.
+    lacking = "tensa.engines.veragrid.routines.sigma"
+    find = importlib.util.find_spec
+    monkeypatch.setattr(
+        "importlib.util.find_spec",
+        lambda name, *more: None if name == lacking else find(name, *more),
+    )
     with _session(client) as session_id:
         listing = _listing(client, session_id)
-        unavailable = next(
-            row for row in listing[missing_routine]["engines"] if row["engine"] == missing_engine
-        )
+        (unavailable,) = listing["sigma"]["engines"]
         assert unavailable["available"] is False
         assert unavailable["reason"] == "This study is not part of this version yet."
 
@@ -408,6 +407,45 @@ def test_study_run_and_unavailable_listing(client: TestClient) -> None:
                 assert outcome["document"]["tables"]["study"]["routine"] == routine
             else:
                 assert outcome["problem"]["detail"]
+
+
+def test_two_runs_at_once_each_solve_the_case_they_were_asked_for(client: TestClient) -> None:
+    """The second run wrote its case over the files the first had yet to read, so the first
+    answered for the case as edited since, and the engine went on taking it for the old one."""
+
+    def drawn(answer: Any) -> float:
+        (outcome,) = answer["outcomes"]
+        assert outcome["ran"], outcome["problem"]
+        loads = outcome["document"]["tables"]["pflow"]["loads"]
+        return float(next(row["p_mw"] for row in loads if row["key"] == "load:3-1"))
+
+    manager = client.app.state.session_manager  # type: ignore[attr-defined]
+    portal = client.portal
+    assert portal is not None
+    with _session(client) as session_id, ThreadPoolExecutor(1) as pool:
+        before = drawn(_run(client, session_id, "pflow", ["veragrid"]))
+        side = portal.call(manager.side_session, session_id, "veragrid")
+        # Held, as by an analysis of its own or by an engine that takes long to start.
+        portal.call(side.lock.acquire)
+        side.loaded = None
+        try:
+            first = pool.submit(_run, client, session_id, "pflow", ["veragrid"])
+            folder = Path(manager._workspace) / ".sessions" / session_id / "analysis-exchange"
+            deadline = time.monotonic() + 60
+            while len(list(folder.glob("*/exchange.dyr")) + list(folder.glob("*/*.raw"))) < 2:
+                assert time.monotonic() < deadline
+                time.sleep(0.05)
+            edited = client.put(
+                f"/api/sessions/{session_id}/elements/PQ/PQ_2", json={"params": {"p0": 0.5}}
+            )
+            assert edited.status_code == 200, edited.text
+            assert drawn(_run(client, session_id, "pflow", ["pandapower"])) == pytest.approx(50.0)
+        finally:
+            portal.call(side.lock.release)
+        assert drawn(first.result(timeout=120)) == pytest.approx(before)
+        assert drawn(_run(client, session_id, "pflow", ["veragrid"])) == pytest.approx(50.0)
+        # What no engine has its case from is gone.
+        assert len(list(folder.iterdir())) <= 2
 
 
 def test_engines_are_started_ahead_of_a_run(client: TestClient) -> None:

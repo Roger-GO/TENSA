@@ -442,15 +442,17 @@ class TdsMixin(WrapperBase):
             )
 
         callpert_count = 0
+        stopped = False
 
         def _callpert(t: float, system: System) -> None:
-            nonlocal callpert_count
+            nonlocal callpert_count, stopped
             callpert_count += 1
             if callpert_count == 1:
                 give_open_lines_their_admittance(system)
             land_on_time(system)
             if abort_flag is not None and abort_flag.is_set():
                 system.TDS.busted = True
+                stopped = True
                 # The step before this call is solved whatever becomes of the
                 # run, and ANDES still solves this one: both belong to a record.
                 if on_step is not None:
@@ -499,6 +501,7 @@ class TdsMixin(WrapperBase):
             final_t=final_t,
             callpert_count=callpert_count,
             integrator=integrator,
+            aborted=stopped,
         )
 
 
