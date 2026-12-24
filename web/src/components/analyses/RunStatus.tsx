@@ -29,13 +29,20 @@ function Elapsed({ since }: { since: number }) {
   );
 }
 
-/** How one engine ended. */
+/** How one engine ended. A run that was stopped, or failed partway, can still have an answer. */
+function endOf(outcome: AnalysisOutcome): 'done' | 'stopped' | 'failed' {
+  if (!outcome.ran) return outcome.problem?.category === STOPPED ? 'stopped' : 'failed';
+  const status = outcome.document?.status;
+  return status === 'aborted' ? 'stopped' : status === 'failed' ? 'failed' : 'done';
+}
+
 function EngineEnd({ outcome }: { outcome: AnalysisOutcome }) {
-  const stopped = outcome.problem?.category === STOPPED;
+  const end = endOf(outcome);
+  const time = `${outcome.seconds.toFixed(1)} s`;
+  const partway = outcome.ran ? ` after ${time}, with what it had` : '';
   return (
-    <li className={outcome.ran || stopped ? undefined : 'text-danger'}>
-      {engineLabel(outcome.engine)}:{' '}
-      {outcome.ran ? `done in ${outcome.seconds.toFixed(1)} s` : stopped ? 'stopped' : 'failed'}
+    <li className={end === 'failed' ? 'text-danger' : undefined}>
+      {engineLabel(outcome.engine)}: {end === 'done' ? `done in ${time}` : `${end}${partway}`}
     </li>
   );
 }
