@@ -267,3 +267,36 @@ def test_no_case_loaded(tmp_path: Path) -> None:
     w = Wrapper(workspace=str(tmp_path), session_id="t", owner_pid=None)
     with pytest.raises(NoCaseLoadedError, match="no case has been loaded"):
         build_case_document(w)
+
+
+@pytest.mark.parametrize("name", ["5bus/pjm5bus.xlsx", "smib/SMIB.xlsx"])
+def test_a_generator_has_the_rating_of_its_machine(tmp_path: Path, name: str) -> None:
+    """The impedances of a machine and its dynamic models are on its own rating, which ANDES
+    keeps apart from that of the static generator it stands for."""
+    import andes
+
+    case = tmp_path / Path(name).name
+    case.write_bytes((Path(andes.__file__).parent / "cases" / name).read_bytes())
+    w = Wrapper(workspace=str(tmp_path), session_id="t", owner_pid=None)
+    w.load_case(str(case))
+    document = build_case_document(w)
+    ss = w._require_loaded()  # noqa: SLF001
+    ratings = {
+        str(gen): (float(sn), float(x))
+        for model in (ss.GENCLS, ss.GENROU)
+        for gen, sn, x in zip(model.gen.v, model.Sn.v, model.xd1.v, strict=True)
+    }
+    static = {
+        str(idx): float(sn)
+        for model in (ss.PV, ss.Slack)
+        for idx, sn in zip(model.idx.v, model.Sn.v, strict=True)
+    }
+    assert any(ratings[idx][0] != static[idx] for idx in ratings)
+    by_key = {record.key: record for record in document.generators}
+    for entry in w.topology_snapshot().generators:
+        if entry.kind in ("PV", "Slack") and str(entry.idx) in ratings:
+            record = by_key[w.keys().key_of(entry.kind, entry.idx)]
+            rating, reactance = ratings[str(entry.idx)]
+            assert record.mbase_mva == pytest.approx(rating)
+            if str(entry.idx) in {str(gen) for gen in ss.GENCLS.gen.v}:
+                assert record.x_source_pu == pytest.approx(reactance)
