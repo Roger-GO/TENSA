@@ -102,22 +102,25 @@ def write_common(
 ) -> tuple[Path, Path | None, list[str], list[str]]:
     """Write the document as PSS/E v33 and, when it has costs, MATPOWER.
 
-    The answer ends with what each file does not hold of the case.
+    The answer ends with what each file does not hold of the case, but for its events: a
+    study hands those to the other engine as disturbances, beside the files.
 
     Both writers read the neutral document rather than an engine's objects, so
     bus numbers, circuit ids and device ids survive the trip into another engine.
     """
-    from tensa.engines.doc_raw import write_raw_document
+    from tensa.engines.doc_raw import RAW_HOLDS_NO, write_raw_document
 
     raw = directory / "exchange.raw"
     notes = list(write_raw_document(document, raw, no_limit_as_zero=True))
+    notes = [note for note in notes if note != RAW_HOLDS_NO["events"]]
     matpower_notes: list[str] = []
     matpower: Path | None = None
     if any(generator.op is not None and generator.op.cost is not None for generator in document.generators):
-        from tensa.engines.doc_matpower import write_matpower_document
+        from tensa.engines.doc_matpower import MATPOWER_HOLDS_NO_EVENTS, write_matpower_document
 
         matpower = directory / "exchange.m"
         matpower_notes = write_matpower_document(document, matpower, no_limit_as_zero=True)
+        matpower_notes = [note for note in matpower_notes if note != MATPOWER_HOLDS_NO_EVENTS]
     return raw, matpower, notes, matpower_notes
 
 

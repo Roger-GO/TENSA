@@ -122,3 +122,11 @@ def test_unrepresentable_dynamics_get_a_note_and_xlsx_native(tmp_path: Path) -> 
     assert answer["native"]["path"].endswith(".xlsx")
     again = _export(wrapper, tmp_path)
     assert Path(again["native"]["path"]).read_bytes() == Path(answer["native"]["path"]).read_bytes()
+
+
+def test_the_events_of_a_case_travel_beside_its_files(tmp_path: Path) -> None:
+    """They are handed to the other engine as disturbances, so no note says they are lost."""
+    answer = _export(_wrapper(tmp_path, "kundur/kundur_full.xlsx"), tmp_path)
+    assert answer["document"]["events"]
+    assert [row["kind"] for row in answer["acting"]] == ["branch_trip"], answer["acting"]
+    assert not [note for note in [*answer["notes"], *answer["matpower_notes"]] if "event" in note]
