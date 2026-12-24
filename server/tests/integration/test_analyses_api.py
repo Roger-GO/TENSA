@@ -426,6 +426,16 @@ def test_two_runs_at_once_each_solve_the_case_they_were_asked_for(client: TestCl
         assert len(list(folder.iterdir())) <= 2
 
 
+def test_runs_sent_together_take_turns_at_the_case(client: TestClient) -> None:
+    """Three runs sent in one go, as an agent sends its calls: all but the first were
+    refused, since the session was busy writing the case for that one."""
+    with _session(client) as session_id, ThreadPoolExecutor(3) as pool:
+        asked = [("pflow", "andes"), ("topology", "pandapower"), ("dcpf", "pandapower")]
+        runs = [pool.submit(_run, client, session_id, routine, [engine]) for routine, engine in asked]
+        for run in runs:
+            _all_ran(run.result(timeout=300)["outcomes"])
+
+
 def test_engines_are_started_ahead_of_a_run(client: TestClient) -> None:
     with _session(client) as session_id:
         manager = client.app.state.session_manager

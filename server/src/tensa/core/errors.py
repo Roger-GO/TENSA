@@ -599,10 +599,10 @@ class SessionBusyError(AndesAppError):
     def __init__(self, current_job: JobRecord | None = None) -> None:
         if current_job is not None:
             detail = (
-                f"session is busy with an in-flight {current_job.kind} "
-                f"operation (job {current_job.id})"
+                f"the session is busy with {current_job.kind} (job {current_job.id}); "
+                "send this again once that has ended"
             )
         else:
-            detail = "session is busy with an in-flight operation"
+            detail = "the session is busy with another request; send this again once that has ended"
         super().__init__(detail)
         self.current_job = current_job
