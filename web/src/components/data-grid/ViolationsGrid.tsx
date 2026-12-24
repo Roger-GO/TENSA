@@ -165,7 +165,7 @@ function checkedText(report: ViolationReport): string {
   const n = report.unratedLines;
   // Say how to bring a line into the check, since a first-time user sees no
   // overload and cannot tell it is because nothing is rated.
-  return `${checked} ${n} line${n === 1 ? ' has' : 's have'} no rating (rate_a) and ${n === 1 ? 'is' : 'are'} not checked for overload. Set a line's rate_a in the Inspector to check it.`;
+  return `${checked} ${n} line${n === 1 ? ' has' : 's have'} no rating (rate_a) and ${n === 1 ? 'is' : 'are'} not checked for overload. Set a line's rate_a in the Properties tab to check it.`;
 }
 
 /** What the report is of once a time-domain run has gone on from its power flow. */

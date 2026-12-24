@@ -74,7 +74,7 @@ export function RecoveryBadge() {
           'bg-danger/10 border-danger/40 text-danger',
         )}
       >
-        <span>Cannot reach substrate</span>
+        <span>Cannot reach the server</span>
         <button
           type="button"
           data-testid="recovery-badge-reload"
@@ -103,7 +103,7 @@ export function RecoveryBadge() {
       )}
     >
       <Spinner />
-      Reconnecting...
+      Reconnecting…
     </span>
   );
 }

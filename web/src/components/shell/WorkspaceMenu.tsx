@@ -151,7 +151,7 @@ function useOpenCaseWithEngine(): { items: ReactNode[]; dialog: ReactNode } {
             unavailableReason={blocked ?? undefined}
             onClick={() => choose(entry.name)}
           >
-            {`Open this case with ${engineLabel(entry.name)}...`}
+            {`Open this case with ${engineLabel(entry.name)}…`}
           </TopBarMenuItem>
         ))
     : [];

@@ -4,6 +4,7 @@
  */
 import type uPlot from 'uplot';
 import type { AnalysisDocument } from '@/api/analysisTypes';
+import { quantityLabel } from '@/lib/quantityLabels';
 
 export type Cell = string | number | null;
 
@@ -121,10 +122,10 @@ export function matrixWindow(
 export type TdsQuantity = 'voltage' | 'angle' | 'rotor_speed' | 'rotor_angle';
 
 export const TDS_QUANTITIES: readonly { value: TdsQuantity; label: string; unit: string }[] = [
-  { value: 'voltage', label: 'Bus voltage', unit: 'pu' },
-  { value: 'angle', label: 'Bus angle', unit: 'degrees' },
-  { value: 'rotor_speed', label: 'Rotor speed', unit: 'pu' },
-  { value: 'rotor_angle', label: 'Rotor angle', unit: 'degrees' },
+  { value: 'voltage', label: quantityLabel('voltage'), unit: 'pu' },
+  { value: 'angle', label: quantityLabel('angle'), unit: 'degrees' },
+  { value: 'rotor_speed', label: quantityLabel('rotor_speed'), unit: 'pu' },
+  { value: 'rotor_angle', label: quantityLabel('rotor_angle'), unit: 'degrees' },
 ];
 
 export function quantityUnit(quantity: TdsQuantity): string {

@@ -49,7 +49,7 @@ export function BoltedFaultWarning({ xf, className }: BoltedFaultWarningProps) {
         className,
       )}
     >
-      <span className="font-medium">Bolted fault — numerical instability risk</span>
+      <span className="font-medium">Bolted fault: risk of numerical instability</span>
       <span>
         Bolted faults often diverge with fixed-step integration. If you hit numerical instability,
         either set xf &ge; 0.01 or enable adaptive TDS (planned: Unit 16).

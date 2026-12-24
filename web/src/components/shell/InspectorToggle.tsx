@@ -31,7 +31,7 @@ export function InspectorToggle({ className }: InspectorToggleProps) {
   const toggle = useLayoutStore((s) => s.toggleRightInspector);
 
   const tooltip = withShortcut(
-    collapsed ? 'Show inspector' : 'Hide inspector',
+    collapsed ? 'Show right sidebar' : 'Hide right sidebar',
     SHORTCUTS.toggleRightInspector,
   );
 

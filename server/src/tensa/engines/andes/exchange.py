@@ -15,6 +15,7 @@ from tensa.core.dyr_writer import write_dyr
 from tensa.core.errors import AndesAppError
 from tensa.engines.andes.case_doc import at_power_flow, build_case_document, neutral_events
 from tensa.engines.case_doc import CaseDocument
+from tensa.engines.doc_raw import RAW_HOLDS_NO
 from tensa.engines.exchange import (
     Exchange,
     as_disturbance,
@@ -135,6 +136,8 @@ def export_exchange(wrapper: Wrapper, directory: str) -> dict[str, Any]:
     dyr: Path | None = dyr_path if report.records else None
     if dyr is None:
         dyr_path.unlink(missing_ok=True)
+    else:
+        notes = [note for note in notes if note != RAW_HOLDS_NO["dynamics"]]
 
     snapshot = wrapper.topology_snapshot()
     has_events = bool(document.events) or any(event.source == "case" for event in snapshot.events)

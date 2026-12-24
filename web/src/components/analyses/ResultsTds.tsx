@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/Input';
 import { engineLabel } from '@/lib/engines';
 import { useTheme } from '@/lib/useTheme';
 import { buildComparisonPlot } from './differences';
-import { DASHES } from './plotStyle';
+import { DASHES, PLOT_BOX } from './plotStyle';
 import {
   buildTdsPlot,
   quantityUnit,
@@ -160,7 +160,7 @@ export function ResultsTds({
           <span className="text-muted-foreground text-xs">No elements match the filter.</span>
         ) : null}
       </div>
-      <div className="h-64 min-h-40" data-testid={`${testId}-plot`}>
+      <div className={PLOT_BOX} data-testid={`${testId}-plot`}>
         <UPlot
           options={options}
           data={chart?.data ?? [new Float64Array()]}

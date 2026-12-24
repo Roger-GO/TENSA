@@ -285,7 +285,7 @@ describe('HistoryDrawer', () => {
     expect(text).not.toContain('drops the active run');
     // The cap is stated with its real value, and where to change it.
     expect(text).toContain(`up to ${DEFAULT_RETENTION_LIMIT} runs`);
-    expect(text).toContain('Retention, in the time-domain setup');
+    expect(text).toContain('Completed runs to keep, in the time-domain setup');
     // A run you pinned or named is not what the cap pushes out.
     expect(text).toContain('neither pinned nor named');
     expect(text).toContain('Clear runs deletes every finished run but the active one');

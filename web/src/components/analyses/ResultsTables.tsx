@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import type { AnalysisDocument, AnalysisRoutine } from '@/api/analysisTypes';
 import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
 import { Button } from '@/components/ui/button';
+import { midSentence } from '@/lib/midSentence';
 import { cellText, degrees, matrixWindow, readMatrix, type TableRow } from './tables';
 
 const numberColumn = (key: string, label: string, minWidth = 88): ColumnConfig<TableRow> => ({
@@ -40,7 +41,7 @@ function Grid({
         columns={columns}
         rows={rows}
         rowIdAccessor={(row) => row.id}
-        emptyState={`No ${label.toLowerCase()} in this result.`}
+        emptyState={`No ${midSentence(label)} in this result.`}
         testId={`analysis-${id}`}
         ariaLabel={label}
         filterable

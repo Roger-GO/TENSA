@@ -621,7 +621,7 @@ describe('<EIGScatter /> — "All modes" filter toggle', () => {
 
     await user.click(screen.getByTestId('eig-scatter-filter-toggle'));
     expect(screen.getByText(/0 of 4 visible/)).toBeInTheDocument();
-    expect(screen.getByText(/use “All modes” to show them/)).toBeInTheDocument();
+    expect(screen.getByText(/Use “All modes” to show them/)).toBeInTheDocument();
     expect(screen.queryByTestId('eig-scatter-none-poorly-damped')).toBeNull();
 
     await user.click(screen.getByTestId('eig-scatter-filter-toggle'));
@@ -641,7 +641,7 @@ describe('<EIGScatter /> — "All modes" filter toggle', () => {
     useAnalyzeStore.setState({ eigResult: result });
     render(<EIGScatter />);
 
-    expect(screen.getByTestId('eig-scatter')).toHaveTextContent(`Eigenvalue scatter — ${header}`);
+    expect(screen.getByTestId('eig-scatter')).toHaveTextContent(`Eigenvalue scatter: ${header}`);
     expect(screen.queryAllByTestId('eig-scatter-none-poorly-damped')).toHaveLength(said ? 1 : 0);
     expect(screen.getByTestId('eig-scatter-filter-toggle')).toHaveAttribute(
       'aria-pressed',

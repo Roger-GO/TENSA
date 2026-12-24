@@ -1284,17 +1284,17 @@ function SldCanvasInner({
       if (ends === undefined) {
         toast.success(`Draft ${name} connected to bus ${bus}`, {
           description:
-            'It stands by that bus, on a dashed connector, until it is in the system: fill in what its form in the Inspector still asks for and press Add to system.',
+            'It stands by that bus, on a dashed connector, until it is in the system: fill in what its form in the Properties tab still asks for and press Add to system.',
         });
       } else if (ends.from !== null && ends.to !== null) {
         toast.success(`Draft ${name} runs from bus ${ends.from} to bus ${ends.to}`, {
           description:
-            'It is drawn dashed until it is in the system: fill in what its form in the Inspector still asks for and press Add to system.',
+            'It is drawn dashed until it is in the system: fill in what its form in the Properties tab still asks for and press Add to system.',
         });
       } else {
         toast.success(`Draft ${name} starts at bus ${bus}`, {
           description:
-            'Drop it on the bus it goes to, or pick that bus in its form in the Inspector, and it is drawn as a line between the two.',
+            'Drop it on the bus it goes to, or pick that bus in its form in the Properties tab, and it is drawn as a line between the two.',
         });
       }
       return true;
@@ -2219,10 +2219,9 @@ function SldCanvasInner({
           connector === undefined
             ? 0
             : Math.sign(Math.round(connector.points[1]![0] - connector.points[0]![0]));
-        // A node object without its measured size makes React Flow measure
-        // the node again, and report the size again, each time the object is
-        // replaced. Handing the size back keeps one measurement per node.
-        const measured = sizes.get(n.id);
+        // The size React Flow reported for this node, handed back so that it
+        // keeps one measurement per node (`NOT_MEASURED` until there is one).
+        const measured = sizes.get(n.id) ?? NOT_MEASURED;
         // The P / Q readout of a generator or load stands right of a
         // connector that runs straight out of the face it hangs off. Where
         // another connector runs through it there (a line lands on the bar
@@ -2247,7 +2246,7 @@ function SldCanvasInner({
             : undefined;
         return {
           ...n,
-          ...(measured !== undefined ? { measured } : {}),
+          measured,
           selected,
           className,
           data: {
@@ -2479,7 +2478,7 @@ function SldCanvasInner({
       const noun = BRANCH_NOUN[drawingModel];
       toast.success(`Draft ${noun} drawn from bus ${from} to bus ${to}`, {
         description:
-          'It is dashed until it is in the system: fill in what its form in the Inspector still asks for and press Add to system. No run sees it before that.',
+          'It is dashed until it is in the system: fill in what its form in the Properties tab still asks for and press Add to system. No run sees it before that.',
         duration: 8_000,
       });
     },
@@ -2501,7 +2500,7 @@ function SldCanvasInner({
         if (draft === undefined || !connectsToBus(draftFields(draft, schema))) {
           toast.info(`${capitalised(wiredName(node))} is not connected to a bus`, {
             description:
-              'What it acts on is picked in its form in the Inspector. It stays where it stands on the diagram.',
+              'What it acts on is picked in its form in the Properties tab. It stays where it stands on the diagram.',
           });
           return;
         }
@@ -2762,8 +2761,8 @@ function SldCanvasInner({
           description: [
             moved === '' ? '' : `It was placed in the nearest free place. ${moved}`,
             fields.length > 1
-              ? 'Pick the two buses it runs between in its form in the Inspector, or drag it onto the bar of the bus it starts at.'
-              : 'Pick its bus in its form in the Inspector, or drag it onto the bar or the name of a bus.',
+              ? 'Pick the two buses it runs between in its form in the Properties tab, or drag it onto the bar of the bus it starts at.'
+              : 'Pick its bus in its form in the Properties tab, or drag it onto the bar or the name of a bus.',
           ]
             .filter((part) => part !== '')
             .join(' '),
@@ -4480,6 +4479,18 @@ function ConnectivityRecomputeButton() {
 }
 
 const NO_SIZES: ReadonlyMap<string, NodeSize> = new Map();
+/**
+ * The `measured` of a node whose size React Flow has not reported yet: there,
+ * and empty. A node handed over without the field is one to start afresh to
+ * React Flow, which forgets the handles it has read off it (`parseHandles` in
+ * `@xyflow/system`), and it reads them again only when the size of the node on
+ * the page changes. The size is read, and reported, between a render and the
+ * effect that hands the nodes of that render over, so nodes that were made
+ * before the report can arrive after it. Without the field they took the
+ * handles away for good, and an edge between nodes with no handles is not
+ * drawn.
+ */
+const NOT_MEASURED: NonNullable<Node['measured']> = {};
 const NO_IDS: readonly string[] = [];
 
 /**

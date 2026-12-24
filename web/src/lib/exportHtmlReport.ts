@@ -57,7 +57,7 @@ const ANDES_REPORT_TITLE: Record<ReportRoutine, string> = {
 /** How a run ended, in a word or two. */
 export function runOutcome(run: Pick<RunRecord, 'state' | 'converged'>): string {
   if (run.state === 'starting' || run.state === 'streaming') return 'still running';
-  if (run.state === 'aborted') return 'aborted';
+  if (run.state === 'aborted') return 'stopped';
   if (run.state === 'error') return 'error';
   return run.converged === false ? 'halted early' : 'done';
 }

@@ -310,7 +310,8 @@ ROUTINES: tuple[Routine, ...] = (
             _key("Bus"), Column("ik_ka", "Current of the faulted phase", unit="kA"))),),
     ),
     Routine(
-        "pflow_3ph", "Three-phase power flow", "Power flow", ("pandapower", "veragrid"), ("network",),
+        "pflow_3ph", "Three-phase power flow", "Power flow", ("pandapower", "veragrid"),
+        ("network", "machine-impedance"),
         "The power flow of each phase, for loads that are not the same on all three.",
         options=(
             _LOAD_SHARES,
@@ -482,7 +483,8 @@ ROUTINES: tuple[Routine, ...] = (
             Column("distance", "Distance to the limit", unit="1"))),),
     ),
     Routine(
-        "harmonics", "Harmonic power flow", "Power quality", ("veragrid",), ("network",),
+        "harmonics", "Harmonic power flow", "Power quality", ("veragrid",),
+        ("network", "machine-impedance"),
         "The harmonic voltages the given harmonic currents cause.",
         options=(
             Option("sources", "Harmonic currents", "rows", required=True,
@@ -724,7 +726,7 @@ ROUTINES: tuple[Routine, ...] = (
     ),
     Routine(
         "pflow_3ph_series", "Three-phase power flow over time", "Power flow", ("pandapower", "veragrid"),
-        ("network",),
+        ("network", "machine-impedance"),
         "A three-phase power flow at every step of a load profile.",
         options=(
             *_PROFILE_OPTIONS,

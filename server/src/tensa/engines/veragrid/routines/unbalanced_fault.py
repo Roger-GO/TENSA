@@ -10,7 +10,12 @@ import numpy as np
 from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import Answer
 from tensa.engines.veragrid.grid import _logger_sentences
-from tensa.engines.veragrid.sequence import add_companion, set_branches, set_machines
+from tensa.engines.veragrid.sequence import (
+    add_companion,
+    no_fault_current,
+    set_branches,
+    set_machines,
+)
 from tensa.engines.veragrid.static import newton_options
 from tensa.engines.zero_sequence import OPEN_PU, unearthed_parts
 
@@ -76,7 +81,8 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         "A machine has its source resistance in all three sequences.",
     ]
     set_branches(document, keys, options)
-    set_machines(document, keys, options, float(grid.Sbase), "a fault")
+    set_machines(document, keys, options, float(grid.Sbase))
+    notes += no_fault_current(document)
     _companions(grid, [bus for bus in keys.buses.values() if bus.active])
     # The current is in proportion to the voltage before the fault, so that is solved closely.
     settings = newton_options(tolerance=1.0e-10)

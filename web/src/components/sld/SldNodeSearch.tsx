@@ -43,6 +43,7 @@ import { useReactFlow } from '@xyflow/react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Input } from '@/components/ui/Input';
 import { useSldStore, subscribeOpenSldSearch } from '@/store/sld';
+import { midSentence } from '@/lib/midSentence';
 import { SHORTCUTS } from '@/lib/shortcuts';
 import { withShortcut } from '@/lib/shortcutFormatter';
 import { cn } from '@/lib/cn';
@@ -422,7 +423,7 @@ export const SldNodeSearch = forwardRef<SldNodeSearchHandle>(function SldNodeSea
                   <p>
                     Type part of a name, an idx or a model, or a kind such as{' '}
                     {joinWords(
-                      present.slice(0, 3).map((c) => SEARCH_CATEGORIES[c].label.toLowerCase()),
+                      present.slice(0, 3).map((c) => midSentence(SEARCH_CATEGORIES[c].label)),
                       'or',
                     )}
                     .

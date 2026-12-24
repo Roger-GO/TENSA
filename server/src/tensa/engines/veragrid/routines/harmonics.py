@@ -11,7 +11,9 @@ import numpy as np
 from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import Answer
 from tensa.engines.veragrid.grid import _logger_sentences
+from tensa.engines.veragrid.sequence import set_machines
 from tensa.engines.veragrid.static import _positions, newton_options
+from tensa.engines.zero_sequence import open_sequences
 
 _METHOD = (
     "VeraGrid solves a three-phase fundamental power flow and a phase-domain linear "
@@ -90,24 +92,8 @@ def _sequence_data(grid: Any, keys: Any, document: Any, options: dict[str, Any])
             branch.X0 = float(branch.X) * float(options["transformer_x0_x1"])
             branch.B0 = float(branch.B)
             branch.conn_f, branch.conn_t = connections[str(options["transformer_connection"])]
-    records = {record.key: record for record in document.generators}
-    base_mva = float(grid.Sbase)
-    for key, generator in keys.generators.items():
-        record = records[key]
-        if not generator.active:
-            continue
-        if record.x_subtransient_pu is None or not record.mbase_mva:
-            raise ElementValidationError(
-                f"generator {key} has no subtransient reactance or MVA base, which "
-                "VeraGrid's three-phase harmonic study needs"
-            )
-        scale = base_mva / float(record.mbase_mva)
-        generator.R1 = float(record.r_source_pu or 0.0) * scale
-        generator.X1 = float(record.x_subtransient_pu) * scale
-        generator.R2 = generator.R1
-        generator.X2 = generator.X1 * float(options["machine_x2_x1"])
-        generator.R0 = generator.R1
-        generator.X0 = generator.X1 * float(options["machine_x0_x1"])
+    set_machines(document, keys, options, float(grid.Sbase))
+    for generator in keys.generators.values():
         generator.conn = ShuntConnectionType.GroundedStar
 
 
@@ -128,6 +114,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     grid, keys = state.fresh_grid()
     orders, notes = _sources(grid, keys, list(options["sources"]))
     _sequence_data(grid, keys, document, options)
+    notes = [*state.notes, *notes, *open_sequences(document)]
     driver = Harmonics3phaseDriver(
         grid=grid,
         options=newton_options(),
@@ -138,10 +125,10 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     except (ValueError, RuntimeError) as exc:
         errors = _logger_sentences(driver.logger, "error")
         detail = "; ".join(errors) if errors else str(exc)
-        return Answer(method=_METHOD, converged=False, status=detail)
+        return Answer(method=_METHOD, converged=False, status=detail, notes=notes)
     errors = _logger_sentences(driver.logger, "error")
     if errors:
-        return Answer(method=_METHOD, converged=False, status="; ".join(errors))
+        return Answer(method=_METHOD, converged=False, status="; ".join(errors), notes=notes)
 
     result = driver.results
     bus_keys = _positions(grid.buses, keys.buses)

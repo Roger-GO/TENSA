@@ -583,7 +583,10 @@ describe('useSessionRecovery — auto-create + post-delete re-create', () => {
     expect(caseCall).toBeUndefined();
     const blankCall = fetchSpy.mock.calls.find(([url]) => String(url).endsWith('/blank'));
     expect(blankCall).toBeUndefined();
-    expect(errSpy).toHaveBeenCalledWith('Session expired — blank system lost', expect.anything());
+    expect(errSpy).toHaveBeenCalledWith(
+      'Session expired. The blank system is lost.',
+      expect.anything(),
+    );
     errSpy.mockRestore();
     useEditJournalStore.getState().reset();
   });

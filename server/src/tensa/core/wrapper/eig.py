@@ -65,7 +65,7 @@ class EigMixin(CaseMixin):
         # Independent PF gate — ANDES's own check is unsafe (see docstring).
         if not bool(getattr(ss.PFlow, "converged", False)):
             raise EigPrerequisiteError(
-                "Run PFlow first; EIG requires a converged operating point."
+                "Run the power flow first; EIG requires a converged operating point."
             )
 
         try:
@@ -213,7 +213,7 @@ class EigMixin(CaseMixin):
         )
         if not solved:
             raise EigPrerequisiteError(
-                "Run PFlow first; EIG requires a converged operating point."
+                "Run the power flow first; EIG requires a converged operating point."
             )
         _check_sweep_target(ss, model, idx, param)
         checked = _check_sweep_values(values)

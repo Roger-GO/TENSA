@@ -297,8 +297,8 @@ export function ShortcutCheatsheet() {
               <GestureRows gestures={CONNECT_GESTURES} />
               <p className="text-muted-foreground px-2 text-xs leading-snug">
                 A line that is drawn, and a component dropped on a bus, are drafts until they are
-                added to the system in the Inspector. Moving a device of the system to another bus
-                is an edit, which Undo takes back.
+                added to the system in the Properties tab. Moving a device of the system to another
+                bus is an edit, which Undo takes back.
               </p>
             </section>
           </div>

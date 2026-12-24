@@ -7,7 +7,7 @@ from typing import Any
 
 from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import CaseDocument, system_base, validate_case_document
-from tensa.engines.doc_raw import charging_shunts, on_system_base
+from tensa.engines.doc_raw import RAW_CHARGING, charging_shunts, on_system_base
 from tensa.engines.file_numbers import numbered_for_files
 from tensa.engines.keys import bus_key, generator_key, load_key, shunt_key
 from tensa.engines.veragrid.keymap import KeyMap
@@ -290,7 +290,10 @@ def build_grid(
         if "tap position is not integer" not in text
         and "due to excessive nominal voltage difference" not in text
     ]
-    notes = [*exchange.get("notes", []), *remarks]
+    # What the file read here leaves out, but for the charging, which _hold_branches puts
+    # back on the transformers.
+    left_out = exchange.get("matpower_notes" if for_opf else "notes", [])
+    notes = [*(note for note in left_out if not note.startswith(RAW_CHARGING)), *remarks]
 
     controlled_buses = {bus.number for bus in document.buses if bus.type in ("pv", "ref")}
     for generator in grid.get_generators():

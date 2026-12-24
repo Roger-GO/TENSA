@@ -154,7 +154,7 @@ async def test_se_generate_without_pflow_returns_409(
     """Per Unit 1a spike: ``SE.init`` only logs an error when PF
     hasn't converged before returning False. The substrate gates
     ``ss.PFlow.converged is True`` independently and raises
-    ``SePrerequisiteError`` → 409 with an actionable "Run PFlow first"
+    ``SePrerequisiteError`` → 409 with an actionable "Run the power flow first"
     message."""
     sid = await _create_session_and_load(client)
 

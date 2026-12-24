@@ -310,10 +310,10 @@ export function ProfileImportDialog({ open, onOpenChange }: ProfileImportDialogP
                 data-testid="profile-dev-input"
                 className="bg-background border-border h-7 rounded border px-2 text-xs"
               >
-                <option value="">— pick a device —</option>
+                <option value="">Pick a device</option>
                 {availableDevices.map((d) => (
                   <option key={String(d.idx)} value={String(d.idx)}>
-                    {String(d.idx)} {d.name ? `— ${d.name}` : ''}
+                    {d.name ? `${d.idx}: ${d.name}` : String(d.idx)}
                   </option>
                 ))}
               </select>
@@ -397,9 +397,8 @@ export function ProfileImportDialog({ open, onOpenChange }: ProfileImportDialogP
           </div>
 
           <p className="text-muted-foreground mt-2 text-[11px]" data-testid="profile-mode-note">
-            Mode 1 (exact-step) is the only supported mode — interpolation raises
-            NotImplementedError in ANDES (per Unit 1a spike). The substrate forces mode=1 on every
-            staging.
+            A profile is applied at the exact times it lists (mode 1). ANDES does not interpolate
+            between them, so every profile is sent with mode 1.
           </p>
         </section>
 

@@ -231,6 +231,15 @@ class AnalysisRunResponse(BaseModel):
     )
 
 
+class AnalysisSoFarResponse(AnalysisRunResponse):
+    """The answers a run that is still going has already."""
+
+    outcomes: list[AnalysisOutcome] = Field(
+        description="The outcomes of the engines that have answered, in request order."
+    )
+    waiting: list[str] = Field(description="The engines that have not answered yet.")
+
+
 __all__ = [
     "AnalysisEngine",
     "AnalysisListEntry",
@@ -240,4 +249,5 @@ __all__ = [
     "AnalysisOutcome",
     "AnalysisRunRequest",
     "AnalysisRunResponse",
+    "AnalysisSoFarResponse",
 ]

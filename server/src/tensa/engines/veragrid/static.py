@@ -23,6 +23,7 @@ from tensa.engines.matrix_answer import (
 from tensa.engines.reactive_split import split_evenly
 from tensa.engines.veragrid.grid import drop_empty_references
 from tensa.engines.veragrid.keymap import KeyMap
+from tensa.engines.veragrid.sequence import no_fault_current, set_machines
 from tensa.engines.voltage_limits import opf_voltage_limits
 
 # Below this, in MW, a slack variable of the linear OPF is the solver's rounding.
@@ -688,19 +689,7 @@ def fault_driver(
         ShortCircuitOptions,
     )
 
-    base_mva = float(grid.Sbase)
-    records = {record.key: record for record in document.generators}
-    for key, generator in keys.generators.items():
-        record = records[key]
-        if not generator.active:
-            continue
-        if not record.x_subtransient_pu or not record.mbase_mva:
-            raise ElementValidationError(
-                f"generator {key} has no subtransient reactance or MVA base"
-            )
-        # The case has them on the machine's base, VeraGrid on the system's.
-        generator.R1 = float(record.r_source_pu or 0.0) * base_mva / float(record.mbase_mva)
-        generator.X1 = float(record.x_subtransient_pu) * base_mva / float(record.mbase_mva)
+    set_machines(document, keys, None, float(grid.Sbase))
     options = newton_options()
     solved = vg.power_flow(grid, options)
     if not solved.converged:
@@ -770,6 +759,7 @@ def run_short_circuit(
             "method": _FAULT_METHOD,
             "prefault": "power flow",
             "buses": [],
+            "notes": no_fault_current(document),
             "message": "the power flow before the fault did not converge, so there is no "
             "fault current",
         }
@@ -793,6 +783,7 @@ def run_short_circuit(
         "method": _FAULT_METHOD,
         "prefault": "power flow",
         "buses": answers,
+        "notes": no_fault_current(document),
     }
 
 

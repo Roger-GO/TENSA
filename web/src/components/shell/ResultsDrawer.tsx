@@ -147,17 +147,17 @@ export function ResultsDrawer({ className, alwaysOpen = false }: ResultsDrawerPr
           <ResultContent tab="plot" active={activeTab} testId="plot">
             <PlotPanelContent />
           </ResultContent>
-          <ResultContent tab="pf" active={activeTab} testId="pf">
-            <PflowResults />
+          <ResultContent tab="pf" active={activeTab} testId="pf" scrolls>
+            <PflowResults className="p-3" />
           </ResultContent>
-          <ResultContent tab="eig" active={activeTab} testId="eig">
-            <EigResults />
+          <ResultContent tab="eig" active={activeTab} testId="eig" scrolls>
+            <EigResults className="pt-3" />
           </ResultContent>
-          <ResultContent tab="cpf" active={activeTab} testId="cpf">
-            <CpfResults />
+          <ResultContent tab="cpf" active={activeTab} testId="cpf" scrolls>
+            <CpfResults className="p-3" />
           </ResultContent>
-          <ResultContent tab="se" active={activeTab} testId="se">
-            <SeResults />
+          <ResultContent tab="se" active={activeTab} testId="se" scrolls>
+            <SeResults className="pt-3" />
           </ResultContent>
           <ResultContent tab="engines" active={activeTab} testId="engines">
             <AnalysisResultsPanel />
@@ -189,11 +189,14 @@ function ResultContent({
   tab,
   active,
   testId,
+  scrolls = false,
   children,
 }: {
   tab: ResultsTab;
   active: ResultsTab;
   testId: string;
+  /** For a result laid out at its own height, taller than the bar. The others scroll inside. */
+  scrolls?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -202,7 +205,7 @@ function ResultContent({
       forceMount
       hidden={active !== tab}
       data-testid={`results-drawer-tab-content-${testId}`}
-      className="flex min-h-0 flex-1 flex-col"
+      className={cn('flex min-h-0 flex-1 flex-col', scrolls && 'overflow-auto')}
     >
       <LazyMount when={active === tab} fallback={<LoadingPanel />}>
         {children}

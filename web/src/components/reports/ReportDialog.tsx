@@ -54,7 +54,7 @@ export function ReportDialogButton() {
   const sessionId = useSessionStore((s) => s.sessionId);
   const openDialog = useReportDialogStore((s) => s.openDialog);
   // The button stays enabled even when no run has happened yet — the
-  // dialog itself surfaces the "Run PFlow first" empty state per tab,
+  // dialog itself surfaces the "Run the power flow first" empty state per tab,
   // which is more discoverable than a disabled button with no
   // tooltip.
   const enabled = sessionId !== null;
@@ -177,7 +177,7 @@ function ReportDialogInner() {
           <ReportTabBody
             routine="pflow"
             hasRun={pflowConverged}
-            emptyHint="Run PFlow first to populate the power-flow report."
+            emptyHint="Run the power flow first to populate the power-flow report."
           />
         </TabsContent>
         <TabsContent value="tds" className="min-h-0 flex-1 overflow-y-auto">

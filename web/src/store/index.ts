@@ -173,17 +173,18 @@ export function wireStoreCascade(): void {
     if (prev.lastRun !== null && state.lastRun === null) clearAnalysisResults();
   });
 
-  // A finished multi-engine analysis opens on its results. The analysis setup
-  // and the Run button both record their runs here. Marking runs stale after an
-  // edit also replaces this object, but it is not a new result and opens nothing.
+  // A multi-engine analysis opens on its first answer. The analysis setup and the
+  // Run button both record their runs here. The answers that come after it, and
+  // marking runs stale after an edit, also replace this object, but they are of the
+  // same run and open nothing.
   let previousAnalysisRuns = useAnalysesStore.getState().runs;
   useAnalysesStore.subscribe((state) => {
-    const finished = Object.entries(state.runs).some(
+    const answered = Object.entries(state.runs).some(
       ([routine, run]) =>
         run !== undefined &&
-        previousAnalysisRuns[routine as keyof typeof state.runs]?.at !== run.at,
+        previousAnalysisRuns[routine as keyof typeof state.runs]?.id !== run.id,
     );
-    if (finished) useLayoutStore.getState().showResultsTab('engines');
+    if (answered) useLayoutStore.getState().showResultsTab('engines');
     previousAnalysisRuns = state.runs;
   });
 }

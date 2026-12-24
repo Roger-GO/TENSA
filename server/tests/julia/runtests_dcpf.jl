@@ -45,7 +45,7 @@ function three_bus_system()
         available = true,
         bustype = PSY.ACBusTypes.PV,
         angle = 0.0,
-        magnitude = 1.0,
+        magnitude = 1.03,
         voltage_limits = (0.9, 1.1),
         base_voltage = 230.0,
     )
@@ -139,7 +139,7 @@ function three_bus_session()
     return TensaSienna.Session(
         sys, "built", nothing, Dict{String, Any}[], Dict{String, Any}[],
         String[], Int[], Dict{String, Any}[], Dict{String, Any}[],
-        mktempdir(), false,
+        mktempdir(), false, Dict{Int, Tuple{Float64, Float64}}(),
     )
 end
 
@@ -193,7 +193,7 @@ end
         @test abs(angles[1] - 0.3) <= 1e-12
         @test abs(angles[2] - (0.3 - 1 / 60)) <= 1e-9
         @test abs(angles[3] - (0.3 - 1 / 12)) <= 1e-9
-        # Voltages: the setpoint at the PV and reference buses, 1.0 at the PQ bus.
+        # Voltages: 1.0 at every bus, whatever the setpoint of bus 2 (1.03).
         volts = Dict{Int, Float64}()
         for row in answer[:buses]
             volts[Int(row[:number])] = Float64(row[:v_pu])

@@ -27,7 +27,7 @@ from tensa.core.errors import ElementValidationError, EngineUnavailableError
 from tensa.core.session import SessionExpiredError, SessionManager, WorkerError
 from tensa.core.session.side import SideSessionsFullError
 from tensa.core.stream import decode_batch
-from tensa.engines import routine_unavailable_reason
+from tensa.engines import routine_unavailable
 from tensa.engines.analyses import analysis
 from tensa.engines.andes.case_doc import CONVERTER_MODELS
 from tensa.engines.capabilities import engine_capabilities
@@ -495,7 +495,13 @@ def _versions(engine: str, payload: Any) -> dict[str, str]:
 
 
 def _sienna_opf_wire(payload: Mapping[str, Any]) -> dict[str, Any]:
-    """Read the dispatch answer as the common OPF answer, without inventing values."""
+    """Read the dispatch answer as the common OPF answer, without inventing values.
+
+    The objective is the whole cost of the dispatch, the constant terms of the cost
+    curves included, as every engine's is; PowerSimulations' own leaves them out. An
+    AC answer has its buses and branches as rows; the linear ones have the prices and
+    the flows alone, by key, and a bus or a branch gets what there is of it.
+    """
     raw_keys = payload.get("keys")
     keys = raw_keys if isinstance(raw_keys, dict) else {}
 
@@ -538,10 +544,24 @@ def _sienna_opf_wire(payload: Mapping[str, Any]) -> dict[str, Any]:
         }
         for row in rows("branches")
     ]
+    prices = payload.get("prices_usd_mwh") or {}
+    for bus in buses:
+        if bus["price_usd_mwh"] is None:
+            bus["price_usd_mwh"] = prices.get(bus["key"])
+    if not buses:
+        buses = [
+            {"key": key, "v_pu": None, "angle_rad": None, "price_usd_mwh": price}
+            for key, price in prices.items()
+        ]
+    if not branches:
+        branches = [
+            {"key": key, "p_from_mw": flow, "loading_pct": None}
+            for key, flow in (payload.get("flows_mw") or {}).items()
+        ]
     return {
         "converged": payload.get("converged", True),
         "status": payload.get("status", payload.get("termination_status", "unknown")),
-        "objective_usd_h": payload.get("objective_usd_h", payload.get("objective_per_h")),
+        "objective_usd_h": payload.get("objective_check_per_h"),
         "network_model": payload.get("network_model"),
         "generators": generators,
         "buses": buses,
@@ -634,7 +654,9 @@ async def load_side_case(
         )
         said = answer.get("notes") if isinstance(answer, dict) else None
         side.notes = [str(note) for note in said] if isinstance(said, list) else []
-        if files.exchanged:
+        # An engine that is given the whole exchange says itself what it could not take of
+        # it: it may never read the file these notes are about.
+        if files.exchanged and files.op == "load_case":
             wrote = "matpower_notes" if str(files.arguments.get("path", "")).endswith(".m") else "notes"
             side.notes = [*(str(note) for note in exchange.get(wrote, [])), *side.notes]
         side.names = await _names_of_side(manager, home_id, engine, files, exchange, side)
@@ -896,7 +918,7 @@ def _problem(exc: Exception) -> dict[str, Any]:
             if isinstance(mapped.detail, dict)
             else {"detail": str(mapped.detail)}
         )
-        return {
+        return worker_detail | {
             "status": mapped.status_code,
             "category": exc.category,
             "detail": worker_detail.get("detail", exc.detail),
@@ -920,7 +942,7 @@ def _problem(exc: Exception) -> dict[str, Any]:
     if isinstance(exc, EngineUnavailableError):
         return {
             "status": 409,
-            "category": "EngineUnavailableError",
+            "category": type(exc).__name__,
             "detail": str(exc),
             "recovery": None,
         }
@@ -959,9 +981,9 @@ async def run_on_engine(
     document: ResultsDocument | None = None
     problem: dict[str, Any] | None = None
     try:
-        reason = routine_unavailable_reason(engine, request.routine)
-        if reason is not None:
-            raise EngineUnavailableError(engine, reason)
+        unavailable = routine_unavailable(engine, request.routine)
+        if unavailable is not None:
+            raise unavailable
         side = await manager.side_session(home_id, engine)
         async with side.lock:
             await manager.forget_stop(side.session_id)

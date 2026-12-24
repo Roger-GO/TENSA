@@ -235,7 +235,11 @@ def test_options_that_cannot_be_met_are_refused(
 @pytest.mark.parametrize(
     ("changes", "sentence"),
     [
-        ({"generators": [unit(1, "1", 0.0, 0.0, None)]}, "gen:1-1 has no subtransient"),
+        ({"generators": [unit(1, "1", 0.0, 0.0, None)]}, "no generator in service has a subtr"),
+        (
+            {"generators": [unit(1, "1", 0.0, 0.0, 0.2), unit(1, "2", 0.0, 0.0, None)]},
+            "no subtransient reactance: gen:1-2. Every unit",
+        ),
         ({"generators": [unit(1, "1", 0.0, 0.0, 0.2, in_service=False)]}, "no generator is in"),
         ({"lines": [line(2, 3, 0.01, -0.1)]}, "branch:2-3-1 has a series reactance of -0.1"),
     ],

@@ -341,12 +341,12 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
       </header>
 
       <p className="text-muted-foreground text-xs leading-snug">
-        Parameters forwarded to the substrate when you click <strong>Run TDS</strong>.
+        Settings sent with the run when you click <strong>Run TDS</strong>.
       </p>
 
       <NumberField
         id="tds-config-tf"
-        label="tf — end time (s)"
+        label="End time (tf, s)"
         value={tfText}
         onChange={(t) => setNumber('tf', t)}
         error={errors.tf}
@@ -356,7 +356,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
       {!isVariableStep || !takes('integrator') ? (
         <NumberField
           id="tds-config-h"
-          label="h — fixed step (s, optional)"
+          label="Fixed step (h, s, optional)"
           value={hText}
           onChange={setHValue}
           error={errors.h}
@@ -501,7 +501,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
           </p>
           <NumberField
             id="tds-config-rtol"
-            label="rtol — relative tolerance"
+            label="Relative tolerance (rtol)"
             value={rtolText}
             onChange={(t) => setToleranceNumber('rtol', t)}
             error={toleranceErrors.rtol}
@@ -509,7 +509,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
           />
           <NumberField
             id="tds-config-atol"
-            label="atol — absolute tolerance"
+            label="Absolute tolerance (atol)"
             value={atolText}
             onChange={(t) => setToleranceNumber('atol', t)}
             error={toleranceErrors.atol}
@@ -517,7 +517,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
           />
           <NumberField
             id="tds-config-max-step"
-            label="max_step — upper bound on step (s)"
+            label="Largest step (max_step, s)"
             value={maxStepText}
             onChange={(t) => setToleranceNumber('maxStep', t)}
             error={toleranceErrors.maxStep}
@@ -525,7 +525,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
           />
           <NumberField
             id="tds-config-min-step"
-            label="min_step — lower bound on step (s)"
+            label="Smallest step (min_step, s)"
             value={minStepText}
             onChange={(t) => setToleranceNumber('minStep', t)}
             error={toleranceErrors.minStep}
@@ -547,8 +547,8 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
             data-testid="tds-config-vars-fixed-hint"
             className="text-muted-foreground text-[10px] leading-snug"
           >
-            Fixed at run-start — pick the groups you want plotted BEFORE clicking Run TDS. Voltage +
-            frequency stream by default.
+            Pick the groups you want plotted before you click Run TDS: a run that has started keeps
+            the groups it was given. Voltage and frequency are on by default.
           </p>
           {TDS_VAR_GROUPS.map((group) => {
             const id = `tds-config-var-${group}`;
@@ -602,11 +602,11 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
 
       <NumberField
         id="tds-config-max-rate"
-        label="max_rate_hz — UI output clamp"
+        label="Most samples a second (max_rate_hz)"
         value={maxRateText}
         onChange={(t) => setNumber('maxRateHz', t)}
         error={errors.maxRateHz}
-        hint="Power-user override. Higher values raise memory + redraw cost."
+        hint="The most the page is sent and draws. A higher value takes more memory and drawing time."
       />
 
       {takes('tds_config_overrides') ? (
@@ -617,17 +617,16 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
               'focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none',
             )}
           >
-            Advanced — ANDES TDS config overrides
+            Advanced: ANDES TDS config overrides
           </summary>
           <div
             data-testid="tds-config-overrides-editor"
             className="border-border/60 bg-muted/30 mt-2 flex flex-col gap-2 rounded border p-2"
           >
             <p className="text-muted-foreground text-[10px] leading-snug">
-              Forward additional <code className="font-mono">ss.TDS.config</code> keys to the
-              substrate (e.g. <code className="font-mono">tol</code>,{' '}
-              <code className="font-mono">max_iter</code>). Leave empty to send no overrides.
-              Unknown keys are rejected by the substrate.
+              Send further <code className="font-mono">ss.TDS.config</code> keys to the server (e.g.{' '}
+              <code className="font-mono">tol</code>, <code className="font-mono">max_iter</code>).
+              Leave empty to send no overrides. Unknown keys are rejected by the server.
             </p>
 
             {/* Shared autocomplete list for every key input. */}
@@ -714,7 +713,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
 
       <FieldRow
         id="tds-config-retention"
-        label={`Retention — completed runs to keep (max ${MAX_RETENTION_LIMIT})`}
+        label={`Completed runs to keep (max ${MAX_RETENTION_LIMIT})`}
         hint={`The active run, and any run you pin or name, is kept on top of it. Per-run memory budget shrinks as you raise this; default ${5}.`}
       >
         <div className="flex items-center gap-2">

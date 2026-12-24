@@ -22,6 +22,7 @@ from tensa.engines.ops import (
 from tensa.engines.registry import (
     engine_unavailable_reason,
     load_runtime,
+    routine_unavailable,
     routine_unavailable_reason,
 )
 
@@ -38,5 +39,6 @@ __all__ = [
     "is_engine",
     "is_home_engine",
     "load_runtime",
+    "routine_unavailable",
     "routine_unavailable_reason",
 ]

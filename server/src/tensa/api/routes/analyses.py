@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import difflib
 import importlib.util
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -29,6 +30,7 @@ from tensa.api.schemas import (
     AnalysisOutcome,
     AnalysisRunRequest,
     AnalysisRunResponse,
+    AnalysisSoFarResponse,
     CompareResponse,
     EnginesStartRequest,
     EnginesStartResponse,
@@ -71,6 +73,25 @@ router = APIRouter()
 
 #: How many keys of each kind of element the listing shows.
 _FIRST_KEYS = 5
+
+
+@dataclass
+class _Going:
+    """A run that has not ended: what it was asked, and the outcomes there are."""
+
+    item: Analysis
+    body: AnalysisRunRequest
+    done: dict[str, EngineAnalysisOutcome] = field(default_factory=dict)
+
+
+def _runs_going(request: Request) -> dict[tuple[str, str], _Going]:
+    """The runs that have not ended, by session and job, the newest last."""
+    going: dict[tuple[str, str], _Going] | None = getattr(
+        request.app.state, "analysis_runs_going", None
+    )
+    if going is None:
+        going = request.app.state.analysis_runs_going = {}
+    return going
 
 
 def _manager(request: Request) -> SessionManager:
@@ -478,11 +499,25 @@ async def _run_engines(
     exchange: dict[str, Any],
     request: Request,
     job_id: str,
+    going: _Going,
 ) -> list[EngineAnalysisOutcome]:
-    """Run the engines together, and stop them when the job is cancelled or the client left."""
-    runs = asyncio.gather(
-        *(run_on_engine(manager, home_id, engine, body, exchange) for engine in body.engines)
-    )
+    """Run the engines together, and stop them when the job is cancelled or the client left.
+
+    Each outcome goes into ``going`` as it comes, and moves the progress of the job, which
+    tells a client that there is more to read of the run.
+    """
+
+    async def one(engine: str) -> EngineAnalysisOutcome:
+        outcome = await run_on_engine(manager, home_id, engine, body, exchange)
+        going.done[engine] = outcome
+        registry = manager.session_job_registry(home_id)
+        registry.update_progress(job_id, len(going.done) / len(body.engines))
+        record = registry.get_job(job_id)
+        if record is not None and record.status == "running":
+            manager.broadcast_job_event(home_id, record)
+        return outcome
+
+    runs = asyncio.gather(*(one(engine) for engine in body.engines))
     stopped = False
     # A run looks at its flag, but only one that has begun: it is asked until it has ended.
     asked_again = body.routine == "tds"
@@ -557,9 +592,13 @@ async def run_analyses(
             exchange = await manager.invoke(
                 session_id, "export_exchange", {"directory": str(directory)}, timeout=600.0
             )
-            raw_outcomes = await _run_engines(
-                manager, session_id, checked, dict(exchange), request, job_id
-            )
+            going = _runs_going(request)[session_id, job_id] = _Going(item, checked)
+            try:
+                raw_outcomes = await _run_engines(
+                    manager, session_id, checked, dict(exchange), request, job_id, going
+                )
+            finally:
+                _runs_going(request).pop((session_id, job_id), None)
     except SessionExpiredError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except WorkerError as exc:
@@ -567,6 +606,13 @@ async def run_analyses(
     finally:
         _WRITTEN_FOR.discard(directory.name)
         await asyncio.to_thread(_clear_exchanges, exchanges, manager.side_folders(session_id))
+    return AnalysisRunResponse.model_validate(_answer(item, checked, raw_outcomes))
+
+
+def _answer(
+    item: Analysis, body: AnalysisRunRequest, raw_outcomes: list[EngineAnalysisOutcome]
+) -> dict[str, Any]:
+    """The outcomes and what comparing them gives, as the response holds them."""
     outcomes = [
         AnalysisOutcome(
             engine=outcome.engine,
@@ -579,7 +625,47 @@ async def run_analyses(
         for outcome in raw_outcomes
     ]
     answer = AnalysisRunResponse(
-        routine=body.routine, outcomes=outcomes, comparisons=_comparisons(item, outcomes, checked)
+        routine=body.routine, outcomes=outcomes, comparisons=_comparisons(item, outcomes, body)
     )
     # In particular a VeraGrid dynamic answer can carry NaN after a failed step.
-    return AnalysisRunResponse.model_validate(finite_json(answer.model_dump(mode="json")))
+    read: dict[str, Any] = finite_json(answer.model_dump(mode="json"))
+    return read
+
+
+@router.get(
+    "/sessions/{session_id}/analyses/{routine}/so-far",
+    openapi_extra={"x-tensa-gui-location": "results"},
+    operation_id="readAnalysisSoFar",
+    summary="Read the answers a run that is still going has already.",
+    response_model=AnalysisSoFarResponse,
+    responses={
+        404: {"model": ProblemDetails, "description": "The session has no such run going."},
+    },
+)
+async def read_analysis_so_far(
+    session_id: str, routine: str, request: Request
+) -> AnalysisSoFarResponse:
+    """The outcomes of the engines that have answered, compared with each other, and the
+    engines still to come.
+
+    An engine that starts for the first time can take a minute longer than another, and
+    ``POST /sessions/{id}/analyses`` answers when the last one is done. The progress of the
+    run's job (``/jobs/events``) moves each time an engine answers. A run that has ended is
+    not here any more: its request has the whole answer.
+    """
+    going = next(
+        (
+            run
+            for (owner, _), run in reversed(_runs_going(request).items())
+            if owner == session_id and run.body.routine == routine
+        ),
+        None,
+    )
+    if going is None:
+        raise HTTPException(status_code=404, detail=f"no run of {routine!r} is going in this session")
+    engines = going.body.engines
+    done = [going.done[engine] for engine in engines if engine in going.done]
+    return AnalysisSoFarResponse(
+        **_answer(going.item, going.body, done),
+        waiting=[engine for engine in engines if engine not in going.done],
+    )

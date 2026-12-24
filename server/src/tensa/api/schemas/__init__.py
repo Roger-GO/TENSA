@@ -28,6 +28,7 @@ from tensa.api.schemas.analyses import (
     AnalysisOutcome,
     AnalysisRunRequest,
     AnalysisRunResponse,
+    AnalysisSoFarResponse,
     EnginesStartRequest,
     EnginesStartResponse,
 )
@@ -288,6 +289,7 @@ __all__ = [
     "AnalysisOutcome",
     "AnalysisRunRequest",
     "AnalysisRunResponse",
+    "AnalysisSoFarResponse",
     "AlterableParamsResponse",
     "BlankSystemResponse",
     "BusCoord",

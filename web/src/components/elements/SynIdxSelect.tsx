@@ -79,7 +79,7 @@ export function SynIdxSelect({
         const idx = String(g.idx);
         return (
           <option key={idx} value={idx}>
-            {g.kind}-{idx} — {g.name}
+            {g.kind}-{idx}: {g.name}
           </option>
         );
       })}
