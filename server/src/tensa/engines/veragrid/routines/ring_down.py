@@ -114,8 +114,10 @@ def _relative_speeds(document: CaseDocument, keys: KeyMap, traces: dict[str, Any
     island = islands(document)
     together: dict[int, list[Any]] = {}
     for record in document.generators:
-        if keys.generators[record.key].active:
-            speed = np.array(values[build_name("rotor_speed", record.key)], dtype=float)
+        name = build_name("rotor_speed", record.key)
+        # A unit apart from every network is left out of the simulation.
+        if keys.generators[record.key].active and name in values:
+            speed = np.array(values[name], dtype=float)
             together.setdefault(island[record.bus], []).append(speed)
     columns: list[Any] = []
     alone = 0
@@ -127,6 +129,24 @@ def _relative_speeds(document: CaseDocument, keys: KeyMap, traces: dict[str, Any
         mean = np.mean(speeds, axis=0)
         columns.extend(speed - mean for speed in speeds)
     return np.column_stack(columns), alone
+
+
+def _out_of_step(document: CaseDocument, keys: KeyMap, traces: dict[str, Any]) -> int | None:
+    """The first sample where two machines of one network are over a turn apart."""
+    values = {row["name"]: row["values"] for row in traces["variables"]}
+    island = islands(document)
+    together: dict[int, list[Any]] = {}
+    for key, unit in keys.generators.items():
+        name = build_name("rotor_angle", key)
+        if unit.active and name in values:
+            at = island[int(str(unit.bus.code))]
+            together.setdefault(at, []).append(np.array(values[name], dtype=float))
+    firsts = [
+        int(np.argmax(apart))
+        for angles in together.values()
+        if (apart := np.ptp(np.array(angles), axis=0) > 2.0 * math.pi).any()
+    ]
+    return min(firsts, default=None)
 
 
 def run(state: Any, options: dict[str, Any]) -> Answer:
@@ -176,6 +196,16 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         return Answer(_METHOD, converged=False, status=found["message"], notes=notes)
 
     times = np.array(found["traces"]["t"], dtype=float)
+    if (lost := _out_of_step(document, keys, found["traces"])) is not None:
+        return Answer(
+            _METHOD,
+            converged=False,
+            status=(
+                f"the machines lose synchronism {times[lost] - begin:.3g} s after the step, so "
+                "they do not swing about an operating point"
+            ),
+            notes=notes,
+        )
     speeds, alone = _relative_speeds(document, keys, found["traces"])
     first = int(np.searchsorted(times, begin + 1.5 * step))
     times, speeds = times[first::every], speeds[first::every]
@@ -187,7 +217,11 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         "out the motion they share."
     )
     if alone:
-        notes.append(f"{alone} machines are alone on their network; their own speed is taken.")
+        notes.append(
+            "One machine is alone on its network; its own speed is taken."
+            if alone == 1
+            else f"{alone} machines are alone on their networks; their own speeds are taken."
+        )
     seen = float(times[-1] - times[0])
     notes.append(
         f"A mode with less than {100.0 * _LEAST_SHARE:g} % of the energy of the signal is left "

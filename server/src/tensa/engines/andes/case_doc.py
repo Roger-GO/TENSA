@@ -677,7 +677,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
     }
     machine_values: dict[str, dict[str, float]] = {}
     for kind in {entry.kind for entry in machine_entries}:
-        for param in ("ra", "xd1", "xd2"):
+        for param in ("Sn", "ra", "xd1", "xd2"):
             for idx, value in _input_column(ss, kind, param).items():
                 machine_values.setdefault(idx, {})[param] = value
     op_facts: dict[tuple[int, str], GeneratorOpFact] = {}
@@ -721,8 +721,13 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
         classical = machine is not None and machine.kind == "GENCLS"
         # A machine's own resistance where it has one: a case built in the app
         # has it on the machine alone.
-        r_source = values.get("ra", gen_ra.get(idx))
-        x_source = values.get("xd1") if classical else gen_xs.get(idx)
+        static_mva = _number(entry.params.get("Sn"))
+        # The machine's own rating is the base of its impedances and of its dynamic
+        # models; ANDES keeps it apart from that of the static generator.
+        mbase = values.get("Sn") or static_mva
+        on_mbase = mbase / static_mva if mbase and static_mva else 1.0
+        r_source = values.get("ra", _scaled(gen_ra.get(idx), on_mbase))
+        x_source = values.get("xd1") if classical else _scaled(gen_xs.get(idx), on_mbase)
         x_subtransient: float | None = None
         if machine is not None and machine.kind == "GENROU":
             x_subtransient = values.get("xd2")
@@ -738,7 +743,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
                 v_set_pu=_number(entry.params.get("v0")),
                 q_min_mvar=qmin * base_mva if qmin is not None and base_mva is not None else None,
                 q_max_mvar=qmax * base_mva if qmax is not None and base_mva is not None else None,
-                mbase_mva=_number(entry.params.get("Sn")),
+                mbase_mva=mbase,
                 r_source_pu=r_source,
                 x_source_pu=x_source,
                 x_subtransient_pu=x_subtransient,

@@ -16,7 +16,6 @@ import cmath
 import contextlib
 import io
 import math
-from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -90,18 +89,7 @@ def _drop_what_is_out(grid: Any, keys: KeyMap) -> list[str]:
     """
     notes: list[str] = []
     out: list[str] = []
-    near: dict[int, list[Any]] = defaultdict(list)
-    for branch in keys.branches.values():
-        if branch.active and branch.bus_from.active and branch.bus_to.active:
-            near[id(branch.bus_from)].append(branch.bus_to)
-            near[id(branch.bus_to)].append(branch.bus_from)
-    waiting = [g.bus for g in keys.generators.values() if g.active and g.bus.active]
-    fed: set[int] = set()
-    while waiting:
-        bus = waiting.pop()
-        if id(bus) not in fed:
-            fed.add(id(bus))
-            waiting.extend(near[id(bus)])
+    fed = keys.fed_buses()
     dead = [key for key, bus in keys.buses.items() if id(bus) not in fed]
     for key, branch in list(keys.branches.items()):
         if not branch.active or id(branch.bus_from) not in fed or id(branch.bus_to) not in fed:
