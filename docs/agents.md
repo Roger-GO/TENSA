@@ -68,6 +68,7 @@ On Windows the command is the `tensa.exe` in the environment's `Scripts` folder,
 | `reload_case` | Returns the case to its pre-setup state, which adding more disturbances after a run needs |
 | `list_analyses` | Lists every analysis with whether the open case has the data for it, what is missing, and the engines that run it |
 | `describe_analysis` | Gives the options of one analysis, those only one engine takes, and its result tables |
+| `analysis_rows` | Makes rows to begin from for a table an analysis asks for (relays, tap changers, line lengths), from what the open case holds |
 | `run_analysis` | Runs one analysis on one engine, or on several and compares their answers |
 | `wait_for_analysis` | Waits for an analysis that is still running, and answers when it ends; with `so_far`, shows what the engines that have finished found |
 | `stop_analysis` | Stops one, and answers what it had by then |

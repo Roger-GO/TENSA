@@ -21,7 +21,7 @@ _METHOD = {
 }
 #: pandapower's own limit of its model of a conductor: this many K over the reference temperature.
 _HIGHEST_RISE = 250.0
-#: pandapower fits its heat balance at this temperature of the conductor, in degC.
+#: pandapower fits its heat balance at this temperature of the conductor, in °C.
 _FITTED_AT = 80.0
 _SETTLED_K = 1.0e-6
 _MOST_ROUNDS = 100
@@ -246,7 +246,7 @@ def _settle(net: Any, conductors: list[_Conductor], air: float) -> tuple[list[fl
             for conductor, celsius in zip(conductors, held, strict=True):
                 if conductor.too_hot(celsius):
                     return held, (
-                        f"{conductor.row.key} would reach {celsius:.0f} degC, where pandapower's "
+                        f"{conductor.row.key} would reach {celsius:.0f} °C, where pandapower's "
                         "model of a conductor no longer holds"
                     )
             return held, ""
@@ -278,7 +278,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     if options["model"] == "weather":
         notes.append(
             "pandapower takes the temperature as a quadratic in the square of the current, fitted "
-            "for conductors up to about 80 degC; it runs high well past that."
+            "for conductors up to about 80 °C; it runs high well past that."
         )
     net = copy.deepcopy(built.net)
     if not _solve(net, again=False):

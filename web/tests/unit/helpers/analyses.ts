@@ -32,6 +32,11 @@ export function option(
     help: '',
     columns: [],
     elements: [],
+    typical: null,
+    choice_labels: {},
+    case_choices: [],
+    from_case: '',
+    rows_of: [],
     ...more,
   };
 }
@@ -60,6 +65,8 @@ export function cell(
     required: true,
     choices: [],
     elements: [],
+    choice_labels: {},
+    typical: null,
     help: '',
     ...more,
   };

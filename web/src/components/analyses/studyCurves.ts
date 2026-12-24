@@ -8,7 +8,10 @@
  * `undefined`, which the plot draws across; a value the engine did not give is null,
  * which it leaves open.
  */
-import type { StudyAnswer } from '@/api/analysisTypes';
+import type { StudyAnswer, StudyCurves } from '@/api/analysisTypes';
+import { recordsToCsv } from '@/components/export/exportToCsv';
+import { engineLabel } from '@/lib/engines';
+import { columnLabel } from './study';
 
 export interface EngineAnswer {
   engine: string;
@@ -100,4 +103,30 @@ export function studyPlotData(
     return row;
   });
   return { x, values, pieces: found.map(({ piece }) => piece) };
+}
+
+/** Every line of the curves, drawn or not, on the points each engine gave it at. */
+export function curvesCsv(curves: StudyCurves, answers: readonly EngineAnswer[]): Blob {
+  const several = answers.length > 1;
+  const rows = answers.flatMap(({ engine, answer }) => {
+    const held = answer.curves[curves.name];
+    if (held === undefined) return [];
+    return Object.entries(held.lines).flatMap(([line, values]) =>
+      held.x.map((x, index) => [
+        ...(several ? [engineLabel(engine)] : []),
+        line,
+        x,
+        values[index] ?? null,
+      ]),
+    );
+  });
+  return recordsToCsv({
+    columns: [
+      ...(several ? ['Engine'] : []),
+      'Line',
+      columnLabel({ label: curves.x, unit: curves.x_unit }),
+      columnLabel(curves),
+    ],
+    rows,
+  });
 }

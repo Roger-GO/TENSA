@@ -409,9 +409,13 @@ def test_two_runs_at_once_each_solve_the_case_they_were_asked_for(client: TestCl
             while len(list(folder.glob("*/exchange.dyr")) + list(folder.glob("*/*.raw"))) < 2:
                 assert time.monotonic() < deadline
                 time.sleep(0.05)
-            edited = client.put(
-                f"/api/sessions/{session_id}/elements/PQ/PQ_2", json={"params": {"p0": 0.5}}
-            )
+            # The session is busy until the call that wrote them has returned.
+            while (
+                edited := client.put(
+                    f"/api/sessions/{session_id}/elements/PQ/PQ_2", json={"params": {"p0": 0.5}}
+                )
+            ).status_code == 409 and time.monotonic() < deadline:
+                time.sleep(0.05)
             assert edited.status_code == 200, edited.text
             assert drawn(_run(client, session_id, "pflow", ["pandapower"])) == pytest.approx(50.0)
         finally:
@@ -439,6 +443,50 @@ def test_engines_are_started_ahead_of_a_run(client: TestClient) -> None:
         assert client.post(path, json={"engines": ["psse"]}).status_code == 422
     gone = client.post(path, json={"engines": ["andes"]})
     assert gone.status_code == 404
+
+
+def _rows(client: TestClient, session_id: str, **body: Any) -> Any:
+    return client.post(f"/api/sessions/{session_id}/analyses/rows", json=body)
+
+
+def test_a_study_runs_on_what_the_list_and_the_case_offer(client: TestClient) -> None:
+    """The usual values and the rows of the case are all a first run needs: nothing is known
+    by heart. The areas are those of the case."""
+    with _session(client, "ieee14.raw", "ieee14.dyr") as session_id:
+        entry = _listing(client, session_id)["pflow_3ph"]
+        options: dict[str, Any] = {
+            option["name"]: option["typical"]
+            for option in entry["options"]
+            if option["required"] and option["typical"] is not None
+        }
+        for option in entry["options"]:
+            if option["kind"] == "rows":
+                assert option["from_case"] and option["rows_of"] == ["load"]
+                answer = _rows(client, session_id, routine="pflow_3ph", option=option["name"])
+                assert answer.status_code == 200, answer.text
+                options[option["name"]] = answer.json()["rows"]
+        assert {"load:2-1", "load:14-1"} <= {row["key"] for row in options["load_shares"]}
+        answer = _run(client, session_id, "pflow_3ph", ["pandapower"], options=options)
+        _all_ran(answer["outcomes"])
+        assert answer["outcomes"][0]["document"]["tables"]["study"]["converged"] is True
+
+        area = _listing(client, session_id)["transfer_capacity"]["options"]
+        (choices,) = [one["case_choices"] for one in area if one["name"] == "from_area"]
+        assert choices and all(choice["label"].startswith("Area ") for choice in choices)
+
+
+def test_rows_that_cannot_be_made_are_refused_by_name(client: TestClient) -> None:
+    with _session(client) as session_id:
+        for body, said in (
+            ({"routine": "nothing", "option": "relays"}, "unknown analysis"),
+            ({"routine": "pflow", "option": "relays"}, "asks for no table"),
+            ({"routine": "protection", "option": "faults"}, "no option"),
+            ({"routine": "protection", "option": "relays", "keys": ["bus:1"]}, "takes a line or a transformer"),
+        ):
+            answer = _rows(client, session_id, **body)
+            assert answer.status_code == 422
+            assert said in answer.json()["detail"]
+    assert _rows(client, "none", routine="protection", option="relays").status_code == 404
 
 
 def test_a_run_tells_what_it_has_before_its_last_engine_answers(

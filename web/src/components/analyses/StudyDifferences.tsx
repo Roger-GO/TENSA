@@ -9,6 +9,7 @@ import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
 import { engineLabel } from '@/lib/engines';
 import { midSentence } from '@/lib/midSentence';
 import { unitText } from '@/lib/quantityLabels';
+import { relativeDifference, sentence } from './differenceText';
 import { StudyPlot } from './StudyPlot';
 import { studyShape, valueText } from './study';
 import type { EngineAnswer } from './studyCurves';
@@ -29,23 +30,6 @@ function quantityName(quantity: string, analysis: AnalysisReadiness | null): str
   const table = analysis?.tables.find((entry) => entry.name === part);
   const column = table?.columns.find((entry) => entry.name === name);
   return `${table?.label ?? part}, ${midSentence(column?.label ?? name)}`;
-}
-
-function sentence(study: StudyComparison, other: string, base: string): string {
-  const differing = study.quantities.filter((entry) => entry.largest !== 0).length;
-  const missing = study.only.reference.length + study.only.other.length;
-  const apart = study.disagreements.length;
-  if (differing + missing + apart === 0) return `${other} gives the same values as ${base}.`;
-  const parts = [
-    differing > 0
-      ? `does not match ${base} exactly in ${differing} of ${study.quantities.length} quantities (the table has by how much)`
-      : `gives the same numbers as ${base}`,
-    ...(apart > 0 ? [`answers ${apart} ${apart === 1 ? 'entry' : 'entries'} differently`] : []),
-    ...(missing > 0
-      ? [`${missing} ${missing === 1 ? 'row is' : 'rows are'} in one of them only`]
-      : []),
-  ];
-  return `${other} ${parts.join('; ')}.`;
 }
 
 function EngineDifference({
@@ -72,6 +56,15 @@ function EngineDifference({
       numeric: true,
       accessor: (row) => row.largest,
       format: valueText,
+    },
+    {
+      key: 'relative',
+      label: 'Of the largest value (%)',
+      title: 'The largest difference as a part of the largest value of the quantity.',
+      minWidth: 128,
+      numeric: true,
+      accessor: (row) => relativeDifference(row) * 100,
+      format: (value) => (typeof value === 'number' ? String(Number(value.toPrecision(2))) : ''),
     },
     {
       key: 'rms',
@@ -128,6 +121,7 @@ function EngineDifference({
           ariaLabel={`${other} differences compared with ${base}`}
           filterable
           copyable
+          exportPanel={`${study.routine}-differences-${engine}`}
           className="max-h-72"
         />
       ) : null}
@@ -141,6 +135,7 @@ function EngineDifference({
           ariaLabel={`What ${other} and ${base} answer differently`}
           filterable
           copyable
+          exportPanel={`${study.routine}-differences-${engine}`}
           className="max-h-72"
         />
       ) : null}

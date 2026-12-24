@@ -56,6 +56,9 @@ export type AnalysisOption = Omit<Schemas['AnalysisOption'], 'kind' | 'columns'>
   columns: OptionColumn[];
 };
 
+export type AnalysisRowsRequest = Schemas['AnalysisRowsRequest'];
+export type AnalysisRowsResponse = Schemas['AnalysisRowsResponse'];
+
 export type AnalysisEngine = Omit<Schemas['AnalysisEngine'], 'options'> & {
   options: AnalysisOption[];
 };
@@ -110,6 +113,8 @@ export interface StudyComparison {
     at: string;
     rms: number;
     compared: number;
+    /** The largest value either engine has of the quantity. */
+    scale: number;
   }[];
   only: { reference: string[]; other: string[] };
   disagreements: { quantity: string; at: string; reference: StudyValue; other: StudyValue }[];

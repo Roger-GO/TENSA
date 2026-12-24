@@ -200,6 +200,7 @@ describe('several engines', () => {
         at: 'branch:1-2-1',
         rms: 2.5,
         compared: 1,
+        scale: 122.5,
       },
       {
         quantity: 'summary.studied',
@@ -209,6 +210,7 @@ describe('several engines', () => {
         at: '',
         rms: 0,
         compared: 1,
+        scale: 1,
       },
     ],
     only: { reference: ['outages: branch:7-8-1'], other: [] },
@@ -222,7 +224,7 @@ describe('several engines', () => {
       [{ engine: 'pandapower', study }],
     );
     expect(screen.getByTestId('study-difference-sentence')).toHaveTextContent(
-      'pandapower does not match Sienna exactly in 1 of 2 quantities (the table has by how much); answers 1 entry differently; 1 row is in one of them only.',
+      'pandapower differs from Sienna in 1 of 2 quantities by more than 0.1 % of the largest value, at most by 2 %; answers 1 entry differently; 1 row is in one of them only.',
     );
     const quantities = screen.getByTestId('study-difference-quantities-pandapower');
     expect(quantities).toHaveTextContent('Outages, highest loading');

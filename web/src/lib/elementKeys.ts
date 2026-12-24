@@ -110,3 +110,36 @@ export function selectKeyedElement(element: KeyedElement): void {
     __requestRouteEdit(element.idx);
   }
 }
+
+/** The heading a kind of the server's is listed under here. */
+const BUCKET_OF: Readonly<Record<string, ElementBucket>> = {
+  bus: 'Buses',
+  line: 'Lines',
+  transformer: 'Transformers',
+  generator: 'Generators',
+  load: 'Loads',
+  shunt: 'Shunts',
+};
+
+/**
+ * The elements of the kinds a field is for (`bus`, `line`, `generator`), or all where it names
+ * none. A generator there is the unit, so a machine under its own key is not one.
+ */
+export function elementsOfKinds(
+  elements: ReadonlyMap<string, KeyedElement>,
+  kinds: readonly string[],
+): ReadonlyMap<string, KeyedElement> {
+  if (kinds.length === 0) return elements;
+  const buckets = new Set(kinds.map((kind) => BUCKET_OF[kind]));
+  return new Map(
+    [...elements].filter(([key, element]) => buckets.has(element.bucket) && !key.includes('/')),
+  );
+}
+
+/** `line, transformer or generator`; `element` where any kind will do. */
+export function kindsInWords(kinds: readonly string[]): string {
+  if (kinds.length === 0) return 'element';
+  return kinds.length === 1
+    ? kinds[0]!
+    : `${kinds.slice(0, -1).join(', ')} or ${kinds[kinds.length - 1]}`;
+}

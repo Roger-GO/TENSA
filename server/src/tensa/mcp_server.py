@@ -1226,6 +1226,24 @@ def _run_answer(run: _Run, wait_s: float, so_far: bool = False) -> Any:
 
 @mcp.tool()
 @_sized
+def analysis_rows(session_id: str, routine: str, option: str, keys: list[str] | None = None) -> Any:
+    """Rows to begin from for a table an analysis asks for (relays, tap changers, line lengths).
+
+    Works for an option of kind rows that describe_analysis shows with a from_case sentence:
+    one row for each element in keys, or for every one in service. They are made of the case's
+    ratings and impedances and of usual values; a null still has to be given, and notes say
+    what was worked out. Check them, change what you know better and send them in options of
+    run_analysis, on any engine.
+    """
+    return _api(
+        "POST",
+        f"/sessions/{session_id}/analyses/rows",
+        {"routine": routine, "option": option, "keys": keys},
+    )
+
+
+@mcp.tool()
+@_sized
 def run_analysis(
     session_id: str,
     routine: str,

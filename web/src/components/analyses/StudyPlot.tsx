@@ -5,11 +5,13 @@ import type { StudyCurves } from '@/api/analysisTypes';
 import { UPlot } from '@/components/plots/UPlot';
 import { PALETTE_DARK, PALETTE_LIGHT } from '@/components/plots/TimeSeriesPlot';
 import { Input } from '@/components/ui/Input';
+import { ExportMenu } from '@/components/export/ExportMenu';
+import { useExportCaseName } from '@/components/export/useExportCaseName';
 import { engineLabel } from '@/lib/engines';
 import { useTheme } from '@/lib/useTheme';
 import { DASHES, MAX_LINES, STUDY_PLOT_BOX } from './plotStyle';
 import { columnLabel } from './study';
-import { lineNames, studyPlotData, type EngineAnswer } from './studyCurves';
+import { curvesCsv, lineNames, studyPlotData, type EngineAnswer } from './studyCurves';
 
 export function StudyPlot({
   curves,
@@ -23,6 +25,7 @@ export function StudyPlot({
   const names = useMemo(() => lineNames(answers, curves.name), [answers, curves.name]);
   const [picked, setPicked] = useState<readonly string[] | null>(null);
   const [filter, setFilter] = useState('');
+  const caseName = useExportCaseName();
   const shown = useMemo(() => picked ?? names.slice(0, MAX_LINES), [names, picked]);
   const { resolvedTheme } = useTheme();
   const palette = resolvedTheme === 'dark' ? PALETTE_DARK : PALETTE_LIGHT;
@@ -62,7 +65,17 @@ export function StudyPlot({
 
   return (
     <section aria-label={curves.label} className="flex flex-col gap-2" data-testid={testId}>
-      <h4 className="text-foreground text-xs font-semibold">{curves.label}</h4>
+      <div className="flex items-center justify-between gap-2">
+        <h4 className="text-foreground text-xs font-semibold">{curves.label}</h4>
+        <ExportMenu
+          formats={['csv']}
+          disabled={names.length === 0}
+          panel={testId}
+          caseName={caseName}
+          onExportCsv={() => curvesCsv(curves, answers)}
+          className="h-6 px-2"
+        />
+      </div>
       {names.length === 0 ? (
         <p className="text-muted-foreground text-xs">This result has no curve here.</p>
       ) : (
