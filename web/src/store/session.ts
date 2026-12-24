@@ -143,6 +143,14 @@ export interface SessionState {
    * stuck-detection timeout.
    */
   recoveryStuckSince: number | null;
+  /**
+   * Why the server gave the page no session when it asked for one outside a
+   * recovery (the first one, or the one after a case was closed), `null` while
+   * none was refused. The page asks again only once this is `null` again: the
+   * user pressed Try again, or picked a case (`lib/sessionReady.ts`).
+   */
+  startFailed: string | null;
+  setStartFailed: (reason: string | null) => void;
   setSessionId: (id: SessionId) => void;
   clearSession: () => void;
   /**
@@ -274,20 +282,23 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   // Nothing is kept here: a reload before the new session lands comes back on
   // the engine of the session that was released (the switch closed the case,
   // so there is nothing to reopen), and a refused create is never kept.
-  startEngineSwitch: (from, to) => set({ sessionId: null, engine: to, previousEngine: from }),
+  startEngineSwitch: (from, to) =>
+    set({ sessionId: null, engine: to, previousEngine: from, startFailed: null }),
   engines: null,
   setEngines: (engines) => set({ engines }),
   recoveryInProgress: false,
   recoveryFailed: false,
   recoveryAttempts: [],
   recoveryStuckSince: null,
+  startFailed: null,
+  setStartFailed: (reason) => set({ startFailed: reason }),
   setSessionId: (id: SessionId) => {
-    set({ sessionId: id });
+    set({ sessionId: id, startFailed: null });
     // A session landing is what says its engine exists: the one place the
     // kept engine is written (the default engine, or none, drops it).
     writeKeptEngine(get().engine);
   },
-  clearSession: () => set({ sessionId: null, engine: null }),
+  clearSession: () => set({ sessionId: null, engine: null, startFailed: null }),
   resetSession: () => {
     const now = Date.now();
     const cutoff = now - RECOVERY_WINDOW_MS;
@@ -303,6 +314,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     const prevStuckSince = get().recoveryStuckSince;
     set({
       sessionId: null,
+      startFailed: null,
       recoveryInProgress: true,
       recoveryFailed: failed,
       recoveryAttempts: recent,

@@ -53,7 +53,7 @@ jobs:
           cache: pip
           cache-dependency-path: server/pyproject.toml
 
-      - name: Install tensa with both engines
+      - name: Install tensa with pandapower and VeraGrid
         run: |
           python -m pip install --upgrade pip
           pip install -e "./server[dev,pandapower,veragrid]"
@@ -61,7 +61,7 @@ jobs:
       # Every fourth file of the list, so that a new test file is in one part
       # without being named here. A test that skips because one of the engines
       # is missing fails the job, since both are meant to be there.
-      - name: Tests that name either engine
+      - name: Tests that name pandapower or VeraGrid
         working-directory: server
         run: |
           mapfile -t files < <(grep -rlE "pandapower|veragrid" tests --include="test_*.py" | sort | awk "NR % 4 == ${{ matrix.part }} % 4")

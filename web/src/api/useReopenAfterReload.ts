@@ -112,7 +112,8 @@ function hadUnsavedWork(journal: KeptJournal): boolean {
 export function useReopenAfterReload(): void {
   const closed = useReloadedCaseStore((s) => s.closed);
   const sessionId = useSessionStore((s) => s.sessionId);
-  const recoveryFailed = useSessionStore((s) => s.recoveryFailed);
+  // The server gives this page no session, for now or for good.
+  const noSession = useSessionStore((s) => s.recoveryFailed || s.startFailed !== null);
   const loadCase = useLoadCase();
   const queryClient = useQueryClient();
   const started = useRef(false);
@@ -123,18 +124,24 @@ export function useReopenAfterReload(): void {
     if (closed === null || started.current) return;
     const cases = useCaseStore.getState();
     if (cases.selection !== null) return;
-    if (recoveryFailed) {
+    if (noSession) {
       // No server to open it on: the page says that, and not that it is loading.
       if (cases.loadingPath !== null) cases.setLoadingPath(null);
       return;
     }
     if (cases.loadingPath === null && isOnFile(closed)) cases.setLoadingPath(closed.primaryPath);
-  }, [closed, recoveryFailed]);
+  }, [closed, noSession]);
 
   useEffect(() => {
     if (closed === null || sessionId === null || started.current) return;
     started.current = true;
     if (useCaseStore.getState().selection !== null) return;
+    const picked = useCaseStore.getState().loadingPath;
+    if (picked !== null && !(isOnFile(closed) && picked === closed.primaryPath)) {
+      // The user picked another case while the page waited for its session.
+      useReloadedCaseStore.getState().postpone();
+      return;
+    }
     // A case opened under one engine is not reopened into a session of another.
     const sessionEngine = useSessionStore.getState().engine ?? DEFAULT_ENGINE;
     const caseEngine = markEngine(closed);

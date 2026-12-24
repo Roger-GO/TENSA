@@ -262,7 +262,7 @@ Streaming keeps Arrow IPC over the WebSocket, and keeps its shape: each frame is
 
 Four states for an element of a loaded case in a given engine:
 
-- `exact`: the engine has the model and a like-for-like run against the reference engine agreed within the comparison tolerances.
+- `exact`: the engine has the model and a like-for-like run agreed with ANDES, which has it too, within the comparison tolerances.
 - `known-difference:<id>`: the engine has the model and a registered entry says how it differs.
 - `unverified`: the engine has the model and nobody has compared it yet. This is where every model starts.
 - `unsupported`: the engine cannot hold it. `handling` says what the adapter did: `refused` (the load fails), `dropped`, or `substituted:<model>`.
@@ -280,7 +280,7 @@ Known differences live in `server/src/tensa/engines/known_differences.json`, one
  "check": "server/tests/engines/test_known_differences.py::test_tgov1_torque"}
 ```
 
-An entry needs a test that reproduces its evidence. ANDES is the reference engine for the models it has, since TENSA's own verification (`docs/examples-verification.md`) is against it; a model only Sienna has stays `unverified` until it is checked against a published result.
+An entry needs a test that reproduces its evidence. The other side of the comparison is ANDES for the models it has, since TENSA's own verification (`docs/examples-verification.md`) is against it; a model only Sienna has stays `unverified` until it is checked against a published result.
 
 ## 9. The engine interface
 

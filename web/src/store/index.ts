@@ -210,6 +210,7 @@ export function __resetCascadeForTests(): void {
   cascadeWired = false;
   useSessionStore.setState({
     sessionId: null,
+    startFailed: null,
     recoveryInProgress: false,
     recoveryFailed: false,
     recoveryAttempts: [],

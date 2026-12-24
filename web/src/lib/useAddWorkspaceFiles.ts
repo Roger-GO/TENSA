@@ -134,14 +134,14 @@ export function useAddWorkspaceFiles(): AddWorkspaceFiles {
       }
       const open = () => latest.current.openCase(plan.primary, plan.addfiles);
       // A case that is still loading is not open yet, but a second load would race it.
-      if (selection === null && loadingPath === null && sessionId !== null) {
+      if (selection === null && loadingPath === null) {
         toast.success(message, { description });
         open();
         return;
       }
       toast.success(message, {
         description,
-        action: sessionId === null ? undefined : { label: 'Open', onClick: open },
+        action: { label: 'Open', onClick: open },
         duration: DECISION_TOAST_MS,
       });
     },

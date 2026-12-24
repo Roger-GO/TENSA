@@ -4,7 +4,7 @@
  * both, so both are pinned here as well as through them.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 
 import { isPrimaryCase, useOpenCase } from '@/lib/openCase';
 import { toast } from '@/lib/toast';
@@ -29,7 +29,8 @@ beforeEach(() => {
   mutateAsync.mockResolvedValue({});
   pending = false;
   useSessionStore.setState({ sessionId: parseSessionId('s1') });
-  useCaseStore.setState({ selection: null });
+  useSessionStore.setState({ recoveryInProgress: false, recoveryFailed: false, startFailed: null });
+  useCaseStore.setState({ selection: null, loadingPath: null });
 });
 
 afterEach(() => {
@@ -114,6 +115,59 @@ describe('useOpenCase', () => {
         addfiles: ['ieee14.dyr'],
       }),
     );
+  });
+
+  it('opens a case that is picked before the page has its session, once it has one', async () => {
+    // The list is there seconds before the session is, and such a click did nothing.
+    useSessionStore.setState({ sessionId: null });
+    const { result } = renderHook(() => useOpenCase());
+    result.current.openCase('ieee14.raw', ['ieee14.dyr']);
+    expect(useCaseStore.getState().loadingPath).toBe('ieee14.raw');
+    expect(mutateAsync).not.toHaveBeenCalled();
+    act(() => useSessionStore.getState().setSessionId(parseSessionId('s2')));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+    expect(mutateAsync.mock.calls[0]?.[0]).toEqual({
+      sessionId: 's2',
+      request: { primary_path: 'ieee14.raw', addfiles: ['ieee14.dyr'] },
+    });
+  });
+
+  it('opens the last of two cases picked before the session', async () => {
+    useSessionStore.setState({ sessionId: null });
+    const { result } = renderHook(() => useOpenCase());
+    result.current.openCase('ieee14.raw');
+    result.current.openCase('kundur.xlsx');
+    act(() => useSessionStore.getState().setSessionId(parseSessionId('s2')));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mutateAsync).toHaveBeenCalledTimes(1);
+    expect(mutateAsync.mock.calls[0]?.[0].request.primary_path).toBe('kundur.xlsx');
+  });
+
+  it('waits for a recovery to end, which loads the case of before into the new session', async () => {
+    useSessionStore.setState({ sessionId: null, recoveryInProgress: true });
+    const { result } = renderHook(() => useOpenCase());
+    result.current.openCase('ieee14.raw');
+    act(() => useSessionStore.getState().setSessionId(parseSessionId('s2')));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mutateAsync).not.toHaveBeenCalled();
+    act(() => useSessionStore.getState().clearRecoveryInProgress());
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+  });
+
+  it('says why a case was not opened when the server gives no session', async () => {
+    const error = vi.spyOn(toast, 'error').mockReturnValue('id');
+    // Refused before: the pick asks for a session once more, and it is refused again.
+    useSessionStore.setState({ sessionId: null, startFailed: 'No room.' });
+    const { result } = renderHook(() => useOpenCase());
+    result.current.openCase('cases/ieee14.raw');
+    expect(useSessionStore.getState().startFailed).toBeNull();
+    act(() => useSessionStore.getState().setStartFailed('No room.'));
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith('Could not open ieee14.raw', { description: 'No room.' }),
+    );
+    expect(useCaseStore.getState().loadingPath).toBeNull();
+    expect(mutateAsync).not.toHaveBeenCalled();
   });
 
   it('loads nothing for the case that is already open with the same dynamic files', () => {

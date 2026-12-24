@@ -7,11 +7,12 @@
 import { useCallback } from 'react';
 import { useLoadCase } from '@/api/queries';
 import { parseWorkspacePath } from '@/api/types';
-import type { WorkspaceFile, WorkspacePath } from '@/api/types';
+import type { SessionId, WorkspaceFile, WorkspacePath } from '@/api/types';
 import { useCaseStore } from '@/store/case';
 import { useSessionStore } from '@/store/session';
 import { describeError } from '@/lib/describeError';
 import { baseName } from '@/lib/paths';
+import { sessionReady } from '@/lib/sessionReady';
 import { toast } from '@/lib/toast';
 
 type PrimaryFormat = 'xlsx' | 'raw' | 'json' | 'm';
@@ -48,9 +49,12 @@ export interface OpenCase {
  *      so a click does not tear down the PF results, snapshots and disturbance
  *      log just to land back at the same case, and when that file is being
  *      opened at this moment.
- *   3. Dispatch the load mutation and mirror the resolved selection into the
+ *   3. Wait for the session, for a click made before the page has one
+ *      (`sessionReady`): the case reads as loading meanwhile, and of two picks
+ *      the last one counts.
+ *   4. Dispatch the load mutation and mirror the resolved selection into the
  *      case slice once it has loaded.
- *   4. Say which file was opened. A copy of the open case draws the same
+ *   5. Say which file was opened. A copy of the open case draws the same
  *      diagram, and the header that names the loaded case can be scrolled out
  *      of view in the list the row was clicked in, so nothing else on screen
  *      says the click took.
@@ -60,15 +64,13 @@ export interface OpenCase {
  * pass the dynamic files the case was opened with.
  */
 export function useOpenCase(): OpenCase {
-  const sessionId = useSessionStore((s) => s.sessionId);
   const caseSelection = useCaseStore((s) => s.selection);
   const setCase = useCaseStore((s) => s.setCase);
   const loadCase = useLoadCase();
 
   const openCase = useCallback(
     (fileName: string, addfileNames: readonly string[] = []) => {
-      if (!sessionId) return;
-      let primary;
+      let primary: WorkspacePath;
       let addfiles: WorkspacePath[];
       try {
         primary = parseWorkspacePath(fileName);
@@ -94,25 +96,43 @@ export function useOpenCase(): OpenCase {
       // which calls this, is gone the moment it closes. The load goes on without
       // it, and what has to follow it (recording the case, saying why it failed)
       // must not depend on it.
-      loadCase
-        .mutateAsync({
-          sessionId,
-          request: { primary_path: primary, addfiles: addfiles.length > 0 ? addfiles : null },
-        })
-        .then(
-          () => {
-            setCase({ primaryPath: primary, addfiles });
-            toast.success(`Opened ${baseName(primary)}`, {
-              id: OPENED_TOAST_ID,
-              description: 'It is the loaded case now, named at the top of the Project tab.',
-            });
-          },
-          (err: unknown) => {
-            toast.error(`Load failed: ${describeError(err)}`);
-          },
-        );
+      const load = (sessionId: SessionId): Promise<void> =>
+        loadCase
+          .mutateAsync({
+            sessionId,
+            request: { primary_path: primary, addfiles: addfiles.length > 0 ? addfiles : null },
+          })
+          .then(
+            () => {
+              setCase({ primaryPath: primary, addfiles });
+              toast.success(`Opened ${baseName(primary)}`, {
+                id: OPENED_TOAST_ID,
+                description: 'It is the loaded case now, named at the top of the Project tab.',
+              });
+            },
+            (err: unknown) => {
+              toast.error(`Load failed: ${describeError(err)}`);
+            },
+          );
+      const { sessionId, recoveryInProgress } = useSessionStore.getState();
+      if (sessionId !== null && !recoveryInProgress) {
+        void load(sessionId);
+        return;
+      }
+      const cases = useCaseStore.getState();
+      cases.setLoadingPath(primary);
+      /** Another case was picked while this one waited. */
+      const overtaken = () => useCaseStore.getState().loadingPath !== primary;
+      sessionReady().then(
+        (ready) => (overtaken() ? undefined : load(ready)),
+        (err: unknown) => {
+          if (overtaken()) return;
+          cases.setLoadingPath(null);
+          toast.error(`Could not open ${baseName(primary)}`, { description: describeError(err) });
+        },
+      );
     },
-    [sessionId, caseSelection, loadCase, setCase],
+    [caseSelection, loadCase, setCase],
   );
 
   return { openCase, isPending: loadCase.isPending };

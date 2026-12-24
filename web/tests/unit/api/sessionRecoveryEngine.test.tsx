@@ -22,7 +22,7 @@ vi.mock('@/api/client', async () => {
 });
 
 vi.mock('@/lib/toast', () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
 }));
 
 import { startSessionOver, useSessionRecovery } from '@/api/useSessionRecovery';
@@ -46,6 +46,7 @@ const FRESH_SESSION = {
   sessionId: null,
   engine: null,
   previousEngine: null,
+  startFailed: null,
   engines: null,
   recoveryInProgress: false,
   recoveryFailed: false,
@@ -308,14 +309,25 @@ describe('useSessionRecovery: the session after a switch', () => {
     );
   });
 
-  it('a create error with no switch under way leaves the engine alone', async () => {
-    post.mockRejectedValue(new Error('offline'));
+  it('a create error with no switch under way is said, leaves the engine alone, and can be tried again', async () => {
+    // The page used to look ready with no session, and every click on a case did nothing.
+    post.mockRejectedValueOnce(refusal(429, 'max_sessions cap reached (4 active)', '/sessions'));
     renderHook(() => useSessionRecovery(), { wrapper });
 
-    await waitFor(() => expect(post).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    const [title, options] = vi.mocked(toast.error).mock.calls[0]!;
+    expect(title).toBe('TENSA could not start a session');
+    expect(options?.description).toContain('Close another TENSA tab');
     expect(useSessionStore.getState().engine).toBeNull();
-    expect(toast.error).not.toHaveBeenCalled();
+    expect(useSessionStore.getState().startFailed).toContain('as many sessions open');
+    // Nothing asks again by itself.
+    expect(createBodies()).toHaveLength(1);
+
+    post.mockResolvedValueOnce(descriptor('sess-2', 'andes'));
+    act(() => (options?.action as { onClick: () => void }).onClick());
+    await waitFor(() => expect(useSessionStore.getState().sessionId).toBe('sess-2'));
+    expect(createBodies()).toHaveLength(2);
+    expect(toast.dismiss).toHaveBeenCalledTimes(1);
   });
 
   it('a lost session after a switch is recreated with the new engine, and no old case comes back', async () => {
