@@ -158,7 +158,10 @@ class SessionManagerBase:
         """
         if sess is not None and sess.death_reason is not None:
             return SessionExpiredError(sess.death_reason)
-        return SessionExpiredError(f"session {session_id!r} is not active")
+        return SessionExpiredError(
+            f"session {session_id!r} is not active: it was closed, or the server was started "
+            "again. Create a session and load the case again."
+        )
 
     def _require_session(self, session_id: str) -> _Session:
         """Return the live ``_Session`` or raise ``SessionExpiredError``."""

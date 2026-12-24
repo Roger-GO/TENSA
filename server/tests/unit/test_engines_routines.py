@@ -11,10 +11,13 @@ from typing import Any
 import pytest
 
 from tensa.core.errors import AndesAppError, ElementValidationError
+from tensa.engines.analyses import ANALYSES, ENGINE_OPTIONS
 from tensa.engines.ops import ENGINE_NAMES, ENGINE_OPS
 from tensa.engines.routines import (
     ROUTINES,
+    SEQUENCE_CURVES,
     Answer,
+    Cell,
     check_options,
     compare_answers,
     finish,
@@ -96,6 +99,69 @@ def test_rows_are_held_to_their_columns() -> None:
         check_options(item, {"sources": [{"bus": "bus:1"}]})
     with pytest.raises(ElementValidationError, match="order in row 1"):
         check_options(item, {"sources": [{"key": "load:1-1", "order": "five"}]})
+
+
+def test_what_a_study_lacks_is_named_at_once_with_what_to_send() -> None:
+    """Asked one at a time, a study with seven of them takes eight requests to start."""
+    with pytest.raises(ElementValidationError) as refused:
+        check_options(routine("harmonics"), {})
+    said = str(refused.value)
+    for option in routine("harmonics").options:
+        assert (f"{option.name} (" in said) is (option.required and option.default is None)
+    assert "a row holds key, order, percent, angle_deg" in said
+    with pytest.raises(ElementValidationError, match="its options are method, samples"):
+        check_options(routine("stochastic_pflow"), {"load_sigma_pct": 1, "sample": 5})
+
+
+_RELAY = {
+    "key": "branch:1-2-1", "end": "from", "curve": "standard", "pickup_ka": 0.4,
+    "time_multiplier": 0.1,
+}
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"end": None}, "row 1 of relays has no end; a row holds key, end, curve"),
+        ({"end": "left"}, "end in row 1 of relays must be one of from, to, got 'left'"),
+        ({"curve": "inverse"}, "must be one of standard, very, extremely, got 'inverse'"),
+        ({"key": 4}, "key in row 1 of relays must be a text, got 4"),
+        ({"pickup_ka": "much"}, "pickup_ka in row 1 of relays must be a number, got 'much'"),
+    ],
+)
+def test_a_row_that_no_engine_could_read_is_refused(
+    change: dict[str, Any], message: str
+) -> None:
+    given = {"relays": [{**_RELAY, **change}], "fault_bus": "bus:2"}
+    with pytest.raises(ElementValidationError, match=message):
+        check_options(routine("protection"), given)
+
+
+def test_a_cell_that_was_left_out_reads_as_none() -> None:
+    row = {"type": "v", "key": "bus:1", "value": 1.0, "sigma": 0.01, "end": " "}
+    (read,) = check_options(routine("se"), {"measurements": [row]})["measurements"]
+    assert read == {**row, "end": None}
+
+
+def test_every_option_that_names_elements_says_which_kinds() -> None:
+    """A client picks a key from the case by it, and the route refuses another kind."""
+    for item in ANALYSES:
+        own = [option for (_, name), listed in ENGINE_OPTIONS.items() if name == item.routine
+               for option in listed]
+        for option in (*item.options, *own):
+            place = f"{item.routine}.{option.name}"
+            if option.kind in ("key", "keys"):
+                assert option.elements, place
+            for column in option.columns:
+                assert isinstance(column, Cell), place
+                assert column.elements or column.kind != "key", f"{place}.{column.name}"
+
+
+def test_the_curves_of_a_relay_are_the_ones_veragrid_has() -> None:
+    pytest.importorskip("VeraGridEngine")
+    from tensa.engines.veragrid.routines.protection_sequence import _curves
+
+    assert set(SEQUENCE_CURVES) == set(_curves())
 
 
 def test_an_answer_is_held_to_its_shape() -> None:

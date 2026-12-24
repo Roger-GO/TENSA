@@ -46,15 +46,15 @@ export interface StudyCurves {
 export type OptionKind =
   'number' | 'integer' | 'flag' | 'choice' | 'text' | 'key' | 'keys' | 'numbers' | 'rows';
 
+/** A column of the rows an option takes. */
+export type OptionColumn = Omit<Schemas['AnalysisCell'], 'kind'> & { kind: ColumnKind };
+
 /** One thing an analysis can be asked; its field in the form is drawn from it. */
 export type AnalysisOption = Omit<Schemas['AnalysisOption'], 'kind' | 'columns'> & {
   kind: OptionKind;
   /** The columns of a `rows` option. */
   columns: OptionColumn[];
 };
-
-/** A column of the table a `rows` option takes. */
-export type OptionColumn = Omit<Schemas['AnalysisOptionColumn'], 'kind'> & { kind: ColumnKind };
 
 export type AnalysisRowsRequest = Schemas['AnalysisRowsRequest'];
 export type AnalysisRowsResponse = Schemas['AnalysisRowsResponse'];
@@ -160,6 +160,12 @@ export interface RunAnalysisResponse {
   routine: AnalysisRoutine;
   outcomes: AnalysisOutcome[];
   comparisons: AnalysisComparison[];
+}
+
+/** The answers a run that is still going has already. */
+export interface AnalysisSoFar extends RunAnalysisResponse {
+  /** The engines that have not answered yet. */
+  waiting: string[];
 }
 
 export type ExportFormat = Schemas['ExportFormatOut'];

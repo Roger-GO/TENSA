@@ -64,12 +64,15 @@ On Windows the command is the `tensa.exe` in the environment's `Scripts` folder,
 | `create_session` | Creates a session that opens its case in ANDES, or in Sienna if asked, and returns its id |
 | `close_session` | Closes a session and frees its worker process |
 | `load_case` | Loads a case file by its path in the workspace, with optional additional files such as a `.dyr` |
+| `start_blank_system` | Starts an empty system, to build a case element by element |
 | `reload_case` | Returns the case to its pre-setup state, which adding more disturbances after a run needs |
 | `list_analyses` | Lists every analysis with whether the open case has the data for it, what is missing, and the engines that run it |
 | `describe_analysis` | Gives the options of one analysis, those only one engine takes, and its result tables |
 | `analysis_rows` | Makes rows to begin from for a table an analysis asks for (relays, tap changers, line lengths), from what the open case holds |
 | `run_analysis` | Runs one analysis on one engine, or on several and compares their answers |
-| `read_analysis_result` | Reads a part of an earlier answer that was cut for length |
+| `wait_for_analysis` | Waits for an analysis that is still running, and answers when it ends; with `so_far`, shows what the engines that have finished found |
+| `stop_analysis` | Stops one, and answers what it had by then |
+| `read_result` | Reads a part of an earlier answer that was shortened |
 | `list_export_formats` | Lists the file formats a case can be exported to, and the engines that read each |
 | `export_case` | Writes the open case to the workspace in one of those formats |
 | `get_topology` | Lists the buses, lines, transformers, generators, loads, shunts and controllers |
@@ -86,6 +89,7 @@ On Windows the command is the `tensa.exe` in the environment's `Scripts` folder,
 | `get_messages` | Reads what ANDES said while the commands ran: warnings and errors by default |
 | `run_eig` | Runs the small-signal eigenvalue analysis, after a converged power flow |
 | `get_keys` | Lists the key of every element (`bus:7`, `gen:1-1`), which names it the same way in every engine |
+| `describe_element` | Lists the parameters of a model that can be added, and which are required |
 | `add_element` | Adds an element to the loaded case before the first run; a Sienna session adds a load or a shunt |
 | `edit_element` | Changes parameters of one element; a Sienna session edits a load, a shunt, a generator's output and voltage, and whether a branch is in service |
 | `delete_element` | Deletes an element, with what depends on it if asked; a Sienna session deletes a load or a shunt |
@@ -103,11 +107,15 @@ On Windows the command is the `tensa.exe` in the environment's `Scripts` folder,
 The server tells the client the usual order itself:
 
 1. `list_workspace_files` (or `list_examples` and `add_example` to put an [example case](examples.md) in the workspace), then `create_session`, then `load_case`.
-2. `list_analyses` for what the case can be used for and which engines run it, then `run_analysis` on one engine or several. With several, the answer holds each engine's result and the comparison. The open case stays as it is, so the assistant can edit it and run again.
+2. `list_analyses` for what the case can be used for and which engines run it, then `run_analysis` on one engine or several. With several, the answer holds each engine's result and the comparison. The open case stays as it is, so the assistant can edit it and run again. A run that takes longer than 45 seconds is answered while it goes on, and `wait_for_analysis` or `stop_analysis` follows.
 3. `export_case` if the case is wanted in another engine's format.
 4. `close_session` when done.
 
 The tools `run_pflow`, `run_tds`, `run_eig` and `run_dispatch` run in the engine that holds the case instead. Disturbances for them come from `add_fault`, `add_toggle` or `add_alter`, before the first run. Each of these tools says which engines have it, and one the session's engine lacks is refused with a message that names those that do ([Engines](engines.md)).
+
+No answer is longer than about 40,000 characters. A longer one comes shortened: its `cut` names each place that was, with the full length, and `read_result` reads any of them. The last eight answers are kept.
+
+An assistant can think, or wait for you, longer than the few minutes the server keeps an unused session. The MCP server therefore keeps the sessions it created open for an hour after their last use.
 
 After the first of those runs the session is committed, so `reload_case` comes before any further disturbance. A run that converged can still carry a warning, so after an odd result an assistant should call `get_messages`. The private server that `--workspace` starts keeps the default limit of four sessions, so close the ones you no longer need.
 
@@ -120,6 +128,7 @@ A prompt only needs to name the case and the question, for example: "Load `ieee1
 - Send `Content-Type: application/json` with every JSON body, or the answer is a 422.
 - Case paths are relative to the workspace, and an absolute path is refused.
 - Follow `recovery` in an error document. It says in a machine-readable form what to do: reload the case, run a power flow first, retry.
+- Read what an analysis takes from `GET .../analyses`: the options, which of them are needed, their units and choices, the kinds of element each names, and the first keys of the case. A request that cannot run is refused before any engine starts, with what to send instead.
 - Prefer the batch `POST .../tds` to the WebSocket stream unless you need the data while the run goes. It returns everything in one response.
 - A converged run can carry warnings. `GET .../messages?level=warning` shows them.
 - Disturbances and element edits are refused once a run has committed the case. Reload first.

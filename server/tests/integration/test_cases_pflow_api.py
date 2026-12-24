@@ -673,6 +673,20 @@ async def test_operating_point_after_pflow_matches_pflow(
 
 
 @pytest.mark.integration
+async def test_operating_point_before_any_run_says_there_is_none(
+    app_workspace: tuple[httpx.AsyncClient, Path],
+) -> None:
+    """Before setup the buses have no values: that is an answer, not a server error."""
+    client, _ws = app_workspace
+    sid = await _create_session(client)
+    await client.post(f"/api/sessions/{sid}/case", json={"primary_path": "ieee14.raw"})
+    resp = await client.get(f"/api/sessions/{sid}/operating-point")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["converged"] is False
+    assert resp.json()["bus_voltages"] == {}
+
+
+@pytest.mark.integration
 async def test_operating_point_before_load_returns_409(
     app_workspace: tuple[httpx.AsyncClient, Path],
 ) -> None:

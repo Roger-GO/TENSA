@@ -118,6 +118,7 @@ const BUCKET_OF: Readonly<Record<string, ElementBucket>> = {
   transformer: 'Transformers',
   generator: 'Generators',
   load: 'Loads',
+  shunt: 'Shunts',
 };
 
 /**

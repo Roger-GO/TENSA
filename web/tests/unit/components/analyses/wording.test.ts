@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AnalysisReadiness } from '@/api/analysisTypes';
 import { inFormWords } from '@/components/analyses/wording';
-import { CONTINGENCY, engineOf, option, rowColumn } from '../../helpers/analyses';
+import { CONTINGENCY, engineOf, option, cell } from '../../helpers/analyses';
 
 const ANALYSIS: AnalysisReadiness = {
   ...CONTINGENCY,
@@ -15,8 +15,8 @@ const ANALYSIS: AnalysisReadiness = {
     option('losses', 'Approximate the losses', 'flag'),
     option('relays', 'Relays', 'rows', {
       columns: [
-        rowColumn('pickup_ka', 'Pickup current', 'number', { unit: 'kA' }),
-        rowColumn('end', 'Branch end', 'text', {
+        cell('pickup_ka', 'Pickup current', 'number', { unit: 'kA' }),
+        cell('end', 'Branch end', 'text', {
           choices: ['from', 'to'],
           choice_labels: { from: 'From', to: 'To' },
         }),

@@ -160,6 +160,10 @@ session of each without a case, so that its packages load while the user fills i
 It answers at once with `started` and `not_started` (the reason by engine). A run needs no
 such call before it, and the page makes it a second after an engine is chosen.
 
+`GET /sessions/{id}/analyses/{routine}/so-far` answers, while a run goes, the outcomes of the
+engines that are done, their `comparisons` and the engines in `waiting`. The `progress` of the
+run's job moves with each engine. After the run it is a 404: the request has the whole answer.
+
 ## 7. Worker ops of the analysis engines
 
 Both answer `load_exchange`, `list_keys`, `run_pflow`, `run_dcpf`, `run_opf`,

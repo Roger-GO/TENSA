@@ -13,6 +13,7 @@ import math
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal, Protocol, cast
 
 from fastapi import HTTPException, status
@@ -376,7 +377,7 @@ def _andes_spec(
         return [{"kind": "toggle", "model": model, "dev_idx": idx, "t": disturbance.t}]
     if disturbance.kind == "load_step":
         return _andes_load_step(disturbance, model, idx, load_model, voltages)
-    if disturbance.kind == "set" and disturbance.param == "u":
+    if disturbance.kind == "set" and disturbance.param in ("u", "in_service"):
         # A status changes by the engine's own switch, which brings what hangs on it along.
         return [{"kind": "toggle", "model": model, "dev_idx": idx, "t": disturbance.t}]
     return [
@@ -465,6 +466,24 @@ def _run_status(payload: Any) -> Literal["completed", "aborted", "failed"]:
         if payload.get("completed") is False or payload.get("converged") is False:
             return "failed"
     return "completed"
+
+
+def _why_it_ended(payload: Any, outcome: str, t_end: float) -> list[str]:
+    """What to say of a time-domain run that did not go as asked, in its notes."""
+    if outcome == "completed" or not isinstance(payload, dict):
+        return []
+    at = float(payload.get("final_t") or 0.0)
+    if outcome == "aborted":
+        return [f"The run was stopped at t = {at:g} s of the {t_end:g} s asked for."]
+    said = payload.get("message") or payload.get("error")
+    if said:
+        return [str(said)]
+    if at >= t_end * (1 - 1e-9):
+        return [
+            f"The run reached t = {at:g} s, but it did not start at rest: the dynamic models "
+            "could not be initialised on the power flow, so its values cannot be relied on."
+        ]
+    return [f"The solver did not converge: the run ended at t = {at:g} s of the {t_end:g} s asked for."]
 
 
 def _versions(engine: str, payload: Any) -> dict[str, str]:
@@ -603,7 +622,11 @@ def case_files(
             else source.get("on_unsupported") or "refuse"
         )
     arguments.update(path=path, addfiles=addfiles or None)
-    mark = "|".join([fingerprint, path, *addfiles, str(arguments.get("on_unsupported", ""))])
+    # Every exchange has a folder of its own, so its files are known by their names: what
+    # they hold is what the fingerprint is of.
+    written = Path(exchange["raw"]).parent
+    known = [Path(item).name if Path(item).parent == written else item for item in (path, *addfiles)]
+    mark = "|".join([fingerprint, *known, str(arguments.get("on_unsupported", ""))])
     return _CaseFiles("load_case", arguments, mark, native is None)
 
 
@@ -638,6 +661,7 @@ async def load_side_case(
             side.notes = [*(str(note) for note in exchange.get(wrote, [])), *side.notes]
         side.names = await _names_of_side(manager, home_id, engine, files, exchange, side)
         side.loaded = files.mark
+        side.folder = str(Path(exchange["raw"]).parent)
     return list(side.notes)
 
 
@@ -863,11 +887,13 @@ async def _document_for_run(
         book = None
         if engine == "andes":
             book = _key_book([KeyEntrySchema.model_validate(entry) for entry in keys])
+        outcome = _run_status(payload)
+        notes.extend(_why_it_ended(payload, outcome, float(request.options["t_end"])))
         document, skipped, document_notes = tds_document(
             traces,
             engine=block,
             study=study,
-            status=_run_status(payload),
+            status=outcome,
             key_book=book,
         )
         notes.extend(document_notes)
@@ -960,6 +986,7 @@ async def run_on_engine(
             raise unavailable
         side = await manager.side_session(home_id, engine)
         async with side.lock:
+            await manager.forget_stop(side.session_id)
             if spends_system:
                 side.loaded = None
             try:

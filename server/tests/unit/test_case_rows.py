@@ -97,7 +97,7 @@ def test_a_conductor_table_has_every_voltage_of_the_lines(document: CaseDocument
 @pytest.mark.parametrize(
     ("name", "option", "keys", "message"),
     [
-        ("protection", "relays", ["bus:1"], "bus:1 is not a line or a transformer"),
+        ("protection", "relays", ["bus:1"], "it takes a line or a transformer"),
         ("protection", "nothing", None, "no option 'nothing'"),
         ("se", "measurements", None, "no rows to give"),
     ],
@@ -134,9 +134,9 @@ def test_the_rows_are_ones_the_study_takes(
 @pytest.mark.parametrize(("name", "option"), ALL_OPTIONS, ids=lambda one: getattr(one, "name", one))
 def test_a_key_says_what_it_can_name(name: str, option: Option) -> None:
     """A form offers the elements a field is for, so every key has to say which they are."""
-    assert (option.kind in ("key", "keys")) <= bool(option.of), f"{name}: {option.name}"
+    assert (option.kind in ("key", "keys")) <= bool(option.elements), f"{name}: {option.name}"
     for column in option.columns:
-        assert (column.kind == "key") <= bool(column.of), f"{name}: {option.name}.{column.name}"
+        assert (column.kind == "key") <= bool(column.elements), f"{name}: {option.name}.{column.name}"
 
 
 @pytest.mark.parametrize(("name", "option"), ALL_OPTIONS, ids=lambda one: getattr(one, "name", one))

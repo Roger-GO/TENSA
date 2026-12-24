@@ -14,6 +14,7 @@ import { create } from 'zustand';
 import type {
   AnalysisReadiness,
   AnalysisRoutine,
+  AnalysisSoFar,
   RunAnalysisRequest,
   RunAnalysisResponse,
 } from '@/api/analysisTypes';
@@ -21,6 +22,8 @@ import type { OptionDraft } from '@/components/analyses/options';
 import { useLayoutStore } from '@/store/layout';
 
 export interface AnalysisRun {
+  /** Tells this run from another of the same analysis. */
+  id: number;
   request: RunAnalysisRequest;
   response: RunAnalysisResponse;
   /**
@@ -28,6 +31,8 @@ export interface AnalysisRun {
    * curve of its answer is. Null when the list had not arrived.
    */
   analysis: AnalysisReadiness | null;
+  /** The engines that have not answered yet, of a run that is still going. */
+  waiting: string[];
   /** When the answer arrived, in ms since the epoch. */
   at: number;
   /** True once the case was edited after the run. */
@@ -105,6 +110,21 @@ function afterStop(response: RunAnalysisResponse): RunAnalysisResponse {
 
 let lastRunId = 0;
 
+/**
+ * `runs` with the answer of one of them, and what the panel shows: a run opens on its
+ * first answer, and what comes of it after that leaves the panel where the user has it.
+ */
+function withRun(
+  state: Pick<AnalysesState, 'runs' | 'shown'>,
+  run: Omit<AnalysisRun, 'at'>,
+): Pick<AnalysesState, 'runs' | 'shown'> {
+  const { routine } = run.request;
+  return {
+    runs: { ...state.runs, [routine]: { ...run, at: Date.now() } },
+    shown: state.runs[routine]?.id === run.id ? state.shown : routine,
+  };
+}
+
 export interface AnalysesState {
   /** The analysis picked in the Analysis tab. */
   routine: AnalysisRoutine;
@@ -121,6 +141,13 @@ export interface AnalysesState {
   begin: (request: RunAnalysisRequest, sessionId: string | null) => number;
   /** The server took the stop of the run of an analysis. */
   stopped: (routine: AnalysisRoutine) => void;
+  /** What run `id` has while engines are still at work, unless it is no longer going. */
+  soFar: (
+    id: number,
+    request: RunAnalysisRequest,
+    answer: AnalysisSoFar,
+    analysis?: AnalysisReadiness | null,
+  ) => void;
   /**
    * The run `id` ended, in an answer or an error. One that is no longer the run of its
    * analysis (the case was closed, the session replaced) changes nothing.
@@ -190,6 +217,14 @@ export const useAnalysesStore = create<AnalysesState>((set, get) => ({
         ? { activity: { ...s.activity, [routine]: { ...activity, stopped: true } } }
         : s;
     }),
+  soFar: (id, request, { waiting, ...response }, analysis = null) =>
+    set((s) => {
+      const running = s.activity[request.routine];
+      if (running?.state !== 'running' || running.id !== id) return s;
+      // One that was stopped says how each engine ended when all of it is there.
+      if (running.stopped || response.outcomes.length === 0) return s;
+      return withRun(s, { id, request, response, analysis, waiting, stale: running.stale });
+    }),
   end: (id, request, answer, analysis = null) => {
     const { routine } = request;
     const running = get().activity[routine];
@@ -200,6 +235,13 @@ export const useAnalysesStore = create<AnalysesState>((set, get) => ({
           ...s.activity,
           [routine]: running.stopped ? { state: 'stopped' } : { state: 'failed', error: answer },
         },
+        // Nothing more comes of what it had.
+        runs: Object.fromEntries(
+          Object.entries(s.runs).map(([name, run]) => [
+            name,
+            run?.id === id ? { ...run, waiting: [] } : run,
+          ]),
+        ),
       }));
       return;
     }
@@ -222,20 +264,26 @@ export const useAnalysesStore = create<AnalysesState>((set, get) => ({
       },
     }));
     if (nothing) return;
-    get().setRun(request, result, analysis, running.stale);
+    set((s) =>
+      withRun(s, {
+        id,
+        request,
+        response: result,
+        analysis,
+        waiting: [],
+        stale: running.stale,
+      }),
+    );
   },
   answered: { sessionId: null, engines: [] },
   runs: {},
   shown: null,
   show: (routine) => set({ shown: routine }),
-  setRun: (request, response, analysis = null, stale = false) =>
-    set((s) => ({
-      runs: {
-        ...s.runs,
-        [request.routine]: { request, response, analysis, at: Date.now(), stale },
-      },
-      shown: request.routine,
-    })),
+  setRun: (request, response, analysis = null, stale = false) => {
+    lastRunId += 1;
+    const id = lastRunId;
+    set((s) => withRun(s, { id, request, response, analysis, waiting: [], stale }));
+  },
   markStale: () =>
     set((s) => ({
       runs: Object.fromEntries(

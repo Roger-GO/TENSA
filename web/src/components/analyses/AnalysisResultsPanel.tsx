@@ -256,7 +256,13 @@ export function AnalysisResultsPanel() {
         ) : (
           <h2 className="text-foreground font-semibold">{runLabel(run, routine)}</h2>
         )}
-        <span className="text-muted-foreground">Ran {new Date(run.at).toLocaleString()}</span>
+        {run.waiting.length > 0 ? (
+          <span role="status" data-testid="analysis-waiting" className="text-muted-foreground">
+            Still running: {run.waiting.map(engineLabel).join(', ')}
+          </span>
+        ) : (
+          <span className="text-muted-foreground">Ran {new Date(run.at).toLocaleString()}</span>
+        )}
         {run.stale ? (
           <span className="text-danger" data-testid="analysis-stale">
             The case was edited after this run
@@ -272,7 +278,7 @@ export function AnalysisResultsPanel() {
           Run again
         </Button>
       </header>
-      <EngineResults key={`${routine}:${run.at}`} routine={routine} run={run} />
+      <EngineResults key={`${routine}:${run.id}`} routine={routine} run={run} />
     </section>
   );
 }

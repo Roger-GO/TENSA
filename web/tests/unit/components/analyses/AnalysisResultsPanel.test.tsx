@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AnalysisOutcome, RunAnalysisRequest } from '@/api/analysisTypes';
 import type { DocumentComparison } from '@/api/analysisTypes';
@@ -78,9 +78,11 @@ function seed(run: AnalysisRun | null) {
 
 function runWith(outcomes: AnalysisOutcome[], comparisons: DocumentComparison[] = []): AnalysisRun {
   return {
+    id: 1,
     request,
     response: { routine: 'pflow', outcomes, comparisons },
     analysis: null,
+    waiting: [],
     at: 1_700_000_000_000,
     stale: false,
   };
@@ -97,6 +99,25 @@ describe('AnalysisResultsPanel', () => {
     render(<AnalysisResultsPanel />);
     fireEvent.click(screen.getByRole('button', { name: 'Run an analysis' }));
     expect(useLayoutStore.getState().rightSidebarTab).toBe('analysis');
+  });
+
+  it('names the engines still at work, and keeps the picked engine as others answer', () => {
+    const early = { ...runWith([outcome('andes'), outcome('veragrid')]), waiting: ['sienna'] };
+    seed(early);
+    render(<AnalysisResultsPanel />);
+    expect(screen.getByTestId('analysis-waiting').textContent).toBe('Still running: Sienna');
+    expect(screen.queryByText(/^Ran /)).toBeNull();
+    fireEvent.click(screen.getByTestId('analysis-engine-tab-veragrid'));
+    act(() =>
+      seed({
+        ...runWith([outcome('andes'), outcome('sienna'), outcome('veragrid')]),
+        at: early.at + 5000,
+      }),
+    );
+    expect(screen.queryByTestId('analysis-waiting')).toBeNull();
+    expect(screen.getByTestId('analysis-engine-tab-veragrid').getAttribute('data-state')).toBe(
+      'active',
+    );
   });
 
   it('shows the run header, stale warning, tables in degrees, and Run again', () => {

@@ -15,7 +15,7 @@ import {
   PFLOW,
   SERIES,
   THREE_PHASE,
-  rowColumn,
+  cell,
   UNBALANCED,
   engineOf,
   option,
@@ -108,7 +108,7 @@ describe('the words of the form', () => {
   });
 
   it('reads pasted rows with tabs or commas, a flag as a word or a digit', () => {
-    const columns = [...THREE_PHASE.options[0]!.columns.slice(0, 2), rowColumn('on', 'On', 'flag')];
+    const columns = [...THREE_PHASE.options[0]!.columns.slice(0, 2), cell('on', 'On', 'flag')];
     expect(pastedRows('load:3-1\t0.5\ttrue\r\n\nload:4-1, 0.4, 0\n', columns)).toEqual([
       { key: 'load:3-1', a: '0.5', on: true },
       { key: 'load:4-1', a: '0.4', on: false },
@@ -145,6 +145,7 @@ describe('groupedAnalyses', () => {
       'Faults',
       'Voltage stability',
       'Security',
+      'Protection',
     ]);
   });
 

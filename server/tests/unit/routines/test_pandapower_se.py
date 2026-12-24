@@ -229,7 +229,7 @@ def test_the_case_is_left_as_it_was(small: Any) -> None:
     ({"type": "power"}, "type in row 1 of measurements must be one of v, angle"),
     ({"key": "bus:9"}, "names 'bus:9', which is not a bus"),
     ({"end": "from"}, "end in row 1 of measurements must be left out for a bus"),
-    ({"value": None}, "value in row 1"),
+    ({"value": None}, "row 1 of measurements has no value"),
     ({"sigma": 0.0}, "sigma in row 1 of measurements must be greater than zero"),
     ({"key": "bus:5"}, "row 1 of measurements is at bus:5, which is not supplied"),
     ({"type": "p_flow", "key": "branch:9-9-1", "end": "to"}, "which is not a branch"),

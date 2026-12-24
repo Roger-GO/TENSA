@@ -31,34 +31,12 @@ export function option(
     choices: [],
     help: '',
     columns: [],
-    of: [],
+    elements: [],
     typical: null,
     choice_labels: {},
     case_choices: [],
     from_case: '',
     rows_of: [],
-    ...more,
-  };
-}
-
-/** A column of the table a `rows` option takes. */
-export function rowColumn(
-  name: string,
-  label: string,
-  kind: OptionColumn['kind'] = 'number',
-  more: Partial<OptionColumn> = {},
-): OptionColumn {
-  return {
-    name,
-    label,
-    kind,
-    unit: '',
-    required: false,
-    of: [],
-    choices: [],
-    choice_labels: {},
-    typical: null,
-    help: '',
     ...more,
   };
 }
@@ -70,6 +48,28 @@ export function column(
   unit = '',
 ): StudyColumn {
   return { name, label, kind, unit };
+}
+
+/** A column of the rows an option takes. */
+export function cell(
+  name: string,
+  label: string,
+  kind: OptionColumn['kind'] = 'number',
+  more: Partial<OptionColumn> = {},
+): OptionColumn {
+  return {
+    name,
+    label,
+    kind,
+    unit: '',
+    required: true,
+    choices: [],
+    elements: [],
+    choice_labels: {},
+    typical: null,
+    help: '',
+    ...more,
+  };
 }
 
 export function engineOf(engine: string, more: Partial<AnalysisEngine> = {}): AnalysisEngine {
@@ -95,6 +95,8 @@ function analysis(
     missing: [],
     comparable: true,
     options: [],
+    takes: [],
+    result: '',
     engines,
     summary: [],
     tables: [],
@@ -136,6 +138,7 @@ export const TDS = analysis(
   [engineOf('andes'), engineOf('sienna')],
   {
     study: false,
+    takes: ['load_model', 'disturbances'],
     options: [
       option('tf', 'End time', 'number', { unit: 's', default: 10, minimum: 0 }),
       option('h', 'Step', 'number', { unit: 's', default: 1 / 120, minimum: 0 }),
@@ -213,10 +216,28 @@ export const THREE_PHASE = analysis(
         required: true,
         help: 'The part of a load on each phase. A load not listed is balanced.',
         columns: [
-          rowColumn('key', 'Load', 'key', { required: true, of: ['load'] }),
-          rowColumn('a', 'Phase a', 'number', { required: true }),
-          rowColumn('b', 'Phase b', 'number', { required: true }),
-          rowColumn('c', 'Phase c', 'number', { required: true }),
+          cell('key', 'Load', 'key', { elements: ['load'] }),
+          cell('a', 'Phase a'),
+          cell('b', 'Phase b'),
+          cell('c', 'Phase c'),
+        ],
+      }),
+    ],
+  },
+);
+
+export const PROTECTION = analysis(
+  'protection',
+  'Overcurrent protection',
+  'Protection',
+  [engineOf('pandapower')],
+  {
+    options: [
+      option('relays', 'Relays', 'rows', {
+        required: true,
+        columns: [
+          cell('key', 'Branch', 'key', { elements: ['line', 'transformer'] }),
+          cell('end', 'Branch end', 'text', { choices: ['from', 'to'] }),
         ],
       }),
     ],
@@ -261,6 +282,7 @@ export const ANALYSES = [
   UNBALANCED,
   CPF,
   CONTINGENCY,
+  PROTECTION,
 ] as const satisfies readonly AnalysisReadiness[];
 
 function entry(

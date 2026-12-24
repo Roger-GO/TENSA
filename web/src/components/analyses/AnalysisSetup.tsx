@@ -38,7 +38,6 @@ import {
 import { RunFooter } from './RunFooter';
 import { RunFooterContext } from './runFooterContext';
 import { RunStatus } from './RunStatus';
-import { TAKES_DISTURBANCES, TAKES_LOAD_MODEL } from './special';
 import { neutralDisturbances } from './studyDisturbances';
 import { inFormWords } from './wording';
 import { TOLERANCE_FIELDS, readTolerances } from './tolerances';
@@ -153,7 +152,7 @@ function GenericSetup({
 
   const elements = useElementsByKey();
   const compares = engines.length > 1 && analysis.comparable && !analysis.study;
-  const takesDisturbances = TAKES_DISTURBANCES.has(routine);
+  const takesDisturbances = analysis.takes.includes('disturbances');
   const hasCaseEvents = (topology?.events ?? []).length > 0;
 
   const chosenEngines = analysis.engines.filter((entry) => engines.includes(entry.engine));
@@ -220,7 +219,7 @@ function GenericSetup({
           .filter((entry) => Object.keys(entry.values).length > 0)
           .map((entry) => [entry.engine, entry.values]),
       ),
-      load_model: TAKES_LOAD_MODEL.has(routine) ? form.loadModel : null,
+      load_model: analysis.takes.includes('load_model') ? form.loadModel : null,
       disturbances: neutral.disturbances,
       tolerances: tolerances.values,
     };
@@ -255,7 +254,7 @@ function GenericSetup({
         engines={chosenEngines}
         onChange={(options) => setForm(routine, { options })}
       />
-      {TAKES_LOAD_MODEL.has(routine) ? (
+      {analysis.takes.includes('load_model') ? (
         <Field id={loadModelId} label="Load model">
           <select
             id={loadModelId}

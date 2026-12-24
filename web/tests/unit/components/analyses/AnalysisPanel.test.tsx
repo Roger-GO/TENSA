@@ -124,7 +124,7 @@ describe('the list', () => {
   it('groups the analyses and says which ones the case is ready for', async () => {
     renderPanel();
     await screen.findByTestId('analysis-option-contingency');
-    expect(screen.getByText('6 of 7 ready for this case')).toBeInTheDocument();
+    expect(screen.getByText('7 of 8 ready for this case')).toBeInTheDocument();
     const faults = screen.getByRole('group', { name: 'Faults' });
     expect(within(faults).getByRole('option')).toHaveTextContent('Needs machine impedance');
     expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Power flow');
@@ -471,7 +471,6 @@ describe('the options', () => {
           option('line_x0_x1', 'Lines, X0/X1', 'number', usual),
           option('from_area', 'From area', 'integer', {
             required: true,
-            of: ['area'],
             case_choices: [{ value: 2, label: 'Area 2: 5 buses, 100 MW of load' }],
           }),
         ],
@@ -489,6 +488,18 @@ describe('the options', () => {
     );
     await user.click(runButton());
     expect(sent().options).toEqual({ line_r0_r1: 3, line_x0_x1: 3, from_area: 2 });
+  });
+
+  it('offers the choices of a column and the kinds of element it names', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await pick('protection');
+    await user.click(screen.getByRole('button', { name: 'Add a row' }));
+    await user.selectOptions(screen.getByLabelText(/^Branch end/), 'to');
+    await user.click(screen.getByRole('combobox', { name: /^Branch/ }));
+    const offered = screen.getAllByRole('option').map((entry) => entry.textContent);
+    expect(offered.some((text) => text?.startsWith('branch:'))).toBe(true);
+    expect(offered.some((text) => /^(bus|load|gen):/.test(text ?? ''))).toBe(false);
   });
 
   it('keeps what was typed while another analysis is looked at', async () => {

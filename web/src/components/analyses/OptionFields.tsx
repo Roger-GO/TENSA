@@ -217,7 +217,7 @@ export function OptionField({
           id={id}
           label={option.label}
           elements={elements}
-          of={option.of}
+          kinds={option.elements}
           value={value}
           multiple={option.kind === 'keys'}
           invalid={shownError !== undefined}

@@ -15,18 +15,22 @@ version 2 of the ``mcp`` SDK and on 1.x (see :func:`_new_server`).
 from __future__ import annotations
 
 import atexit
+import functools
 import http.client
 import json
 import re
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
 from collections import OrderedDict
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from tensa import __version__
@@ -35,6 +39,102 @@ if TYPE_CHECKING:
     from mcp.server.mcpserver import MCPServer
 
 _BASE_URL = "http://127.0.0.1:8000"
+
+#: What a refusal of the HTTP API asks for next, in the tools of this server.
+_NEXT_STEP = {
+    "load-case": "Open a case with load_case, or start one with start_blank_system.",
+    "reload-case": "Call reload_case, then try again.",
+    "run-pflow": "Call run_pflow first.",
+    "add-measurements": (
+        "Give the session measurements first (list_api with search 'measurements' has the route)."
+    ),
+    "wait-for-job": (
+        "Another command of this session runs: try again when it has ended, or stop it "
+        "(stop_analysis for an analysis; list_api with search 'jobs' for any other)."
+    ),
+    "wait-for-sweep": "A sweep of this session runs: try again when it has ended.",
+    "retry": "Try again.",
+}
+_PROBLEM_FIELDS = frozenset({"type", "title", "status", "detail", "instance", "recovery"})
+_MOST_PROBLEM = 4000
+
+
+class _KeptOpen:
+    """The sessions this program created, kept from closing while the agent thinks.
+
+    The server closes a session no request names for a few minutes, which a browser's page
+    never lets happen. An agent can take longer than that over one answer, or wait for its
+    user, and would find its case gone. A session no tool was used on for an hour is left to
+    the server's rule.
+    """
+
+    EVERY_S = 45.0
+    AT_MOST_S = 3600.0
+
+    def __init__(self) -> None:
+        self._used: dict[str, float] = {}
+        self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
+
+    def add(self, session_id: Any) -> None:
+        with self._lock:
+            self._used[str(session_id)] = time.monotonic()
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._keep, name="sessions", daemon=True)
+                self._thread.start()
+
+    def drop(self, session_id: str) -> None:
+        with self._lock:
+            self._used.pop(session_id, None)
+
+    def touch(self, path: str) -> None:
+        """Note that a tool named the session of ``path``."""
+        parts = path.split("/")
+        with self._lock:
+            if len(parts) > 2 and parts[1] == "sessions" and parts[2] in self._used:
+                self._used[parts[2]] = time.monotonic()
+
+    def look(self) -> None:
+        """Ask the server for each session once, which is what keeps it open."""
+        now = time.monotonic()
+        with self._lock:
+            self._used = {
+                name: used for name, used in self._used.items() if now - used < self.AT_MOST_S
+            }
+            names = list(self._used)
+        for name in names:
+            request = urllib.request.Request(f"{_BASE_URL}/api/sessions/{name}")
+            try:
+                with urllib.request.urlopen(request, timeout=30):
+                    pass
+            except urllib.error.HTTPError as exc:
+                if exc.code == 404:
+                    self.drop(name)
+            except (OSError, http.client.HTTPException):
+                # The server is away; the next tool call is what tells the agent.
+                continue
+
+    def _keep(self) -> None:
+        while True:
+            time.sleep(self.EVERY_S)
+            self.look()
+
+
+_KEPT_OPEN = _KeptOpen()
+
+
+def _problem_text(problem: dict[str, Any], status: int) -> str:
+    """A refusal as the agent reads it: what is wrong, all the server says about it (what
+    the case lacks, what depends on an element), and the next step."""
+    text = f"{problem.get('title', 'API error')} ({status}): {problem.get('detail') or ''}"
+    more = {name: value for name, value in problem.items() if name not in _PROBLEM_FIELDS and value}
+    if more:
+        told = json.dumps(more, ensure_ascii=False)
+        text += " " + (told if len(told) <= _MOST_PROBLEM else told[:_MOST_PROBLEM] + "...")
+    recovery = (problem.get("recovery") or {}).get("kind")
+    if recovery:
+        text += f" Recovery: {recovery}. {_NEXT_STEP.get(recovery, '')}".rstrip()
+    return text
 
 
 def _api(
@@ -46,6 +146,7 @@ def _api(
 ) -> Any:
     """Call the TENSA HTTP API; raise a readable error on ProblemDetails, and when the
     server does not answer."""
+    _KEPT_OPEN.touch(path)
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(
         f"{_BASE_URL}{root}{path}",
@@ -61,11 +162,7 @@ def _api(
             problem = json.loads(e.read())
         except Exception:
             problem = {"title": e.reason}
-        recovery = (problem.get("recovery") or {}).get("kind")
-        hint = f" Recovery: {recovery}." if recovery else ""
-        raise _ToolError(
-            f"{problem.get('title', 'API error')} ({e.code}): {problem.get('detail', '')}{hint}"
-        ) from None
+        raise _ToolError(_problem_text(problem, e.code)) from None
     except OSError as e:
         # Refused, reset, or no answer within the timeout.
         raise _ToolError(
@@ -86,15 +183,19 @@ _INSTRUCTIONS = (
     "Tools for TENSA, a power-system platform that runs several engines: ANDES, Sienna, "
     "pandapower and VeraGrid. Typical flow: list_workspace_files (list_examples and "
     "add_example put a ready-made case in the workspace first) -> create_session -> "
-    "load_case -> list_analyses -> run_analysis -> close_session. list_analyses says what "
+    "load_case (or start_blank_system and add_element) -> list_analyses -> describe_analysis "
+    "-> run_analysis -> close_session. list_analyses says what "
     "can be calculated from the case as it stands, what is missing for the rest, and which "
     "engines do each analysis; list_engines says why an engine is not available. run_analysis runs one on one engine or on several at once "
     "and compares their answers; it leaves the open case alone, so editing goes on after "
-    "it. A session is opened with ANDES or Sienna, which hold the case; the other engines "
+    "it. A run that takes long answers with its result_id while it goes on: "
+    "wait_for_analysis waits for it and stop_analysis ends it. An answer too long to read "
+    "at once comes shortened: its 'cut' names what was left out and read_result reads it. A session is opened with ANDES or Sienna, which hold the case; the other engines "
     "get it translated when they run an analysis. The tools run_pflow, run_tds, run_eig "
     "and run_dispatch act on the session's own engine instead: after the first run the "
     "session is 'setup', and reload_case comes before adding more disturbances or "
-    "elements. list_api and call_api reach the rest of TENSA's HTTP API."
+    "elements. Elements are named by keys (get_keys) in analyses, and by model "
+    "and idx (get_topology) in the tools that edit. list_api and call_api reach the rest of TENSA's HTTP API."
 )
 
 
@@ -135,7 +236,184 @@ def _new_server() -> tuple[MCPServer, type[Exception]]:
 mcp, _ToolError = _new_server()
 
 
+# The most seconds an analysis is waited for: a little over the server's own limit, which
+# then answers with what happened.
+_ANALYSIS_WAIT = 6 * 3600 + 60
+
+# The answers that were too long to give whole, and those of the last analyses, for
+# ``read_result``.
+_RESULTS: OrderedDict[str, Any] = OrderedDict()
+_RESULTS_LOCK = threading.Lock()
+_MOST_RESULTS = 8
+
+# The most characters of JSON in one answer. Agent runtimes cut or refuse a longer one,
+# and what is lost there cannot be read again.
+_MOST_CHARACTERS = 40_000
+_ROWS = 200
+# A dictionary with more names than this is a table (a line for each element), not a record.
+_RECORD_FIELDS = 60
+_MOST_TEXT = 4000
+# The most places ``cut`` names one by one.
+_MOST_CUTS = 40
+
+
+def _keep(answer: Any, result_id: str | None = None) -> str:
+    """Hold an answer for ``read_result``, and say by which name."""
+    name = result_id or uuid.uuid4().hex[:12]
+    with _RESULTS_LOCK:
+        _RESULTS[name] = answer
+        _RESULTS.move_to_end(name)
+        while len(_RESULTS) > _MOST_RESULTS:
+            _RESULTS.popitem(last=False)
+    return name
+
+
+def _kept(result_id: str) -> Any:
+    """The whole answer that was held under ``result_id``."""
+    with _RESULTS_LOCK:
+        if result_id in _RESULTS:
+            return _RESULTS[result_id]
+    raise _ToolError(
+        f"no result {result_id!r}: the last {_MOST_RESULTS} are kept; ask for it again "
+        "(run the analysis again)"
+    )
+
+
+def _place(value: Any, path: str) -> Any:
+    """What an answer holds at ``path``."""
+    read = 0
+    for step in re.finditer(r'\.?([^.\[\]]+)|\[(\d+)\]|\[("(?:[^"\\]|\\.)*")\]', path):
+        if step.start() != read:
+            break
+        read = step.end()
+        name, index, quoted = step.groups()
+        try:
+            if index is not None:
+                value = value[int(index)]
+            else:
+                value = value[json.loads(quoted) if quoted is not None else name]
+        except (KeyError, IndexError, TypeError):
+            before = path[: step.start()] or "the answer"
+            holds = f"; {before} has {', '.join(map(str, list(value)[:20]))}" if isinstance(value, dict) else ""
+            holds = f"; {before} has {len(value)} entries" if isinstance(value, list) else holds
+            raise _ToolError(f"the result has nothing at {path!r}{holds}") from None
+    if read != len(path):
+        raise _ToolError(f"the path {path!r} cannot be read; one is outcomes[0].document.tables")
+    return value
+
+
+def _given(document: dict[str, Any] | str) -> Any:
+    """A document sent as it is, or the one an earlier answer holds at ``result_id/place``."""
+    if not isinstance(document, str):
+        return document
+    result_id, _, path = document.partition("/")
+    return _place(_kept(result_id), path)
+
+
+def _step(path: str, name: str) -> str:
+    """The place of ``name`` under ``path``, as ``read_result`` reads it."""
+    if re.search(r'[.\[\]"]', name) or not name:
+        return f"{path}[{json.dumps(name)}]"
+    return f"{path}.{name}" if path else name
+
+
+def _excerpt(
+    value: Any, rows: int, path: str, cut: dict[str, int], fields: int = _RECORD_FIELDS,
+    thin: bool = False,
+) -> Any:
+    """``value`` with no list longer than ``rows``; ``cut`` gets the length of each that was.
+
+    The samples of a series or a curve are thinned over their whole length, all in the
+    same places, so that a shortened curve still has its shape and its end. Any other list
+    keeps its first entries, the rows of a matrix among them, whose places belong to the
+    keys of its columns. So does a dictionary with more names than ``fields`` (a line for
+    each element), and a long text keeps its beginning.
+    """
+    if isinstance(value, dict):
+        names = list(value)
+        if len(names) > max(rows, fields):
+            cut[path] = len(names)
+            names = names[: max(rows, fields)]
+        return {
+            name: _excerpt(value[name], rows, _step(path, str(name)), cut, fields, thin=True)
+            for name in names
+        }
+    if isinstance(value, str) and len(value) > _MOST_TEXT:
+        cut[path] = len(value)
+        return value[:_MOST_TEXT]
+    if not isinstance(value, list):
+        return value
+    kept: range | list[int] = range(len(value))
+    if len(value) > rows:
+        cut[path] = len(value)
+        samples = thin and all(item is None or isinstance(item, (int, float)) for item in value)
+        if samples and rows > 1:
+            kept = _thinned(len(value), -(-(len(value) - 1) // (rows - 1)))
+        else:
+            kept = range(rows)
+    return [_excerpt(value[i], rows, f"{path}[{i}]", cut, fields) for i in kept]
+
+
+def _length(value: Any) -> int:
+    return len(json.dumps(value, ensure_ascii=False, default=str))
+
+
+def _shown_cuts(cut: dict[str, int]) -> dict[str, Any]:
+    """The places that were cut. Where they are many, those that differ only in an index
+    are told as one, ``series[*].y``, with the longest length among them."""
+    if len(cut) <= _MOST_CUTS:
+        return dict(cut)
+    alike: dict[str, int] = {}
+    for place, length in cut.items():
+        name = re.sub(r"\[\d+\]", "[*]", place)
+        alike[name] = max(alike.get(name, 0), length)
+    shown = sorted(alike)[:_MOST_CUTS]
+    told: dict[str, Any] = {name: alike[name] for name in shown}
+    if len(alike) > len(shown):
+        told["..."] = f"{len(alike) - len(shown)} more places"
+    return told
+
+
+def _fitted(value: Any, rows: int) -> tuple[Any, dict[str, Any]]:
+    """``value`` with at most ``rows`` entries in a list, fewer where that is still too long
+    for one answer, and what was cut."""
+    fields = _RECORD_FIELDS
+    while True:
+        cut: dict[str, int] = {}
+        short = _excerpt(value, rows, "", cut, fields)
+        shown = _shown_cuts(cut)
+        if _length(short) + _length(shown) <= _MOST_CHARACTERS:
+            return short, shown
+        if rows > 1:
+            rows = max(1, rows // 2)
+        elif fields > 4:
+            fields //= 2
+        else:
+            return None, {"": "nothing of it fits; read_result reads it part by part"}
+
+
+def _sized[**P](tool: Callable[P, Any]) -> Callable[P, Any]:
+    """Hold what a tool answers to a length an agent can read, and say how to read the rest."""
+
+    @functools.wraps(tool)
+    def answered(*args: P.args, **kwargs: P.kwargs) -> Any:
+        answer = tool(*args, **kwargs)
+        if _length(answer) <= _MOST_CHARACTERS:
+            return answer
+        short, cut = _fitted(answer, _ROWS)
+        return {"result_id": _keep(answer), "answer": short, "cut": cut, "note": _CUT_NOTE}
+
+    return answered
+
+
+_CUT_NOTE = (
+    "This answer was too long and is shortened. cut names each place that was, with its full "
+    "length; read_result reads one with the result_id and the place as path."
+)
+
+
 @mcp.tool()
+@_sized
 def list_workspace_files() -> Any:
     """List case files (xlsx/raw/dyr/json/m) available in the server workspace."""
     return _api("GET", "/workspace/files")
@@ -150,6 +428,7 @@ _EXAMPLE_BRIEF = (
 
 
 @mcp.tool()
+@_sized
 def list_examples(example_id: str | None = None) -> Any:
     """List the example cases TENSA can add to the workspace with add_example.
 
@@ -178,6 +457,7 @@ def list_examples(example_id: str | None = None) -> Any:
 
 
 @mcp.tool()
+@_sized
 def add_example(example_id: str, overwrite: bool = False) -> Any:
     """Copy an example case into the workspace, then load it with load_case.
 
@@ -191,28 +471,33 @@ def add_example(example_id: str, overwrite: bool = False) -> Any:
 
 
 @mcp.tool()
+@_sized
 def create_session(engine: str | None = None) -> Any:
     """Create a simulation session (an isolated engine worker). Returns session_id.
 
     engine is 'andes' (what a session gets when it is left out) or 'sienna', the engines
     that hold and edit a case; list_engines says whether each is available on this
-    server. A session keeps its engine for its whole life, and run_analysis runs the
+    server. A session stays open while you think, for up to an hour without a call; close it
+    with close_session when you are done. A session keeps its engine for its whole life, and run_analysis runs the
     others on its case. An op the
     session's engine lacks is refused with 409, and the message names the
     engines that have it. Engines: andes, sienna.
     """
-    if engine is None:
-        return _api("POST", "/sessions")
-    return _api("POST", "/sessions", {"engine": engine})
+    created = _api("POST", "/sessions", {"engine": engine} if engine is not None else None)
+    _KEPT_OPEN.add(created.get("session_id"))
+    return created
 
 
 @mcp.tool()
+@_sized
 def close_session(session_id: str) -> Any:
     """Close a session and free its worker process. Engines: andes, sienna."""
+    _KEPT_OPEN.drop(session_id)
     return _api("DELETE", f"/sessions/{session_id}")
 
 
 @mcp.tool()
+@_sized
 def load_case(
     session_id: str,
     primary_path: str,
@@ -237,6 +522,21 @@ def load_case(
 
 
 @mcp.tool()
+@_sized
+def start_blank_system(session_id: str) -> Any:
+    """Start an empty system in the session, to build a case with add_element.
+
+    Add the buses first, then what stands on them: a Slack (the reference), PV generators,
+    PQ loads, Line for lines and transformers, Shunt, and for a time-domain run the
+    machines (GENROU or GENCLS, with gen naming their generator) and their controllers.
+    describe_element gives the parameters of each. export_case writes the case to a file
+    any engine reads. Engines: andes.
+    """
+    return _api("POST", f"/sessions/{session_id}/blank", {})
+
+
+@mcp.tool()
+@_sized
 def reload_case(session_id: str) -> Any:
     """Read the case file again (required under ANDES before adding more disturbances after a run).
 
@@ -248,12 +548,14 @@ def reload_case(session_id: str) -> Any:
 
 
 @mcp.tool()
+@_sized
 def get_topology(session_id: str) -> Any:
     """Get the current system topology: buses, lines, transformers, generators, loads, shunts, controllers. Engines: andes, sienna."""
     return _api("GET", f"/sessions/{session_id}/topology")
 
 
 @mcp.tool()
+@_sized
 def add_fault(
     session_id: str, bus_idx: str, tf: float, tc: float, xf: float = 0.05, rf: float = 0.0
 ) -> Any:
@@ -267,6 +569,7 @@ def add_fault(
 
 
 @mcp.tool()
+@_sized
 def add_toggle(session_id: str, model: str, dev_idx: str, t: float) -> Any:
     """Register a connect/disconnect event for a device (e.g. model='Line', dev_idx='Line_6') at time t (pre-setup only).
 
@@ -277,6 +580,7 @@ def add_toggle(session_id: str, model: str, dev_idx: str, t: float) -> Any:
 
 
 @mcp.tool()
+@_sized
 def add_alter(
     session_id: str, model: str, dev_idx: str, src: str, t: float, method: str, amount: float
 ) -> Any:
@@ -294,12 +598,14 @@ def add_alter(
 
 
 @mcp.tool()
+@_sized
 def get_alterable_params(session_id: str, model: str) -> Any:
     """List parameter names ANDES accepts for Alter disturbances on a model (e.g. 'PQ'). Engines: andes."""
     return _api("GET", f"/sessions/{session_id}/topology/models/{model}/alterable_params")
 
 
 @mcp.tool()
+@_sized
 def run_pflow(
     session_id: str,
     tolerance: float | None = None,
@@ -341,6 +647,7 @@ def run_pflow(
 
 
 @mcp.tool()
+@_sized
 def run_tds(
     session_id: str,
     tf: float,
@@ -380,6 +687,7 @@ def run_tds(
 
 
 @mcp.tool()
+@_sized
 def list_tds_controllers(session_id: str) -> Any:
     """List the controllers run_tds takes and the devices of the loaded case they can command.
 
@@ -394,6 +702,7 @@ def list_tds_controllers(session_id: str) -> Any:
 
 
 @mcp.tool()
+@_sized
 def list_dae_variables(
     session_id: str,
     q: str | None = None,
@@ -419,6 +728,7 @@ def list_dae_variables(
 
 
 @mcp.tool()
+@_sized
 def get_response_metrics(
     session_id: str,
     tf: float,
@@ -501,6 +811,7 @@ def _thinned(samples: int, every: int) -> range | list[int]:
 
 
 @mcp.tool()
+@_sized
 def get_operating_point(session_id: str) -> Any:
     """Read the current operating point: bus voltages/angles, line flows, generator outputs, load consumption.
 
@@ -510,6 +821,7 @@ def get_operating_point(session_id: str) -> Any:
 
 
 @mcp.tool()
+@_sized
 def get_messages(session_id: str, level: str = "warning", after: int = 0) -> Any:
     """Read what ANDES said while this session's commands ran.
 
@@ -528,12 +840,14 @@ def get_messages(session_id: str, level: str = "warning", after: int = 0) -> Any
 
 
 @mcp.tool()
+@_sized
 def run_eig(session_id: str) -> Any:
     """Run small-signal eigenvalue analysis (requires a converged power flow). Engines: andes, sienna."""
     return _api("POST", f"/sessions/{session_id}/eig", {})
 
 
 @mcp.tool()
+@_sized
 def list_engines() -> Any:
     """List the engines this server can start a session for, with what each can do.
 
@@ -545,6 +859,7 @@ def list_engines() -> Any:
 
 
 @mcp.tool()
+@_sized
 def get_keys(session_id: str) -> Any:
     """List every element's key in the loaded case, each with bucket, model, idx and source, plus any problems.
 
@@ -557,6 +872,7 @@ def get_keys(session_id: str) -> Any:
 
 
 @mcp.tool()
+@_sized
 def network_matrix(session_id: str, kind: str = "ptdf") -> Any:
     """Read a network matrix PowerNetworkMatrices builds from the loaded case (Sienna only).
 
@@ -572,6 +888,7 @@ def network_matrix(session_id: str, kind: str = "ptdf") -> Any:
 
 
 @mcp.tool()
+@_sized
 def run_dispatch(
     session_id: str,
     network_model: str = "copper_plate",
@@ -605,10 +922,11 @@ def run_dispatch(
 
 
 @mcp.tool()
+@_sized
 def convert_result(
     kind: str,
     engine: str,
-    result: dict[str, Any],
+    result: dict[str, Any] | str,
     versions: dict[str, str] | None = None,
     study: dict[str, Any] | None = None,
     keys: list[dict[str, Any]] | None = None,
@@ -624,8 +942,12 @@ def convert_result(
     it (a Sienna result names its columns neutrally already). The answer
     holds "document" (the neutral document), "skipped" (each column left
     out and why) and "notes". Feed "document" to compare_results.
+    An answer that came shortened is given by its result_id in place of the result, with
+    the place in it after a slash: "<result_id>/traces".
     """
-    body: dict[str, Any] = {"kind": kind, "engine": engine, "result": result, "status": status}
+    body: dict[str, Any] = {
+        "kind": kind, "engine": engine, "result": _given(result), "status": status,
+    }
     if versions is not None:
         body["versions"] = versions
     if study is not None:
@@ -636,9 +958,10 @@ def convert_result(
 
 
 @mcp.tool()
+@_sized
 def compare_results(
-    reference: dict[str, Any],
-    comparison: dict[str, Any],
+    reference: dict[str, Any] | str,
+    comparison: dict[str, Any] | str,
     tolerances: dict[str, Any] | None = None,
 ) -> Any:
     """Compare two neutral results documents (as convert_result answers them). Needs no session.
@@ -653,14 +976,17 @@ def compare_results(
     never ignored; "not_comparable" holds the pairs that cannot be
     compared with the reason. tolerances overrides the defaults per
     quantity plus frequency_hz, damping_ratio and max_mode_distance.
+    A document can also be named by where an earlier answer has it, which compares two
+    run_analysis answers without sending them: "<result_id>/outcomes[0].document".
     """
-    body: dict[str, Any] = {"reference": reference, "comparison": comparison}
+    body: dict[str, Any] = {"reference": _given(reference), "comparison": _given(comparison)}
     if tolerances is not None:
         body["tolerances"] = tolerances
     return _api("POST", "/compare", body)
 
 
 @mcp.tool()
+@_sized
 def add_element(session_id: str, model: str, params: dict[str, Any]) -> Any:
     """Add an element to the loaded case (pre-setup only).
 
@@ -675,6 +1001,24 @@ def add_element(session_id: str, model: str, params: dict[str, Any]) -> Any:
 
 
 @mcp.tool()
+@_sized
+def describe_element(model: str | None = None) -> Any:
+    """List the parameters add_element and edit_element take for one model (Bus, Line, PQ,
+    PV, Slack, Shunt, GENROU, ...): whether each is required, its kind and its unit. Without
+    model, the names of the models. GET /sessions/<id>/models/<model>/doc (call_api) explains
+    each parameter and has its default. Needs no session. Engines: andes; under Sienna the
+    subset add_element names.
+    """
+    models = _api("GET", "/topology/schema")["models"]
+    if model is None:
+        return {"models": sorted(models)}
+    if model not in models:
+        raise _ToolError(f"no model {model!r} to add; the models are: {', '.join(sorted(models))}")
+    return {"model": model, "params": models[model]}
+
+
+@mcp.tool()
+@_sized
 def edit_element(session_id: str, model: str, idx: str, params: dict[str, Any]) -> Any:
     """Edit parameters of one element (pre-setup only): params maps each name to its new value.
 
@@ -692,6 +1036,7 @@ def edit_element(session_id: str, model: str, idx: str, params: dict[str, Any]) 
 
 
 @mcp.tool()
+@_sized
 def delete_element(session_id: str, model: str, idx: str, cascade: bool = False) -> Any:
     """Delete an element (pre-setup only).
 
@@ -708,52 +1053,21 @@ def delete_element(session_id: str, model: str, idx: str, cascade: bool = False)
 
 
 @mcp.tool()
+@_sized
 def undo_last_edit(session_id: str) -> Any:
     """Take back the last add, edit or delete. The topology's "undo" names the edit it acts on, null when there is none. Engines: andes, sienna."""
     return _api("POST", f"/sessions/{session_id}/undo-last-edit", {})
 
 
 @mcp.tool()
+@_sized
 def redo_edit(session_id: str) -> Any:
     """Put back the edit undo_last_edit took back. A delete put back is refused with 422 and the list if anything else has come to depend on the element. Engines: andes, sienna."""
     return _api("POST", f"/sessions/{session_id}/redo-edit", {})
 
 
-# The most seconds an analysis is waited for: a little over the server's own limit, which
-# then answers with what happened.
-_ANALYSIS_WAIT = 6 * 3600 + 60
-
-# The answers of the last analyses, whole, for ``read_analysis_result``.
-_RESULTS: OrderedDict[str, Any] = OrderedDict()
-_MOST_RESULTS = 8
-
-
-def _excerpt(value: Any, rows: int, path: str, cut: dict[str, int]) -> Any:
-    """``value`` with no list longer than ``rows``; ``cut`` gets the length of each that was.
-
-    The samples of a series or a curve are thinned over their whole length, all in the
-    same places, so that a shortened curve still has its shape and its end. Any other list
-    keeps its first entries.
-    """
-    if isinstance(value, dict):
-        return {
-            name: _excerpt(item, rows, f"{path}.{name}" if path else name, cut)
-            for name, item in value.items()
-        }
-    if not isinstance(value, list):
-        return value
-    kept: range | list[int] = range(len(value))
-    if len(value) > rows:
-        cut[path] = len(value)
-        samples = all(item is None or isinstance(item, (int, float)) for item in value)
-        if samples and rows > 1:
-            kept = _thinned(len(value), -(-(len(value) - 1) // (rows - 1)))
-        else:
-            kept = range(rows)
-    return [_excerpt(value[i], rows, f"{path}[{i}]", cut) for i in kept]
-
-
 @mcp.tool()
+@_sized
 def list_export_formats() -> Any:
     """List the file formats a case can be exported to: which engines read each, what it
     keeps of a case and what it leaves out, and why one cannot be written here."""
@@ -761,6 +1075,7 @@ def list_export_formats() -> Any:
 
 
 @mcp.tool()
+@_sized
 def export_case(session_id: str, format: str, filename: str, overwrite: bool = False) -> Any:
     """Write the open case, its edits included, to the workspace in the format of any engine.
 
@@ -777,6 +1092,7 @@ def export_case(session_id: str, format: str, filename: str, overwrite: bool = F
 
 
 @mcp.tool()
+@_sized
 def list_analyses(session_id: str, ready_only: bool = False) -> Any:
     """List every analysis TENSA has, and whether the open case has the data for it.
 
@@ -801,19 +1117,115 @@ def list_analyses(session_id: str, ready_only: bool = False) -> Any:
     ]
 
 
+def _elements_named(entry: dict[str, Any]) -> set[str]:
+    """The kinds of element the options of an analysis name."""
+    options = [*entry["options"], *(o for engine in entry["engines"] for o in engine["options"])]
+    named = {kind for option in options for kind in option["elements"]}
+    return named | {
+        kind for option in options for column in option["columns"] for kind in column["elements"]
+    }
+
+
 @mcp.tool()
+@_sized
 def describe_analysis(session_id: str, routine: str) -> Any:
     """Describe one analysis: every option with its unit, default, range and choices, the
-    options only one engine takes (under engines), and the columns of its result tables."""
-    entries = _api("GET", f"/sessions/{session_id}/analyses")["analyses"]
+    options only one engine takes (under engines), and the columns of its result tables.
+
+    An option of kind key or keys names the kinds of element it takes (elements), and one of
+    kind rows its columns, each with whether a row needs it. case_elements has the first
+    keys of the open case for those kinds (get_keys has them all) and areas its area
+    numbers. For an analysis that takes disturbances, each kind with its fields is listed.
+    """
+    listing = _api("GET", f"/sessions/{session_id}/analyses")
+    entries = listing["analyses"]
     for entry in entries:
         if entry["routine"] == routine:
-            return entry
+            named = _elements_named(entry)
+            answer = {**entry, "case_elements": {
+                kind: held for kind, held in listing["elements"].items() if kind in named
+            }}
+            if any(option["name"] == "from_area" for option in entry["options"]):
+                answer["areas"] = listing["areas"]
+            if "disturbances" in entry["takes"]:
+                answer["case_elements"] = listing["elements"]
+                answer["disturbances"] = listing["disturbances"]
+            return answer
     known = ", ".join(entry["routine"] for entry in entries)
     raise _ToolError(f"no analysis {routine!r}; the analyses are: {known}")
 
 
+@dataclass
+class _Run:
+    """One analysis under way, or ended. The server is asked from a thread of its own, so
+    that a long run can be waited for in parts and stopped."""
+
+    result_id: str
+    session_id: str
+    body: dict[str, Any]
+    rows: int
+    began: float = field(default_factory=time.monotonic)
+    ended: threading.Event = field(default_factory=threading.Event)
+    problem: str | None = None
+
+    def ask(self) -> None:
+        try:
+            answer = _api(
+                "POST", f"/sessions/{self.session_id}/analyses", self.body, timeout=_ANALYSIS_WAIT
+            )
+            _keep(answer, self.result_id)
+        except Exception as exc:  # noqa: BLE001 - told to the agent that waits for the run
+            self.problem = str(exc)
+        finally:
+            self.ended.set()
+
+
+_RUNS: OrderedDict[str, _Run] = OrderedDict()
+_MOST_WAIT = 600.0
+
+
+def _run_named(result_id: str) -> _Run:
+    run = _RUNS.get(result_id)
+    if run is None:
+        raise _ToolError(
+            f"no analysis {result_id!r}: the last {_MOST_RESULTS} are kept; run it again"
+        )
+    return run
+
+
+def _so_far(run: _Run) -> dict[str, Any]:
+    """The answers of the engines that have ended, in a run whose others still go."""
+    path = f"/sessions/{run.session_id}/analyses/{run.body['routine']}/so-far"
+    try:
+        found = _api("GET", path)
+    except _ToolError:  # none has begun yet, or the last one has just ended
+        return {"outcomes": [], "waiting": run.body["engines"]}
+    short, cut = _fitted(found, run.rows)
+    return {**(short or {}), "cut": cut}
+
+
+def _run_answer(run: _Run, wait_s: float, so_far: bool = False) -> Any:
+    """What a run found, once it has ended within ``wait_s`` seconds, or that it goes on."""
+    if not 0 <= wait_s <= _MOST_WAIT:
+        raise _ToolError(f"wait_s has to be from 0 to {_MOST_WAIT:g}")
+    if not run.ended.wait(wait_s):
+        return {
+            "result_id": run.result_id,
+            "state": "running",
+            "routine": run.body["routine"],
+            "engines": run.body["engines"],
+            "seconds": round(time.monotonic() - run.began, 1),
+            "next": "wait_for_analysis waits for it, stop_analysis ends it",
+            **(_so_far(run) if so_far else {}),
+        }
+    if run.problem is not None:
+        raise _ToolError(run.problem)
+    short, cut = _fitted(_kept(run.result_id), run.rows)
+    return {"result_id": run.result_id, "state": "ended", **(short or {}), "cut": cut}
+
+
 @mcp.tool()
+@_sized
 def analysis_rows(session_id: str, routine: str, option: str, keys: list[str] | None = None) -> Any:
     """Rows to begin from for a table an analysis asks for (relays, tap changers, line lengths).
 
@@ -831,6 +1243,7 @@ def analysis_rows(session_id: str, routine: str, option: str, keys: list[str] | 
 
 
 @mcp.tool()
+@_sized
 def run_analysis(
     session_id: str,
     routine: str,
@@ -839,8 +1252,9 @@ def run_analysis(
     engine_options: dict[str, dict[str, Any]] | None = None,
     load_model: str | None = None,
     disturbances: list[dict[str, Any]] | None = None,
-    tolerances: dict[str, float] | None = None,
+    tolerances: dict[str, Any] | None = None,
     max_rows: int = 40,
+    wait_s: float = 45,
 ) -> Any:
     """Run one analysis of the open case on one engine, or on several and compare them.
 
@@ -852,19 +1266,31 @@ def run_analysis(
     could not represent. comparisons hold every further engine against the first that ran.
 
     For 'tds', disturbances replaces what acts in the open case; left out, the case's own
-    events and the session's disturbances act. Each has a kind and its fields, targets
-    being keys (get_keys): {"kind": "bus_fault", "bus": "bus:7",
-    "t_on": 1.0, "t_clear": 1.1, "r_pu": 0, "x_pu": 0.0001}, {"kind": "branch_trip", "target": "branch:7-8-1", "t": 1.0},
-    {"kind": "load_step", "target": "load:7-1", "t": 1.0, "p_mw": 100, "q_mvar": 20},
-    {"kind": "gen_trip", "target": "gen:2-1", "t": 1.0}. load_model ('impedance' or
-    'power') is what loads are in 'tds' and 'eig'.
+    events and the session's disturbances act, and [] is a run with nothing acting. Each
+    has a kind, times in seconds, and as target the key of an element (get_keys):
+    {"kind": "bus_fault", "bus": "bus:7", "t_on": 1.0, "t_clear": 1.1, "r_pu": 0, "x_pu": 0.0001},
+    {"kind": "branch_trip", "target": "branch:7-8-1", "t": 1.0} and branch_close,
+    {"kind": "gen_trip", "target": "gen:2-1", "t": 1.0},
+    {"kind": "load_step", "target": "load:7-1", "t": 1.0, "p_mw": 100, "q_mvar": 20} (what the
+    load draws from then on), {"kind": "setpoint", "target": "gen:2-1", "t": 1.0,
+    "signal": "p_ref", "value": 0.05, "method": "+"} (also v_ref, q_ref, omega_ref) and
+    {"kind": "set", "target": key, "t": 1.0, "param": name, "value": number}.
+    load_model ('impedance' or 'power') is what loads are in 'tds' and 'eig'.
+
+    An engine does one analysis of a session at a time: a second one on it waits for the
+    first, while other engines are free for theirs. The first run of an engine takes longer,
+    while it starts. A run that has not ended
+    after wait_s seconds (0 to 600) is answered with "state": "running" and goes on:
+    wait_for_analysis waits for it, stop_analysis ends it.
 
     A long table comes with its first max_rows rows and a long series thinned to as many
-    samples; "cut" gives the place and the full length of each. read_analysis_result reads
-    the rest with the result_id, without running again.
+    samples, fewer where the answer would still be too long; "cut" gives the place and the
+    full length of each. read_result reads the rest with the result_id, without running again.
     """
     if max_rows < 1:
         raise _ToolError("max_rows has to be 1 or more")
+    if not 0 <= wait_s <= _MOST_WAIT:
+        raise _ToolError(f"wait_s has to be from 0 to {_MOST_WAIT:g}")
     body: dict[str, Any] = {"routine": routine, "engines": engines}
     for name, value in (
         ("options", options),
@@ -875,46 +1301,96 @@ def run_analysis(
     ):
         if value is not None:
             body[name] = value
-    answer = _api("POST", f"/sessions/{session_id}/analyses", body, timeout=_ANALYSIS_WAIT)
-    result_id = uuid.uuid4().hex[:12]
-    _RESULTS[result_id] = answer
-    while len(_RESULTS) > _MOST_RESULTS:
-        _RESULTS.popitem(last=False)
-    cut: dict[str, int] = {}
-    return {"result_id": result_id, **_excerpt(answer, max_rows, "", cut), "cut": cut}
+    run = _Run(uuid.uuid4().hex[:12], session_id, body, max_rows)
+    ended = [name for name, item in _RUNS.items() if item.ended.is_set()]
+    for name in ended[: max(0, len(ended) - _MOST_RESULTS + 1)]:
+        _RUNS.pop(name, None)
+    _RUNS[run.result_id] = run
+    threading.Thread(target=run.ask, name=f"analysis-{run.result_id}", daemon=True).start()
+    return _run_answer(run, wait_s)
 
 
 @mcp.tool()
-def read_analysis_result(result_id: str, path: str, offset: int = 0, limit: int = 200) -> Any:
-    """Read a part of an earlier run_analysis answer that was cut, without running again.
+@_sized
+def wait_for_analysis(result_id: str, wait_s: float = 45, so_far: bool = False) -> Any:
+    """Wait for an analysis that run_analysis left running, on whichever engine it runs.
 
-    path is one of the places its "cut" named, or any other place in the answer, such as
-    "outcomes[0].document.tables.pflow.buses" or "comparisons[0]". A list is answered from
-    offset on, at most limit entries, with its full length. The last 8 results are kept.
+    Answers what run_analysis would have as soon as it ends, or "state": "running" with the
+    seconds it has taken when it has not ended after wait_s seconds (0 to 600). With
+    so_far, a run still going also shows the answers of the engines that have ended, with
+    their comparisons, and names the others under waiting.
     """
-    if result_id not in _RESULTS:
-        raise _ToolError(
-            f"no result {result_id!r}: the last {_MOST_RESULTS} are kept; run the analysis again"
-        )
+    return _run_answer(_run_named(result_id), wait_s, so_far)
+
+
+@mcp.tool()
+@_sized
+def stop_analysis(result_id: str) -> Any:
+    """Stop an analysis that run_analysis left running, and answer what it had by then.
+
+    Each engine's outcome says that it was stopped; an engine that had ended keeps its
+    answer, and a time-domain run keeps what it had calculated. The session and its case
+    stay open, and the next analysis starts the engines again.
+    """
+    run = _run_named(result_id)
+    # A run that has only just been asked for is no job yet: the case is looked at first.
+    until = time.monotonic() + 60
+    stopped = False
+    while not (stopped or run.ended.wait(0.2)) and time.monotonic() < until:
+        for job in _api("GET", f"/sessions/{run.session_id}/jobs?kind=analysis"):
+            asked = job["request_summary"]
+            mine = all(asked.get(name) == run.body[name] for name in ("routine", "engines"))
+            if mine and job["status"] in ("pending", "running"):
+                _api("DELETE", f"/sessions/{run.session_id}/jobs/{job['id']}")
+                stopped = True
+    return _run_answer(run, 60)
+
+
+@mcp.tool()
+def read_result(result_id: str, path: str = "", offset: int = 0, limit: int = 200) -> Any:
+    """Read a part of an earlier answer that was shortened, without asking for it again.
+
+    path is one of the places its "cut" named (with a number in place of a *), or any other
+    place in the answer, such as "outcomes[0].document.tables.pflow.buses" or
+    "comparisons[0]"; left out, the whole. A list, a dictionary or a text is answered from
+    offset on, at most limit entries of it (characters of a text, ten times as many), with
+    its full length, and next_offset where there is more. The last 8 answers are kept.
+    """
+    whole = _kept(result_id)
     if offset < 0 or limit < 1:
         raise _ToolError("offset has to be 0 or more and limit 1 or more")
-    value = _RESULTS[result_id]
-    for name, index in re.findall(r"([^.\[\]]+)|\[(\d+)\]", path):
-        try:
-            value = value[name] if name else value[int(index)]
-        except (KeyError, IndexError, TypeError):
-            raise _ToolError(f"the result has nothing at {path!r}") from None
-    if not isinstance(value, list):
+    value = _place(whole, path)
+    if not isinstance(value, (list, dict, str)):
         return {"path": path, "value": value}
-    return {
-        "path": path,
-        "length": len(value),
-        "offset": offset,
-        "value": value[offset : offset + limit],
-    }
+    count = min(limit * 10, _MOST_CHARACTERS // 2) if isinstance(value, str) else limit
+    names = list(value) if isinstance(value, dict) else []
+
+    def part(size: int) -> Any:
+        if isinstance(value, dict):
+            return {name: value[name] for name in names[offset : offset + size]}
+        return value[offset : offset + size]
+
+    while _length(part(count)) > _MOST_CHARACTERS and count > 1:
+        count = max(1, count // 2)
+    shown = part(count)
+    answer: dict[str, Any] = {"path": path, "length": len(value), "offset": offset, "value": shown}
+    if _length(shown) > _MOST_CHARACTERS:
+        # One entry alone is too long: it comes shortened, with the places that were cut.
+        first = names[offset] if isinstance(value, dict) else offset
+        inside = _step(path, first) if isinstance(first, str) else f"{path}[{first}]"
+        short, cut = _fitted(_place(whole, inside), _ROWS)
+        answer |= {"value": {first: short} if isinstance(value, dict) else [short]}
+        answer["cut"] = {
+            f"{inside}{'.' if place and place[0] != '[' else ''}{place}": length
+            for place, length in cut.items()
+        }
+    if offset + count < len(value):
+        answer["next_offset"] = offset + count
+    return answer
 
 
 @mcp.tool()
+@_sized
 def list_api(search: str | None = None) -> Any:
     """List the routes of TENSA's HTTP API, for what no other tool does (snapshots, reports,
     sweeps, bundles, saving under another name). search keeps the routes with that text in
@@ -930,10 +1406,13 @@ def list_api(search: str | None = None) -> Any:
 
 
 @mcp.tool()
+@_sized
 def call_api(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
     """Call one route of TENSA's HTTP API by the method and path list_api gives, with the
     ids filled in ("/sessions/<id>/snapshots"). Only routes that answer JSON can be read.
+    A route whose body you do not know refuses an empty one ({}) with the fields it needs.
     """
+    path = path.removeprefix("/api")
     if not path.startswith("/") or method.upper() not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
         raise _ToolError("method is GET, POST, PUT, PATCH or DELETE, and path starts with '/'")
     return _api(method.upper(), path, body)

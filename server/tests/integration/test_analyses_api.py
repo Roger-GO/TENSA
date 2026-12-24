@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
+import threading
+import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from tensa.api.app import make_app
+from tensa.api.routes import analyses as analyses_routes
 from tensa.core.examples import _andes_cases_dir
 from tensa.core.session import SessionManager, WorkerError
 from tensa.engines.analyses import ANALYSES
@@ -358,56 +364,62 @@ def test_one_failure_does_not_hide_another_engine(client: TestClient) -> None:
         assert answer["comparisons"] == []
 
 
-def _study_with_a_module() -> tuple[str, str]:
-    for item in ANALYSES:
-        if not item.study:
-            continue
-        for engine in item.engines:
-            if importlib.util.find_spec(f"tensa.engines.{engine}.routines.{item.routine}"):
-                return item.routine, engine
-    raise AssertionError("the tree has no engine study module to exercise")
-
-
-def _study_without_a_module() -> tuple[str, str]:
-    for item in ANALYSES:
-        if not item.study:
-            continue
-        for engine in item.engines:
-            if not importlib.util.find_spec(f"tensa.engines.{engine}.routines.{item.routine}"):
-                return item.routine, engine
-    raise AssertionError("every declared study module unexpectedly exists")
-
-
-def test_study_run_and_unavailable_listing(client: TestClient) -> None:
-    routine, engine = _study_with_a_module()
-    missing_routine, missing_engine = _study_without_a_module()
+def test_every_study_has_its_module_and_one_runs(client: TestClient) -> None:
+    """What the table promises of an engine is in the tree."""
+    absent = [
+        (item.routine, engine)
+        for item in ANALYSES
+        if item.study
+        for engine in item.engines
+        if importlib.util.find_spec(f"tensa.engines.{engine}.routines.{item.routine}") is None
+    ]
+    assert absent == []
     with _session(client) as session_id:
-        listing = _listing(client, session_id)
-        unavailable = next(
-            row for row in listing[missing_routine]["engines"] if row["engine"] == missing_engine
-        )
-        assert unavailable["available"] is False
-        assert unavailable["reason"] == "This study is not part of this version yet."
+        outcome = _run(client, session_id, "topology", ["pandapower"])["outcomes"][0]
+        assert outcome["ran"] is True, outcome
+        study = outcome["document"]["tables"]["study"]
+        assert study["routine"] == "topology"
+        assert study["summary"]["islands"] == 1
+        assert len(study["tables"]["buses"]) == 14
 
-        options: dict[str, Any] = {}
-        if routine == "topology":
-            answer = _run(client, session_id, routine, [engine], options=options)
-            outcome = answer["outcomes"][0]
-            assert outcome["ran"] is True, outcome
-            study = outcome["document"]["tables"]["study"]
-            assert study["routine"] == "topology"
-            assert study["summary"]["islands"] == 1
-            assert len(study["tables"]["buses"]) == 14
-        else:
-            # Another landed study is exercised through its real worker op. A
-            # required input is deliberately omitted only when it has none;
-            # the outcome must then be a named refusal, never a made-up answer.
-            answer = _run(client, session_id, routine, [engine], options=options)
-            outcome = answer["outcomes"][0]
-            if outcome["ran"]:
-                assert outcome["document"]["tables"]["study"]["routine"] == routine
-            else:
-                assert outcome["problem"]["detail"]
+
+def test_two_runs_at_once_each_solve_the_case_they_were_asked_for(client: TestClient) -> None:
+    """The second run wrote its case over the files the first had yet to read, so the first
+    answered for the case as edited since, and the engine went on taking it for the old one."""
+
+    def drawn(answer: Any) -> float:
+        (outcome,) = answer["outcomes"]
+        assert outcome["ran"], outcome["problem"]
+        loads = outcome["document"]["tables"]["pflow"]["loads"]
+        return float(next(row["p_mw"] for row in loads if row["key"] == "load:3-1"))
+
+    manager = client.app.state.session_manager  # type: ignore[attr-defined]
+    portal = client.portal
+    assert portal is not None
+    with _session(client) as session_id, ThreadPoolExecutor(1) as pool:
+        before = drawn(_run(client, session_id, "pflow", ["veragrid"]))
+        side = portal.call(manager.side_session, session_id, "veragrid")
+        # Held, as by an analysis of its own or by an engine that takes long to start.
+        portal.call(side.lock.acquire)
+        side.loaded = None
+        try:
+            first = pool.submit(_run, client, session_id, "pflow", ["veragrid"])
+            folder = Path(manager._workspace) / ".sessions" / session_id / "analysis-exchange"
+            deadline = time.monotonic() + 60
+            while len(list(folder.glob("*/exchange.dyr")) + list(folder.glob("*/*.raw"))) < 2:
+                assert time.monotonic() < deadline
+                time.sleep(0.05)
+            edited = client.put(
+                f"/api/sessions/{session_id}/elements/PQ/PQ_2", json={"params": {"p0": 0.5}}
+            )
+            assert edited.status_code == 200, edited.text
+            assert drawn(_run(client, session_id, "pflow", ["pandapower"])) == pytest.approx(50.0)
+        finally:
+            portal.call(side.lock.release)
+        assert drawn(first.result(timeout=120)) == pytest.approx(before)
+        assert drawn(_run(client, session_id, "pflow", ["veragrid"])) == pytest.approx(50.0)
+        # What no engine has its case from is gone.
+        assert len(list(folder.iterdir())) <= 2
 
 
 def test_engines_are_started_ahead_of_a_run(client: TestClient) -> None:
@@ -465,9 +477,56 @@ def test_rows_that_cannot_be_made_are_refused_by_name(client: TestClient) -> Non
             ({"routine": "nothing", "option": "relays"}, "unknown analysis"),
             ({"routine": "pflow", "option": "relays"}, "asks for no table"),
             ({"routine": "protection", "option": "faults"}, "no option"),
-            ({"routine": "protection", "option": "relays", "keys": ["bus:1"]}, "bus:1 is not a line"),
+            ({"routine": "protection", "option": "relays", "keys": ["bus:1"]}, "takes a line or a transformer"),
         ):
             answer = _rows(client, session_id, **body)
             assert answer.status_code == 422
             assert said in answer.json()["detail"]
     assert _rows(client, "none", routine="protection", option="relays").status_code == 404
+
+
+def test_a_run_tells_what_it_has_before_its_last_engine_answers(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The one engine held back keeps nobody from the answers of the others."""
+    let_go = threading.Event()
+    real = analyses_routes.run_on_engine
+
+    async def held(manager: Any, home_id: str, engine: str, *rest: Any) -> Any:
+        while engine == "veragrid" and not let_go.is_set():
+            await asyncio.sleep(0.05)
+        return await real(manager, home_id, engine, *rest)
+
+    monkeypatch.setattr(analyses_routes, "run_on_engine", held)
+    engines = ["veragrid", "andes", "pandapower"]
+    with _session(client) as session_id, ThreadPoolExecutor(1) as pool:
+        path = f"/api/sessions/{session_id}/analyses/pflow/so-far"
+        assert client.get(path).status_code == 404
+        run = pool.submit(_run, client, session_id, "pflow", engines)
+        try:
+            give_up = time.monotonic() + 120
+            sizes = []
+            while time.monotonic() < give_up:
+                answer = client.get(path)
+                if answer.status_code == 200:
+                    so_far = answer.json()
+                    sizes.append(len(so_far["outcomes"]))
+                    assert len(so_far["waiting"]) == 3 - sizes[-1]
+                    if so_far["waiting"] == ["veragrid"]:
+                        break
+                time.sleep(0.1)
+            assert sizes == sorted(sizes) and sizes[-1] == 2
+            _all_ran(so_far["outcomes"])
+            assert [row["engine"] for row in so_far["outcomes"]] == ["andes", "pandapower"]
+            assert [row["engine"] for row in so_far["comparisons"]] == ["pandapower"]
+            jobs = client.get(f"/api/sessions/{session_id}/jobs").json()
+            assert next(job for job in jobs if job["kind"] == "analysis")["progress"] == (
+                pytest.approx(2 / 3)
+            )
+            assert client.get(path.replace("pflow", "dcpf")).status_code == 404
+        finally:
+            let_go.set()
+        whole = run.result(timeout=120)
+        assert [row["engine"] for row in whole["outcomes"]] == engines
+        assert len(whole["comparisons"]) == 2
+        assert client.get(path).status_code == 404

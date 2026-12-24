@@ -29,8 +29,8 @@ export interface KeyPickerProps {
   /** What the keys are for; names the field and its list. */
   label: string;
   elements: ReadonlyMap<string, KeyedElement>;
-  /** The kinds of element the field is for, in the server's words; every kind when empty. */
-  of?: readonly string[];
+  /** The kinds of element to pick from, as the server names them; none is every kind. */
+  kinds?: readonly string[];
   value: readonly string[];
   onChange: (value: string[]) => void;
   /** Whether several can be picked; one pick replaces the last otherwise. */
@@ -43,7 +43,7 @@ export function KeyPicker({
   id,
   label,
   elements: every,
-  of = EVERY_KIND,
+  kinds = EVERY_KIND,
   value,
   onChange,
   multiple = false,
@@ -51,7 +51,7 @@ export function KeyPicker({
   describedBy,
 }: KeyPickerProps) {
   const listId = useId();
-  const elements = useMemo(() => elementsOfKinds(every, of), [every, of]);
+  const elements = useMemo(() => elementsOfKinds(every, kinds), [every, kinds]);
   const [text, setText] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -170,7 +170,7 @@ export function KeyPicker({
       {unknown !== null ? (
         <p role="alert" className="text-danger text-xs">
           {every.has(unknown)
-            ? `${unknown} is not a ${kindsInWords(of)}.`
+            ? `${unknown} is not a ${kindsInWords(kinds)}.`
             : `The case has no element ${unknown}.`}
         </p>
       ) : null}
@@ -207,10 +207,10 @@ export function KeyPicker({
       {open && shown.length === 0 ? (
         <p className="text-muted-foreground text-xs">
           {elements.size === 0
-            ? `The case has no ${kindsInWords(of)}.`
+            ? `The case has no ${kindsInWords(kinds)}.`
             : picked.size >= elements.size
               ? 'All of them are picked.'
-              : `No ${kindsInWords(of)} matches.`}
+              : `No ${kindsInWords(kinds)} matches.`}
         </p>
       ) : null}
       {open && found.length > SHOWN ? (

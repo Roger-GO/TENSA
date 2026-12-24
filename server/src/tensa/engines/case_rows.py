@@ -3,7 +3,7 @@
 A study that asks for a table (relays, tap changers, conductors) asks for much that the case
 already holds: which elements there are, what a branch is rated for, what a line's impedance
 is. :func:`case_rows` answers those rows for the elements picked, or for all of them. What the
-case does not hold is the usual value of the column (``Entry.typical``) or is left out, and the
+case does not hold is the usual value of the column (``Cell.typical``) or is left out, and the
 notes say what was worked out from what. Nothing here runs a study, and a study never takes
 one of these rows by itself.
 """
@@ -16,18 +16,20 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from tensa.core.errors import ElementValidationError
+from tensa.engines.analyses import check_key, elements_of
 from tensa.engines.case_doc import (
     BusRecord,
     CaseDocument,
     GeneratorRecord,
     LineRecord,
     LoadRecord,
+    ShuntRecord,
     TransformerRecord,
 )
 from tensa.engines.routines import BRANCH, ElementKind, Option, routine
 
 Row = dict[str, Any]
-_Record = BusRecord | LineRecord | TransformerRecord | GeneratorRecord | LoadRecord
+_Record = BusRecord | LineRecord | TransformerRecord | GeneratorRecord | LoadRecord | ShuntRecord
 
 #: The reactance of an overhead line, which hardly depends on its size.
 _X_OHM_KM = 0.4
@@ -62,6 +64,7 @@ class _Case:
             "transformer": self.document.transformers,
             "generator": self.document.generators,
             "load": self.document.loads,
+            "shunt": self.document.shunts,
         }
         return lists[kind]
 
@@ -150,7 +153,7 @@ def _conductors(case: _Case) -> list[Row]:
 class _Source:
     """The kinds of element rows are made for, one each, and how one is made."""
 
-    of: tuple[ElementKind, ...]
+    elements: tuple[ElementKind, ...]
     row: Callable[[_Case, Any], Row]
     #: The column that a case can lack the data for, and what then has to be done.
     lacks: tuple[str, str] | None = None
@@ -190,7 +193,7 @@ _BY_CASE: dict[tuple[str, str], Callable[[_Case], list[Row]]] = {
 def row_kinds(name: str, option: str) -> tuple[ElementKind, ...]:
     """The kinds of element :func:`case_rows` makes a row for; none where it takes no keys."""
     source = _BY_ELEMENT.get((name, option))
-    return () if source is None else source.of
+    return () if source is None else source.elements
 
 
 def _with_typical(option: Option, row: Row) -> Row:
@@ -202,12 +205,12 @@ def _with_typical(option: Option, row: Row) -> Row:
 
 
 def _picked(case: _Case, source: _Source, keys: Sequence[str] | None) -> list[_Record]:
-    known = {record.key: record for kind in source.of for record in case.of_kind(kind)}
+    known = {record.key: record for kind in source.elements for record in case.of_kind(kind)}
     if keys is None:
         return [record for record in known.values() if record.in_service]
+    held = elements_of(case.document)
     for key in keys:
-        if key not in known:
-            raise ElementValidationError(f"{key} is not a {' or a '.join(source.of)} of the case")
+        check_key("keys", key, source.elements, held)
     return [known[key] for key in dict.fromkeys(keys)]
 
 

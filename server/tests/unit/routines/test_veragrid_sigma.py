@@ -200,7 +200,7 @@ def test_two_references_a_phase_shift_and_buses_without_supply(tmp_path: Path) -
     for key in ("bus:5", "bus:6"):
         assert _rows(answer)[key] == {
             "key": key, "sigma_re": None, "sigma_im": None, "distance": None}
-    assert any("2 buses are not supplied" in note for note in answer["notes"])
+    assert any("reaches bus:5, bus:6" in note for note in answer["notes"])
 
 
 def test_reactive_limits_bring_the_collapse_nearer(ieee14: Any) -> None:

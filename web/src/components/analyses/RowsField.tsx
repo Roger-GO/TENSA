@@ -247,7 +247,7 @@ function Cell({
           id={id}
           label={`${column.label}, row ${place}`}
           elements={elements}
-          of={column.of}
+          kinds={column.elements}
           value={text === '' ? [] : [text]}
           invalid={invalid}
           {...(help === undefined ? {} : { describedBy: help })}
@@ -330,7 +330,7 @@ function FromCase({
           id={`${id}-keys`}
           label={`rows of ${option.label}`}
           elements={elements}
-          of={option.rows_of}
+          kinds={option.rows_of}
           value={keys}
           multiple
           onChange={setKeys}
