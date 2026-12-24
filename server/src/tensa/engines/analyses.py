@@ -10,9 +10,17 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
+from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.matrix_answer import KINDS, check_kind, kinds_of
-from tensa.engines.routines import RATED_POWER_FACTOR, ROUTINES, STUDY_ENGINE_OPTIONS, Option
+from tensa.engines.routines import (
+    RATED_POWER_FACTOR,
+    ROUTINES,
+    STUDY_ENGINE_OPTIONS,
+    ElementKind,
+    Option,
+    kinds_text,
+)
 from tensa.engines.zero_sequence import has_reactance
 
 
@@ -28,6 +36,10 @@ class Analysis:
     group: str = ""
     description: str = ""
     options: tuple[Option, ...] = ()
+    #: What a request can give it apart from its options: ``load_model``, ``disturbances``.
+    takes: tuple[str, ...] = ()
+    #: Where in an outcome's document the answer is.
+    result: str = "tables.study: summary, tables and curves, by the names listed here."
     #: Whether it is a study of ``engines/routines.py``, which the op ``run_routine`` runs.
     study: bool = False
     #: What the analysis needs on the machine beside an engine's own package, by engine
@@ -54,6 +66,8 @@ class Readiness:
     comparable: bool
 
 
+_FLOW_RESULT = "tables.pflow: buses, branches, generators and loads, one row for each key."
+
 _BUILT_IN: tuple[Analysis, ...] = (
     Analysis(
         "pflow",
@@ -70,6 +84,7 @@ _BUILT_IN: tuple[Analysis, ...] = (
             Option("max_iterations", "Most iterations", "integer", minimum=1, maximum=10000,
                    help="Left out, the engine's own."),
         ),
+        result=_FLOW_RESULT,
     ),
     Analysis(
         "dcpf",
@@ -79,6 +94,7 @@ _BUILT_IN: tuple[Analysis, ...] = (
         True,
         "Power flow",
         "Angles and active power alone, with every voltage at 1 per unit.",
+        result=_FLOW_RESULT,
     ),
     Analysis(
         "eig",
@@ -88,6 +104,8 @@ _BUILT_IN: tuple[Analysis, ...] = (
         True,
         "Dynamics",
         "The modes of the system around its power flow, with their damping.",
+        takes=("load_model",),
+        result="tables.eig: one row for each mode.",
     ),
     Analysis(
         "tds",
@@ -101,6 +119,8 @@ _BUILT_IN: tuple[Analysis, ...] = (
             Option("t_end", "End time", "number", "s", default=10.0, minimum=1e-3),
             Option("step", "Step", "number", "s", default=1 / 120, minimum=1e-6),
         ),
+        takes=("load_model", "disturbances"),
+        result="series: one for each quantity and element, with its times t and values y.",
     ),
     Analysis(
         "opf",
@@ -117,6 +137,7 @@ _BUILT_IN: tuple[Analysis, ...] = (
             Option("v_max_pu", "Highest voltage where the case gives none", "number", "pu",
                    minimum=0.0, help="For an AC network. The case's own limits come first."),
         ),
+        result="tables.opf: the cost, and generators, buses and branches, one row for each key.",
     ),
     Analysis(
         "short_circuit",
@@ -127,10 +148,11 @@ _BUILT_IN: tuple[Analysis, ...] = (
         "Faults",
         "The initial current of a three-phase fault at each bus.",
         (
-            Option("buses", "Buses", "keys", help="Left out, every bus."),
+            Option("buses", "Buses", "keys", elements=("bus",), help="Left out, every bus."),
             Option("r_fault_pu", "Fault resistance", "number", "pu", default=0.0, minimum=0.0),
             Option("x_fault_pu", "Fault reactance", "number", "pu", default=0.0, minimum=0.0),
         ),
+        result="tables.short_circuit: the current and power at each bus.",
     ),
     Analysis(
         "matrices",
@@ -146,6 +168,7 @@ _BUILT_IN: tuple[Analysis, ...] = (
                 help=". ".join(f"{name}: {kind.text}" for name, kind in KINDS.items()) + ".",
             ),
         ),
+        result="tables.matrix: its values, and the keys of its rows and columns.",
     ),
 )
 
@@ -212,7 +235,8 @@ for _engine in ("pandapower", "veragrid"):
     )
 ENGINE_OPTIONS[("pandapower", "short_circuit")] = (RATED_POWER_FACTOR,)
 ENGINE_OPTIONS[("pandapower", "matrices")] = (
-    Option("outage", "Branch out of service", "key", help="For the otdf matrix, which needs it."),
+    Option("outage", "Branch out of service", "key", elements=("line", "transformer"),
+           help="For the otdf matrix, which needs it."),
 )
 ENGINE_OPTIONS[("veragrid", "opf")] = (
     Option("quadratic_costs", "Count the quadratic part of a cost", "flag", default=True,
@@ -270,6 +294,87 @@ def check_engine_choices(engine: str, routine: str, options: Mapping[str, object
 def analysis(routine: str) -> Analysis:
     """The table row for ``routine``; an unknown routine raises ``KeyError``."""
     return _BY_ROUTINE[routine]
+
+
+def elements_of(document: CaseDocument) -> dict[ElementKind, list[str]]:
+    """The keys of the case by the kind of element, in the case's order."""
+    return {
+        "bus": [record.key for record in document.buses],
+        "line": [record.key for record in document.lines],
+        "transformer": [record.key for record in document.transformers],
+        "generator": [record.key for record in document.generators],
+        "load": [record.key for record in document.loads],
+        "shunt": [record.key for record in document.shunts],
+    }
+
+
+def areas_of(document: CaseDocument) -> list[int]:
+    """The area numbers of the case's buses, in order."""
+    return sorted({bus.area for bus in document.buses if bus.area is not None})
+
+
+#: What a key starts with, by the kind of element it names.
+_PREFIX: dict[ElementKind, str] = {
+    "bus": "bus", "line": "branch", "transformer": "branch", "generator": "gen", "load": "load",
+    "shunt": "shunt",
+}
+_SHOWN_KEYS = 5
+
+
+def check_key(
+    where: str, key: str, elements: tuple[ElementKind, ...], held: Mapping[ElementKind, list[str]]
+) -> None:
+    """Refuse a key that names no element of the case, or one of another kind.
+
+    The refusal names keys that would do, so that whoever sent it can send another.
+    """
+    kinds = elements or tuple(held)
+    if any(key in held[kind] for kind in kinds):
+        return
+    other = next((kind for kind, keys in held.items() if key in keys), None)
+    if other is not None:
+        reason = f"is {kinds_text((other,))}, and it takes {kinds_text(kinds)}"
+    else:
+        meant = next((
+            name for kind in kinds
+            if (name := f"{_PREFIX[kind]}:{key}") in held[kind]
+        ), None)
+        reason = "is not in the case" + (f"; {meant} is" if meant is not None else "")
+    can = [name for kind in kinds for name in held[kind]]
+    if can:
+        shown = ", ".join(can[:_SHOWN_KEYS])
+        more = f" and {len(can) - _SHOWN_KEYS} more" if len(can) > _SHOWN_KEYS else ""
+        choice = f"The case has {shown}{more}"
+    else:
+        choice = f"The case does not have {kinds_text(kinds)}"
+    raise ElementValidationError(f"{where} names {key!r}, which {reason}. {choice}.")
+
+
+def check_keys(
+    options: tuple[Option, ...], values: Mapping[str, object], document: CaseDocument
+) -> None:
+    """Refuse, by name, a key among checked ``values`` that the case does not have."""
+    held = elements_of(document)
+    areas = areas_of(document)
+    for option in options:
+        value = values.get(option.name)
+        if option.name in ("from_area", "to_area") and value not in areas:
+            raise ElementValidationError(
+                f"{option.name} {value} is not an area of the case. Its areas are "
+                f"{', '.join(str(area) for area in areas)}."
+            )
+        if option.kind == "key" and isinstance(value, str):
+            check_key(option.name, value, option.elements, held)
+        elif option.kind == "keys" and isinstance(value, list):
+            for key in value:
+                check_key(option.name, key, option.elements, held)
+        elif option.kind == "rows" and isinstance(value, list):
+            for place, row in enumerate(value, start=1):
+                for column in option.columns:
+                    key = row.get(column.name)
+                    if column.kind == "key" and key is not None:
+                        where = f"{column.name} in row {place} of {option.name}"
+                        check_key(where, key, column.elements, held)
 
 
 def _network_missing(document: CaseDocument) -> Missing | None:

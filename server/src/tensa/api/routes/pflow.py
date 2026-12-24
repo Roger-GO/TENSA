@@ -195,7 +195,8 @@ async def get_operating_point(
     re-running anything. After a TDS run the data grid otherwise sits empty
     (only PF writes ``usePflowStore.lastRun``); the client fetches this on
     run completion to surface the final operating point. Read-only — does
-    not run a job or mutate dae state."""
+    not run a job or mutate dae state. Before any run ``converged`` is false
+    and there are no voltages: solve the power flow first."""
     mgr = _manager(request)
     try:
         payload = await mgr.invoke(session_id, "operating_point", {})

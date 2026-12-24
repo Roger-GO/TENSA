@@ -142,6 +142,7 @@ describe('groupedAnalyses', () => {
       'Faults',
       'Voltage stability',
       'Security',
+      'Protection',
     ]);
   });
 

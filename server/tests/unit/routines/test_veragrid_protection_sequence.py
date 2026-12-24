@@ -275,13 +275,13 @@ def test_ieee14_agrees_with_the_study_of_one_fault(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(("change", "message"), [
-    ({"name": " "}, "needs a name"),
+    ({"name": " "}, "has no name"),
     ({"branch": "bus:1"}, "'bus:1', which is not a branch"),
-    ({"end": "middle"}, "end must be one of from, to"),
-    ({"curve": "Inverse time"}, "curve must be one of Definite time, IEC standard inverse"),
+    ({"end": "middle"}, "end in row 1 of relays must be one of from, to"),
+    ({"curve": "Inverse time"}, "curve in row 1 of relays must be one of Definite time, IEC standard inverse"),
     ({"pickup_ka": 0.0}, "pickup_ka must be a number above 0"),
     ({"time_dial": None}, "time_dial must be a number above 0"),
-    ({"breaker_s": None}, "breaker_s must be a number from 0"),
+    ({"breaker_s": None}, "has no breaker_s"),
     ({"delay_s": 1.0}, "delay_s is for the curve Definite time alone"),
     ({"curve": "Definite time", "delay_s": 1.0}, "time_dial has no part in a definite time"),
     ({"recloses": 5}, "whole number up to 4"),

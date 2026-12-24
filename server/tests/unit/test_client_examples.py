@@ -1011,7 +1011,7 @@ def test_the_mcp_server_answers_its_tools_and_passes_on_what_the_api_refused(
         )
 
     source = Path(mcp_server.__file__).read_text(encoding="utf-8")
-    declared = set(re.findall(r"^@mcp\.tool\(\)\ndef (\w+)", source, flags=re.MULTILINE))
+    declared = set(re.findall(r"^@mcp\.tool\(\)\n(?:@_sized\n)?def (\w+)", source, flags=re.MULTILINE))
     assert len(declared) > 10, "the pattern above stopped finding the tools"
     assert {tool["name"] for tool in listed["result"]["tools"]} == declared
     assert listing["result"]["isError"] is False
@@ -1298,13 +1298,15 @@ def test_every_mcp_tool_description_names_its_engines() -> None:
         "convert_result",
         "compare_results",
         "list_export_formats",
-        "read_analysis_result",
+        "read_result",
+        "wait_for_analysis",
+        "stop_analysis",
         "list_api",
         "call_api",
     }
     any_session = {"list_analyses", "describe_analysis", "run_analysis", "export_case"}
     source = Path(mcp_server.__file__).read_text(encoding="utf-8")
-    declared = re.findall(r"^@mcp\.tool\(\)\ndef (\w+)", source, flags=re.MULTILINE)
+    declared = re.findall(r"^@mcp\.tool\(\)\n(?:@_sized\n)?def (\w+)", source, flags=re.MULTILINE)
     for name in declared:
         func = getattr(mcp_server, name)
         docstring = func.__doc__ or ""

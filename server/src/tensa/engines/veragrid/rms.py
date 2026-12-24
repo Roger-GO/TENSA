@@ -816,9 +816,12 @@ def run_tds(
         stop_watcher.set()
         if watcher is not None:
             watcher.join(timeout=1.0)
+        cancelled = abort_event is not None and abort_event.is_set()
+        if abort_event is not None:
+            # The stop is spent by the run it ended; left set, it would end the next one.
+            abort_event.clear()
 
     results = driver.results
-    cancelled = abort_event is not None and abort_event.is_set()
     solved = kept[-1].solved if kept else None
     if results is None or (cancelled and solved is None):
         message = (
@@ -831,8 +834,10 @@ def run_tds(
     values = np.asarray(results.values, dtype=float)
     if values.ndim != 3 or values.shape[2] == 0:
         return _empty_run(
-            "VeraGrid's solver did not converge and produced no samples at t = 0 s.",
-            "failed",
+            "The VeraGrid run was cancelled before it produced results."
+            if cancelled
+            else "VeraGrid's solver did not converge and produced no samples at t = 0 s.",
+            "cancelled" if cancelled else "failed",
             notes,
         )
     whole = values.shape[0]

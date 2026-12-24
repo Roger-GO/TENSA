@@ -10,11 +10,23 @@ import { useId, useMemo, useState, type KeyboardEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/Input';
 import { cn } from '@/lib/cn';
-import type { KeyedElement } from '@/lib/elementKeys';
+import type { ElementBucket, KeyedElement } from '@/lib/elementKeys';
+
+const EVERY_KIND: readonly string[] = [];
 
 /** How many matches the list draws, and how many picked keys are drawn as chips. */
 const SHOWN = 50;
 const CHIPS = 24;
+
+/** The heading of each kind of element, by the name the server gives the kind. */
+const BUCKET_OF: Readonly<Record<string, ElementBucket>> = {
+  bus: 'Buses',
+  line: 'Lines',
+  transformer: 'Transformers',
+  generator: 'Generators',
+  load: 'Loads',
+  shunt: 'Shunts',
+};
 
 function matches(element: KeyedElement, words: readonly string[]): boolean {
   const text =
@@ -27,6 +39,8 @@ export interface KeyPickerProps {
   /** What the keys are for; names the field and its list. */
   label: string;
   elements: ReadonlyMap<string, KeyedElement>;
+  /** The kinds of element to pick from, as the server names them; none is every kind. */
+  kinds?: readonly string[];
   value: readonly string[];
   onChange: (value: string[]) => void;
   /** Whether several can be picked; one pick replaces the last otherwise. */
@@ -38,7 +52,8 @@ export interface KeyPickerProps {
 export function KeyPicker({
   id,
   label,
-  elements,
+  elements: all,
+  kinds = EVERY_KIND,
   value,
   onChange,
   multiple = false,
@@ -51,6 +66,12 @@ export function KeyPicker({
   const [active, setActive] = useState(0);
   const [unknown, setUnknown] = useState<string | null>(null);
 
+  const wanted = kinds.join(' ');
+  const elements = useMemo(() => {
+    if (wanted === '') return all;
+    const buckets = new Set(wanted.split(' ').map((kind) => BUCKET_OF[kind]));
+    return new Map([...all].filter(([, element]) => buckets.has(element.bucket)));
+  }, [all, wanted]);
   const picked = useMemo(() => new Set(value), [value]);
   const found = useMemo(() => {
     const words = text.toLowerCase().split(/\s+/).filter(Boolean);

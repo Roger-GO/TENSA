@@ -46,11 +46,14 @@ export interface StudyCurves {
 export type OptionKind =
   'number' | 'integer' | 'flag' | 'choice' | 'text' | 'key' | 'keys' | 'numbers' | 'rows';
 
+/** A column of the rows an option takes. */
+export type OptionColumn = Omit<Schemas['AnalysisCell'], 'kind'> & { kind: ColumnKind };
+
 /** One thing an analysis can be asked; its field in the form is drawn from it. */
 export type AnalysisOption = Omit<Schemas['AnalysisOption'], 'kind' | 'columns'> & {
   kind: OptionKind;
   /** The columns of a `rows` option. */
-  columns: StudyColumn[];
+  columns: OptionColumn[];
 };
 
 export type AnalysisEngine = Omit<Schemas['AnalysisEngine'], 'options'> & {

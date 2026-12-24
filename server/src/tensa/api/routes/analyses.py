@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import difflib
 import importlib.util
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import ValidationError
@@ -17,6 +19,9 @@ from tensa.api.analysis_runs import EngineAnalysisOutcome, finite_json, run_on_e
 from tensa.api.error_mapping import map_worker_error
 from tensa.api.routes.compare import _pair_out, _row_out, _series_out
 from tensa.api.schemas import (
+    AnalysisCell,
+    AnalysisDisturbance,
+    AnalysisElements,
     AnalysisEngine,
     AnalysisListEntry,
     AnalysisListResponse,
@@ -42,13 +47,18 @@ from tensa.api.schemas import (
 from tensa.core.errors import ElementValidationError, EngineUnavailableError
 from tensa.core.session import SessionExpiredError, SessionManager, WorkerError
 from tensa.core.session.side import SideSessionsFullError
+from tensa.core.session_dirs import SESSIONS_DIRNAME, remove_tree
 from tensa.engines import routine_unavailable_reason
 from tensa.engines.analyses import (
     ANALYSES,
     ENGINE_OPTIONS,
     Analysis,
     analysis,
+    areas_of,
     check_engine_choices,
+    check_key,
+    check_keys,
+    elements_of,
     engine_choices,
     readiness,
 )
@@ -57,8 +67,12 @@ from tensa.engines.compare import CompareError, ComparisonInput, ComparisonResul
 from tensa.engines.results_doc import ResultsDocument
 from tensa.engines.routines import check_values, compare_answers
 from tensa.engines.routines import routine as study_routine
+from tensa.engines.study_doc import DISTURBANCE_KINDS
 
 router = APIRouter()
+
+#: How many keys of each kind of element the listing shows.
+_FIRST_KEYS = 5
 
 
 @dataclass
@@ -100,7 +114,8 @@ def _option_out(option: Any) -> AnalysisOption:
         maximum=option.maximum,
         choices=option.choices,
         help=option.help,
-        columns=tuple(column.__dict__ for column in option.columns),
+        columns=tuple(AnalysisCell(**vars(column)) for column in option.columns),
+        elements=option.elements,
     )
 
 
@@ -142,6 +157,8 @@ def _listing(item: Analysis, document: CaseDocument) -> AnalysisListEntry:
         missing=[AnalysisMissing(need=row.need, detail=row.detail) for row in state.missing],
         comparable=item.comparable,
         options=[_option_out(option) for option in item.options],
+        takes=item.takes,
+        result=item.result,
         engines=[_engine_out(item, engine) for engine in item.engines],
         summary=[column.__dict__ for column in study.summary] if study is not None else [],
         tables=[table.__dict__ for table in study.tables] if study is not None else [],
@@ -176,21 +193,86 @@ async def _case_document(manager: SessionManager, session_id: str) -> CaseDocume
 async def list_analyses(session_id: str, request: Request) -> AnalysisListResponse:
     """Read the home worker's case document; no exchange is written for a listing."""
     document = await _case_document(_manager(request), session_id)
-    return AnalysisListResponse(analyses=[_listing(item, document) for item in ANALYSES])
+    return AnalysisListResponse(
+        analyses=[_listing(item, document) for item in ANALYSES],
+        elements={
+            kind: AnalysisElements(count=len(keys), first=keys[:_FIRST_KEYS])
+            for kind, keys in elements_of(document).items()
+        },
+        areas=areas_of(document),
+        disturbances=[
+            AnalysisDisturbance(
+                kind=name,
+                text=kind.text,
+                elements=kind.elements,
+                required=kind.required,
+                optional=kind.optional,
+            )
+            for name, kind in DISTURBANCE_KINDS.items()
+        ],
+    )
+
+
+def _known(body: AnalysisRunRequest) -> Analysis:
+    """The analysis of a request that every engine named in it has."""
+    try:
+        item = analysis(body.routine)
+    except KeyError:
+        near = difflib.get_close_matches(body.routine, [row.routine for row in ANALYSES], 1, 0.5)
+        meant = f"; did you mean {near[0]!r}?" if near else "."
+        names = ", ".join(row.routine for row in ANALYSES)
+        raise HTTPException(
+            status_code=422,
+            detail=f"unknown analysis {body.routine!r}{meant} The analyses are {names}.",
+        ) from None
+    for engine in body.engines:
+        if engine not in item.engines:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"{engine} has no {item.label} ({body.routine}). "
+                    f"The engines that have it: {', '.join(item.engines)}."
+                ),
+            )
+    return item
+
+
+def _check_places(item: Analysis, body: AnalysisRunRequest) -> None:
+    """Refuse what was sent in the wrong part of the request, and say where it belongs."""
+    for name, given in (("load_model", body.load_model), ("disturbances", body.disturbances)):
+        if given is not None and name not in item.takes:
+            takers = [row.routine for row in ANALYSES if name in row.takes]
+            raise ElementValidationError(
+                f"{item.label} takes no {name}; {' and '.join(takers)} "
+                f"{'does' if len(takers) == 1 else 'do'}"
+            )
+    common = {option.name for option in item.options}
+    for name in body.options:
+        owners = [
+            engine for engine in item.engines
+            if any(option.name == name for option in ENGINE_OPTIONS.get((engine, item.routine), ()))
+        ]
+        if name not in common and owners:
+            raise ElementValidationError(
+                f"{name} is an option of {' and '.join(owners)}, not one every engine takes: send "
+                f"it in engine_options under the engine's name, as "
+                f'{{"{owners[0]}": {{"{name}": ...}}}}'
+            )
+    for engine, options in body.engine_options.items():
+        own = {option.name for option in ENGINE_OPTIONS.get((engine, item.routine), ())}
+        for name in options:
+            if name in common and name not in own:
+                raise ElementValidationError(
+                    f"{name} is an option every engine of {item.label} takes: send it in options, "
+                    "not in engine_options"
+                )
 
 
 def _checked(body: AnalysisRunRequest) -> tuple[Analysis, AnalysisRunRequest]:
     """The analysis and the request with every option checked, before anything starts."""
+    item = _known(body)
     try:
-        item = analysis(body.routine)
-    except KeyError:
-        raise HTTPException(status_code=422, detail=f"unknown analysis {body.routine!r}") from None
-    for engine in body.engines:
-        if engine not in item.engines:
-            raise HTTPException(
-                status_code=422, detail=f"engine {engine!r} has no analysis {body.routine!r}"
-            )
-    try:
+        _check_places(item, body)
         options = check_values(item.label, item.options, body.options)
         engine_options = {
             engine: check_values(
@@ -205,6 +287,27 @@ def _checked(body: AnalysisRunRequest) -> tuple[Analysis, AnalysisRunRequest]:
     except ElementValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return item, body.model_copy(update={"options": options, "engine_options": engine_options})
+
+
+def _check_names(item: Analysis, body: AnalysisRunRequest, document: CaseDocument) -> None:
+    """Refuse a key or an area of a checked request that the open case does not have."""
+    try:
+        check_keys(item.options, body.options, document)
+        for engine, options in body.engine_options.items():
+            check_keys(ENGINE_OPTIONS.get((engine, item.routine), ()), options, document)
+        for place, acting in enumerate(body.disturbances or [], start=1):
+            target = str(acting.bus if acting.bus is not None else acting.target)
+            if acting.kind == "set":
+                # A model of a unit, as gen:1-1/exciter, is named by its unit's key and its role.
+                target = target.partition("/")[0]
+            check_key(
+                f"disturbance {place} ({acting.kind})",
+                target,
+                DISTURBANCE_KINDS[acting.kind].elements,
+                elements_of(document),
+            )
+    except ElementValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 def _compared(
@@ -374,6 +477,21 @@ async def _stop_sides(manager: SessionManager, home_id: str, body: AnalysisRunRe
             await manager.stop_side_session(home_id, engine, cooperative=body.routine == "tds")
 
 
+#: The folders of the runs that go now, by name.
+_WRITTEN_FOR: set[str] = set()
+
+
+def _clear_exchanges(exchanges: Path, used: set[str]) -> None:
+    """Remove the files of earlier runs that no run and no engine still reads."""
+    folders: list[Path] = []
+    with contextlib.suppress(FileNotFoundError):  # the session was closed, and its files with it
+        folders = list(exchanges.iterdir())
+    for folder in folders:
+        if folder.name not in _WRITTEN_FOR and str(folder.resolve()) not in used:
+            with contextlib.suppress(OSError):  # a file an engine holds open goes after the next run
+                remove_tree(folder)
+
+
 async def _run_engines(
     manager: SessionManager,
     home_id: str,
@@ -401,10 +519,16 @@ async def _run_engines(
 
     runs = asyncio.gather(*(one(engine) for engine in body.engines))
     stopped = False
+    # A run looks at its flag, but only one that has begun: it is asked until it has ended.
+    asked_again = body.routine == "tds"
     try:
         while not runs.done():
             await asyncio.wait([runs], timeout=0.25)
-            if stopped or runs.done():
+            if runs.done():
+                continue
+            if stopped:
+                if asked_again:
+                    await _stop_sides(manager, home_id, body)
                 continue
             record = manager.session_job_registry(home_id).get_job(job_id)
             if (record is not None and record.status == "cancelled") or await request.is_disconnected():
@@ -451,9 +575,12 @@ async def run_analyses(
                 "missing": [{"need": row.need, "detail": row.detail} for row in state.missing],
             },
         )
-    directory = (
-        Path(request.app.state.workspace) / ".sessions" / session_id / "analysis-exchange"
-    )
+    _check_names(item, checked, document)
+    # A folder for each run: two can go at once on different engines, with an edit of
+    # the case between them, and each has to load the case it was asked for.
+    exchanges = Path(request.app.state.workspace) / SESSIONS_DIRNAME / session_id / "analysis-exchange"
+    directory = exchanges / uuid4().hex
+    _WRITTEN_FOR.add(directory.name)
     try:
         async with _run_as_job(
             manager,
@@ -476,6 +603,9 @@ async def run_analyses(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except WorkerError as exc:
         raise map_worker_error(exc) from exc
+    finally:
+        _WRITTEN_FOR.discard(directory.name)
+        await asyncio.to_thread(_clear_exchanges, exchanges, manager.side_folders(session_id))
     return AnalysisRunResponse.model_validate(_answer(item, checked, raw_outcomes))
 
 

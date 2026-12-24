@@ -80,7 +80,10 @@ function readRows(option: AnalysisOption, rows: readonly RowDraft[]): ReadOption
         value[column.name] = text;
       }
     }
-    if (Object.keys(value).length > 0) values.push(value);
+    if (Object.keys(value).length === 0) continue;
+    const absent = option.columns.find((column) => column.required && !(column.name in value));
+    if (absent !== undefined) return { error: `Row ${index + 1} needs ${absent.label}.` };
+    values.push(value);
   }
   return values.length === 0 ? {} : { value: values };
 }

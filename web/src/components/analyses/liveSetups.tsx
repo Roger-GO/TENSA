@@ -161,6 +161,8 @@ export function sessionAnalyses(
             missing: [],
             comparable: false,
             options: [],
+            takes: [],
+            result: '',
             engines: [
               { engine: sessionEngine, available: true, reason: null, options: [], choices: {} },
             ],

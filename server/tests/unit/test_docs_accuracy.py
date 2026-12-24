@@ -596,8 +596,8 @@ def test_a_request_that_fails_validation_answers_in_the_words_the_guide_quotes(
     assert answer.status_code == 422
     body = answer.json()
     assert {"type", "title", "status", "detail"} <= set(body)
-    quoted = "request body failed validation: [{'type': 'missing', 'loc': ('body', 'primary_path'),"
-    assert body["detail"].startswith(quoted)
+    quoted = "the request is not valid: primary_path is required"
+    assert body["detail"] == quoted
     assert quoted in _read("docs/api.md")
 
 

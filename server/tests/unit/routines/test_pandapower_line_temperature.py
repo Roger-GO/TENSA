@@ -245,7 +245,7 @@ def test_no_common_solution_and_a_conductor_that_burns() -> None:
     ({"key": "bus:1"}, {}, "names 'bus:1', which is not a line"),
     ({"diameter_mm": None}, {}, "diameter_mm in row 1 of lines must be a number greater than 0"),
     ({"length_km": 0.0}, {}, "length_km in row 1"),
-    ({"alpha": None}, {}, "alpha in row 1"),
+    ({"alpha": None}, {}, "row 1 of lines has no alpha"),
     ({"conductors": 1.5}, {}, "conductors in row 1 of lines must be a whole number"),
     ({}, {"after_s": 5.0}, "heat_capacity_j_m_k in row 1"),
     ({}, {"lines": []}, "needs lines"),
