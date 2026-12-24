@@ -7,6 +7,7 @@ import type {
   AnalysisEngine,
   AnalysisOption,
   AnalysisReadiness,
+  OptionColumn,
   StudyAnswer,
   StudyColumn,
 } from '@/api/analysisTypes';
@@ -30,6 +31,34 @@ export function option(
     choices: [],
     help: '',
     columns: [],
+    of: [],
+    typical: null,
+    choice_labels: {},
+    case_choices: [],
+    from_case: '',
+    rows_of: [],
+    ...more,
+  };
+}
+
+/** A column of the table a `rows` option takes. */
+export function rowColumn(
+  name: string,
+  label: string,
+  kind: OptionColumn['kind'] = 'number',
+  more: Partial<OptionColumn> = {},
+): OptionColumn {
+  return {
+    name,
+    label,
+    kind,
+    unit: '',
+    required: false,
+    of: [],
+    choices: [],
+    choice_labels: {},
+    typical: null,
+    help: '',
     ...more,
   };
 }
@@ -184,10 +213,10 @@ export const THREE_PHASE = analysis(
         required: true,
         help: 'The part of a load on each phase. A load not listed is balanced.',
         columns: [
-          column('key', 'Load', 'key'),
-          column('a', 'Phase a'),
-          column('b', 'Phase b'),
-          column('c', 'Phase c'),
+          rowColumn('key', 'Load', 'key', { required: true, of: ['load'] }),
+          rowColumn('a', 'Phase a', 'number', { required: true }),
+          rowColumn('b', 'Phase b', 'number', { required: true }),
+          rowColumn('c', 'Phase c', 'number', { required: true }),
         ],
       }),
     ],

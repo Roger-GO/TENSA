@@ -6,6 +6,7 @@ import { selectKeyedElement, type KeyedElement } from '@/lib/elementKeys';
 import { useElementsByKey } from '@/lib/useElementsByKey';
 import { KeyText } from './ElementLink';
 import { StudyPlot } from './StudyPlot';
+import { inFormWords } from './wording';
 import { columnLabel, studyShape, valueText } from './study';
 
 type Row = Record<string, StudyValue>;
@@ -79,6 +80,7 @@ function StudyTableView({
         ariaLabel={table.label}
         filterable
         copyable
+        exportPanel={testId}
         className="max-h-80"
         {...(namesElements
           ? {
@@ -126,7 +128,8 @@ export function StudyResults({
     <div className="flex flex-col gap-4" data-testid={`study-${prefix}`}>
       {!answer.converged ? (
         <p role="alert" className="text-danger text-xs">
-          The analysis did not converge{answer.status === '' ? '' : `: ${answer.status}`}.
+          The analysis did not converge
+          {answer.status === '' ? '' : `: ${inFormWords(answer.status, analysis)}`}.
         </p>
       ) : null}
       <dl
@@ -136,7 +139,7 @@ export function StudyResults({
         {answer.method !== '' ? (
           <div>
             <dt className="text-muted-foreground">Method</dt>
-            <dd className="text-foreground">{answer.method}</dd>
+            <dd className="text-foreground">{inFormWords(answer.method, analysis)}</dd>
           </div>
         ) : null}
         {shape.summary.map((column) => {
@@ -180,7 +183,7 @@ export function StudyResults({
       {answer.notes.length > 0 ? (
         <ul aria-label="Notes" className="text-muted-foreground list-disc pl-5 text-xs">
           {answer.notes.map((note) => (
-            <li key={note}>{note}</li>
+            <li key={note}>{inFormWords(note, analysis)}</li>
           ))}
         </ul>
       ) : null}

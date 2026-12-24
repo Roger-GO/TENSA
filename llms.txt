@@ -71,7 +71,11 @@ TENSA translates the case, so there is nothing to open again.
                                              "missing" (what the case lacks: {need, detail}), "comparable", "engines" (which run it,
                                              whether each is installed here, its own options and, where it takes fewer choices of a
                                              common option than the others, "choices") and "options" (name, kind, unit, default,
-                                             choices, required, limits). Read the options here; do not guess them.
+                                             choices, required, limits). Read the options here; do not guess them. "typical" is a
+                                             usual value for one without a default: nothing takes it unless you send it.
+   POST /sessions/{id}/analyses/rows       {"routine": "protection", "option": "relays", "keys": ["branch:1-2-1"] or null for all}
+                                             → {"rows", "notes"}: rows to begin from for an option with a "from_case" sentence, made
+                                             of the case's ratings and impedances. Fill in what is null and send them in "options".
 2. POST /sessions/{id}/analyses            {"routine": "pflow", "engines": ["andes", "pandapower", "veragrid"],
                                              "options": {...}, "engine_options": {"veragrid": {...}}}
                                              → "outcomes", one per engine in the order asked: {engine, ran, seconds, document,

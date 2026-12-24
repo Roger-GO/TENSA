@@ -67,6 +67,7 @@ On Windows the command is the `tensa.exe` in the environment's `Scripts` folder,
 | `reload_case` | Returns the case to its pre-setup state, which adding more disturbances after a run needs |
 | `list_analyses` | Lists every analysis with whether the open case has the data for it, what is missing, and the engines that run it |
 | `describe_analysis` | Gives the options of one analysis, those only one engine takes, and its result tables |
+| `analysis_rows` | Makes rows to begin from for a table an analysis asks for (relays, tap changers, line lengths), from what the open case holds |
 | `run_analysis` | Runs one analysis on one engine, or on several and compares their answers |
 | `read_analysis_result` | Reads a part of an earlier answer that was cut for length |
 | `list_export_formats` | Lists the file formats a case can be exported to, and the engines that read each |

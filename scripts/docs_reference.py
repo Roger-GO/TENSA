@@ -583,7 +583,10 @@ def _option_row(option: Any, engine: str) -> str:
             if isinstance(option.default, bool)
             else f"{option.default:.6g}" if isinstance(option.default, float) else option.default
         )
-    said = _prose(". ".join(part.rstrip(".") for part in (option.label, option.help) if part) + ".")
+    usual = "" if option.typical is None else f"A usual value is {option.typical}"
+    said = _prose(
+        ". ".join(part.rstrip(".") for part in (option.label, option.help, usual) if part) + "."
+    )
     cells = (_code(option.name), engine, _option_range(option), default, said)
     return "| " + " | ".join(_cell(cell) for cell in cells) + " |"
 

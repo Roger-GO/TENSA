@@ -207,7 +207,7 @@ def test_refusals(state: Any) -> None:
         ("length of line branch:1-2-1 must be above zero", {"km": {"branch:1-2-1": 0.0}}),
         ("two conductors of the list are named 'thin'", {"conductors": [THIN, THIN]}),
         ("conductor 1 of the list has no name", {"conductors": [{**THIN, "name": " "}]}),
-        ("conductor 'thin' has no x_ohm_km", {"conductors": [{**THIN, "x_ohm_km": None}]}),
+        ("x_ohm_km in row . of conductors is missing", {"conductors": [{**THIN, "x_ohm_km": None}]}),
         ("rate_ka of conductor 'thin' must be above zero", {"conductors": [{**THIN, "rate_ka": 0.0}]}),
         ("needs conductors", {"conductors": []}),
         ("needs lengths", {"km": {}}),

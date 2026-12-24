@@ -172,10 +172,10 @@ def test_ieee14_under_load_against_superposition(tmp_path: Path) -> None:
     ("change", "reason"),
     [
         ({"key": "branch:9-9-1"}, "'branch:9-9-1' is not a branch"),
-        ({"end": "middle"}, "end must be 'from' or 'to'"),
-        ({"curve": "long"}, "curve must be one of standard, very, extremely"),
+        ({"end": "middle"}, "end in row . of relays must be one of from, to"),
+        ({"curve": "long"}, "curve in row . of relays must be one of standard, very, extremely"),
         ({"pickup_ka": 0.0}, "pickup_ka must be above zero"),
-        ({"time_multiplier": None}, "time_multiplier must be above zero"),
+        ({"time_multiplier": None}, "time_multiplier in row . of relays is missing"),
         ({"pickup_ka": 3.0}, "two relays are given for branch:10-20-1 at its from end"),
     ],
 )

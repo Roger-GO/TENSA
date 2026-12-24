@@ -127,7 +127,7 @@ _BUILT_IN: tuple[Analysis, ...] = (
         "Faults",
         "The initial current of a three-phase fault at each bus.",
         (
-            Option("buses", "Buses", "keys", help="Left out, every bus."),
+            Option("buses", "Buses", "keys", of=("bus",), help="Left out, every bus."),
             Option("r_fault_pu", "Fault resistance", "number", "pu", default=0.0, minimum=0.0),
             Option("x_fault_pu", "Fault reactance", "number", "pu", default=0.0, minimum=0.0),
         ),
@@ -212,7 +212,7 @@ for _engine in ("pandapower", "veragrid"):
     )
 ENGINE_OPTIONS[("pandapower", "short_circuit")] = (RATED_POWER_FACTOR,)
 ENGINE_OPTIONS[("pandapower", "matrices")] = (
-    Option("outage", "Branch out of service", "key", help="For the otdf matrix, which needs it."),
+    Option("outage", "Branch out of service", "key", of=("line", "transformer"), help="For the otdf matrix, which needs it."),
 )
 ENGINE_OPTIONS[("veragrid", "opf")] = (
     Option("quadratic_costs", "Count the quadratic part of a cost", "flag", default=True,

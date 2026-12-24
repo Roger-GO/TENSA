@@ -24,13 +24,15 @@ import { useSessionStore } from '@/store/session';
 import { midSentence } from '@/lib/midSentence';
 import { EngineChoice } from './EngineChoice';
 import { LIVE_SETUPS, runsLive } from './liveSetups';
-import { FIELD_CONTROL, Field, OptionFields } from './OptionFields';
+import { FIELD_CONTROL } from './fieldControl';
+import { Field, OptionFields } from './OptionFields';
 import {
   choiceProblems,
   needLabel,
   onlyInSession,
   readOptions,
   startingEngines,
+  withTypical,
   type OptionDrafts,
 } from './options';
 import { RunFooter } from './RunFooter';
@@ -38,6 +40,7 @@ import { RunFooterContext } from './runFooterContext';
 import { RunStatus } from './RunStatus';
 import { TAKES_DISTURBANCES, TAKES_LOAD_MODEL } from './special';
 import { neutralDisturbances } from './studyDisturbances';
+import { inFormWords } from './wording';
 import { TOLERANCE_FIELDS, readTolerances } from './tolerances';
 
 const NO_DRAFTS: OptionDrafts = {};
@@ -178,6 +181,13 @@ function GenericSetup({
     readOwn.reduce((sum, entry) => sum + Object.keys(entry.errors).length, 0) +
     Object.keys(tolerances.errors).length;
 
+  // How long a step is, which says how many of them make a day of a load profile.
+  const stepMinutes = Number(
+    read.values['step_min'] ??
+      analysis.options.find((option) => option.name === 'step_min')?.default ??
+      60,
+  );
+  const usual = withTypical(analysis.options, form.options);
   const running = activity?.state === 'running';
   const alone = chosenEngines.find(onlyInSession);
   const held = !analysis.ready
@@ -221,10 +231,25 @@ function GenericSetup({
 
   return (
     <div ref={formRef} className="border-border flex min-w-0 flex-col gap-3 border-t px-3 pt-3">
+      {usual.filled > 1 ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="self-start"
+          data-testid="analysis-fill-usual"
+          onClick={() => setForm(routine, { options: usual.drafts })}
+        >
+          Fill {usual.filled} empty fields with usual values
+        </Button>
+      ) : null}
       <OptionFields
+        routine={routine}
         options={analysis.options}
         drafts={form.options}
         errors={read.errors}
+        cells={read.cells}
+        stepMinutes={stepMinutes}
         tried={tried}
         elements={elements}
         engines={chosenEngines}
@@ -261,9 +286,11 @@ function GenericSetup({
             {engineLabel(entry.engine)} only
           </legend>
           <OptionFields
+            routine={routine}
             options={entry.options}
             drafts={form.engineOptions[entry.engine] ?? NO_DRAFTS}
             errors={readOwn.find((one) => one.engine === entry.engine)?.errors ?? {}}
+            cells={readOwn.find((one) => one.engine === entry.engine)?.cells ?? {}}
             tried={tried}
             elements={elements}
             onChange={(drafts) =>
@@ -361,7 +388,10 @@ function GenericSetup({
             hideRawDisclosure
             error={
               error instanceof ProblemDetailsError
-                ? { title: error.detail ?? error.title, recovery: error.recovery }
+                ? {
+                    title: inFormWords(error.detail ?? error.title, analysis),
+                    recovery: error.recovery,
+                  }
                 : { title: error.message, recovery: null }
             }
           />

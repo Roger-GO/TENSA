@@ -14,7 +14,7 @@ import type {
   AnalysisEngine,
   AnalysisOption,
   AnalysisReadiness,
-  StudyColumn,
+  OptionColumn,
 } from '@/api/analysisTypes';
 
 /** One row of a `rows` option as it is typed, by column name. */
@@ -25,10 +25,17 @@ export type OptionDraft = string | boolean | readonly string[] | readonly RowDra
 
 export type OptionDrafts = Readonly<Record<string, OptionDraft | undefined>>;
 
+/** The cell of a `rows` option that cannot be sent, by its place and its column. */
+export interface CellProblem {
+  row: number;
+  column: string;
+}
+
 export interface ReadOption {
   /** Undefined when there is nothing to send. */
   value?: unknown;
   error?: string;
+  cell?: CellProblem;
 }
 
 /** A number as a form shows it: 1/120 as 0.0083333, not with sixteen digits. */
@@ -58,6 +65,56 @@ export function splitNumbers(text: string): string[] {
   return text.split(/[\s,;]+/).filter((part) => part !== '');
 }
 
+/** Whether nothing was typed in a row, which is then left out of the request. */
+function isBlank(row: RowDraft): boolean {
+  return Object.values(row).every((cell) => typeof cell !== 'string' || cell.trim() === '');
+}
+
+/** A new row with the usual value in each column that has one. */
+export function typicalRow(columns: readonly OptionColumn[]): RowDraft {
+  return draftOfRow(
+    columns,
+    Object.fromEntries(columns.map((column) => [column.name, column.typical ?? null])),
+  );
+}
+
+/** A row the server sent, as it is typed. */
+export function draftOfRow(
+  columns: readonly OptionColumn[],
+  row: Readonly<Record<string, unknown>>,
+): RowDraft {
+  return Object.fromEntries(
+    columns.flatMap((column) => {
+      const value = row[column.name];
+      if (value === null || value === undefined) return [];
+      return [[column.name, typeof value === 'boolean' ? value : String(value)]];
+    }),
+  );
+}
+
+/** The usual value of an option as it is typed, or null where it has none. */
+export function typicalDraft(option: AnalysisOption): string | null {
+  return typeof option.typical === 'number' || typeof option.typical === 'string'
+    ? String(option.typical)
+    : null;
+}
+
+/** The required options nothing was given for that have a usual value, with it filled in. */
+export function withTypical(
+  options: readonly AnalysisOption[],
+  drafts: OptionDrafts,
+): { drafts: Record<string, OptionDraft | undefined>; filled: number } {
+  const next = { ...drafts };
+  let filled = 0;
+  for (const option of options) {
+    const usual = typicalDraft(option);
+    if (!option.required || usual === null || drafts[option.name] !== undefined) continue;
+    next[option.name] = usual;
+    filled += 1;
+  }
+  return { drafts: next, filled };
+}
+
 function readRows(option: AnalysisOption, rows: readonly RowDraft[]): ReadOption {
   const values: Record<string, unknown>[] = [];
   for (const [index, row] of rows.entries()) {
@@ -69,11 +126,24 @@ function readRows(option: AnalysisOption, rows: readonly RowDraft[]): ReadOption
         continue;
       }
       const text = typeof cell === 'string' ? cell.trim() : '';
-      if (text === '') continue;
+      const at = { row: index, column: column.name };
+      if (text === '') {
+        if (column.required && !isBlank(row)) {
+          return { error: `Row ${index + 1}: ${column.label} has to be given.`, cell: at };
+        }
+        continue;
+      }
+      if (column.choices.length > 0 && !column.choices.includes(text)) {
+        const choices = column.choices.map((choice) => column.choice_labels[choice] ?? choice);
+        return {
+          error: `Row ${index + 1}: ${column.label} is one of ${choices.join('; ')}.`,
+          cell: at,
+        };
+      }
       if (column.kind === 'number') {
         const number = Number(text);
         if (!Number.isFinite(number)) {
-          return { error: `Row ${index + 1}: ${column.label} must be a number.` };
+          return { error: `Row ${index + 1}: ${column.label} must be a number.`, cell: at };
         }
         value[column.name] = number;
       } else {
@@ -94,7 +164,7 @@ export function readOption(option: AnalysisOption, draft: OptionDraft | undefine
     option.required &&
     (option.default === null || option.default === undefined)
   ) {
-    return { error: 'The case does not have this, so it has to be given.' };
+    return { error: `${option.label} has to be given.` };
   }
   return read;
 }
@@ -129,17 +199,21 @@ function readDraft(option: AnalysisOption, draft: OptionDraft | undefined): Read
 export interface ReadOptions {
   values: Record<string, unknown>;
   errors: Record<string, string>;
+  /** The cell at fault of an option of rows, by the option's name. */
+  cells: Record<string, CellProblem>;
 }
 
 export function readOptions(options: readonly AnalysisOption[], drafts: OptionDrafts): ReadOptions {
   const values: Record<string, unknown> = {};
   const errors: Record<string, string> = {};
+  const cells: Record<string, CellProblem> = {};
   for (const option of options) {
     const read = readOption(option, drafts[option.name]);
+    if (read.cell !== undefined) cells[option.name] = read.cell;
     if (read.error !== undefined) errors[option.name] = read.error;
     else if (read.value !== undefined) values[option.name] = read.value;
   }
-  return { values, errors };
+  return { values, errors, cells };
 }
 
 /** Of the engines, those that do not have a choice of an option they share. */
@@ -173,7 +247,7 @@ export function choiceProblems(
 }
 
 /** Rows pasted from a spreadsheet: a line each, the cells in the order of the columns. */
-export function pastedRows(text: string, columns: readonly StudyColumn[]): RowDraft[] {
+export function pastedRows(text: string, columns: readonly OptionColumn[]): RowDraft[] {
   return text
     .split(/\r?\n/)
     .filter((line) => line.trim() !== '')
@@ -181,7 +255,12 @@ export function pastedRows(text: string, columns: readonly StudyColumn[]): RowDr
       const cells = line.includes('\t') ? line.split('\t') : line.split(/[,;]/);
       return Object.fromEntries(
         columns.map((column, index) => {
-          const cell = (cells[index] ?? '').trim();
+          const typed = (cells[index] ?? '').trim();
+          // A choice can be pasted as the form shows it.
+          const cell =
+            column.choices.find(
+              (choice) => column.choice_labels[choice]?.toLowerCase() === typed.toLowerCase(),
+            ) ?? typed;
           return [column.name, column.kind === 'flag' ? /^(1|true|yes|on)$/i.test(cell) : cell];
         }),
       );

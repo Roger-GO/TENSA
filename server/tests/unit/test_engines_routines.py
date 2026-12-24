@@ -124,6 +124,8 @@ def test_the_comparison_finds_the_largest_difference_and_what_does_not_match() -
     # The two buses both have a value for: sqrt((0.3^2 + 0.4^2) / 2).
     assert row["rms"] == pytest.approx(0.125**0.5)
     assert row["compared"] == 2
+    # The largest value either has, bus:3 and bus:4 of the first among them.
+    assert row["scale"] == pytest.approx(3.0)
     assert report["only"] == {"reference": ["buses: bus:4"], "other": ["buses: bus:5"]}
     assert report["disagreements"] == [
         {"quantity": "buses.ik_ka", "at": "bus:3", "reference": 3.0, "other": None}
@@ -147,7 +149,7 @@ def test_curves_are_compared_on_the_reference_axis() -> None:
     found = {row["quantity"]: row for row in report["quantities"]}["curves.voltage"]
     assert found["compared"] == 3
     assert found["largest"] == pytest.approx(-0.05)
-    assert found["at"] == "bus:1 at 1 1"
+    assert found["at"] == "bus:1 at 1"
 
 
 def test_the_op_runs_the_module_of_its_engine(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -167,3 +169,12 @@ def test_the_op_runs_the_module_of_its_engine(monkeypatch: pytest.MonkeyPatch) -
         run_routine("andes", "state", {"routine": "sigma"})
     with pytest.raises(ElementValidationError, match="no study 'sigmoid'"):
         run_routine("veragrid", "state", {"routine": "sigmoid"})
+
+
+def test_the_place_of_a_difference_leaves_out_what_a_row_has_no_value_for() -> None:
+    """A measurement at a bus has no branch end, which read as `p_inj, bus:1, `."""
+    from tensa.engines.routines import _place
+
+    assert _place(("p_inj", "bus:1", "")) == "p_inj, bus:1"
+    assert _place(("branch:1-2-1", None)) == "branch:1-2-1"
+    assert _place((0,)) == "0"

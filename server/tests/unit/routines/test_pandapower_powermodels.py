@@ -233,15 +233,16 @@ _CANDIDATE = {"name": "new", "from_key": "bus:1", "to_key": "bus:2", "x_pu": 0.1
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ({"name": None}, "candidate 1 has no name"),
+        ({"name": None}, "name in row 1 of candidates is missing"),
         ({"to_key": "bus:7"}, "to_key 'bus:7', which is no bus"),
         ({"to_key": "bus:3"}, "ends at bus:3, which is out of service"),
         ({"to_key": "bus:1"}, "same bus at both ends"),
         ({"x_pu": 0.0}, "reactance above 0"),
-        ({"x_pu": None}, "reactance above 0"),
-        ({"rate_mva": None}, "rating above 0"),
+        ({"x_pu": None}, "x_pu in row 1 of candidates is missing"),
+        ({"rate_mva": 0.0}, "rating above 0"),
+        ({"rate_mva": None}, "rate_mva in row 1 of candidates is missing"),
         ({"capex": -1.0}, "cost of 0 or more"),
-        ({"capex": None}, "cost of 0 or more"),
+        ({"capex": None}, "capex in row 1 of candidates is missing"),
     ],
 )
 def test_a_candidate_with_a_gap_is_refused(change: dict[str, Any], message: str) -> None:
@@ -268,7 +269,8 @@ _BATTERY = {"name": "battery", "bus": "bus:2", "p_max_mw": 10.0, "energy_mwh": 2
         ({"bus": "bus:7"}, "which is no bus"),
         ({"bus": "bus:3"}, "which no generator supplies"),
         ({"p_max_mw": 0.0}, "a power above 0"),
-        ({"energy_mwh": None}, "an energy above 0"),
+        ({"energy_mwh": 0.0}, "an energy above 0"),
+        ({"energy_mwh": None}, "energy_mwh in row 1 of storage is missing"),
         ({"start_pct": 120.0}, "start_pct"),
         ({"start_pct": None}, "start_pct"),
         ({"efficiency_pct": 0.0}, "efficiency_pct"),

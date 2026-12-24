@@ -50,8 +50,14 @@ export type OptionKind =
 export type AnalysisOption = Omit<Schemas['AnalysisOption'], 'kind' | 'columns'> & {
   kind: OptionKind;
   /** The columns of a `rows` option. */
-  columns: StudyColumn[];
+  columns: OptionColumn[];
 };
+
+/** A column of the table a `rows` option takes. */
+export type OptionColumn = Omit<Schemas['AnalysisOptionColumn'], 'kind'> & { kind: ColumnKind };
+
+export type AnalysisRowsRequest = Schemas['AnalysisRowsRequest'];
+export type AnalysisRowsResponse = Schemas['AnalysisRowsResponse'];
 
 export type AnalysisEngine = Omit<Schemas['AnalysisEngine'], 'options'> & {
   options: AnalysisOption[];
@@ -107,6 +113,8 @@ export interface StudyComparison {
     at: string;
     rms: number;
     compared: number;
+    /** The largest value either engine has of the quantity. */
+    scale: number;
   }[];
   only: { reference: string[]; other: string[] };
   disagreements: { quantity: string; at: string; reference: StudyValue; other: StudyValue }[];

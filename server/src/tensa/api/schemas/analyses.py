@@ -12,6 +12,32 @@ from tensa.engines.results_doc import ResultsDocument
 from tensa.engines.study_doc import Disturbance
 
 
+class CaseChoice(BaseModel):
+    """A value the case has for an option."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    value: int | str = Field(description="What the request takes.")
+    label: str = Field(description="What it is in the case.")
+
+
+class AnalysisOptionColumn(BaseModel):
+    """A column of the table a rows option takes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(description="The column's wire name.")
+    label: str = Field(description="The column's human-readable label.")
+    kind: str = Field(description="number, text, key or flag.")
+    unit: str = Field(description="The unit, empty when the value has none.")
+    required: bool = Field(description="Whether every row has to have it.")
+    of: tuple[str, ...] = Field(description="The kinds of element a key names.")
+    choices: tuple[str, ...] = Field(description="The allowed values, where only some are.")
+    choice_labels: dict[str, str] = Field(description="Each choice as a person reads it.")
+    typical: Any = Field(description="A usual value to begin from; offered, never used by itself.")
+    help: str = Field(description="What the column means and when it is needed.")
+
+
 class AnalysisOption(BaseModel):
     """One option a client can draw a form control from."""
 
@@ -27,7 +53,25 @@ class AnalysisOption(BaseModel):
     maximum: float | None = Field(description="The inclusive upper bound, when there is one.")
     choices: tuple[str, ...] = Field(description="The allowed values of a choice option.")
     help: str = Field(description="What the option changes and what omission means.")
-    columns: tuple[dict[str, Any], ...] = Field(description="The columns of a rows option.")
+    columns: tuple[AnalysisOptionColumn, ...] = Field(description="The columns of a rows option.")
+    of: tuple[str, ...] = Field(
+        description="The kinds of element a key or keys option names (bus, line, transformer, generator, load), or area.",
+    )
+    typical: Any = Field(
+        description="A usual value to begin from. It is offered and never used where the option is left out.",
+    )
+    choice_labels: dict[str, str] = Field(
+        description="Each choice as a person reads it; the request takes the choice."
+    )
+    case_choices: list[CaseChoice] = Field(
+        description="The values the open case has for the option, such as its areas; empty where any fits.",
+    )
+    from_case: str = Field(
+        description="What rows the case can give (POST /sessions/{id}/analyses/rows); empty where it gives none.",
+    )
+    rows_of: tuple[str, ...] = Field(
+        description="The kinds of element those rows are made for, one each; empty where they are of the whole case.",
+    )
 
 
 class AnalysisEngine(BaseModel):
@@ -125,6 +169,30 @@ class AnalysisRunRequest(BaseModel):
         return self
 
 
+class AnalysisRowsRequest(BaseModel):
+    """The body of POST /sessions/{id}/analyses/rows."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    routine: str = Field(description="The analysis the rows are for.")
+    option: str = Field(description="Its option of kind rows.")
+    keys: list[str] | None = Field(
+        default=None,
+        description="The elements to make a row for; null is every one in service of the kinds in rows_of.",
+    )
+
+
+class AnalysisRowsResponse(BaseModel):
+    """Rows to begin from, made of what the case holds."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    rows: list[dict[str, Any]] = Field(
+        description="A row each, with every column of the option; null where the case and the usual values have nothing."
+    )
+    notes: list[str] = Field(description="What was worked out, and what still has to be given.")
+
+
 class EnginesStartRequest(BaseModel):
     """The body of POST /sessions/{id}/analyses/engines."""
 
@@ -182,7 +250,11 @@ __all__ = [
     "AnalysisListResponse",
     "AnalysisMissing",
     "AnalysisOption",
+    "AnalysisOptionColumn",
     "AnalysisOutcome",
+    "AnalysisRowsRequest",
+    "AnalysisRowsResponse",
     "AnalysisRunRequest",
     "AnalysisRunResponse",
+    "CaseChoice",
 ]

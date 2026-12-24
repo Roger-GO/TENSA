@@ -10,7 +10,7 @@ import { useId, useMemo, useState, type KeyboardEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/Input';
 import { cn } from '@/lib/cn';
-import type { KeyedElement } from '@/lib/elementKeys';
+import { elementsOfKinds, kindsInWords, type KeyedElement } from '@/lib/elementKeys';
 
 /** How many matches the list draws, and how many picked keys are drawn as chips. */
 const SHOWN = 50;
@@ -22,11 +22,15 @@ function matches(element: KeyedElement, words: readonly string[]): boolean {
   return words.every((word) => text.includes(word));
 }
 
+const EVERY_KIND: readonly string[] = [];
+
 export interface KeyPickerProps {
   id: string;
   /** What the keys are for; names the field and its list. */
   label: string;
   elements: ReadonlyMap<string, KeyedElement>;
+  /** The kinds of element the field is for, in the server's words; every kind when empty. */
+  of?: readonly string[];
   value: readonly string[];
   onChange: (value: string[]) => void;
   /** Whether several can be picked; one pick replaces the last otherwise. */
@@ -38,7 +42,8 @@ export interface KeyPickerProps {
 export function KeyPicker({
   id,
   label,
-  elements,
+  elements: every,
+  of = EVERY_KIND,
   value,
   onChange,
   multiple = false,
@@ -46,6 +51,7 @@ export function KeyPicker({
   describedBy,
 }: KeyPickerProps) {
   const listId = useId();
+  const elements = useMemo(() => elementsOfKinds(every, of), [every, of]);
   const [text, setText] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -163,7 +169,9 @@ export function KeyPicker({
       />
       {unknown !== null ? (
         <p role="alert" className="text-danger text-xs">
-          The case has no element {unknown}.
+          {every.has(unknown)
+            ? `${unknown} is not a ${kindsInWords(of)}.`
+            : `The case has no element ${unknown}.`}
         </p>
       ) : null}
       <div
@@ -197,7 +205,13 @@ export function KeyPicker({
           : null}
       </div>
       {open && shown.length === 0 ? (
-        <p className="text-muted-foreground text-xs">No element matches.</p>
+        <p className="text-muted-foreground text-xs">
+          {elements.size === 0
+            ? `The case has no ${kindsInWords(of)}.`
+            : picked.size >= elements.size
+              ? 'All of them are picked.'
+              : `No ${kindsInWords(of)} matches.`}
+        </p>
       ) : null}
       {open && found.length > SHOWN ? (
         <p className="text-muted-foreground text-xs">

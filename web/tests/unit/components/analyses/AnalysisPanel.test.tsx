@@ -20,6 +20,7 @@ import {
   CONTINGENCY,
   PFLOW,
   RING,
+  THREE_PHASE,
   answerOf,
   engineOf,
   option,
@@ -412,8 +413,17 @@ describe('the options', () => {
     const add = within(shares).getByRole('button', { name: 'Add a row' });
     await waitFor(() => expect(add).toHaveFocus());
     await user.click(add);
-    await user.type(screen.getByRole('combobox', { name: 'Load' }), 'PQ{Enter}');
-    await user.type(screen.getByLabelText('Phase a'), '0.6');
+    // Only the loads of the case are offered for a load.
+    await user.click(screen.getByRole('combobox', { name: /^Load/ }));
+    expect(screen.queryAllByRole('option', { name: /^(bus|branch|gen):/ })).toHaveLength(0);
+    await user.type(screen.getByRole('combobox', { name: /^Load/ }), 'PQ{Enter}');
+    await user.type(screen.getByLabelText(/^Phase a/), '0.6');
+    await user.click(runButton());
+    expect(sentTo('/analyses')).toHaveLength(0);
+    expect(screen.getByRole('alert')).toHaveTextContent('Row 1: Phase b has to be given.');
+    await waitFor(() => expect(screen.getByLabelText(/^Phase b/)).toHaveFocus());
+    await user.type(screen.getByLabelText(/^Phase b/), '0.3');
+    await user.type(screen.getByLabelText(/^Phase c/), '0.1');
     await user.click(screen.getByText('Paste rows'));
     await user.click(screen.getByLabelText(/One row a line/));
     await user.paste('load:3-1\t0.2\t0.4\t0.4');
@@ -421,10 +431,64 @@ describe('the options', () => {
     await user.click(runButton());
     expect(sent().options).toEqual({
       load_shares: [
-        { key: 'load:3-1', a: 0.6 },
+        { key: 'load:3-1', a: 0.6, b: 0.3, c: 0.1 },
         { key: 'load:3-1', a: 0.2, b: 0.4, c: 0.4 },
       ],
     });
+  });
+
+  it('takes rows from the case, and shows what was worked out', async () => {
+    const shares = THREE_PHASE.options[0]!;
+    const offered = { ...shares, from_case: 'Every load, split evenly.', rows_of: ['load'] };
+    serve([{ ...THREE_PHASE, options: [offered] }]);
+    const row = { key: 'load:3-1', a: 0.334, b: 0.333, c: 0.333 };
+    post.mockImplementation(async (path: string) =>
+      path.endsWith('/rows')
+        ? ({ rows: [row], notes: ['Split evenly.'] } as never)
+        : ({ routine: '', outcomes: [], comparisons: [] } as never),
+    );
+    const user = userEvent.setup();
+    renderPanel();
+    await pick('pflow_3ph');
+    await user.click(await screen.findByRole('button', { name: 'Add all 1' }));
+    expect(sentTo('/rows').at(-1)?.[1]?.body).toEqual({
+      routine: 'pflow_3ph',
+      option: 'load_shares',
+      keys: null,
+    });
+    expect(await screen.findByText('Split evenly.')).toBeInTheDocument();
+    await user.click(runButton());
+    expect(sent().options).toEqual({ load_shares: [row] });
+  });
+
+  it('offers the usual values and the areas of the case, and fills none by itself', async () => {
+    const usual = { required: true, typical: 3 };
+    serve([
+      {
+        ...CONTINGENCY,
+        options: [
+          option('line_r0_r1', 'Lines, R0/R1', 'number', usual),
+          option('line_x0_x1', 'Lines, X0/X1', 'number', usual),
+          option('from_area', 'From area', 'integer', {
+            required: true,
+            of: ['area'],
+            case_choices: [{ value: 2, label: 'Area 2: 5 buses, 100 MW of load' }],
+          }),
+        ],
+      },
+    ]);
+    const user = userEvent.setup();
+    renderPanel();
+    await pick('contingency');
+    expect(screen.getByLabelText(/^Lines, R0/)).toHaveValue('');
+    await user.click(screen.getByRole('button', { name: 'Fill 2 empty fields with usual values' }));
+    expect(screen.getByLabelText(/^Lines, X0/)).toHaveValue('3');
+    await user.selectOptions(
+      screen.getByLabelText(/^From area/),
+      'Area 2: 5 buses, 100 MW of load',
+    );
+    await user.click(runButton());
+    expect(sent().options).toEqual({ line_r0_r1: 3, line_x0_x1: 3, from_area: 2 });
   });
 
   it('keeps what was typed while another analysis is looked at', async () => {
@@ -587,7 +651,7 @@ describe('a run', () => {
     await pick('contingency');
     await userEvent.click(runButton());
     expect(await screen.findByTestId('analysis-run-error')).toHaveTextContent(
-      'loading_limit_pct must be at least 1',
+      '"Loading limit" must be at least 1',
     );
     expect(runButton()).toBeEnabled();
   });

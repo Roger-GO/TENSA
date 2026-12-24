@@ -277,11 +277,11 @@ def test_ieee14_agrees_with_the_study_of_one_fault(tmp_path: Path) -> None:
 @pytest.mark.parametrize(("change", "message"), [
     ({"name": " "}, "needs a name"),
     ({"branch": "bus:1"}, "'bus:1', which is not a branch"),
-    ({"end": "middle"}, "end must be one of from, to"),
-    ({"curve": "Inverse time"}, "curve must be one of Definite time, IEC standard inverse"),
+    ({"end": "middle"}, "end in row 1 of relays must be one of from, to"),
+    ({"curve": "Inverse time"}, "curve in row 1 of relays must be one of IEC standard inverse"),
     ({"pickup_ka": 0.0}, "pickup_ka must be a number above 0"),
     ({"time_dial": None}, "time_dial must be a number above 0"),
-    ({"breaker_s": None}, "breaker_s must be a number from 0"),
+    ({"breaker_s": None}, "breaker_s in row 1 of relays is missing"),
     ({"delay_s": 1.0}, "delay_s is for the curve Definite time alone"),
     ({"curve": "Definite time", "delay_s": 1.0}, "time_dial has no part in a definite time"),
     ({"recloses": 5}, "whole number up to 4"),
@@ -311,3 +311,11 @@ def test_what_does_not_go_together_is_refused(tmp_path: Path) -> None:
         _run(dark, [_relay("a", "2-3-1")], 2)
     unfed = _run(dark, [_relay("a", "1-2-1")], 3)
     assert not unfed["converged"] and "nothing feeds bus:3" in unfed["status"]
+
+
+def test_the_curves_offered_are_those_veragrid_has() -> None:
+    """The option names them without VeraGrid, which only the engine's worker imports."""
+    from tensa.engines.routines import RELAY_CURVES
+    from tensa.engines.veragrid.routines.protection_sequence import _curves
+
+    assert set(RELAY_CURVES) == set(_curves())

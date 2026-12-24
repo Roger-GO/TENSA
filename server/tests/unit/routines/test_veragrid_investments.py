@@ -256,7 +256,7 @@ def test_ieee14_agrees_with_the_case_that_has_the_line(tmp_path: Path) -> None:
         ({"to_key": "bus:10"}, "the same bus at both ends"),
         ({"to_key": "bus:40"}, "joins 110 kV to 20 kV"),
         ({"x_pu": 0.0}, "x_pu must not be zero"),
-        ({"capex": None}, "needs capex"),
+        ({"capex": None}, "capex in row . of candidates is missing"),
         ({"capex": -1.0}, "capex must not be negative"),
         ({"rate_mva": -1.0}, "rate_mva must not be negative"),
         ({"name": " "}, "needs a name"),
