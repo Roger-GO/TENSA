@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from andes.system import System
 
     from tensa.core.wrapper import Wrapper
+    from tensa.engines.case_facts import GeneratorOpFact
     from tensa.engines.identity import CaseIdentity
 
 
@@ -82,6 +83,7 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         # edits recorded against the prior System are gone with it.
         self._edit_log = []
         self._redo_log = []
+        self._file_units = self._read_file_units(case_path)
         # Disturbances added against the prior System reference are gone —
         # the new System has none. Callers that need to keep them across a
         # reload must capture them via ``list_disturbances()`` BEFORE
@@ -130,6 +132,32 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
                 exc,
             )
             return None
+
+    def _read_file_units(self, case_path: Path) -> dict[tuple[str, str], GeneratorOpFact]:
+        """The operations data of a ``.m`` file's generators, by the element of each.
+
+        Read while the System is the file and nothing else, when the keys of its
+        generators are those of the file's rows. A file whose data cannot be read is a
+        warning, never a failed load.
+        """
+        from tensa.engines.case_facts import CaseFactsError, read_case_facts
+        from tensa.engines.keys import generator_key
+
+        if case_path.suffix.lower() != ".m":
+            return {}
+        try:
+            facts = read_case_facts(case_path)
+        except (OSError, CaseFactsError) as exc:
+            logging.getLogger("tensa.notice").warning(
+                "the generation costs in %s could not be read: %s", case_path.name, exc
+            )
+            return {}
+        book = self.keys()
+        entries = (
+            (book.entry_of(generator_key(fact.bus, fact.gen_id)), fact)
+            for fact in facts.generator_ops
+        )
+        return {(entry.model, str(entry.idx)): fact for entry, fact in entries if entry}
 
     @staticmethod
     def _load_system(
@@ -372,7 +400,10 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         base of the session: it now holds the edits made since the load, so
         ``_edit_log`` and ``_redo_log`` are emptied (an undo or a delete would
         otherwise reload the file and apply those edits a second time). That
-        write is refused
+        write is refused for a ``.raw`` and a ``.m`` file, which number their
+        elements by their order: after a delete the file would hold other
+        numbers than the System, and the next rebuild from it would act on
+        other elements. It is refused as well
         while the System holds disturbances a client committed or a restore
         replayed, because they would become part of the case file.
 
@@ -392,6 +423,13 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
                 "the system holds disturbances for a run, and saving over "
                 f"{target.name} would make them part of that case. Save it under "
                 "a new name, or reload the case first"
+            )
+
+        if overwrites_open_case and format in ("raw", "m"):
+            raise CaseSaveError(
+                f"{target.name} is the open case, and a .{format} file cannot hold all of "
+                "it: its elements are numbered afresh when it is read. Save the system "
+                "under a new name, or as .xlsx"
             )
 
         # ATOMIC WRITE. The ANDES xlsx/json writers are NOT atomic: they create
@@ -414,8 +452,7 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         )
         os.close(fd)
         tmp_path = Path(tmp_name)
-        # What the written file does not hold of the System (the m writer's
-        # notes), said once the file is in place.
+        # What the written file does not hold of the case, said once it is in place.
         notes: list[str] = []
         dyr_path: Path | None = None
         dyr_notes: list[str] = []
@@ -435,11 +472,11 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
             elif format == "raw":
                 from tensa.engines.andes.case_doc import build_case_document
                 from tensa.engines.andes.exchange import at_operating_point, names_for_dyr
-                from tensa.engines.doc_raw import write_raw_document
+                from tensa.engines.doc_raw import left_out_of_raw, write_raw_document
 
                 wrapper = cast("Wrapper", self)
                 document = at_operating_point(wrapper, build_case_document(wrapper))
-                notes = write_raw_document(document, tmp_path)
+                notes = [*write_raw_document(document, tmp_path), *left_out_of_raw(document)]
                 # The dynamics beside the network, same stem, when the
                 # System has a dynamic device the writer writes. Written
                 # and validated the way the .raw is: a temporary file,
@@ -466,7 +503,15 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
             else:  # m
                 from tensa.core.matpower_writer import write_matpower
 
-                notes = write_matpower(ss, str(tmp_path))
+                notes = write_matpower(ss, str(tmp_path), self.file_unit)
+
+            if format in ("xlsx", "json") and any(
+                self.file_unit(*handle) is not None for handle in self._file_units
+            ):
+                notes.append(
+                    "the generation costs and ramp rates of the case are not in it, because "
+                    f"a .{format} file has no place for them. Save as .m to keep them"
+                )
 
             # Validate the artifact BEFORE exposing it. A 0-byte or truncated
             # write must never become a "saved case".
@@ -517,15 +562,14 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
                 tmp_path.with_suffix(".dyr").unlink()
             raise CaseSaveError(_sanitize_message(str(exc))) from exc
         notice = logging.getLogger("tensa.notice")
-        for note in notes:
-            notice.warning("%s: %s", target.name, note)
+        self.save_notes = [*notes, *dyr_skipped, *dyr_notes]
         if dyr_path is not None:
             notice.warning(
                 "%s: the dynamic models were written beside it as %s",
                 target.name,
                 dyr_path.name,
             )
-        for note in (*dyr_skipped, *dyr_notes):
+        for note in self.save_notes:
             notice.warning("%s: %s", target.name, note)
         if overwrites_open_case:
             self._edit_log = []
@@ -567,6 +611,7 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         from tensa.engines.keys import KeyBook
 
         self._identity = None
+        self._file_units = {}
         self._key_book = KeyBook()
         self._key_notes_logged = 0
         self._keyed_case = None

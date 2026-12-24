@@ -79,7 +79,7 @@ def test_a_bad_m_file_is_refused_and_leaves_the_target_as_it_was(
     w.save_case("m", str(target))
     good = target.read_bytes()
 
-    def bad_writer(system: Any, path: str) -> list[str]:
+    def bad_writer(system: Any, path: str, unit_of: Any) -> list[str]:
         Path(path).write_text(content, encoding="utf-8")
         return ["never said"]
 
@@ -105,7 +105,7 @@ def test_a_writer_error_becomes_a_case_save_error(
 ) -> None:
     w = _loaded(tmp_path)
 
-    def broken(system: Any, path: str) -> list[str]:
+    def broken(system: Any, path: str, unit_of: Any) -> list[str]:
         raise KeyError("no such bus")
 
     monkeypatch.setattr(matpower_writer, "write_matpower", broken)
@@ -137,20 +137,28 @@ def test_save_as_m_over_the_open_case_is_refused_while_disturbances_are_pending(
 
 
 @pytest.mark.unit
-def test_save_as_m_over_the_open_case_makes_it_the_new_base(tmp_path: Path) -> None:
+@pytest.mark.parametrize("format", ["raw", "m"])
+def test_a_file_that_numbers_its_elements_afresh_is_not_written_over_the_open_case(
+    tmp_path: Path, format: Any
+) -> None:
+    """The System keeps its numbers and the file gets others, so the next delete, which
+    rebuilds from the file, would act on another element than the one asked for."""
     w = _loaded(tmp_path)
-    case_m = tmp_path / "ieee14.m"
-    w.save_case("m", str(case_m))
+    case = tmp_path / f"open.{format}"
+    w.save_case(format, str(case))
+    before = case.read_bytes()
     w2 = Wrapper()
-    w2.load_case(case_m)
-    w2.add_element("PQ", {"bus": 4, "p0": 0.1, "q0": 0.0, "Vn": 138.0})
-    assert w2._edit_log  # noqa: SLF001
+    w2.load_case(case)
+    bus_of = dict(zip(w2._ss.PV.idx.v, w2._ss.PV.bus.v, strict=True))  # noqa: SLF001
+    first, second, *rest = bus_of
+    w2.delete_element("PV", str(first), cascade=True)
+    with pytest.raises(CaseSaveError, match="under a new name"):
+        w2.save_case(format, str(case))
+    assert case.read_bytes() == before
 
-    w2.save_case("m", str(case_m))
-    assert w2._edit_log == []  # noqa: SLF001
-    assert w2._redo_log == []  # noqa: SLF001
-    row = next(r for r in m2mpc(str(case_m))["bus"] if int(r[0]) == 4)
-    assert row[2] == pytest.approx(47.8 + 10.0)
+    w2.save_case(format, str(tmp_path / f"copy.{format}"))
+    w2.delete_element("PV", str(second), cascade=True)
+    assert list(w2._ss.PV.bus.v) == [bus_of[idx] for idx in rest]  # noqa: SLF001
 
 
 @pytest.mark.unit

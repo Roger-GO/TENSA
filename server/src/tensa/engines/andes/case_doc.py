@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from tensa.core.case_events import CaseEvent
@@ -93,58 +94,55 @@ def _bus_type(
     return "pq"
 
 
-def _branch_ckt(
-    identity: CaseIdentity | None,
-    from_bus: int,
-    to_bus: int,
-    used: set[tuple[int, int, str]],
-) -> str:
-    """The circuit id of a branch, from the identity's records of its bus pair.
+def _file_ids(identity: CaseIdentity | None) -> dict[str, str]:
+    """The id each device and circuit has in the case file, by key.
 
-    The records of a pair are taken in file order, each at most once, so two
-    parallel circuits keep their own ids. With no identity, or no record left,
-    the first free ordinal.
+    A key holds it too, but with the characters a key cannot have replaced.
     """
-    if identity is not None:
-        for record in identity.branches:
-            pair = {record.from_bus, record.to_bus}
-            if pair == {from_bus, to_bus}:
-                marker = (record.from_bus, record.to_bus, record.ckt)
-                if marker not in used:
-                    used.add(marker)
-                    return record.ckt
-    ordinal = 1
-    while (from_bus, to_bus, str(ordinal)) in used:
-        ordinal += 1
-    used.add((from_bus, to_bus, str(ordinal)))
-    return str(ordinal)
+    if identity is None:
+        return {}
+    ids = {
+        branch_key(record.from_bus, record.to_bus, record.ckt): record.ckt
+        for record in identity.branches
+    }
+    records: tuple[tuple[Callable[[int, str], str], tuple[DeviceId, ...]], ...] = (
+        (generator_key, identity.generators),
+        (load_key, identity.loads),
+        (shunt_key, (*identity.fixed_shunts, *identity.switched_shunts)),
+    )
+    for key_for, devices in records:
+        ids.update({key_for(device.bus, device.id): device.id for device in devices})
+    return ids
 
 
-def _device_id(
-    identity: CaseIdentity | None,
-    which: str,
-    bus: int,
-    used: set[tuple[int, str]],
-) -> str:
-    """The PSS/E id of the device on ``bus``, from the identity in file order."""
-    records: tuple[DeviceId, ...] = ()
-    if identity is not None:
-        if which == "generator":
-            records = identity.generators
-        elif which == "load":
-            records = identity.loads
-        elif which == "shunt":
-            records = (*identity.fixed_shunts, *identity.switched_shunts)
-    record: DeviceId
-    for record in records:
-        if record.bus == bus and (bus, record.id) not in used:
-            used.add((bus, record.id))
-            return record.id
-    ordinal = 1
-    while (bus, str(ordinal)) in used:
-        ordinal += 1
-    used.add((bus, str(ordinal)))
-    return str(ordinal)
+def _ids_by_key(
+    places: Sequence[tuple[str | None, str]], file_ids: Mapping[str, str]
+) -> list[str]:
+    """The id of each device, given its key and where it stands (``gen:7``, ``branch:7-8``).
+
+    A device has the id of its own key, whatever was deleted or added beside it since: an
+    id counted off in order would hand it the id of another one. One that stands elsewhere
+    than its key says (it was moved to another bus) or whose key was taken gets the first
+    free number there.
+    """
+    ids: list[str | None] = []
+    used: set[tuple[str, str]] = set()
+    for key, place in places:
+        own = None
+        if key is not None and "~" not in key and key.startswith(f"{place}-"):
+            own = file_ids.get(key, key[len(place) + 1 :])
+            used.add((place, own))
+        ids.append(own)
+    answer: list[str] = []
+    for own, (_, place) in zip(ids, places, strict=True):
+        if own is None:
+            ordinal = 1
+            while (place, str(ordinal)) in used:
+                ordinal += 1
+            own = str(ordinal)
+            used.add((place, own))
+        answer.append(own)
+    return answer
 
 
 def neutral_events(
@@ -269,7 +267,7 @@ def _toggle_actions(events: list[CaseEvent], ss: Any) -> dict[int, str]:
     return actions
 
 
-def _cost_of(fact: GeneratorOpFact) -> CostCurveRecord | None:
+def cost_of(fact: GeneratorOpFact) -> CostCurveRecord | None:
     """The cost curve of a MATPOWER generator fact, when it has one."""
     if fact.cost_kind == "polynomial" and fact.cost_coefficients:
         return CostCurveRecord(
@@ -396,6 +394,16 @@ def _impedance_ratios(
             continue
         ratios[idx] = (device_vn**2 / rating) / (vb**2 / base_mva)
     return ratios
+
+
+def _to_unit_base(
+    sn: float | None, vn: float | None, mbase: float | None, bus_vn: float | None
+) -> float:
+    """What multiplies an impedance on ``sn`` and ``vn`` to put it on ``mbase`` and the bus's
+    voltage: 1 where they are the same, and where one of them is not known."""
+    if not (sn and vn and mbase and bus_vn):
+        return 1.0
+    return mbase / sn * (vn / bus_vn) ** 2
 
 
 def _model_column_any(ss: Any, model_name: str, param: str) -> dict[str, Any]:
@@ -530,12 +538,17 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
     gen_pmax: dict[str, float] = {}
     gen_ra: dict[str, float] = {}
     gen_xs: dict[str, float] = {}
+    gen_sn: dict[str, float] = {}
+    gen_vn: dict[str, float] = {}
+    vn_of_bus = _input_column(ss, "Bus", "Vn")
     for model_name in ("PV", "Slack"):
         gen_q0.update(_model_column(ss, model_name, "q0"))
         gen_pmin.update(_input_column(ss, model_name, "pmin"))
         gen_pmax.update(_input_column(ss, model_name, "pmax"))
         gen_ra.update(_input_column(ss, model_name, "ra"))
         gen_xs.update(_input_column(ss, model_name, "xs"))
+        gen_sn.update(_input_column(ss, model_name, "Sn"))
+        gen_vn.update(_input_column(ss, model_name, "Vn"))
 
     ref_buses: set[int] = set()
     pv_buses: set[int] = set()
@@ -600,14 +613,31 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
             )
         )
 
-    used_ckts: set[tuple[int, int, str]] = set()
+    file_ids = _file_ids(identity)
+
+    def ids_of(entries: Sequence[TopologyEntry], kind: str, *ends: str) -> dict[str, str]:
+        """The id of each of ``entries``, by idx: ``kind`` and ``ends`` say where one stands."""
+        standing = [
+            (entry, [number_of(entry.params.get(end)) for end in ends]) for entry in entries
+        ]
+        placed = [(entry, numbers) for entry, numbers in standing if None not in numbers]
+        ids = _ids_by_key(
+            [
+                (book.key_of(entry.kind, entry.idx), f"{kind}:" + "-".join(map(str, numbers)))
+                for entry, numbers in placed
+            ],
+            file_ids,
+        )
+        return {str(entry.idx): own for (entry, _), own in zip(placed, ids, strict=True)}
+
+    ckts = ids_of([*snapshot.lines, *snapshot.transformers], "branch", "bus1", "bus2")
     lines: list[LineRecord] = []
     for entry in snapshot.lines:
         from_bus = number_of(entry.params.get("bus1"))
         to_bus = number_of(entry.params.get("bus2"))
         if from_bus is None or to_bus is None:
             continue
-        ckt = _branch_ckt(identity, from_bus, to_bus, used_ckts)
+        ckt = ckts[str(entry.idx)]
         idx = str(entry.idx)
         ratio = line_ratio.get(idx)
         lines.append(
@@ -630,7 +660,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
         to_bus = number_of(entry.params.get("bus2"))
         if from_bus is None or to_bus is None:
             continue
-        ckt = _branch_ckt(identity, from_bus, to_bus, used_ckts)
+        ckt = ckts[str(entry.idx)]
         phi = _number(entry.params.get("phi"))
         tap = _number(entry.params.get("tap"))
         vn_from, vn_to = line_vn1.get(str(entry.idx)), line_vn2.get(str(entry.idx))
@@ -658,7 +688,6 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
             )
         )
 
-    used_ids: dict[str, set[tuple[int, str]]] = {"generator": set(), "load": set(), "shunt": set()}
     generators: list[GeneratorRecord] = []
     machine_entries: list[TopologyEntry] = []
     static_entries: list[TopologyEntry] = []
@@ -677,25 +706,15 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
     }
     machine_values: dict[str, dict[str, float]] = {}
     for kind in {entry.kind for entry in machine_entries}:
-        for param in ("ra", "xd1", "xd2"):
+        for param in ("ra", "xd1", "xd2", "Sn", "Vn"):
             for idx, value in _input_column(ss, kind, param).items():
                 machine_values.setdefault(idx, {})[param] = value
-    op_facts: dict[tuple[int, str], GeneratorOpFact] = {}
-    unread_costs: str | None = None
-    if case_path is not None and case_path.suffix.lower() == ".m":
-        try:
-            facts = read_case_facts(case_path)
-        except (OSError, CaseFactsError) as exc:
-            # The case is open whatever became of its file since.
-            unread_costs = f"the costs in {case_path.name} could not be read: {type(exc).__name__}"
-        else:
-            for op_fact in facts.generator_ops:
-                op_facts[(op_fact.bus, op_fact.gen_id)] = op_fact
+    generator_ids = ids_of(static_entries, "gen", "bus")
     for entry in static_entries:
         bus = number_of(entry.params.get("bus"))
         if bus is None:
             continue
-        device_id = _device_id(identity, "generator", bus, used_ids["generator"])
+        device_id = generator_ids[str(entry.idx)]
         p0 = _number(entry.params.get("p0"))
         q0 = gen_q0.get(str(entry.idx))
         qmin = _number(entry.params.get("qmin"))
@@ -703,7 +722,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
         idx = str(entry.idx)
         p_min = _scaled(gen_pmin.get(idx), base_mva)
         p_max = _scaled(gen_pmax.get(idx), base_mva)
-        fact = op_facts.get((bus, device_id))
+        fact = wrapper.file_unit(entry.kind, entry.idx)
         op: GeneratorOp | None = None
         if fact is not None or p_min is not None or p_max is not None:
             op = GeneratorOp(
@@ -711,7 +730,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
                 p_max_mw=p_max,
                 ramp_up_mw_per_min=fact.ramp_up_mw_per_min if fact is not None else None,
                 ramp_down_mw_per_min=fact.ramp_down_mw_per_min if fact is not None else None,
-                cost=_cost_of(fact) if fact is not None else None,
+                cost=cost_of(fact) if fact is not None else None,
                 initial_p_mw=p0 * base_mva if p0 is not None and base_mva is not None else None,
                 initial_status="on" if in_service(entry) else "off",
             )
@@ -719,15 +738,23 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
         machine_idx = str(machine.idx) if machine is not None else ""
         values = machine_values.get(machine_idx, {})
         classical = machine is not None and machine.kind == "GENCLS"
+        # The unit's base is its machine's, which the machine's values are on (and those of
+        # its controllers): a case can rate the machine and its static generator apart.
+        mbase = values.get("Sn", gen_sn.get(idx))
+        vn_here = vn_of_bus.get(str(entry.params.get("bus")))
+        machine_z = _to_unit_base(values.get("Sn"), values.get("Vn"), mbase, vn_here)
+        static_z = _to_unit_base(gen_sn.get(idx), gen_vn.get(idx), mbase, vn_here)
         # A machine's own resistance where it has one: a case built in the app
         # has it on the machine alone.
-        r_source = values.get("ra", gen_ra.get(idx))
-        x_source = values.get("xd1") if classical else gen_xs.get(idx)
+        r_source = (
+            values["ra"] * machine_z if "ra" in values else _scaled(gen_ra.get(idx), static_z)
+        )
         x_subtransient: float | None = None
         if machine is not None and machine.kind == "GENROU":
-            x_subtransient = values.get("xd2")
+            x_subtransient = _scaled(values.get("xd2"), machine_z)
         elif classical:
-            x_subtransient = values.get("xd1")
+            x_subtransient = _scaled(values.get("xd1"), machine_z)
+        x_source = x_subtransient if classical else _scaled(gen_xs.get(idx), static_z)
         generators.append(
             GeneratorRecord(
                 key=book.key_of(entry.kind, entry.idx) or generator_key(bus, device_id),
@@ -738,7 +765,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
                 v_set_pu=_number(entry.params.get("v0")),
                 q_min_mvar=qmin * base_mva if qmin is not None and base_mva is not None else None,
                 q_max_mvar=qmax * base_mva if qmax is not None and base_mva is not None else None,
-                mbase_mva=_number(entry.params.get("Sn")),
+                mbase_mva=mbase,
                 r_source_pu=r_source,
                 x_source_pu=x_source,
                 x_subtransient_pu=x_subtransient,
@@ -778,14 +805,14 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
             for idx, v in _model_column(ss, "Bus", "v").items()
             if (number := number_of(idx)) is not None
         }
+    load_entries = [entry for entry in snapshot.loads if entry.kind == "PQ"]
+    load_ids = ids_of(load_entries, "load", "bus")
     loads: list[LoadRecord] = []
-    for entry in snapshot.loads:
-        if entry.kind != "PQ":
-            continue
+    for entry in load_entries:
         bus = number_of(entry.params.get("bus"))
         if bus is None:
             continue
-        device_id = _device_id(identity, "load", bus, used_ids["load"])
+        device_id = load_ids[str(entry.idx)]
         p0 = _number(entry.params.get("p0"))
         q0 = _number(entry.params.get("q0"))
         # An ANDES PQ is constant power in the file: [0, 0, 1] for both, and a
@@ -811,12 +838,13 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
             )
         )
 
+    shunt_ids = ids_of(snapshot.shunts, "shunt", "bus")
     shunts: list[ShuntRecord] = []
     for entry in snapshot.shunts:
         bus = number_of(entry.params.get("bus"))
         if bus is None:
             continue
-        device_id = _device_id(identity, "shunt", bus, used_ids["shunt"])
+        device_id = shunt_ids[str(entry.idx)]
         # On the system base, whatever the shunt's own Sn and Vn (the
         # snapshot's shunts are ANDES's ``Shunt`` model).
         ratio = shunt_ratio.get(str(entry.idx))
@@ -871,8 +899,6 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
         )
     if unread_limits is not None:
         notes.append(unread_limits)
-    if unread_costs is not None:
-        notes.append(unread_costs)
     case_events = [event for event in snapshot.events if event.source == "case"]
     events.extend(neutral for _, neutral in neutral_events(case_events, wrapper, ss, notes))
     if dynamics:

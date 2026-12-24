@@ -17,7 +17,7 @@ from tensa.engines.case_doc import (
 )
 from tensa.engines.case_facts import read_matpower_facts, read_psse_raw_facts
 from tensa.engines.doc_matpower import write_matpower_document
-from tensa.engines.doc_raw import write_raw_document
+from tensa.engines.doc_raw import left_out_of_raw, write_raw_document
 from tensa.engines.exchange import write_common
 from tensa.engines.identity import read_identity
 from tensa.engines.keys import branch_key, bus_key, generator_key, load_key, shunt_key
@@ -232,6 +232,21 @@ def test_the_exchange_invents_no_voltage_limits(tmp_path: Path) -> None:
     notes = write_raw_document(document, saved)
     assert read_psse_raw_facts(saved.read_text()).voltage_limits == {1: (0.95, 1.05), 2: (0.9, 1.1)}
     assert any("1 buses have no voltage limits" in note for note in notes)
+
+
+def test_the_exchange_says_nothing_is_lost_that_goes_beside_the_raw(tmp_path: Path) -> None:
+    """An engine is given the costs in the MATPOWER file, so an optimal power flow that used
+    them does not come back with the note that they were not written."""
+    document = _small_document()
+    document.generators[0].op = GeneratorOp(
+        p_min_mw=0.0,
+        p_max_mw=100.0,
+        cost=CostCurveRecord(kind="polynomial", coefficients=[0.0, 10.0]),
+    )
+    _, matpower, raw_notes, _ = write_common(document, tmp_path)
+    assert matpower is not None and "mpc.gencost" in matpower.read_text()
+    assert not any("cost" in note for note in raw_notes)
+    assert any("cost" in note for note in left_out_of_raw(document))
 
 
 def test_missing_reactance_names_key(tmp_path: Path) -> None:

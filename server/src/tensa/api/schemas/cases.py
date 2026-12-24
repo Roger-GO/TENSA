@@ -138,10 +138,11 @@ class SaveCaseResponse(BaseModel):
     dyr_notes: list[str] = Field(
         default_factory=list,
         description=(
-            "What the ``.dyr`` writer could not write or wrote as another "
-            "model: the dynamic devices no PSS/E reader entry covers, and "
-            "a model written under another name (TGOV1N as TGOV1). Empty "
-            "when no ``.dyr`` was written or nothing was left out."
+            "What the file, in any format, does not hold of the system or "
+            "holds another way, one sentence each: dynamic models a ``.m`` "
+            "has no place for, generation costs in an ``.xlsx``, a device no "
+            "PSS/E reader entry covers, a model written under another name "
+            "(TGOV1N as TGOV1). Empty when the file holds all of it."
         ),
     )
     job_id: str | None = Field(
