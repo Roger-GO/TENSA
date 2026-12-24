@@ -19,7 +19,7 @@ TENSA_CASE_VERSION: Final = 1
 
 # The note every served document carries while the dynamics records hold no
 # parameter values (the positional tables are a later unit).
-DYNAMICS_NOTE: Final = "dynamic model parameters are not in this version of the document"
+DYNAMICS_NOTE: Final = "The dynamic models are listed by name, without their parameters."
 
 
 class CaseDocumentError(ValueError):

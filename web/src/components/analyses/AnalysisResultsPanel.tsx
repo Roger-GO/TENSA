@@ -86,6 +86,8 @@ function OutcomeBody({
 }) {
   const command = installCommand(outcome.problem?.recovery);
   const study = outcome.document?.tables?.study ?? null;
+  // The notes of a study are among those of the run, where the engine sends both.
+  const notes = [...new Set([...outcome.notes, ...(study?.notes ?? [])])];
   return (
     <div className="flex flex-col gap-3">
       {!outcome.ran || outcome.problem !== null ? (
@@ -108,11 +110,11 @@ function OutcomeBody({
       ) : (
         <ResultsTables routine={routine} document={outcome.document} prefix={prefix} />
       )}
-      {outcome.notes.length > 0 ? (
+      {notes.length > 0 ? (
         <section aria-label="Run notes">
           <h4 className="text-foreground text-xs font-semibold">Notes</h4>
           <ul className="text-muted-foreground list-disc pl-5 text-xs">
-            {outcome.notes.map((note) => (
+            {notes.map((note) => (
               <li key={note}>{inFormWords(note, analysis)}</li>
             ))}
           </ul>

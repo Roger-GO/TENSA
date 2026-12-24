@@ -72,6 +72,7 @@ from tensa.engines.compare import CompareError, ComparisonInput, ComparisonResul
 from tensa.engines.results_doc import ResultsDocument
 from tensa.engines.routines import (
     AREA_OPTIONS,
+    REFERENCE_OPTIONS,
     Cell,
     Option,
     check_values,
@@ -140,6 +141,21 @@ def _areas(document: CaseDocument) -> list[CaseChoice]:
     ]
 
 
+def _references(document: CaseDocument) -> list[CaseChoice]:
+    """The reference buses in service, which an equivalent has to keep."""
+    return [
+        CaseChoice(value=bus.key, label=f"{bus.key} (reference bus)")
+        for bus in document.buses
+        if bus.type == "ref" and bus.in_service
+    ]
+
+
+def _case_choices(option: Option, document: CaseDocument) -> list[CaseChoice]:
+    if option.name in AREA_OPTIONS:
+        return _areas(document)
+    return _references(document) if option.name in REFERENCE_OPTIONS else []
+
+
 def _option_out(option: Option, routine: str, document: CaseDocument) -> AnalysisOption:
     return AnalysisOption(
         name=option.name,
@@ -156,7 +172,7 @@ def _option_out(option: Option, routine: str, document: CaseDocument) -> Analysi
         elements=option.elements,
         typical=option.typical,
         choice_labels=_choice_labels(option.choices),
-        case_choices=_areas(document) if option.name in AREA_OPTIONS else [],
+        case_choices=_case_choices(option, document),
         from_case=option.from_case,
         rows_of=row_kinds(routine, option.name) if option.from_case else (),
     )

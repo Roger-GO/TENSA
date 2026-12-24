@@ -473,6 +473,8 @@ def test_a_study_runs_on_what_the_list_and_the_case_offer(client: TestClient) ->
         area = _listing(client, session_id)["transfer_capacity"]["options"]
         (choices,) = [one["case_choices"] for one in area if one["name"] == "from_area"]
         assert choices and all(choice["label"].startswith("Area ") for choice in choices)
+        (keep, _) = _listing(client, session_id)["equivalent"]["options"]
+        assert [choice["value"] for choice in keep["case_choices"]] == ["bus:1"]
 
 
 def test_rows_that_cannot_be_made_are_refused_by_name(client: TestClient) -> None:
