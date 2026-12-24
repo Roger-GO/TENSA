@@ -167,8 +167,10 @@ def _listing(item: Analysis, document: CaseDocument) -> AnalysisListEntry:
 
 
 async def _case_document(manager: SessionManager, session_id: str) -> CaseDocument:
+    """The open case; runs of the analyses that ask at once take turns."""
     try:
-        payload = await manager.invoke(session_id, "case_document", {})
+        async with manager.case_writing(session_id):
+            payload = await manager.invoke(session_id, "case_document", {})
         return CaseDocument.model_validate(payload)
     except SessionExpiredError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -253,10 +255,11 @@ def _check_places(item: Analysis, body: AnalysisRunRequest) -> None:
             if any(option.name == name for option in ENGINE_OPTIONS.get((engine, item.routine), ()))
         ]
         if name not in common and owners:
+            asked = next((engine for engine in body.engines if engine in owners), owners[0])
             raise ElementValidationError(
-                f"{name} is an option of {' and '.join(owners)}, not one every engine takes: send "
-                f"it in engine_options under the engine's name, as "
-                f'{{"{owners[0]}": {{"{name}": ...}}}}'
+                f"{name} is not an option every engine takes, only {', '.join(owners)}: send it "
+                f"in engine_options under the engine's name, as "
+                f'{{"{asked}": {{"{name}": ...}}}}'
             )
     for engine, options in body.engine_options.items():
         own = {option.name for option in ENGINE_OPTIONS.get((engine, item.routine), ())}
@@ -589,9 +592,10 @@ async def run_analyses(
             request_summary=body.model_dump(mode="json", exclude={"tolerances"}),
             can_cancel=True,
         ) as job_id:
-            exchange = await manager.invoke(
-                session_id, "export_exchange", {"directory": str(directory)}, timeout=600.0
-            )
+            async with manager.case_writing(session_id):
+                exchange = await manager.invoke(
+                    session_id, "export_exchange", {"directory": str(directory)}, timeout=600.0
+                )
             going = _runs_going(request)[session_id, job_id] = _Going(item, checked)
             try:
                 raw_outcomes = await _run_engines(

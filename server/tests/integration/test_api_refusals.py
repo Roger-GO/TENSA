@@ -123,7 +123,7 @@ def test_what_is_not_there_says_how_to_find_what_is(client: TestClient, session:
     _refused(client.get("/api/sessions/gone/analyses"), 404, "Create a session and load the case again")
     _refused(
         client.post(f"/api/sessions/{session}/case", json={"primary_path": "none.raw"}),
-        404, "GET /api/workspace/files",
+        400, "GET /api/workspace/files",
     )
     _refused(
         client.post(f"/api/sessions/{session}/case", json={"path": "ieee14.xlsx"}),

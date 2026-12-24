@@ -74,6 +74,10 @@ class _Session:
     # attached it to its replies (see ``tensa.core.messages``). Filled by
     # ``_absorb_log`` wherever a reply is read; read by ``GET /sessions/{id}/messages``.
     messages: MessageLog = field(default_factory=MessageLog)
+    # One run of the analyses at a time reads the case and writes it for the engines, on
+    # this session's worker; the engines then run side by side. Without it a second run
+    # sent in that time would be refused as if the session were busy.
+    case_writing: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 class SessionManagerBase:

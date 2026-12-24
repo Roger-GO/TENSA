@@ -409,9 +409,15 @@ def test_two_runs_at_once_each_solve_the_case_they_were_asked_for(client: TestCl
             while len(list(folder.glob("*/exchange.dyr")) + list(folder.glob("*/*.raw"))) < 2:
                 assert time.monotonic() < deadline
                 time.sleep(0.05)
-            edited = client.put(
-                f"/api/sessions/{session_id}/elements/PQ/PQ_2", json={"params": {"p0": 0.5}}
-            )
+            while True:
+                edited = client.put(
+                    f"/api/sessions/{session_id}/elements/PQ/PQ_2", json={"params": {"p0": 0.5}}
+                )
+                if edited.status_code != 409:
+                    break
+                # The case is still being written for the first run.
+                assert time.monotonic() < deadline, edited.text
+                time.sleep(0.05)
             assert edited.status_code == 200, edited.text
             assert drawn(_run(client, session_id, "pflow", ["pandapower"])) == pytest.approx(50.0)
         finally:
@@ -420,6 +426,16 @@ def test_two_runs_at_once_each_solve_the_case_they_were_asked_for(client: TestCl
         assert drawn(_run(client, session_id, "pflow", ["veragrid"])) == pytest.approx(50.0)
         # What no engine has its case from is gone.
         assert len(list(folder.iterdir())) <= 2
+
+
+def test_runs_sent_together_take_turns_at_the_case(client: TestClient) -> None:
+    """Three runs sent in one go, as an agent sends its calls: all but the first were
+    refused, since the session was busy writing the case for that one."""
+    with _session(client) as session_id, ThreadPoolExecutor(3) as pool:
+        asked = [("pflow", "andes"), ("topology", "pandapower"), ("dcpf", "pandapower")]
+        runs = [pool.submit(_run, client, session_id, routine, [engine]) for routine, engine in asked]
+        for run in runs:
+            _all_ran(run.result(timeout=300)["outcomes"])
 
 
 def test_engines_are_started_ahead_of_a_run(client: TestClient) -> None:
