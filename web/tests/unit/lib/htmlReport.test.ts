@@ -332,10 +332,10 @@ describe('buildHtmlReport: the power flow', () => {
     expect(headersOf(table)).toEqual(['quantity', 'P (MW)', 'Q (MVAr)']);
     expect(rowsOf(table)).toEqual([
       ['Generation', '60.00', '10.00'],
+      ['of which slack', '60.00', '10.00'],
       ['Load', '58.80', '9.00'],
       ['Bus shunts', '0.00', '0.00'],
       ['Line losses', '1.20', '1.00'],
-      ['of which slack', '60.00', '10.00'],
     ]);
     expect(report().querySelector('#power-flow')?.textContent).toContain(
       'the lines lose 2.00% of the active generation',

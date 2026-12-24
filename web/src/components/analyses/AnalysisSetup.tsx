@@ -114,7 +114,20 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
               {live.setup()}
             </div>
           ) : (
-            <GenericSetup analysis={analysis} engines={chosen} />
+            <>
+              {sessionEngine !== null &&
+              LIVE_SETUPS[routine] !== undefined &&
+              analysis.engines.some((entry) => entry.engine === sessionEngine) ? (
+                <p
+                  data-testid="analysis-not-on-diagram"
+                  className="text-muted-foreground px-3 text-[11px]"
+                >
+                  The results are in the Analyses tab and leave the diagram and the tables as they
+                  are. Choose {engineLabel(sessionEngine)} alone to have them there too.
+                </p>
+              ) : null}
+              <GenericSetup analysis={analysis} engines={chosen} />
+            </>
           )}
         </RunFooterContext>
       </div>
