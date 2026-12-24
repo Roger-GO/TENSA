@@ -6,6 +6,7 @@ key, and every request that names one is looked up here.
 
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -25,6 +26,22 @@ class KeyMap:
     loads: dict[str, Any] = field(default_factory=dict)
     shunts: dict[str, Any] = field(default_factory=dict)
     left_out: dict[str, str] = field(default_factory=dict)
+
+    def fed_buses(self) -> set[int]:
+        """The ids of the bus objects that a generator in service reaches."""
+        near: dict[int, list[Any]] = defaultdict(list)
+        for branch in self.branches.values():
+            if branch.active and branch.bus_from.active and branch.bus_to.active:
+                near[id(branch.bus_from)].append(branch.bus_to)
+                near[id(branch.bus_to)].append(branch.bus_from)
+        waiting = [g.bus for g in self.generators.values() if g.active and g.bus.active]
+        fed: set[int] = set()
+        while waiting:
+            bus = waiting.pop()
+            if id(bus) not in fed:
+                fed.add(id(bus))
+                waiting.extend(near[id(bus)])
+        return fed
 
 
 __all__ = ["KeyMap"]

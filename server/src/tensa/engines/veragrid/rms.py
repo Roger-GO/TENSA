@@ -155,6 +155,41 @@ def _model_refusal(keys: KeyMap, reason: str) -> AndesAppError:
     )
 
 
+def _drop_apart(grid: Any, keys: KeyMap) -> list[str]:
+    """Take the buses that are no part of a network off the grid, with what is on them.
+
+    A bus no generator in service reaches has no voltage, and VeraGrid's equations for it have
+    no solution, which ends the run of the whole network. A bus no branch joins to another
+    one gets no power flow from VeraGrid: a unit there would start with its schedule and
+    nothing to give it to, and run away.
+    """
+    joined = {
+        id(bus)
+        for branch in keys.branches.values()
+        if branch.active
+        for bus in (branch.bus_from, branch.bus_to)
+    }
+    fed = keys.fed_buses() & joined
+    apart = [key for key, bus in keys.buses.items() if id(bus) not in fed]
+    if not apart:
+        return []
+    if not fed:
+        raise AndesAppError("no generator is in service, so there is nothing to simulate")
+    for key, branch in list(keys.branches.items()):
+        if id(branch.bus_from) not in fed or id(branch.bus_to) not in fed:
+            grid.delete_branch(keys.branches.pop(key))
+    for devices in (keys.generators, keys.loads, keys.shunts):
+        for key, device in list(devices.items()):
+            if id(device.bus) not in fed:
+                grid.delete_injection_device(devices.pop(key))
+    for key in apart:
+        grid.delete_bus(keys.buses.pop(key), delete_associated=True)
+    return [
+        "Left out, with what is on them, because no generator in service or no branch reaches "
+        f"them: {_listed(apart)}."
+    ]
+
+
 def _solved_power_flow(grid: Any) -> Any:
     """The operating point the dynamics start from."""
     import VeraGridEngine as vg
@@ -182,8 +217,9 @@ def run_eig(grid: Any, keys: KeyMap, *, load_model: str) -> dict[str, Any]:
         RmsSmallSignalStabilityOptions,
     )
 
+    notes = _drop_apart(grid, keys)
     _check_machines(keys)
-    notes = attach_rms(grid, load_model)
+    notes += attach_rms(grid, load_model)
     pf_results = _solved_power_flow(grid)
     driver: Any = None
     try:
@@ -744,7 +780,8 @@ class _SolverThatKeeps:
         self.solved: tuple[Any, Any, bool, bool] | None = None
 
     def simulate(self) -> tuple[Any, Any, bool, bool]:
-        self.solved = self._solver.simulate()
+        times, values, well_started, converged = self._solver.simulate()
+        self.solved = (times, values, bool(well_started), bool(converged))
         return self.solved
 
 
@@ -776,8 +813,9 @@ def run_tds(
         raise AndesAppError(f"t_end must be finite and positive, got {t_end!r}")
     if not math.isfinite(step) or step <= 0.0:
         raise AndesAppError(f"step must be finite and positive, got {step!r}")
+    notes = _drop_apart(grid, keys)
     _check_machines(keys)
-    notes = attach_rms(grid, load_model)
+    notes += attach_rms(grid, load_model)
     notes += _add_disturbances(grid, keys, disturbances, load_model)
     pf_results = _solved_power_flow(grid)
     kept: list[_SolverThatKeeps] = []
