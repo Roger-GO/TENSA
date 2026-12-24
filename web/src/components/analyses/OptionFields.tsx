@@ -5,6 +5,7 @@
  */
 import { useId, type ReactNode } from 'react';
 import type { AnalysisEngine, AnalysisOption } from '@/api/analysisTypes';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/Input';
 import { cn } from '@/lib/cn';
 import type { KeyedElement } from '@/lib/elementKeys';
@@ -212,20 +213,34 @@ export function OptionField({
     case 'keys': {
       const value =
         typeof draft === 'string' ? [draft] : Array.isArray(draft) ? (draft as string[]) : [];
+      const absent = option.case_choices.filter((choice) => !value.includes(String(choice.value)));
       control = (
-        <KeyPicker
-          id={id}
-          label={option.label}
-          elements={elements}
-          kinds={option.elements}
-          value={value}
-          multiple={option.kind === 'keys'}
-          invalid={shownError !== undefined}
-          {...(described === undefined ? {} : { describedBy: described })}
-          onChange={(keys) =>
-            onChange(keys.length === 0 ? undefined : option.kind === 'keys' ? keys : keys[0])
-          }
-        />
+        <>
+          <KeyPicker
+            id={id}
+            label={option.label}
+            elements={elements}
+            kinds={option.elements}
+            value={value}
+            multiple={option.kind === 'keys'}
+            invalid={shownError !== undefined}
+            {...(described === undefined ? {} : { describedBy: described })}
+            onChange={(keys) =>
+              onChange(keys.length === 0 ? undefined : option.kind === 'keys' ? keys : keys[0])
+            }
+          />
+          {option.kind === 'keys' && absent.length > 0 ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-auto self-start text-left whitespace-normal"
+              onClick={() => onChange([...value, ...absent.map((choice) => String(choice.value))])}
+            >
+              Add {absent.map((choice) => choice.label).join(', ')}
+            </Button>
+          ) : null}
+        </>
       );
       break;
     }

@@ -502,6 +502,22 @@ describe('the options', () => {
     expect(sent().options).toEqual({ line_r0_r1: 3, line_x0_x1: 3, from_area: 2 });
   });
 
+  it('offers the elements an option has to hold, until they are in it', async () => {
+    const keep = option('keep', 'Buses to keep', 'keys', {
+      required: true,
+      elements: ['bus'],
+      case_choices: [{ value: 'bus:1', label: 'bus:1 (reference bus)' }],
+    });
+    serve([{ ...CONTINGENCY, options: [keep] }]);
+    const user = userEvent.setup();
+    renderPanel();
+    await pick('contingency');
+    await user.click(screen.getByRole('button', { name: 'Add bus:1 (reference bus)' }));
+    expect(screen.queryByRole('button', { name: 'Add bus:1 (reference bus)' })).toBeNull();
+    await user.click(runButton());
+    expect(sent().options).toEqual({ keep: ['bus:1'] });
+  });
+
   it('offers the choices of a column and the kinds of element it names', async () => {
     const user = userEvent.setup();
     renderPanel();

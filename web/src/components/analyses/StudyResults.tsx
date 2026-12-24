@@ -180,13 +180,6 @@ export function StudyResults({
           testId={`study-${prefix}-table-${table.name}`}
         />
       ))}
-      {answer.notes.length > 0 ? (
-        <ul aria-label="Notes" className="text-muted-foreground list-disc pl-5 text-xs">
-          {answer.notes.map((note) => (
-            <li key={note}>{inFormWords(note, analysis)}</li>
-          ))}
-        </ul>
-      ) : null}
     </div>
   );
 }

@@ -129,6 +129,17 @@ describe('the answer of one engine', () => {
     expect(useSldStore.getState().selectedNodeId).toBe('line-Line_2');
   });
 
+  it('shows a note once, which the study and the run both have', () => {
+    show(CONTINGENCY, [
+      {
+        ...outcome('sienna', contingency(120)),
+        notes: ['Read twice.', 'Generators keep their output.'],
+      },
+    ]);
+    expect(screen.getAllByText('Generators keep their output.')).toHaveLength(1);
+    expect(screen.getByText('Read twice.')).toBeInTheDocument();
+  });
+
   it('leaves a key that is not in the open case as its text', () => {
     show(CONTINGENCY, [
       outcome('sienna', answerOf('contingency', { summary: { worst_key: 'branch:7-8-1' } })),
@@ -261,8 +272,19 @@ describe('several engines', () => {
       'VeraGrid gives the same values as ANDES.',
     );
     const overlay = within(screen.getByTestId('study-difference-curves-voltage'));
+    expect(screen.queryByTestId('study-methods')).toBeNull();
     expect(overlay.getByText('ANDES: bus:1|')).toBeInTheDocument();
     expect(overlay.getByText('VeraGrid: bus:1|6 4')).toBeInTheDocument();
+  });
+
+  it('says how each engine worked it out where they did it in two ways', () => {
+    show(CONTINGENCY, [
+      outcome('sienna', contingency(120)),
+      outcome('pandapower', { ...contingency(122), method: 'AC, by Newton-Raphson' }),
+    ]);
+    const methods = within(screen.getByTestId('study-differences')).getByTestId('study-methods');
+    expect(methods).toHaveTextContent('Sienna: DC');
+    expect(methods).toHaveTextContent('pandapower: AC, by Newton-Raphson');
   });
 
   it('shows no differences when one of the two failed', () => {

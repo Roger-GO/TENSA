@@ -78,6 +78,11 @@ def _load_shares(case: _Case, record: Any) -> Row:
     return {"key": record.key, "a": 0.334, "b": 0.333, "c": 0.333}
 
 
+def _named_only(case: _Case, record: Any) -> Row:
+    """An element whose other columns are usual values."""
+    return {"key": record.key}
+
+
 def _pickup(case: _Case, record: Any) -> float | None:
     kv = case.kv(record.from_bus)
     if not record.rate_a_mva or kv is None:
@@ -169,6 +174,7 @@ _LENGTH_NOTE = (
 _BY_ELEMENT: dict[tuple[str, str], _Source] = {
     ("pflow_3ph", "load_shares"): _Source(("load",), _load_shares),
     ("pflow_3ph_series", "load_shares"): _Source(("load",), _load_shares),
+    ("harmonics", "sources"): _Source(("load",), _named_only),
     ("protection", "relays"): _Source(BRANCH, _relay, ("pickup_ka", _NO_RATING)),
     ("protection_sequence", "relays"): _Source(BRANCH, _named_relay, ("pickup_ka", _NO_RATING)),
     ("tap_control", "controls"): _Source(("transformer",), _tap_changer),

@@ -12,6 +12,7 @@ import { unitText } from '@/lib/quantityLabels';
 import { relativeDifference, sentence } from './differenceText';
 import { StudyPlot } from './StudyPlot';
 import { studyShape, valueText } from './study';
+import { inFormWords } from './wording';
 import type { EngineAnswer } from './studyCurves';
 
 type Quantity = StudyComparison['quantities'][number];
@@ -178,6 +179,8 @@ export function StudyDifferences({
     [analysis, base],
   );
   if (base === undefined || answers.length < 2) return null;
+  const methods = answers.map(({ engine, answer }) => ({ engine, method: answer.method }));
+  const oneMethod = new Set(methods.map(({ method }) => method)).size < 2;
   return (
     <details open data-testid="study-differences" className="border-border rounded border p-2">
       <summary className="text-foreground cursor-pointer text-sm font-semibold focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none">
@@ -192,6 +195,22 @@ export function StudyDifferences({
             analysis={analysis}
           />
         ))}
+        {oneMethod ? null : (
+          <dl
+            aria-label="How each engine worked it out"
+            data-testid="study-methods"
+            className="flex flex-col gap-1 text-xs"
+          >
+            {methods.map(({ engine, method }) => (
+              <div key={engine}>
+                <dt className="text-foreground inline font-medium">{engineLabel(engine)}: </dt>
+                <dd className="text-muted-foreground inline">
+                  {method === '' ? 'no method given' : inFormWords(method, analysis)}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
         {curves.map((entry) => (
           <StudyPlot
             key={entry.name}

@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from tensa.core.errors import ElementValidationError, NoCaseLoadedError
+from tensa.engines.pandapower.routines.diagnostic import CHECKS
 from tensa.engines.pandapower.runtime import pandapower_runtime
 from tensa.engines.routines import run_routine
 from tests._exchange import make_exchange
@@ -71,7 +72,7 @@ def _small_document() -> dict[str, Any]:
 
 
 def _rows(answer: dict[str, Any], check: str) -> list[dict[str, Any]]:
-    return [row for row in answer["tables"]["findings"] if row["check"] == check]
+    return [row for row in answer["tables"]["findings"] if row["check"] == CHECKS[check]]
 
 
 def test_small_case_findings_worked_out_from_the_data() -> None:
@@ -97,6 +98,12 @@ def test_small_case_findings_worked_out_from_the_data() -> None:
     # Independently, Zbase = 110^2 / 100 ohm and R = -0.01 * Zbase = -1.21 ohm.
     # The 1e-12 ohm tolerance only allows floating-point representation differences.
     assert float(match.group(1)) == pytest.approx(-1.21, abs=1e-12)
+
+    # Every check pandapower has ran, and each is named in words.
+    assert not any("could not run" in row["detail"] for row in answer["tables"]["findings"])
+    from pandapower.diagnostic.diagnostic_functions import default_diagnostic_functions
+
+    assert {name for name, _, _ in default_diagnostic_functions} <= set(CHECKS)
 
     # The diagnostic's trial solves and edits must not touch the session's network.
     assert state.require_built().net.res_bus.empty

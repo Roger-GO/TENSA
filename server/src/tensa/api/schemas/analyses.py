@@ -64,7 +64,7 @@ class AnalysisOption(BaseModel):
         description="Each choice as a person reads it; the request takes the choice."
     )
     case_choices: list[CaseChoice] = Field(
-        description="The values the open case has for the option, such as its areas; empty where any fits.",
+        description="What the open case has for the option: its areas to choose from, or the elements the option has to hold. Empty where any value fits.",
     )
     from_case: str = Field(
         description="What rows the case can give (POST /sessions/{id}/analyses/rows); empty where it gives none.",

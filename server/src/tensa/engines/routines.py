@@ -257,6 +257,8 @@ _AREA_OPTIONS = (
 )
 #: The options that take the number of an area of the case.
 AREA_OPTIONS = frozenset(option.name for option in _AREA_OPTIONS)
+#: The options whose buses the reference buses of the case have to be among.
+REFERENCE_OPTIONS = frozenset({"keep"})
 _SEQUENCE_OPTIONS = (
     Option("line_r0_r1", "Lines, R0/R1", "number", typical=3.0, required=True, minimum=0.0,
            help="Zero-sequence over positive-sequence resistance of the lines."),
@@ -590,6 +592,7 @@ ROUTINES: tuple[Routine, ...] = (
         "The harmonic voltages the given harmonic currents cause.",
         options=(
             Option("sources", "Harmonic currents", "rows", required=True,
+                   from_case="A load that draws a fifth harmonic of 20 % of its current. Add a row for each other order.",
                    columns=(Cell("key", "Load", "key", elements=("load",)),
                             Cell("order", "Order", unit="1", typical=5.0,
                                   help="Above 1. 5, 7, 11 and 13 for a six-pulse converter."),

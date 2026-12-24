@@ -2667,7 +2667,7 @@ export interface components {
             };
             /**
              * Case Choices
-             * @description The values the open case has for the option, such as its areas; empty where any fits.
+             * @description What the open case has for the option: its areas to choose from, or the elements the option has to hold. Empty where any value fits.
              */
             case_choices: components["schemas"]["CaseChoice"][];
             /**
