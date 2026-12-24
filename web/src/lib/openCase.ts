@@ -9,6 +9,8 @@ import { useLoadCase } from '@/api/queries';
 import { parseWorkspacePath } from '@/api/types';
 import type { SessionId, WorkspaceFile, WorkspacePath } from '@/api/types';
 import { useCaseStore } from '@/store/case';
+import type { CaseSelection } from '@/store/case';
+import { useReloadedCaseStore } from '@/store/reloadedCase';
 import { useSessionStore } from '@/store/session';
 import { describeError } from '@/lib/describeError';
 import { baseName } from '@/lib/paths';
@@ -31,6 +33,46 @@ export function isPrimaryCase(file: WorkspaceFile): file is WorkspaceFile & {
 /** One notice at a time: a second case opened replaces the first one's. */
 const OPENED_TOAST_ID = 'case-opened';
 
+/** Counts the picks, so that one that had to wait can tell whether another came after it. */
+let picks = 0;
+
+/** Whether a case is on its way into the session, the edits a reload of the page interrupted included. */
+function caseUnderWay(): boolean {
+  return useCaseStore.getState().loadingPath !== null || useReloadedCaseStore.getState().reopening;
+}
+
+/** Settles once no case is on its way into the session. */
+async function caseSettled(): Promise<void> {
+  while (caseUnderWay()) {
+    await new Promise<void>((resolve) => {
+      const check = (): void => {
+        if (caseUnderWay()) return;
+        stopCases();
+        stopReopening();
+        resolve();
+      };
+      const stopCases = useCaseStore.subscribe(check);
+      const stopReopening = useReloadedCaseStore.subscribe(check);
+    });
+    // The load says it has ended before what follows it (recording the case) has run.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
+
+/** Whether `selection` is `primary` opened with exactly `addfiles`. */
+function isOpen(
+  selection: CaseSelection | null,
+  primary: WorkspacePath,
+  addfiles: readonly WorkspacePath[],
+): boolean {
+  return (
+    selection !== null &&
+    selection.primaryPath === primary &&
+    selection.addfiles.length === addfiles.length &&
+    selection.addfiles.every((path, i) => path === addfiles[i])
+  );
+}
+
 export interface OpenCase {
   /**
    * Load `fileName` (a workspace-relative path) as the session's case, with the
@@ -51,7 +93,9 @@ export interface OpenCase {
  *      opened at this moment.
  *   3. Wait for the session, for a click made before the page has one
  *      (`sessionReady`): the case reads as loading meanwhile, and of two picks
- *      the last one counts.
+ *      the last one counts. A pick made while another case is on its way waits
+ *      for that one in the same manner, because the session takes one at a
+ *      time and would refuse it.
  *   4. Dispatch the load mutation and mirror the resolved selection into the
  *      case slice once it has loaded.
  *   5. Say which file was opened. A copy of the open case draws the same
@@ -64,7 +108,6 @@ export interface OpenCase {
  * pass the dynamic files the case was opened with.
  */
 export function useOpenCase(): OpenCase {
-  const caseSelection = useCaseStore((s) => s.selection);
   const setCase = useCaseStore((s) => s.setCase);
   const loadCase = useLoadCase();
 
@@ -79,14 +122,9 @@ export function useOpenCase(): OpenCase {
         toast.error(`Invalid workspace path: ${describeError(err)}`);
         return;
       }
-      if (
-        caseSelection !== null &&
-        caseSelection.primaryPath === primary &&
-        caseSelection.addfiles.length === addfiles.length &&
-        caseSelection.addfiles.every((path, i) => path === addfiles[i])
-      ) {
-        return;
-      }
+      picks += 1;
+      const pick = picks;
+      if (!caseUnderWay() && isOpen(useCaseStore.getState().selection, primary, addfiles)) return;
       // The same file is being opened already (a second click on its row, or
       // the reopening after a reload of the page): one load of it is enough,
       // and a second would be refused by a session that is busy with the first.
@@ -114,9 +152,27 @@ export function useOpenCase(): OpenCase {
               toast.error(`Load failed: ${describeError(err)}`);
             },
           );
+      const failed = (err: unknown): void => {
+        toast.error(`Could not open ${baseName(primary)}`, { description: describeError(err) });
+      };
       const { sessionId, recoveryInProgress } = useSessionStore.getState();
       if (sessionId !== null && !recoveryInProgress) {
-        void load(sessionId);
+        if (!caseUnderWay()) {
+          void load(sessionId);
+          return;
+        }
+        toast.info(`${baseName(primary)} opens next`, {
+          id: OPENED_TOAST_ID,
+          description: 'Another case is still being opened.',
+        });
+        void caseSettled().then(() => {
+          // Another case was picked since, or this one is open already.
+          if (pick !== picks || isOpen(useCaseStore.getState().selection, primary, addfiles)) {
+            toast.dismiss(OPENED_TOAST_ID);
+            return;
+          }
+          return sessionReady().then(load, failed);
+        });
         return;
       }
       const cases = useCaseStore.getState();
@@ -128,11 +184,11 @@ export function useOpenCase(): OpenCase {
         (err: unknown) => {
           if (overtaken()) return;
           cases.setLoadingPath(null);
-          toast.error(`Could not open ${baseName(primary)}`, { description: describeError(err) });
+          failed(err);
         },
       );
     },
-    [caseSelection, loadCase, setCase],
+    [loadCase, setCase],
   );
 
   return { openCase, isPending: loadCase.isPending };

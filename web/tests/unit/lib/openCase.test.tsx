@@ -9,6 +9,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { isPrimaryCase, useOpenCase } from '@/lib/openCase';
 import { toast } from '@/lib/toast';
 import { useCaseStore } from '@/store/case';
+import { useReloadedCaseStore } from '@/store/reloadedCase';
 import { useSessionStore } from '@/store/session';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
 import type { WorkspaceFile } from '@/api/types';
@@ -31,6 +32,7 @@ beforeEach(() => {
   useSessionStore.setState({ sessionId: parseSessionId('s1') });
   useSessionStore.setState({ recoveryInProgress: false, recoveryFailed: false, startFailed: null });
   useCaseStore.setState({ selection: null, loadingPath: null });
+  useReloadedCaseStore.setState({ reopening: false });
 });
 
 afterEach(() => {
@@ -195,12 +197,57 @@ describe('useOpenCase', () => {
       const { result } = renderHook(() => useOpenCase());
       result.current.openCase('ieee14.raw');
       expect(mutateAsync).not.toHaveBeenCalled();
-      // Another file is another matter.
-      result.current.openCase('kundur.xlsx');
-      expect(mutateAsync).toHaveBeenCalledTimes(1);
     } finally {
       useCaseStore.setState({ loadingPath: null });
     }
+  });
+
+  it('opens a case picked while another is on its way, once that one is there', async () => {
+    // The session was busy with the first, and refused the one the user wanted.
+    const info = vi.spyOn(toast, 'info').mockReturnValue('id');
+    useCaseStore.setState({ loadingPath: parseWorkspacePath('ieee14.raw') });
+    const { result } = renderHook(() => useOpenCase());
+    result.current.openCase('wscc9.xlsx');
+    result.current.openCase('kundur.xlsx');
+    expect(mutateAsync).not.toHaveBeenCalled();
+    expect(info).toHaveBeenLastCalledWith('kundur.xlsx opens next', {
+      id: 'case-opened',
+      description: 'Another case is still being opened.',
+    });
+    act(() => useCaseStore.getState().setLoadingPath(null));
+    await waitFor(() =>
+      expect(useCaseStore.getState().selection).toMatchObject({ primaryPath: 'kundur.xlsx' }),
+    );
+    // Of two picks the last one counts.
+    expect(mutateAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the edits a reload interrupted, which are for the case of before', async () => {
+    useReloadedCaseStore.setState({ reopening: true });
+    const { result } = renderHook(() => useOpenCase());
+    result.current.openCase('kundur.xlsx');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(mutateAsync).not.toHaveBeenCalled();
+    act(() => useReloadedCaseStore.getState().setReopening(false));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+  });
+
+  it('goes back to the open case when it is picked while another is on its way', async () => {
+    useCaseStore.setState({
+      selection: { primaryPath: parseWorkspacePath('ieee14.raw'), addfiles: [] },
+      loadingPath: parseWorkspacePath('kundur.xlsx'),
+    });
+    const { result } = renderHook(() => useOpenCase());
+    result.current.openCase('ieee14.raw');
+    act(() => {
+      useCaseStore.getState().setCase({
+        primaryPath: parseWorkspacePath('kundur.xlsx'),
+        addfiles: [],
+      });
+      useCaseStore.getState().setLoadingPath(null);
+    });
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+    expect(mutateAsync.mock.calls[0]?.[0].request.primary_path).toBe('ieee14.raw');
   });
 
   it('refuses a dynamic file path that leaves the workspace, with a toast', () => {

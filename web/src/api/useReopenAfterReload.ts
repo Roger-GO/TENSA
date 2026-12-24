@@ -167,6 +167,7 @@ export function useReopenAfterReload(): void {
       reportReplay(outcome, entries, target, RELOADED, also);
     };
 
+    useReloadedCaseStore.getState().setReopening(true);
     void (async () => {
       if (!isOnFile(closed)) {
         try {
@@ -239,7 +240,7 @@ export function useReopenAfterReload(): void {
       // By name: a copy saved under another name may sit beside it, and the
       // edits went into the case that was open, not into the copy.
       await restoreEdits(name, LAYOUT_KEPT);
-    })();
+    })().finally(() => useReloadedCaseStore.getState().setReopening(false));
     // ``loadCase`` is left out: the mutation object is new at every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [closed, sessionId, queryClient]);
