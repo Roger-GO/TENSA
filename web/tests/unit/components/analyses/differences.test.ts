@@ -169,7 +169,7 @@ describe('analysis differences', () => {
       max_diff,
       max_diff_t: 1.00012,
       rms_diff,
-      reference_swing: 1,
+      swing_ref: 0.7,
       points: 100,
       within_tolerance,
       tolerance: 0.01,
@@ -182,8 +182,8 @@ describe('analysis differences', () => {
       ] as unknown as DocumentComparison['series'],
     });
     expect(differenceSentences([answer, { ...answer, engine: 'pandapower' }], 'andes')).toEqual([
-      'VeraGrid differs from ANDES in 2 of 3 series. The largest is 0.663 pu, in the bus voltage of bus:4 at 1.0001 s. The RMS difference of that series is 0.0171 pu.',
-      'pandapower differs from ANDES in 2 of 3 series. The largest is 0.663 pu, in the bus voltage of bus:4 at 1.0001 s. The RMS difference of that series is 0.0171 pu.',
+      'VeraGrid differs from ANDES in 2 of 3 series. The furthest apart is the bus voltage of bus:4: 0.663 pu at most, at 1.0001 s, and 0.0171 pu RMS, where it moves over 0.7 pu.',
+      'pandapower differs from ANDES in 2 of 3 series. The furthest apart is the bus voltage of bus:4: 0.663 pu at most, at 1.0001 s, and 0.0171 pu RMS, where it moves over 0.7 pu.',
       'At the instant of a switching event the samples of two engines can lie on either side of it.',
     ]);
     // Nothing to explain where the series agree.

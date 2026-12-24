@@ -86,14 +86,19 @@ function tableSentence(comparison: DocumentComparison, base: string): string {
   return sentence;
 }
 
+/** How far two series are apart for how far the quantity moves, which orders pu beside rad. */
+function apart(row: DocumentComparison['series'][number]): number {
+  return row.rms_diff / Math.max(row.swing_ref, row.tolerance ?? 0, Number.EPSILON);
+}
+
 function seriesSentence(comparison: DocumentComparison, base: string): string {
   const label = engineLabel(comparison.engine);
   const outside = comparison.series.filter((row) => row.within_tolerance === false);
-  const largest = [...outside].sort((a, b) => b.max_diff - a.max_diff)[0];
+  const largest = [...outside].sort((a, b) => apart(b) - apart(a))[0];
   let sentence = `${label} differs from ${base} in ${outside.length} of ${comparison.series.length} series.`;
   if (largest !== undefined) {
-    const { max_diff, max_diff_t, rms_diff, unit, quantity, key } = largest;
-    sentence += ` The largest is ${compact(max_diff)} ${unit}, in the ${quantityInText(quantity)} of ${key} at ${Number(max_diff_t.toFixed(4))} s. The RMS difference of that series is ${compact(rms_diff)} ${unit}.`;
+    const { max_diff, max_diff_t, rms_diff, swing_ref, unit, quantity, key } = largest;
+    sentence += ` The furthest apart is the ${quantityInText(quantity)} of ${key}: ${compact(max_diff)} ${unit} at most, at ${Number(max_diff_t.toFixed(4))} s, and ${compact(rms_diff)} ${unit} RMS, where it moves over ${compact(swing_ref)} ${unit}.`;
   }
   return sentence;
 }

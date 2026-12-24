@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import math
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -705,14 +706,14 @@ def test_a_run_that_is_stopped_keeps_what_it_had_solved(kundur_exchange: dict[st
     from VeraGridEngine.Simulations.Rms.numerical import back_euler_fx
 
     taken = 0
-    stop = _SetWhileRunning(10**9)
+    stop = threading.Event()
     advance = back_euler_fx.BackEulerImplicitIntegration._advance_macro_step
 
     def advance_and_stop(solver: Any, step_idx: int, run: Any, factors: Any) -> bool:
         nonlocal taken
         taken += 1
         if taken == 40:
-            stop._left = 0
+            stop.set()
             # The watcher looks every 50 ms.
             time.sleep(0.3)
         return bool(advance(solver, step_idx, run, factors))
@@ -732,6 +733,7 @@ def test_a_run_that_is_stopped_keeps_what_it_had_solved(kundur_exchange: dict[st
             abort_event=stop,
         )
     assert result["status"] == "cancelled"
+    assert not stop.is_set(), "the stop would end the next run too"
     assert result["converged"] is False
     assert result["message"] == "The run was stopped at t = 0.4 s of the requested 5 s."
     assert result["traces"]["t"][-1] == pytest.approx(0.4)

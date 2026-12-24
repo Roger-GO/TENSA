@@ -315,6 +315,7 @@ tensa/engines/
 ## 10. Comparison
 
 - `POST /compare` holds no session. It takes two results documents (or their ids in the browser's archive) and returns, per quantity and key: largest and RMS difference on a common time grid, the swing of the reference series, and for eigenvalues the matched modes with frequency and damping side by side. Unmatched keys are listed, never ignored.
+- The bus and rotor angles of two runs are compared as seen from the island they are in: each engine measures from a frame of its own, and all the angles of a system move against it together once the frequency is off nominal. The frame is the median bus angle of the island at each instant, over the buses both results have without a gap. A run of `POST /sessions/{id}/analyses` takes the islands from the case; `POST /compare`, which has no case, takes it to be one.
 - `POST /studies` (later phase) runs one study on several engines: it creates a session per engine from the same case, runs the study, and returns the results with their comparison.
 - Tolerances are part of the request, with defaults, and the response says which rows are inside them. A row that involves an element with a known difference links to it.
 - The UI overlays series from both engines on the existing plots and adds a difference table. A power flow comparison is always shown first: a dynamic difference that starts from a different operating point is reported as that.

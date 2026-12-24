@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import difflib
 import importlib.util
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -64,6 +65,7 @@ from tensa.engines.analyses import (
 )
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.compare import CompareError, ComparisonInput, ComparisonResult, compare_documents
+from tensa.engines.distributed_slack import island_of_each
 from tensa.engines.results_doc import ResultsDocument
 from tensa.engines.routines import check_values, compare_answers
 from tensa.engines.routines import routine as study_routine
@@ -81,6 +83,8 @@ class _Going:
 
     item: Analysis
     body: AnalysisRunRequest
+    #: The island of each bus and unit of the case, by key.
+    islands: Mapping[str, int]
     done: dict[str, EngineAnalysisOutcome] = field(default_factory=dict)
 
 
@@ -311,7 +315,10 @@ def _check_names(item: Analysis, body: AnalysisRunRequest, document: CaseDocumen
 
 
 def _compared(
-    reference: ResultsDocument, other: ResultsDocument, body: AnalysisRunRequest
+    reference: ResultsDocument,
+    other: ResultsDocument,
+    body: AnalysisRunRequest,
+    islands: Mapping[str, int],
 ) -> ComparisonResult:
     return compare_documents(
         ComparisonInput.from_document(reference),
@@ -320,16 +327,22 @@ def _compared(
         freq_tolerance_hz=body.tolerances.frequency_hz,
         damping_tolerance=body.tolerances.damping_ratio,
         max_mode_distance=body.tolerances.max_mode_distance,
+        islands=islands,
     )
 
 
-def _comparison(reference: ResultsDocument, other: ResultsDocument, body: AnalysisRunRequest) -> dict[str, Any]:
+def _comparison(
+    reference: ResultsDocument,
+    other: ResultsDocument,
+    body: AnalysisRunRequest,
+    islands: Mapping[str, int],
+) -> dict[str, Any]:
     """Compare with the same function and wire shape as POST /compare.
 
     Two results that cannot be compared say why, beside the results themselves.
     """
     try:
-        result = _compared(reference, other, body)
+        result = _compared(reference, other, body, islands)
     except CompareError as exc:
         nothing = CompareResponse(
             engine_reference=reference.engine,
@@ -406,7 +419,12 @@ def _comparison(reference: ResultsDocument, other: ResultsDocument, body: Analys
     return response.model_dump(mode="json")
 
 
-def _comparisons(item: Analysis, outcomes: list[AnalysisOutcome], body: AnalysisRunRequest) -> list[dict[str, Any]]:
+def _comparisons(
+    item: Analysis,
+    outcomes: list[AnalysisOutcome],
+    body: AnalysisRunRequest,
+    islands: Mapping[str, int],
+) -> list[dict[str, Any]]:
     ran = [outcome for outcome in outcomes if outcome.ran and outcome.document is not None]
     if len(ran) < 2 or not item.comparable:
         return []
@@ -430,7 +448,7 @@ def _comparisons(item: Analysis, outcomes: list[AnalysisOutcome], body: Analysis
             answer.append(
                 {
                     "engine": outcome.engine,
-                    **_comparison(reference.document, outcome.document, body),
+                    **_comparison(reference.document, outcome.document, body, islands),
                 }
             )
     return answer
@@ -576,6 +594,7 @@ async def run_analyses(
             },
         )
     _check_names(item, checked, document)
+    islands = island_of_each(document)
     # A folder for each run: two can go at once on different engines, with an edit of
     # the case between them, and each has to load the case it was asked for.
     exchanges = Path(request.app.state.workspace) / SESSIONS_DIRNAME / session_id / "analysis-exchange"
@@ -592,7 +611,9 @@ async def run_analyses(
             exchange = await manager.invoke(
                 session_id, "export_exchange", {"directory": str(directory)}, timeout=600.0
             )
-            going = _runs_going(request)[session_id, job_id] = _Going(item, checked)
+            going = _runs_going(request)[session_id, job_id] = _Going(
+                item, checked, islands
+            )
             try:
                 raw_outcomes = await _run_engines(
                     manager, session_id, checked, dict(exchange), request, job_id, going
@@ -606,11 +627,16 @@ async def run_analyses(
     finally:
         _WRITTEN_FOR.discard(directory.name)
         await asyncio.to_thread(_clear_exchanges, exchanges, manager.side_folders(session_id))
-    return AnalysisRunResponse.model_validate(_answer(item, checked, raw_outcomes))
+    # Comparing the series of a large case takes a while, and other requests go on meanwhile.
+    answer = await asyncio.to_thread(_answer, item, checked, raw_outcomes, islands)
+    return AnalysisRunResponse.model_validate(answer)
 
 
 def _answer(
-    item: Analysis, body: AnalysisRunRequest, raw_outcomes: list[EngineAnalysisOutcome]
+    item: Analysis,
+    body: AnalysisRunRequest,
+    raw_outcomes: list[EngineAnalysisOutcome],
+    islands: Mapping[str, int],
 ) -> dict[str, Any]:
     """The outcomes and what comparing them gives, as the response holds them."""
     outcomes = [
@@ -625,7 +651,9 @@ def _answer(
         for outcome in raw_outcomes
     ]
     answer = AnalysisRunResponse(
-        routine=body.routine, outcomes=outcomes, comparisons=_comparisons(item, outcomes, body)
+        routine=body.routine,
+        outcomes=outcomes,
+        comparisons=_comparisons(item, outcomes, body, islands),
     )
     # In particular a VeraGrid dynamic answer can carry NaN after a failed step.
     read: dict[str, Any] = finite_json(answer.model_dump(mode="json"))
@@ -665,7 +693,9 @@ async def read_analysis_so_far(
         raise HTTPException(status_code=404, detail=f"no run of {routine!r} is going in this session")
     engines = going.body.engines
     done = [going.done[engine] for engine in engines if engine in going.done]
+    waiting = [engine for engine in engines if engine not in going.done]
+    answer = await asyncio.to_thread(_answer, going.item, going.body, done, going.islands)
     return AnalysisSoFarResponse(
-        **_answer(going.item, going.body, done),
-        waiting=[engine for engine in engines if engine not in going.done],
+        **answer,
+        waiting=waiting,
     )

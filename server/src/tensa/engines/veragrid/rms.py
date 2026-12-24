@@ -744,8 +744,9 @@ class _SolverThatKeeps:
         self.solved: tuple[Any, Any, bool, bool] | None = None
 
     def simulate(self) -> tuple[Any, Any, bool, bool]:
-        self.solved = self._solver.simulate()
-        return self.solved
+        solved: tuple[Any, Any, bool, bool] = self._solver.simulate()
+        self.solved = solved
+        return solved
 
 
 def run_tds(
