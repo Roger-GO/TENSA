@@ -365,9 +365,9 @@ describe('useMenuCommands: commands kept in view while they cannot run', () => {
     const { result } = renderHook(() => useMenuCommands(), { wrapper });
     const save = result.current.find((c) => c.id === 'clone.save-as');
     const undo = result.current.find((c) => c.id === 'edit.undo');
-    expect(save?.unavailable).toMatch(/Change a controller parameter in the Inspector first/);
+    expect(save?.unavailable).toMatch(/Change a controller parameter in the Properties tab first/);
     expect(save?.unavailable).not.toMatch(/Switch to Edit mode/);
-    expect(undo?.unavailable).toMatch(/Change a controller parameter in the Inspector first/);
+    expect(undo?.unavailable).toMatch(/Change a controller parameter in the Properties tab first/);
     expect(undo?.unavailable).not.toMatch(/Switch to Edit mode/);
     act(() => {
       useCaseStore.setState({ editMode: 'run' });
@@ -811,7 +811,7 @@ describe('useCommandRegistry: Model documentation command', () => {
     const { result } = renderHook(() => useCommandRegistry(), { wrapper });
     const cmd = result.current.find((c) => c.id === 'help.model-doc');
     expect(cmd?.group).toBe('help');
-    expect(cmd?.label).toBe('Model documentation...');
+    expect(cmd?.label).toBe('Model documentation…');
     expect(cmd?.shortcut).toBeUndefined();
     expect(cmd?.description).toMatch(/Every model ANDES ships, by group/);
     expect(cmd?.keywords).toEqual(
@@ -1170,7 +1170,7 @@ describe('useCommandRegistry: the Run commands run', () => {
     run('run.cpf');
     expect(useRunModeStore.getState().runRequest).toBeNull();
     expect(warning).toHaveBeenCalledWith('Continuation power flow (CPF) was not started', {
-      description: 'Run PFlow first; CPF requires a converged operating point.',
+      description: 'Run the power flow first; CPF requires a converged operating point.',
       duration: 8000,
     });
     // Its tab is opened all the same: the reason and the way out of it are there.
@@ -1385,7 +1385,7 @@ describe('useCommandRegistry: keys the browser keeps', () => {
   });
 });
 
-describe('useCommandRegistry: Open case, Save and Abort run', () => {
+describe('useCommandRegistry: Open case, Save and Stop run', () => {
   afterEach(() => {
     useCommandPaletteStore.setState({ open: false, page: 'commands' });
     useRunsStore.getState().clearRuns();
@@ -1474,7 +1474,7 @@ describe('useCommandRegistry: Open case, Save and Abort run', () => {
     );
   });
 
-  it('Abort run (Esc) is offered only while a run can be stopped', () => {
+  it('Stop run (Esc) is offered only while a run can be stopped', () => {
     const none = renderHook(() => useCommandRegistry(), { wrapper });
     expect(find(none.result.current, 'run.abort')).toBeUndefined();
     none.unmount();

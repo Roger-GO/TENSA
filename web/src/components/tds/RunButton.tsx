@@ -390,7 +390,7 @@ export function RunButton({
       // which drops the committed System). Do it for the user. Without
       // this, the natural "run PF → add fault → run TDS" flow dead-ends.
       const reloadThenCommit = async () => {
-        const why = 'A previous run locked the system — reloading to apply the disturbances.';
+        const why = 'A previous run locked the system. Reloading to apply the disturbances.';
         if (reloadDiscardsEdits) {
           // This run is of the case as its file has it, which is not what the
           // user was looking at: say so, and how to keep the edits next time.
@@ -579,7 +579,7 @@ export function RunButton({
         // covers a run that failed after committing setup().
         if (err.code === 'run_not_found') {
           toast.warning(
-            'Run no longer available on the substrate (it may have been restarted). Reset and re-run.',
+            'Run no longer available on the server (it may have been restarted). Reset and re-run.',
           );
         } else if (err.code === 'buffer_evicted') {
           toast.warning(
@@ -746,11 +746,11 @@ export function RunButton({
     ) {
       // An abort sent from elsewhere (Esc) sets ``abortedLocally`` too, so the
       // button says so whichever of them asked.
-      primaryLabel = 'Aborting…';
+      primaryLabel = 'Stopping…';
       primaryDisabled = true;
       primaryShowSpinner = true;
     } else if (isTdsRunning) {
-      primaryLabel = 'Abort';
+      primaryLabel = 'Stop run';
       primaryVariant = 'danger';
     } else if (tdsStarting || commitDisturbances.isPending) {
       primaryLabel = 'Streaming…';
@@ -863,7 +863,7 @@ export function RunButton({
       : tdsInit.isPending
         ? 'The check is under way.'
         : isTdsRunning || tdsStarting
-          ? 'A run is under way. Wait for it to end, or abort it.'
+          ? 'A run is under way. Wait for it to end, or stop it.'
           : isPfRunning
             ? 'Wait for power flow to finish.'
             : resetRun.isPending

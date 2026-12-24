@@ -44,7 +44,7 @@
  * The first eight kinds mirror `tensa.api.schemas.RecoveryKind` 1:1
  * (the wire shape attached to post-error ProblemDetails bodies). `open-pf`
  * is a READINESS-ONLY kind the substrate never emits — `useRunReadiness`
- * surfaces it proactively for the "Run PFlow first" precondition; the
+ * surfaces it proactively for the "Run the power flow first" precondition; the
  * router treats it identically to the wire's `run-pflow` (both select the
  * PF run mode). Keeping it in the shared union lets readiness preconditions
  * and post-error recoveries flow through the SAME `RecoveryDescriptor`.

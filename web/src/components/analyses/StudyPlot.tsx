@@ -7,7 +7,7 @@ import { PALETTE_DARK, PALETTE_LIGHT } from '@/components/plots/TimeSeriesPlot';
 import { Input } from '@/components/ui/Input';
 import { engineLabel } from '@/lib/engines';
 import { useTheme } from '@/lib/useTheme';
-import { DASHES, MAX_LINES } from './plotStyle';
+import { DASHES, MAX_LINES, STUDY_PLOT_BOX } from './plotStyle';
 import { columnLabel } from './study';
 import { lineNames, studyPlotData, type EngineAnswer } from './studyCurves';
 
@@ -108,7 +108,7 @@ export function StudyPlot({
               A line has one colour, and each engine its own line style.
             </p>
           ) : null}
-          <div className="h-64 min-h-40">
+          <div className={STUDY_PLOT_BOX}>
             <UPlot
               options={options}
               data={[data.x, ...data.values] as uPlot.AlignedData}

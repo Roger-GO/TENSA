@@ -2531,7 +2531,7 @@ describe('<RunButton /> v0.2 — abort + reset', () => {
     });
   });
 
-  it('abort: click Abort during streaming → POST /abort + abortedLocally flips', async () => {
+  it('abort: click Stop run during streaming → POST /abort + abortedLocally flips', async () => {
     seedReady();
     useDisturbanceStore.setState({ disturbances: [], dirty: false, committed: false });
 
@@ -2577,8 +2577,8 @@ describe('<RunButton /> v0.2 — abort + reset', () => {
     await waitFor(() => {
       expect(useRunsStore.getState().runs['run-abort']?.state).toBe('streaming');
     });
-    // Button should now read "Abort".
-    expect(screen.getByTestId('run-tds-button')).toHaveTextContent(/abort/i);
+    // Button should now read "Stop run".
+    expect(screen.getByTestId('run-tds-button')).toHaveTextContent(/stop run/i);
 
     await userEvent.click(screen.getByTestId('run-tds-button'));
     await waitFor(() => expect(abortPosted).toBe(true));
@@ -2607,7 +2607,7 @@ describe('<RunButton /> v0.2 — abort + reset', () => {
     });
   });
 
-  it('says "Aborting…" and cannot be pressed again once the run was asked to stop from elsewhere (Esc)', async () => {
+  it('says "Stopping…" and cannot be pressed again once the run was asked to stop from elsewhere (Esc)', async () => {
     seedReady();
     // A disturbance makes TDS the mode (the mode switch is locked during a run).
     useDisturbanceStore.setState({
@@ -2641,7 +2641,7 @@ describe('<RunButton /> v0.2 — abort + reset', () => {
     const { Wrapper } = makeWrapper();
     render(<RunButton />, { wrapper: Wrapper });
     const button = screen.getByTestId('run-tds-button');
-    expect(button).toHaveTextContent(/aborting/i);
+    expect(button).toHaveTextContent(/stopping/i);
     expect(button).toBeDisabled();
   });
 
@@ -2902,7 +2902,7 @@ describe('<RunButton /> — Check initialisation (TDS-INIT)', () => {
     expect(screen.getByTestId('run-tds-button')).toBeDisabled();
   });
 
-  it('while a TDS run streams, the check is refused and the run button still offers Abort', async () => {
+  it('while a TDS run streams, the check is refused and the run button still offers Stop run', async () => {
     seedReady();
     useDisturbanceStore.setState({
       disturbances: [
@@ -2934,7 +2934,7 @@ describe('<RunButton /> — Check initialisation (TDS-INIT)', () => {
     const { Wrapper } = makeWrapper();
     render(<RunButton />, { wrapper: Wrapper });
     const primary = screen.getByTestId('run-tds-button');
-    expect(primary).toHaveTextContent(/^abort$/i);
+    expect(primary).toHaveTextContent(/^stop run$/i);
     expect(primary).toBeEnabled();
     const check = await openCheck();
     expect(check).toHaveAttribute('aria-disabled', 'true');

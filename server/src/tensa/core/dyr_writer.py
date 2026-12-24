@@ -44,6 +44,9 @@ How a record is built, inverting ``read_add``:
   the load path puts the values back from it (contract 15 of
   ``server/ANDES_VERSIONS.md``), so a file this writer writes is read right
   by ANDES through TENSA and by PowerSystems.
+- A machine or an exciter whose saturation ANDES has switched off is written with
+  every saturation column 0, which is how PSS/E and the engines that read its files
+  have it switched off (``_SATURATION``).
 - ``TGOV1N`` (ANDES-only; the same parameters as ``TGOV1``, with its
   reference summed after the droop) is written as a ``TGOV1`` record, with a
   note in the report that its reference path differs.
@@ -53,6 +56,7 @@ How a record is built, inverting ``read_add``:
 
 from __future__ import annotations
 
+import functools
 import importlib
 import logging
 import math
@@ -174,6 +178,15 @@ _IGNORED_COLUMNS: dict[str, frozenset[str]] = {
 }
 
 
+# How ANDES has a saturation switched off, by the parameters that hold it (the comments
+# beside ``SAT`` in its GENROU and beside ``E2`` in its EXDC2). In a .dyr file the same
+# numbers are a saturation: twice the field current at 1.2 pu, for a machine.
+_SATURATION: tuple[tuple[tuple[str, ...], tuple[float, ...]], ...] = (
+    (("S10", "S12"), (0.0, 1.0)),
+    (("E1", "SE1", "E2", "SE2"), (0.0, 0.0, 1.0, 1.0)),
+)
+
+
 @dataclass(frozen=True)
 class DyrSkipped:
     """A device that was not written: its model and its idx."""
@@ -193,10 +206,12 @@ class DyrWriteReport:
     notes: list[str] = field(default_factory=list)
 
 
+@functools.cache
 def _dyr_yaml() -> dict[str, Any]:
-    """The installed ANDES's ``io/psse-dyr.yaml``. PyYAML comes with ANDES
-    and has no type stubs, so it is imported the way
-    ``tensa.core.dyr_columns`` imports it."""
+    """The installed ANDES's ``io/psse-dyr.yaml``, read once: parsing it takes a
+    tenth of a second or more, and a value of a record looks it up. No caller may
+    change what it returns. PyYAML comes with ANDES and has no type stubs, so it is
+    imported the way ``tensa.core.dyr_columns`` imports it."""
     import andes  # heavy import, kept lazy
 
     yaml = importlib.import_module("yaml")
@@ -370,6 +385,16 @@ def _column_value(
     return _param_value(model_obj, target, position)
 
 
+def _switched_off(model_obj: Any, position: int) -> frozenset[str]:
+    """The parameters of device ``position`` that are written as 0, see ``_SATURATION``."""
+    return frozenset(
+        name
+        for names, off in _SATURATION
+        if tuple(_param_value(model_obj, name, position) for name in names) == off
+        for name in names
+    )
+
+
 def _record_tokens(
     ss: System,
     psse_model: str,
@@ -393,10 +418,11 @@ def _record_tokens(
     # path puts back (contract 15); a column PSS/E has and ANDES's inputs
     # lack keeps the parameter the table names.
     ordered = list(psse_order) if psse_order is not None else columns
+    off = _switched_off(model_obj, position)
     values: list[str] = []
     for column in ordered:
         value = _column_value(ss, psse_model, model_obj, position, column, by_input)
-        if value is None:
+        if value is None or by_input.get(column) in off:
             value = 0
         elif by_input.get(column) in ("busr", "busr2"):
             value = bus_numbers.get(value, value)

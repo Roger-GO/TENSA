@@ -1,11 +1,11 @@
 /**
  * How a run on chosen engines stands, engine by engine, with a button to stop it.
  *
- * The answer of every engine comes at once at the end, so while the run lasts what can
- * be said of an engine is whether it had to start for it.
+ * Of an engine that has not answered yet, what can be said is whether it had to start for
+ * the run.
  */
 import { useEffect, useState } from 'react';
-import type { AnalysisRoutine } from '@/api/analysisTypes';
+import type { AnalysisOutcome, AnalysisRoutine } from '@/api/analysisTypes';
 import { useStopAnalysis } from '@/api/queries';
 import { Button } from '@/components/ui/button';
 import { engineLabel } from '@/lib/engines';
@@ -29,22 +29,43 @@ function Elapsed({ since }: { since: number }) {
   );
 }
 
+/** How one engine ended. */
+function EngineEnd({ outcome }: { outcome: AnalysisOutcome }) {
+  const stopped = outcome.problem?.category === STOPPED;
+  return (
+    <li className={outcome.ran || stopped ? undefined : 'text-danger'}>
+      {engineLabel(outcome.engine)}:{' '}
+      {outcome.ran ? `done in ${outcome.seconds.toFixed(1)} s` : stopped ? 'stopped' : 'failed'}
+    </li>
+  );
+}
+
 function Running({ routine, activity }: { routine: AnalysisRoutine; activity: RunningAnalysis }) {
   const stop = useStopAnalysis();
   const stopping = stop.isPending || activity.stopped;
+  const run = useAnalysesStore((s) => s.runs[routine]);
+  const answered = run?.id === activity.id ? run.response.outcomes : [];
+  const states = activity.engines.map((engine) => ({
+    engine,
+    outcome: answered.find((outcome) => outcome.engine === engine),
+  }));
   return (
     <div className="text-muted-foreground flex flex-col gap-1 text-xs">
       <ul role="status" data-testid="analysis-run-status">
-        {activity.engines.map((engine) => (
-          <li key={engine}>
-            {engineLabel(engine)}:{' '}
-            {stopping
-              ? 'stopping'
-              : activity.starting.includes(engine)
-                ? 'starting, then calculating (its first run takes longer)'
-                : 'calculating'}
-          </li>
-        ))}
+        {states.map(({ engine, outcome }) =>
+          outcome !== undefined ? (
+            <EngineEnd key={engine} outcome={outcome} />
+          ) : (
+            <li key={engine}>
+              {engineLabel(engine)}:{' '}
+              {stopping
+                ? 'stopping'
+                : activity.starting.includes(engine)
+                  ? 'starting, then calculating (its first run takes longer)'
+                  : 'calculating'}
+            </li>
+          ),
+        )}
       </ul>
       <div className="flex items-center gap-2">
         <Elapsed since={activity.startedAt} />
@@ -84,19 +105,7 @@ export function RunStatus({ routine }: { routine: AnalysisRoutine }) {
   return (
     <ul role="status" data-testid="analysis-run-status" className="text-muted-foreground text-xs">
       {run.response.outcomes.map((outcome) => (
-        <li
-          key={outcome.engine}
-          className={
-            outcome.ran || outcome.problem?.category === STOPPED ? undefined : 'text-danger'
-          }
-        >
-          {engineLabel(outcome.engine)}:{' '}
-          {outcome.ran
-            ? `done in ${outcome.seconds.toFixed(1)} s`
-            : outcome.problem?.category === STOPPED
-              ? 'stopped'
-              : 'failed'}
-        </li>
+        <EngineEnd key={outcome.engine} outcome={outcome} />
       ))}
     </ul>
   );

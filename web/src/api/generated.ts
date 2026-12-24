@@ -266,9 +266,9 @@ export interface paths {
          * List the elements of the loaded case whose fidelity is not exact.
          * @description The fidelity report of the loaded case (spec section 8): one entry per
          *     dynamic model whose state is not ``exact`` for the session's engine, plus
-         *     one per record the engine dropped on load, sorted by key. ANDES is the
-         *     reference engine, so an ANDES session whose dynamics are all common models
-         *     answers an empty list.
+         *     one per record the engine dropped on load, sorted by key. The states are
+         *     found by comparison with ANDES, so an ANDES session whose dynamics are all
+         *     common models answers an empty list.
          */
         get: operations["getSessionFidelity"];
         put?: never;
@@ -309,7 +309,8 @@ export interface paths {
          *     re-running anything. After a TDS run the data grid otherwise sits empty
          *     (only PF writes ``usePflowStore.lastRun``); the client fetches this on
          *     run completion to surface the final operating point. Read-only — does
-         *     not run a job or mutate dae state.
+         *     not run a job or mutate dae state. Before any run ``converged`` is false
+         *     and there are no voltages: solve the power flow first.
          */
         get: operations["getOperatingPoint"];
         put?: never;
@@ -967,6 +968,32 @@ export interface paths {
          *     An engine that runs already is left as it is.
          */
         post: operations["startAnalysisEngines"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{session_id}/analyses/{routine}/so-far": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the answers a run that is still going has already.
+         * @description The outcomes of the engines that have answered, compared with each other, and the
+         *     engines still to come.
+         *
+         *     An engine that starts for the first time can take a minute longer than another, and
+         *     ``POST /sessions/{id}/analyses`` answers when the last one is done. The progress of the
+         *     run's job (``/jobs/events``) moves each time an engine answers. A run that has ended is
+         *     not here any more: its request has the whole answer.
+         */
+        get: operations["readAnalysisSoFar"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2273,6 +2300,99 @@ export interface components {
             params: string[];
         };
         /**
+         * AnalysisCell
+         * @description One column of the rows an option takes.
+         */
+        AnalysisCell: {
+            /**
+             * Name
+             * @description The column's wire name.
+             */
+            name: string;
+            /**
+             * Label
+             * @description The column's human-readable label.
+             */
+            label: string;
+            /**
+             * Kind
+             * @description number, text or key.
+             */
+            kind: string;
+            /**
+             * Unit
+             * @description The unit, empty when the value has none.
+             */
+            unit: string;
+            /**
+             * Required
+             * @description Whether every row must hold it.
+             */
+            required: boolean;
+            /**
+             * Choices
+             * @description The allowed values; empty when any will do.
+             */
+            choices: string[];
+            /**
+             * Elements
+             * @description The kinds of element a key names.
+             */
+            elements: string[];
+            /**
+             * Help
+             * @description When a row needs it and what it means.
+             */
+            help: string;
+        };
+        /**
+         * AnalysisDisturbance
+         * @description One kind of disturbance and the fields it takes.
+         */
+        AnalysisDisturbance: {
+            /**
+             * Kind
+             * @description The value of the disturbance's kind.
+             */
+            kind: string;
+            /**
+             * Text
+             * @description What it does.
+             */
+            text: string;
+            /**
+             * Elements
+             * @description The kinds of element it acts on; empty for any.
+             */
+            elements: string[];
+            /**
+             * Required
+             * @description The fields it needs.
+             */
+            required: string[];
+            /**
+             * Optional
+             * @description The fields it can have.
+             */
+            optional: string[];
+        };
+        /**
+         * AnalysisElements
+         * @description The elements of one kind in the open case.
+         */
+        AnalysisElements: {
+            /**
+             * Count
+             * @description How many there are.
+             */
+            count: number;
+            /**
+             * First
+             * @description The keys of the first ones. GET /sessions/{id}/keys lists them all.
+             */
+            first: string[];
+        };
+        /**
          * AnalysisEngine
          * @description One engine's availability and private options for an analysis.
          */
@@ -2356,6 +2476,16 @@ export interface components {
              */
             options: components["schemas"]["AnalysisOption"][];
             /**
+             * Takes
+             * @description What a request can hold beside options: load_model, disturbances.
+             */
+            takes: string[];
+            /**
+             * Result
+             * @description Where in an outcome's document the answer is.
+             */
+            result: string;
+            /**
              * Engines
              * @description The engines in the analysis table's order.
              */
@@ -2392,6 +2522,23 @@ export interface components {
              * @description Every analysis, in contract table order.
              */
             analyses: components["schemas"]["AnalysisListEntry"][];
+            /**
+             * Elements
+             * @description What keys the case has, by the kind of element an option names.
+             */
+            elements: {
+                [key: string]: components["schemas"]["AnalysisElements"];
+            };
+            /**
+             * Areas
+             * @description The area numbers of the case's buses.
+             */
+            areas: number[];
+            /**
+             * Disturbances
+             * @description The kinds of disturbance a time-domain run takes, with their fields.
+             */
+            disturbances: components["schemas"]["AnalysisDisturbance"][];
         };
         /**
          * AnalysisMissing
@@ -2468,9 +2615,12 @@ export interface components {
              * Columns
              * @description The columns of a rows option.
              */
-            columns: {
-                [key: string]: unknown;
-            }[];
+            columns: components["schemas"]["AnalysisCell"][];
+            /**
+             * Elements
+             * @description The kinds of element a key or keys option names, as elements of the listing has them.
+             */
+            elements: string[];
         };
         /**
          * AnalysisOutcome
@@ -2573,6 +2723,34 @@ export interface components {
             comparisons: {
                 [key: string]: unknown;
             }[];
+        };
+        /**
+         * AnalysisSoFarResponse
+         * @description The answers a run that is still going has already.
+         */
+        AnalysisSoFarResponse: {
+            /**
+             * Routine
+             * @description The routine that ran.
+             */
+            routine: string;
+            /**
+             * Outcomes
+             * @description The outcomes of the engines that have answered, in request order.
+             */
+            outcomes: components["schemas"]["AnalysisOutcome"][];
+            /**
+             * Comparisons
+             * @description Each running outcome after the first compared with the first that ran.
+             */
+            comparisons: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Waiting
+             * @description The engines that have not answered yet.
+             */
+            waiting: string[];
         };
         /**
          * BlankSystemResponse
@@ -4621,12 +4799,12 @@ export interface components {
             x_pu?: number | null;
             /**
              * P Mw
-             * @description Active power of a load step, in MW.
+             * @description The active power a load draws from t on, in MW.
              */
             p_mw?: number | null;
             /**
              * Q Mvar
-             * @description Reactive power of a load step, in MVAr.
+             * @description The reactive power a load draws from t on, in MVAr.
              */
             q_mvar?: number | null;
             /**
@@ -4646,7 +4824,7 @@ export interface components {
             value?: number | null;
             /**
              * Method
-             * @description How a ``set`` applies its value; left out, the value replaces the old one.
+             * @description How a ``set`` or a ``setpoint`` applies its value; left out, the value replaces the old one.
              */
             method?: ("=" | "+" | "-" | "*" | "/") | null;
         };
@@ -7225,7 +7403,7 @@ export interface components {
             unmatched: components["schemas"]["UnmatchedKeysOut"];
             /**
              * Not Comparable
-             * @description Values with a null on either side.
+             * @description Values that only one of the two results has.
              */
             not_comparable?: components["schemas"]["NotComparableOut"][];
         };
@@ -12847,6 +13025,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readAnalysisSoFar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                routine: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisSoFarResponse"];
+                };
+            };
+            /** @description The session has no such run going. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

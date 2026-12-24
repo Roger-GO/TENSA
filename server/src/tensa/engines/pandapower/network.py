@@ -21,6 +21,7 @@ from tensa.engines.case_doc import (
     system_base,
 )
 from tensa.engines.doc_raw import on_system_base
+from tensa.engines.zero_sequence import has_reactance
 
 # An unrated branch must not acquire a thermal constraint in an OPF.
 _UNRATED_CURRENT_KA = 1.0e9
@@ -368,7 +369,7 @@ def build_network(
         missing = [
             generator.key
             for generator in document.generators
-            if generator.x_subtransient_pu is not None
+            if has_reactance(generator)
             and rated_power_factor is None
             and _case_power_factor(generator) is None
         ]
@@ -515,7 +516,7 @@ def build_network(
 
     ref_seen: set[int] = set()
     for generator in document.generators:
-        if short_circuit and generator.x_subtransient_pu is None:
+        if short_circuit and not has_reactance(generator):
             built.notes.append(
                 f"Generator {generator.key} has no subtransient reactance and "
                 "contributes no fault current."

@@ -7,7 +7,7 @@
  *   text the server answered for GENROU, unchanged, in a block that scrolls
  *   inside a dialog that fits the window -> Escape closes it and gives the
  *   keyboard back to the control
- *   the command palette -> Model documentation... -> the list of every model
+ *   the command palette -> Model documentation… -> the list of every model
  *   the server answered, by group -> a search keeps the models whose names hold
  *   it -> a pick shows the text the server answered for that model
  *
@@ -137,7 +137,7 @@ test('the command palette lists every model by group, searches it and shows the 
   await page.keyboard.press('Control+k');
   await page.getByTestId('command-palette-input').fill('model documentation');
   const command = page.getByTestId('command-palette-item-help.model-doc');
-  await expect(command).toContainText('Model documentation...');
+  await expect(command).toContainText('Model documentation…');
   await page.keyboard.press('Enter');
 
   const dialog = page.getByRole('dialog', { name: 'Model documentation' });

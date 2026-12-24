@@ -185,7 +185,12 @@ def _to_http_error(exc: WorkerError) -> HTTPException:
     "roundtrip-capable case (reload to recover)" hint appended. ``no-case-loaded``
     → 409 and everything else → 500 come straight from the shared mapper.
     """
-    if exc.category in {"ElementValidationError", "CaseLoadError", "AndesAppError"}:
+    if exc.category in {
+        "ElementValidationError",
+        "CaseLoadError",
+        "UnsupportedModelsError",
+        "AndesAppError",
+    }:
         exc.detail = (
             f"{exc.detail} — bundle export needs a roundtrip-capable case "
             "(reload to recover)."

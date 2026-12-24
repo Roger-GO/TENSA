@@ -40,7 +40,7 @@ export function ThemeToggle({ className }: ThemeToggleProps) {
   const { themePreference, cycleTheme } = useTheme();
   const next = nextPreference(themePreference);
   const tooltip = withShortcut(
-    `Theme: ${PREF_LABELS[themePreference]} — click to switch to ${PREF_LABELS[next]} mode`,
+    `Theme: ${PREF_LABELS[themePreference]}. Click to switch to ${PREF_LABELS[next]} mode`,
     SHORTCUTS.toggleTheme,
   );
 

@@ -101,8 +101,8 @@ export function handleGlobalRecoveryError(err: unknown): 'session-recovery' | 'n
     // The RecoveryBadge already shows the "Reconnecting..." pill — the
     // toast complements it by being more prominent than a corner badge
     // for an event the user didn't initiate.
-    toast.error('Session expired — reconnecting', {
-      description: 'The substrate forgot our session. Reconnecting now.',
+    toast.error('Session expired. Reconnecting.', {
+      description: 'The server no longer has this session. A new one is being started.',
       action: {
         label: 'Reload',
         onClick: () => {

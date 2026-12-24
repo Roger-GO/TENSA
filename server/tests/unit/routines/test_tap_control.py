@@ -130,7 +130,7 @@ def test_a_case_without_a_solution_is_not_converged(engine: str, tmp_path: Path)
         ({"highest": 2.5}, "whole number"),
         ({"step_pct": 0.0}, "above zero"),
         ({"step_pct": 60.0, "band_pu": 0.7, "lowest": -2}, "zero or below"),
-        ({"v_set_pu": None}, "v_set_pu is missing"),
+        ({"v_set_pu": None}, "has no v_set_pu"),
     ],
 )
 def test_refusals(changes: dict[str, Any], message: str, tmp_path: Path) -> None:

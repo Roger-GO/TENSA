@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BottomDrawerToggle } from '@/components/shell/BottomDrawerToggle';
 import { ResultsDrawerToggle } from '@/components/shell/ResultsDrawerToggle';
@@ -24,6 +24,22 @@ describe('System and Results toggles', () => {
     });
     await user.click(screen.getByTestId('top-bar-toggle-drawer'));
     expect(useLayoutStore.getState().bottomDrawerCollapsed).toBe(false);
+  });
+
+  it('gives each bar a picture of its own, the same open and shut', () => {
+    const drawn = (testId: string) => screen.getByTestId(testId).querySelector('svg')!.innerHTML;
+    render(
+      <>
+        <BottomDrawerToggle />
+        <ResultsDrawerToggle />
+      </>,
+    );
+    const system = drawn('top-bar-toggle-drawer');
+    const results = drawn('top-bar-toggle-results');
+    expect(system).not.toBe(results);
+    act(() => useLayoutStore.setState({ bottomDrawerCollapsed: true, resultsCollapsed: false }));
+    expect(drawn('top-bar-toggle-drawer')).toBe(system);
+    expect(drawn('top-bar-toggle-results')).toBe(results);
   });
 
   it('shows unread results on the Results toggle and clears them when opened', async () => {

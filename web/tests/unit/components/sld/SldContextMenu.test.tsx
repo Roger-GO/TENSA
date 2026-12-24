@@ -249,7 +249,9 @@ describe('menu for a bus', () => {
     expect(success).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({
-        description: expect.stringContaining('Disturbances in the left sidebar (Project tab)'),
+        description: expect.stringContaining(
+          'Disturbances in the time-domain setup (Analysis tab)',
+        ),
       }),
     );
     await waitFor(() => expect(screen.queryByTestId('add-event-dialog')).toBeNull());
@@ -849,7 +851,7 @@ describe('menu for a draft', () => {
       'Draft PQ load PQ_3',
     );
     expect(within(menu).getByTestId('sld-context-edit-draft')).toHaveTextContent(
-      'Edit in the Inspector',
+      'Edit in the Properties tab',
     );
     expect(within(menu).getByTestId('sld-context-move')).toBeInTheDocument();
     expect(within(menu).getByTestId('sld-context-delete-draft')).toHaveTextContent('Delete draft');
@@ -867,7 +869,7 @@ describe('menu for a draft', () => {
     expect(onMoveToBus).toHaveBeenCalledExactlyOnceWith('draft-1');
   });
 
-  it('Edit in the Inspector picks the draft and opens an Inspector that was folded away', async () => {
+  it('Edit in the Properties tab picks the draft and opens an Inspector that was folded away', async () => {
     useCaseStore.setState({ selectedElement: { kind: 'bus', idx: '1' } });
     useLayoutStore.setState({ rightInspectorCollapsed: true });
     await openMenu(DRAFT);

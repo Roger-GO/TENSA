@@ -27,9 +27,9 @@ from typing import Any
 import numpy
 import pytest
 
-from tensa.core.errors import EngineUnavailableError, SiennaError
+from tensa.core.errors import EngineUnavailableError, JuliaUnavailableError, SiennaError
 from tensa.engines.sienna import environment
-from tensa.engines.sienna.bridge import JuliaBridge
+from tensa.engines.sienna.bridge import JuliaBridge, JuliaHost
 
 # Every variable the bridge sets or removes before the import.
 _SET = (
@@ -285,6 +285,31 @@ def test_start_with_unavailable_reason_raises_and_never_imports(
     assert caught.value.reason == "Julia was not found"
     assert stand_in.imports == 0
     assert "PYTHON_JULIAPKG_EXE" not in os.environ
+
+
+def test_a_study_of_another_engine_without_julia_does_not_call_the_engine_unavailable(
+    stand_in: _StandIn, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Studies(JuliaHost):
+        engine = "pandapower"
+
+    reason = "the environment is not set up; run: tensa warm-cache --engine sienna"
+    monkeypatch.setattr(environment, "sienna_unavailable_reason", lambda: reason)
+    with pytest.raises(JuliaUnavailableError) as caught:
+        Studies().start()
+    said = str(caught.value)
+    assert said.startswith("this study with pandapower runs on Julia")
+    assert said.endswith(reason)
+    assert "engine is not available" not in said
+    # The Sienna engine is this Julia, so there it is the engine that is missing.
+    with pytest.raises(EngineUnavailableError) as sienna:
+        JuliaBridge().start()
+    assert str(sienna.value) == f"the sienna engine is not available: {reason}"
+    # Neither does a start that fails, or a call before one.
+    monkeypatch.setattr(environment, "sienna_unavailable_reason", lambda: None)
+    stand_in.raise_on_import = RuntimeError("libjulia missing")
+    with pytest.raises(JuliaUnavailableError, match="Julia could not start: libjulia missing"):
+        Studies().start()
 
 
 def test_start_import_failure_is_unavailable_with_first_line(stand_in: _StandIn) -> None:

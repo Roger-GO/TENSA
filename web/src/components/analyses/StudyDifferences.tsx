@@ -7,6 +7,8 @@ import type {
 } from '@/api/analysisTypes';
 import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
 import { engineLabel } from '@/lib/engines';
+import { midSentence } from '@/lib/midSentence';
+import { unitText } from '@/lib/quantityLabels';
 import { StudyPlot } from './StudyPlot';
 import { studyShape, valueText } from './study';
 import type { EngineAnswer } from './studyCurves';
@@ -26,7 +28,7 @@ function quantityName(quantity: string, analysis: AnalysisReadiness | null): str
   }
   const table = analysis?.tables.find((entry) => entry.name === part);
   const column = table?.columns.find((entry) => entry.name === name);
-  return `${table?.label ?? part}, ${(column?.label ?? name).toLowerCase()}`;
+  return `${table?.label ?? part}, ${midSentence(column?.label ?? name)}`;
 }
 
 function sentence(study: StudyComparison, other: string, base: string): string {
@@ -83,7 +85,7 @@ function EngineDifference({
       key: 'unit',
       label: 'Unit',
       minWidth: 64,
-      accessor: (row) => (row.unit === '1' ? '' : row.unit),
+      accessor: (row) => unitText(row.unit),
     },
     { key: 'at', label: 'Largest at', minWidth: 140, accessor: (row) => row.at },
     {

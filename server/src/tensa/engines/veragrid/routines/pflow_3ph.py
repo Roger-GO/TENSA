@@ -6,6 +6,7 @@ from typing import Any
 
 from tensa.engines.routines import Answer
 from tensa.engines.veragrid.three_phase import NOTES, phase_shares, prepare, set_loads, solve
+from tensa.engines.zero_sequence import open_sequences
 
 _METHOD = (
     "VeraGrid's Newton power flow of the network in phases, with every load from phase to "
@@ -20,7 +21,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     grid, keys = state.fresh_grid()
     set_loads(keys, shares)
     companions = prepare(grid, keys, document, options)
-    notes = [*state.notes, *NOTES]
+    notes = [*state.notes, *NOTES, *open_sequences(document)]
     phases = solve(grid, keys, companions)
     if isinstance(phases, str):
         return Answer(_METHOD, converged=False, status=phases, notes=notes)

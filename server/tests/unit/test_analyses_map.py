@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import math
+from types import SimpleNamespace
 
 import pytest
 
-from tensa.api.analysis_runs import case_files, finite_json, operation_args, operation_for
+from tensa.api.analysis_runs import (
+    _sienna_opf_wire,
+    case_files,
+    finite_json,
+    operation_args,
+    operation_for,
+    run_on_engine,
+)
 from tensa.core.errors import ElementValidationError
 from tensa.core.pflow_options import METHODS
 from tensa.engines.analyses import ANALYSES, ENGINE_OPTIONS
@@ -19,6 +28,30 @@ def test_every_non_study_table_row_has_an_operation() -> None:
         for engine in item.engines:
             op, _args = operation_for(engine, item.routine)
             assert op
+
+
+def test_a_study_that_lacks_julia_is_refused_without_calling_its_engine_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tensa.engines import registry
+    from tensa.engines.sienna import environment
+
+    monkeypatch.setattr(registry, "engine_unavailable_reason", lambda name: None)
+    monkeypatch.setattr(
+        environment, "sienna_unavailable_reason", lambda: "run: tensa warm-cache --engine sienna"
+    )
+    # Refused before a session is asked for, so there is no manager to ask.
+    outcome = asyncio.run(
+        run_on_engine(None, "home", "pandapower", SimpleNamespace(routine="switching"), {})  # type: ignore[arg-type]
+    )
+    assert not outcome.ran
+    assert outcome.problem is not None
+    assert outcome.problem["status"] == 409
+    assert outcome.problem["category"] == "JuliaUnavailableError"
+    said = outcome.problem["detail"]
+    assert said.startswith("Optimal transmission switching with pandapower runs on Julia")
+    assert said.endswith("run: tensa warm-cache --engine sienna")
+    assert "engine is not available" not in said
 
 
 def test_pflow_options_and_non_default_method() -> None:
@@ -126,3 +159,34 @@ def test_non_finite_numbers_become_null() -> None:
     assert finite_json({"x": [math.nan, math.inf, -math.inf, 1.0]}) == {
         "x": [None, None, None, 1.0]
     }
+
+
+def test_the_dispatch_of_sienna_is_read_as_the_common_answer() -> None:
+    """The cost has the constant terms (40 of 1040 $/h here), as every engine's has, and
+    the prices and flows the linear models give by key are not left out."""
+    linear = {
+        "status": "completed",
+        "network_model": "dc",
+        "objective_per_h": 1000.0,
+        "fixed_per_h": 40.0,
+        "objective_check_per_h": 1040.0,
+        "generators": {"gen-1": {"p_mw": 100.0, "bus": 1, "id": "1", "q_mvar": None}},
+        "buses": {},
+        "branches": {},
+        "keys": {"generator": {"gen-1": "gen:1-1"}, "bus": {"b1": "bus:1"}},
+        "prices_usd_mwh": {"bus:1": 10.0},
+        "flows_mw": {"branch:1-2-1": 60.0},
+    }
+    answer = _sienna_opf_wire(linear)
+    assert answer["objective_usd_h"] == 1040.0
+    assert answer["generators"] == [{"key": "gen:1-1", "p_mw": 100.0, "q_mvar": None}]
+    assert answer["buses"] == [
+        {"key": "bus:1", "v_pu": None, "angle_rad": None, "price_usd_mwh": 10.0}
+    ]
+    assert answer["branches"] == [
+        {"key": "branch:1-2-1", "p_from_mw": 60.0, "loading_pct": None}
+    ]
+    full = {**linear, "buses": {"b1": {"v_pu": 1.02, "bus": 1, "angle_rad": 0.1}}}
+    assert _sienna_opf_wire(full)["buses"] == [
+        {"key": "bus:1", "v_pu": 1.02, "angle_rad": 0.1, "price_usd_mwh": 10.0}
+    ]

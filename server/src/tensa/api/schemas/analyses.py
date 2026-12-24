@@ -12,6 +12,21 @@ from tensa.engines.results_doc import ResultsDocument
 from tensa.engines.study_doc import Disturbance
 
 
+class AnalysisCell(BaseModel):
+    """One column of the rows an option takes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(description="The column's wire name.")
+    label: str = Field(description="The column's human-readable label.")
+    kind: str = Field(description="number, text or key.")
+    unit: str = Field(description="The unit, empty when the value has none.")
+    required: bool = Field(description="Whether every row must hold it.")
+    choices: tuple[str, ...] = Field(description="The allowed values; empty when any will do.")
+    elements: tuple[str, ...] = Field(description="The kinds of element a key names.")
+    help: str = Field(description="When a row needs it and what it means.")
+
+
 class AnalysisOption(BaseModel):
     """One option a client can draw a form control from."""
 
@@ -27,7 +42,10 @@ class AnalysisOption(BaseModel):
     maximum: float | None = Field(description="The inclusive upper bound, when there is one.")
     choices: tuple[str, ...] = Field(description="The allowed values of a choice option.")
     help: str = Field(description="What the option changes and what omission means.")
-    columns: tuple[dict[str, Any], ...] = Field(description="The columns of a rows option.")
+    columns: tuple[AnalysisCell, ...] = Field(description="The columns of a rows option.")
+    elements: tuple[str, ...] = Field(
+        description="The kinds of element a key or keys option names, as elements of the listing has them."
+    )
 
 
 class AnalysisEngine(BaseModel):
@@ -72,10 +90,37 @@ class AnalysisListEntry(BaseModel):
     missing: list[AnalysisMissing] = Field(description="Unmet requirements; empty when ready.")
     comparable: bool = Field(description="Whether two engines' answers can be compared.")
     options: list[AnalysisOption] = Field(description="Options accepted by every listed engine.")
+    takes: tuple[str, ...] = Field(
+        description="What a request can hold beside options: load_model, disturbances."
+    )
+    result: str = Field(description="Where in an outcome's document the answer is.")
     engines: list[AnalysisEngine] = Field(description="The engines in the analysis table's order.")
     summary: list[dict[str, Any]] = Field(description="Summary columns of a study; empty otherwise.")
     tables: list[dict[str, Any]] = Field(description="Result tables of a study; empty otherwise.")
     curves: list[dict[str, Any]] = Field(description="Curve declarations of a study; empty otherwise.")
+
+
+class AnalysisElements(BaseModel):
+    """The elements of one kind in the open case."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    count: int = Field(description="How many there are.")
+    first: list[str] = Field(
+        description="The keys of the first ones. GET /sessions/{id}/keys lists them all."
+    )
+
+
+class AnalysisDisturbance(BaseModel):
+    """One kind of disturbance and the fields it takes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str = Field(description="The value of the disturbance's kind.")
+    text: str = Field(description="What it does.")
+    elements: tuple[str, ...] = Field(description="The kinds of element it acts on; empty for any.")
+    required: tuple[str, ...] = Field(description="The fields it needs.")
+    optional: tuple[str, ...] = Field(description="The fields it can have.")
 
 
 class AnalysisListResponse(BaseModel):
@@ -84,6 +129,17 @@ class AnalysisListResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     analyses: list[AnalysisListEntry] = Field(description="Every analysis, in contract table order.")
+    elements: dict[str, AnalysisElements] = Field(
+        description="What keys the case has, by the kind of element an option names."
+    )
+    areas: list[int] = Field(description="The area numbers of the case's buses.")
+    disturbances: list[AnalysisDisturbance] = Field(
+        description="The kinds of disturbance a time-domain run takes, with their fields."
+    )
+
+
+def _unknown_engine(engine: str) -> str:
+    return f"unknown engine {engine!r}; the engines are {', '.join(ENGINE_NAMES)}"
 
 
 class AnalysisRunRequest(BaseModel):
@@ -114,14 +170,13 @@ class AnalysisRunRequest(BaseModel):
             raise ValueError("an engine is named twice")
         for engine in self.engines:
             if engine not in ENGINE_NAMES:
-                raise ValueError(f"unknown engine {engine!r}")
+                raise ValueError(_unknown_engine(engine))
         for engine in self.engine_options:
             if engine not in self.engines:
-                raise ValueError(f"engine_options names {engine!r}, which was not asked to run")
-        if self.load_model is not None and self.routine not in ("eig", "tds"):
-            raise ValueError("load_model belongs to eig and tds")
-        if self.disturbances is not None and self.routine != "tds":
-            raise ValueError("disturbances belong to tds")
+                raise ValueError(
+                    f"engine_options names {engine!r}, which was not asked to run; its keys are "
+                    f"among the engines of the request: {', '.join(self.engines)}"
+                )
         return self
 
 
@@ -136,7 +191,7 @@ class EnginesStartRequest(BaseModel):
     def _check_request(self) -> EnginesStartRequest:
         for engine in self.engines:
             if engine not in ENGINE_NAMES:
-                raise ValueError(f"unknown engine {engine!r}")
+                raise ValueError(_unknown_engine(engine))
         return self
 
 
@@ -176,6 +231,15 @@ class AnalysisRunResponse(BaseModel):
     )
 
 
+class AnalysisSoFarResponse(AnalysisRunResponse):
+    """The answers a run that is still going has already."""
+
+    outcomes: list[AnalysisOutcome] = Field(
+        description="The outcomes of the engines that have answered, in request order."
+    )
+    waiting: list[str] = Field(description="The engines that have not answered yet.")
+
+
 __all__ = [
     "AnalysisEngine",
     "AnalysisListEntry",
@@ -185,4 +249,5 @@ __all__ = [
     "AnalysisOutcome",
     "AnalysisRunRequest",
     "AnalysisRunResponse",
+    "AnalysisSoFarResponse",
 ]

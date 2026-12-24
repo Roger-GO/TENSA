@@ -7,6 +7,7 @@ calling the code under test twice.
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import pytest
 
@@ -14,6 +15,7 @@ from tensa.engines.compare import (
     DEFAULT_TOLERANCES,
     CompareError,
     ComparisonInput,
+    SeriesDifference,
     clean_series,
     compare_documents,
     compare_rows,
@@ -714,3 +716,79 @@ def test_default_tolerances_cover_the_catalogue() -> None:
     ):
         assert quantity in DEFAULT_TOLERANCES
     assert "state" not in DEFAULT_TOLERANCES
+
+
+def _angles(of: dict[str, list[float]], t: list[float], quantity: str = "angle") -> list[Series]:
+    return [Series(quantity=quantity, of=key, unit="rad", t=t, y=y) for key, y in of.items()]
+
+
+def _angle_rows(
+    ref: list[Series], new: list[Series], islands: dict[str, int] | None = None
+) -> dict[str, SeriesDifference]:
+    result = compare_documents(
+        ComparisonInput(engine=EngineBlock(name="andes", versions={}), series=ref),
+        ComparisonInput(engine=EngineBlock(name="veragrid", versions={}), series=new),
+        tolerances={},
+        islands=islands,
+    )
+    return {row.key: row for row in result.series}
+
+
+def test_angles_that_drift_together_agree() -> None:
+    t = [i * 0.1 for i in range(101)]
+    buses = {f"bus:{n}": [0.1 * n + 0.02 * n * math.sin(x) for x in t] for n in range(1, 6)}
+    drifted = {key: [v + 0.7 * x for v, x in zip(y, t, strict=True)] for key, y in buses.items()}
+    rotor = {"gen:1-1": [0.5 + 0.3 * math.sin(x) for x in t]}
+    turned = {"gen:1-1": [v + 0.7 * x for v, x in zip(rotor["gen:1-1"], t, strict=True)]}
+    rows = _angle_rows(
+        [*_angles(buses, t), *_angles(rotor, t, "rotor_angle")],
+        [*_angles(drifted, t), *_angles(turned, t, "rotor_angle")],
+    )
+    assert len(rows) == 6
+    assert all(row.max_diff < 1e-9 and row.within_tolerance for row in rows.values())
+    # The swing is of the angle in its system too, without the drift.
+    assert rows["gen:1-1"].swing_ref < 0.75
+
+
+def test_a_machine_that_swings_apart_from_its_system_is_told() -> None:
+    t = [i * 0.1 for i in range(51)]
+    buses = {f"bus:{n}": [0.1 * n] * len(t) for n in range(1, 6)}
+    other = {key: [v + 2.0 * x for v, x in zip(y, t, strict=True)] for key, y in buses.items()}
+    other["bus:5"] = [v + 0.04 * x for v, x in zip(other["bus:5"], t, strict=True)]
+    rows = _angle_rows(_angles(buses, t), _angles(other, t))
+    assert rows["bus:5"].max_diff == pytest.approx(0.2)
+    assert max(rows[f"bus:{n}"].max_diff for n in range(1, 5)) < 1e-9
+
+
+def test_each_island_has_its_own_frame() -> None:
+    t = [i * 0.1 for i in range(51)]
+    names = [f"bus:{n}" for n in range(1, 8)]
+    islands = {name: int(n >= 4) for n, name in enumerate(names)}
+    one = {name: [0.1 * n] * len(t) for n, name in enumerate(names)}
+    two = {
+        name: [0.1 * n + (0.5 if islands[name] else -0.3) * x for x in t]
+        for n, name in enumerate(names)
+    }
+    assert all(row.max_diff < 1e-9 for row in _angle_rows(_angles(one, t), _angles(two, t), islands).values())
+    assert any(row.max_diff > 1.0 for row in _angle_rows(_angles(one, t), _angles(two, t)).values())
+
+
+def test_a_lone_angle_is_compared_as_it_is_and_two_from_the_first() -> None:
+    t = [0.0, 1.0, 2.0]
+    alone = _angle_rows(_angles({"bus:1": [0.0, 0.0, 0.0]}, t), _angles({"bus:1": [0.0, 0.1, 0.2]}, t))
+    assert alone["bus:1"].max_diff == pytest.approx(0.2)
+    two = _angle_rows(
+        _angles({"bus:1": [0.0] * 3, "bus:2": [0.1] * 3}, t),
+        _angles({"bus:1": [0.0, 1.0, 2.0], "bus:2": [0.1, 1.2, 2.3]}, t),
+    )
+    assert two["bus:1"].max_diff == 0.0
+    assert two["bus:2"].max_diff == pytest.approx(0.2)
+
+
+def test_a_gap_and_a_turn_of_the_circle_leave_the_frame_alone() -> None:
+    t = [i * 0.1 for i in range(80)]
+    buses: dict[str, list[Any]] = {f"bus:{n}": [0.1 * n + x for x in t] for n in range(1, 6)}
+    wrapped = {key: [wrap_angle(v) for v in y] for key, y in buses.items()}
+    wrapped["bus:2"][10] = None
+    rows = _angle_rows(_angles(buses, t), _angles(wrapped, t))
+    assert max(row.max_diff for row in rows.values()) < 1e-9

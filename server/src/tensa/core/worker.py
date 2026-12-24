@@ -87,6 +87,7 @@ from tensa.core.errors import (
     EngineUnsupportedError,
     NoCaseLoadedError,
     TdsRequestError,
+    UnsupportedModelsError,
     short_repr,
 )
 from tensa.core.messages import (
@@ -2598,6 +2599,8 @@ def _serve_commands(
                     "engine": exc.engine,
                     "engines_with_op": list(exc.engines_with_op),
                 }
+            if isinstance(exc, UnsupportedModelsError):
+                extra = {"unsupported": exc.models}
             bundle_category = getattr(exc, "category", None)
             if isinstance(bundle_category, str) and exc.__class__.__name__ == "BundleValidationError":
                 wire_category = f"BundleValidationError:{bundle_category}"

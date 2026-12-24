@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from tensa.api.analysis_runs import notes_of_a_run
 from tensa.engines.case_doc import (
     BusRecord,
     CaseDocument,
@@ -17,7 +18,7 @@ from tensa.engines.case_doc import (
 )
 from tensa.engines.case_facts import read_matpower_facts, read_psse_raw_facts
 from tensa.engines.doc_matpower import write_matpower_document
-from tensa.engines.doc_raw import left_out_of_raw, write_raw_document
+from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.exchange import write_common
 from tensa.engines.identity import read_identity
 from tensa.engines.keys import branch_key, bus_key, generator_key, load_key, shunt_key
@@ -245,8 +246,11 @@ def test_the_exchange_says_nothing_is_lost_that_goes_beside_the_raw(tmp_path: Pa
     )
     _, matpower, raw_notes, _ = write_common(document, tmp_path)
     assert matpower is not None and "mpc.gencost" in matpower.read_text()
-    assert not any("cost" in note for note in raw_notes)
-    assert any("cost" in note for note in left_out_of_raw(document))
+    assert any("cost" in note for note in raw_notes)
+    assert notes_of_a_run([*raw_notes, "one", "one"]) == [
+        *(note for note in raw_notes if "cost" not in note),
+        "one",
+    ]
 
 
 def test_missing_reactance_names_key(tmp_path: Path) -> None:

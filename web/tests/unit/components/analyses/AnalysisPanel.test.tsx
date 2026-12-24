@@ -135,7 +135,7 @@ describe('the list', () => {
   it('groups the analyses and says which ones the case is ready for', async () => {
     renderPanel();
     await screen.findByTestId('analysis-option-contingency');
-    expect(screen.getByText('6 of 7 ready for this case')).toBeInTheDocument();
+    expect(screen.getByText('7 of 8 ready for this case')).toBeInTheDocument();
     const faults = screen.getByRole('group', { name: 'Faults' });
     expect(within(faults).getByRole('option')).toHaveTextContent('Needs machine impedance');
     expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Power flow');
@@ -235,13 +235,30 @@ describe('the engines', () => {
     expect(runButton()).toBeEnabled();
   });
 
+  it.each([
+    ['pflow', true],
+    ['tds', true],
+    ['eig', false],
+    ['cpf', false],
+    ['se', false],
+  ] as const)('says whether the results of %s show on the diagram: %s', async (routine, does) => {
+    serve([{ ...PFLOW, routine, engines: [engineOf('andes')] } as AnalysisReadiness]);
+    useAnalysesStore.setState({ routine });
+    renderPanel();
+    const setup = await screen.findByTestId('analysis-live-setup');
+    expect(setup).toHaveTextContent('Runs in the open session');
+    const onDiagram = /show on the diagram/;
+    if (does) expect(setup).toHaveTextContent(onDiagram);
+    else expect(setup).not.toHaveTextContent(onDiagram);
+  });
+
   it('has the options of one engine, and tolerances, only while they count', async () => {
     renderPanel();
     await screen.findByTestId('analysis-option-contingency');
     await userEvent.click(screen.getByTestId('analysis-engine-pandapower'));
     const own = screen.getByRole('group', { name: 'pandapower only' });
     await userEvent.selectOptions(within(own).getByLabelText('Algorithm'), 'iwamoto_nr');
-    await userEvent.type(screen.getByLabelText('Voltage (pu)'), '0.01');
+    await userEvent.type(screen.getByLabelText('Bus voltage (pu)'), '0.01');
     await userEvent.click(runButton());
     expect(sent()).toMatchObject({
       engines: ['andes', 'pandapower'],
@@ -409,6 +426,10 @@ describe('the options', () => {
     await user.click(add);
     await user.type(screen.getByRole('combobox', { name: 'Load' }), 'PQ{Enter}');
     await user.type(screen.getByLabelText('Phase a'), '0.6');
+    await user.click(runButton());
+    expect(screen.getByRole('alert')).toHaveTextContent('Row 1 needs Phase b.');
+    await user.type(screen.getByLabelText('Phase b'), '0.2');
+    await user.type(screen.getByLabelText('Phase c'), '0.2');
     await user.click(screen.getByText('Paste rows'));
     await user.click(screen.getByLabelText(/One row a line/));
     await user.paste('load:3-1\t0.2\t0.4\t0.4');
@@ -416,10 +437,22 @@ describe('the options', () => {
     await user.click(runButton());
     expect(sent().options).toEqual({
       load_shares: [
-        { key: 'load:3-1', a: 0.6 },
+        { key: 'load:3-1', a: 0.6, b: 0.2, c: 0.2 },
         { key: 'load:3-1', a: 0.2, b: 0.4, c: 0.4 },
       ],
     });
+  });
+
+  it('offers the choices of a column and the kinds of element it names', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await pick('protection');
+    await user.click(screen.getByRole('button', { name: 'Add a row' }));
+    await user.selectOptions(screen.getByLabelText('Branch end'), 'to');
+    await user.click(screen.getByRole('combobox', { name: 'Branch' }));
+    const offered = screen.getAllByRole('option').map((entry) => entry.textContent);
+    expect(offered.some((text) => text?.startsWith('branch:'))).toBe(true);
+    expect(offered.some((text) => /^(bus|load|gen):/.test(text ?? ''))).toBe(false);
   });
 
   it('keeps what was typed while another analysis is looked at', async () => {

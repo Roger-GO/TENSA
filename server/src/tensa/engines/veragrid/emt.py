@@ -26,7 +26,7 @@ from tensa.engines.case_doc import CaseDocument
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.sequence import set_branches, set_machines
 from tensa.engines.veragrid.static import newton_options
-from tensa.engines.zero_sequence import OPEN_PU, unearthed_parts
+from tensa.engines.zero_sequence import OPEN_PU, unearthed_parts, without_reactance
 
 PEAK = math.sqrt(2.0)
 
@@ -128,7 +128,12 @@ def _sequence_data(
 ) -> None:
     """Put the impedances of the case and the requested ratios on lines and machines."""
     set_branches(document, keys, options)
-    set_machines(document, keys, options, float(grid.Sbase), "a voltage source of this study")
+    set_machines(document, keys, options, float(grid.Sbase))
+    if without := without_reactance(document):
+        raise ElementValidationError(
+            f"no subtransient reactance: {_named(without)}. Every unit in service is a voltage "
+            "source behind its reactance in this study"
+        )
     for key, branch in keys.branches.items():
         if float(branch.X) <= 0.0:
             raise ElementValidationError(

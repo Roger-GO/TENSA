@@ -200,7 +200,10 @@ describe('useSessionRecovery rebuilds edits from the journal', () => {
     await recovered();
 
     expect(calls).toEqual(['POST /api/sessions']);
-    expect(errorSpy).toHaveBeenCalledWith('Session expired — blank system lost', expect.anything());
+    expect(errorSpy).toHaveBeenCalledWith(
+      'Session expired. The blank system is lost.',
+      expect.anything(),
+    );
     expect(useEditJournalStore.getState().replayable).toBe(true);
   });
 
@@ -213,7 +216,10 @@ describe('useSessionRecovery rebuilds edits from the journal', () => {
     await recovered();
 
     expect(calls).toEqual(['POST /api/sessions', 'POST /api/sessions/sess-new/blank']);
-    expect(errorSpy).toHaveBeenCalledWith('Session expired — blank system lost', expect.anything());
+    expect(errorSpy).toHaveBeenCalledWith(
+      'Session expired. The blank system is lost.',
+      expect.anything(),
+    );
     expect(useEditJournalStore.getState().entries).toEqual([]);
   });
 

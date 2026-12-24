@@ -53,7 +53,7 @@ const STATE_LABEL: Record<RunRecord['state'], string> = {
   streaming: 'streaming',
   done: 'done',
   error: 'error',
-  aborted: 'aborted',
+  aborted: 'stopped',
 };
 
 const STATE_CLASS: Record<RunRecord['state'], string> = {

@@ -7,6 +7,7 @@ import type {
   TableRowDifferenceOut,
 } from '@/api/queries/compare';
 import { engineLabel } from '@/lib/engines';
+import { quantityInText, quantityLabel } from '@/lib/quantityLabels';
 import { quantityUnit, shownValue, type TdsQuantity } from './tables';
 
 export interface DifferenceRows {
@@ -65,7 +66,7 @@ export function notComparedLines(comparison: DocumentComparison): string[] {
   return [...groups.values()].map(({ quantity, reason, keys }) => {
     const rest = keys.length - NAMED;
     const elements = keys.slice(0, NAMED).join(', ') + (rest > 0 ? ` and ${rest} more` : '');
-    return `${quantity} at ${elements} is not compared: ${reason}.`;
+    return `${quantityLabel(quantity)} at ${elements} is not compared: ${reason}.`;
   });
 }
 
@@ -108,25 +109,35 @@ function tableSentence(comparison: DocumentComparison, base: string): string {
   return sentence;
 }
 
+/** How far two series are apart for how far the quantity moves, which orders pu beside rad. */
+function apart(row: DocumentComparison['series'][number]): number {
+  return row.rms_diff / Math.max(row.swing_ref, row.tolerance ?? 0, Number.EPSILON);
+}
+
 function seriesSentence(comparison: DocumentComparison, base: string): string {
   const label = engineLabel(comparison.engine);
   const outside = comparison.series.filter((row) => row.within_tolerance === false);
-  const largest = [...outside].sort((a, b) => b.max_diff - a.max_diff)[0];
+  const largest = [...outside].sort((a, b) => apart(b) - apart(a))[0];
   let sentence = `${label} differs from ${base} in ${outside.length} of ${comparison.series.length} series.`;
   if (largest !== undefined) {
-    sentence += ` The largest is ${compact(largest.max_diff)} ${largest.unit} at ${largest.key}.`;
+    const { max_diff, max_diff_t, rms_diff, swing_ref, unit, quantity, key } = largest;
+    sentence += ` The furthest apart is the ${quantityInText(quantity)} of ${key}: ${compact(max_diff)} ${unit} at most, at ${Number(max_diff_t.toFixed(4))} s, and ${compact(rms_diff)} ${unit} RMS, where it moves over ${compact(swing_ref)} ${unit}.`;
   }
   return sentence;
 }
+
+/** Why the largest difference of two series can be far above their RMS difference. */
+const AT_AN_EVENT =
+  'At the instant of a switching event the samples of two engines can lie on either side of it.';
 
 function modeSentence(comparison: DocumentComparison, base: string): string {
   const outside = comparison.eigenvalues.filter((row) => !row.within_tolerance);
   return `${engineLabel(comparison.engine)} differs from ${base} in ${outside.length} of ${comparison.eigenvalues.length} mode pairs.`;
 }
 
-type Verdict = 'agrees' | 'differs' | 'no-tolerance' | 'one-converged' | 'nothing-compared';
+export type Verdict = 'agrees' | 'differs' | 'no-tolerance' | 'one-converged' | 'nothing-compared';
 
-function verdictOf(comparison: DocumentComparison): Verdict {
+export function verdictOf(comparison: DocumentComparison): Verdict {
   const { power_flow } = comparison;
   if (power_flow != null && power_flow.converged_reference !== power_flow.converged_comparison)
     return 'one-converged';
@@ -179,6 +190,9 @@ export function differenceSentences(
       ? [
           `${names(agreeing)} ${agreeing.length === 1 ? 'agrees' : 'agree'} with ${base} within the tolerances.`,
         ]
+      : []),
+    ...(comparisons.some((comparison) => outsideRows(comparison).series.length > 0)
+      ? [AT_AN_EVENT]
       : []),
   ];
 }

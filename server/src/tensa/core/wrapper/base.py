@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import weakref
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -229,6 +230,19 @@ class WrapperBase:
 # structure; the andes install path leaks the wheel layout. Both add noise
 # without giving the client actionable detail.
 _PATH_PATTERN = re.compile(r"/[\w./\-_]+(?:\.py|\.raw|\.dyr|\.xlsx|\.json|\.m)\b")
+
+
+#: How many of what a system holds a refusal names.
+_HELD_SHOWN = 10
+
+
+def held_text(held: Sequence[Any]) -> str:
+    """What the system does hold, for the refusal of a name it does not."""
+    if not held:
+        return "It has none."
+    shown = ", ".join(str(idx) for idx in held[:_HELD_SHOWN])
+    more = f" and {len(held) - _HELD_SHOWN} more" if len(held) > _HELD_SHOWN else ""
+    return f"It has {shown}{more}."
 
 
 def _sanitize_message(message: str) -> str:

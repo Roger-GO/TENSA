@@ -257,7 +257,8 @@ class PflowMixin(WrapperBase):
         state) — no re-solve, no dae mutation.
 
         ``converged`` here means "a finite solution is present" (Bus.v set),
-        not a fresh PF convergence. Non-finite entries (e.g. a dae left
+        not a fresh PF convergence; before any run it is false, with no
+        voltages. Non-finite entries (e.g. a dae left
         dirty by a prior EIG run) are skipped so JSON encoding never sees
         NaN/Inf. Line/generator/load flows are intentionally omitted: this
         read targets the Buses grid (V/θ), and deriving the rest from a
@@ -267,7 +268,8 @@ class PflowMixin(WrapperBase):
         ss = self._require_loaded()
         bus_voltages: dict[int | str, float] = {}
         bus_angles: dict[int | str, float] = {}
-        if hasattr(ss, "Bus") and getattr(ss.Bus, "v", None) is not None:
+        # Before setup the buses have no values yet, so there is no point to read.
+        if ss.is_setup and hasattr(ss, "Bus") and getattr(ss.Bus, "v", None) is not None:
             drift = _reference_angle_drift(ss)
             for i, idx in enumerate(ss.Bus.idx.v):
                 v = float(ss.Bus.v.v[i])

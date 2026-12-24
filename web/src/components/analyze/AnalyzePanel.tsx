@@ -249,7 +249,7 @@ export function AnalyzeRoutineError({
         testId={`${prefix}-prerequisite-error`}
         hideRawDisclosure
         error={{
-          title: error.detail ?? 'Run PFlow first.',
+          title: error.detail ?? 'Run the power flow first.',
           recovery,
         }}
       />
@@ -278,8 +278,8 @@ function AnalyzePflowSubMode() {
       className="text-muted-foreground flex flex-col gap-2 p-3 text-xs"
     >
       <p>
-        Power-flow results land in the Inspector and the bottom Results table. Use the top-bar Run
-        button (PF mode) to refresh the PF solution.
+        Power flow results show in the Results bar, and for the selected element in the Properties
+        tab. Run PF in the Analysis tab solves the power flow again.
       </p>
       {lastRun !== null ? (
         <div className="border-border bg-muted/20 rounded border p-2 font-mono">
@@ -363,7 +363,8 @@ export function EigResults({ className }: { className?: string }) {
           )}
         >
           Running EIG initialised the dynamic state. To run power flow again, reload the case first
-          (Reload case, in the top bar). {reloadAfterEigNote(reloadDiscardsEdits)}
+          (Reload case, beside Run PF in the Analysis tab).{' '}
+          {reloadAfterEigNote(reloadDiscardsEdits)}
         </span>
       ) : null}
 
@@ -560,7 +561,7 @@ function CpfSummary() {
   if (cpfResult === null) return null;
   return (
     <span data-testid="cpf-summary" role="status" className="text-muted-foreground text-xs">
-      {cpfResult.mode === 'qv' ? 'QV-curve' : 'PV-curve'} — {cpfResult.lambdas.length} steps; max{' '}
+      {cpfResult.mode === 'qv' ? 'QV-curve' : 'PV-curve'}: {cpfResult.lambdas.length} steps, max{' '}
       {cpfResult.mode === 'qv' ? 'Q' : 'lambda'} = {cpfResult.max_lam.toFixed(4)}
     </span>
   );
@@ -600,7 +601,7 @@ function validateSeNoiseSeed(text: string): string | null {
     return 'Enter a non-negative whole number (integer) seed, or leave blank.';
   }
   if (!Number.isSafeInteger(Number(trimmed))) {
-    return 'Seed is too large — use a smaller integer.';
+    return 'Seed is too large. Use a smaller integer.';
   }
   return null;
 }
@@ -713,7 +714,7 @@ export function SeSetup({ className }: { className?: string }) {
   const pfConverged = lastPf !== null && lastPf.converged;
   const generateDisabledReason = pfConverged
     ? null
-    : 'Run PFlow first; SE requires a converged operating point.';
+    : 'Run the power flow first; SE requires a converged operating point.';
   const canGenerate =
     sessionId !== null && !seGenerate.isPending && noiseSeedError === null && pfConverged;
   const needsMeasurements =
@@ -783,7 +784,7 @@ export function SeSetup({ className }: { className?: string }) {
         </summary>
         <div className="mt-2 flex flex-col gap-1">
           <label htmlFor="se-noise-seed" className="text-muted-foreground text-xs font-medium">
-            noise_seed — RNG seed (optional)
+            Random seed of the noise (noise_seed, optional)
           </label>
           <Input
             id="se-noise-seed"
@@ -791,7 +792,7 @@ export function SeSetup({ className }: { className?: string }) {
             inputMode="numeric"
             value={noiseSeedText}
             onChange={(text) => setSeForm({ noiseSeedText: text })}
-            placeholder="substrate default"
+            placeholder="server default"
             aria-invalid={noiseSeedError ? true : undefined}
             aria-describedby={noiseSeedError ? 'se-noise-seed-error' : 'se-noise-seed-hint'}
             className="h-7 font-mono text-xs"
@@ -810,7 +811,7 @@ export function SeSetup({ className }: { className?: string }) {
               id="se-noise-seed-hint"
               className="text-muted-foreground text-[10px] leading-snug"
             >
-              Fix the noise draw for reproducible measurements. Leave blank to let the substrate
+              Fix the noise draw for reproducible measurements. Leave blank to let the server
               choose.
             </span>
           )}
@@ -824,7 +825,7 @@ export function SeSetup({ className }: { className?: string }) {
             data-testid="field-se-tol"
             value={tolText}
             onChange={(text) => setSeForm({ tolText: text })}
-            placeholder="substrate default"
+            placeholder="server default"
             aria-invalid={tolError ? true : undefined}
             aria-describedby={tolError ? 'se-tol-error' : 'se-tol-hint'}
             className="h-7 font-mono text-xs"
@@ -855,7 +856,7 @@ export function SeSetup({ className }: { className?: string }) {
             inputMode="numeric"
             value={maxIterText}
             onChange={(text) => setSeForm({ maxIterText: text })}
-            placeholder="substrate default"
+            placeholder="server default"
             aria-invalid={maxIterError ? true : undefined}
             aria-describedby={maxIterError ? 'se-max-iter-error' : 'se-max-iter-hint'}
             className="h-7 font-mono text-xs"

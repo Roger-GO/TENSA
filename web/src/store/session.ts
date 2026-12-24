@@ -121,7 +121,7 @@ export interface SessionState {
    * Set to true once ``MAX_RECOVERY_ATTEMPTS`` recoveries have fired within
    * ``RECOVERY_WINDOW_MS``, OR once the connecting state has stayed up for
    * more than ``RECOVERY_STUCK_TIMEOUT_MS`` (Unit 2 of the v2.0 polish
-   * plan). The badge flips to the destructive "Cannot reach substrate"
+   * plan). The badge flips to the destructive "Cannot reach the server"
    * copy and stays pinned with a Reload CTA. The user must reload the
    * tab to recover; we deliberately do not clear this flag because doing
    * so would re-enter the same loop.

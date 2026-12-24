@@ -11,8 +11,9 @@ from __future__ import annotations
 import asyncio
 import math
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal, Protocol, cast
 
 from fastapi import HTTPException, status
@@ -26,11 +27,12 @@ from tensa.core.errors import ElementValidationError, EngineUnavailableError
 from tensa.core.session import SessionExpiredError, SessionManager, WorkerError
 from tensa.core.session.side import SideSessionsFullError
 from tensa.core.stream import decode_batch
-from tensa.engines import routine_unavailable_reason
+from tensa.engines import routine_unavailable
 from tensa.engines.analyses import analysis
 from tensa.engines.andes.case_doc import CONVERTER_MODELS
 from tensa.engines.capabilities import engine_capabilities
 from tensa.engines.case_doc import CaseDocument
+from tensa.engines.doc_raw import RAW_HOLDS_NO
 from tensa.engines.exchange_names import (
     names_by_handle,
     names_in_file,
@@ -376,7 +378,7 @@ def _andes_spec(
         return [{"kind": "toggle", "model": model, "dev_idx": idx, "t": disturbance.t}]
     if disturbance.kind == "load_step":
         return _andes_load_step(disturbance, model, idx, load_model, voltages)
-    if disturbance.kind == "set" and disturbance.param == "u":
+    if disturbance.kind == "set" and disturbance.param in ("u", "in_service"):
         # A status changes by the engine's own switch, which brings what hangs on it along.
         return [{"kind": "toggle", "model": model, "dev_idx": idx, "t": disturbance.t}]
     return [
@@ -467,6 +469,24 @@ def _run_status(payload: Any) -> Literal["completed", "aborted", "failed"]:
     return "completed"
 
 
+def _why_it_ended(payload: Any, outcome: str, t_end: float) -> list[str]:
+    """What to say of a time-domain run that did not go as asked, in its notes."""
+    if outcome == "completed" or not isinstance(payload, dict):
+        return []
+    at = float(payload.get("final_t") or 0.0)
+    if outcome == "aborted":
+        return [f"The run was stopped at t = {at:g} s of the {t_end:g} s asked for."]
+    said = payload.get("message") or payload.get("error")
+    if said:
+        return [str(said)]
+    if at >= t_end * (1 - 1e-9):
+        return [
+            f"The run reached t = {at:g} s, but it did not start at rest: the dynamic models "
+            "could not be initialised on the power flow, so its values cannot be relied on."
+        ]
+    return [f"The solver did not converge: the run ended at t = {at:g} s of the {t_end:g} s asked for."]
+
+
 def _versions(engine: str, payload: Any) -> dict[str, str]:
     """The versions the answer names, or those of the installed engine."""
     found = payload.get("versions") if isinstance(payload, dict) else None
@@ -476,7 +496,13 @@ def _versions(engine: str, payload: Any) -> dict[str, str]:
 
 
 def _sienna_opf_wire(payload: Mapping[str, Any]) -> dict[str, Any]:
-    """Read the dispatch answer as the common OPF answer, without inventing values."""
+    """Read the dispatch answer as the common OPF answer, without inventing values.
+
+    The objective is the whole cost of the dispatch, the constant terms of the cost
+    curves included, as every engine's is; PowerSimulations' own leaves them out. An
+    AC answer has its buses and branches as rows; the linear ones have the prices and
+    the flows alone, by key, and a bus or a branch gets what there is of it.
+    """
     raw_keys = payload.get("keys")
     keys = raw_keys if isinstance(raw_keys, dict) else {}
 
@@ -519,10 +545,24 @@ def _sienna_opf_wire(payload: Mapping[str, Any]) -> dict[str, Any]:
         }
         for row in rows("branches")
     ]
+    prices = payload.get("prices_usd_mwh") or {}
+    for bus in buses:
+        if bus["price_usd_mwh"] is None:
+            bus["price_usd_mwh"] = prices.get(bus["key"])
+    if not buses:
+        buses = [
+            {"key": key, "v_pu": None, "angle_rad": None, "price_usd_mwh": price}
+            for key, price in prices.items()
+        ]
+    if not branches:
+        branches = [
+            {"key": key, "p_from_mw": flow, "loading_pct": None}
+            for key, flow in (payload.get("flows_mw") or {}).items()
+        ]
     return {
         "converged": payload.get("converged", True),
         "status": payload.get("status", payload.get("termination_status", "unknown")),
-        "objective_usd_h": payload.get("objective_usd_h", payload.get("objective_per_h")),
+        "objective_usd_h": payload.get("objective_check_per_h"),
         "network_model": payload.get("network_model"),
         "generators": generators,
         "buses": buses,
@@ -537,8 +577,6 @@ class _CaseFiles:
     op: str
     arguments: dict[str, Any]
     mark: str
-    # A file of the exchange, whose notes the engine does not know of. An engine that is
-    # handed the whole exchange tells the notes of what it reads itself.
     exchanged: bool
 
 
@@ -559,7 +597,7 @@ def case_files(
     fingerprint = str(exchange["fingerprint"])
     if engine not in HOME_ENGINES:
         document = {name: value for name, value in exchange.items() if not name.startswith("acting")}
-        return _CaseFiles("load_exchange", document, fingerprint, False)
+        return _CaseFiles("load_exchange", document, fingerprint, True)
     needs = analysis(routine).needs
     native = exchange.get("native") if engine == home_engine else None
     source = native or {
@@ -585,7 +623,11 @@ def case_files(
             else source.get("on_unsupported") or "refuse"
         )
     arguments.update(path=path, addfiles=addfiles or None)
-    mark = "|".join([fingerprint, path, *addfiles, str(arguments.get("on_unsupported", ""))])
+    # Every exchange has a folder of its own, so its files are known by their names: what
+    # they hold is what the fingerprint is of.
+    written = Path(exchange["raw"]).parent
+    known = [Path(item).name if Path(item).parent == written else item for item in (path, *addfiles)]
+    mark = "|".join([fingerprint, *known, str(arguments.get("on_unsupported", ""))])
     return _CaseFiles("load_case", arguments, mark, native is None)
 
 
@@ -613,11 +655,14 @@ async def load_side_case(
         )
         said = answer.get("notes") if isinstance(answer, dict) else None
         side.notes = [str(note) for note in said] if isinstance(said, list) else []
-        if files.exchanged:
+        # An engine that is given the whole exchange says itself what it could not take of
+        # it: it may never read the file these notes are about.
+        if files.exchanged and files.op == "load_case":
             wrote = "matpower_notes" if str(files.arguments.get("path", "")).endswith(".m") else "notes"
             side.notes = [*(str(note) for note in exchange.get(wrote, [])), *side.notes]
         side.names = await _names_of_side(manager, home_id, engine, files, exchange, side)
         side.loaded = files.mark
+        side.folder = str(Path(exchange["raw"]).parent)
     return list(side.notes)
 
 
@@ -843,11 +888,13 @@ async def _document_for_run(
         book = None
         if engine == "andes":
             book = _key_book([KeyEntrySchema.model_validate(entry) for entry in keys])
+        outcome = _run_status(payload)
+        notes.extend(_why_it_ended(payload, outcome, float(request.options["t_end"])))
         document, skipped, document_notes = tds_document(
             traces,
             engine=block,
             study=study,
-            status=_run_status(payload),
+            status=outcome,
             key_book=book,
         )
         notes.extend(document_notes)
@@ -872,7 +919,7 @@ def _problem(exc: Exception) -> dict[str, Any]:
             if isinstance(mapped.detail, dict)
             else {"detail": str(mapped.detail)}
         )
-        return {
+        return worker_detail | {
             "status": mapped.status_code,
             "category": exc.category,
             "detail": worker_detail.get("detail", exc.detail),
@@ -896,7 +943,7 @@ def _problem(exc: Exception) -> dict[str, Any]:
     if isinstance(exc, EngineUnavailableError):
         return {
             "status": 409,
-            "category": "EngineUnavailableError",
+            "category": type(exc).__name__,
             "detail": str(exc),
             "recovery": None,
         }
@@ -913,6 +960,16 @@ def _problem(exc: Exception) -> dict[str, Any]:
         "detail": str(exc),
         "recovery": None,
     }
+
+
+def notes_of_a_run(notes: Iterable[str]) -> list[str]:
+    """``notes``, each once, without what the RAW file of the exchange has no place for.
+
+    An engine is given the rest beside that file: the dynamics in the ``.dyr``, the costs in
+    the ``.m``, the events and the series in the request. Its result has lost none of it.
+    """
+    beside = set(RAW_HOLDS_NO.values())
+    return [note for note in dict.fromkeys(notes) if note not in beside]
 
 
 async def run_on_engine(
@@ -935,11 +992,12 @@ async def run_on_engine(
     document: ResultsDocument | None = None
     problem: dict[str, Any] | None = None
     try:
-        reason = routine_unavailable_reason(engine, request.routine)
-        if reason is not None:
-            raise EngineUnavailableError(engine, reason)
+        unavailable = routine_unavailable(engine, request.routine)
+        if unavailable is not None:
+            raise unavailable
         side = await manager.side_session(home_id, engine)
         async with side.lock:
+            await manager.forget_stop(side.session_id)
             if spends_system:
                 side.loaded = None
             try:
@@ -969,7 +1027,7 @@ async def run_on_engine(
         seconds=time.monotonic() - started,
         document=document,
         problem=problem,
-        notes=list(dict.fromkeys(notes)),
+        notes=notes_of_a_run(notes),
     )
 
 

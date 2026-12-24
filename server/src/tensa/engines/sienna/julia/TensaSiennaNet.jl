@@ -149,8 +149,8 @@ Solve the DC power flow of the loaded case with PowerFlows' `solve_power_flow`
 (`DCPowerFlow()` for `method` "dc", `PTDFDCPowerFlow()` for "ptdf-dc") on a
 deep copy of the session's System, which stays untouched, and answer the
 shape `pflow_json` answers with these differences: every reactive power is
-`null`, every bus voltage magnitude is the bus's setpoint for a PV or
-reference bus and 1.0 for a PQ bus (the DC model holds magnitudes there), and
+`null`, every bus voltage magnitude is 1.0, which is what a DC power flow
+takes it to be (a setpoint has no part in it), and
 a field `method` names the method. `tolerance` and `max_iterations` are
 `null`: a DC power flow has neither. What PowerFlows logs at warning level
 and above comes back as `notes`, not printed. Throws an `ArgumentError` for a
@@ -219,13 +219,9 @@ function dc_pflow_json(s::TS.Session; method::AbstractString)::String
         n = PSY.get_number(b)
         bt = PSY.get_bustype(b)
         bus_type_of[n] = bt
-        # The DC model holds magnitudes at the setpoint of a PV or reference
-        # bus and at 1.0 for a PQ bus.
-        v_pu = (bt == PSY.ACBusTypes.PV || bt == PSY.ACBusTypes.REF) ?
-               PSY.get_magnitude(b) : 1.0
         push!(buses, (
             number = n,
-            v_pu = v_pu,
+            v_pu = 1.0,
             angle_rad = get(angle_of, n, 0.0),
         ))
     end

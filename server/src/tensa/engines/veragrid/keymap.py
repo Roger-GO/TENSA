@@ -15,6 +15,8 @@ class KeyMap:
     """Key to VeraGrid device object, one dict per kind, each in the grid's own order.
 
     ``branches`` holds lines and transformers together, as a ``branch:`` key does.
+    ``left_out`` holds, by generator, the dynamic models VeraGrid could not take from the
+    case and why.
     """
 
     buses: dict[str, Any] = field(default_factory=dict)
@@ -22,6 +24,7 @@ class KeyMap:
     generators: dict[str, Any] = field(default_factory=dict)
     loads: dict[str, Any] = field(default_factory=dict)
     shunts: dict[str, Any] = field(default_factory=dict)
+    left_out: dict[str, str] = field(default_factory=dict)
 
 
 __all__ = ["KeyMap"]

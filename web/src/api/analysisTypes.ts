@@ -46,11 +46,14 @@ export interface StudyCurves {
 export type OptionKind =
   'number' | 'integer' | 'flag' | 'choice' | 'text' | 'key' | 'keys' | 'numbers' | 'rows';
 
+/** A column of the rows an option takes. */
+export type OptionColumn = Omit<Schemas['AnalysisCell'], 'kind'> & { kind: ColumnKind };
+
 /** One thing an analysis can be asked; its field in the form is drawn from it. */
 export type AnalysisOption = Omit<Schemas['AnalysisOption'], 'kind' | 'columns'> & {
   kind: OptionKind;
   /** The columns of a `rows` option. */
-  columns: StudyColumn[];
+  columns: OptionColumn[];
 };
 
 export type AnalysisEngine = Omit<Schemas['AnalysisEngine'], 'options'> & {
@@ -122,6 +125,8 @@ export interface AnalysisProblem {
   category?: string;
   detail: string;
   recovery?: unknown;
+  /** The dynamic models of the case the engine does not have, when that is the problem. */
+  unsupported?: { model: string; bus: string; id: string }[];
 }
 
 export type AnalysisOutcome = Omit<Schemas['AnalysisOutcome'], 'document' | 'problem'> & {
@@ -150,6 +155,12 @@ export interface RunAnalysisResponse {
   routine: AnalysisRoutine;
   outcomes: AnalysisOutcome[];
   comparisons: AnalysisComparison[];
+}
+
+/** The answers a run that is still going has already. */
+export interface AnalysisSoFar extends RunAnalysisResponse {
+  /** The engines that have not answered yet. */
+  waiting: string[];
 }
 
 export type ExportFormat = Schemas['ExportFormatOut'];

@@ -1,8 +1,8 @@
 /**
  * The analyses the open session runs itself.
  *
- * The open session has a case set up on one engine, and what it runs shows on the
- * diagram, in the tables and in the plot as it goes. These are the forms for that:
+ * The open session has a case set up on one engine, and what it runs shows in the
+ * tables, in the plot as it goes and, for some, on the diagram. These are the forms:
  * one is used when the open session's engine is the only one chosen. With another
  * engine or several, the form drawn from the option list is used instead.
  */
@@ -33,6 +33,8 @@ interface LiveSetup {
   label: string;
   group: string;
   description: string;
+  /** Whether the diagram draws the result; the others show in the Results bar alone. */
+  onDiagram: boolean;
   setup: () => ReactNode;
 }
 
@@ -41,6 +43,7 @@ export const LIVE_SETUPS: Readonly<Partial<Record<AnalysisRoutine, LiveSetup>>> 
     label: 'Power flow',
     group: 'Power flow',
     description: 'The voltages and flows of the case in steady state.',
+    onDiagram: true,
     setup: () => (
       <div className="flex flex-col gap-3 p-3">
         <RunFooter>
@@ -54,12 +57,14 @@ export const LIVE_SETUPS: Readonly<Partial<Record<AnalysisRoutine, LiveSetup>>> 
     label: 'Eigenvalues',
     group: 'Dynamics',
     description: 'The modes of the case around its operating point, with their damping.',
+    onDiagram: false,
     setup: () => fetched(<EigSetup />),
   },
   tds: {
     label: 'Time domain',
     group: 'Dynamics',
     description: 'The case stepped through time after a disturbance.',
+    onDiagram: true,
     setup: () => (
       <div className="flex flex-col gap-3 pt-3">
         <RunFooter>
@@ -77,11 +82,12 @@ export const LIVE_SETUPS: Readonly<Partial<Record<AnalysisRoutine, LiveSetup>>> 
     label: 'Continuation power flow',
     group: 'Voltage stability',
     description: 'How far the load can grow before the voltage collapses.',
+    onDiagram: false,
     setup: () =>
       fetched(
         <div className="flex flex-col gap-3 pt-3">
           <CpfSubModePicker className="ml-3" />
-          <CpfSetup />
+          <CpfSetup className="px-3 pb-3" />
         </div>,
       ),
   },
@@ -89,6 +95,7 @@ export const LIVE_SETUPS: Readonly<Partial<Record<AnalysisRoutine, LiveSetup>>> 
     label: 'State estimation',
     group: 'Data',
     description: 'The most likely state of the case from its measurements.',
+    onDiagram: false,
     setup: () => fetched(<SeSetup />),
   },
 };
@@ -154,6 +161,8 @@ export function sessionAnalyses(
             missing: [],
             comparable: false,
             options: [],
+            takes: [],
+            result: '',
             engines: [
               { engine: sessionEngine, available: true, reason: null, options: [], choices: {} },
             ],

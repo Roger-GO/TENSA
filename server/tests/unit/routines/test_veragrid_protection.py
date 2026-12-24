@@ -172,10 +172,10 @@ def test_ieee14_under_load_against_superposition(tmp_path: Path) -> None:
     ("change", "reason"),
     [
         ({"key": "branch:9-9-1"}, "'branch:9-9-1' is not a branch"),
-        ({"end": "middle"}, "end must be 'from' or 'to'"),
-        ({"curve": "long"}, "curve must be one of standard, very, extremely"),
+        ({"end": "middle"}, "end in row 2 of relays must be one of from, to"),
+        ({"curve": "long"}, "curve in row 2 of relays must be one of standard, very, extremely"),
         ({"pickup_ka": 0.0}, "pickup_ka must be above zero"),
-        ({"time_multiplier": None}, "time_multiplier must be above zero"),
+        ({"time_multiplier": None}, "has no time_multiplier"),
         ({"pickup_ka": 3.0}, "two relays are given for branch:10-20-1 at its from end"),
     ],
 )
@@ -185,7 +185,7 @@ def test_a_relay_that_cannot_be(tmp_path: Path, change: dict[str, Any], reason: 
         _run(_state(tmp_path, _case()), [relay, {**relay, **change}])
 
 
-def test_a_bus_or_a_machine_that_cannot_be(tmp_path: Path) -> None:
+def test_a_bus_that_cannot_be(tmp_path: Path) -> None:
     case = _case()
     case["buses"][3]["in_service"] = False
     state = _state(tmp_path / "bus", case)
@@ -193,6 +193,17 @@ def test_a_bus_or_a_machine_that_cannot_be(tmp_path: Path) -> None:
         _run(state, [_relay("branch:10-20-1")], "bus:99")
     with pytest.raises(ElementValidationError, match="bus:40 is out of service"):
         _run(state, [_relay("branch:10-20-1")], "bus:40")
+
+
+def test_a_unit_without_a_reactance_feeds_no_fault(tmp_path: Path) -> None:
+    """The branch from it to the fault carries nothing, and the other side what it did."""
+    case = _case()
     case["generators"][2]["x_subtransient_pu"] = None
-    with pytest.raises(ElementValidationError, match="gen:30-1 has no subtransient reactance"):
-        _run(_state(tmp_path / "machine", case), [_relay("branch:10-20-1")])
+    relays = [_relay("branch:20-30-1"), _relay("branch:10-20-1")]
+    before = _run(_state(tmp_path / "all", _case()), relays)["tables"]["relays"]
+    answer = _run(_state(tmp_path / "without", case), relays)
+    beside, other = answer["tables"]["relays"]
+    assert before[0]["current_ka"] > 0.1
+    assert beside["current_ka"] == pytest.approx(0.0, abs=1e-9)
+    assert other["current_ka"] == pytest.approx(before[1]["current_ka"], rel=1e-7)
+    assert any("no fault current: gen:30-1." in note for note in answer["notes"])

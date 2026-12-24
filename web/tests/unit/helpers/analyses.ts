@@ -7,6 +7,7 @@ import type {
   AnalysisEngine,
   AnalysisOption,
   AnalysisReadiness,
+  OptionColumn,
   StudyAnswer,
   StudyColumn,
 } from '@/api/analysisTypes';
@@ -30,6 +31,7 @@ export function option(
     choices: [],
     help: '',
     columns: [],
+    elements: [],
     ...more,
   };
 }
@@ -41,6 +43,26 @@ export function column(
   unit = '',
 ): StudyColumn {
   return { name, label, kind, unit };
+}
+
+/** A column of the rows an option takes. */
+export function cell(
+  name: string,
+  label: string,
+  kind: OptionColumn['kind'] = 'number',
+  more: Partial<OptionColumn> = {},
+): OptionColumn {
+  return {
+    name,
+    label,
+    kind,
+    unit: '',
+    required: true,
+    choices: [],
+    elements: [],
+    help: '',
+    ...more,
+  };
 }
 
 export function engineOf(engine: string, more: Partial<AnalysisEngine> = {}): AnalysisEngine {
@@ -66,6 +88,8 @@ function analysis(
     missing: [],
     comparable: true,
     options: [],
+    takes: [],
+    result: '',
     engines,
     summary: [],
     tables: [],
@@ -107,6 +131,7 @@ export const TDS = analysis(
   [engineOf('andes'), engineOf('sienna')],
   {
     study: false,
+    takes: ['load_model', 'disturbances'],
     options: [
       option('tf', 'End time', 'number', { unit: 's', default: 10, minimum: 0 }),
       option('h', 'Step', 'number', { unit: 's', default: 1 / 120, minimum: 0 }),
@@ -184,10 +209,28 @@ export const THREE_PHASE = analysis(
         required: true,
         help: 'The part of a load on each phase. A load not listed is balanced.',
         columns: [
-          column('key', 'Load', 'key'),
-          column('a', 'Phase a'),
-          column('b', 'Phase b'),
-          column('c', 'Phase c'),
+          cell('key', 'Load', 'key', { elements: ['load'] }),
+          cell('a', 'Phase a'),
+          cell('b', 'Phase b'),
+          cell('c', 'Phase c'),
+        ],
+      }),
+    ],
+  },
+);
+
+export const PROTECTION = analysis(
+  'protection',
+  'Overcurrent protection',
+  'Protection',
+  [engineOf('pandapower')],
+  {
+    options: [
+      option('relays', 'Relays', 'rows', {
+        required: true,
+        columns: [
+          cell('key', 'Branch', 'key', { elements: ['line', 'transformer'] }),
+          cell('end', 'Branch end', 'text', { choices: ['from', 'to'] }),
         ],
       }),
     ],
@@ -232,6 +275,7 @@ export const ANALYSES = [
   UNBALANCED,
   CPF,
   CONTINGENCY,
+  PROTECTION,
 ] as const satisfies readonly AnalysisReadiness[];
 
 function entry(

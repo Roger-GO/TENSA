@@ -9,6 +9,7 @@ import numpy as np
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import Answer
+from tensa.engines.veragrid.sequence import no_fault_current
 from tensa.engines.veragrid.static import _positions, solve_faults
 
 # By the names of the study: VeraGrid's names of the IEC 60255 curves.
@@ -80,7 +81,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
 
     grid, keys = state.fresh_grid()
     results: Any = solve_faults(grid, keys, document, [fault])
-    notes = [*state.notes, *_NOTES]
+    notes = [*state.notes, *_NOTES, *no_fault_current(document)]
     status = ""
     if results is None:
         status = "the power flow before the fault did not converge, so there is no fault current"

@@ -158,6 +158,19 @@ def test_map_worker_error_sienna_error_is_422_with_no_recovery() -> None:
     assert detail["recovery"] is None
 
 
+def test_the_models_an_engine_lacks_go_with_the_refusal() -> None:
+    """The sentence is for a client of the API; a page words the refusal from the records."""
+    models = [{"model": "EXDC2", "bus": "1", "id": "1"}]
+    http = map_worker_error(
+        WorkerError("UnsupportedModelsError", "no EXDC2", extra={"unsupported": models})
+    )
+    assert http.status_code == 422
+    detail = http.detail
+    assert isinstance(detail, dict)
+    assert detail["detail"] == "no EXDC2"
+    assert detail["unsupported"] == models
+
+
 def test_map_worker_error_pflow_request_is_422_with_no_recovery() -> None:
     """A power-flow setting out of range is the caller's to fix: no reload helps."""
     http = map_worker_error(

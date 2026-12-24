@@ -5,6 +5,8 @@ from __future__ import annotations
 import cmath
 import copy
 import math
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import numpy as np
@@ -12,6 +14,7 @@ import numpy as np
 from tensa.core.errors import ElementValidationError
 from tensa.engines.pandapower.network import BuiltNetwork, GeneratorRow
 from tensa.engines.routines import Answer
+from tensa.engines.zero_sequence import OPEN_PU, has_reactance, named, open_sequences
 
 METHOD = (
     "pandapower couples a Newton positive-sequence power flow to zero- and "
@@ -38,6 +41,18 @@ def _finite(value: Any) -> float | None:
 # How near the power of the units has to come to what it is meant to be, in MW.
 _SETTLED_MW = 1.0e-6
 _MOST_ROUNDS = 50
+
+# The rounds between the three sequences. The error shrinks by the load over the short-circuit
+# power in each, so a network whose loads are more than half of it takes many.
+_MOST_SEQUENCE_ROUNDS = 300
+_NOT_SETTLED = (
+    "pandapower found no solution. It takes the loads as currents from one round to the next, "
+    "which settles only where they are small beside the short-circuit power of the machines"
+)
+
+# Where a net keeps the admittances of the machines on the buses whose voltage a unit holds,
+# negative and zero sequence, in MVA at 1 pu.
+_MACHINES = "tensa_machines"
 
 
 def _held_buses(net: Any) -> list[int]:
@@ -105,60 +120,133 @@ def _apply_load_shares(net: Any, built: BuiltNetwork, rows: Any) -> None:
         )
 
 
-def _machine_data(net: Any, built: BuiltNetwork, options: dict[str, Any]) -> None:
-    """Give every sequence network the machine impedance behind its injection."""
+def _machine_data(net: Any, built: BuiltNetwork, options: dict[str, Any]) -> list[str]:
+    """Give every machine its negative and zero-sequence impedance; what to say of the others.
+
+    A unit without a reactance (a converter, or a machine the case has no data of) feeds the
+    positive sequence alone.
+    """
     generators = {generator.key: generator for generator in built.document.generators}
-    x2_ratio = float(options["machine_x2_x1"])
-    x0_ratio = float(options["machine_x0_x1"])
+    held = set(_held_buses(net))
+    # What the negative and the zero sequence see at each reference bus, in MVA at 1 pu.
+    grids = {
+        int(bus): [_shunts_at(net, int(bus)), 0.0j]
+        for bus in net.ext_grid.bus[net.ext_grid.in_service.astype(bool)]
+    }
+    free: list[str] = []
+    machines: dict[int, tuple[complex, complex]] = {}
     for row in built.generators:
         if not row.in_service:
             continue
         generator = generators[row.key]
-        reactance = generator.x_subtransient_pu
-        if reactance is None or reactance <= 0.0:
-            raise ElementValidationError(
-                f"generator {row.key!r} has no positive subtransient reactance; "
-                "the three-phase sequence networks need one"
-            )
-        resistance = float(generator.r_source_pu or 0.0)
+        reactance = float(generator.x_subtransient_pu or 0.0)
         mbase = float(generator.mbase_mva or built.base_mva)
-        table = getattr(net, row.table)
-        if row.table == "ext_grid":
-            # pandapower gives the grid one impedance for the positive and the negative sequence.
-            # The reference holds the positive-sequence voltage at its bus, so only the negative
-            # sequence sees it, and it is given that one here.
-            negative = reactance * x2_ratio
-            zero = reactance * x0_ratio
-            if negative <= 0.0 or zero <= 0.0:
-                raise ElementValidationError(
-                    "machine_x2_x1 and machine_x0_x1 must be above 0: the reference's "
-                    "sequence networks need an impedance"
-                )
-            impedance = math.hypot(resistance, negative)
-            table.at[row.index, "s_sc_max_mva"] = _GRID_VOLTAGE_FACTOR * mbase / impedance
-            table.at[row.index, "rx_max"] = resistance / negative
-            table.at[row.index, "x0x_max"] = zero / negative
-            table.at[row.index, "r0x0_max"] = resistance / zero
+        if not has_reactance(generator):
             continue
-        _earth_path(net, row, resistance, reactance * x0_ratio, mbase)
+        resistance = float(generator.r_source_pu or 0.0)
+        negative = complex(resistance, reactance * float(options["machine_x2_x1"]))
+        zero = complex(resistance, reactance * float(options["machine_x0_x1"]))
+        if negative.imag <= 0.0 or zero.imag <= 0.0:
+            raise ElementValidationError(
+                "machine_x2_x1 and machine_x0_x1 must be above 0: the machines' "
+                "sequence networks need an impedance"
+            )
+        if row.bus in grids:
+            grids[row.bus][0] += mbase / negative
+            grids[row.bus][1] += mbase / zero
+        elif row.bus in held:
+            other = machines.get(row.bus, (0.0j, 0.0j))
+            machines[row.bus] = (other[0] + mbase / negative, other[1] + mbase / zero)
+            _earth_path(net, row, zero, mbase)
+        else:
+            free.append(row.key)
+            _earth_path(net, row, zero, mbase)
+    for index, bus in net.ext_grid["bus"].items():
+        if int(bus) in grids:
+            _grid_impedance(net, index, *grids[int(bus)])
+    net[_MACHINES] = machines
+    notes = open_sequences(built.document)
+    if free:
+        notes.append(
+            "pandapower's three-phase power flow has no path for the negative sequence through a "
+            f"unit that holds no voltage: {named(free)}."
+        )
+    return notes
 
 
-def _earth_path(net: Any, row: GeneratorRow, r_pu: float, x0_pu: float, mbase_mva: float) -> None:
-    """Let the zero sequence through a machine other than the reference.
+def _shunts_at(net: Any, bus: int) -> complex:
+    """The admittance of the shunts of a bus, in MVA at 1 pu."""
+    here = net.shunt[(net.shunt["bus"] == bus) & net.shunt["in_service"].astype(bool)]
+    size = here["step"] * (net.bus.at[bus, "vn_kv"] / here["vn_kv"]) ** 2
+    return complex(float((here["p_mw"] * size).sum()), -float((here["q_mvar"] * size).sum()))
 
-    pandapower gives only the external grid one. A delta-star transformer with nothing on its
-    delta side is what earths a network and nothing else: open to the positive and the negative
-    sequence, and its leakage to earth in the zero sequence, which is given the machine's.
+
+def _grid_impedance(net: Any, index: Any, negative: complex, zero: complex) -> None:
+    """Put all that stands at a reference bus into the external grid's impedances.
+
+    pandapower gives an external grid one impedance for the positive and the negative sequence;
+    the positive-sequence voltage is held at the bus, so only the negative sequence sees it. It
+    writes them over whatever else the bus has: the other machines there, and in the negative
+    sequence the shunts.
+    """
+    least = net.sn_mva / complex(0.0, OPEN_PU)
+    behind = net.sn_mva / (negative or least)
+    earth = net.sn_mva / (zero or least)
+    table = net.ext_grid
+    # The sign is that of the reactance, which pandapower works out from this one's size.
+    table.at[index, "s_sc_max_mva"] = math.copysign(
+        _GRID_VOLTAGE_FACTOR * net.sn_mva / abs(behind), behind.imag
+    )
+    table.at[index, "rx_max"] = behind.real / behind.imag
+    table.at[index, "x0x_max"] = earth.imag / behind.imag
+    table.at[index, "r0x0_max"] = earth.real / earth.imag
+
+
+@contextmanager
+def _sequence_networks() -> Iterator[None]:
+    """Put right two things of the networks pandapower solves in the block.
+
+    It lets the negative sequence through the external grid and has no element that is in that
+    sequence alone, so the machines go straight into its network. And it starts the zero and the
+    negative sequence at 1 pu, as it does the positive: two of the phases then start at no
+    voltage, and the first currents of the loads are endless. They start at nothing here.
+    """
+    from pandapower.pf import runpp_3ph as solver
+    from pandapower.pypower.idx_bus import BS, GS, VM
+
+    build = solver._pd2ppc_recycle
+
+    def built(net: Any, sequence: int, recycle: Any = None) -> Any:
+        whole, network = build(net, sequence, recycle=recycle)
+        if sequence != 1:
+            network["bus"][:, VM] = 0.0
+        if sequence == 2:
+            place = net["_pd2ppc_lookups"]["bus"]
+            for bus, (negative, _zero) in net[_MACHINES].items():
+                # The network is one phase's, which has a third of the power.
+                network["bus"][place[bus], GS] += negative.real / 3.0
+                network["bus"][place[bus], BS] += negative.imag / 3.0
+        return whole, network
+
+    solver._pd2ppc_recycle = built
+    try:
+        yield
+    finally:
+        solver._pd2ppc_recycle = build
+
+
+def _earth_path(net: Any, row: GeneratorRow, leakage: complex, mbase_mva: float) -> None:
+    """Let the zero sequence, and no other, through to earth beside a machine.
+
+    A delta-star transformer with nothing on its delta side is what earths a network and
+    nothing else: open to the positive and the negative sequence, and its leakage to earth in
+    the zero sequence, which is the machine's ``leakage`` in per unit.
     """
     import pandapower as pp
 
-    if x0_pu <= 0.0:
-        raise ElementValidationError(
-            "machine_x0_x1 must be above 0: the machines' zero-sequence network needs an impedance"
-        )
     voltage = float(net.bus.at[row.bus, "vn_kv"])
     delta = pp.create_bus(net, vn_kv=voltage, name=f"{row.key} earth")
-    impedance = 100.0 * math.hypot(r_pu, x0_pu)
+    impedance = 100.0 * abs(leakage)
     pp.create_transformer_from_parameters(
         net,
         hv_bus=delta,
@@ -167,12 +255,12 @@ def _earth_path(net: Any, row: GeneratorRow, r_pu: float, x0_pu: float, mbase_mv
         vn_hv_kv=voltage,
         vn_lv_kv=voltage,
         vk_percent=impedance,
-        vkr_percent=100.0 * r_pu,
+        vkr_percent=0.0,
         pfe_kw=0.0,
         i0_percent=0.0,
         vector_group="Dyn",
         vk0_percent=impedance,
-        vkr0_percent=100.0 * r_pu,
+        vkr0_percent=100.0 * leakage.real,
         mag0_percent=_OPEN_PERCENT,
         mag0_rx=0.0,
         si0_hv_partial=0.5,
@@ -180,7 +268,7 @@ def _earth_path(net: Any, row: GeneratorRow, r_pu: float, x0_pu: float, mbase_mv
     )
 
 
-def _sequence_data(net: Any, built: BuiltNetwork, options: dict[str, Any]) -> None:
+def _sequence_data(net: Any, built: BuiltNetwork, options: dict[str, Any]) -> list[str]:
     """Add the zero-sequence line, transformer and machine data the solver reads."""
     for column, ratio_name in (
         ("r0_ohm_per_km", "line_r0_r1"),
@@ -199,7 +287,7 @@ def _sequence_data(net: Any, built: BuiltNetwork, options: dict[str, Any]) -> No
         net.trafo["mag0_percent"] = _OPEN_PERCENT
         net.trafo["mag0_rx"] = 0.0
         net.trafo["si0_hv_partial"] = 0.5
-    _machine_data(net, built, options)
+    return _machine_data(net, built, options)
 
 
 def _unbalance(va: complex, vb: complex, vc: complex) -> float | None:
@@ -268,24 +356,21 @@ def three_phase_network(built: BuiltNetwork, options: dict[str, Any]) -> tuple[A
     net = copy.deepcopy(built.net)
     notes = list(built.notes)
     _apply_load_shares(net, built, options["load_shares"])
-    _sequence_data(net, built, options)
+    said = _sequence_data(net, built, options)
     if any(load.zip is not None for load in built.document.loads):
         notes.append("The three-phase solver treats every load as constant power.")
     notes.append("Zero- and negative-sequence machine resistances equal the source resistance.")
-    if any(row.in_service and row.table != "ext_grid" for row in built.generators):
-        notes.append(
-            "pandapower's three-phase power flow gives only the reference bus a path for the "
-            "negative sequence; the other machines carry positive and zero sequence."
-        )
+    notes += said
     return net, notes
 
 
 def _drawn(net: Any, bus: int) -> float:
-    """The positive-sequence power the phase loads of a solved bus draw, in MW of three phases."""
+    """What the phase loads of a solved bus draw in the positive sequence, in MW, less what its
+    machines give up in the other two: a machine puts out its whole power."""
     turn = cmath.exp(2.0j * math.pi / 3.0)
     loads = net.asymmetric_load
     here = loads[(loads["bus"] == bus) & loads["in_service"].astype(bool)]
-    voltage, current = 0.0j, 0.0j
+    zero, positive, negative, current = 0.0j, 0.0j, 0.0j, 0.0j
     for phase, factor in (("a", 1.0), ("b", turn), ("c", turn * turn)):
         at = cmath.rect(
             float(net.res_bus_3ph.at[bus, f"vm_{phase}_pu"]),
@@ -297,9 +382,13 @@ def _drawn(net: Any, bus: int) -> float:
             float((here[f"p_{phase}_mw"] * here["scaling"]).sum()),
             float((here[f"q_{phase}_mvar"] * here["scaling"]).sum()),
         )
-        voltage += factor * at / 3.0
+        zero += at / 3.0
+        positive += factor * at / 3.0
+        negative += factor * factor * at / 3.0
         current += factor * (power / at).conjugate() / 3.0
-    return 3.0 * (voltage * current.conjugate()).real
+    behind, earth = net[_MACHINES].get(bus, (0.0j, 0.0j))
+    given_up = behind.real * abs(negative) ** 2 + earth.real * abs(zero) ** 2
+    return 3.0 * (positive * current.conjugate()).real - given_up
 
 
 def solve_three_phase(net: Any, options: dict[str, Any]) -> str | None:
@@ -309,7 +398,7 @@ def solve_three_phase(net: Any, options: dict[str, Any]) -> str | None:
     loads and counts a balanced load three times. So all loads there are phase loads, and what
     they draw is taken off the power of the unit until the two agree.
     """
-    given = net.gen["p_mw"].copy()
+    given = net.gen["p_mw"].astype(float).copy()
     first = {
         bus: next(iter(net.gen.index[(net.gen["bus"] == bus) & net.gen["in_service"].astype(bool)]))
         for bus in _held_buses(net)
@@ -339,22 +428,24 @@ def _solve_once(net: Any, options: dict[str, Any]) -> str | None:
     from pandapower.powerflow import LoadflowNotConverged
 
     try:
-        runpp_3ph(
-            net,
-            calculate_voltage_angles=True,
-            # The solver compares this with a mismatch in pu, and its outer loop ends at 3e-8.
-            tolerance_mva=1.0e-9,
-            # With no magnetising branch in the case's transformers, T and pi are the same.
-            trafo_model="t",
-            numba=False,
-        )
+        with _sequence_networks():
+            runpp_3ph(
+                net,
+                calculate_voltage_angles=True,
+                # The solver compares this with a mismatch in pu; its outer loop ends at 3e-8.
+                tolerance_mva=1.0e-9,
+                # With no magnetising branch in the case's transformers, T and pi are the same.
+                trafo_model="t",
+                numba=False,
+                max_iteration=_MOST_SEQUENCE_ROUNDS,
+            )
     except NotImplementedError:
         raise ElementValidationError(
             f"pandapower's three-phase power flow has no {options['transformer_connection']} "
             "transformers; use YNyn or Dyn, or another engine"
         ) from None
-    except LoadflowNotConverged as exc:
-        return str(exc)
+    except LoadflowNotConverged:
+        return _NOT_SETTLED
     # The outer loop goes on while a mismatch is above the tolerance, which one that is not a
     # number never is: a run that diverged ends there and is called solved.
     from pandapower.topology import unsupplied_buses
@@ -362,10 +453,7 @@ def _solve_once(net: Any, options: dict[str, Any]) -> str | None:
     fed = net.bus.index[net.bus["in_service"].astype(bool)].difference(list(unsupplied_buses(net)))
     volts = net.res_bus_3ph.loc[fed, ["vm_a_pu", "vm_b_pu", "vm_c_pu"]].to_numpy(dtype=float)
     if not np.all(np.isfinite(volts)):
-        return (
-            "pandapower's three-phase iteration diverged. Only the reference carries negative "
-            "sequence there, so a weak reference or a large unbalance can leave it no solution."
-        )
+        return _NOT_SETTLED
     return None
 
 

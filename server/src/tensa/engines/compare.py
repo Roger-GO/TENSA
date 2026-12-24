@@ -21,6 +21,15 @@ quantity and key:
   request's ``reference`` document is the reference). For quantities whose unit
   is ``rad`` the difference is wrapped to ``[-pi, pi)`` before anything else is
   computed from it, so 0.1 and 2*pi + 0.05 rad are 0.05 rad apart, not one turn.
+- An angle is compared as seen from its own system. Every engine measures angles from a
+  frame of its own, and all the angles of a system move against that frame together once
+  its frequency is off nominal, so two runs that agree drift apart without bound. The
+  bus and rotor angles of each document are therefore taken from the median bus angle of
+  their island at the same instant (of the machines where a document has no bus angles),
+  over the elements both documents have without a gap, and the difference and the swing are of that.
+  The median stays with the many when one bus is faulted or one machine runs away. Two
+  angles are taken from the first of them, and one alone is compared as it is. A
+  frequency that differs between the engines shows in ``rotor_speed``.
 - ``rms_diff`` is time-weighted: ``d*d`` is integrated by the trapezoid rule over
   the union of the two series' sample times inside the overlap (the endpoints
   added), and ``rms_diff = sqrt(integral / span)``. A sampling that is denser
@@ -75,12 +84,14 @@ imports them on first use.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.typing import NDArray
+
+from tensa.engines.frames import unwrap_angle
 
 if TYPE_CHECKING:
     from tensa.engines.results_doc import (
@@ -119,6 +130,8 @@ DEFAULT_DAMPING_TOLERANCE = 1e-3  # damping ratio; like-for-like modes agree to 
 # accounted, and the closest distinct modes are 0.033 Hz apart in frequency
 # alone (0.2 1/s); 0.05 sits between.
 DEFAULT_MAX_MODE_DISTANCE = 0.05
+
+_ANGLES = ("angle", "rotor_angle")
 
 MIN_SAMPLES = 2  # a difference of two points is defined
 
@@ -219,32 +232,35 @@ def _segments(
     return segments
 
 
-def _covers(seg: tuple[_Array, _Array], a: float, b: float) -> bool:
-    """Whether the segment spans the whole interval ``[a, b]``."""
-    return bool(seg[0].size > 0 and seg[0][0] <= a and seg[0][-1] >= b)
+def _values_at(
+    segments: list[tuple[_Array, _Array]], x: _Array, *, right: bool
+) -> _Array:
+    """The series' interpolant at the instants ``x``, linear between its own samples.
 
-
-def _value_at(seg_t: _Array, seg_y: _Array, x: float, *, right: bool) -> float:
-    """The series' interpolant at ``x``, linear between its own samples.
-
-    At a time that occurs twice the value is the left sample up to that time
-    and the right sample from it: ``right=False`` reads the left value,
-    ``right=True`` the right one.
+    At a time that occurs twice the value is the left sample up to that time and the right
+    sample from it: ``right=False`` reads the left value, ``right=True`` the right one. An
+    instant no segment holds is NaN.
     """
-    n = seg_t.size
-    j = int(np.searchsorted(seg_t, x, side="left"))
-    if j >= n:
-        return float(seg_y[-1])
-    if seg_t[j] == x:
-        if right:
-            while j + 1 < n and seg_t[j + 1] == x:
-                j += 1
-        return float(seg_y[j])
-    if j == 0:
-        return float(seg_y[0])
-    t0, t1 = float(seg_t[j - 1]), float(seg_t[j])
-    y0, y1 = float(seg_y[j - 1]), float(seg_y[j])
-    return y0 + (y1 - y0) * (x - t0) / (t1 - t0)
+    found = np.full(x.shape, math.nan)
+    for seg_t, seg_y in reversed(segments):  # the first of two that hold an instant counts
+        held = (x >= seg_t[0]) & (x <= seg_t[-1])
+        at = x[held]
+        after = np.searchsorted(seg_t, at, side="left")
+        last = np.searchsorted(seg_t, at, side="right") - 1
+        exact = seg_t[after] == at
+        before = np.maximum(after - 1, 0)
+        step = np.where(exact, 1.0, seg_t[after] - seg_t[before])
+        between = seg_y[before] + (seg_y[after] - seg_y[before]) * (at - seg_t[before]) / step
+        found[held] = np.where(exact, seg_y[last if right else after], between)
+    return found
+
+
+def _spanned(segments: list[tuple[_Array, _Array]], a: _Array, b: _Array) -> NDArray[np.bool_]:
+    """Whether one segment holds the whole of each interval ``[a, b]``."""
+    held = np.zeros(a.shape, dtype=np.bool_)
+    for seg_t, _seg_y in segments:
+        held |= (seg_t[0] <= a) & (seg_t[-1] >= b)
+    return held
 
 
 @dataclass(frozen=True)
@@ -306,71 +322,48 @@ def compare_series(
     inside = times[(times >= lo) & (times <= hi)]
     grid = np.union1d(inside, np.array([lo, hi], dtype=np.float64))
 
-    def _covered(x: float) -> bool:
-        return any(_covers(seg, x, x) for seg in seg_ref) and any(
-            _covers(seg, x, x) for seg in seg_new
-        )
+    def difference(x: _Array, *, right: bool) -> _Array:
+        d = _values_at(seg_new, x, right=right) - _values_at(seg_ref, x, right=right)
+        return (d + math.pi) % (2.0 * math.pi) - math.pi if rad else d
 
-    def _diff_at(x: float, *, right: bool) -> float:
-        seg_r = next(seg for seg in seg_ref if _covers(seg, x, x))
-        seg_n = next(seg for seg in seg_new if _covers(seg, x, x))
-        d = _value_at(seg_n[0], seg_n[1], x, right=right) - _value_at(
-            seg_r[0], seg_r[1], x, right=right
-        )
-        return wrap_angle(d) if rad else d
-
-    usable_grid = [float(x) for x in grid if _covered(float(x))]
-    if not usable_grid:
+    instants = grid[_spanned(seg_ref, grid, grid) & _spanned(seg_new, grid, grid)]
+    if instants.size == 0:
         raise CompareError(f"the series for {key} share no instant outside their gaps")
-    ref_values: list[float] = []
-    for x in usable_grid:
-        seg_r = next(seg for seg in seg_ref if _covers(seg, x, x))
-        ref_values.append(_value_at(seg_r[0], seg_r[1], x, right=False))
-    swing = float(max(ref_values) - min(ref_values))
-    max_diff = 0.0
-    max_diff_t = usable_grid[0]
+    ref_values = _values_at(seg_ref, instants, right=False)
+    swing = float(ref_values.max() - ref_values.min())
+    max_diff_t = float(instants[0])
     if lo == hi:
         # An overlap of zero length: the RMS is the absolute difference there.
-        d0 = _diff_at(lo, right=False)
-        max_diff = abs(d0)
-        rms = max_diff
+        max_diff = rms = float(abs(difference(instants[:1], right=False)[0]))
     else:
-        span = 0.0
-        integral = 0.0
-        for a, b in zip(usable_grid[:-1], usable_grid[1:], strict=True):
-            if b <= a:
-                continue
-            if not (
-                any(_covers(seg, a, b) for seg in seg_ref)
-                and any(_covers(seg, a, b) for seg in seg_new)
-            ):
-                continue  # an interval inside either side's gap is left out
-            # The difference at a step is taken on both sides: the interval
-            # ending at the step reads the left value, the one starting at it
-            # the right value, and the larger counts for the maximum.
-            d_a = _diff_at(a, right=True)
-            d_b = _diff_at(b, right=False)
-            span += b - a
-            integral += 0.5 * (d_a * d_a + d_b * d_b) * (b - a)
-            if abs(d_a) > max_diff:
-                max_diff = abs(d_a)
-                max_diff_t = a
-            if abs(d_b) > max_diff:
-                max_diff = abs(d_b)
-                max_diff_t = b
+        a, b = instants[:-1], instants[1:]
+        # An interval inside either side's gap is left out.
+        kept = _spanned(seg_ref, a, b) & _spanned(seg_new, a, b)
+        a, b = a[kept], b[kept]
+        span = float((b - a).sum())
         if span <= 0.0:
             raise CompareError(
                 f"the series for {key} share no instant outside their gaps"
             )
-        rms = math.sqrt(integral / span)
+        # The difference at a step is taken on both sides: the interval ending at the
+        # step reads the left value, the one starting at it the right value, and the
+        # larger counts for the maximum.
+        d_a = difference(a, right=True)
+        d_b = difference(b, right=False)
+        rms = math.sqrt(float((0.5 * (d_a * d_a + d_b * d_b) * (b - a)).sum()) / span)
+        sizes = np.abs(np.column_stack([d_a, d_b])).ravel()
+        largest = int(np.argmax(sizes))
+        max_diff = float(sizes[largest])
+        if max_diff > 0.0:
+            max_diff_t = float((b if largest % 2 else a)[largest // 2])
     within = None if tolerance is None else bool(max_diff <= tolerance)
     return SeriesDifference(
         quantity=quantity,
         key=key,
         unit=unit,
-        samples=len(usable_grid),
-        t_start=usable_grid[0],
-        t_end=usable_grid[-1],
+        samples=int(instants.size),
+        t_start=float(instants[0]),
+        t_end=float(instants[-1]),
         max_diff=max_diff,
         max_diff_t=max_diff_t,
         rms_diff=rms,
@@ -378,6 +371,50 @@ def compare_series(
         within_tolerance=within,
         tolerance=tolerance,
     )
+
+
+def _whole(series: Series) -> bool:
+    return all(v is not None and math.isfinite(v) for v in series.y)
+
+
+def _own_frame(
+    series: Mapping[tuple[str, str], Series],
+    shared: Collection[tuple[str, str]],
+    whole: Collection[tuple[str, str]],
+    islands: Mapping[str, int],
+) -> dict[tuple[str, str], list[float | None]] | None:
+    """The angles of one document as seen from their island, see the module docstring.
+
+    ``whole`` are the angles without a gap in either document: the frame is taken from
+    them, so that it is of the same elements in both. ``None`` when the angles are not
+    sampled at the same instants, so that there is no frame to take.
+    """
+    angles = [pair for pair in shared if pair[0] in _ANGLES]
+    if len({tuple(series[pair].t) for pair in angles}) > 1:
+        return None
+    members: dict[int, list[tuple[str, str]]] = {}
+    for pair in sorted(angles):
+        members.setdefault(islands.get(pair[1], -1), []).append(pair)
+    found: dict[tuple[str, str], list[float | None]] = {}
+    for pairs in members.values():
+        given = [pair for pair in pairs if pair in whole]
+        given = [pair for pair in given if pair[0] == "angle"] or given
+        if len(pairs) < 2 or not given:
+            continue
+        turned = {
+            pair: unwrap_angle(
+                np.array([math.nan if v is None else v for v in series[pair].y], dtype=np.float64)
+            )
+            for pair in pairs
+        }
+        frame = (
+            np.median([turned[pair] for pair in given], axis=0)
+            if len(given) > 2
+            else turned[given[0]]
+        )
+        for pair, angle in turned.items():
+            found[pair] = [float(v) if math.isfinite(v) else None for v in angle - frame]
+    return found
 
 
 @dataclass(frozen=True)
@@ -1059,8 +1096,12 @@ def compare_documents(
     freq_tolerance_hz: float = DEFAULT_FREQ_TOLERANCE_HZ,
     damping_tolerance: float = DEFAULT_DAMPING_TOLERANCE,
     max_mode_distance: float = DEFAULT_MAX_MODE_DISTANCE,
+    islands: Mapping[str, int] | None = None,
 ) -> ComparisonResult:
     """Compare two results documents; see the module docstring.
+
+    ``islands`` names the island of each bus and unit by its key. Left out, the case is
+    taken to be one.
 
     The power flow comparison comes first, then the series, then the
     eigenvalues. A series that cannot be compared (times that run backwards,
@@ -1110,7 +1151,17 @@ def compare_documents(
     new_series = {(s.quantity, s.of): s for s in comparison.series}
     series_rows: list[SeriesDifference] = []
     not_comparable: list[NotComparable] = []
-    for pair_key in sorted(ref_series.keys() & new_series.keys()):
+    shared = ref_series.keys() & new_series.keys()
+    whole = {
+        pair
+        for pair in shared
+        if pair[0] in _ANGLES and _whole(ref_series[pair]) and _whole(new_series[pair])
+    }
+    ref_angles = _own_frame(ref_series, shared, whole, islands or {})
+    new_angles = _own_frame(new_series, shared, whole, islands or {})
+    if ref_angles is None or new_angles is None:
+        ref_angles, new_angles = {}, {}
+    for pair_key in sorted(shared):
         quantity, of = pair_key
         ref_s = ref_series[pair_key]
         new_s = new_series[pair_key]
@@ -1136,9 +1187,9 @@ def compare_documents(
                     of,
                     ref_s.unit,
                     ref_s.t,
-                    ref_s.y,
+                    ref_angles.get(pair_key, ref_s.y),
                     new_s.t,
-                    new_s.y,
+                    new_angles.get(pair_key, new_s.y),
                     tolerance=tolerance,
                 )
             )

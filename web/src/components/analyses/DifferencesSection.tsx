@@ -5,13 +5,26 @@ import type { TableRowDifferenceOut } from '@/api/queries/compare';
 import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
 import { Button } from '@/components/ui/button';
 import { engineLabel } from '@/lib/engines';
-import { differenceSentences, notComparedLines, outsideRows, valueRows } from './differences';
+import { quantityLabel, unitText } from '@/lib/quantityLabels';
+import {
+  differenceSentences,
+  notComparedLines,
+  outsideRows,
+  valueRows,
+  verdictOf,
+} from './differences';
 import { cellText } from './tables';
 import { ResultsTds } from './ResultsTds';
 
 const tableColumns = (base: string, other: string): ColumnConfig<TableRowDifferenceOut>[] => [
-  { key: 'quantity', label: 'Quantity', minWidth: 88, accessor: (row) => row.quantity },
+  {
+    key: 'quantity',
+    label: 'Quantity',
+    minWidth: 104,
+    accessor: (row) => quantityLabel(row.quantity),
+  },
   { key: 'key', label: 'Element', minWidth: 112, accessor: (row) => row.key },
+  { key: 'unit', label: 'Unit', minWidth: 64, accessor: (row) => unitText(row.unit) },
   {
     key: 'base',
     label: base,
@@ -46,6 +59,22 @@ const tableColumns = (base: string, other: string): ColumnConfig<TableRowDiffere
   },
 ];
 
+/** What stands where no row is outside its tolerance, or null where the rows say it. */
+function nothingOutside(comparison: DocumentComparison): string | null {
+  switch (verdictOf(comparison)) {
+    case 'agrees': {
+      const judged = [...valueRows(comparison), ...comparison.series];
+      return judged.some((row) => row.within_tolerance === null)
+        ? 'They agree: every value that has a tolerance is within it.'
+        : 'They agree: every value is within its tolerance.';
+    }
+    case 'no-tolerance':
+      return 'None of these quantities has a tolerance, so none is marked as different.';
+    default:
+      return null;
+  }
+}
+
 const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
 function ComparisonPart({
@@ -63,6 +92,10 @@ function ComparisonPart({
   const tableRows = showAll ? valueRows(comparison) : outside.table;
   const seriesRows = showAll ? comparison.series : outside.series;
   const modeRows = showAll ? comparison.eigenvalues : outside.modes;
+  const outsideCount = outside.table.length + outside.series.length + outside.modes.length;
+  const allCount =
+    valueRows(comparison).length + comparison.series.length + comparison.eigenvalues.length;
+  const agreement = showAll ? null : nothingOutside(comparison);
   const unmatched: string[] = [];
   const sides = [
     comparison.power_flow?.unmatched,
@@ -97,6 +130,14 @@ function ComparisonPart({
       <h3 className="text-foreground text-xs font-semibold">
         {other} compared with {base}
       </h3>
+      {agreement !== null ? (
+        <p
+          data-testid={`analysis-difference-none-${comparison.engine}`}
+          className="text-muted-foreground text-xs"
+        >
+          {agreement}
+        </p>
+      ) : null}
       {tableRows.length > 0 ? (
         <DataGrid
           columns={tableColumns(base, other)}
@@ -113,14 +154,28 @@ function ComparisonPart({
       {seriesRows.length > 0 ? (
         <DataGrid
           columns={[
-            { key: 'quantity', label: 'Quantity', minWidth: 88, accessor: (row) => row.quantity },
+            {
+              key: 'quantity',
+              label: 'Quantity',
+              minWidth: 104,
+              accessor: (row) => quantityLabel(row.quantity),
+            },
             { key: 'key', label: 'Element', minWidth: 112, accessor: (row) => row.key },
+            { key: 'unit', label: 'Unit', minWidth: 64, accessor: (row) => unitText(row.unit) },
             {
               key: 'max',
               label: 'Largest difference',
               minWidth: 120,
               numeric: true,
               accessor: (row) => row.max_diff,
+              format: cellText,
+            },
+            {
+              key: 'maxAt',
+              label: 'Largest at (s)',
+              minWidth: 104,
+              numeric: true,
+              accessor: (row) => row.max_diff_t,
               format: cellText,
             },
             {
@@ -238,7 +293,7 @@ function ComparisonPart({
           {error}
         </p>
       ))}
-      {outside.table.length > 0 || outside.series.length > 0 || outside.modes.length > 0 ? (
+      {showAll || allCount > outsideCount ? (
         <div>
           <Button
             type="button"

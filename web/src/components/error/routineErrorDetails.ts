@@ -61,7 +61,7 @@ export function pflowConvergenceRows(data: PflowConvergenceDetailData): DetailRo
 
 /** The one-line banner detail for a halted TDS run. */
 export function numericalErrorDetail(): string {
-  return '— numerical instability.';
+  return 'Numerical instability.';
 }
 
 /**

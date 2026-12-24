@@ -58,7 +58,7 @@ export function CpfQvCurvePanel({ className }: CpfQvCurvePanelProps) {
 
   // CPF (and its QV-curve mode) needs a converged operating point. Mirror
   // the EIG/CPF-nose/SE-Run pattern: gate on readiness and surface a
-  // pre-click tooltip ("Run PFlow first…") instead of only a post-click 409.
+  // pre-click tooltip ("Run the power flow first…") instead of only a post-click 409.
   const readiness = useRunReadiness('cpf');
 
   // A run refused for the state of the power flow (409) stops being true once
@@ -212,7 +212,7 @@ function CpfQvError({ error }: { error: Error | null }) {
         testId="cpf-qv-prerequisite-error"
         hideRawDisclosure
         error={{
-          title: error.detail ?? 'Run PFlow first.',
+          title: error.detail ?? 'Run the power flow first.',
           recovery,
         }}
       />

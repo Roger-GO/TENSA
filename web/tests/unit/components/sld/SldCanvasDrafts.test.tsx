@@ -244,7 +244,7 @@ function drop(kind: string, x: number, y: number): void {
   });
 }
 
-/** Give the draft `id` values, as its form in the Inspector does. */
+/** Give the draft `id` values, as its form in the Properties tab does. */
 function give(id: string, values: DraftElement['values']): void {
   act(() => useDraftsStore.getState().setValues(CASE, id, values));
 }
@@ -757,7 +757,7 @@ describe('a line that a draft stands on', () => {
       'PQ load PQ_2 is not on a bus yet',
       expect.objectContaining({
         description: expect.stringMatching(
-          /^It was placed in the nearest free place\. .*Drag it to move it\. Pick its bus in its form in the Inspector, or drag it onto the bar or the name of a bus\.$/,
+          /^It was placed in the nearest free place\. .*Drag it to move it\. Pick its bus in its form in the Properties tab, or drag it onto the bar or the name of a bus\.$/,
         ),
         action: expect.objectContaining({ label: 'Pick a bus' }),
       }),

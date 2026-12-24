@@ -66,8 +66,8 @@ describe('analysis differences', () => {
     }));
     const missing = pflow({ not_comparable: [...rows, { quantity: 'q', key: 'gen:1-1', reason }] });
     expect(notComparedLines(comparison({ power_flow: missing }))).toEqual([
-      `q_from at branch:1, branch:2, branch:3 and 242 more is not compared: ${reason}.`,
-      `q at gen:1-1 is not compared: ${reason}.`,
+      `Q from at branch:1, branch:2, branch:3 and 242 more is not compared: ${reason}.`,
+      `Q at gen:1-1 is not compared: ${reason}.`,
     ]);
     expect(notComparedLines(comparison({ power_flow: pflow() }))).toEqual([]);
   });
@@ -175,6 +175,40 @@ describe('analysis differences', () => {
       'VeraGrid differs from ANDES at 1 of 2 elements. The largest is 0.012 pu at bus:9.',
     );
     expect(outsideRows(answer).table).toHaveLength(1);
+  });
+
+  it('gives the time and the RMS of the largest difference of the series, and says why it can be large', () => {
+    const series = (key: string, max_diff: number, rms_diff: number, within_tolerance = false) => ({
+      quantity: 'voltage',
+      key,
+      unit: 'pu',
+      max_diff,
+      max_diff_t: 1.00012,
+      rms_diff,
+      swing_ref: 0.7,
+      points: 100,
+      within_tolerance,
+      tolerance: 0.01,
+    });
+    const answer = comparison({
+      series: [
+        series('bus:4', 0.6634, 0.0171),
+        series('bus:9', 0.2, 0.01),
+        series('bus:1', 0.001, 0.0001, true),
+      ] as unknown as DocumentComparison['series'],
+    });
+    expect(differenceSentences([answer, { ...answer, engine: 'pandapower' }], 'andes')).toEqual([
+      'VeraGrid differs from ANDES in 2 of 3 series. The furthest apart is the bus voltage of bus:4: 0.663 pu at most, at 1.0001 s, and 0.0171 pu RMS, where it moves over 0.7 pu.',
+      'pandapower differs from ANDES in 2 of 3 series. The furthest apart is the bus voltage of bus:4: 0.663 pu at most, at 1.0001 s, and 0.0171 pu RMS, where it moves over 0.7 pu.',
+      'At the instant of a switching event the samples of two engines can lie on either side of it.',
+    ]);
+    // Nothing to explain where the series agree.
+    const same = comparison({
+      series: [series('bus:1', 0.001, 0.0001, true)] as unknown as DocumentComparison['series'],
+    });
+    expect(differenceSentences([same], 'andes')).toEqual([
+      'VeraGrid agrees with ANDES within the tolerances.',
+    ]);
   });
 
   it('aligns independent time axes, converts angles, and leaves nulls as gaps', () => {

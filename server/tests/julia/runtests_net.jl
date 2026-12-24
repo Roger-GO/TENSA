@@ -84,7 +84,7 @@ function three_bus_session()
     return TensaSienna.Session(
         sys, "built", nothing, Dict{String, Any}[], Dict{String, Any}[],
         String[], Int[], Dict{String, Any}[], Dict{String, Any}[],
-        mktempdir(), false,
+        mktempdir(), false, Dict{Int, Tuple{Float64, Float64}}(),
     )
 end
 

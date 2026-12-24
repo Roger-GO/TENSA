@@ -72,7 +72,7 @@ const TAB_LABELS: Record<LeftSidebarTab, string> = {
 
 /** What a tab holds, for the tooltip of its name. */
 const TAB_TITLES: Record<LeftSidebarTab, string> = {
-  project: 'The open case, its disturbances, the saved cases and the snapshots',
+  project: 'The open case, the saved cases and the snapshots',
   components: 'What a system is built from: search the list, then click or drag to add',
 };
 

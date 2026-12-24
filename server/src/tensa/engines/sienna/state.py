@@ -52,6 +52,7 @@ from tensa.core.errors import (
     PflowRequestError,
     SiennaError,
     TdsRequestError,
+    UnsupportedModelsError,
     short_repr,
 )
 from tensa.core.messages import PathScrubber
@@ -276,7 +277,8 @@ def matpower_branch_rows(text: str) -> dict[tuple[int, int, str], int]:
 
 def julia_corrections(path: Path, document: Mapping[str, Any]) -> dict[str, Any]:
     """What the bridge's ``corrections`` argument takes for the case at ``path``:
-    the ``transformers`` and ``line_charging`` rows of its corrections document,
+    the ``transformers`` and ``line_charging`` rows of its corrections document
+    and, as ``unrated``, the branches of its ``ratings`` the file gives no rating,
     the only keys the Julia module knows. The ``transformer_charging`` rows (a
     MATPOWER transformer row with a ``b``) go with the ``line_charging`` ones:
     the Julia module puts back the charging of any branch it holds as a
@@ -292,14 +294,15 @@ def julia_corrections(path: Path, document: Mapping[str, Any]) -> dict[str, Any]
     transformers = [list(row) for row in document.get("transformers", [])]
     line_charging = [list(row) for row in document.get("line_charging", [])]
     line_charging += [list(row) for row in document.get("transformer_charging", [])]
+    unrated = [list(row[:3]) for row in document.get("ratings", []) if not row[3]]
     if path.suffix.lower() == ".m":
         numbers = matpower_branch_rows(_read_text(path))
-        for rows in (transformers, line_charging):
+        for rows in (transformers, line_charging, unrated):
             for row in rows:
                 number = numbers.get((int(row[0]), int(row[1]), str(row[2])))
                 if number is not None:
                     row[2] = str(number)
-    return {"transformers": transformers, "line_charging": line_charging}
+    return {"transformers": transformers, "line_charging": line_charging, "unrated": unrated}
 
 
 def _validated(workspace: Path, path: Path) -> Path:
@@ -548,15 +551,19 @@ class SiennaState:
         if unsupported and on_unsupported == "refuse":
             del session
             self._drop_case()
-            records = "; ".join(
-                f"{row.get('model')} at bus {row.get('bus')}, id {row.get('id')}"
+            models = [
+                {name: str(row.get(name)) for name in ("model", "bus", "id")}
                 for row in unsupported
+            ]
+            records = "; ".join(
+                f"{row['model']} at bus {row['bus']}, id {row['id']}" for row in models
             )
-            raise CaseLoadError(
+            raise UnsupportedModelsError(
                 path.name,
                 f"the Sienna engine does not support these dynamic records: "
                 f'{records}. Load it with on_unsupported "drop" to leave these '
                 f"out, or use the ANDES engine.",
+                models,
             )
 
         # Keys: keep the book when the same file content is loaded again,
@@ -908,7 +915,7 @@ class SiennaState:
         # The same gate as the ANDES engine's, on this session's own record.
         if self._pflow_json is None or not self._pflow_json.get("converged"):
             raise EigPrerequisiteError(
-                "Run PFlow first; EIG requires a converged operating point."
+                "Run the power flow first; EIG requires a converged operating point."
             )
         if self._dc_pflow_last():
             raise EigPrerequisiteError(_DC_NOT_AN_OPERATING_POINT)
@@ -1871,6 +1878,7 @@ class SiennaState:
             "integrator": "ida",
             # completed, aborted or failed: what a streamed run's end reports.
             "status": status,
+            "message": answer.get("error") if status == "failed" else None,
             "traces": {
                 "t": t_values,
                 "variables": variables,

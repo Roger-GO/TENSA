@@ -51,6 +51,15 @@ def islands(document: CaseDocument) -> dict[int, int]:
     return {bus: root(bus) for bus in parent}
 
 
+def island_of_each(document: CaseDocument) -> dict[str, int]:
+    """The island of every bus and every unit, by its key."""
+    island = islands(document)
+    return {
+        **{bus.key: island[bus.number] for bus in document.buses},
+        **{unit.key: island[unit.bus] for unit in document.generators if unit.bus in island},
+    }
+
+
 def share_the_slack(
     document: CaseDocument,
     solve: Callable[[Mapping[str, float]], dict[str, Any]],

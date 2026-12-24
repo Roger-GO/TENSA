@@ -13,10 +13,13 @@ import { STOPPED, useAnalysesStore } from '@/store/analyses';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { cn } from '@/lib/cn';
 import { engineLabel } from '@/lib/engines';
 import { openAnalysis } from '@/lib/selectRoutine';
+import { unsupportedModels } from '@/lib/unsupportedModels';
 import { DifferencesSection } from './DifferencesSection';
 import { ResultsTables } from './ResultsTables';
+import { RESULTS_VIEW } from './plotStyle';
 import { ResultsTds } from './ResultsTds';
 import { StudyDifferences } from './StudyDifferences';
 import { StudyResults } from './StudyResults';
@@ -46,6 +49,11 @@ function EngineStatus({ outcome }: { outcome: AnalysisOutcome }) {
 }
 
 function reasonOf(outcome: AnalysisOutcome): string {
+  const models = unsupportedModels(outcome.problem);
+  if (models !== null) {
+    const engine = engineLabel(outcome.engine);
+    return `${engine} does not have these dynamic models of the case: ${models}. Tick "Leave out models ${engine} lacks" in the ${engine} options of the Analysis tab to run without them, or run the analysis on another engine.`;
+  }
   return outcome.problem?.detail ?? `${engineLabel(outcome.engine)} did not return a result.`;
 }
 
@@ -220,7 +228,7 @@ export function AnalysisResultsPanel() {
     <section
       aria-label="Analysis results"
       data-testid="analysis-results"
-      className="flex h-full min-h-0 flex-col gap-2 overflow-auto p-2"
+      className={cn('flex h-full min-h-0 flex-col gap-2 overflow-auto p-2', RESULTS_VIEW)}
     >
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         {routines.length > 1 ? (
@@ -245,7 +253,13 @@ export function AnalysisResultsPanel() {
         ) : (
           <h2 className="text-foreground font-semibold">{runLabel(run, routine)}</h2>
         )}
-        <span className="text-muted-foreground">Ran {new Date(run.at).toLocaleString()}</span>
+        {run.waiting.length > 0 ? (
+          <span role="status" data-testid="analysis-waiting" className="text-muted-foreground">
+            Still running: {run.waiting.map(engineLabel).join(', ')}
+          </span>
+        ) : (
+          <span className="text-muted-foreground">Ran {new Date(run.at).toLocaleString()}</span>
+        )}
         {run.stale ? (
           <span className="text-danger" data-testid="analysis-stale">
             The case was edited after this run
@@ -261,7 +275,7 @@ export function AnalysisResultsPanel() {
           Run again
         </Button>
       </header>
-      <EngineResults key={`${routine}:${run.at}`} routine={routine} run={run} />
+      <EngineResults key={`${routine}:${run.id}`} routine={routine} run={run} />
     </section>
   );
 }

@@ -187,7 +187,7 @@ function ShaMismatchDiff({
             className="mt-0.5"
           />
           <span>
-            <span className="font-medium">Use bundle</span> — overwrite the workspace copy.
+            <span className="font-medium">Use bundle</span>: overwrite the workspace copy.
           </span>
         </label>
         <label className="flex items-start gap-2 text-xs">
@@ -201,8 +201,8 @@ function ShaMismatchDiff({
             className="mt-0.5"
           />
           <span>
-            <span className="font-medium">Use workspace original</span> — keep the workspace copy
-            and save the bundle&apos;s bytes alongside as <code>.from-bundle</code>.
+            <span className="font-medium">Use workspace original</span>: keep the workspace copy and
+            save the bundle&apos;s bytes alongside as <code>.from-bundle</code>.
           </span>
         </label>
       </fieldset>

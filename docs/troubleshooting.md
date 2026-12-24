@@ -91,9 +91,9 @@ The case badge in the **Project** tab reads `Static-only`: the case has no dynam
 
 The list in the **Analysis** tab says why beside each one. **Needs costs** or **Needs ratings** means the case lacks that data: pick the analysis, and the box **The case still needs** says what is missing. **Not available** means that no engine on this server can run it. In the setup, an engine marked **not available** has its reason under it and, where one command installs it, a **Copy command** button. Run the command in the environment of the server and start the server again. A reason that reads `This study is not part of this version yet.` has no command: that engine does not have the analysis in the TENSA you run.
 
-### The page says `Reconnecting...` or `Cannot reach substrate`
+### The page says `Reconnecting…` or `Cannot reach the server`
 
-The page lost its session. `Reconnecting...` goes away on its own. `Cannot reach substrate` stays: the server stopped, or the connection dropped for good. Check that `tensa serve` is still running, then press **Reload** in the badge. A session that sits idle for longer than `--idle-timeout-seconds` (180 s by default) is closed by the server, which a tab left open in the background can reach if the computer sleeps. The page opens a new session when it can.
+The page lost its session. `Reconnecting…` goes away on its own. `Cannot reach the server` stays: the server stopped, or the connection dropped for good. Check that `tensa serve` is still running, then press **Reload** in the badge. A session that sits idle for longer than `--idle-timeout-seconds` (180 s by default) is closed by the server, which a tab left open in the background can reach if the computer sleeps. The page opens a new session when it can.
 
 ### The server refuses a new session
 
@@ -122,6 +122,10 @@ Julia starts when the session's worker first needs it, and the first use of each
 ### A dispatch or unit commitment answers 422 on a PSS/E case
 
 A PSS/E `.raw` file carries no generator cost data, so the economic dispatch, the optimal power flow and the unit commitment take a MATPOWER `.m` case with `gencost` rows.
+
+### A pandapower study says it runs on Julia
+
+Some pandapower studies, such as optimal transmission switching, network expansion and the dispatch of storage, are solved by PowerModels, a Julia package, in the environment the Sienna engine uses. pandapower itself runs without it. The answer has the status 409 and ends in one of the reasons listed under [The Sienna engine is not available](#the-sienna-engine-is-not-available). To set Julia up, install the extra with `pip install "tensa[sienna]"`, install Julia, and run `tensa warm-cache --engine sienna`.
 
 ## Scripts and agents
 

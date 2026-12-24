@@ -129,7 +129,7 @@ class CpfMixin(WrapperBase):
         # Independent PF gate — ANDES's own check is unsafe (only warns).
         if not bool(getattr(ss.PFlow, "converged", False)):
             raise CpfPrerequisiteError(
-                "Run PFlow first; CPF requires a converged operating point."
+                "Run the power flow first; CPF requires a converged operating point."
             )
         targets = direction_targets(
             ss,
@@ -194,7 +194,7 @@ class CpfMixin(WrapperBase):
         self._ensure_setup()
         if not bool(getattr(ss.PFlow, "converged", False)):
             raise CpfPrerequisiteError(
-                "Run PFlow first; CPF requires a converged operating point."
+                "Run the power flow first; CPF requires a converged operating point."
             )
 
         # ANDES accepts both int and str bus idxes. Try numeric coercion

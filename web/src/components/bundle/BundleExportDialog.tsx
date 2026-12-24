@@ -291,10 +291,9 @@ function BundleExportDialogInner() {
           </ul>
         </div>
         <p className="text-muted-foreground text-[11px] leading-snug">
-          Snapshots are intentionally NOT included — their dill payload is ANDES-version-locked and
-          would defeat the bundle&apos;s portability. The manifest records the ANDES version the
-          bundle was produced against so a re-load surfaces a warning if the receiving session is on
-          a different version.
+          Snapshots are not included: each can be read only by the ANDES version that wrote it. The
+          manifest records the ANDES version the bundle was produced against so a re-load surfaces a
+          warning if the receiving session is on a different version.
         </p>
         {errorMessage !== null ? (
           <div

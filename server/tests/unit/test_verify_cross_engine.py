@@ -283,10 +283,10 @@ def test_report_cross_engine_section(harness: ModuleType) -> None:
         "none": "no cross-engine block",
     }
     page = harness.render_markdown(report)
+    assert "compare the results of the Sienna engine with those of ANDES" in page
     assert "## Cross-engine (ANDES against Sienna)" in page
     assert "Sienna available: no (Julia not found)" in page
     assert "1 cases compared, 1 skipped" in page
-    assert "verify the Sienna engine against ANDES" in page
 
 
 def test_no_cross_engine_section_without_sienna(harness: ModuleType) -> None:

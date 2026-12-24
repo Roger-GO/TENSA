@@ -143,12 +143,12 @@ def _generate_pflow_report(ss) -> ReportPayload:  # type: ignore[no-untyped-def]
     Pre-condition: ``ss.PFlow.converged`` must be True. The Report
     writer falls back to a "summary only" body when PF has not
     converged; we surface the stricter contract at the wrapper boundary
-    so the UI can show a clean "Run PFlow first" message instead of a
+    so the UI can show a clean "Run the power flow first" message instead of a
     confusing partial table.
     """
     if not bool(getattr(ss.PFlow, "converged", False)):
         raise PflowNotConvergedError(
-            "no converged power-flow result on this session — run PFlow first"
+            "no converged power-flow result on this session — run the power flow first"
         )
 
     files = ss.files
@@ -333,7 +333,7 @@ class PflowNotConvergedError(AndesAppError):
     """Raised when a PFlow report is requested but PF has not converged.
 
     The routes layer maps this to HTTP 409 with the
-    "Run PFlow first" message so the UI's empty state can render it
+    "Run the power flow first" message so the UI's empty state can render it
     verbatim without inventing copy.
     """
 

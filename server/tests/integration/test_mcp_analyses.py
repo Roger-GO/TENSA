@@ -83,14 +83,14 @@ def test_a_run_is_compared_shortened_and_read_in_full(session_id: str) -> None:
     assert answer["cut"][place] == 14
     shown = answer["outcomes"][1]["document"]["tables"]["pflow"]["buses"]
     assert len(shown) == 5
-    rest = mcp_server.read_analysis_result(answer["result_id"], place, offset=5)
+    rest = mcp_server.read_result(answer["result_id"], place, offset=5)
     assert rest["length"] == 14 and len(rest["value"]) == 9
     assert {row["key"] for row in (*shown, *rest["value"])} == {f"bus:{n}" for n in range(1, 15)}
     json.dumps(answer)
     with pytest.raises(mcp_server._ToolError, match="nothing at"):
-        mcp_server.read_analysis_result(answer["result_id"], "outcomes[7]")
+        mcp_server.read_result(answer["result_id"], "outcomes[7]")
     with pytest.raises(mcp_server._ToolError, match="run the analysis again"):
-        mcp_server.read_analysis_result("gone", "outcomes")
+        mcp_server.read_result("gone", "outcomes")
 
 
 def test_every_route_can_be_found_and_called(session_id: str) -> None:

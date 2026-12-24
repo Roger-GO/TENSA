@@ -64,14 +64,21 @@ GET /engines                               → {"engines": [...]}  (every engine
 
 ## One analysis, one engine or several
 
-A session opens the case with ANDES or Sienna. Any analysis then runs on any engine that has it:
+A session opens the case with ANDES or Sienna, or holds a system built from nothing: POST /sessions/{id}/blank on an
+ANDES session, then POST /sessions/{id}/elements for each element (GET /topology/schema has the models and parameters). Any analysis then runs on any engine that has it:
 TENSA translates the case, so there is nothing to open again.
 
 1. GET  /sessions/{id}/analyses            → {"analyses": [...]}: every analysis with "routine", "label", "group", "ready",
                                              "missing" (what the case lacks: {need, detail}), "comparable", "engines" (which run it,
                                              whether each is installed here, its own options and, where it takes fewer choices of a
-                                             common option than the others, "choices") and "options" (name, kind, unit, default,
-                                             choices, required, limits). Read the options here; do not guess them.
+                                             common option than the others, "choices"), "options" (name, kind, unit, default,
+                                             choices, required, limits), "takes" (load_model, disturbances) and "result" (where in
+                                             an outcome's document the answer is). Read the options here; do not guess them.
+                                             An option of kind key or keys has "elements", the kinds of element it names (bus, line,
+                                             transformer, generator, load, shunt); one of kind rows has "columns", each with kind, unit,
+                                             "required", "choices", "elements" and "help". Beside "analyses" the answer has "elements"
+                                             (how many of each kind the case has and the first keys; GET /sessions/{id}/keys has all),
+                                             "areas" (for from_area and to_area) and "disturbances" (each kind and its fields).
 2. POST /sessions/{id}/analyses            {"routine": "pflow", "engines": ["andes", "pandapower", "veragrid"],
                                              "options": {...}, "engine_options": {"veragrid": {...}}}
                                              → "outcomes", one per engine in the order asked: {engine, ran, seconds, document,
@@ -81,8 +88,22 @@ TENSA translates the case, so there is nothing to open again.
                                              document.tables (pflow, eig, opf, short_circuit, matrix, or study with summary, tables and
                                              curves). For eig and tds also "load_model" impedance|power; for tds also "disturbances"
                                              (null keeps the events of the open case). 422 with "missing" when the case is not ready.
+                                             A request that cannot run is a 422 before any engine starts, and says what to send: an
+                                             unknown analysis or engine names the ones there are, a missing option comes with its kind,
+                                             a key the case lacks with keys it has.
+                                             Disturbances of a tds (targets are keys, times seconds):
+                                               {"kind": "bus_fault", "bus": "bus:7", "t_on": 1.0, "t_clear": 1.1, "r_pu": 0, "x_pu": 0.0001}
+                                               {"kind": "branch_trip" | "branch_close", "target": "branch:7-8-1", "t": 1.0}
+                                               {"kind": "gen_trip", "target": "gen:2-1", "t": 1.0}
+                                               {"kind": "load_step", "target": "load:7-1", "t": 1.0, "p_mw": 100, "q_mvar": 20}
+                                                 (what the load draws from then on, not the change)
+                                               {"kind": "setpoint", "target": "gen:2-1", "t": 1.0, "signal": "p_ref" | "v_ref" | "q_ref" |
+                                                 "omega_ref", "value": 0.05, "method": "+"}
+                                               {"kind": "set", "target": "<key>", "t": 1.0, "param": "<name>", "value": 1.0}
                                              The request waits for the slowest engine; it is a job of kind "analysis", which
-                                             DELETE /sessions/{id}/jobs/{job_id} stops.
+                                             DELETE /sessions/{id}/jobs/{job_id} stops. While it goes,
+                                             GET /sessions/{id}/analyses/{routine}/so-far has the engines that
+                                             answered already ("outcomes", "comparisons") and the "waiting" ones.
 3. optional, before 2: POST /sessions/{id}/analyses/engines {"engines": ["veragrid"]} starts an engine's worker ahead of the
                                              run, which loads for up to a minute the first time.
 4. GET  /export-formats                    → every file format, which engines read it, what it keeps and leaves out
@@ -98,6 +119,8 @@ REJECTED with 409 once setup has happened: the error's "recovery" field tells yo
 All errors are RFC-7807 ProblemDetails JSON: {type, title, status, detail, recovery}.
 "recovery" is machine-actionable: {kind: load-case | reload-case | run-pflow | retry |
 add-measurements | wait-for-job | wait-for-sweep | none, label: "..."}. Follow it.
+Some carry more fields: "missing" (what the case lacks for an analysis), "dependents" (what
+names an element that was to be deleted), "current_job" (what the session is doing).
 
 ## Route inventory
 
@@ -481,7 +504,11 @@ It wraps the golden workflow (create_session with an engine argument, load_case,
 run_pflow, run_tds, add_fault/add_toggle/add_alter, get_topology, get_keys,
 get_operating_point, list_workspace_files, list_examples, add_example,
 list_engines, network_matrix, run_dispatch, convert_result, compare_results,
-add_element, edit_element, delete_element, undo_last_edit, redo_edit, ...) so MCP
+start_blank_system, describe_element, add_element, edit_element, delete_element,
+undo_last_edit, redo_edit, ...) and the analyses (list_analyses, describe_analysis,
+run_analysis, wait_for_analysis, stop_analysis, export_case) so MCP
 clients (Claude Code, etc.) can drive simulations as native tools. Each tool's
 description says which engines have it; an op an engine lacks answers with the
-engines that have it.
+engines that have it. An answer over 40,000 characters comes shortened, with "cut" (each
+place that was, and its full length) and a "result_id" that read_result reads the rest with.
+A session made with create_session stays open for an hour without a call.

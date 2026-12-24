@@ -24,9 +24,10 @@ log in step 1 stands in for it, and only writes anything under ``--log-level deb
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -607,6 +608,45 @@ def _worker_died_to_problem_details(
     return JSONResponse(status_code=503, content=body)
 
 
+#: The most errors of one request, and characters of one value, that an answer repeats.
+_ERRORS_SHOWN = 10
+_INPUT_SHOWN = 80
+
+
+def _error_lines(errors: Sequence[Mapping[str, Any]]) -> list[str]:
+    """What is wrong with a request, one sentence for each field at fault."""
+    lines = [_error_line(error) for error in errors[:_ERRORS_SHOWN]]
+    if len(errors) > _ERRORS_SHOWN:
+        lines.append(f"and {len(errors) - _ERRORS_SHOWN} more")
+    return lines
+
+
+def _error_line(error: Mapping[str, Any]) -> str:
+    where, *path = error["loc"]
+    name = ""
+    for part in path:
+        name += f"[{part}]" if isinstance(part, int) else f".{part}" if name else str(part)
+    if not name:
+        name = f"the {where}"
+    kind = error["type"]
+    if kind == "missing":
+        return f"{name} is required"
+    if kind == "extra_forbidden":
+        return f"{name} is not a field of this request"
+    if kind == "json_invalid":
+        return f"the body is not JSON ({error.get('ctx', {}).get('error', error['msg'])})"
+    text = str(error["msg"]).removeprefix("Value error, ")
+    if kind == "value_error":
+        return f"{name}: {text}" if path else text
+    given = error.get("input")
+    if kind in ("model_attributes_type", "dict_type") and isinstance(given, bytes):
+        return "the body must be a JSON object, sent with the header Content-Type: application/json"
+    shown = repr(given)
+    if len(shown) > _INPUT_SHOWN:
+        shown = shown[:_INPUT_SHOWN] + "..."
+    return f"{name}: {text[:1].lower()}{text[1:]}, got {shown}"
+
+
 def _request_validation_to_problem_details(
     _request: Request, exc: Exception
 ) -> JSONResponse:
@@ -614,8 +654,8 @@ def _request_validation_to_problem_details(
 
     The default FastAPI handler emits ``{"detail": [errors]}`` and, on inputs
     containing non-finite floats (e.g., a JSON ``Infinity`` literal), the
-    JSON encoder raises ``ValueError``. We render the error list as a string
-    so the response is always JSON-serializable.
+    JSON encoder raises ``ValueError``. We write the errors as sentences, so the
+    response is always JSON-serializable and says which field to change.
     """
     if not isinstance(exc, RequestValidationError):  # pragma: no cover
         raise exc
@@ -623,7 +663,7 @@ def _request_validation_to_problem_details(
         type="about:blank",
         title="Unprocessable Content",
         status=422,
-        detail=f"request body failed validation: {exc.errors()!r}",
+        detail="the request is not valid: " + "; ".join(_error_lines(exc.errors())),
         instance=None,
         # ``RequestValidationError`` carries no ``recovery_kind`` attr, so this
         # resolves to ``None`` today — wire shape is byte-identical with or

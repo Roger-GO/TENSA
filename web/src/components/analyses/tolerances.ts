@@ -5,6 +5,7 @@ import {
   DEFAULT_MAX_MODE_DISTANCE_TEXT,
   DEFAULT_QUANTITY_TOLERANCES,
 } from '@/lib/resultsDocument';
+import { quantityLabel } from '@/lib/quantityLabels';
 
 export interface ToleranceField {
   name: string;
@@ -15,15 +16,10 @@ export interface ToleranceField {
   quantity: boolean;
 }
 
-function words(name: string): string {
-  const text = name.replaceAll('_', ' ');
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
 export const TOLERANCE_FIELDS: readonly ToleranceField[] = [
   ...Object.entries(DEFAULT_QUANTITY_TOLERANCES).map(([name, { text, unit }]) => ({
     name,
-    label: words(name),
+    label: quantityLabel(name),
     unit,
     text,
     quantity: true,

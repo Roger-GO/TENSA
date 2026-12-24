@@ -1,7 +1,7 @@
 """Where the zero sequence of a network has a way to earth, by one rule for every engine.
 
-A line carries the zero sequence between its buses, a machine takes it to earth, and a
-transformer does what its connection says. Behind a delta or an unearthed star a part of
+A line carries the zero sequence between its buses, a machine with a reactance takes it to
+earth, and a transformer does what its connection says. Behind a delta or an unearthed star a part of
 the network can be left with no earth at all. Its zero-sequence admittance matrix is then
 singular, and an engine that solves it fails or answers rounding. Such a part is found
 here, so an engine can give it one path so weak that it carries nothing.
@@ -9,10 +9,44 @@ here, so an engine can give it one path so weak that it carries nothing.
 
 from __future__ import annotations
 
-from tensa.engines.case_doc import CaseDocument
+from tensa.core.errors import ElementValidationError
+from tensa.engines.case_doc import CaseDocument, GeneratorRecord
 
 #: The impedance of that path, per unit on the system base. A current through it is nothing.
 OPEN_PU = 1.0e9
+
+
+def has_reactance(unit: GeneratorRecord) -> bool:
+    """Whether the case has the impedance behind which a machine feeds a fault or an unbalance.
+
+    A converter has none, and neither has a machine without its data: both put out the balanced
+    current of their power and nothing else.
+    """
+    return bool(unit.x_subtransient_pu and unit.x_subtransient_pu > 0.0)
+
+
+def without_reactance(document: CaseDocument) -> list[str]:
+    """The units in service that feed no fault, by key; one at least has to."""
+    running = [unit for unit in document.generators if unit.in_service]
+    without = [unit.key for unit in running if not has_reactance(unit)]
+    if len(without) == len(running):
+        raise ElementValidationError(
+            "no generator in service has a subtransient reactance, which this study needs"
+        )
+    return without
+
+
+def open_sequences(document: CaseDocument) -> list[str]:
+    """The note on the units that are no path for an unbalance."""
+    without = without_reactance(document)
+    if not without:
+        return []
+    return [f"No reactance, so no path for the negative and the zero sequence: {named(without)}."]
+
+
+def named(keys: list[str]) -> str:
+    """The first few of ``keys``, and how many more there are."""
+    return ", ".join(keys[:5]) + (f" and {len(keys) - 5} more" if len(keys) > 5 else "")
 
 
 def unearthed_parts(document: CaseDocument, transformer_connection: str) -> list[list[int]]:
@@ -31,7 +65,11 @@ def unearthed_parts(document: CaseDocument, transformer_connection: str) -> list
             bus = parent[bus]
         return bus
 
-    earthed = {unit.bus for unit in document.generators if unit.in_service and unit.bus in live}
+    earthed = {
+        unit.bus
+        for unit in document.generators
+        if unit.in_service and unit.bus in live and has_reactance(unit)
+    }
     for line in document.lines:
         if line.in_service and line.from_bus in live and line.to_bus in live:
             parent[root(line.from_bus)] = root(line.to_bus)
@@ -54,4 +92,4 @@ def unearthed_parts(document: CaseDocument, transformer_connection: str) -> list
     return list(parts.values())
 
 
-__all__ = ["OPEN_PU", "unearthed_parts"]
+__all__ = ["OPEN_PU", "has_reactance", "named", "open_sequences", "unearthed_parts", "without_reactance"]

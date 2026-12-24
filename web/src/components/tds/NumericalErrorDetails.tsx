@@ -74,8 +74,8 @@ export function NumericalErrorDetails({ run, onDismiss, className }: NumericalEr
     >
       <p className="text-foreground text-xs leading-relaxed">
         The TDS integration exited before reaching the requested final time. This usually means the
-        Newton iteration diverged on a per-step solve (numerical instability). The partial buffer is
-        preserved — scrub through it to inspect bus state at the moment of failure.
+        Newton iteration diverged on a per-step solve (numerical instability). What was computed is
+        kept: scrub through it to see the buses at the moment of failure.
       </p>
       <RoutineDetailGrid rows={numericalErrorRows(run)} />
       <div className="flex justify-end gap-2 pt-1">
