@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import math
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -686,3 +687,56 @@ def test_a_unit_veragrid_cannot_take_is_refused_with_its_reason(tmp_path: Path) 
     assert "gen:3-1 (GENROU, EXDC2, TGOV1: " in said
     assert "saturation" in said
     assert "gen:1-1" not in said
+
+
+class _SetWhileRunning:
+    """An abort event that is set once it has been asked for a while."""
+
+    def __init__(self, asked: int) -> None:
+        self._left = asked
+
+    def is_set(self) -> bool:
+        self._left -= 1
+        return self._left < 0
+
+
+def test_a_run_that_is_stopped_keeps_what_it_had_solved(kundur_exchange: dict[str, Any]) -> None:
+    grid, keys, document = _grid_and_keys(kundur_exchange)
+    from VeraGridEngine.Simulations.Rms.numerical import back_euler_fx
+
+    taken = 0
+    stop = _SetWhileRunning(10**9)
+    advance = back_euler_fx.BackEulerImplicitIntegration._advance_macro_step
+
+    def advance_and_stop(solver: Any, step_idx: int, run: Any, factors: Any) -> bool:
+        nonlocal taken
+        taken += 1
+        if taken == 40:
+            stop._left = 0
+            # The watcher looks every 50 ms.
+            time.sleep(0.3)
+        return bool(advance(solver, step_idx, run, factors))
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            back_euler_fx.BackEulerImplicitIntegration, "_advance_macro_step", advance_and_stop
+        )
+        result = run_tds(
+            grid,
+            keys,
+            document=document,
+            t_end=5.0,
+            step=0.01,
+            disturbances=[],
+            load_model="impedance",
+            abort_event=stop,
+        )
+    assert result["status"] == "cancelled"
+    assert result["converged"] is False
+    assert result["message"] == "The run was stopped at t = 0.4 s of the requested 5 s."
+    assert result["traces"]["t"][-1] == pytest.approx(0.4)
+    voltages = next(
+        row["values"] for row in result["traces"]["variables"] if row["name"].startswith("voltage|")
+    )
+    assert len(voltages) == 41
+    assert min(voltages) > 0.9
