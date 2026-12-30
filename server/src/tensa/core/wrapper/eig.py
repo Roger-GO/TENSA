@@ -27,6 +27,7 @@ from tensa.core.eig_math import (
 from tensa.core.eig_reduction import use_exact_reduction
 from tensa.core.eig_result import ComplexNumber, EigResult, EigSweepPoint, EigSweepResult
 from tensa.core.errors import EigComputationError, EigPrerequisiteError, ElementNotFoundError
+from tensa.core.klu_pattern import factorise_new_patterns
 from tensa.core.pflow_options import pflow_options_applied
 from tensa.core.wrapper.base import _sanitize_message
 from tensa.core.wrapper.case import CaseMixin
@@ -280,6 +281,7 @@ class EigMixin(CaseMixin):
         if position is None:  # the session's System has it, and is built the same way
             raise EigComputationError(f"{model} {idx!r} is not in the rebuilt system")
         getattr(model_obj, param).v[position] = value
+        factorise_new_patterns()
         if not fresh.setup():
             raise EigComputationError("the system did not set up")
         with pflow_options_applied(

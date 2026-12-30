@@ -12,6 +12,7 @@ from tensa.core.case_events import CaseEvent
 from tensa.core.disturbance import BOLTED_FAULT_PU, DisturbanceSpec
 from tensa.core.edit_log import DeleteOp, DeviceRef, Op, units_after
 from tensa.core.errors import NoCaseLoadedError, SetupFailedError
+from tensa.core.klu_pattern import factorise_new_patterns
 from tensa.core.tds_controllers import ControllerBank
 from tensa.core.unit_data import UnitKey
 from tensa.engines.keys import KeyBook
@@ -228,6 +229,8 @@ class WrapperBase:
         for place, (rf, xf) in enumerate(zip(fault.rf.v, fault.xf.v, strict=True)):
             if rf == 0.0 and xf == 0.0:
                 fault.xf.v[place] = BOLTED_FAULT_PU
+        # An entry of the Jacobian that is zero at first and not later would crash the solver.
+        factorise_new_patterns()
         try:
             ok = ss.setup()
         except Exception as exc:  # noqa: BLE001
