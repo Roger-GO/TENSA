@@ -48,6 +48,11 @@ def _notes(
     unpriced = [key for key, record in units.items() if op(record).cost.startup_usd is None]
     if unpriced:
         notes.append(f"{len(unpriced)} units have no start-up cost in the case, so a start is free.")
+    if any(running_at_start(record) for record in units.values()):
+        notes.append(
+            "The units in service are taken to be running before the first step, at the output the "
+            "case has, unless the case says that they are off."
+        )
     held = [
         key
         for key, record in units.items()
@@ -61,6 +66,10 @@ def _notes(
         notes.append(
             "The engine holds the step from nothing to the least output to the ramp limit too, and "
             f"back, so these units cannot start or stop within a step of {step_h:g} h: {named}."
+        )
+    elif any(any(ramps(record)) for record in units.values()):
+        notes.append(
+            "A unit that starts can reach one step of its ramp within the step, counted from zero."
         )
     if any(op(record).cost.coefficients and len(op(record).cost.coefficients) == 3
            and op(record).cost.coefficients[0] for record in units.values()):

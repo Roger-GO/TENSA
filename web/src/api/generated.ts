@@ -9073,7 +9073,7 @@ export interface components {
             horizon_hours: number;
             /**
              * Objective
-             * @description The stage's cost over the day, in $, recomputed from its dispatch and the case file's own gencost coefficients (the day-ahead stage's includes the start-up costs and the gencost constant term per committed hour).
+             * @description The stage's cost over the day, in $, recomputed from its dispatch and the case file's own gencost coefficients (the day-ahead stage's includes the start-up and shut-down costs and the gencost constant term per committed hour).
              */
             objective: number;
             /**
@@ -10314,6 +10314,11 @@ export interface components {
              */
             startup: number;
             /**
+             * Shutdown
+             * @description The shut-down cost over the horizon, in $.
+             */
+            shutdown: number;
+            /**
              * Fixed
              * @description The fixed cost over the horizon, in $.
              */
@@ -10364,6 +10369,11 @@ export interface components {
              * @description The generator's start-up cost over the horizon, in $.
              */
             startup: number;
+            /**
+             * Shutdown
+             * @description The generator's shut-down cost over the horizon, in $: the gencost row's SHUTDOWN for each period it goes off in.
+             */
+            shutdown: number;
             /**
              * Fixed
              * @description The generator's fixed cost over the horizon, in $: the gencost constant term c0 ($/h) per committed period, times the period length in hours.
@@ -10481,7 +10491,7 @@ export interface components {
              * @description The cost recomputed from the commitment and dispatch and the case file's own gencost coefficients, in $; equal to objective within solver tolerance.
              */
             objective_check: number;
-            /** @description The objective split: energy, start-up, fixed, total, in $. */
+            /** @description The objective split: energy, start-up, shut-down, fixed, total, in $. */
             cost: components["schemas"]["UcCostSchema"];
             /**
              * Total Load Mw

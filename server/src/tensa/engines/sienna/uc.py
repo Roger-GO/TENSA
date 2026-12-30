@@ -50,15 +50,17 @@ class UcGenerator:
     p_mw: list[float]
     energy: float
     startup: float
+    shutdown: float
     fixed: float
 
 
 @dataclass
 class UcCost:
-    """The objective split over the horizon: energy, start-up, fixed, total."""
+    """The objective split over the horizon: energy, start-up, shut-down, fixed, total."""
 
     energy: float
     startup: float
+    shutdown: float
     fixed: float
     total: float
 
@@ -217,6 +219,7 @@ def uc_result(payload: dict[str, Any], book: KeyBook) -> UcResult:
             p_mw=[_float(v) for v in row.get("p_mw", [])],
             energy=_float(row.get("energy")),
             startup=_float(row.get("startup")),
+            shutdown=_float(row.get("shutdown")),
             fixed=_float(row.get("fixed")),
         )
     key_by_idx: dict[str, str] = {}
@@ -245,6 +248,7 @@ def uc_result(payload: dict[str, Any], book: KeyBook) -> UcResult:
         cost=UcCost(
             energy=_float(cost_row.get("energy")),
             startup=_float(cost_row.get("startup")),
+            shutdown=_float(cost_row.get("shutdown")),
             fixed=_float(cost_row.get("fixed")),
             total=_float(cost_row.get("total")),
         ),

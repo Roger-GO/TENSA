@@ -186,7 +186,7 @@ Unit commitment: POST /sessions/{id}/uc  (Sienna only; body {"network_model": "c
                  -> the multi-period commitment with HiGHS: every generator starts off, so one on in the first
                  period pays its start-up (the gencost row's STARTUP, its second number), and each enforces
                  the ramp its op block publishes; per generator on and p_mw per period, keyed by neutral key
-                 gen:<bus>-<id>, the cost split {energy, startup, fixed (the constant term c0 per committed
+                 gen:<bus>-<id>, the cost split {energy, startup, shutdown, fixed (the constant term c0 per committed
                  period times its length), total} in $, objective beside objective_check (recomputed from the file's gencost), periods,
                  total_load_mw per period, slacks (every slack variable past 1e-6 MW, with its period); 422 for
                  a bad request or a case with no generator cost data (a PSS/E .raw case carries none), 409 on

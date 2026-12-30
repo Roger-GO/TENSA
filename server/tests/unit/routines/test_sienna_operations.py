@@ -229,7 +229,7 @@ def test_load_that_is_not_served_is_counted(monkeypatch: pytest.MonkeyPatch) -> 
             {"name": "gen-1", "bus": 1, "id": "1", "on": [True, True], "p_mw": [70.0, 60.0]},
             {"name": "gen-2", "bus": 2, "id": "2", "on": [False, True], "p_mw": [0.0, 40.0]},
         ],
-        "cost": {"energy": 1.0, "startup": 2.0, "fixed": 3.0, "total": 6.0}, "notes": [],
+        "cost": {"energy": 1.0, "startup": 2.0, "shutdown": 0.0, "fixed": 3.0, "total": 6.0}, "notes": [],
     }
     answer = _study(monkeypatch, "uc", [payload], load_profile=[1.0, 1.0], step_min=30.0)
     assert answer["summary"] == {"cost_usd": 6.0, "unserved_mwh": 15.0}
@@ -239,7 +239,8 @@ def test_load_that_is_not_served_is_counted(monkeypatch: pytest.MonkeyPatch) -> 
     ]
     assert answer["notes"] == [
         "The case gives gen:1-1, gen:2-1 no ramp rate up and no ramp rate down and no minimum "
-        "time on and no minimum time off, so none holds there."
+        "time on and no minimum time off, so none holds there.",
+        "Every unit is taken to be off before the first step, so one that runs in it pays its start.",
     ]
     failed = _study(monkeypatch, "uc", ["unit commitment did not build: FAILED"], load_profile=[9.0])
     assert failed["converged"] is False

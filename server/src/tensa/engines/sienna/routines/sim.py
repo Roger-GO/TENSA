@@ -64,7 +64,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     notes += [
         "Every unit starts the day off. The day-ahead load of an hour is the mean of its four "
         "quarters.",
-        "The day-ahead cost has the start-ups and the constant term of the cost curves; the "
+        "The day-ahead cost has the starts, the stops and the constant term of the cost curves; the "
         "real-time cost is that of the energy alone.",
         *said(result.notes),
     ]

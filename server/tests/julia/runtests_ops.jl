@@ -614,7 +614,7 @@ end
     # The optimum is A on in hours 2 and 3 with one start-up: 5600 $, split
     # energy 10*270 + 30*80 = 5100 $, start-up 500 $, fixed 0 $. `c0_a` is
     # A's gencost constant term in $/h (0 in the hand case).
-    function uc_case(dir; startup_a = 500.0, c0_a = 0.0)
+    function uc_case(dir; startup_a = 500.0, c0_a = 0.0, shutdown_a = 0)
         lines = [
             "function mpc = uc_case",
             "mpc.version = '2';",
@@ -634,7 +634,7 @@ end
             "  2  3  0.0  0.1  0.0  0  0  0  0  0  1  -360  360;",
             "];",
             "mpc.gencost = [",
-            "  2  $(startup_a)  0  3  0.0  10.0  $(c0_a);",
+            "  2  $(startup_a)  $(shutdown_a)  3  0.0  10.0  $(c0_a);",
             "  2  0  0  3  0.0  30.0  0.0;",
             "];",
         ]
@@ -739,6 +739,20 @@ end
         @test abs(Float64(answer[:cost][:total]) - 5680.0) <= 1e-6 * 5680.0
         @test abs(Float64(answer[:objective_check]) - 5680.0) <= 1e-6 * 5680.0
         @test abs(Float64(answer[:objective]) - 5680.0) <= 1e-6 * 5680.0
+    end
+
+    @testset "uc: the gencost row's shut-down cost is in the cost" begin
+        # The hand case with 200 $ for a stop of A. A stops once in every pattern but the ones
+        # it runs to the end of, which gain nothing by it: A at its least 50 MW in hour 4 has
+        # more than the load of 40 MW. So the optimum stays, 5600 + 200 = 5800 $.
+        s = load_session(uc_case(dir; shutdown_a = 200))
+        answer = uc_run(s)
+        gens = uc_of(answer)
+        @test [Bool(v) for v in gens["gen-1"][:on]] == [false, true, true, false]
+        @test abs(Float64(answer[:cost][:shutdown]) - 200.0) <= 1e-6
+        @test abs(Float64(gens["gen-1"][:shutdown]) - 200.0) <= 1e-6
+        @test abs(Float64(answer[:cost][:total]) - 5800.0) <= 1e-6 * 5800.0
+        @test abs(Float64(answer[:objective]) - 5800.0) <= 1e-6 * 5800.0
     end
 
     @testset "uc: four 15-minute periods" begin

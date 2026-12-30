@@ -89,6 +89,12 @@ class UcGeneratorSchema(BaseModel):
     startup: float = Field(
         description="The generator's start-up cost over the horizon, in $."
     )
+    shutdown: float = Field(
+        description=(
+            "The generator's shut-down cost over the horizon, in $: the gencost "
+            "row's SHUTDOWN for each period it goes off in."
+        )
+    )
     fixed: float = Field(
         description=(
             "The generator's fixed cost over the horizon, in $: the gencost "
@@ -103,6 +109,7 @@ class UcCostSchema(BaseModel):
 
     energy: float = Field(description="The energy cost over the horizon, in $.")
     startup: float = Field(description="The start-up cost over the horizon, in $.")
+    shutdown: float = Field(description="The shut-down cost over the horizon, in $.")
     fixed: float = Field(description="The fixed cost over the horizon, in $.")
     total: float = Field(description="The total cost over the horizon, in $.")
 
@@ -149,7 +156,7 @@ class UcResponse(BaseModel):
         )
     )
     cost: UcCostSchema = Field(
-        description="The objective split: energy, start-up, fixed, total, in $."
+        description="The objective split: energy, start-up, shut-down, fixed, total, in $."
     )
     total_load_mw: list[float] = Field(description="The total load per period, in MW.")
     generators: dict[str, UcGeneratorSchema] = Field(

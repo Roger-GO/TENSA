@@ -60,6 +60,14 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             status=f"no commitment keeps the limits of the case ({why_not})",
             notes=notes,
         )
+    notes.append(
+        "Every unit is taken to be off before the first step, so one that runs in it pays its start."
+    )
+    if any(unit.in_service and unit.op and unit.op.ramp_up_mw_per_min for unit in document.generators):
+        notes.append(
+            "A unit that starts can reach its least output and one step of its ramp above it "
+            "within the step."
+        )
     notes.extend(said(result.notes))
     steps = len(profile)
     step_h = resolution_min / 60.0

@@ -42,7 +42,7 @@ def _payload() -> dict[str, Any]:
         "base_mva": 100.0,
         "objective": 5600.0,
         "objective_check": 5600.0,
-        "cost": {"energy": 5100.0, "startup": 500.0, "fixed": 0.0, "total": 5600.0},
+        "cost": {"energy": 5100.0, "startup": 500.0, "shutdown": 0.0, "fixed": 0.0, "total": 5600.0},
         "total_load_mw": [40.0, 120.0, 150.0, 40.0],
         "generators": [
             {
@@ -53,6 +53,7 @@ def _payload() -> dict[str, Any]:
                 "p_mw": [0.0, 120.0, 150.0, 0.0],
                 "energy": 2700.0,
                 "startup": 500.0,
+                "shutdown": 0.0,
                 "fixed": 0.0,
             },
             {
@@ -63,6 +64,7 @@ def _payload() -> dict[str, Any]:
                 "p_mw": [40.0, 0.0, 0.0, 40.0],
                 "energy": 2400.0,
                 "startup": 0.0,
+                "shutdown": 0.0,
                 "fixed": 0.0,
             },
         ],
@@ -266,8 +268,16 @@ def test_uc_result_keys() -> None:
     result = uc_result(_payload(), _book())
     assert result.keys == {"generator": {"gen-1": "gen:1-1", "gen-2": "gen:2-1"}}
     assert result.cost.total == pytest.approx(
-        result.cost.energy + result.cost.startup + result.cost.fixed
+        result.cost.energy + result.cost.startup + result.cost.shutdown + result.cost.fixed
     )
+
+
+def test_uc_result_has_the_shut_down_cost() -> None:
+    payload = _payload()
+    payload["cost"].update(shutdown=200.0, total=5800.0)
+    payload["generators"][0]["shutdown"] = 200.0
+    result = uc_result(payload, _book())
+    assert (result.cost.shutdown, result.generators["gen-1"].shutdown) == (200.0, 200.0)
 
 
 def test_uc_result_notes_flattened() -> None:

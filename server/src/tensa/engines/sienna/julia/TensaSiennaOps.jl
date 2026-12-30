@@ -772,18 +772,21 @@ end
 # The cost of one generator over the horizon, split into energy (the
 # quadratic and linear terms at the dispatched MW, times the step length in
 # hours: the curve is in $/h), start-up (one start per period the generator
-# comes on, the initial state being off, at the copy's start-up cost) and
-# fixed (the constant term c0, in $/h, per committed step times the step
+# comes on, the initial state being off, at the copy's start-up cost),
+# shut-down (one stop per period it goes off in, at the gencost row's SHUTDOWN,
+# which PowerSystems keeps and the solver charges) and fixed (the constant term c0, in $/h, per committed step times the step
 # length). `coefficients` is the file's (a, b, c0), taken before the copy's
 # cost data was changed.
 function _commitment_cost_parts(g, coefficients, on::Vector{Float64}, p_mw::Vector{Float64}, step_h::Float64)
-    coefficients === nothing && return (energy = 0.0, startup = 0.0, fixed = 0.0)
+    coefficients === nothing && return (energy = 0.0, startup = 0.0, shutdown = 0.0, fixed = 0.0)
     a, b, c0 = coefficients
     energy = step_h * sum((a * p^2 + b * p for p in p_mw); init = 0.0)
     fixed = c0 * step_h * count(==(1.0), on)
     starts = count(t -> on[t] == 1.0 && (t == 1 || on[t - 1] == 0.0), 1:length(on))
     startup = Float64(PSY.get_start_up(PSY.get_operation_cost(g))) * starts
-    return (energy = energy, startup = startup, fixed = fixed)
+    stops = count(t -> on[t] == 0.0 && on[t - 1] == 1.0, 2:length(on))
+    shutdown = Float64(PSY.get_shut_down(PSY.get_operation_cost(g))) * stops
+    return (energy = energy, startup = startup, shutdown = shutdown, fixed = fixed)
 end
 
 """
@@ -969,6 +972,7 @@ function _uc_json(
     generators = Any[]
     cost_energy = 0.0
     cost_startup = 0.0
+    cost_shutdown = 0.0
     cost_fixed = 0.0
     for g in PSY.get_components(PSY.ThermalStandard, sys)
         name = PSY.get_name(g)
@@ -978,6 +982,7 @@ function _uc_json(
         parts = _commitment_cost_parts(g, get(costs, name, nothing), on, p_mw, step_h)
         cost_energy += parts.energy
         cost_startup += parts.startup
+        cost_shutdown += parts.shutdown
         cost_fixed += parts.fixed
         push!(generators, (
             name = name,
@@ -987,6 +992,7 @@ function _uc_json(
             p_mw = p_mw,
             energy = parts.energy,
             startup = parts.startup,
+            shutdown = parts.shutdown,
             fixed = parts.fixed,
         ))
     end
@@ -1038,7 +1044,7 @@ function _uc_json(
         end
     end
 
-    cost_total = cost_energy + cost_startup + cost_fixed
+    cost_total = cost_energy + cost_startup + cost_shutdown + cost_fixed
     return TS._to_json((
         status = "completed",
         network_model = String(network_model),
@@ -1051,6 +1057,7 @@ function _uc_json(
         cost = (
             energy = cost_energy,
             startup = cost_startup,
+            shutdown = cost_shutdown,
             fixed = cost_fixed,
             total = cost_total,
         ),
@@ -1116,9 +1123,9 @@ const BAD_PROFILE = "load_profile must hold 96 numbers, one per 15-minute step o
 # the file's own coefficients, as uc_json's objective_check is
 # (`_commitment_cost_parts`): the quadratic and linear terms at the dispatched
 # MW times the step length, the constant term c0 per committed step times the
-# step length, and one start-up per period the generator comes on (the
-# initial state being off). `on` is the commitment per stage step (nothing
-# for the real-time stage, whose cost has no start-up or fixed part: the
+# step length, one start-up per period the generator comes on (the
+# initial state being off) and one shut-down per period it goes off in. `on` is the commitment per stage step (nothing
+# for the real-time stage, whose cost has no start-up, shut-down or fixed part: the
 # commitment is the day-ahead stage's), `p_mw` the dispatch per step,
 # `step_h` the step length in hours, `coefficients` the file's (a, b, c0).
 function _stage_cost(g, coefficients, on, p_mw::Vector{Float64}, step_h::Float64)
@@ -1128,7 +1135,7 @@ function _stage_cost(g, coefficients, on, p_mw::Vector{Float64}, step_h::Float64
         return step_h * sum((a * p^2 + b * p for p in p_mw); init = 0.0)
     end
     parts = _commitment_cost_parts(g, coefficients, on, p_mw, step_h)
-    return parts.energy + parts.fixed + parts.startup
+    return parts.energy + parts.fixed + parts.startup + parts.shutdown
 end
 
 """
