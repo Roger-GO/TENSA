@@ -125,7 +125,8 @@ TENSA translates the case, so there is nothing to open again.
 3. optional, before 2: POST /sessions/{id}/analyses/engines {"engines": ["veragrid"]} starts an engine's worker ahead of the
                                              run, which loads for up to a minute the first time.
 4. GET  /export-formats                    → every file format, which engines read it, what it keeps and leaves out
-   POST /sessions/{id}/export              {"format": "psse"|"matpower"|"pandapower"|"veragrid"|"xlsx"|"andes-json"|"tensa-case",
+   POST /sessions/{id}/export              {"format": "tensa"|"xlsx"|"andes-json"|"psse"|"matpower"|"pandapower"|"veragrid"|"tensa-case",
+                                             (tensa: the TENSA workbook, holds everything; xlsx: the ANDES workbook)
                                              "filename": "out", "overwrite": false} → {"files": [...], "notes": [...]}
 
 The case can be changed at any time, before a run and after one: edits, new elements,

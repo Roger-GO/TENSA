@@ -23,10 +23,16 @@ from tensa.core.session_dirs import SESSIONS_DIRNAME, remove_tree
 from tensa.engines.case_doc import DYNAMICS_NOTE, CaseDocument, validate_case_document
 from tensa.engines.doc_raw import RAW_HOLDS_NO, beyond_the_network, format_defaults
 from tensa.engines.export_formats import EXPORT_PARTS, ExportFormat
+from tensa.engines.language.held import HELD_MARK, HeldCase, from_dict, open_case
+from tensa.engines.left_out import dynamic_kinds
 from tensa.engines.study_doc import Disturbance
 
 #: Reading a large case into another engine and writing it can take minutes.
 EXPORT_TIMEOUT = 1800.0
+_IDS_ANEW = (
+    "The document names elements by their keys. The ids the tables of the app show are not in it, and "
+    "{} elements get another id when the file is opened. The TENSA workbook keeps them."
+)
 
 
 @dataclass
@@ -64,7 +70,7 @@ async def export_case(
             )
         made, notes = await _write(manager, session_id, fmt, exchange, scratch)
         put_in_place(list(zip(made, targets, strict=False)))
-        if fmt.format in ("xlsx", "andes-json", "psse"):
+        if fmt.format in ("tensa", "xlsx", "andes-json", "psse"):
             carry_layout_sidecar(source, targets[0], renumbered=fmt.format == "psse")
         return targets[: len(made)], list(dict.fromkeys(notes))
     finally:
@@ -80,11 +86,24 @@ async def _write(
 ) -> tuple[list[Path], list[str]]:
     """Make the files in ``scratch`` and answer them with what they leave out."""
     document = validate_case_document(exchange["document"])
+    if fmt.format == "tensa":
+        from tensa.engines.language.saved import save_workbook
+
+        path = scratch / "export.xlsx"
+        save_workbook(_held(exchange, document), path)
+        return [path], []
     if fmt.format == "psse":
-        files = [Path(exchange["raw"])]
-        if exchange.get("dyr"):
-            files.append(Path(exchange["dyr"]))
-        return files, [str(note) for note in exchange["notes"]]
+        from tensa.engines.doc_raw import write_raw_document
+
+        # The file of the exchange is for an engine: it says "no limit" as 0, which a person
+        # would read as a limit, and leaves its notes to what the engine is given beside it.
+        path = scratch / "export.raw"
+        notes = write_raw_document(document, path)
+        if not exchange.get("dyr"):
+            return [path], notes
+        notes = [note for note in notes if note != RAW_HOLDS_NO["dynamics"]]
+        notes += [str(note) for note in exchange.get("dynamics_notes", [])]
+        return [path, Path(exchange["dyr"])], notes
     if fmt.format == "matpower":
         from tensa.engines.doc_matpower import write_matpower_document
 
@@ -92,9 +111,11 @@ async def _write(
         return [path], write_matpower_document(document, path)
     if fmt.format == "tensa-case":
         path = scratch / "export.tensa.json"
-        text = json.dumps(exchange["document"], indent=2, ensure_ascii=False)
+        held = _held(exchange, document)
+        text = json.dumps(held.document.model_dump(mode="json", by_alias=True), indent=2, ensure_ascii=False)
         path.write_text(text + "\n", encoding="utf-8", newline="\n")
-        return [path], []
+        anew = sum(open_case(held.document).handles.get(key) != own for key, own in held.handles.items())
+        return [path], [_IDS_ANEW.format(anew)] if anew else []
     engine = fmt.written_by
     assert engine is not None
     path = scratch / f"export{fmt.extensions[0]}"
@@ -121,6 +142,21 @@ async def _write(
     return [path], _of_the_file_written(fmt, document, notes)
 
 
+def _held(exchange: dict[str, Any], document: CaseDocument) -> HeldCase:
+    """The case as TENSA holds it, with the ids its elements go by.
+
+    The document of an exchange is the view an engine gets, in which what one of them has a name
+    for is folded into its fields. A session that keeps no case of its own has that one only.
+    """
+    native = exchange.get("native") or {}
+    path = Path(native.get("path") or "")
+    if path.suffix.lower() == ".json" and path.is_file():
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and HELD_MARK in data:
+            return from_dict(data)
+    return open_case(document)
+
+
 def _of_the_file_written(
     fmt: ExportFormat, document: CaseDocument, notes: list[str]
 ) -> list[str]:
@@ -129,19 +165,30 @@ def _of_the_file_written(
     An engine can have read the case from a RAW file on the way. What that file has no
     place for is lost to the one written, but the user never sees a RAW file.
     """
-    missing = [
-        EXPORT_PARTS[part]
-        for part in beyond_the_network(document)
-        if EXPORT_PARTS[part] in fmt.leaves_out or RAW_HOLDS_NO[part] in notes
-    ]
+    missing = (
+        []
+        if fmt.says_losses
+        else [
+            EXPORT_PARTS[part].lower() + _how_many(document, part)
+            for part in beyond_the_network(document)
+            if EXPORT_PARTS[part] in fmt.leaves_out or RAW_HOLDS_NO[part] in notes
+        ]
+    )
     in_raw = format_defaults(document, "RAW")
     of_raw = {DYNAMICS_NOTE, *RAW_HOLDS_NO.values(), *in_raw}
     told = [note for note in notes if note not in of_raw]
     if any(note in in_raw for note in notes):
         told.extend(format_defaults(document, fmt.label))
     if missing:
-        told.append(f"The case has parts that are not in the file: {', '.join(missing).lower()}.")
+        told.append(f"The case has parts that are not in the file: {', '.join(missing)}.")
     return told
+
+
+def _how_many(document: CaseDocument, part: str) -> str:
+    """How many a part of the case has, in brackets: the models by kind, and the events."""
+    if part == "dynamics":
+        return f" ({', '.join(f'{model} {count}' for model, count in dynamic_kinds(document).items())})"
+    return f" ({len(document.events)})" if part == "events" else ""
 
 
 def _same(first: Path, second: Path) -> bool:

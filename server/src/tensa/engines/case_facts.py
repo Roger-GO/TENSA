@@ -157,6 +157,33 @@ class SourceImpedanceFact:
 
 
 @dataclass(frozen=True)
+class EndAdmittanceFact:
+    """What one PSS/E branch record has to earth at its two ends beside its charging.
+
+    ``at_from`` and ``at_to`` are ``GI + jBI`` and ``GJ + jBJ``, per unit on the system base.
+    """
+
+    from_bus: int
+    to_bus: int
+    ckt: str
+    at_from: complex
+    at_to: complex
+
+
+@dataclass(frozen=True)
+class LoadPartsFact:
+    """The parts of one PSS/E load record at 1 pu, in MW and MVAr drawn: at constant power
+    (``PL``, ``QL``), current (``IP``, ``IQ``) and impedance (``YP``, and ``YQ`` turned round,
+    which PSS/E counts as given)."""
+
+    bus: int
+    load_id: str
+    power: complex
+    current: complex
+    impedance: complex
+
+
+@dataclass(frozen=True)
 class CaseFacts:
     """The facts of a case file an engine's reader can get wrong, in file order.
 
@@ -164,7 +191,10 @@ class CaseFacts:
     transformer whose winding-2 ratio, in per unit of its bus base, is not 1.0
     (see ``_winding_ratios``). ``angle_limits`` holds, by from bus, to bus and circuit id,
     the least and the largest angle in degrees between the two ends of the MATPOWER branches
-    that have such a limit (``_angle_limits``); a PSS/E file has none. A MATPOWER case has a single ratio per branch
+    that have such a limit (``_angle_limits``); a PSS/E file has none. ``end_admittances`` and
+    ``load_parts`` are those of the PSS/E records that have any, which ANDES leaves out and
+    reads as a constant power. ``load_buses`` are the buses of type 1, whose units give a fixed
+    power and hold no voltage: ANDES has every unit hold one. A MATPOWER case has a single ratio per branch
     and gives none.
     """
 
@@ -178,6 +208,9 @@ class CaseFacts:
     angle_limits: dict[tuple[int, int, str], tuple[float | None, float | None]] = field(
         default_factory=dict
     )
+    end_admittances: tuple[EndAdmittanceFact, ...] = ()
+    load_parts: tuple[LoadPartsFact, ...] = ()
+    load_buses: frozenset[int] = frozenset()
     notes: tuple[str, ...] = ()
 
 
@@ -204,8 +237,11 @@ def _angle_limits(row: list[float]) -> tuple[float | None, float | None] | None:
     return None if least is None and most is None else (least, most)
 
 
-def _record_setpoint(v_setpoints: dict[int, float], bus: int, vs: float) -> None:
-    """Record the voltage setpoint of a bus, refusing two that differ."""
+def _record_setpoint(v_setpoints: dict[int, float], bus: int, vs: float, one_of_two: bool) -> None:
+    """Record the voltage setpoint of a bus, refusing two that differ or, with ``one_of_two``,
+    keeping the first."""
+    if one_of_two and bus in v_setpoints:
+        return
     if bus in v_setpoints and abs(v_setpoints[bus] - vs) > 1e-9:
         raise CaseFactsError(
             f"bus {bus} has in-service generators with different voltage "
@@ -279,7 +315,7 @@ def _winding_ratios(
     return ratio1, ratio2
 
 
-def read_psse_raw_facts(text: str) -> CaseFacts:
+def read_psse_raw_facts(text: str, *, one_of_two: bool = False) -> CaseFacts:
     """Read the facts of a PSS/E RAW file (revisions 32, 33 and 34).
 
     ``v_setpoints`` comes from the generator block's ``VS`` field of in-service
@@ -333,6 +369,9 @@ def read_psse_raw_facts(text: str) -> CaseFacts:
     rating_facts: list[RatingFact] = []
     source_impedances: list[SourceImpedanceFact] = []
     voltage_limits: dict[int, tuple[float, float]] = {}
+    end_admittances: list[EndAdmittanceFact] = []
+    load_parts: list[LoadPartsFact] = []
+    load_buses: set[int] = set()
     notes: list[str] = []
 
     block_idx = -1 if version >= 34 else 0
@@ -389,6 +428,8 @@ def read_psse_raw_facts(text: str) -> CaseFacts:
         if block == "bus":
             bus_number = _int_field(row[0])
             base_kv[bus_number] = _number(row, 2, 0.0)
+            if int(_number(row, 3, 1.0)) == 1:
+                load_buses.add(bus_number)
             # NVHI and NVLO exist from revision 33. At revisions 31 and 32 the
             # two fields in these positions are EVHI and EVLO instead. Both
             # normal fields must be present: a reader's own defaults are not
@@ -411,7 +452,7 @@ def read_psse_raw_facts(text: str) -> CaseFacts:
                 )
             )
             if int(_number(row, 14, 1.0)) == 1:
-                _record_setpoint(v_setpoints, gen_bus, _number(row, 6, 1.0))
+                _record_setpoint(v_setpoints, gen_bus, _number(row, 6, 1.0), one_of_two)
         elif block == "branch":
             ckt = row[2] if len(row) > 2 and row[2] else "1"
             b_total = _number(row, 5, 0.0)
@@ -423,6 +464,26 @@ def read_psse_raw_facts(text: str) -> CaseFacts:
             rating_facts.append(
                 RatingFact(from_bus, to_bus, ckt, _rating(row, 7 if version >= 34 else 6))
             )
+            # GI, BI, GJ, BJ follow the ratings: three of them, and twelve at revision 34.
+            first = 19 if version >= 34 else 9
+            gi, bi, gj, bj = (_number(row, first + place, 0.0) for place in range(4))
+            if any((gi, bi, gj, bj)):
+                end_admittances.append(
+                    EndAdmittanceFact(from_bus, to_bus, ckt, complex(gi, bi), complex(gj, bj))
+                )
+        elif block == "load":
+            # I, ID, STATUS, AREA, ZONE, PL, QL, IP, IQ, YP, YQ in every supported revision.
+            pl, ql, ip, iq, yp, yq = (_number(row, 5 + place, 0.0) for place in range(6))
+            if any((ip, iq, yp, yq)):
+                load_parts.append(
+                    LoadPartsFact(
+                        _int_field(row[0]),
+                        row[1].strip() if len(row) > 1 and row[1].strip() else "1",
+                        complex(pl, ql),
+                        complex(ip, iq),
+                        complex(yp, -yq),
+                    )
+                )
 
     for raw_line in lines[3:]:
         line = raw_line.strip()
@@ -466,11 +527,14 @@ def read_psse_raw_facts(text: str) -> CaseFacts:
         ratings=tuple(rating_facts),
         source_impedances=tuple(source_impedances),
         voltage_limits=voltage_limits,
+        end_admittances=tuple(end_admittances),
+        load_parts=tuple(load_parts),
+        load_buses=frozenset(load_buses),
         notes=tuple(notes),
     )
 
 
-def read_matpower_facts(text: str) -> CaseFacts:
+def read_matpower_facts(text: str, *, one_of_two: bool = False) -> CaseFacts:
     """Read the facts of a MATPOWER ``.m`` case.
 
     ``v_setpoints`` comes from the ``Vg`` column (6) of the ``mpc.gen`` rows
@@ -504,7 +568,7 @@ def read_matpower_facts(text: str) -> CaseFacts:
         status = row[7] if len(row) > 7 else 1.0
         if status > 0:
             vg = row[5] if len(row) > 5 else 1.0
-            _record_setpoint(v_setpoints, int(row[0]), vg)
+            _record_setpoint(v_setpoints, int(row[0]), vg, one_of_two)
 
     line_facts: list[LineFact] = []
     transformer_facts: list[TransformerFact] = []
@@ -608,10 +672,11 @@ def read_matpower_facts(text: str) -> CaseFacts:
         generator_ops=tuple(generator_ops),
         voltage_limits=voltage_limits,
         angle_limits=angle_limits,
+        load_buses=frozenset(int(row[0]) for row in bus_rows if len(row) > 1 and row[1] == 1.0),
     )
 
 
-def read_case_facts(path: str | os.PathLike[str]) -> CaseFacts:
+def read_case_facts(path: str | os.PathLike[str], *, one_of_two: bool = False) -> CaseFacts:
     """Read the facts of a case file, picking the reader by extension.
 
     ``.raw`` goes to the PSS/E reader, ``.m`` to the MATPOWER one; anything else
@@ -631,8 +696,8 @@ def read_case_facts(path: str | os.PathLike[str]) -> CaseFacts:
         with open(file_path, encoding="latin-1") as handle:
             text = handle.read()
     if extension == ".raw":
-        return read_psse_raw_facts(text)
-    return read_matpower_facts(text)
+        return read_psse_raw_facts(text, one_of_two=one_of_two)
+    return read_matpower_facts(text, one_of_two=one_of_two)
 
 
 def corrections_document(facts: CaseFacts) -> dict[str, object]:

@@ -237,8 +237,9 @@ def test_loads_of_one_bus_keep_their_own_voltage_dependence(tmp_path: Path) -> N
     # S at the far end of a line without resistance: |V1 V2| = |V2^2 + jX S*|.
     p, q = 0.6 * voltage**2 + 0.4, 0.3 * voltage**2 + 0.1
     assert math.hypot(voltage**2 + 0.1 * q, 0.1 * p) == pytest.approx(voltage, abs=1e-9)
-    # pandapower holds one dependence for a bus, and says so.
-    assert any("mean voltage dependence" in note for note in _pandapower(exchange).built.notes)
+    # pandapower holds one dependence for a bus, the mean by power, which is the same demand.
+    solved = pandapower_runtime().dispatch(_pandapower(exchange), "run_pflow", {}, None, None, None)
+    assert solved["bus_voltages"]["bus:2"] == pytest.approx(voltage, abs=1e-8)
 
 
 def test_an_island_without_a_reference_is_said(tmp_path: Path) -> None:

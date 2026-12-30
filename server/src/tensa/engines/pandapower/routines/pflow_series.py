@@ -7,8 +7,8 @@ import math
 from typing import Any
 
 from tensa.core.errors import ElementValidationError
-from tensa.engines.pandapower.convert import _branch_flow, _finite
-from tensa.engines.pandapower.network import BuiltNetwork
+from tensa.engines.pandapower.convert import _branch_flow, load_power
+from tensa.engines.pandapower.network import BuiltNetwork, follow_the_case
 from tensa.engines.routines import Answer
 
 
@@ -21,7 +21,7 @@ def _capture(net: Any, built: BuiltNetwork, solved: bool) -> dict[str, Any]:
     voltages = {
         number: value
         for number in built.buses
-        if (value := _finite(net.res_bus.at[number, "vm_pu"])) is not None
+        if math.isfinite(value := float(net.res_bus.at[number, "vm_pu"]))
     }
     flows: dict[str, float] = {}
     losses: list[float] = []
@@ -32,11 +32,7 @@ def _capture(net: Any, built: BuiltNetwork, solved: bool) -> dict[str, Any]:
         losses.append(flow.loss)
         if flow.loading_pct is not None:
             loadings.append((flow.loading_pct, row.key))
-    load_mw = math.fsum(
-        value
-        for index in net.res_load.index
-        if (value := _finite(net.res_load.at[index, "p_mw"])) is not None
-    )
+    load_mw = math.fsum(p_mw for p_mw, _q_mvar in load_power(built, net).values())
     v_min_key = min(voltages, key=voltages.__getitem__) if voltages else None
     highest = max(loadings, default=None)
     return {
@@ -91,6 +87,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             net.load.at[index, "q_mvar"] = q_mvar * factor
         for row, p_mw in following:
             getattr(net, row.table).at[row.index, "p_mw"] = p_mw * factor
+        follow_the_case(built, net)
         pp.runpp(
             net,
             algorithm="nr",

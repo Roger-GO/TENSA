@@ -69,20 +69,16 @@ def _branch_flow(net: Any, row: BranchRow, *, dc: bool) -> LineFlow:
             rate_a=row.rate_a_mva,
             loading_pct=None,
         )
-    if row.table == "line":
-        result = net.res_line.loc[row.index]
-        p_from, p_to = result["p_from_mw"], result["p_to_mw"]
-        q_from = None if dc else result["q_from_mvar"]
-        q_to = None if dc else result["q_to_mvar"]
-    else:
-        result = net.res_trafo.loc[row.index]
-        p_from, p_to = result["p_hv_mw"], result["p_lv_mw"]
-        q_from = q_to = None
-        if not dc:
-            v_from = float(net.res_bus.at[row.from_bus, "vm_pu"])
-            v_to = float(net.res_bus.at[row.to_bus, "vm_pu"])
-            q_from = result["q_hv_mvar"] - row.charging_mvar[0] * v_from**2
-            q_to = result["q_lv_mvar"] - row.charging_mvar[1] * v_to**2
+    first, second = ("from", "to") if row.table == "line" else ("hv", "lv")
+    result = net[f"res_{row.table}"].loc[row.index]
+    p_from, p_to = result[f"p_{first}_mw"], result[f"p_{second}_mw"]
+    q_from = q_to = None
+    if not dc:
+        # What the branch has to earth as shunts at its buses is part of it.
+        square = [float(net.res_bus.at[bus, "vm_pu"]) ** 2 for bus in (row.from_bus, row.to_bus)]
+        p_from, p_to = p_from + row.loss_mw[0] * square[0], p_to + row.loss_mw[1] * square[1]
+        q_from = result[f"q_{first}_mvar"] - row.charging_mvar[0] * square[0]
+        q_to = result[f"q_{second}_mvar"] - row.charging_mvar[1] * square[1]
     p = _finite(p_from) or 0.0
     p_other = _finite(p_to) or 0.0
     q = None if q_from is None else _finite(q_from)
@@ -120,11 +116,11 @@ def branch_loadings(net: Any, built: BuiltNetwork, *, dc: bool) -> dict[str, flo
             p = result[f"p_{end}_mw"].to_numpy(dtype=float)[place]
             q = np.zeros(len(rows))
             if not dc:
+                buses = [(row.from_bus, row.to_bus)[side] for row in rows]
+                square = net.res_bus["vm_pu"].reindex(buses).to_numpy(dtype=float) ** 2
+                p = p + np.array([row.loss_mw[side] for row in rows]) * square
                 q = result[f"q_{end}_mvar"].to_numpy(dtype=float)[place]
-                if table == "trafo":
-                    buses = [(row.from_bus, row.to_bus)[side] for row in rows]
-                    v = net.res_bus["vm_pu"].reindex(buses).to_numpy(dtype=float)
-                    q = q - np.array([row.charging_mvar[side] for row in rows]) * v**2
+                q = q - np.array([row.charging_mvar[side] for row in rows]) * square
             largest = np.maximum(largest, np.hypot(p, q))
         rate = np.array([row.rate_a_mva for row in rows], dtype=float)
         on = net[table]["in_service"].reindex([row.index for row in rows]).to_numpy(dtype=bool)
@@ -134,6 +130,60 @@ def branch_loadings(net: Any, built: BuiltNetwork, *, dc: bool) -> dict[str, flo
             if counts and math.isfinite(value):
                 answer[row.key] = float(value)
     return answer
+
+
+def load_power(built: BuiltNetwork, net: Any) -> dict[int, tuple[float, float]]:
+    """What each load of the case draws in the net's last solution, in MW and MVAr, by its row.
+
+    It is worked out from the load's own voltage dependence: the net has every load of a bus
+    with the one of them all (see ``network._share_dependence``), so that only their sum is
+    right in its table.
+    """
+    drawn: dict[int, tuple[float, float]] = {}
+    for load in built.document.loads:
+        index = built.loads[load.key]
+        row = net.load.loc[index]
+        v = float(net.res_bus.at[load.bus, "vm_pu"])
+        if not bool(row["in_service"]) or not math.isfinite(v):
+            drawn[index] = (0.0, 0.0)
+            continue
+        scaling = float(row["scaling"])
+        p, q = float(row["p_mw"]) * scaling, float(row["q_mvar"]) * scaling
+        if load.zip is not None:
+            (zp, ip, _pp), (zq, iq, _pq) = load.zip.p, load.zip.q
+            p *= zp * v**2 + ip * v + 1.0 - zp - ip
+            q *= zq * v**2 + iq * v + 1.0 - zq - iq
+        drawn[index] = (p, q)
+    return drawn
+
+
+def _unsaid_by_voltage(built: BuiltNetwork, net: Any) -> dict[int, tuple[float, float]]:
+    """By bus, what its loads draw past their power at 1 pu, in MW and MVAr.
+
+    pandapower solves with the voltage dependence of the loads, and then gives a unit that
+    holds a voltage what flows out of its bus and the power the loads there have at 1 pu
+    (``pypower/pfsoln.py``). What is missing of its output is this. The unit and the shunt that
+    cancel at 1 pu (``network._pair_at``) count the same way.
+    """
+    more: dict[int, tuple[float, float]] = {}
+    drawn = load_power(built, net)
+    for load in built.document.loads:
+        row = net.load.loc[built.loads[load.key]]
+        if not bool(row["in_service"]) or load.zip is None:
+            continue
+        p, q = drawn[built.loads[load.key]]
+        scaling = float(row["scaling"])
+        before = more.get(load.bus, (0.0, 0.0))
+        more[load.bus] = (
+            before[0] + p - float(row["p_mw"]) * scaling,
+            before[1] + q - float(row["q_mvar"]) * scaling,
+        )
+    for bus, (_unit, shunt) in built.pairs.items():
+        square = float(net.res_bus.at[bus, "vm_pu"]) ** 2 - 1.0
+        if bus in more and bool(net.shunt.at[shunt, "in_service"]) and math.isfinite(square):
+            p, q = (float(net.shunt.at[shunt, name]) for name in ("p_mw", "q_mvar"))
+            more[bus] = (more[bus][0] - p * square, more[bus][1] - q * square)
+    return more
 
 
 def _generator_values(
@@ -147,6 +197,7 @@ def _generator_values(
     net = built.net
     values: dict[str, tuple[float, float | None]] = {}
     ref_buses = {row.bus for row in built.generators if row.is_ref}
+    unsaid = {} if dc or optimal else _unsaid_by_voltage(built, net)
     # Of a dispatch each element has its own output. In a power flow the ext_grid stands for
     # every unit of its bus: what it gives past its own schedule is shared over them.
     for bus in [] if optimal else sorted(ref_buses):
@@ -158,8 +209,9 @@ def _generator_values(
         ext_q = 0.0 if dc else sum(
             float(net.res_ext_grid.at[row.index, "q_mvar"]) for row in ext_rows
         )
-        ext_p -= sum(row.p_mw for row in ext_rows)
-        ext_q -= sum(row.q_mvar for row in ext_rows)
+        more_p, more_q = unsaid.get(bus, (0.0, 0.0))
+        ext_p += more_p - sum(row.p_mw for row in ext_rows)
+        ext_q += more_q - sum(row.q_mvar for row in ext_rows)
         for row in rows:
             values[row.key] = (
                 row.p_mw + ext_p / len(rows),
@@ -176,9 +228,29 @@ def _generator_values(
             float(table.at[row.index, "p_mw"]),
             None if dc else float(table.at[row.index, "q_mvar"]),
         )
+    for bus in unsaid.keys() - ref_buses:
+        # A unit that is held at a limit gives what the limit says.
+        free = [
+            row
+            for row in built.generators
+            if row.bus == bus and row.in_service and row.table == "gen"
+            and not (limits and _at_limit(net, row.index))
+        ]
+        for row in free:
+            p, q = values[row.key]
+            values[row.key] = (p, (q or 0.0) + unsaid[bus][1] / len(free))
     if not (dc or optimal or limits):
         _share_reactive(built, values, ref_buses)
     return values
+
+
+def _at_limit(net: Any, index: int) -> bool:
+    """Whether a unit's reactive output in the last solution is one of its limits."""
+    q = float(net.res_gen.at[index, "q_mvar"])
+    return any(
+        name in net.gen and math.isclose(q, float(net.gen.at[index, name]), abs_tol=1e-9)
+        for name in ("min_q_mvar", "max_q_mvar")
+    )
 
 
 def _share_reactive(
@@ -227,13 +299,14 @@ def pflow_result(
         )
     load_consumption: dict[str, LoadConsumption] = {}
     document_loads = {load.key: load for load in built.document.loads}
+    drawn = {} if dc else load_power(built, net)
     for key, index in built.loads.items():
         load = document_loads[key]
-        if load.in_service:
+        p_mw, q_mvar = 0.0, None
+        if not dc:
+            p_mw, q_mvar = drawn[index]
+        elif load.in_service:
             p_mw = float(net.res_load.at[index, "p_mw"])
-            q_mvar = None if dc else float(net.res_load.at[index, "q_mvar"])
-        else:
-            p_mw, q_mvar = 0.0, None if dc else 0.0
         load_consumption[key] = LoadConsumption(p=p_mw, q=q_mvar, bus=load.bus)
 
     generation_p = sum(output.p for output in generator_outputs.values())

@@ -40,17 +40,25 @@ Engines differ in what their data can say, and TENSA converts what differs: the 
 
 ## Saving and exporting
 
-**Save system** writes the workbook (`.xlsx`) that every session can open again. **Export** writes the case for one engine: `GET /api/export-formats` lists the formats with what each keeps and leaves out, and `POST /api/sessions/{id}/export` writes one.
+**Save system** writes the TENSA workbook (`.xlsx`), which holds the whole case and opens in every session. **Export** writes a copy in that or another format: `GET /api/export-formats` lists the formats with what each keeps and leaves out, and `POST /api/sessions/{id}/export` writes one.
 
 | Format | Files | Read by |
 |---|---|---|
-| `xlsx` | `.xlsx` | ANDES |
+| `tensa`, the TENSA workbook | `.xlsx` | TENSA, for every engine |
+| `xlsx`, the ANDES workbook | `.xlsx` | ANDES |
 | `andes-json` | `.json` | ANDES |
 | `psse` | `.raw`, and `.dyr` with dynamic models | ANDES, Sienna, VeraGrid |
 | `matpower` | `.m` | ANDES, Sienna, pandapower, VeraGrid |
 | `pandapower` | `.json` | pandapower |
 | `veragrid` | `.veragrid` | VeraGrid |
-| `tensa-case` | `.tensa.json`, the case document | nothing yet |
+| `tensa-case`, the case document | `.tensa.json` | TENSA, for every engine |
+
+The notes of an export say where the file differs from the case, with the elements each note is about. The files of other programs differ in these ways:
+
+- A RAW file has a rating for each branch but no cost curves, angle limits or time series. It has an id of two characters for each element, so a longer one gets a new id. A switched shunt keeps its steps where they are of susceptance only.
+- A MATPOWER file has one demand and one shunt at each bus and no ids. The part of a load drawn at constant impedance goes into the shunt of its bus. The part drawn at constant current is written as constant power, so the solution of the file is not quite that of the case.
+- Neither has a place for the charging of a transformer that is off its nominal ratio (RAW) or for the conductance of a branch (MATPOWER). These are written as shunts at the buses, which gives the same network.
+- pandapower takes one voltage dependence for the loads of a bus, the mean by power, which gives the same sum.
 
 ## Installing an engine
 

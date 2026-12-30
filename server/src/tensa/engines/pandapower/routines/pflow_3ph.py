@@ -12,7 +12,7 @@ from typing import Any
 import numpy as np
 
 from tensa.core.errors import ElementValidationError
-from tensa.engines.pandapower.network import BuiltNetwork, GeneratorRow
+from tensa.engines.pandapower.network import BuiltNetwork, GeneratorRow, follow_the_case
 from tensa.engines.routines import Answer
 from tensa.engines.zero_sequence import OPEN_PU, has_reactance, named, open_sequences
 
@@ -377,6 +377,7 @@ def branch_rows(net: Any, built: BuiltNetwork) -> tuple[list[dict[str, Any]], fl
 def three_phase_network(built: BuiltNetwork, options: dict[str, Any]) -> tuple[Any, list[str]]:
     """A net of its own with the loads by phase and the sequence data, and what to say of it."""
     net = copy.deepcopy(built.net)
+    follow_the_case(built, net, constant_power=True)
     notes = list(built.notes)
     _apply_load_shares(net, built, options["load_shares"])
     said = _sequence_data(net, built, options)

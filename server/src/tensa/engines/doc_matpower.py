@@ -1,8 +1,10 @@
 """Write a neutral case document as a MATPOWER version 2 case.
 
-MATPOWER has no device identifiers and represents only constant-power bus
-loads. Those losses, and every other omitted document feature, are returned as
-notes rather than hidden.
+MATPOWER has no device identifiers, and a bus of it has one load of constant power and one
+shunt. What a load draws at constant impedance, and what a branch has to earth beside its
+charging, is in the shunt of the bus, which is the same network. What a load draws at constant
+current is written at 1 pu as constant power, which is not. Everything the file lacks is
+returned as notes.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 
+from tensa.engines.angle_limits import branches_of
 from tensa.engines.case_doc import (
     BusRecord,
     CaseDocument,
@@ -21,8 +24,11 @@ from tensa.engines.case_doc import (
     TransformerRecord,
     system_base,
 )
-from tensa.engines.doc_raw import format_defaults, voltage_limits
+from tensa.engines.doc_raw import format_defaults, on_system_base, set_points, voltage_limits
 from tensa.engines.file_numbers import numbered_for_files, numbering_notes
+from tensa.engines.keys import named
+from tensa.engines.left_out import absent_as_zero, dynamic_kinds, left_out
+from tensa.engines.to_earth import branch_to_earth, has_more_than_charging, line_scale
 
 #: What a MATPOWER case has no place for, by the part of the case.
 MATPOWER_HOLDS_NO = {
@@ -93,6 +99,49 @@ def _transformer_values(
     return ((transformer.r_pu or 0.0) * scale, transformer.x_pu * scale, charging, ratio)
 
 
+def _names(document: CaseDocument) -> list[str]:
+    """The table of the names of the buses, for a case that has any.
+
+    A quote is doubled in a string of MATLAB. A semicolon ends a row to readers that do not
+    look for the quotes, so it is a comma here.
+    """
+    if not any(bus.name for bus in document.buses):
+        return []
+    names = [" ".join((bus.name or "").splitlines()) for bus in document.buses]
+    escaped = [name.replace("'", "''").replace(";", ",") for name in names]
+    return ["mpc.bus_name = {", *(f"\t'{name}';" for name in escaped), "};"]
+
+
+def _notes_for_a_person(document: CaseDocument, base_mva: float) -> list[str]:
+    """What the file says that the case does not, and what of the case it leaves out."""
+    notes = absent_as_zero(document)
+    units = document.generators
+    if keys := [u.key for u in units if u.op is None or u.op.p_min_mw is None]:
+        notes.append(
+            f"The case gives no smallest active power of generators ({named(keys)}); a MATPOWER file "
+            "cannot leave it out, so it says 0 MW."
+        )
+    if keys := [u.key for u in units if u.mbase_mva is None]:
+        notes.append(
+            f"The case gives no MVA base of generators ({named(keys)}); the file has that of the "
+            f"system, {base_mva:g} MVA."
+        )
+    branches = branches_of(document)
+    if keys := [b.key for b in branches if b.rate_a_mva and (b.rate_b_mva is None or b.rate_c_mva is None)]:
+        notes.append(
+            f"Where the case gives no emergency rating of a branch, the file has its normal one: {named(keys)}."
+        )
+    holds = {
+        "bus_names", "areas", "zones", "emergency_ratings", "angle_limits", "earth", "voltage_dependence",
+        "machine_base", "source_reactance", "costs", "switching_costs", "ramps",
+    }
+    notes += left_out(document, "A MATPOWER file", holds)
+    if dynamic := dynamic_kinds(document):
+        listed = ", ".join(f"{model} ({count})" for model, count in dynamic.items())
+        notes.append(f"The dynamic models of the case are not in the file: {listed}.")
+    return notes
+
+
 def gencost_rows(costs: Sequence[CostCurveRecord | None]) -> list[list[float]]:
     """The ``mpc.gencost`` rows of generators with these costs, in their order.
 
@@ -128,23 +177,63 @@ def write_matpower_document(
     buses = {bus.number: bus for bus in document.buses}
     demand = {number: [0.0, 0.0, 0.0, 0.0] for number in buses}
     notes = [*numbering_notes(given, document), *format_defaults(document, "MATPOWER")]
+    off = [load.key for load in document.loads if not load.in_service]
+    off += [shunt.key for shunt in document.shunts if not shunt.in_service]
+    if off:
+        notes.append(f"MATPOWER has no load or shunt that is out of service. These are not in the file: {named(off)}.")
+    with_impedance: list[str] = []
+    with_current: list[str] = []
     for load in document.loads:
         if not load.in_service:
-            notes.append(f"Load {load.key} is out of service and is not included in its MATPOWER bus demand.")
             continue
-        split = load.zip
-        if split is not None and (split.p[:2] != [0.0, 0.0] or split.q[:2] != [0.0, 0.0]):
-            notes.append(f"Load {load.key} has constant-current or constant-impedance parts that MATPOWER does not hold.")
-        p_factor = 1.0 if split is None else split.p[2]
-        q_factor = 1.0 if split is None else split.q[2]
-        demand[load.bus][0] += (load.p_mw or 0.0) * p_factor
-        demand[load.bus][1] += (load.q_mvar or 0.0) * q_factor
+        p, q = load.p_mw or 0.0, load.q_mvar or 0.0
+        z_p, i_p = load.zip.p[:2] if load.zip is not None else (0.0, 0.0)
+        z_q, i_q = load.zip.q[:2] if load.zip is not None else (0.0, 0.0)
+        if p * z_p or q * z_q:
+            with_impedance.append(load.key)
+        if p * i_p or q * i_q:
+            with_current.append(load.key)
+        here = demand[load.bus]
+        here[0] += p * (1.0 - z_p)
+        here[1] += q * (1.0 - z_q)
+        here[2] += p * z_p
+        here[3] -= q * z_q
+    if with_impedance:
+        notes.append(
+            "MATPOWER has loads of constant power only. What these draw at constant impedance is in "
+            f"the shunt of their bus: {named(with_impedance)}."
+        )
+    if with_current:
+        notes.append(
+            "MATPOWER has loads of constant power only. What these draw at constant current is written "
+            "as constant power, as they draw it at 1 pu, so away from 1 pu the file is not the case: "
+            f"{named(with_current)}."
+        )
     for shunt in document.shunts:
         if shunt.in_service:
             demand[shunt.bus][2] += shunt.g_mw or 0.0
             demand[shunt.bus][3] += shunt.b_mvar or 0.0
-        else:
-            notes.append(f"Shunt {shunt.key} is out of service and is not written to MATPOWER.")
+    beside: list[str] = []
+    for branch in branches_of(document):
+        if not branch.in_service or not has_more_than_charging(branch):
+            continue
+        beside.append(branch.key)
+        scale, ratio = (
+            on_system_base(branch, buses, base_mva)
+            if isinstance(branch, TransformerRecord)
+            else (line_scale(branch, buses[branch.from_bus].vn_kv, base_mva), 1.0)
+        )
+        own = scale if isinstance(branch, TransformerRecord) else 1.0
+        half = complex(0.0, (branch.b_pu or 0.0) / own / 2.0 * base_mva)
+        at_from, at_to = branch_to_earth(branch, scale, base_mva)
+        for number, earth in ((branch.from_bus, (at_from - half) / ratio**2), (branch.to_bus, at_to - half)):
+            demand[number][2] += earth.real
+            demand[number][3] += earth.imag
+    if beside:
+        notes.append(
+            "A MATPOWER branch has charging, the same at both ends, and nothing else to earth. What "
+            f"these have besides is in the shunts of their buses: {named(beside)}."
+        )
 
     bus_rows: list[list[float | int]] = []
     bus_types = {"pq": 1, "pv": 2, "ref": 3, "isolated": 4}
@@ -173,6 +262,7 @@ def write_matpower_document(
         )
 
     gen_rows: list[list[float | int]] = []
+    voltages = set_points(document)
     for generator in document.generators:
         op = generator.op
         gen_rows.append(
@@ -182,7 +272,7 @@ def write_matpower_document(
                 generator.q_mvar or 0.0,
                 generator.q_max_mvar if generator.q_max_mvar is not None else 9999.0,
                 generator.q_min_mvar if generator.q_min_mvar is not None else -9999.0,
-                generator.v_set_pu if generator.v_set_pu is not None else 1.0,
+                voltages.get(generator.key, 1.0),
                 generator.mbase_mva if generator.mbase_mva is not None else base_mva,
                 int(generator.in_service),
                 op.p_max_mw if op is not None and op.p_max_mw is not None else 9999.0,
@@ -235,6 +325,8 @@ def write_matpower_document(
         *_matrix("gen", gen_rows),
         *_matrix("branch", branch_rows),
     ]
+    if not no_limit_as_zero:
+        output.extend(_names(document))
     active = [generator for generator in document.generators if generator.in_service]
     if all(generator.op is not None and generator.op.cost is not None for generator in active):
         output.extend(
@@ -244,17 +336,24 @@ def write_matpower_document(
             )
         )
     elif active:
-        notes.append("The MATPOWER gencost table is omitted because at least one in-service generator has no cost.")
+        without = [u.key for u in active if u.op is None or u.op.cost is None]
+        costs = len(active) > len(without)
+        notes.append(
+            "The MATPOWER gencost table is omitted because at least one in-service generator has no cost"
+            + (f": {named(without)}. The costs of the others are not in the file." if costs else ".")
+        )
 
     on_bus = Counter(load.bus for load in document.loads if load.in_service)
     shared = sorted(number for number, count in on_bus.items() if count > 1)
     if shared:
         notes.append(
             "MATPOWER holds one demand per bus, so the loads of these buses are added up: "
-            + ", ".join(str(number) for number in shared)
+            + named([str(number) for number in shared])
         )
     notes.append(MATPOWER_HOLDS_NO["ids"])
-    if document.dynamics:
+    if not no_limit_as_zero:
+        notes += _notes_for_a_person(document, base_mva)
+    elif document.dynamics:
         notes.append(MATPOWER_HOLDS_NO["dynamics"])
     if document.events:
         notes.append(MATPOWER_HOLDS_NO["events"])

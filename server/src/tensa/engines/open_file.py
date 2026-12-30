@@ -3,24 +3,45 @@
 A file is known by what is in it, and its extension only says where to look: an ``.xlsx`` can be
 TENSA's own workbook or one of ANDES, a ``.json`` a case of ANDES or a network of pandapower.
 Whatever it was, what comes out is the document every engine is handed its system from.
+
+ANDES's readers have every unit hold the voltage of its bus, whatever type the file gives the
+bus. The one of PSS/E files also leaves out what a branch has to earth at one end (``GI``,
+``BI``, ``GJ``, ``BJ``) and the voltage limits of a bus, and takes a load that follows the
+voltage for one that does not. All of it is in the file and has a place in the document, so it
+is put back here.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any
 
 from tensa.core.errors import CaseLoadError
 from tensa.engines.andes.read import ReadCase, read_with_andes
-from tensa.engines.case_doc import CaseDocument
-from tensa.engines.language.held import HELD_MARK, book_of, from_dict, open_case
+from tensa.engines.angle_limits import branches_of
+from tensa.engines.case_doc import (
+    CaseDocument,
+    LineRecord,
+    ZipFractions,
+    system_base,
+    validate_case_document,
+)
+from tensa.engines.case_facts import CaseFactsError, read_case_facts
+from tensa.engines.doc_raw import on_system_base
+from tensa.engines.keys import branch_key, load_key, named
+from tensa.engines.language.held import HELD_MARK, book_of, follow_keys, from_dict, open_case
 from tensa.engines.language.saved import open_workbook
 from tensa.engines.language.workbook import is_tensa_workbook
+from tensa.engines.to_earth import line_scale, number
 
 VERAGRID_SUFFIXES = (".veragrid", ".gridcal")
 #: How much of a ``.json`` is read to tell whose it is: each says so at its head.
 _HEAD = 4096
+#: How a case document written as JSON begins, without the handles of an open case.
+_DOCUMENT_MARK = b'"tensa_case"'
 
 
 def _pandapower(path: Path) -> CaseDocument:
@@ -63,7 +84,106 @@ def program_of(path: Path) -> str:
     if suffix == ".xlsx":
         return "TENSA" if is_tensa_workbook(path) else "ANDES"
     head = _head(path)
-    return "TENSA" if HELD_MARK.encode() in head else "pandapower" if b"pandapower" in head else "ANDES"
+    ours = HELD_MARK.encode() in head or _DOCUMENT_MARK in head
+    return "TENSA" if ours else "pandapower" if b"pandapower" in head else "ANDES"
+
+
+def _with_what_is_left_out(read: ReadCase, path: Path) -> ReadCase:
+    """``read`` with what the file says of its buses, branches and loads and ANDES does not.
+
+    The admittances of a file are on the system base, and those of a record on its own. The
+    three parts of a load are given at 1 pu, as the document has them.
+    """
+    try:
+        facts = read_case_facts(path, one_of_two=True)
+    except (CaseFactsError, ValueError) as exc:
+        logging.getLogger("tensa.notice").warning(
+            "The types and voltage limits of buses, the admittances of branches to earth and the "
+            "voltage dependence of loads could not be read from %s: %s",
+            path.name,
+            exc,
+        )
+        return read
+    document = read.held.document
+    base = system_base(document)
+    buses = {bus.number: bus for bus in document.buses}
+    found: dict[str, Any] = {}
+    records: dict[str, Any] = {branch.key: branch for branch in branches_of(document)}
+    records |= {load.key: load for load in document.loads}
+
+    def record_of(key: str) -> Any:
+        entry = read.book.entry_of(key)
+        return records.get(entry.key) if entry is not None else None
+
+    limits = facts.voltage_limits if path.suffix.lower() == ".raw" else {}
+    for bus in document.buses:
+        changed: dict[str, Any] = {}
+        if bus.type == "pv" and bus.number in facts.load_buses:
+            changed["type"] = "pq"
+        if bus.number in limits:
+            changed["v_min_pu"], changed["v_max_pu"] = limits[bus.number]
+        if changed:
+            found[bus.key] = bus.model_copy(update=changed)
+    for ends in facts.end_admittances:
+        branch = record_of(branch_key(ends.from_bus, ends.to_bus, ends.ckt))
+        if branch is None:
+            continue
+        scale = (
+            line_scale(branch, buses[branch.from_bus].vn_kv, base)
+            if isinstance(branch, LineRecord)
+            else on_system_base(branch, buses, base)[0]
+        )
+        at_ends = {
+            "g1": ends.at_from.real, "b1": ends.at_from.imag, "g2": ends.at_to.real, "b2": ends.at_to.imag,
+        }
+        beside = {
+            name: number(branch.more.get(name)) + value * scale for name, value in at_ends.items() if value
+        }
+        found[branch.key] = branch.model_copy(update={"more": branch.more | beside})
+    cancelled: list[str] = []
+    for parts in facts.load_parts:
+        load = record_of(load_key(parts.bus, parts.load_id))
+        if load is None:
+            continue
+        whole = parts.power + parts.current + parts.impedance
+        if (not whole.real and parts.impedance.real + parts.power.real) or (
+            not whole.imag and parts.impedance.imag + parts.power.imag
+        ):
+            cancelled.append(load.key)
+            continue
+        split = [
+            [z / at if at else 0.0, i / at if at else 0.0, p / at if at else 1.0]
+            for z, i, p, at in (
+                (parts.impedance.real, parts.current.real, parts.power.real, whole.real),
+                (parts.impedance.imag, parts.current.imag, parts.power.imag, whole.imag),
+            )
+        ]
+        found[load.key] = load.model_copy(
+            update={
+                "p_mw": whole.real, "q_mvar": whole.imag, "zip": ZipFractions(p=split[0], q=split[1]),
+            }
+        )
+
+    def put_back(held: Sequence[Any]) -> list[Any]:
+        return [found.get(record.key, record) for record in held]
+
+    if cancelled:
+        logging.getLogger("tensa.notice").warning(
+            "The parts of the loads %s cancel at 1 pu, which the case has no form for. They draw what "
+            "they do at the voltages of the file, whatever the voltage.",
+            named(cancelled),
+        )
+    document = document.model_copy(
+        update={
+            "buses": put_back(document.buses),
+            "lines": put_back(document.lines),
+            "transformers": put_back(document.transformers),
+            "loads": put_back(document.loads),
+        }
+    )
+    held = open_case(document, read.held.handles)
+    follow_keys(read.book, held)
+    return ReadCase(held, read.book, read.identity)
 
 
 def read_case_file(path: Path, addfiles: Sequence[Path] | None = None) -> ReadCase:
@@ -77,12 +197,16 @@ def read_case_file(path: Path, addfiles: Sequence[Path] | None = None) -> ReadCa
         if path.suffix.lower() == ".json" and HELD_MARK.encode() in _head(path):
             held = from_dict(json.loads(path.read_text(encoding="utf-8")))
             return ReadCase(held, book_of(held))
+        if path.suffix.lower() == ".json" and _DOCUMENT_MARK in _head(path):
+            held = open_case(validate_case_document(json.loads(path.read_text(encoding="utf-8"))))
+            return ReadCase(held, book_of(held))
         if path.suffix.lower() == ".xlsx" and is_tensa_workbook(path):
             held = open_workbook(path)
             return ReadCase(held, book_of(held))
         read = reader_of(path)
         if read is None:
-            return read_with_andes(path, addfiles)
+            found = read_with_andes(path, addfiles)
+            return _with_what_is_left_out(found, path) if path.suffix.lower() in (".raw", ".m") else found
         if addfiles:
             raise CaseLoadError(str(path), "a dynamic data file goes with a PSS/E .raw file only")
         held = open_case(read(path))

@@ -38,15 +38,14 @@ _UNIT_GROUPS = frozenset(
 _NO_RECORD_GROUPS = frozenset(
     {"Motor", "ACShort", "Interface", "StaticACDC", "DCTopology", "DCLink"}
 )
-#: How the note on what the branches have to ground begins. An engine that takes it from the
-#: records takes the note out.
-BRANCH_SHUNTS_LEFT_OUT = (
-    "these branches have a conductance to ground (g, g1, g2) or unequal ends (b1, b2), "
-    "which are left out"
-)
 #: How the note on the switched shunts begins, for an engine that has their steps.
 SWITCHED_SHUNT_FIXED = "a switched shunt (ShuntSw) is a fixed one here"
 _SWITCHED_SHUNTS = ("ShuntTD", "ShuntSw")
+#: How the note on what a branch has to earth begins, for an engine that takes it from ``more``.
+EARTH_NOTE = (
+    "these branches have a conductance to ground (g, g1, g2) or unequal ends (b1, b2), "
+    "which are left out: "
+)
 
 
 def unit_of(key: str, records: Mapping[str, Any]) -> str | None:
@@ -183,7 +182,7 @@ def plain_document(
         _with_end_shunts(transformer, 1.0, None, None, beyond) for transformer in document.transformers
     ]
     if beyond:
-        notes.append(f"{BRANCH_SHUNTS_LEFT_OUT}: " + ", ".join(beyond))
+        notes.append(EARTH_NOTE + ", ".join(beyond))
     if unused:
         notes.append(
             "these dynamic models are out of service (u = 0), or work for one that is, and are "
@@ -273,5 +272,5 @@ def _as_number(value: Any) -> float | None:
 
 
 __all__ = [
-    "BRANCH_SHUNTS_LEFT_OUT", "SWITCHED_SHUNT_FIXED", "idle_devices", "plain_document", "unit_of",
+    "EARTH_NOTE", "SWITCHED_SHUNT_FIXED", "idle_devices", "plain_document", "unit_of",
 ]

@@ -142,10 +142,8 @@ def test_a_winding_of_a_bus_without_a_base_voltage_is_at_the_ratio_of_the_case(t
     matpower = tmp_path / "no_kv.m"
     write_raw_document(document, raw)
     write_matpower_document(document, matpower)
-    row = raw.read_text(encoding="utf-8").splitlines().index(
-        next(line for line in raw.read_text(encoding="utf-8").splitlines() if "branch:1-2-1" in line)
-    )
     lines = raw.read_text(encoding="utf-8").splitlines()
+    row = next(at for at, line in enumerate(lines) if line.startswith("1, 2, 0, '1'"))
     assert float(lines[row + 2].split(",")[0]) == pytest.approx(0.978)
     assert float(lines[row + 3].split(",")[0]) == 1.0
     assert _solution(raw)[2][0] == pytest.approx(_solution(matpower)[2][0], abs=1e-6)
@@ -173,7 +171,8 @@ def test_zip_load_and_out_of_service_branch(tmp_path: Path) -> None:
     assert "30.0, 21.0, 18.0, 6.0, 12.0, -3.0" in text
     assert "'1', 0.0, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0" in text
     notes = write_matpower_document(document, tmp_path / "zip.m")
-    assert any("constant-current or constant-impedance" in note for note in notes)
+    assert any("at constant impedance is in the shunt of their bus: load:2-A1" in note for note in notes)
+    assert any("at constant current is written as constant power" in note for note in notes)
 
 
 def test_parallel_circuit_ids_survive(tmp_path: Path) -> None:
@@ -328,7 +327,7 @@ def test_the_angle_limits_of_a_case_go_with_it(tmp_path: Path) -> None:
         (-30.0, 20.0), (None, 45.0),
     ]
     notes = write_raw_document(document, tmp_path / "written.raw")
-    assert any("angle across a branch" in note for note in notes)
+    assert any("limits of the angle across branches: branch:1-2-1, branch:2-1-2" in note for note in notes)
 
 
 def test_a_note_on_the_dynamic_models_comes_only_with_an_analysis_that_uses_them() -> None:

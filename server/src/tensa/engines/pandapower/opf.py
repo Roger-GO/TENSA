@@ -24,7 +24,7 @@ import numpy as np
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.costs import convex_polynomial, convex_segments, dispatch_cost
-from tensa.engines.pandapower.network import BuiltNetwork
+from tensa.engines.pandapower.network import BuiltNetwork, follow_the_case
 from tensa.engines.voltage_limits import opf_voltage_limits
 
 
@@ -158,6 +158,7 @@ class OptimalPowerFlow:
         _check(built)
         self.dc = network_model == "dc"
         self.built = replace(built, net=copy.deepcopy(built.net))
+        follow_the_case(self.built, self.built.net, dc=self.dc, constant_power=True)
         self.notes: list[str] = []
         net = self.built.net
         if not self.dc:

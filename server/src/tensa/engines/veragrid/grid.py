@@ -9,7 +9,7 @@ from typing import Any
 from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import DYNAMICS_NOTE, CaseDocument, validate_case_document
 from tensa.engines.file_numbers import numbered_for_files
-from tensa.engines.language.plain import BRANCH_SHUNTS_LEFT_OUT, SWITCHED_SHUNT_FIXED
+from tensa.engines.language.plain import EARTH_NOTE, SWITCHED_SHUNT_FIXED
 from tensa.engines.veragrid.build import NO_FREQUENCY, GridBuilder
 from tensa.engines.veragrid.keymap import KeyMap
 
@@ -174,7 +174,7 @@ def _of_the_case(
     them, but for those on the dynamic models, which are. ``steps`` is whether the grid has the
     steps of the switched shunts, of which the builder then says what there is to say.
     """
-    taken = (BRANCH_SHUNTS_LEFT_OUT, SWITCHED_SHUNT_FIXED) if steps else (BRANCH_SHUNTS_LEFT_OUT,)
+    taken = (EARTH_NOTE, SWITCHED_SHUNT_FIXED) if steps else (EARTH_NOTE,)
     own = [
         note
         for note in document.notes

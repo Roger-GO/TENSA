@@ -20,6 +20,7 @@ from tensa.engines.base import EngineRuntime
 from tensa.engines.case_doc import DYNAMICS_NOTE, validate_case_document
 from tensa.engines.distributed_slack import share_the_slack
 from tensa.engines.keys import KeyBook, KeyEntry
+from tensa.engines.language.plain import EARTH_NOTE
 from tensa.engines.matrix_answer import (
     SEVERAL_REFERENCES,
     check_kind,
@@ -29,9 +30,10 @@ from tensa.engines.matrix_answer import (
     without_another_way,
 )
 from tensa.engines.pandapower.convert import failed_pflow, opf_result, pflow_result
-from tensa.engines.pandapower.network import BuiltNetwork, build_network
+from tensa.engines.pandapower.network import BuiltNetwork, build_network, follow_the_case
 from tensa.engines.pandapower.opf import OptimalPowerFlow
 from tensa.engines.pandapower.state import PandapowerState
+from tensa.engines.pandapower.write import network_for_file
 from tensa.engines.routines import run_routine
 from tensa.engines.zero_sequence import iec_60909_notes
 
@@ -52,8 +54,15 @@ def _handle_load_exchange(state: PandapowerState, args: dict[str, Any]) -> Any:
     document = validate_case_document(args["document"])
     built = build_network(document)
     # None of its studies has a dynamic model or an event, so that they are not in the
-    # document says nothing of a result.
-    notes = [*(note for note in document.notes if note != DYNAMICS_NOTE), *built.notes]
+    # document says nothing of a result. What a branch has to earth is in the network.
+    notes = [
+        *(
+            note
+            for note in document.notes
+            if note != DYNAMICS_NOTE and not note.startswith(EARTH_NOTE)
+        ),
+        *built.notes,
+    ]
     state.document = document
     state.built = built
     state.notes = notes
@@ -136,6 +145,7 @@ def _solve_pflow(built: BuiltNetwork, method: str, args: Mapping[str, Any]) -> d
     limits = bool(args.get("enforce_q_limits", False))
     tolerance = float(args.get("tolerance") or 1.0e-8)
     max_iterations = args.get("max_iterations")
+    follow_the_case(built, built.net)
     try:
         pp.runpp(
             built.net,
@@ -191,7 +201,9 @@ def _handle_run_dcpf(state: PandapowerState, args: dict[str, Any]) -> Any:
     import pandapower as pp
 
     built = state.require_built()
+    follow_the_case(built, built.net, dc=True)
     pp.rundcpp(built.net, trafo_model="pi", numba=False)
+    follow_the_case(built, built.net)
     payload = _serialize_dataclass(pflow_result(built, dc=True))
     state.last_run = payload
     return payload
@@ -325,10 +337,12 @@ def _handle_network_matrix(state: PandapowerState, args: dict[str, Any]) -> Any:
         at = ("ybus", "yf", "yt").index(kind)
         matrix: Any = makeYbus(base_mva, bus, branch)[at]
         if at:
-            # Charging pandapower's own branch has no room for is a pair of shunts in the net.
+            # What pandapower's own branch has no room for is a pair of shunts in the net.
             rows = {row.key: row for row in built.branches if row.in_service}
             own = [
-                1j * rows[key].charging_mvar[at - 1] / base_mva if key in rows else 0.0
+                complex(rows[key].loss_mw[at - 1], rows[key].charging_mvar[at - 1]) / base_mva
+                if key in rows
+                else 0.0
                 for key in branch_keys
             ]
             end = branch[:, at - 1].astype(int)
@@ -407,10 +421,11 @@ def _factors(
 def _handle_export_case(state: PandapowerState, args: dict[str, Any]) -> Any:
     import pandapower as pp
 
-    built = state.require_built()
+    # Made from the case itself: the network of the session has the results of its last run.
+    net, notes = network_for_file(state.require_built().document)
     path = Path(args["path"])
-    pp.to_json(built.net, str(path))
-    return {"path": str(path), "notes": []}
+    pp.to_json(net, str(path))
+    return {"path": str(path), "notes": notes}
 
 
 _HANDLERS: dict[str, Any] = {

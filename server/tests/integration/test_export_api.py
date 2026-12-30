@@ -153,9 +153,10 @@ def test_pandapower_opens_its_file(
     _of_this_file(answer["notes"])
     net = pp.from_json(str(workspace / "out-pp.json"))
     pp.runpp(net, tolerance_mva=1e-8)
-    numbers = net.bus["name"].astype(str).str.extract(r"(\d+)$")[0].astype(int)
-    # The transformers' own buses, where the network has any, are not buses of the case.
-    found = {int(numbers[index]): float(net.res_bus.vm_pu[index]) for index in net.bus.index}
+    found = {
+        int(str(key).removeprefix("bus:")): float(net.res_bus.vm_pu[index])
+        for index, key in net.bus["tensa_key"].items()
+    }
     _agree(found, expected)
 
 
@@ -179,6 +180,55 @@ def test_veragrid_opens_its_file(
     _agree(found, expected)
 
 
+def _opened_again(client: TestClient, name: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The elements and the power flow of a file opened in a session of its own."""
+    own = client.post("/api/sessions", json={}).json()["session_id"]
+    try:
+        opened = client.post(f"/api/sessions/{own}/case", json={"primary_path": name})
+        assert opened.status_code == 200, opened.text
+        topology = client.get(f"/api/sessions/{own}/topology").json()
+        solved = client.post(f"/api/sessions/{own}/pflow", json={})
+        assert solved.status_code == 200, solved.text
+        return topology, solved.json()
+    finally:
+        client.delete(f"/api/sessions/{own}")
+
+
+@pytest.mark.parametrize(
+    ("fmt", "name"), [("tensa", "out-own.xlsx"), ("tensa-case", "out-own.tensa.json")]
+)
+def test_a_session_opens_tensas_own_files_with_everything(
+    client: TestClient, session: str, workspace: Path, expected: dict[int, float], fmt: str, name: str
+) -> None:
+    placed = {
+        "schema_version": "2",
+        "andes_version": "2.0.0",
+        "last_modified": "2026-12-30T00:00:00Z",
+        "coordinates": {"1": {"x": 40.0, "y": 80.0}},
+    }
+    layout = workspace / "ieee14.raw.layout.json"
+    layout.write_text(json.dumps(placed), encoding="utf-8")
+    try:
+        answer = _export(client, session, fmt, name)
+    finally:
+        layout.unlink()
+    assert answer["files"] == [name]
+    assert [("ids the tables" in note) for note in answer["notes"]] == ([] if fmt == "tensa" else [True])
+    topology, solved = _opened_again(client, name)
+    ours = client.get(f"/api/sessions/{session}/topology").json()
+    for bucket in ("buses", "lines", "transformers", "generators", "loads", "shunts", "controllers"):
+        assert {item["key"] for item in topology[bucket]} == {item["key"] for item in ours[bucket]}
+        if fmt == "tensa":
+            assert {item["idx"] for item in topology[bucket]} == {item["idx"] for item in ours[bucket]}
+    found = {int(bus): float(value) for bus, value in solved["bus_voltages"].items()}
+    _agree(found, expected)
+    beside = workspace / f"{name}.layout.json"
+    assert beside.exists() == (fmt == "tensa")
+    if fmt == "tensa":
+        kept = json.loads(beside.read_text(encoding="utf-8"))
+        assert kept["coordinates"] == placed["coordinates"]
+
+
 def test_the_case_document_holds_the_edit(
     client: TestClient, session: str, workspace: Path
 ) -> None:
@@ -186,7 +236,7 @@ def test_the_case_document_holds_the_edit(
     document = validate_case_document(
         json.loads((workspace / "out-doc.tensa.json").read_text(encoding="utf-8"))
     )
-    assert document.dynamics
+    assert any(device.kind == "GENROU" for device in document.devices)
     assert any(
         math.isclose(load.p_mw, _NEW_LOAD_PU * 100.0, abs_tol=1e-9) for load in document.loads
     )
@@ -274,6 +324,9 @@ def test_the_formats_name_their_readers_and_what_is_missing(
 ) -> None:
     rows = client.get("/api/export-formats").json()["formats"]
     assert [row["format"] for row in rows] == [item.format for item in EXPORT_FORMATS]
+    first = rows[0]
+    assert (first["format"], first["label"], first["leaves_out"]) == ("tensa", "TENSA workbook", [])
+    assert next(row["label"] for row in rows if row["format"] == "xlsx") == "ANDES workbook"
     readers = {engine for row in rows for engine in row["read_by"]}
     assert readers == {"andes", "sienna", "pandapower", "veragrid"}
     found = importlib.util.find_spec

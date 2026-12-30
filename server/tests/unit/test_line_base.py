@@ -67,3 +67,18 @@ def test_a_file_on_100_mva_is_left_alone(tmp_path: Path, caplog: pytest.LogCaptu
         wrapper.load_case(case)
     assert "base of" not in caplog.text
     assert _system_reactances(wrapper) == pytest.approx({(1, 2): 0.1, (2, 3): 0.2})
+
+
+def test_the_shunts_of_a_matpower_file_on_another_base(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """ANDES's reader leaves them on 100 MVA: at bus 2 there were twice the 3 MW and 5 MVAr."""
+    case = tmp_path / "two.m"
+    case.write_text(_M.replace("2 1 25 10 0 0 1", "2 1 25 10 3 5 1"), encoding="utf-8")
+    wrapper = Wrapper(workspace=tmp_path, session_id="base")
+    with caplog.at_level(logging.WARNING, logger="tensa.notice"):
+        wrapper.load_case(case)
+    assert "1 of them the base of the file" in caplog.text
+    wrapper._ensure_setup()
+    shunt = wrapper._ss.Shunt
+    assert (float(shunt.g.v[0]), float(shunt.b.v[0])) == pytest.approx((3 / 50, 5 / 50))

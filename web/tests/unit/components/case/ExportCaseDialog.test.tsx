@@ -40,6 +40,17 @@ vi.mock('@/lib/toast', () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
 }));
 
+const WORKBOOK: ExportFormat = {
+  format: 'tensa',
+  label: 'TENSA workbook',
+  extensions: ['.xlsx'],
+  read_by: [],
+  available: true,
+  reason: null,
+  keeps: ['Network, loads, shunts and generators', 'Diagram layout'],
+  leaves_out: [],
+};
+
 const FORMATS: ExportFormat[] = [
   {
     format: 'psse',
@@ -152,10 +163,33 @@ describe('<ExportCaseDialog />', () => {
     expect(
       within(dialog).getByText('Install VeraGridEngine to write this format.'),
     ).toBeInTheDocument();
-    expect(within(dialog).getByText("TENSA's own record of the case")).toBeInTheDocument();
+    expect(within(dialog).getByText('Opens in TENSA, for every engine')).toBeInTheDocument();
     expect(within(dialog).getByTestId('export-filename')).toHaveValue('ieee14-copy');
     expect(within(dialog).getByTestId('export-files')).toHaveTextContent(
       'Will write ieee14-copy.raw, and ieee14-copy.dyr when the case has dynamics.',
+    );
+  });
+
+  it('shows the TENSA workbook first, picked, with nothing left out', async () => {
+    vi.mocked(useExportFormats).mockReturnValue({
+      data: { formats: [WORKBOOK, ...FORMATS] },
+      isLoading: false,
+      isError: false,
+      error: null,
+    } as unknown as ReturnType<typeof useExportFormats>);
+    const user = userEvent.setup();
+    renderDialog();
+    const first = screen.getAllByRole('radio')[0];
+    expect(first).toHaveAccessibleName('TENSA workbook');
+    expect(first).toBeChecked();
+    const details = screen.getByTestId('export-format-details');
+    expect(details).toHaveTextContent('It holds everything of the case.');
+    expect(details).not.toHaveTextContent('What it leaves out');
+    expect(screen.getByTestId('export-files')).toHaveTextContent('Will write ieee14-copy.xlsx.');
+    await user.click(screen.getByTestId('export-confirm'));
+    expect(exportMutate).toHaveBeenCalledWith(
+      { format: 'tensa', filename: 'ieee14-copy', overwrite: false },
+      expect.anything(),
     );
   });
 
@@ -185,7 +219,7 @@ describe('<ExportCaseDialog />', () => {
     await user.click(screen.getByTestId('export-confirm'));
     expect(toast.success).toHaveBeenCalledWith('Exported ieee14-copy.raw, ieee14-copy.dyr');
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByText('The file leaves these out')).toBeInTheDocument();
+    expect(screen.getByText('Where the file differs from the case')).toBeInTheDocument();
     expect(screen.getByText('The diagram layout is not written.')).toBeInTheDocument();
     expect(screen.getByText('One controller has no PSS/E record.')).toBeInTheDocument();
   });

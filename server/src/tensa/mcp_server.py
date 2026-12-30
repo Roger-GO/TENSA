@@ -1115,8 +1115,9 @@ def list_export_formats() -> Any:
 def export_case(session_id: str, format: str, filename: str, overwrite: bool = False) -> Any:
     """Write the open case, its edits included, to the workspace in the format of any engine.
 
-    format is one of list_export_formats (xlsx, andes-json, psse, matpower, pandapower,
-    veragrid, tensa-case). The extension is added when filename has none. Answers the files
+    format is one of list_export_formats. tensa is TENSA's own workbook and holds everything
+    of the case; xlsx is the ANDES workbook. The others are andes-json, psse, matpower,
+    pandapower, veragrid and tensa-case (the case document as JSON). The extension is added when filename has none. Answers the files
     written and notes on what of this case they do not hold. The open case is not changed.
     """
     return _api(

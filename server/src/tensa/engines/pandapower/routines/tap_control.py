@@ -30,20 +30,20 @@ class _Taps:
         self._rows = {row.key: row.index for row in built.branches if row.table == "trafo"}
         self._bus = {record.key: number for number, record in built.buses.items()}
         self._rated_kv = self.net.trafo["vn_hv_kv"].astype(float).to_dict()
-        # The charging of a transformer stands behind its ratio, as a shunt at the from bus
+        # What a transformer has to earth stands behind its ratio, as a shunt at the from bus
         # (the first of its two), so it goes with the ratio squared.
-        self._charging: dict[str, tuple[int, float]] = {}
-        for index, name, mvar in zip(
-            self.net.shunt.index, self.net.shunt["name"], self.net.shunt["q_mvar"], strict=True
-        ):
-            self._charging.setdefault(str(name), (int(index), float(mvar)))
+        self._earth = {
+            row.key: (row.shunts[0], row.loss_mw[0], -row.charging_mvar[0])
+            for row in built.branches
+            if row.table == "trafo" and row.shunts
+        }
 
     def scale_ratio(self, key: str, factor: float) -> None:
         index = self._rows[key]
         self.net.trafo.at[index, "vn_hv_kv"] = self._rated_kv[index] * factor
-        if f"{key} charging" in self._charging:
-            shunt, mvar = self._charging[f"{key} charging"]
-            self.net.shunt.at[shunt, "q_mvar"] = mvar / factor**2
+        if key in self._earth:
+            shunt, mw, mvar = self._earth[key]
+            self.net.shunt.loc[shunt, ["p_mw", "q_mvar"]] = [mw / factor**2, mvar / factor**2]
 
     def solve_voltages(self) -> bool:
         import pandapower as pp

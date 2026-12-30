@@ -23,6 +23,10 @@ only the ones TENSA wrote. How each table is held:
 - An external grid, a ``gen``, an ``sgen`` and a storage are generators, a motor and the
   constant power of a ward are loads, and a DC line is a generator at each end.
 
+A network TENSA wrote (``pandapower.write``) has a few columns more, which give each element its
+key again, a branch what it has to earth, and the loads the voltage dependence they have beside
+a unit. They count while the row still stands where its key says it does.
+
 What the document has no field for is kept in ``ext["pandapower"]``: ``elements`` has, for each
 table and index, the keys the element became and the columns that are held nowhere else,
 ``tables`` the elements that are not in the document at all, and ``network`` the settings of the
@@ -55,7 +59,7 @@ from tensa.engines.case_doc import (
     TransformerRecord,
     ZipFractions,
 )
-from tensa.engines.keys import branch_key, bus_key, generator_key, load_key, shunt_key
+from tensa.engines.keys import bus_key
 
 Row = dict[str, Any]
 
@@ -63,7 +67,7 @@ Row = dict[str, Any]
 _NO_RATING: Final = 99999.0
 
 #: The columns of each table that a field of the document holds as they are.
-_HELD: Final[dict[str, frozenset[str]]] = {
+HELD_COLUMNS: Final[dict[str, frozenset[str]]] = {
     "bus": frozenset({"name", "vn_kv", "in_service", "min_vm_pu", "max_vm_pu"}),
     "line": frozenset({"from_bus", "to_bus", "in_service"}),
     "trafo": frozenset({"hv_bus", "lv_bus", "vn_hv_kv", "vn_lv_kv", "in_service"}),
@@ -95,8 +99,19 @@ _HELD: Final[dict[str, frozenset[str]]] = {
     "pwl_cost": frozenset(),
 }
 
+#: The columns TENSA adds to a network it writes: what an element is called in a case, and the
+#: branch or the bus a row belongs to that stands for no element of its own.
+_OF_TENSA: Final = frozenset({"tensa_key", "tensa_id", "tensa_of"})
+#: Columns of one table TENSA writes in another as well, where pandapower has none.
+_LENT: Final[dict[str, frozenset[str]]] = {
+    "ext_grid": frozenset({"q_mvar", "sn_mva", "xdss_pu"}),
+    "gen": frozenset({"q_mvar"}),
+    "sgen": frozenset({"vm_pu"}),
+    "storage": frozenset({"vm_pu", "xdss_pu"}),
+}
+
 #: The columns a record is worked out from: kept, since the record has only the result.
-_WORKED_OUT: Final[dict[str, frozenset[str]]] = {
+WORKED_OUT_COLUMNS: Final[dict[str, frozenset[str]]] = {
     "line": frozenset(
         {"length_km", "r_ohm_per_km", "x_ohm_per_km", "c_nf_per_km", "g_us_per_km", "max_i_ka"}
         | {"df", "parallel", "max_loading_percent"}
@@ -423,6 +438,18 @@ def _transformer_branches(
 
 
 @dataclass
+class _Earth:
+    """What a branch TENSA wrote has to earth at its two buses, in MVA at 1 pu, and what takes
+    it to the branch: the square of its ratio, and the factor to its own base."""
+
+    record: LineRecord | TransformerRecord
+    square: float
+    scale: float
+    at_from: complex
+    at_to: complex
+
+
+@dataclass
 class _Reader:
     """One network on its way into a document."""
 
@@ -452,6 +479,16 @@ class _Reader:
     fixed: list[str] = field(default_factory=list)
     broken: list[str] = field(default_factory=list)
     tables: dict[str, dict[int, Row]] = field(default_factory=dict)
+    # What TENSA wrote of its own: how often each key is claimed, and what its branches have to
+    # earth by their keys.
+    claims: Counter[str] = field(default_factory=Counter)
+    earth: dict[str, _Earth] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        for table in HELD_COLUMNS:
+            for row in self._table(table).values():
+                if _given(row.get("tensa_key")):
+                    self.claims[str(row["tensa_key"])] += 1
 
     # -- helpers ---------------------------------------------------------------------------
 
@@ -466,6 +503,24 @@ class _Reader:
         self.counts[of] += 1
         return str(self.counts[of])
 
+    def _own_name(self, row: Row | None, kind: str, *buses: int) -> tuple[str, str] | None:
+        """The key and the id TENSA wrote for an element, while it is the only one with that key
+        and still on the buses the key names."""
+        key, ident = (str(row.get(c)) if row and _given(row.get(c)) else "" for c in ("tensa_key", "tensa_id"))
+        orders = {buses, tuple(reversed(buses))}
+        starts = tuple(f"{kind}:{'-'.join(map(str, order))}-" for order in orders)
+        return (key, ident) if ident and self.claims[key] == 1 and key.startswith(starts) else None
+
+    def _name(self, row: Row | None, kind: str, *buses: int) -> tuple[str, str]:
+        """The key and the id of an element: those TENSA wrote, or the next ones free."""
+        if (own := self._own_name(row, kind, *buses)) is not None:
+            return own
+        while True:
+            ident = self._id(kind, *sorted(buses))
+            key = f"{kind}:{'-'.join(map(str, buses))}-{ident}"
+            if key not in self.claims:
+                return key, ident
+
     def _bus(self, table: str, index: int, number: Any) -> int:
         """The bus of the document an element is on."""
         if not _given(number) or int(number) not in self.kept:
@@ -479,7 +534,9 @@ class _Reader:
 
     def _keep(self, table: str, index: int, row: Row, keys: list[str]) -> None:
         """Say what an element became, with the columns no field of the document holds."""
-        held = _HELD[table] | {"name"}
+        held = HELD_COLUMNS[table] | {"name"} | _OF_TENSA
+        if _given(row.get("tensa_key")):
+            held |= _LENT.get(table, frozenset())
         if _given(row.get("name")) and str(row["name"]):
             self.names.update(dict.fromkeys(keys, str(row["name"])))
         if table in _SCALED and _or(_number(row, "scaling"), 1.0) == 1.0:
@@ -719,8 +776,7 @@ class _Reader:
 
     def _add_shunt(self, bus: int, mva: complex, in_service: bool) -> str:
         """A shunt that draws ``mva.real`` MW and supplies ``mva.imag`` MVAr at 1 pu."""
-        ident = self._id("shunt", bus)
-        key = shunt_key(bus, ident)
+        key, ident = self._name(None, "shunt", bus)
         self.shunts.append(
             ShuntRecord(
                 key=key, bus=bus, id=ident, g_mw=mva.real, b_mvar=mva.imag, in_service=in_service
@@ -729,12 +785,18 @@ class _Reader:
         return key
 
     def _add_branch(
-        self, ends: _Ends, pi: _Pi, limit_mva: float | None, rating: _Rating | None = None
+        self,
+        ends: _Ends,
+        pi: _Pi,
+        limit_mva: float | None,
+        rating: _Rating | None = None,
+        row: Row | None = None,
     ) -> list[str]:
         """A branch as a line, or as a transformer when it has a ``rating``.
 
         Its keys, first the one of the branch, then those of the shunts that hold what it has
         to earth and its record has no field for. That is all it has between a bus and itself.
+        Of a branch TENSA wrote that is noted for :meth:`_put_to_earth` instead.
         """
         start, end = ends.buses
         if start == end:
@@ -745,8 +807,7 @@ class _Reader:
             shunt = [self._add_shunt(start, whole, ends.in_service)] if abs(whole) > 1e-12 else []
             self.looped.append(bus_key(start))
             return shunt
-        ckt = self._id("branch", min(start, end), max(start, end))
-        key = branch_key(start, end, ckt)
+        key, ckt = self._name(row, "branch", start, end)
         if not pi.whole:
             self.broken.append(key)
         b_from, b_to = pi.at_from.imag, pi.at_to.imag
@@ -762,6 +823,8 @@ class _Reader:
             "rate_a_mva": limit_mva,
             "in_service": ends.in_service,
         }
+        record: LineRecord | TransformerRecord
+        scale = 1.0
         if rating is None:
             self.lines.append(
                 LineRecord(
@@ -787,6 +850,13 @@ class _Reader:
                 )
             )
         keys = [key]
+        if self._own_name(row, "branch", start, end) is not None:
+            record = self.lines[-1] if rating is None else self.transformers[-1]
+            square = pi.ratio**2
+            self.earth[key] = _Earth(
+                record, square, scale, pi.at_from / square * self.base, pi.at_to * self.base
+            )
+            return keys
         # A branch to a dead bus carries nothing, so what it loses to earth goes with it.
         energised = ends.in_service and self._live(start) and self._live(end)
         for bus, earth, square in ((start, pi.at_from, pi.ratio**2), (end, pi.at_to, 1.0)):
@@ -819,7 +889,7 @@ class _Reader:
                 kv = _or(_number(self._table("bus")[int(row["from_bus"])], "vn_kv"), 0.0)
                 limit *= math.sqrt(3.0) * kv * parallel * _allowed(row)
             ends = self._ends("line", index, row, ("from_bus", "to_bus"))
-            self._keep("line", index, row, self._add_branch(ends, pi, limit))
+            self._keep("line", index, row, self._add_branch(ends, pi, limit, row=row))
 
     def read_transformers(self) -> None:
         voltages = {number: _or(self.buses[kept].vn_kv, 1.0) for number, kept in self.kept.items()}
@@ -839,7 +909,8 @@ class _Reader:
             if _given(row.get("trafo_model")) and not _given(row.get("max_loading_percent")):
                 limit = None
             ends = self._ends("trafo", index, row, ("hv_bus", "lv_bus"))
-            self._keep("trafo", index, row, self._add_branch(ends, two[index], limit, rating))
+            keys = self._add_branch(ends, two[index], limit, rating, row)
+            self._keep("trafo", index, row, keys)
         results = self._table("res_trafo3w")
         stars = []
         options = self.net.get("user_pf_options") or {}
@@ -925,9 +996,9 @@ class _Reader:
         q_mvar: float | None,
         in_service: bool,
         zip_: ZipFractions | None,
+        row: Row | None = None,
     ) -> str:
-        ident = self._id("load", bus)
-        key = load_key(bus, ident)
+        key, ident = self._name(row, "load", bus)
         self.loads.append(
             LoadRecord(
                 key=key,
@@ -941,6 +1012,71 @@ class _Reader:
         )
         return key
 
+    def _pair(self, bus: int) -> tuple[int, int] | None:
+        """The unit and the shunt TENSA put at a bus for its voltage dependence alone, by row,
+        while they are of the same power and so cancel at 1 pu."""
+        units, shunts = (
+            [
+                index
+                for index, row in self._table(table).items()
+                if row.get("tensa_of") == bus_key(bus) and int(row["bus"]) == bus
+            ]
+            for table in ("sgen", "shunt")
+        )
+        if len(units) != 1 or len(shunts) != 1:
+            return None
+        unit, shunt = self._table("sgen")[units[0]], self._table("shunt")[shunts[0]]
+        same = all(_number(unit, name) == _number(shunt, name) for name in ("p_mw", "q_mvar"))
+        return (units[0], shunts[0]) if same and _flag(unit, "in_service") else None
+
+    def _dependence(self, bus: int) -> ZipFractions | None:
+        """The voltage dependence of the loads TENSA wrote at a bus.
+
+        pandapower applies the one a load has there to all the power of the bus, the units that
+        hold no voltage and the pair of :meth:`_pair` included. It is worked back to the loads
+        alone. None where a load of another make stands there or they do not agree.
+        """
+        there = [
+            row
+            for row in self._table("load").values()
+            if _given(row.get("bus")) and int(row["bus"]) == bus and _flag(row, "in_service")
+        ]
+        columns = [f"const_{part}_{power}_percent" for power in "pq" for part in "zi"]
+        splits = {tuple(_or(_number(row, name), 0.0) for name in columns) for row in there}
+        ours = all(self._own_name(row, "load", bus) is not None for row in there)
+        others = any(
+            int(row["bus"]) == bus and _flag(row, "in_service")
+            for table in ("motor", "ward", "xward", "asymmetric_load", "asymmetric_sgen")
+            for row in self._table(table).values()
+        )
+        if not there or not ours or others or len(splits) != 1:
+            return None
+        pair = self._pair(bus)
+        percent = next(iter(splits))
+        shares: list[list[float]] = []
+        for place, name in enumerate(("p_mw", "q_mvar")):
+
+            def total(rows: Iterable[Row], name: str = name) -> float:
+                return math.fsum(
+                    _or(_number(row, name), 0.0) * _or(_number(row, "scaling"), 1.0)
+                    for row in rows
+                    if int(row["bus"]) == bus and _flag(row, "in_service")
+                )
+
+            drawn = total(there)
+            whole = drawn - total(self._table("sgen").values()) + total(self._table("storage").values())
+            impedance, current = (part / 100.0 * whole for part in percent[2 * place : 2 * place + 2])
+            if pair is not None:
+                impedance += _or(_number(self._table("shunt")[pair[1]], name), 0.0)
+            if not drawn:
+                if impedance or current:
+                    return None
+                shares.append([0.0, 0.0, 1.0])
+                continue
+            z, i = (0.0 if abs(part) < 1e-12 * abs(drawn) else part / drawn for part in (impedance, current))
+            shares.append([z, i, 1.0 - z - i])
+        return ZipFractions(p=shares[0], q=shares[1])
+
     def read_loads(self) -> None:
         """Loads, motors and the constant power of wards, each at the power it runs with."""
         splits: dict[int, set[tuple[float, ...]]] = {}
@@ -948,6 +1084,11 @@ class _Reader:
         def drawn(bus: int, *split: float) -> None:
             splits.setdefault(bus, set()).add(split or (0.0, 0.0, 0.0, 0.0))
 
+        worked_back = {
+            bus: found
+            for bus in {int(row["bus"]) for row in self._table("load").values() if _given(row.get("tensa_key"))}
+            if self.kept.get(bus) == bus and (found := self._dependence(bus)) is not None
+        }
         for index, row in self._table("load").items():
             bus = self._bus("load", index, row["bus"])
             scaling = _or(_number(row, "scaling"), 1.0)
@@ -960,7 +1101,9 @@ class _Reader:
             if any(part is not None for part in parts):
                 zp, ip, zq, iq = (_or(part, 0.0) / 100.0 for part in parts)
                 zip_ = ZipFractions(p=[zp, ip, 1.0 - zp - ip], q=[zq, iq, 1.0 - zq - iq])
-                if _flag(row, "in_service"):
+                if _flag(row, "in_service") and bus in worked_back:
+                    zip_ = worked_back[bus]
+                elif _flag(row, "in_service"):
                     drawn(bus, zp, ip, zq, iq)
             elif _flag(row, "in_service"):
                 drawn(bus)
@@ -970,6 +1113,7 @@ class _Reader:
                 _times(_number(row, "q_mvar"), scaling),
                 _flag(row, "in_service"),
                 zip_,
+                row,
             )
             self._keep("load", index, row, [key])
         motors = []
@@ -1029,8 +1173,9 @@ class _Reader:
                 )
         for table in ("sgen", "storage", "asymmetric_sgen"):
             for index, row in self._table(table).items():
-                if _flag(row, "in_service"):
-                    drawn(self._bus(table, index, row["bus"]))
+                bus = self._bus(table, index, row["bus"])
+                if _flag(row, "in_service") and bus not in worked_back:
+                    drawn(bus)
         mixed = [bus_key(bus) for bus, found in splits.items() if len(found) > 1]
         if mixed:
             self.notes.append(
@@ -1065,6 +1210,9 @@ class _Reader:
         unlisted = []
         for index, row in self._table("shunt").items():
             bus = self._bus("shunt", index, row["bus"])
+            pair = self._pair(bus) if _given(row.get("tensa_of")) else None
+            if self._of_branch(bus, row) or (pair is not None and pair[1] == index):
+                continue
             step = _or(_number(row, "step"), 1.0)
             p, q = _times(_number(row, "p_mw"), step), _times(_number(row, "q_mvar"), step)
             if _flag(row, "step_dependency_table"):
@@ -1079,9 +1227,9 @@ class _Reader:
                     p, q = _number(at, "p_mw"), _number(at, "q_mvar")
             kv = _or(self.buses[bus].vn_kv, 1.0)
             square = (kv / _or(_number(row, "vn_kv"), kv)) ** 2
-            ident = self._id("shunt", bus)
+            key, ident = self._name(row, "shunt", bus)
             record = ShuntRecord(
-                key=shunt_key(bus, ident),
+                key=key,
                 bus=bus,
                 id=ident,
                 g_mw=_times(p, square),
@@ -1094,6 +1242,43 @@ class _Reader:
             self.notes.append(
                 f"The table over the step has no row for the step of {_some(unlisted)}: its power is left open."
             )
+
+    def _of_branch(self, bus: int, row: Row) -> bool:
+        """Take a shunt TENSA wrote for what a branch has to earth back into the branch."""
+        earth = self.earth.get(str(row.get("tensa_of")))
+        if earth is None or bus not in (earth.record.from_bus, earth.record.to_bus):
+            return False
+        drawn = complex(_or(_number(row, "p_mw"), 0.0), -_or(_number(row, "q_mvar"), 0.0))
+        if bus == earth.record.from_bus:
+            earth.at_from += drawn
+        else:
+            earth.at_to += drawn
+        return True
+
+    def _put_to_earth(self) -> None:
+        """Give each branch TENSA wrote what it has to earth: what both ends have alike as its
+        charging and its conductance ``g``, the rest as that of one end."""
+        for earth in self.earth.values():
+            ends = [
+                earth.at_from * earth.square * earth.scale / self.base,
+                earth.at_to * earth.scale / self.base,
+            ]
+            more: dict[str, Any] = {}
+            alike = {}
+            for name, values in (("g", [end.real for end in ends]), ("b", [end.imag for end in ends])):
+                # A value that comes back from another base ends in the last digits only.
+                first, second = (0.0 if abs(value) < 1e-13 else value for value in values)
+                common = min(first, second, key=abs) if first * second > 0.0 else 0.0
+                if math.isclose(first, second, rel_tol=1e-9):
+                    common = first = second
+                alike[name] = 2.0 * common
+                for end, value in (("1", first - common), ("2", second - common)):
+                    if value:
+                        more[f"{name}{end}"] = value
+            if alike["g"]:
+                more["g"] = alike["g"]
+            earth.record.b_pu = alike["b"]
+            earth.record.more.update(more)
 
     # -- generators ------------------------------------------------------------------------
 
@@ -1108,10 +1293,14 @@ class _Reader:
             self.buses[bus] = record.model_copy(update={"type": kind})
 
     def _add_generator(
-        self, bus: int, in_service: bool, op: Row | None = None, **values: Any
+        self,
+        bus: int,
+        in_service: bool,
+        op: Row | None = None,
+        row: Row | None = None,
+        **values: Any,
     ) -> str:
-        ident = self._id("gen", bus)
-        key = generator_key(bus, ident)
+        key, ident = self._name(row, "gen", bus)
         limits = {name: value for name, value in (op or {}).items() if value is not None}
         self.generators.append(
             GeneratorRecord(
@@ -1154,13 +1343,17 @@ class _Reader:
                 bus,
                 on,
                 _limits(row),
+                row,
                 p_mw=_number(solved, "p_mw")
                 if _given(solved.get("p_mw"))
                 else _number(row, "p_mw"),
-                q_mvar=_number(solved, "q_mvar"),
+                q_mvar=_number(solved, "q_mvar")
+                if _given(solved.get("q_mvar"))
+                else _number(row, "q_mvar"),
                 v_set_pu=voltage,
                 q_min_mvar=_number(row, "min_q_mvar"),
                 q_max_mvar=_number(row, "max_q_mvar"),
+                **self._machine(row, bus),
             )
             self._keep("ext_grid", index, row, [key])
         results = self._table("res_gen")
@@ -1174,12 +1367,16 @@ class _Reader:
                     # pandapower has a generator that is the reference at an angle of zero.
                     self.buses[bus] = self.buses[bus].model_copy(update={"angle_deg": 0.0})
                 self._hold(bus, voltage, "ref" if slack else "pv")
+            solved = results.get(index, {}) if on else {}
             key = self._add_generator(
                 bus,
                 on,
                 _limits(row),
+                row,
                 p_mw=_times(_number(row, "p_mw"), _or(_number(row, "scaling"), 1.0)),
-                q_mvar=_number(results.get(index, {}), "q_mvar") if on else None,
+                q_mvar=_number(solved, "q_mvar")
+                if _given(solved.get("q_mvar"))
+                else _number(row, "q_mvar"),
                 v_set_pu=voltage,
                 q_min_mvar=_number(row, "min_q_mvar"),
                 q_max_mvar=_number(row, "max_q_mvar"),
@@ -1234,6 +1431,9 @@ class _Reader:
         """The units that give a fixed power: static generators and storages."""
         for index, row in self._table("sgen").items():
             bus = self._bus("sgen", index, row["bus"])
+            pair = self._pair(bus) if _given(row.get("tensa_of")) else None
+            if pair is not None and pair[0] == index:
+                continue
             scaling = _or(_number(row, "scaling"), 1.0)
             key = self._inject(
                 bus,
@@ -1290,13 +1490,18 @@ class _Reader:
         op: Row,
     ) -> str:
         voltage = self.held.get(bus)
-        fixed = voltage is not None and not (_flag(row, "controllable") and None not in q_limits)
+        own = self._own_name(row, "gen", bus) is not None
+        if own:
+            # Its set-point is written beside it, whatever another unit holds the bus at.
+            voltage = _number(row, "vm_pu")
+        fixed = not own and voltage is not None and not (_flag(row, "controllable") and None not in q_limits)
         if fixed:
             q_limits = (q_mvar, q_mvar)
         key = self._add_generator(
             bus,
             _flag(row, "in_service"),
             op,
+            row,
             p_mw=p_mw,
             q_mvar=q_mvar,
             v_set_pu=voltage,
@@ -1362,7 +1567,7 @@ class _Reader:
         settings: Row = {}
         for name in self.net:
             value = self.net[name]
-            if name.startswith(("_", "res_")) or name in _HELD or name in _NOT_SETTINGS:
+            if name.startswith(("_", "res_")) or name in HELD_COLUMNS or name in _NOT_SETTINGS:
                 continue
             if hasattr(value, "to_dict") and hasattr(value, "columns"):
                 for index, row in value.to_dict("index").items():
@@ -1396,8 +1601,8 @@ class _Reader:
         columns = {
             table: sorted(
                 {name for held in rows.values() for name in held.get("columns", {})}
-                - _HELD[table]
-                - _WORKED_OUT.get(table, frozenset())
+                - HELD_COLUMNS[table]
+                - WORKED_OUT_COLUMNS.get(table, frozenset())
             )
             for table, rows in self.elements.items()
         }
@@ -1428,6 +1633,7 @@ class _Reader:
         self.read_shunts()
         self.read_injections()
         self.read_costs()
+        self._put_to_earth()
         if self.opened:
             self.notes.append(
                 "An open switch takes a branch off its bus. It stays charged from the other end, "
@@ -1570,4 +1776,4 @@ def read_pandapower_file(path: Path) -> CaseDocument:
     return document.model_copy(update={"source": source})
 
 
-__all__ = ["document_from_network", "read_pandapower_file"]
+__all__ = ["HELD_COLUMNS", "WORKED_OUT_COLUMNS", "document_from_network", "read_pandapower_file"]
