@@ -6,6 +6,16 @@ All notable changes to TENSA are documented here. The format follows [Keep a Cha
 
 ### Added
 - TENSA has a DOI on Zenodo: 10.5281/zenodo.24451319. It covers every version. `CITATION.cff`, the README and the Citing page give it, and the README has a badge for it.
+- Every model ANDES can hold can be added, edited and deleted element by element, 95 of them where there were 36, and with every parameter it has. The list is read off ANDES by `scripts/build_andes_models.py` and shipped as a file, so the server still imports no engine. `GET /topology/schema` gives each parameter's description, default and what a reference names, and the group of each model (`kinds`). The element form and the Inspector keep the parameters that are seldom set behind **More parameters**, the Components palette opens on the common kinds and has the rest under **All models**, and the MCP tool `describe_element` lists the models by group.
+- The topology lists every device of a case. The ones no bucket had (a motor, an area, a DC node, a VSC) are under `others`, and the System bar shows them in a table of their own, **Other models**.
+- A line or a transformer can be added with a rating of its own (`Sn`, `Vn1`, `Vn2`). Its impedance is then on that base, and the form says what it comes to on the system base.
+
+### Changed
+- After a run the topology shows the values of a machine or a controller as the case gives them. It showed them on the system base, so a value read differently from the one typed.
+
+### Fixed
+- A machine out of service (`u` of 0) stays out in every engine and in a saved `.dyr`.
+- A session no longer crashes when a system with another sparsity pattern is solved after a first one (KVXOPT's KLU kept the pattern of the first).
 
 ## [0.7.0] - 2026-11-22
 
