@@ -6,7 +6,7 @@ import ast
 import sys
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
@@ -18,6 +18,7 @@ from tensa.engines.routines import (
     SEQUENCE_CURVES,
     Answer,
     Cell,
+    OptionKind,
     check_options,
     compare_answers,
     finish,
@@ -40,6 +41,8 @@ def test_every_row_is_well_formed() -> None:
         options = [option.name for option in item.options]
         assert len(set(options)) == len(options)
         for option in item.options:
+            # A kind that is not one of these is neither checked nor drawn in the page.
+            assert option.kind in get_args(OptionKind), (item.routine, option.name)
             assert not (option.required and option.default is not None), option.name
             assert (option.kind == "choice") == bool(option.choices)
             assert (option.kind == "rows") == bool(option.columns)
@@ -244,3 +247,8 @@ def test_the_place_of_a_difference_leaves_out_what_a_row_has_no_value_for() -> N
     assert _place(("p_inj", "bus:1", "")) == "p_inj, bus:1"
     assert _place(("branch:1-2-1", None)) == "branch:1-2-1"
     assert _place((0,)) == "0"
+
+
+def test_a_flag_that_is_not_true_or_false_is_refused() -> None:
+    with pytest.raises(ElementValidationError, match="together must be true or false"):
+        check_options(routine("nodal_capacity"), {"together": "no"})

@@ -574,7 +574,7 @@ ROUTINES: tuple[Routine, ...] = (
             Option("kind", "What is added", "choice", default="generation", choices=("generation", "load")),
             Option("buses", "Buses", "keys", elements=("bus",),
                    help="Left out, every bus. Each is an optimization of its own, so name some in a large network."),
-            Option("together", "Add at all the buses together", "boolean", default=False,
+            Option("together", "Add at all the buses together", "flag", default=False,
                    help="Off, each bus is taken by itself with nothing added at the others."),
         ),
         tables=(Table("buses", "Capacity", ("key",), (
