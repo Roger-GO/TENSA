@@ -12,6 +12,7 @@ from typing import Any
 import openpyxl
 import pytest
 
+from tensa.api.routes.analyses import listing_of
 from tensa.engines.analyses import ANALYSES, readiness, workbook_readiness
 from tensa.engines.case_doc import CaseDocument, CostCurveRecord, DynamicRecord
 from tensa.engines.language.fill import FIELDS, field_text, fill
@@ -210,3 +211,15 @@ def test_the_sheet_of_the_analyses_has_the_columns_to_fill_in() -> None:
     assert not opf[0].ready
     said = {(row.sheet, row.column): row.keys for row in opf if row.sheet}
     assert said[("Generator costs", "Upper active limit (MW)")] == {"gen:1-1", "gen:2-1"}
+
+
+def test_a_case_whose_engine_keeps_its_own_edits_is_told_apart() -> None:
+    """The needs are the same there; only the fill is refused, and the listing says so first."""
+    here, there = (listing_of(bare_case(), engine, "opf") for engine in ("andes", "sienna"))
+    assert here.can_fill and here.can_fill_reason is None
+    assert not there.can_fill and "Sienna" in (there.can_fill_reason or "")
+    assert there.analyses == here.analyses
+    # An analysis alone comes with its places, and the whole list with their number.
+    assert here.analyses[0].missing[0].places
+    whole = {row.routine: row for row in listing_of(bare_case(), "andes", None).analyses}
+    assert not whole["opf"].missing[0].places and whole["opf"].missing[0].count == 2
