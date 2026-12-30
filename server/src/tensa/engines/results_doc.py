@@ -192,7 +192,7 @@ class EigenvalueTable(BaseModel):
 
     eigenvalues: list[EigenvalueRow] = Field(
         default_factory=list,
-        description="One row per mode, index-aligned with the source result.",
+        description="One row per mode: the growing ones first, then the least damped.",
     )
 
 
@@ -636,6 +636,8 @@ def eig_document(
         )
         for i, z in enumerate(result.eigenvalues)
     ]
+    # A long table is shortened for an agent, and what it is read for must be what is left.
+    rows.sort(key=lambda row: (row.damping_ratio, -row.re))
     return ResultsDocument(
         tensa_results=1,
         engine=engine,
