@@ -84,7 +84,7 @@ def test_the_load_not_served_is_the_exact_expectation(bench: Bench, mode: str) -
     units = [(_RATES["generator_mttf_h"], _RATES["generator_mttr_h"])] * 3
     circuits = [(_RATES["branch_mttf_h"], _RATES["branch_mttr_h"])] * 2
     exact = _expected(units, _adequacy) if mode == "generation_adequacy" else _expected(units + circuits, _connected)
-    samples = 4000
+    samples = 20000
     options = {"mode": mode, "samples": samples, "seed": 7, **_RATES}
     for engine, tables in bench.run("reliability", options=options).items():
         summary = _study(tables)["summary"]
