@@ -15,7 +15,8 @@ import { Command as CmdkCommand } from 'cmdk';
 
 import { useListWorkspaceFiles } from '@/api/queries';
 import { cn } from '@/lib/cn';
-import { isPrimaryCase, useOpenCase } from '@/lib/openCase';
+import { isPrimaryCase, pairedDynamics, useOpenCase } from '@/lib/openCase';
+import { baseName } from '@/lib/paths';
 import { useCaseStore } from '@/store/case';
 import { useCommandPaletteStore } from '@/store/commandPalette';
 import { useExampleCasesStore } from '@/store/exampleCases';
@@ -29,6 +30,7 @@ export function OpenCasePage() {
   const openExampleCases = useExampleCasesStore((s) => s.openDialog);
 
   const files = (filesQuery.data?.files ?? []).filter(isPrimaryCase);
+  const names = (filesQuery.data?.files ?? []).map((file) => file.name);
 
   return (
     <CmdkCommand
@@ -133,7 +135,7 @@ export function OpenCasePage() {
                   onSelect={() => {
                     // Close first: the load is a request, and its failure is a toast.
                     closePalette();
-                    openCase(file.name);
+                    openCase(file.name, pairedDynamics(file.name, names));
                   }}
                   data-testid={`open-case-item-${file.name}`}
                   className={cn(
@@ -142,7 +144,14 @@ export function OpenCasePage() {
                     'outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]',
                   )}
                 >
-                  <span className="flex-1 truncate font-mono">{file.name}</span>
+                  <span className="flex-1 truncate font-mono">
+                    {file.name}
+                    {pairedDynamics(file.name, names).map((dyr) => (
+                      <span key={dyr} className="text-muted-foreground text-[10px]">
+                        {` with ${baseName(dyr)}`}
+                      </span>
+                    ))}
+                  </span>
                   {file.name === current ? (
                     <span className="text-primary shrink-0 text-[10px]">open now</span>
                   ) : null}

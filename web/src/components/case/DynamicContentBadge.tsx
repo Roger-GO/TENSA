@@ -108,7 +108,7 @@ export function DynamicContentBadge({ compact = false, className }: DynamicConte
       ? 'Reading the case…'
       : state === 'dynamic'
         ? `Dynamic models: ${present.join(', ')}. TDS / EIG available.`
-        : 'No dynamic models. Open the case with a .dyr file to run TDS or EIG.';
+        : 'No dynamic models, so no time domain or eigenvalues. A .raw case takes them from a .dyr file: add one to the workspace and choose it under Dynamic data.';
 
   const tone =
     state === 'dynamic'

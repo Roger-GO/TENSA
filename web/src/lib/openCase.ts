@@ -13,7 +13,7 @@ import type { CaseSelection } from '@/store/case';
 import { useReloadedCaseStore } from '@/store/reloadedCase';
 import { useSessionStore } from '@/store/session';
 import { describeError } from '@/lib/describeError';
-import { baseName } from '@/lib/paths';
+import { baseName, extensionOf } from '@/lib/paths';
 import { sessionReady } from '@/lib/sessionReady';
 import { toast } from '@/lib/toast';
 
@@ -28,6 +28,16 @@ export function isPrimaryCase(file: WorkspaceFile): file is WorkspaceFile & {
   // Sidecar layout files (`<case>.layout.json`) are not loadable; skip.
   if (file.name.endsWith('.layout.json')) return false;
   return true;
+}
+
+/**
+ * The dynamic file a `.raw` belongs with: the `.dyr` of the same name beside it, which is how
+ * PSS/E keeps the two halves of a case. None for any other case, or where there is none.
+ */
+export function pairedDynamics(primary: string, names: readonly string[]): string[] {
+  if (extensionOf(primary).toLowerCase() !== '.raw') return [];
+  const pair = `${primary.slice(0, -'.raw'.length)}.dyr`.toLowerCase();
+  return names.filter((name) => name.toLowerCase() === pair).slice(0, 1);
 }
 
 /** One notice at a time: a second case opened replaces the first one's. */
@@ -103,16 +113,18 @@ export interface OpenCase {
  *      of view in the list the row was clicked in, so nothing else on screen
  *      says the click took.
  *
- * A click on a file in the saved-cases list or the palette passes no addfiles, so
- * a `.raw` opens without its `.dyr`; a recent case, or files dropped together,
- * pass the dynamic files the case was opened with.
+ * The saved-cases list and the palette open a `.raw` with the `.dyr` of its name
+ * (`pairedDynamics`); a recent case, or files dropped together, pass the dynamic
+ * files the case was opened with, and the card of the open case has a choice of
+ * another one or of none. A pair that cannot be loaded is offered without its
+ * dynamic file: an engine may not have one of its models.
  */
 export function useOpenCase(): OpenCase {
   const setCase = useCaseStore((s) => s.setCase);
   const loadCase = useLoadCase();
 
   const openCase = useCallback(
-    (fileName: string, addfileNames: readonly string[] = []) => {
+    function open(fileName: string, addfileNames: readonly string[] = []): void {
       let primary: WorkspacePath;
       let addfiles: WorkspacePath[];
       try {
@@ -143,13 +155,24 @@ export function useOpenCase(): OpenCase {
           .then(
             () => {
               setCase({ primaryPath: primary, addfiles });
-              toast.success(`Opened ${baseName(primary)}`, {
+              const beside = addfiles.map(baseName).join(', ');
+              toast.success(`Opened ${baseName(primary)}${beside ? ` with ${beside}` : ''}`, {
                 id: OPENED_TOAST_ID,
                 description: 'It is the loaded case now, named at the top of the Project tab.',
               });
             },
             (err: unknown) => {
-              toast.error(`Load failed: ${describeError(err)}`);
+              const message = `Load failed: ${describeError(err)}`;
+              if (addfiles.length === 0) {
+                toast.error(message);
+                return;
+              }
+              toast.error(message, {
+                action: {
+                  label: 'Open without dynamics',
+                  onClick: () => open(primary, []),
+                },
+              });
             },
           );
       const failed = (err: unknown): void => {

@@ -223,7 +223,10 @@ export function SaveSystemDialog({
               id: SAVED_COPY_TOAST_ID,
               description: stillEditing(openPath),
               duration: 15_000,
-              action: { label: OPEN_THE_COPY, onClick: () => openCase(copy) },
+              action: {
+                label: OPEN_THE_COPY,
+                onClick: () => openCase(copy, resp.dyr_filename ? [resp.dyr_filename] : []),
+              },
             });
           }
           const lost = resp.dyr_notes ?? [];

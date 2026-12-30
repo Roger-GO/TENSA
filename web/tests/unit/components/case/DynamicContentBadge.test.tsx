@@ -74,7 +74,7 @@ describe('<DynamicContentBadge />', () => {
     const badge = screen.getByTestId('dynamic-content-badge');
     expect(badge).toHaveAttribute('data-state', 'static-only');
     expect(badge).toHaveTextContent(/static-only/i);
-    expect(badge.getAttribute('aria-label')).toMatch(/open the case with a \.dyr file/i);
+    expect(badge.getAttribute('aria-label')).toMatch(/choose it under Dynamic data/);
   });
 
   it('reads as dynamic when a GENROU/GENCLS machine is present even with no controllers', () => {

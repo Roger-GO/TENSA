@@ -8,15 +8,16 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { DynamicContentBadge } from './DynamicContentBadge';
+import { DynamicFileSelect } from './DynamicFileSelect';
 import { AddElementButton } from '@/components/elements/AddElementButton';
 import { useCaseStore } from '@/store/case';
 import { useSessionStore } from '@/store/session';
 import { usePflowStore } from '@/store/pflow';
 import { useLayoutStore } from '@/store/layout';
 import { useExampleCasesStore } from '@/store/exampleCases';
-import { useDeleteSession } from '@/api/queries';
+import { useDeleteSession, useListWorkspaceFiles } from '@/api/queries';
 import { cn } from '@/lib/cn';
-import { useOpenCase } from '@/lib/openCase';
+import { pairedDynamics, useOpenCase } from '@/lib/openCase';
 import { baseName } from '@/lib/paths';
 import { requestResetRun } from '@/lib/resetRunRequest';
 import { useAddComponent } from '@/lib/useAddComponent';
@@ -38,7 +39,7 @@ const ChangeCaseConfirmDialog = lazyNamed(
  *   `WorkspaceFilePicker`. The picker creates a session lazily and
  *   wires the case-load mutation.
  * - **Case loaded** (`case.selection !== null`): renders a summary card
- *   with the case name, how many buses it has, addfiles, topology state
+ *   with the case name, how many buses it has, its dynamic data, topology state
  *   badge, a "Change case" button and an "Add element" button. Change case opens
  *   `ChangeCaseConfirmDialog` (R18: this is the appropriate use of a
  *   modal — destructive confirmation). Add element opens the Add element
@@ -96,6 +97,7 @@ function SummaryCard({ selection, topology, pflowRunning, onChangeCase }: Summar
   // The copy Save system as wrote, while this is still the case it was made of.
   const savedCopy = useCaseStore((s) => s.savedCopy);
   const { openCase, isPending: opening } = useOpenCase();
+  const filesQuery = useListWorkspaceFiles();
   // A case opened from a row far down the Project tab leaves this card, which
   // is the one place that names the loaded case, scrolled out of view.
   const header = useRef<HTMLDivElement>(null);
@@ -143,7 +145,15 @@ function SummaryCard({ selection, topology, pflowRunning, onChangeCase }: Summar
               variant="outline"
               size="sm"
               disabled={opening}
-              onClick={() => openCase(savedCopy)}
+              onClick={() =>
+                openCase(
+                  savedCopy,
+                  pairedDynamics(
+                    savedCopy,
+                    (filesQuery.data?.files ?? []).map((f) => f.name),
+                  ),
+                )
+              }
               data-testid="case-nav-open-saved-copy"
               className="h-6 max-w-full px-2 text-[11px]"
             >
@@ -151,9 +161,9 @@ function SummaryCard({ selection, topology, pflowRunning, onChangeCase }: Summar
             </Button>
           </div>
         ) : null}
-        {selection.addfiles.length > 0 ? (
+        {selection.addfiles.length > 1 ? (
           <div className="flex flex-col gap-0.5">
-            <p className="text-muted-foreground text-xs">Addfiles</p>
+            <p className="text-muted-foreground text-xs">Dynamic data</p>
             <ul className="text-foreground flex flex-col gap-0.5 font-mono text-xs">
               {selection.addfiles.map((p) => (
                 <li key={p} className="truncate">
@@ -162,7 +172,9 @@ function SummaryCard({ selection, topology, pflowRunning, onChangeCase }: Summar
               ))}
             </ul>
           </div>
-        ) : null}
+        ) : (
+          <DynamicFileSelect selection={selection} disabled={pflowRunning} />
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">

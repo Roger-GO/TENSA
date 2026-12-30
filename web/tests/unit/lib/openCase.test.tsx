@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 
-import { isPrimaryCase, useOpenCase } from '@/lib/openCase';
+import { isPrimaryCase, pairedDynamics, useOpenCase } from '@/lib/openCase';
 import { toast } from '@/lib/toast';
 import { useCaseStore } from '@/store/case';
 import { useReloadedCaseStore } from '@/store/reloadedCase';
@@ -53,7 +53,32 @@ describe('isPrimaryCase', () => {
   });
 });
 
+describe('pairedDynamics', () => {
+  it('finds the .dyr of the same name in the same folder, whatever the case of the letters', () => {
+    const names = ['a/kundur.dyr', 'kundur_full.dyr', 'KUNDUR.DYR', 'kundur.raw'];
+    expect(pairedDynamics('kundur.raw', names)).toEqual(['KUNDUR.DYR']);
+    expect(pairedDynamics('a/kundur.RAW', names)).toEqual(['a/kundur.dyr']);
+    expect(pairedDynamics('other.raw', names)).toEqual([]);
+    expect(pairedDynamics('kundur.m', names)).toEqual([]);
+  });
+});
+
 describe('useOpenCase', () => {
+  it('offers a pair that cannot be loaded without its dynamic file', async () => {
+    const error = vi.spyOn(toast, 'error').mockReturnValue('id');
+    mutateAsync.mockRejectedValueOnce(new Error('no EXDC2'));
+    const { result } = renderHook(() => useOpenCase());
+    result.current.openCase('k.raw', ['k.dyr']);
+    await waitFor(() => expect(error).toHaveBeenCalled());
+    const action = error.mock.calls[0]?.[1]?.action as { onClick: () => void };
+    act(() => action.onClick());
+    await waitFor(() =>
+      expect(mutateAsync.mock.calls[1]?.[0]).toMatchObject({
+        request: { primary_path: 'k.raw', addfiles: null },
+      }),
+    );
+  });
+
   it('loads the file with no addfiles, and records the case once it has loaded', async () => {
     let finish: (value: unknown) => void = () => {};
     mutateAsync.mockReturnValue(new Promise((resolve) => (finish = resolve)));

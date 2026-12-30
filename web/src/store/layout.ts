@@ -322,7 +322,6 @@ export const useLayoutStore = create<LayoutState>()(
         activityPanelCollapsed: state.activityPanelCollapsed,
         selectedJobId: state.selectedJobId,
         historyKindFilter: state.historyKindFilter,
-        resultsViewActive: state.resultsViewActive,
         sldSnapToGrid: state.sldSnapToGrid,
         drawerLoweredForDiagram: state.drawerLoweredForDiagram,
       }),
@@ -395,7 +394,8 @@ function readPersistedLayout(persisted: unknown): Partial<LayoutState> {
       typeof value.historyKindFilter === 'string'
         ? (value.historyKindFilter as HistoryKindFilter)
         : DEFAULT_LAYOUT.historyKindFilter,
-    resultsViewActive: bool(value.resultsViewActive, DEFAULT_LAYOUT.resultsViewActive),
+    // Whatever an earlier visit left: a page opens on the diagram, never on results it has not.
+    resultsViewActive: false,
     sldSnapToGrid: bool(value.sldSnapToGrid, DEFAULT_LAYOUT.sldSnapToGrid),
     drawerLoweredForDiagram: bool(
       value.drawerLoweredForDiagram,
