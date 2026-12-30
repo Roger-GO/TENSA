@@ -23,24 +23,13 @@ from tensa.engines.pandapower.network import build_network, follow_the_case
 from tensa.engines.pandapower.read import document_from_network, read_pandapower_file
 from tensa.engines.pandapower.runtime import pandapower_runtime
 from tensa.engines.pandapower.write import network_for_file
-from tests._varied import branch_ends, left_over, varied_document
+from tests._varied import branch_ends, left_over, solved, varied_document
 
 SEEDS = range(14)
 #: Per unit: a solution is held to this, against the 1e-8 asked for.
 _CLOSE = 1e-9
 
 BUILDS = ["buses", "lines", "transformers", "generators", "loads", "shunts"]
-
-
-def _solve(net: Any) -> dict[int, complex]:
-    import pandapower as pp
-
-    pp.runpp(net, calculate_voltage_angles=True, tolerance_mva=1e-11, numba=False)
-    found = net.res_bus
-    return {
-        int(number): cmath.rect(found.vm_pu[number], math.radians(found.va_degree[number]))
-        for number in found.index
-    }
 
 
 class _Session:
@@ -100,7 +89,7 @@ def _case(**parts: Any) -> CaseDocument:
 def test_the_solution_is_that_of_the_case(seed: int) -> None:
     document = varied_document(seed)
     built = build_network(document)
-    voltages = _solve(built.net)
+    voltages = solved(built.net)
     assert left_over(document, voltages) < _CLOSE
 
     result = pflow_result(built)
@@ -150,7 +139,7 @@ def test_the_solution_is_that_of_the_case(seed: int) -> None:
 def test_a_file_solves_as_the_case_and_reads_back_as_it(seed: int, tmp_path: Path) -> None:
     document = varied_document(seed)
     net, back, _notes = _written(document, tmp_path)
-    voltages = _solve(net)
+    voltages = solved(net)
     assert left_over(document, voltages) < _CLOSE
     assert left_over(back, voltages) < _CLOSE
 
@@ -203,7 +192,7 @@ def test_loads_that_differ_beside_a_unit_that_gives_more_than_they_take(tmp_path
     unit = {"key": "gen:2-1", "bus": 2, "id": "1", "p_mw": 11.0, "q_mvar": 2.5, "in_service": True}
     document = _case(loads=loads, generators=[*_case().model_dump(by_alias=True)["generators"], unit])
     built = build_network(document)
-    voltages = _solve(built.net)
+    voltages = solved(built.net)
     assert abs(voltages[2]) != pytest.approx(1.0, abs=1e-3)
     assert left_over(document, voltages) < _CLOSE
     result = pflow_result(built)
@@ -216,11 +205,11 @@ def test_loads_that_differ_beside_a_unit_that_gives_more_than_they_take(tmp_path
     changed = document.model_copy(
         update={"loads": [load.model_copy(update={"p_mw": (load.p_mw or 0.0) / 2.0}) for load in document.loads]}
     )
-    assert left_over(changed, _solve(built.net)) < _CLOSE
+    assert left_over(changed, solved(built.net)) < _CLOSE
 
     net, back, notes = _written(document, tmp_path)
-    assert left_over(document, _solve(net)) < _CLOSE
-    assert left_over(back, _solve(net)) < _CLOSE
+    assert left_over(document, solved(net)) < _CLOSE
+    assert left_over(back, solved(net)) < _CLOSE
     assert [unit.key for unit in back.generators] == ["gen:1-1", "gen:2-1"]
     assert back.shunts == []
     assert any("cancel at 1 pu" in note for note in notes)
@@ -237,7 +226,7 @@ def test_an_outage_takes_what_a_branch_has_to_earth_with_it() -> None:
     without = document.model_copy(
         update={"lines": [document.lines[0], document.lines[1].model_copy(update={"in_service": False})]}
     )
-    voltages = _solve(built.net)
+    voltages = solved(built.net)
     assert left_over(without, voltages) < _CLOSE
     assert left_over(document, voltages) > 1e-3
 
@@ -256,7 +245,7 @@ def test_what_a_branch_loses_to_earth_is_no_part_of_a_dc_power_flow() -> None:
 def test_the_angle_a_reference_holds_is_its_own_where_it_has_one() -> None:
     units = _case().model_dump(by_alias=True)["generators"]
     document = _case(generators=[units[0] | {"angle_set_deg": -12.0}])
-    angle = math.degrees(cmath.phase(_solve(build_network(document).net)[1]))
+    angle = math.degrees(cmath.phase(solved(build_network(document).net)[1]))
     assert angle == pytest.approx(-12.0)
 
 
@@ -278,7 +267,7 @@ def test_units_of_a_bus_that_disagree_and_a_unit_that_controls_another_bus() -> 
     ]
     units[0]["regulated_bus"] = 1
     built = build_network(_case(buses=held, generators=[*base["generators"], *units]))
-    assert abs(_solve(built.net)[2]) == pytest.approx(1.01)
+    assert abs(solved(built.net)[2]) == pytest.approx(1.01)
     assert len(built.notes) == 2
     assert "controls the voltage of bus 1" in built.notes[0]
     assert "gen:2-2 is set to 1.03 pu" in built.notes[1]
@@ -289,7 +278,7 @@ def test_the_plain_view_does_not_count_equal_ends_twice() -> None:
     document = _case(lines=[lines[0] | {"more": {"b1": 0.03, "b2": 0.03, "g": 0.01}}])
     plain = plain_document(document)
     assert plain.lines[0].b_pu == pytest.approx(0.08)
-    assert left_over(document, _solve(build_network(plain).net)) < _CLOSE
+    assert left_over(document, solved(build_network(plain).net)) < _CLOSE
     # Its note that a conductance is left out is not true of pandapower.
     assert any(note.startswith(EARTH_NOTE) for note in plain.notes)
     assert _Session(plain).loaded["notes"] == [note for note in plain.notes if not note.startswith(EARTH_NOTE)]
@@ -356,7 +345,7 @@ def test_a_battery_that_holds_no_voltage_is_a_storage(tmp_path: Path) -> None:
     assert (row.p_mw, row.q_mvar, row.min_p_mw, row.max_p_mw) == (-3.0, -0.5, -8.0, 6.0)
     assert (row.max_e_mwh, row.soc_percent, row.min_e_mwh) == (20.0, pytest.approx(40.0), 2.0)
     assert net.sgen.empty
-    assert left_over(document, _solve(net)) < _CLOSE
+    assert left_over(document, solved(net)) < _CLOSE
     found = _by_key(back, "generators")["gen:2-B"]
     assert (found.p_mw, found.q_min_mvar, found.q_max_mvar) == (3.0, -2.0, 4.0)
     assert (found.op.p_min_mw, found.op.p_max_mw, found.op.cost.coefficients) == (-6.0, 8.0, [5.0, 0.0])
@@ -374,7 +363,7 @@ def test_a_switched_shunt_keeps_its_steps(tmp_path: Path) -> None:
     row = net.shunt.iloc[0]
     assert (row.step, row.max_step, bool(row.step_dependency_table)) == (2, 3, True)
     assert net.shunt_characteristic_table.q_mvar.tolist() == pytest.approx([-4.0, -10.0, -16.0, -26.0])
-    assert left_over(plain, _solve(net)) < _CLOSE
+    assert left_over(plain, solved(net)) < _CLOSE
     assert _by_key(back, "shunts")["shunt:2-1"].b_mvar == pytest.approx(16.0)
     assert any("shunt:2-1 have their steps" in note for note in notes)
     assert not any("devices of the case: ShuntSw" in note for note in notes)
@@ -432,7 +421,7 @@ def test_columns_of_a_pandapower_network_go_back_into_its_file(tmp_path: Path) -
     net.line["note"] = ["old", "new"]
     pp.create_storage(net, 2, p_mw=0.1, max_e_mwh=2.0, soc_percent=55.0)
     pp.create_load(net, 2, p_mw=0.3, q_mvar=0.1)
-    want = _solve(net)
+    want = solved(net)
     document = document_from_network(net, "cables")
     again, back, _notes = _written(document, tmp_path)
     assert again.line.length_km.tolist() == [3.5, 2.0]
@@ -440,6 +429,6 @@ def test_columns_of_a_pandapower_network_go_back_into_its_file(tmp_path: Path) -
     assert again.line.std_type.tolist() == net.line.std_type.tolist()
     assert again.line.note.tolist() == ["old", "new"]
     assert (again.storage.max_e_mwh[0], again.storage.soc_percent[0]) == (2.0, 55.0)
-    for number, voltage in _solve(again).items():
+    for number, voltage in solved(again).items():
         assert voltage == pytest.approx(want[number], abs=1e-9)
     assert [unit.p_mw for unit in back.generators][1] == pytest.approx(-0.1)

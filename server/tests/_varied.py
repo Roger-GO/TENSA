@@ -278,3 +278,15 @@ def left_over(document: CaseDocument, voltages: Mapping[int, complex]) -> float:
             errors.append(cmath.phase(voltages[number] * cmath.exp(-1j * math.radians(angle))))
         worst = max(worst, *map(abs, errors))
     return worst
+
+
+def solved(net: Any) -> dict[int, complex]:
+    """The voltages of a pandapower network by bus number, from pandapower's own power flow."""
+    import pandapower as pp
+
+    pp.runpp(net, calculate_voltage_angles=True, tolerance_mva=1e-11, numba=False)
+    found = net.res_bus
+    return {
+        int(number): cmath.rect(found.vm_pu[number], math.radians(found.va_degree[number]))
+        for number in found.index
+    }
