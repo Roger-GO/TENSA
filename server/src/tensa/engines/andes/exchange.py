@@ -127,11 +127,12 @@ def export_exchange(wrapper: Wrapper, directory: str) -> dict[str, Any]:
     system = wrapper._build_system(wrapper._edit_log)  # noqa: SLF001
     dyr_path = target / "exchange.dyr"
     report = write_dyr(system, dyr_path, **names_for_dyr(wrapper, document))
-    notes.extend(
+    dynamics_notes = [
         f"{skipped.model} {skipped.idx} has no PSS/E reader entry and was not written"
         for skipped in report.skipped
-    )
-    notes.extend(report.notes)
+    ]
+    dynamics_notes.extend(report.notes)
+    notes.extend(dynamics_notes)
     dyr_bytes = dyr_path.read_bytes()
     dyr: Path | None = dyr_path if report.records else None
     if dyr is None:
@@ -175,6 +176,7 @@ def export_exchange(wrapper: Wrapper, directory: str) -> dict[str, Any]:
         fingerprint=fingerprint(document, dyr_bytes),
         notes=notes,
         matpower_notes=matpower_notes,
+        dynamics_notes=dynamics_notes,
         case_path=str(case_path) if case_path is not None else None,
         acting=acting,
         acting_notes=acting_notes,

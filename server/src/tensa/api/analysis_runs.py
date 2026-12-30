@@ -936,7 +936,8 @@ async def _document_for_run(
     if request.routine == "matrices":
         return matrix_document(payload, engine=block, study=study), notes
     # A study keeps its notes in its table too.
-    payload = {**payload, "notes": notes_of_a_run(payload.get("notes") or [])}
+    unused = _notes_not_its_own(request.routine, exchange)
+    payload = {**payload, "notes": notes_of_a_run(payload.get("notes") or [], unused)}
     return study_document(payload, engine=block, study=study), notes
 
 
@@ -1013,14 +1014,21 @@ def _problem(exc: Exception) -> dict[str, Any]:
     }
 
 
-def notes_of_a_run(notes: Iterable[str]) -> list[str]:
+def _notes_not_its_own(routine: str, exchange: Mapping[str, Any]) -> list[str]:
+    """The notes on how the dynamic models were written, for an analysis that uses none."""
+    if "dynamics" in analysis(routine).needs:
+        return []
+    return [str(note) for note in exchange.get("dynamics_notes", [])]
+
+
+def notes_of_a_run(notes: Iterable[str], unused: Iterable[str] = ()) -> list[str]:
     """``notes``, each once, without what a file of the exchange has no place for.
 
     An engine is given the rest beside that file: the dynamics in the ``.dyr``, the costs in
     the ``.m``, the ids in the document, the events and the series in the request. Its result
-    has lost none of it.
+    has lost none of it. ``unused`` are the notes on what this analysis does not read.
     """
-    beside = {*RAW_HOLDS_NO.values(), *MATPOWER_HOLDS_NO.values()}
+    beside = {*RAW_HOLDS_NO.values(), *MATPOWER_HOLDS_NO.values(), *unused}
     return [note for note in dict.fromkeys(notes) if note not in beside]
 
 
@@ -1085,7 +1093,7 @@ async def run_on_engine(
         seconds=time.monotonic() - started,
         document=document,
         problem=problem,
-        notes=notes_of_a_run(notes),
+        notes=notes_of_a_run(notes, _notes_not_its_own(request.routine, exchange)),
         model_notes=models,
     )
 

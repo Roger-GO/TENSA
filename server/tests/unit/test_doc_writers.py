@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tensa.api.analysis_runs import notes_of_a_run
+from tensa.api.analysis_runs import _notes_not_its_own, notes_of_a_run
 from tensa.engines.case_doc import (
     BusRecord,
     CaseDocument,
@@ -300,3 +300,10 @@ def test_the_angle_limits_of_a_case_go_with_it(tmp_path: Path) -> None:
     ]
     notes = write_raw_document(document, tmp_path / "written.raw")
     assert any("angle across a branch" in note for note in notes)
+
+
+def test_a_note_on_the_dynamic_models_comes_only_with_an_analysis_that_uses_them() -> None:
+    exchange = {"dynamics_notes": ["TGOV1N was written as TGOV1"]}
+    said = ["no rating", "TGOV1N was written as TGOV1"]
+    for routine, notes in (("tds", said), ("ring_down", said), ("short_circuit", ["no rating"])):
+        assert notes_of_a_run(said, _notes_not_its_own(routine, exchange)) == notes, routine

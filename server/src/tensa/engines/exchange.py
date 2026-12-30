@@ -27,7 +27,8 @@ class Exchange:
     disturbance of the study document. ``acting_notes`` names what is not in it.
     Neither counts for ``fingerprint``, since no engine loads them with the case.
     ``notes`` is what the ``.raw`` and the ``.dyr`` do not hold of the case and
-    ``matpower_notes`` what the ``.m`` does not. ``case_path`` is the file the open
+    ``matpower_notes`` what the ``.m`` does not. ``dynamics_notes`` are those of ``notes``
+    about the dynamic models, which mean nothing to an analysis that uses none. ``case_path`` is the file the open
     case was read from.
     """
 
@@ -41,6 +42,7 @@ class Exchange:
     acting: list[dict[str, Any]] = field(default_factory=list)
     acting_notes: list[str] = field(default_factory=list)
     matpower_notes: list[str] = field(default_factory=list)
+    dynamics_notes: list[str] = field(default_factory=list)
     case_path: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
