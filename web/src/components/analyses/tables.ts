@@ -253,15 +253,18 @@ export function resultTables(
       {
         id: 'modes',
         label: 'Modes',
-        rows: (eig.eigenvalues ?? []).map((mode, index) => ({
-          id: String(index),
-          key: String(index),
-          re: mode.re,
-          im: mode.im,
-          frequency_hz: mode.frequency_hz,
-          damping_pct: mode.damping_ratio * 100,
-          stability: mode.re > 0 ? 'Positive real part' : '',
-        })),
+        // The modes to look at come first: the growing ones, then the least damped.
+        rows: (eig.eigenvalues ?? [])
+          .map((mode, index) => ({
+            id: String(index),
+            key: String(index),
+            re: mode.re,
+            im: mode.im,
+            frequency_hz: mode.frequency_hz,
+            damping_pct: mode.damping_ratio * 100,
+            stability: mode.re > 0 ? 'Positive real part' : '',
+          }))
+          .sort((a, b) => a.damping_pct - b.damping_pct || b.re - a.re),
         columns: [
           { ...KEY, label: 'Mode', minWidth: 64 },
           number('re', 'Real (1/s)'),
@@ -303,9 +306,31 @@ export function resultTables(
   return null;
 }
 
+/** Whether a mode grows, and which one is the least damped. */
+function modesInWords(modes: { re: number; im: number; damping_ratio: number }[]): string[] {
+  if (modes.length === 0) return [];
+  const growing = modes.filter((mode) => mode.re > 0).length;
+  const lines = [
+    growing === 0
+      ? `None of the ${modes.length} modes has a positive real part.`
+      : `${growing} of the ${modes.length} modes ${growing === 1 ? 'has' : 'have'} a positive real part: the system is unstable at this operating point.`,
+  ];
+  const [least] = modes
+    .filter((mode) => mode.im !== 0)
+    .sort((a, b) => a.damping_ratio - b.damping_ratio);
+  if (least !== undefined) {
+    const hertz = Math.abs(least.im) / (2 * Math.PI);
+    lines.push(
+      `Least damped oscillation: ${hertz.toFixed(3)} Hz with a damping of ${(least.damping_ratio * 100).toFixed(1)} %.`,
+    );
+  }
+  return lines;
+}
+
 /** What a built-in analysis says of itself beside its tables. */
 export function resultLines(document: AnalysisDocument): string[] {
-  const { opf, short_circuit } = document.tables ?? {};
+  const { eig, opf, short_circuit } = document.tables ?? {};
+  if (eig != null) return modesInWords(eig.eigenvalues ?? []);
   if (opf != null) {
     const cost = opf.objective_usd_h;
     return [

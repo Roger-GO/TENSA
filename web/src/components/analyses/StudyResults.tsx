@@ -5,6 +5,7 @@ import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
 import { selectKeyedElement, type KeyedElement } from '@/lib/elementKeys';
 import { useElementsByKey } from '@/lib/useElementsByKey';
 import { KeyText } from './ElementLink';
+import { ONE_OF_TABLES } from './plotStyle';
 import { StudyPlot } from './StudyPlot';
 import { inFormWords } from './wording';
 import { columnLabel, studyShape, valueText } from './study';
@@ -81,7 +82,7 @@ function StudyTableView({
         filterable
         copyable
         exportPanel={testId}
-        className="max-h-80"
+        className={ONE_OF_TABLES}
         {...(namesElements
           ? {
               selectedRowId: picked,

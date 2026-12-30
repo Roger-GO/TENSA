@@ -290,6 +290,7 @@
   ]
  ],
  "voltage_limits": {},
+ "angle_limits": [],
  "generator_ops": [],
  "notes": []
 }

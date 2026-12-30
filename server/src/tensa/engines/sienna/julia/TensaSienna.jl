@@ -110,8 +110,17 @@ _first_line(text::AbstractString) = String(strip(first(split(strip(text), '\n'))
 # .dyr records
 # ---------------------------------------------------------------------------
 
+# The models PowerSystems reads and PowerSimulationsDynamics has no equations for. A
+# simulation of a System that holds one fails as it is built, with a MethodError, so their
+# records are left out like those PowerSystems does not read. `dyr_models.py` has the same
+# list, and a test holds both to the methods of the installed package.
+const UNSIMULATED = Set([
+    "IEEET1", "ESDC1A", "ESDC2A", "ESAC6A", "ESAC8B", "EXAC1A", "EXAC2", "EXPIC1", "ESST4B",
+    "GGOV1", "IEEEG1",
+])
+
 """
-    _sanitized_dyr(dyr_file, out_dir) -> (path, events, records, unreadable)
+    _sanitized_dyr(dyr_file, out_dir) -> (path, events, records, left_out)
 
 Read a `.dyr` file the way PowerSystems' parser does (records end at `/`,
 quotes are removed, commas separate like blanks) and write a copy into
@@ -119,9 +128,10 @@ quotes are removed, commas separate like blanks) and write a copy into
 values... /`. Everything else (ANDES's event records such as `Line 'Toggle'
 Line_8 2.0 /`, and text after the last `/`) is left out of the copy and
 returned whitespace-collapsed as `events`. A record that starts like a device
-record but has a value that is not a number is left out too and returned in
-`unreadable`, since PowerSystems' parser would fail on it. `records` holds
-`(bus, model, id)` of every device record in the copy. The user's file is
+record but has a value that is not a number is left out too, since PowerSystems'
+parser would fail on it, and so is one of a model of `UNSIMULATED`; both are returned
+in `left_out`, each with why. `records` holds
+`(bus, model, id)` of every device record in the copy and of those of `UNSIMULATED`. The user's file is
 only read.
 """
 function _sanitized_dyr(dyr_file::AbstractString, out_dir::AbstractString)
@@ -130,7 +140,7 @@ function _sanitized_dyr(dyr_file::AbstractString, out_dir::AbstractString)
     kept = IOBuffer()
     events = String[]
     records = Tuple{Int, String, String}[]
-    unreadable = Tuple{Int, String, String}[]
+    left_out = Tuple{Int, String, String, String}[]
     for (i, piece) in enumerate(pieces)
         body = strip(piece)
         isempty(body) && continue
@@ -149,7 +159,14 @@ function _sanitized_dyr(dyr_file::AbstractString, out_dir::AbstractString)
         model = String(tokens[2])
         id = String(tokens[3])
         if any(tryparse(Float64, t) === nothing for t in tokens[4:end])
-            push!(unreadable, (bus, model, id))
+            why = "the record has a value that is not a number; PowerSystems cannot read it"
+            push!(left_out, (bus, model, id, why))
+            continue
+        end
+        if model in UNSIMULATED
+            push!(records, (bus, model, id))
+            why = "PowerSimulationsDynamics has no equations for $(model)"
+            push!(left_out, (bus, model, id, why))
             continue
         end
         push!(records, (bus, model, id))
@@ -158,7 +175,7 @@ function _sanitized_dyr(dyr_file::AbstractString, out_dir::AbstractString)
     mkpath(out_dir)
     path = joinpath(out_dir, "tensa-" * basename(dyr_file))
     write(path, String(take!(kept)), "\n")
-    return path, events, records, unreadable
+    return path, events, records, left_out
 end
 
 # PowerSystems writes "EXDC2 at bus 3, id 1, not supported in PowerSystems.jl.
@@ -491,11 +508,11 @@ function load_case(
     records = Tuple{Int, String, String}[]
     sanitized = nothing
     if dyr !== nothing
-        sanitized, events, records, unreadable = _sanitized_dyr(dyr, scratch)
+        sanitized, events, records, left_out = _sanitized_dyr(dyr, scratch)
         for (bus, model, id) in records
             push!(dyr_records, Dict{String, Any}("bus" => bus, "model" => model, "id" => id))
         end
-        for (bus, model, id) in unreadable
+        for (bus, model, id, why) in left_out
             push!(
                 unsupported,
                 Dict{String, Any}(
@@ -503,7 +520,7 @@ function load_case(
                     "model" => model,
                     "id" => id,
                     "handling" => "dropped",
-                    "reason" => "the record has a value that is not a number; PowerSystems cannot read it",
+                    "reason" => why,
                 ),
             )
         end

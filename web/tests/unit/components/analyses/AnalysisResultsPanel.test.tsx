@@ -120,6 +120,27 @@ describe('AnalysisResultsPanel', () => {
     );
   });
 
+  it('opens on an engine that has an answer, and stays on it as others answer', () => {
+    const failed = {
+      ...outcome('andes'),
+      ran: false,
+      document: null,
+      problem: { detail: 'No.' },
+    } as ReturnType<typeof outcome>;
+    const first = { ...runWith([failed]), waiting: ['sienna', 'veragrid'] };
+    seed(first);
+    render(<AnalysisResultsPanel />);
+    const active = () =>
+      screen
+        .getAllByRole('tab')
+        .filter((tab) => tab.getAttribute('data-state') === 'active')
+        .map((tab) => tab.getAttribute('data-testid'));
+    act(() => seed({ ...first, ...runWith([failed, outcome('veragrid')]) }));
+    expect(active()).toEqual(['analysis-engine-tab-veragrid']);
+    act(() => seed({ ...first, ...runWith([failed, outcome('sienna'), outcome('veragrid')]) }));
+    expect(active()).toEqual(['analysis-engine-tab-veragrid']);
+  });
+
   it('shows the run header, stale warning, tables in degrees, and Run again', () => {
     const run = runWith([outcome('andes')]);
     run.stale = true;

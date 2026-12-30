@@ -1,10 +1,11 @@
-"""The dynamic models of a PSS/E ``.dyr`` file that PowerSystems reads, by their PSS/E names.
+"""The dynamic models of a PSS/E ``.dyr`` file that Sienna can simulate, by their PSS/E names.
 
-PowerSystems skips a record of any other model. Julia says which when a case is loaded, and
-that takes the minute or more Julia needs to start, so what a case holds that Sienna does not
-have is looked up here first. The list is that of the PowerSystems release of the shipped
-Manifest (its ``psse_dynamic_mapping.yaml``), and a test that starts Julia holds it to that
-file. A record can still be refused by Julia for another reason, such as naming no generator.
+PowerSystems skips a record of a model it does not have, and PowerSimulationsDynamics has no
+equations for some of those PowerSystems reads (``UNSIMULATED`` in ``TensaSienna.jl``). Julia
+says which when a case is loaded, and that takes the minute or more Julia needs to start, so
+what a case holds that Sienna does not have is looked up here first. The list is that of the
+releases of the shipped Manifest, and a test that starts Julia holds it to them. A record can
+still be refused by Julia for another reason, such as naming no generator.
 """
 
 from __future__ import annotations
@@ -18,10 +19,9 @@ DYR_MODELS: Final = frozenset(
         # Machines
         "GENROU", "GENSAL", "GENROE", "GENSAE", "GENCLS",
         # Exciters
-        "IEEET1", "ESDC1A", "ESDC2A", "ESAC1A", "ESAC6A", "ESAC8B", "EXAC1", "EXAC1A", "EXAC2",
-        "EXPIC1", "ESST1A", "ESST4B", "EXST1", "SCRX", "SEXS", "ST6B", "ST8C",
+        "ESAC1A", "ESST1A", "EXAC1", "EXST1", "SCRX", "SEXS", "ST6B", "ST8C",
         # Governors
-        "GAST", "GGOV1", "HYGOV", "IEEEG1", "TGOV1", "TGOV1DU", "DEGOV1", "PIDGOV", "WPIDHY",
+        "GAST", "HYGOV", "TGOV1", "TGOV1DU", "DEGOV1", "PIDGOV", "WPIDHY",
         # Stabilisers
         "IEEEST", "STAB1",
         # Inverters

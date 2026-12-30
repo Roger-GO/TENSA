@@ -91,7 +91,10 @@ import {
 const VIRTUALIZE_THRESHOLD = 50;
 const NO_PENDING: ReadonlySet<string> = new Set();
 const ROW_HEIGHT = 28;
-const VIRTUAL_VIEWPORT_HEIGHT = 480;
+/** How high a windowed table is taken to be until it has been measured. */
+const FIRST_VIEWPORT_HEIGHT = 480;
+/** The most a windowed table takes in a container that sets it no height. */
+const MOST_VIEWPORT_HEIGHT = 'max(480px, 90vh)';
 
 export type SortDirection = 'asc' | 'desc' | 'none';
 
@@ -994,6 +997,8 @@ export function DataGrid<Row>({
       ? columns.reduce((sum, col) => sum + (col.width ?? col.minWidth ?? 0), 0)
       : undefined;
 
+  const useVirtualization = sortedRows.length > VIRTUALIZE_THRESHOLD;
+
   const frame = (body: React.ReactNode) => (
     <div
       data-testid={testId}
@@ -1007,14 +1012,22 @@ export function DataGrid<Row>({
       className={cn(
         'flex min-h-0 flex-1 flex-col',
         // A table as wide as its columns scrolls as one in the container, the
-        // heading row sticking at the top, so its two scrollbars are not two.
-        columnsWidth !== undefined ? 'overflow-auto' : 'overflow-hidden',
+        // heading row sticking at the top, so its two scrollbars are not two. A
+        // windowed one scrolls its rows itself, in the height that is left for them.
+        columnsWidth === undefined
+          ? 'overflow-hidden'
+          : useVirtualization
+            ? 'overflow-x-auto overflow-y-hidden'
+            : 'overflow-auto',
         'focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none',
         className,
       )}
     >
       <div
-        className={cn('flex flex-col', columnsWidth !== undefined ? 'flex-auto' : 'min-h-0 flex-1')}
+        className={cn(
+          'flex flex-col',
+          columnsWidth !== undefined && !useVirtualization ? 'flex-auto' : 'min-h-0 flex-1',
+        )}
         style={columnsWidth !== undefined ? { minWidth: columnsWidth } : undefined}
       >
         <Header columns={columns} sort={sort} onHeaderClick={onHeaderClick} testId={testId} />
@@ -1036,17 +1049,26 @@ export function DataGrid<Row>({
     );
   }
 
-  const useVirtualization = sortedRows.length > VIRTUALIZE_THRESHOLD;
-
   return withExportBar(
     frame(
       useVirtualization ? (
-        <div data-testid={testId ? `${testId}-virtual` : undefined} className="min-h-0 flex-1">
+        <div
+          data-testid={testId ? `${testId}-virtual` : undefined}
+          className="flex min-h-0 flex-auto flex-col"
+        >
           {/* The list takes the role a list has by default: its rows are a
               table's, as in the table that is not windowed. */}
           <List<VirtualRowData<Row>>
             role="rowgroup"
-            style={{ height: Math.min(VIRTUAL_VIEWPORT_HEIGHT, sortedRows.length * ROW_HEIGHT) }}
+            className="min-h-0"
+            // As high as its rows, and shrunk to the room there is. Written as a sum and not
+            // as a number, which the list would take for its height without measuring it.
+            style={{
+              height: `calc(${sortedRows.length * ROW_HEIGHT}px)`,
+              maxHeight: MOST_VIEWPORT_HEIGHT,
+              flex: '0 1 auto',
+            }}
+            defaultHeight={FIRST_VIEWPORT_HEIGHT}
             rowCount={sortedRows.length}
             rowHeight={ROW_HEIGHT}
             rowProps={{ rows: sortedRows, shared }}

@@ -12,5 +12,9 @@ export const PLOT_BOX = `h-[max(18rem,75cqh)] ${PLOT_LEGEND}`;
 export const STUDY_PLOT_BOX = `h-[max(18rem,50cqh)] ${PLOT_LEGEND}`;
 export const RESULTS_VIEW = '[container-type:size]';
 
+/** The most height of a table: what the view leaves the only one, or over half of the view. */
+export const ONLY_TABLE = 'max-h-[max(20rem,calc(100cqh-9rem))]';
+export const ONE_OF_TABLES = 'max-h-[max(20rem,60cqh)]';
+
 /** The most lines one plot draws at once. */
 export const MAX_LINES = 12;

@@ -4,6 +4,7 @@ import type { AnalysisDocument, AnalysisRoutine } from '@/api/analysisTypes';
 import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
 import { Button } from '@/components/ui/button';
 import { midSentence } from '@/lib/midSentence';
+import { ONE_OF_TABLES, ONLY_TABLE } from './plotStyle';
 import {
   cellText,
   matrixWindow,
@@ -29,11 +30,14 @@ function Grid({
   label,
   rows,
   columns,
+  alone,
 }: {
   id: string;
   label: string;
   rows: TableRow[];
   columns: ColumnConfig<TableRow>[];
+  /** The only table of the result, which then takes the room there is. */
+  alone: boolean;
 }) {
   return (
     <section id={id} className="scroll-mt-2">
@@ -47,7 +51,7 @@ function Grid({
         ariaLabel={label}
         filterable
         copyable
-        className="max-h-80"
+        className={alone ? ONLY_TABLE : ONE_OF_TABLES}
       />
     </section>
   );
@@ -115,6 +119,7 @@ function Tables({
           label={label}
           rows={rows}
           columns={columns.map(gridColumn)}
+          alone={tables.length === 1}
         />
       ))}
     </div>
@@ -193,7 +198,7 @@ export function MatrixResult({ value, prefix }: { value: unknown; prefix: string
         testId={`analysis-${prefix}-matrix`}
         ariaLabel="Matrix values by row and column key"
         copyable
-        className="max-h-80"
+        className={ONLY_TABLE}
       />
     </section>
   );

@@ -65,15 +65,16 @@ def test_versions_names_julia_and_the_sienna_packages(bridge: JuliaBridge) -> No
         assert versions[name], name
 
 
-def test_the_models_refused_without_julia_are_those_powersystems_has_not(
+def test_the_models_refused_without_julia_are_those_sienna_cannot_simulate(
     bridge: JuliaBridge,
 ) -> None:
-    """``DYR_MODELS`` against the mapping file of the PowerSystems that is installed."""
+    """``DYR_MODELS`` against the mapping file of the installed PowerSystems, less what the
+    installed PowerSimulationsDynamics has no method to initialise."""
     from juliacall import Main  # type: ignore[import-untyped]
 
     from tensa.engines.sienna.dyr_models import DYR_MODELS
 
-    bridge.versions()
+    bridge.start_dynamics()
     path = str(Main.seval("Main.TensaSienna.PSY.PSSE_DYR_MAPPING_FILE"))
     mapping = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     named = {
@@ -81,7 +82,26 @@ def test_the_models_refused_without_julia_are_those_powersystems_has_not(
         for part in ("generator_mapping", "inverter_mapping", "additional_mapping")
         for model in mapping[part][0]
     }
-    assert named == DYR_MODELS
+    steps = {
+        "AVR": "initialize_avr!",
+        "TurbineGov": "initialize_tg!",
+        "PSS": "initialize_pss!",
+        "Machine": "initialize_mach_shaft!",
+    }
+    unsimulated = {
+        model
+        for model, parts in mapping["generator_mapping"][0].items()
+        for part, kind in parts.items()
+        if part in steps
+        and not Main.seval(
+            # By the type's own name, since some names of the mapping are aliases.
+            f'let name = nameof(getfield(Main.TensaSienna.PSY, Symbol("{kind}")));'
+            ' any(m -> occursin(Regex("(?<![A-Za-z0-9])$(name)(?![A-Za-z0-9])"), string(m.sig)),'
+            f' methods(getfield(Main.TensaSiennaDyn.PSID, Symbol("{steps[part]}")))) end'
+        )
+    }
+    assert set(Main.seval("collect(Main.TensaSienna.UNSIMULATED)")) == unsimulated
+    assert named - unsimulated == DYR_MODELS
 
 
 def test_report_topology_and_pflow_parse(bridge: JuliaBridge, session: object) -> None:

@@ -115,7 +115,7 @@ function OutcomeBody({
 
 function EngineResults({ routine, run }: { routine: AnalysisRoutine; run: AnalysisRun }) {
   const outcomes = run.response.outcomes;
-  const [selected, setSelected] = useState(outcomes[0]?.engine ?? '');
+  const [selected, setSelected] = useState<string | null>(null);
   const answers = useMemo(
     () =>
       outcomes.flatMap((outcome) => {
@@ -124,7 +124,11 @@ function EngineResults({ routine, run }: { routine: AnalysisRoutine; run: Analys
       }),
     [outcomes],
   );
-  const active = outcomes.find((outcome) => outcome.engine === selected) ?? outcomes[0];
+  // The first engine that has an answer, which stays as others answer: why one has none is
+  // said above.
+  const answered = outcomes.find((outcome) => outcome.ran && outcome.problem === null);
+  if (selected === null && answered !== undefined) setSelected(answered.engine);
+  const active = outcomes.find((outcome) => outcome.engine === selected) ?? answered ?? outcomes[0];
   if (active === undefined) {
     return <p className="text-muted-foreground text-xs">The run returned no engine outcomes.</p>;
   }
