@@ -99,6 +99,7 @@ PUBLIC_METHODS: tuple[str, ...] = (
     "compute_connectivity",
     "create_blank",
     "delete_element",
+    "angle_limits",
     "units",
     "delete_pmu",
     "delete_snapshot",

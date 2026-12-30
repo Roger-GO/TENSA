@@ -4,7 +4,7 @@
  * elsewhere is brought into view too. jsdom lays nothing out, so this is where the row is
  * held to what a browser makes of it.
  */
-import { expect, test, type Page } from './fixtures';
+import { test, expect, type Page } from './fixtures';
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {

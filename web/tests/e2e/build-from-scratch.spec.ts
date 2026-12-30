@@ -10,7 +10,7 @@
  *  - the DC and AC optimal power flow: MATPOWER's case9, 5216.03 and 5296.69 $/h;
  *  - the modes of the machines: example 3.2 of the book, 8.7 and 13.4 rad/s.
  */
-import { expect, test } from './fixtures';
+import { test, expect } from './fixtures';
 import type { Page } from './fixtures';
 import build from '../fixtures/wscc9-build.json' with { type: 'json' };
 import { openAnalysis } from './workbench';
