@@ -190,3 +190,56 @@ def test_a_part_without_a_reference_is_left_out_by_name(
     assert any("bus:3, bus:4" in note for note in answer["notes"])
     with pytest.raises(ElementValidationError, match="reaches load:4-1"):
         _run(exchange, [dark])
+
+
+def _behind_a_transformer(folder: Path) -> dict[str, Any]:
+    """Bus 2 is fed through a transformer, and nothing but its load is on it."""
+    made = _document()
+    line = made["lines"].pop(0)
+    made["transformers"] = [{
+        "key": line["key"], "from": 1, "to": 2, "ckt": "1", "r_pu": 0.0, "x_pu": 0.1,
+        "rate_mva": 100.0, "vn_from_kv": 100.0, "vn_to_kv": 100.0, "tap": 1.0,
+    }]
+    document = validate_case_document(made)
+    raw = folder / "case.raw"
+    write_raw_document(document, raw)
+    return {
+        "document": document.model_dump(mode="json", by_alias=True), "raw": str(raw), "dyr": None,
+        "matpower": None, "native": None, "fingerprint": "test", "notes": [],
+    }
+
+
+def _ask(exchange: dict[str, Any], order: float, **sequence: Any) -> dict[str, Any]:
+    state = veragrid_runtime().make_state(None, "test", None)
+    state.load_exchange(exchange)
+    sources = [{"key": "load:2-1", "order": order, "percent": 10.0, "angle_deg": 0.0}]
+    options = {**_SEQUENCE, **sequence, "sources": sources}
+    return run_routine("veragrid", state, {"routine": "harmonics", "options": options})
+
+
+def test_the_third_harmonic_meets_the_zero_sequence_of_a_transformer(tmp_path: Path) -> None:
+    exchange = _behind_a_transformer(tmp_path)
+    found = {
+        (ratio, order): next(
+            row["va_pct"] for row in _ask(exchange, order, transformer_x0_x1=ratio)["tables"]["voltages"]
+            if row["key"] == "bus:2"
+        )
+        for ratio in (1.0, 0.5)
+        for order in (3.0, 5.0)
+    }
+    assert found[1.0, 3.0] > 1.0
+    assert found[0.5, 3.0] == pytest.approx(0.5 * found[1.0, 3.0], rel=1e-6)
+    assert found[0.5, 5.0] == pytest.approx(found[1.0, 5.0], rel=1e-9)
+    # A delta on the side of the source earths the star of the load, at the same impedance.
+    earthed = _ask(exchange, 3.0, transformer_connection="Dyn")["tables"]["voltages"]
+    assert next(r["va_pct"] for r in earthed if r["key"] == "bus:2") == pytest.approx(found[1.0, 3.0], rel=1e-6)
+
+
+def test_a_third_harmonic_with_no_path_to_ground_is_refused(tmp_path: Path) -> None:
+    exchange = _behind_a_transformer(tmp_path)
+    with pytest.raises(ElementValidationError, match="load:2-1"):
+        _ask(exchange, 3.0, transformer_connection="YNd")
+    answer = _ask(exchange, 5.0, transformer_connection="YNd")
+    assert any("bus:2" in note and "to ground" in note for note in answer["notes"])
+    voltages = [row for row in answer["tables"]["voltages"] if row["key"] == "bus:2"]
+    assert voltages[0]["va_pct"] == pytest.approx(voltages[0]["vb_pct"], rel=1e-6)

@@ -6,12 +6,16 @@ not set here stays at the constants VeraGrid gives a new device.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
+
+import numpy as np
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.veragrid.keymap import KeyMap
-from tensa.engines.zero_sequence import named, without_reactance
+from tensa.engines.zero_sequence import OPEN_PU, named, unearthed_parts, without_reactance
 
 # The impedance of a machine that has none to give: VeraGrid divides by it.
 _OPEN_MACHINE_PU = 1.0e20
@@ -87,6 +91,73 @@ def no_fault_current(document: CaseDocument) -> list[str]:
     return [f"No subtransient reactance, so no fault current: {named(without)}."] if without else []
 
 
+@contextmanager
+def unturned_zero_sequence() -> Iterator[None]:
+    """Keep VeraGrid's fault study from turning the zero sequence by a phase shifter.
+
+    A shifter makes its angle from the voltages between phases, which have no zero sequence.
+    """
+    from VeraGridEngine.Simulations.ShortCircuitStudies.NumericalMethods import (
+        short_circuit_sequences as faults,
+    )
+
+    build = faults.compute_admittances_seq
+
+    def unturned(**given: Any) -> Any:
+        if given["seq"] == 0:
+            given["tap_angle"] = np.zeros_like(given["tap_angle"])
+        return build(**given)
+
+    faults.compute_admittances_seq = unturned
+    try:
+        yield
+    finally:
+        faults.compute_admittances_seq = build
+
+
+def weak_earth(
+    grid: Any,
+    keys: KeyMap,
+    document: CaseDocument,
+    connection: str,
+    *,
+    path_pu: float = OPEN_PU,
+    power_loads: bool = True,
+) -> list[str]:
+    """Give a part of the network whose voltage to ground nothing sets a path to ground.
+
+    A delta or an ungrounded star passes no zero sequence. Where they cut off a part with
+    no machine, load, shunt or charged line, the voltage its three phases have to ground
+    together is free and the equations have no single solution. The path is so weak that it
+    carries nothing. The keys of the buses of such parts are returned. Without ``power_loads`` a load of constant power or current is no path.
+    """
+    import VeraGridEngine as vg
+
+    drawing = ("P", "Q", "Ir", "Ii", "G", "B") if power_loads else ("G", "B")
+    grounded = {id(d.bus) for d in keys.loads.values() if any(getattr(d, n) for n in drawing)}
+    grounded |= {id(d.bus) for d in grid.get_shunts() if d.G or d.B}
+    grounded |= {id(d.bus_from) for d in grid.lines if d.B0 > 0.0}
+    names = {bus.number: bus.key for bus in document.buses}
+    floating: list[str] = []
+    for part in unearthed_parts(document, connection):
+        buses = [names[number] for number in part if names[number] in keys.buses]
+        if buses and not any(id(keys.buses[key]) in grounded for key in buses):
+            path = vg.Shunt(name=f"tensa_earth_{buses[0]}", G=float(grid.Sbase) / path_pu)
+            grid.add_shunt(keys.buses[buses[0]], path)
+            floating.extend(buses)
+    return floating
+
+
+def weak_earth_note(floating: list[str], path_pu: float = OPEN_PU) -> list[str]:
+    """The note on the buses ``weak_earth`` gave a path."""
+    if not floating:
+        return []
+    return [
+        f"Nothing but a path of {path_pu:g} pu, which carries no current, holds the three phases "
+        f"of these buses to ground together: {named(floating)}."
+    ]
+
+
 def add_companion(grid: Any, bus: Any) -> None:
     """Give a bus a second one, on the end of a branch that nothing leaves.
 
@@ -102,4 +173,4 @@ def add_companion(grid: Any, bus: Any) -> None:
     )
 
 
-__all__ = ["add_companion", "no_fault_current", "set_branches", "set_machines"]
+__all__ = ["add_companion", "no_fault_current", "set_branches", "set_machines", "unturned_zero_sequence", "weak_earth", "weak_earth_note"]

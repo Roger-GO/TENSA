@@ -18,6 +18,13 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+BOLTED_FAULT_PU = 1.0e-8
+"""The reactance a bolted fault is solved with where an engine divides by its impedance.
+
+It leaves a voltage of about 1e-7 pu at the bus, and the swings of a run are those of any
+smaller one to seven figures.
+"""
+
 
 class FaultSpec(BaseModel):
     """3-phase-to-ground fault on a bus.
@@ -38,7 +45,9 @@ class FaultSpec(BaseModel):
     tc: float = Field(
         ..., description="Time the fault is cleared, in seconds. Must be > tf."
     )
-    xf: float = Field(0.0001, description="Fault reactance in pu.")
+    xf: float = Field(
+        0.0001, description="Fault reactance in pu. Zero with ``rf`` zero is a bolted fault."
+    )
     rf: float = Field(0.0, description="Fault resistance in pu.")
 
 
@@ -143,6 +152,7 @@ DisturbanceSpec = Annotated[
 
 
 __all__ = [
+    "BOLTED_FAULT_PU",
     "AlterSpec",
     "DisturbanceSpec",
     "FaultSpec",

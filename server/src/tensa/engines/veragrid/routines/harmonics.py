@@ -11,14 +11,18 @@ import numpy as np
 from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import Answer
 from tensa.engines.veragrid.grid import _logger_sentences, leave_out_unreferenced
-from tensa.engines.veragrid.sequence import set_machines
+from tensa.engines.veragrid.sequence import weak_earth, weak_earth_note
 from tensa.engines.veragrid.static import _positions, newton_options
+from tensa.engines.veragrid.three_phase import prepare
 from tensa.engines.zero_sequence import named, open_sequences
 
 _METHOD = (
     "VeraGrid solves a three-phase fundamental power flow and a phase-domain linear "
     "network at each harmonic order, with an ideal voltage source at every reference bus."
 )
+
+_EARTH_PATH_PU = 1.0e7
+"""The path that holds a part without one to ground: far over the network, far under rounding."""
 
 
 class _Spectrum:
@@ -91,31 +95,6 @@ def _sources(
     return sorted({order for by_order in spectra.values() for order in by_order}), notes
 
 
-def _sequence_data(grid: Any, keys: Any, document: Any, options: dict[str, Any]) -> None:
-    """Put the case and the requested sequence ratios on VeraGrid's devices."""
-    from VeraGridEngine.enumerations import ShuntConnectionType, WindingType
-
-    transformer_keys = {record.key for record in document.transformers}
-    connections = {
-        "YNyn": (WindingType.GroundedStar, WindingType.GroundedStar),
-        "Dyn": (WindingType.Delta, WindingType.GroundedStar),
-        "YNd": (WindingType.GroundedStar, WindingType.Delta),
-        "Yy": (WindingType.FloatingStar, WindingType.FloatingStar),
-    }
-    for key, branch in keys.branches.items():
-        branch.R0 = float(branch.R) * float(options["line_r0_r1"])
-        branch.X0 = float(branch.X) * float(options["line_x0_x1"])
-        branch.B0 = float(branch.B) * float(options["line_b0_b1"])
-        if key in transformer_keys:
-            branch.R0 = float(branch.R)
-            branch.X0 = float(branch.X) * float(options["transformer_x0_x1"])
-            branch.B0 = float(branch.B)
-            branch.conn_f, branch.conn_t = connections[str(options["transformer_connection"])]
-    set_machines(document, keys, options, float(grid.Sbase))
-    for generator in keys.generators.values():
-        generator.conn = ShuntConnectionType.GroundedStar
-
-
 def _percent(value: complex, fundamental: complex) -> float | None:
     denominator = abs(fundamental)
     if denominator <= 1e-12 or not math.isfinite(abs(value)):
@@ -125,6 +104,7 @@ def _percent(value: complex, fundamental: complex) -> float | None:
 
 def run(state: Any, options: dict[str, Any]) -> Answer:
     """Solve the requested harmonic currents on a fresh grid."""
+    from VeraGridEngine.enumerations import ShuntConnectionType
     from VeraGridEngine.Simulations.Harmonics3phase.harmonic_driver import (
         Harmonics3phaseDriver,
     )
@@ -138,7 +118,27 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             "Left out, because no reference bus with a unit in service reaches it: "
             f"{named(left_out)}."
         )
-    _sequence_data(grid, keys, document, options)
+    prepare(grid, keys, document, options)
+    for generator in keys.generators.values():
+        generator.conn = ShuntConnectionType.GroundedStar
+    # The solver takes a network with a free voltage and answers with whatever rounding leaves.
+    connection = str(options["transformer_connection"])
+    floating = weak_earth(
+        grid, keys, document, connection, path_pu=_EARTH_PATH_PU, power_loads=False
+    )
+    at = {load.key: f"bus:{load.bus}" for load in document.loads}
+    stuck = [
+        str(row["key"])
+        for row in options["sources"]
+        if float(row["order"]) % 3 == 0 and float(row["percent"]) and at[str(row["key"])] in floating
+    ]
+    if stuck:
+        raise ElementValidationError(
+            "the harmonics of order 3, 6, 9 and so on are the same in the three phases and return "
+            f"through ground, and with {connection} transformers these loads have no path to it: "
+            f"{named(sorted(set(stuck)))}"
+        )
+    notes += weak_earth_note(floating, _EARTH_PATH_PU)
     notes = [*state.notes, *notes, *open_sequences(document)]
     driver = Harmonics3phaseDriver(
         grid=grid,

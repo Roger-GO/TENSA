@@ -9,7 +9,8 @@ what is missing: it carries the positive and the negative sequence and no zero s
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from functools import cache
+from typing import Any, cast
 
 import numpy as np
 
@@ -21,7 +22,8 @@ from tensa.engines.veragrid.sequence import set_branches, set_machines
 from tensa.engines.veragrid.static import _positions
 
 NOTES = (
-    "A machine has its source resistance in all three sequences.",
+    "A machine has its source resistance in all three sequences, and a shunt is from each phase to "
+    "earth.",
     "Every machine keeps its total power and is a path for the negative and the zero sequence; "
     "the reference holds the positive-sequence voltage.",
 )
@@ -103,6 +105,32 @@ def _companion(grid: Any, branch: Any) -> Any:
     return other
 
 
+@cache
+def _turning(kind: Any) -> Any:
+    """The transformer class ``kind`` with the angle of its tap turned as its clock is.
+
+    VeraGrid turns the negative sequence back by the clock of a vector group and leaves the zero
+    sequence as it is, and turns all three phases the one way with a tap's angle, which is right
+    for the positive sequence alone. Only the matrices of the phases change: the balanced power
+    flow reads the angle itself.
+    """
+
+    from VeraGridEngine.Utils.NumericalMethods.common import fortescue_012_to_abc
+
+    class Turning(kind):  # type: ignore[misc]
+        __slots__ = ()
+
+        def transformer_admittance(self, *args: Any, **how: Any) -> Any:
+            y_ff, y_ft, y_tf, y_tt = super().transformer_admittance(*args, **how)
+            turn = np.exp(1j * float(self.tap_phase))
+            phases = fortescue_012_to_abc(1.0, turn, turn.conjugate()).real
+            y_ft[-3:, -3:] = y_ft[-3:, -3:] @ phases / turn
+            y_tf[-3:, -3:] = phases.T @ y_tf[-3:, -3:] * turn
+            return y_ff, y_ft, y_tf, y_tt
+
+    return Turning
+
+
 def prepare(
     grid: Any, keys: KeyMap, document: CaseDocument, options: dict[str, Any]
 ) -> dict[str, Any]:
@@ -127,6 +155,9 @@ def prepare(
                 "transformer_x0_x1 must be above 0"
             )
         companions[key] = _companion(grid, branch)
+    for branch in (*keys.branches.values(), *companions.values()):
+        if hasattr(branch, "transformer_admittance") and float(branch.tap_phase):
+            branch.__class__ = _turning(cast(Any, type(branch)))
     return companions
 
 

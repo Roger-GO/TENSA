@@ -25,7 +25,7 @@ from typing import Any, Literal
 
 from pydantic import ValidationError
 
-from tensa.core.disturbance import AlterSpec, FaultSpec, ToggleSpec
+from tensa.core.disturbance import BOLTED_FAULT_PU, AlterSpec, FaultSpec, ToggleSpec
 from tensa.core.errors import DisturbanceValidationError
 from tensa.engines.keys import KeyBook, KeyEntry
 from tensa.engines.study_doc import Disturbance, StudyDocError
@@ -468,6 +468,9 @@ def run_json_entries(
         if kind in ("branch_trip", "branch_close"):
             kind = f"branch_{next(turns, kind.removeprefix('branch_'))}"
         given = {k: v for k, v in neutral.items() if k not in ("kind", "target", "bus")}
+        if kind == "bus_fault" and not given.get("r_pu") and not given.get("x_pu"):
+            # Julia adds the admittance of a fault to the network, and a bolted one has none.
+            given["x_pu"] = BOLTED_FAULT_PU
         entries.append({"kind": kind, **address, **_name_of(book.entry_of(key)), **given})
     return entries
 

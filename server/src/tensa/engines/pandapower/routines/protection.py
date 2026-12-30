@@ -11,6 +11,7 @@ from tensa.core.errors import ElementValidationError
 from tensa.engines.pandapower.network import BranchRow, BuiltNetwork, build_network
 from tensa.engines.pandapower.state import PandapowerState
 from tensa.engines.routines import Answer
+from tensa.engines.zero_sequence import iec_60909_notes
 
 _METHOD = (
     "pandapower calculates the IEC 60909 initial symmetrical current of a three-phase fault, as "
@@ -146,6 +147,7 @@ def run(state: PandapowerState, options: dict[str, Any]) -> Answer:
         )
     notes = [
         *built.notes,
+        *iec_60909_notes(built.document),
         "The voltage before the fault is the IEC maximum voltage factor; the load current is "
         "not part of what a relay sees.",
         "The relays are not directional, and no breaker opens before another relay trips.",

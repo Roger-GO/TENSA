@@ -267,3 +267,19 @@ def test_a_power_flow_with_no_solution_is_told_and_not_raised(tmp_path: Path) ->
     result = answer(case, "emt")
     assert not result["converged"]
     assert "power flow did not converge" in result["status"]
+
+
+def test_the_waves_start_at_the_angle_of_the_reference_bus(tmp_path: Path) -> None:
+    """The offset of a fault current depends on where on the wave the fault falls."""
+    case = exchange(
+        tmp_path,
+        buses=[{**bus(1, 100.0, "ref"), "angle_deg": 40.0}, bus(2, 100.0)],
+        lines=[line(1, 2, _R_LINE, _X_LINE)],
+        generators=[unit(1, "1", 0.0, _R_SOURCE, _X_SOURCE)],
+        loads=[],
+        shunts=[],
+    )
+    t, waves = _waves(answer(case, "emt", t_end=0.02, step=5e-5))
+    for phase in "abc":
+        expected = _balanced(t, 1.0, math.radians(40.0), phase, _OMEGA)
+        assert np.max(np.abs(waves[f"bus:1|{phase}"] - expected)) < 1e-3

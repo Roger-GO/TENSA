@@ -44,6 +44,7 @@ _MOST_ROUNDS = 50
 
 # The rounds between the three sequences. The error shrinks by the load over the short-circuit
 # power in each, so a network whose loads are more than half of it takes many.
+_SETTLED_PU = 1.0e-9
 _MOST_SEQUENCE_ROUNDS = 300
 _NOT_SETTLED = (
     "pandapower found no solution. It takes the loads as currents from one round to the next, "
@@ -204,14 +205,21 @@ def _grid_impedance(net: Any, index: Any, negative: complex, zero: complex) -> N
 
 @contextmanager
 def _sequence_networks() -> Iterator[None]:
-    """Put right two things of the networks pandapower solves in the block.
+    """Put right three things of the networks pandapower solves in the block, and when it ends.
 
     It lets the negative sequence through the external grid and has no element that is in that
     sequence alone, so the machines go straight into its network. And it starts the zero and the
     negative sequence at 1 pu, as it does the positive: two of the phases then start at no
-    voltage, and the first currents of the loads are endless. They start at nothing here.
+    voltage, and the first currents of the loads are endless. They start at nothing here. It also
+    turns the zero sequence by the phase shift of a transformer, which makes its shift from the
+    voltages between phases and so leaves that sequence as it is.
+
+    Its loop ends when the power of the positive sequence is right, which with nearly equal
+    phases it is while the other two sequences still move: an unbalance of 0.005 % was 3 to 7 %
+    of itself short. It goes on here until no voltage of the three moves.
     """
     from pandapower.pf import runpp_3ph as solver
+    from pandapower.pypower.idx_brch import SHIFT
     from pandapower.pypower.idx_bus import BS, GS, VM
 
     build = solver._pd2ppc_recycle
@@ -220,6 +228,8 @@ def _sequence_networks() -> Iterator[None]:
         whole, network = build(net, sequence, recycle=recycle)
         if sequence != 1:
             network["bus"][:, VM] = 0.0
+        if sequence == 0:
+            network["branch"][:, SHIFT] = 0.0
         if sequence == 2:
             place = net["_pd2ppc_lookups"]["bus"]
             for bus, (negative, _zero) in net[_MACHINES].items():
@@ -228,11 +238,24 @@ def _sequence_networks() -> Iterator[None]:
                 network["bus"][place[bus], BS] += negative.imag / 3.0
         return whole, network
 
+    current = solver.I1_from_V012
+    before: list[Any] = [None]
+
+    def watched(volts: Any, admittance: Any) -> Any:
+        """The currents the loop takes its mismatch from: huge while the voltages move."""
+        last, before[0] = before[0], np.array(volts)
+        found = current(volts, admittance)
+        if last is None or np.max(np.abs(before[0] - last)) > _SETTLED_PU:
+            return np.full_like(found, 1.0e9)
+        return found
+
     solver._pd2ppc_recycle = built
+    solver.I1_from_V012 = watched
     try:
         yield
     finally:
         solver._pd2ppc_recycle = build
+        solver.I1_from_V012 = current
 
 
 def _earth_path(net: Any, row: GeneratorRow, leakage: complex, mbase_mva: float) -> None:
@@ -359,7 +382,10 @@ def three_phase_network(built: BuiltNetwork, options: dict[str, Any]) -> tuple[A
     said = _sequence_data(net, built, options)
     if any(load.zip is not None for load in built.document.loads):
         notes.append("The three-phase solver treats every load as constant power.")
-    notes.append("Zero- and negative-sequence machine resistances equal the source resistance.")
+    notes.append(
+        "Zero- and negative-sequence machine resistances equal the source resistance, and a shunt is "
+        "from each phase to earth."
+    )
     notes += said
     return net, notes
 

@@ -26,6 +26,7 @@ from tensa.engines.veragrid.grid import drop_empty_references
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.sequence import no_fault_current, set_machines
 from tensa.engines.voltage_limits import opf_voltage_limits
+from tensa.engines.zero_sequence import POWER_FLOW_FAULT
 
 # Below this, in MW, a slack variable of the linear OPF is the solver's rounding.
 _OPF_SLACK_MW = 1e-3
@@ -111,7 +112,7 @@ def _number(bus: Any) -> int:
     return int(str(bus.code))
 
 
-def _case_angles(grid: Any, document: CaseDocument, voltage: Any) -> list[float]:
+def case_angles(grid: Any, document: CaseDocument, voltage: Any) -> list[float]:
     """The bus angles in radians, with each island's reference where the case has it.
 
     VeraGrid puts the reference of an island at zero, whatever angle the case gives it.
@@ -130,12 +131,14 @@ def _case_angles(grid: Any, document: CaseDocument, voltage: Any) -> list[float]
         if branch.active:
             island[root(place[id(branch.bus_from)])] = root(place[id(branch.bus_to)])
     given = {
-        bus.number: math.radians(bus.angle_deg or 0.0) for bus in document.buses if bus.type == "ref"
+        str(bus.number): math.radians(bus.angle_deg or 0.0)
+        for bus in document.buses
+        if bus.type == "ref"
     }
     shift: dict[int, float] = {}
     for i, bus in enumerate(grid.buses):
-        if _number(bus) in given:
-            shift.setdefault(root(i), given[_number(bus)] - float(angles[i]))
+        if str(bus.code) in given:
+            shift.setdefault(root(i), given[str(bus.code)] - float(angles[i]))
     return [float(angle) + shift.get(root(i), 0.0) for i, angle in enumerate(angles)]
 
 
@@ -297,7 +300,7 @@ def _pflow_answer(
         "bus_voltages": {
             key: magnitude[id(bus)] for key, bus in zip(bus_keys, grid.buses, strict=True)
         },
-        "bus_angles": dict(zip(bus_keys, _case_angles(grid, document, voltage), strict=True)),
+        "bus_angles": dict(zip(bus_keys, case_angles(grid, document, voltage), strict=True)),
         "line_flows": flows,
         "generator_outputs": outputs,
         "load_consumption": loads,
@@ -618,7 +621,7 @@ def run_opf(
     voltage = np.asarray(result.voltage)
     branches = grid.get_branches()
     branch_keys = _positions(branches, keys.branches)
-    angles = _case_angles(grid, document, voltage)
+    angles = case_angles(grid, document, voltage)
     dispatch = {key: float(active[i]) for i, key in enumerate(generator_keys)}
     return {
         "converged": True,
@@ -784,7 +787,7 @@ def run_short_circuit(
         "method": _FAULT_METHOD,
         "prefault": "power flow",
         "buses": answers,
-        "notes": no_fault_current(document),
+        "notes": [POWER_FLOW_FAULT, *no_fault_current(document)],
     }
 
 

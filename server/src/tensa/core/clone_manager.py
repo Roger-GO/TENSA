@@ -42,6 +42,7 @@ from tensa.core.esd1 import MODEL as ESD1_MODEL
 from tensa.core.esd1 import check_edit as check_esd1_edit
 from tensa.core.esd1 import log_base_notice as log_esd1_base_notice
 from tensa.core.layout import carry_layout_sidecar
+from tensa.core.line_base import put_back_line_base
 from tensa.core.session_dirs import (
     SESSIONS_DIRNAME,
     remove_tree,
@@ -636,6 +637,7 @@ class CloneManager:
         )
         if ss is None:
             return {}
+        put_back_line_base(ss, case, notify=False)
         put_back_dyr_columns(ss, addfiles, notify=False)
         model_obj = getattr(ss, model, None)
         if model_obj is None:
@@ -685,6 +687,7 @@ class CloneManager:
             )
         # The load of the original said what it put back; a clone holds the
         # same records with the user's edits, in PSS/E's columns.
+        put_back_line_base(ss, clone_case, notify=False)
         put_back_dyr_columns(ss, clone_addfiles, notify=False)
         # Rebind the wrapper's System to the clone-loaded one, then commit
         # setup so runs are ready. ``_bind_clone_system`` mirrors the state
