@@ -168,9 +168,12 @@ async def test_the_schema_offers_esd1_with_its_two_links_as_pickers(
 ) -> None:
     schema = (await client.get("/api/topology/schema")).json()["models"]
     esd1 = {p["name"]: p for p in schema["ESD1"]}
-    assert esd1["bus"] == {"name": "bus", "kind": "bus_idx", "required": True, "unit": None}
-    assert esd1["gen"] == {"name": "gen", "kind": "gen_idx", "required": True, "unit": None}
-    assert esd1["Sn"] == {"name": "Sn", "kind": "number", "required": True, "unit": "MVA"}
+    given = {"unit": None, "label": None, "group": None}
+    assert esd1["bus"] == {"name": "bus", "kind": "bus_idx", "required": True, **given}
+    assert esd1["gen"] == {"name": "gen", "kind": "gen_idx", "required": True, **given}
+    assert esd1["Sn"] == {
+        "name": "Sn", "kind": "number", "required": True, **given, "unit": "MVA"
+    }
     assert esd1["En"]["unit"] == "MWh" and esd1["En"]["required"] is True
     assert esd1["SOCinit"]["required"] is False
 
@@ -403,9 +406,9 @@ async def test_the_power_set_points_are_offered_as_alter_sources(client: httpx.A
         ({"pqflag": 2}, "pqflag must be 0"),
         ({"SOCinit": 1.5}, "SOCinit must lie between SOCmin and SOCmax"),
         ({"fn": 50}, "outside ft1 to ft2"),
-        ({"gen": "NOPE"}, "names no static generator"),
+        ({"gen": "NOPE"}, "gen of the ESD1 names 'NOPE', which is not in the system"),
         ({"gen": "1"}, "must be on the same bus"),
-        ({"bus": "99"}, "names no bus"),
+        ({"bus": "99"}, "bus of the ESD1 names '99', which is not in the system"),
     ],
 )
 async def test_an_add_a_run_could_not_use_is_refused_and_leaves_nothing(

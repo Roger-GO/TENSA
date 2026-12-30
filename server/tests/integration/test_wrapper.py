@@ -716,16 +716,17 @@ def test_add_machine_and_exciter_on_an_integer_idx_case_with_text_refs() -> None
 
 
 @pytest.mark.integration
-def test_add_element_leaves_a_reference_to_no_device_as_it_was_sent() -> None:
-    """A reference that names nothing is not rewritten: ANDES refuses it in its
-    own words at setup, as before."""
+def test_add_element_refuses_a_reference_to_no_device_and_adds_nothing() -> None:
+    """ANDES refuses it at setup, in words about a KeyError, when the edit is long past."""
     raw, _ = _ieee14_paths()
     w = Wrapper()
     w.load_case(raw)
-    entry = w.add_element(
-        "PQ", {"idx": "PQ_x", "name": "PQ_x", "bus": "999", "Vn": 69, "p0": 0.1, "q0": 0.0}
-    )
-    assert entry.params["bus"] == "999"
+    with pytest.raises(ElementValidationError, match="'999', which is not in the system"):
+        w.add_element(
+            "PQ", {"idx": "PQ_x", "name": "PQ_x", "bus": "999", "Vn": 69, "p0": 0.1, "q0": 0.0}
+        )
+    assert w._ss is not None and "PQ_x" not in w._ss.PQ.idx.v
+    assert w.run_pflow().converged
 
 
 @pytest.mark.integration

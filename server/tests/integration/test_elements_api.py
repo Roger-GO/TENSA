@@ -1350,17 +1350,22 @@ async def test_the_parameters_the_builder_lists_are_the_models_own() -> None:
     pytest.importorskip("andes")
     import andes
 
+    from tensa.core.unit_data import UNIT_MODELS, UNIT_PARAMS
     from tensa.core.wrapper import _PARAMS_BY_MODEL
 
     ss = andes.System(no_output=True, default_config=True)
     # ``H`` is the inertia constant the GENROU form asks for; ``add_element``
     # hands ANDES ``M``.
     renamed = {("GENROU", "H")}
+    # The costs, ramps and minimum times of a unit are TENSA's to keep: ANDES has none.
+    ours = {(model_name, name) for model_name in UNIT_MODELS for name in UNIT_PARAMS}
+    assert ours <= {(name, meta.name) for name, metas in _PARAMS_BY_MODEL.items() for meta in metas}
     foreign = {
         (model_name, meta.name)
         for model_name, metas in _PARAMS_BY_MODEL.items()
         for meta in metas
-        if meta.name not in getattr(ss, model_name).params
+        if (model_name, meta.name) not in ours
+        and meta.name not in getattr(ss, model_name).params
     }
     assert foreign == renamed
     # And nothing ANDES holds mandatory is missing from a form. The flag is a

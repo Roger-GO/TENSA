@@ -656,9 +656,17 @@ def test_undo_and_redo_are_refused_once_the_system_is_set_up() -> None:
     assert len(w._edit_log) == 1 and len(w._redo_log) == 1
 
 
-def test_undo_is_the_way_out_of_an_edit_that_made_setup_fail() -> None:
+def test_undo_is_the_way_out_of_an_edit_that_made_setup_fail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     w = _wrapper()
-    w.add_element("PQ", {"idx": "PQ_x", "name": "PQ_x", "bus": "999", "Vn": 69, "p0": 0.1, "q0": 0.0})
+    w.add_element("PQ", {"idx": "PQ_x", "name": "PQ_x", "bus": "5", "Vn": 69, "p0": 0.1, "q0": 0.0})
+
+    # The System with the edit; an undo builds another, which sets up as it always does.
+    def refuse(*_: Any, **__: Any) -> None:
+        raise KeyError("PQ_x")
+
+    monkeypatch.setattr(w._ss, "setup", refuse)
     with pytest.raises(SetupFailedError):
         w.run_pflow()
     with pytest.raises(SetupFailedError):
