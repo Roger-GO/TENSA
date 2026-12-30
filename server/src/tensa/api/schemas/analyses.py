@@ -105,13 +105,71 @@ class AnalysisEngine(BaseModel):
     )
 
 
-class AnalysisMissing(BaseModel):
-    """One case requirement that is not met."""
+class SuggestedValue(BaseModel):
+    """A value that can be taken for a place, and where it comes from. It is never put in the
+    case by itself."""
 
     model_config = ConfigDict(extra="forbid")
 
-    need: str = Field(description="The requirement's name.")
+    value: bool | int | float | str = Field(description="The value, in the unit of the place.")
+    source: str = Field(description="Where it comes from: another element of the case, or a reference.")
+
+
+class FillChoice(BaseModel):
+    """The one value a place takes, where it is a choice and not a number."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    value: bool | str = Field(description="The value to send.")
+    label: str = Field(description="What sending it does.")
+
+
+class FillPlace(BaseModel):
+    """One value of one element that an analysis waits for, and where it goes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str = Field(description="The element's key, or system for a value of the whole case.")
+    kind: Literal["system", "bus", "line", "transformer", "generator", "load"] = Field(
+        description="The kind of element."
+    )
+    name: str = Field(description="The element as a person tells it from the others.")
+    field: str = Field(description="The field's name in a fill request.")
+    label: str = Field(description="What the field is called.")
+    unit: str = Field(description="The unit the value is in; empty for one without.")
+    sheet: str = Field(description="The sheet of TENSA's workbook the value goes on.")
+    column: str = Field(description="The header of its column there.")
+    why: str = Field(description="What the value is for; empty for one that is optional.")
+    suggestion: SuggestedValue | None = Field(description="A value that can be taken, when there is one.")
+    now: bool | int | float | str | None = Field(
+        description="What the case has there, when it has a value that will not do."
+    )
+    choice: FillChoice | None = Field(
+        default=None, description="The value it takes, for a place that takes no number."
+    )
+
+
+class AnalysisMissing(BaseModel):
+    """One thing the case lacks for an analysis."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    need: str = Field(description="The kind of data.")
     detail: str = Field(description="What the case lacks and how to add it.")
+    id: str = Field(description="The name of the rule, one for each thing that can be missing.")
+    enough: Literal["one", "all"] = Field(
+        description="Whether one element with its values does, or all of them need theirs."
+    )
+    values: int = Field(description="The least number of values that meets it; 0 when no value does.")
+    engines: list[str] = Field(
+        description="The engines that wait for it; empty when every engine of the analysis does."
+    )
+    when: str = Field(description="What has to be asked for it to matter; empty when it always does.")
+    count: int = Field(description="How many places there are to fill in.")
+    places: list[FillPlace] = Field(
+        description="The places, in the listing of one analysis (?routine=) and in a refused run; "
+        "empty in the listing of all of them."
+    )
 
 
 class AnalysisListEntry(BaseModel):
@@ -126,6 +184,13 @@ class AnalysisListEntry(BaseModel):
     study: bool = Field(description="Whether it runs through run_routine.")
     ready: bool = Field(description="Whether the loaded case meets every requirement.")
     missing: list[AnalysisMissing] = Field(description="Unmet requirements; empty when ready.")
+    conditional: list[AnalysisMissing] = Field(
+        description="What only some of its engines or some of its options wait for. It does not "
+        "make the analysis unready."
+    )
+    assumed: list[AnalysisMissing] = Field(
+        description="What the case does not say, and what is taken in its place."
+    )
     comparable: bool = Field(description="Whether two engines' answers can be compared.")
     options: list[AnalysisOption] = Field(description="Options accepted by every listed engine.")
     takes: tuple[str, ...] = Field(
@@ -174,6 +239,52 @@ class AnalysisListResponse(BaseModel):
     disturbances: list[AnalysisDisturbance] = Field(
         description="The kinds of disturbance a time-domain run takes, with their fields."
     )
+    can_fill: bool = Field(
+        description="Whether POST /sessions/{id}/analyses/fill can put values into this case."
+    )
+    can_fill_reason: str | None = Field(description="Why it cannot, when it cannot.")
+
+
+class FillRequest(BaseModel):
+    """The body of POST /sessions/{id}/analyses/fill."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    values: dict[str, dict[str, bool | int | float | str]] = Field(
+        min_length=1,
+        description="The values by the key of the element and the name of the field, each in the "
+        "unit of its place. All are taken or none.",
+        examples=[{"gen:1-1": {"cost_c1": 20.0, "p_min_mw": 0.0, "p_max_mw": 250.0}}],
+    )
+    routine: str | None = Field(
+        default=None, description="Answer the readiness of this analysis alone, with its places."
+    )
+
+
+class FilledValueOut(BaseModel):
+    """One value that was put in the case."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str = Field(description="The element's key.")
+    field: str = Field(description="The field.")
+    value: bool | int | float | str = Field(description="The value it has now.")
+    before: bool | int | float | str | None = Field(description="What it was; null for nothing.")
+
+
+class FillResponse(BaseModel):
+    """What a fill did, and the readiness of the analyses after it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    filled: list[FilledValueOut] = Field(description="Every value that was put in the case.")
+    reset: bool = Field(
+        description="Whether a run had set the system up. It was built again with the values, so "
+        "what the runs before found is of the case as it was: run them again. The edits and the "
+        "disturbances stay."
+    )
+    readiness: AnalysisListResponse = Field(description="The listing of the analyses, as it is now.")
+    job_id: str | None = Field(default=None, description="The job this ran as.")
 
 
 def _unknown_engine(engine: str) -> str:
@@ -310,6 +421,11 @@ __all__ = [
     "AnalysisListEntry",
     "AnalysisListResponse",
     "AnalysisMissing",
+    "FillPlace",
+    "FillRequest",
+    "FillResponse",
+    "FilledValueOut",
+    "SuggestedValue",
     "AnalysisOption",
     "AnalysisOutcome",
     "AnalysisRowsRequest",

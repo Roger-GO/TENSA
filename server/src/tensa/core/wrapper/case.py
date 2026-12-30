@@ -465,9 +465,12 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
             # file exists; the temp always exists (mkstemp created it), so force
             # ``overwrite=True`` to avoid the TTY-less worker raising EOFError.
             if format == "tensa":
+                from tensa.engines.analyses import workbook_readiness
+                from tensa.engines.andes.case_doc import build_case_document
                 from tensa.engines.language.saved import save_workbook
 
-                save_workbook(self.held, tmp_path)
+                readiness = workbook_readiness(build_case_document(cast("Wrapper", self)))
+                save_workbook(self.held, tmp_path, readiness=readiness)
             elif format == "xlsx":
                 from andes.io import xlsx
 

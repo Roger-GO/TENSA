@@ -145,25 +145,29 @@ class CaseEvent(BaseModel):
 
 class EditStep(BaseModel):
     """One edit to the system made before a run: an element added, changed or
-    deleted. What ``undo`` and ``redo`` of a topology summary name."""
+    deleted, or values filled in for an analysis. What ``undo`` and ``redo`` of
+    a topology summary name."""
 
-    op: Literal["add", "edit", "delete"] = Field(
+    op: Literal["add", "edit", "delete", "fill"] = Field(
         ..., description="What the edit did to the element."
     )
-    model: str = Field(..., description="ANDES model of the element.")
+    model: str = Field(
+        ..., description="ANDES model of the element; ``Case`` for a ``fill``."
+    )
     idx: int | str | None = Field(
-        default=None, description="The element's idx."
+        default=None,
+        description="The element's idx; for a ``fill`` the key of the first element it is on.",
     )
     params: list[str] = Field(
         default_factory=list,
-        description="``edit`` only: the params whose values it changed.",
+        description="``edit`` and ``fill``: the params or fields whose values it changed.",
     )
     also: int = Field(
         default=0,
         ge=0,
         description=(
-            "``delete`` only: how many more devices went with the element "
-            "because they depended on it."
+            "``delete``: how many more devices went with the element because "
+            "they depended on it. ``fill``: how many more elements it is on."
         ),
     )
 

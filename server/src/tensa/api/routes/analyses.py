@@ -9,12 +9,12 @@ import importlib.util
 import time
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Final
+from typing import Annotated, Any, Final
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import ValidationError
 
 from tensa.api._run_as_job import _run_as_job
@@ -40,6 +40,8 @@ from tensa.api.schemas import (
     CompareResponse,
     EnginesStartRequest,
     EnginesStartResponse,
+    FillChoice,
+    FillPlace,
     MatrixComparisonOut,
     MatrixEntryDifferenceOut,
     NotComparableOut,
@@ -60,6 +62,7 @@ from tensa.engines.analyses import (
     ANALYSES,
     ENGINE_OPTIONS,
     Analysis,
+    Readiness,
     analysis,
     areas_of,
     check_engine_choices,
@@ -73,6 +76,9 @@ from tensa.engines.case_doc import CaseDocument
 from tensa.engines.case_rows import case_rows, row_kinds
 from tensa.engines.compare import CompareError, ComparisonInput, ComparisonResult, compare_documents
 from tensa.engines.distributed_slack import island_of_each
+from tensa.engines.language.fill import FIELDS
+from tensa.engines.needs import Missing, Place
+from tensa.engines.ops import ENGINE_OPS
 from tensa.engines.results_doc import ResultsDocument
 from tensa.engines.routines import (
     AREA_OPTIONS,
@@ -219,8 +225,30 @@ def _engine_out(item: Analysis, engine: str, document: CaseDocument) -> Analysis
     )
 
 
-def _listing(item: Analysis, document: CaseDocument) -> AnalysisListEntry:
-    state = next(row for row in readiness(document) if row.routine == item.routine)
+def missing_out(row: Missing, engines: tuple[str, ...], *, places: bool) -> AnalysisMissing:
+    """One need of an analysis on ``engines``, with its places or their number alone."""
+    return AnalysisMissing(
+        need=row.need,
+        detail=row.detail,
+        id=row.id,
+        enough=row.enough,
+        values=row.values,
+        engines=[engine for engine in engines if engine in row.engines],
+        when=row.when,
+        count=len(row.places),
+        places=[_place_out(place) for place in row.places] if places else [],
+    )
+
+
+def _place_out(place: Place) -> FillPlace:
+    field = FIELDS[place.kind][place.field]
+    choice = FillChoice(value=field.choices[0], label=field.act) if field.choices else None
+    return FillPlace.model_validate({**asdict(place), "choice": choice})
+
+
+def _listing(
+    item: Analysis, document: CaseDocument, state: Readiness, *, places: bool
+) -> AnalysisListEntry:
     study = study_routine(item.routine) if item.study else None
     return AnalysisListEntry(
         routine=item.routine,
@@ -229,7 +257,9 @@ def _listing(item: Analysis, document: CaseDocument) -> AnalysisListEntry:
         description=item.description,
         study=item.study,
         ready=state.ready,
-        missing=[AnalysisMissing(need=row.need, detail=row.detail) for row in state.missing],
+        missing=[missing_out(row, item.engines, places=places) for row in state.missing],
+        conditional=[missing_out(row, item.engines, places=places) for row in state.conditional],
+        assumed=[missing_out(row, item.engines, places=places) for row in state.assumed],
         comparable=item.comparable,
         options=[_option_out(option, item.routine, document) for option in item.options],
         takes=item.takes,
@@ -241,7 +271,7 @@ def _listing(item: Analysis, document: CaseDocument) -> AnalysisListEntry:
     )
 
 
-async def _case_document(manager: SessionManager, session_id: str) -> CaseDocument:
+async def case_document_of(manager: SessionManager, session_id: str) -> CaseDocument:
     """The open case; runs of the analyses that ask at once take turns."""
     try:
         async with manager.case_writing(session_id):
@@ -267,11 +297,44 @@ async def _case_document(manager: SessionManager, session_id: str) -> CaseDocume
         422: {"model": ProblemDetails, "description": "The session id or request is malformed."},
     },
 )
-async def list_analyses(session_id: str, request: Request) -> AnalysisListResponse:
-    """Read the home worker's case document; no exchange is written for a listing."""
-    document = await _case_document(_manager(request), session_id)
+async def list_analyses(
+    session_id: str,
+    request: Request,
+    routine: Annotated[
+        str | None,
+        Query(description="List this analysis alone, with every place its missing data goes to."),
+    ] = None,
+) -> AnalysisListResponse:
+    """Whether the open case has the data for each analysis. ``missing`` is what an analysis
+    cannot do without, ``conditional`` what only some engines or options wait for and
+    ``assumed`` what is taken where the case says nothing. With ``routine`` each of them has its
+    ``places``: the element, the field, the unit, the column of the workbook and, where there is
+    an honest one, a suggestion with its source. ``POST /sessions/{id}/analyses/fill`` takes the
+    values."""
+    if routine is not None:
+        known_routine(routine)
+    manager = _manager(request)
+    document = await case_document_of(manager, session_id)
+    return await asyncio.to_thread(
+        listing_of, document, manager.engine_of(session_id), routine
+    )
+
+
+def listing_of(document: CaseDocument, engine: str, routine: str | None) -> AnalysisListResponse:
+    """The listing of a case that is open in ``engine``: every analysis, or one with its places."""
+    states = {row.routine: row for row in readiness(document)}
+    can_fill = "fill_values" in ENGINE_OPS[engine]
     return AnalysisListResponse(
-        analyses=[_listing(item, document) for item in ANALYSES],
+        can_fill=can_fill,
+        can_fill_reason=None
+        if can_fill
+        else "Values cannot be filled into a case that was opened in Sienna. Open its file in a "
+        "session of ANDES: every engine runs from there.",
+        analyses=[
+            _listing(item, document, states[item.routine], places=routine is not None)
+            for item in ANALYSES
+            if routine in (None, item.routine)
+        ],
         elements={
             kind: AnalysisElements(count=len(keys), first=keys[:_FIRST_KEYS])
             for kind, keys in elements_of(document).items()
@@ -290,18 +353,23 @@ async def list_analyses(session_id: str, request: Request) -> AnalysisListRespon
     )
 
 
-def _known(body: AnalysisRunRequest) -> Analysis:
-    """The analysis of a request that every engine named in it has."""
+def known_routine(routine: str) -> Analysis:
+    """The analysis of that name, or a 422 that says which there are."""
     try:
-        item = analysis(body.routine)
+        return analysis(routine)
     except KeyError:
-        near = difflib.get_close_matches(body.routine, [row.routine for row in ANALYSES], 1, 0.5)
+        near = difflib.get_close_matches(routine, [row.routine for row in ANALYSES], 1, 0.5)
         meant = f"; did you mean {near[0]!r}?" if near else "."
         names = ", ".join(row.routine for row in ANALYSES)
         raise HTTPException(
             status_code=422,
-            detail=f"unknown analysis {body.routine!r}{meant} The analyses are {names}.",
+            detail=f"unknown analysis {routine!r}{meant} The analyses are {names}.",
         ) from None
+
+
+def _known(body: AnalysisRunRequest) -> Analysis:
+    """The analysis of a request that every engine named in it has."""
+    item = known_routine(body.routine)
     for engine in body.engines:
         if engine not in item.engines:
             raise HTTPException(
@@ -562,7 +630,7 @@ async def analysis_rows(
         raise HTTPException(status_code=422, detail=f"unknown analysis {body.routine!r}") from None
     if not item.study:
         raise HTTPException(status_code=422, detail=f"{body.routine} asks for no table")
-    document = await _case_document(_manager(request), session_id)
+    document = await case_document_of(_manager(request), session_id)
     try:
         found = case_rows(document, body.routine, body.option, body.keys)
     except ElementValidationError as exc:
@@ -711,14 +779,17 @@ async def run_analyses(
     """Write one exchange on the home worker, then run all side engines at once."""
     manager = _manager(request)
     item, checked = _checked(body)
-    document = await _case_document(manager, session_id)
+    document = await case_document_of(manager, session_id)
     state = next(row for row in readiness(document) if row.routine == body.routine)
     if not state.ready:
         raise HTTPException(
             status_code=422,
             detail={
                 "detail": f"the case is not ready for {item.label}",
-                "missing": [{"need": row.need, "detail": row.detail} for row in state.missing],
+                "missing": [
+                    missing_out(row, item.engines, places=True).model_dump(mode="json")
+                    for row in state.missing
+                ],
             },
         )
     _check_names(item, checked, document)

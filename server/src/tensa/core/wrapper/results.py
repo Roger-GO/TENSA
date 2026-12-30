@@ -107,6 +107,26 @@ class DeletedDisturbance:
 
 
 @dataclass
+class FilledValue:
+    """One value a fill wrote, with what the case had there (``None`` for nothing)."""
+
+    key: str
+    field: str
+    value: float | int | str
+    before: float | int | str | None
+
+
+@dataclass
+class FillResult:
+    """What a fill did. ``reset`` is true when a run had set the system up: it was built again
+    with the values, so the results of the runs before are no longer those of the case."""
+
+    topology: TopologySnapshot
+    filled: list[FilledValue]
+    reset: bool
+
+
+@dataclass
 class DeleteResult:
     """What ``Wrapper.delete_element`` did.
 
