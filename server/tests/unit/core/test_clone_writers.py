@@ -31,6 +31,7 @@ from tensa.core.clone_writers import (
     xlsx_writer,
 )
 from tensa.core.errors import CloneEditError
+from tensa.core.wrapper import _CONTROLLER_MODEL_NAMES
 
 
 def _bundled_cases_dir() -> Path:
@@ -43,10 +44,10 @@ def _bundled_cases_dir() -> Path:
 # ---- index loader -----------------------------------------------------------
 
 
-def test_index_loads_27_models() -> None:
+def test_the_index_covers_every_controller() -> None:
     index = load_clone_write_index()
     assert index["schema_version"] == 1
-    assert len(index["models"]) == 27
+    assert set(index["models"]) == set(_CONTROLLER_MODEL_NAMES)
 
 
 def test_index_entry_for_known_param() -> None:
@@ -91,6 +92,19 @@ def test_xlsx_writer_sets_target_cell(tmp_path: Path) -> None:
     assert rows[1][4] == 0.6
     # sibling row (idx=2) untouched.
     assert rows[2][4] == 0.50
+
+
+def test_xlsx_writer_adds_a_column_the_sheet_leaves_out(tmp_path: Path) -> None:
+    """A sheet leaves out what every device has the default of; an empty cell is the default."""
+    book = tmp_path / "case.xlsx"
+    _build_tgov1_workbook(book)
+
+    xlsx_writer.apply_edit(book, "TGOV1", "2", "Dt", 0.5)
+
+    rows = list(load_workbook(str(book))["TGOV1"].iter_rows(values_only=True))
+    assert rows[0] == ("uid", "idx", "name", "R", "T1", "VMAX", "Dt")
+    assert rows[1] == (0, "1", "TGOV1_1", 0.05, 0.49, 1.0, None)
+    assert rows[2] == (1, "2", "TGOV1_2", 0.05, 0.50, 1.0, 0.5)
 
 
 def test_xlsx_writer_missing_sheet_raises(tmp_path: Path) -> None:

@@ -25,6 +25,7 @@ import os
 import andes
 import yaml
 
+from tensa.core.dyr_columns import PSSE_COLUMNS
 from tensa.core.wrapper import _CONTROLLER_MODEL_NAMES, _PARAMS_BY_MODEL
 
 ANDES_DIR = os.path.dirname(andes.__file__)
@@ -32,6 +33,10 @@ DYR_YAML = os.path.join(ANDES_DIR, "io", "psse-dyr.yaml")
 
 with open(DYR_YAML, encoding="utf-8") as fh:
     DYR = yaml.safe_load(fh)
+
+
+#: What a record starts with, before the parameters.
+RECORD_KEY = ("BUS", "ID")
 
 
 def dyr_field_for(model: str, param: str) -> dict | None:
@@ -50,6 +55,13 @@ def dyr_field_for(model: str, param: str) -> dict | None:
         return None
     if pss_field not in inputs:
         return None
+    # The columns of these models are PSS/E's, which ANDES's reader has in another
+    # order: a load puts the values back by this one, so an edit goes by it too.
+    columns = PSSE_COLUMNS.get(model)
+    if columns is not None:
+        if param not in columns:
+            return None
+        return {"field": pss_field, "field_index": len(RECORD_KEY) + columns.index(param)}
     return {"field": pss_field, "field_index": inputs.index(pss_field)}
 
 
@@ -101,7 +113,8 @@ def build() -> dict:
 if __name__ == "__main__":
     idx = build()
     out = os.path.join(
-        os.path.dirname(__file__), "..", "docs", "spikes", "2026-05-29-clone-write-index.json"
+        os.path.dirname(__file__),
+        "..", "server", "src", "tensa", "core", "clone_writers", "clone_write_index.json",
     )
     out = os.path.normpath(out)
     with open(out, "w", encoding="utf-8", newline="\n") as fh:

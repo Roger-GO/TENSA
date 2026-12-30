@@ -23,8 +23,8 @@ class CloneEditRequest(BaseModel):
         description=(
             "New value for the parameter. Written to the clone case file; "
             "ANDES re-reads it on the subsequent ``load(setup=False) → "
-            "setup()`` cycle. Some params are per-unit-normalised at setup, so "
-            "the read-back live value may differ from the file value."
+            "setup()`` cycle. A value in per unit is on the device's own base, as "
+            "the case file has it."
         ),
     )
 
@@ -32,7 +32,7 @@ class CloneEditRequest(BaseModel):
 class CloneEditResponse(BaseModel):
     """Response body for the clone edit / undo / redo routes.
 
-    Returns the post-setup live value plus the current undo / redo stack
+    Returns the value the System has now plus the current undo / redo stack
     depths so the inspector can enable / disable its undo / redo affordances.
     """
 
@@ -57,8 +57,8 @@ class CloneEditResponse(BaseModel):
     new_value: ParamValue | None = Field(
         default=None,
         description=(
-            "The parameter value read back from the re-setup System "
-            "(``ss.<model>.<param>.v[i]``). ``null`` on undo / redo."
+            "The parameter value read back from the re-setup System, on the "
+            "device's own base. ``null`` on undo / redo."
         ),
     )
     undo_depth: int = Field(

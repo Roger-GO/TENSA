@@ -66,10 +66,8 @@ class DyrLocator:
 def load_clone_write_index() -> dict[str, Any]:
     """Load + cache the ``(model, param) -> {xlsx, dyr}`` edit-op index.
 
-    The index ships inside this package (a copy of the Unit-0 spike's
-    ``docs/spikes/2026-05-29-clone-write-index.json``) so the writers are
-    self-contained and wheel-safe — no dependency on the repo's ``docs/``
-    tree at runtime.
+    The index ships inside this package. ``scripts/gen_clone_write_index.py`` writes
+    it from the installed ANDES.
     """
     try:
         text = (
