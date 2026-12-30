@@ -290,6 +290,34 @@ class DynamicRecord(BaseModel):
     )
 
 
+class DeviceRecord(BaseModel):
+    """One element of any kind of TENSA's catalogue that has no record of its own above.
+
+    The kind says which parameters it has (``tensa.engines.language``). What it is
+    connected to is a key, never the idx of an engine. A parameter that is not given is
+    left out: it is not the same as one given at its default.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str = Field(description="The element's TENSA key.")
+    kind: str = Field(description="The kind of the element, a name of TENSA's catalogue.")
+    name: str | None = Field(default=None, description="The element's name, when it has one.")
+    refs: dict[str, str | list[str]] = Field(
+        default_factory=dict,
+        description="What the element is connected to: parameter name to the key of the other element.",
+    )
+    params: dict[str, float | int | str | list[float] | list[str]] = Field(
+        default_factory=dict,
+        description="The parameters that are given, by the catalogue's names, units and bases.",
+    )
+    values: list[float | str] | None = Field(
+        default=None,
+        description="The constants by position, for a kind whose record nothing names the constants of.",
+    )
+    in_service: bool = Field(default=True, description="Whether the element is in service.")
+
+
 class CaseDocument(BaseModel):
     """The neutral case document, version 1."""
 
@@ -312,6 +340,10 @@ class CaseDocument(BaseModel):
     shunts: list[ShuntRecord] = Field(default_factory=list, description="The fixed shunts.")
     dynamics: list[DynamicRecord] = Field(
         default_factory=list, description="The dynamic models of the generating units."
+    )
+    devices: list[DeviceRecord] = Field(
+        default_factory=list,
+        description="Every other element, dynamic models with their parameters among them.",
     )
     series: CaseSeries | None = Field(
         default=None,
