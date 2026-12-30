@@ -84,6 +84,13 @@ service; `machine-impedance` is a subtransient reactance for at least one genera
 service (`GeneratorRecord.x_subtransient_pu`, on the machine base); `ratings` is a rating on
 at least one branch in service; `areas` is buses in two areas.
 
+These are the kinds of data an example case is said to hold. What an analysis waits for on a
+case is worked out by the rules of `engines/needs.py`, one row for each thing that can be
+missing: how to find it, the analyses and the engines it matters to, and the option that brings
+it (`RULES`), and what is taken where the case says nothing (`ASSUMED`). A rule every engine of
+an analysis has is `missing` and stops it. One that some engines have, or that only an option
+brings, is `conditional`: the analysis is ready, and the list says for whom it is not.
+
 These seven have an op of their own. Every other analysis is a **study**: a row of
 `ROUTINES` in `engines/routines.py`, answered by the one op `run_routine` (section 10). The
 list a user sees is both, in the order of `ANALYSES`.
@@ -91,7 +98,8 @@ list a user sees is both, in the order of `ANALYSES`.
 `GET /sessions/{id}/analyses` answers `{"analyses": [...]}`, for each routine in the table's order:
 
     {"routine", "label", "group", "description", "study": bool,
-     "ready": bool, "missing": [{"need", "detail"}], "comparable": bool,
+     "ready": bool, "missing": [<need>], "conditional": [<need>], "assumed": [<need>],
+     "comparable": bool,
      "options": [<option>],
      "engines": [{"engine", "available": bool, "reason": str | null, "options": [<option>],
                   "choices": {option: [the choices this engine has]}}],
@@ -110,7 +118,25 @@ the solution method of its power flow) are the ones only that engine takes. `sum
 
 `missing` is empty when `ready`. `detail` is one plain sentence that says what the case
 lacks and how to add it, for example "The case has no dynamic models. Open it with its
-.dyr file, or add a machine to a generator." An engine that is not installed is listed
+.dyr file, or add a machine to a generator." A need is
+
+    {"need", "id", "detail", "enough": "one" | "all", "values": int, "engines": [str], "when",
+     "count": int, "places": [{"key", "kind", "name", "field", "label", "unit", "sheet",
+       "column", "why", "suggestion": {"value", "source"} | null, "now", "choice"}]}
+
+A place is one value to fill in, and `label`, `unit`, `sheet` and `column` are the workbook's
+(`engines/language/fill.py` reads them off `workbook.py`). The whole list gives the counts and
+leaves `places` empty; `?routine=` answers one analysis with them. A `suggestion` is there when
+the case itself, or a standard that is named, gives one, and nothing takes it but a person or
+an agent that says so.
+
+`POST /sessions/{id}/analyses/fill` takes `{"values": {key: {field: value}}, "routine"}` and
+puts all of them in the open case or none (422 with `problems`). It is one edit of the
+document, the op `fill` of the edit log, so one undo takes it back. After a run the engine's
+system is built again from the document with the edits and the disturbances, and `reset` says
+that the results before it are of the case as it was. A session whose engine keeps its own
+edits (Sienna) has no such document to fill, which `can_fill` and `can_fill_reason` of the
+list say. An engine that is not installed is listed
 with `available: false` and the reason, which holds the command that installs it.
 
 ## 6. Running

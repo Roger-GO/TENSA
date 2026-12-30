@@ -69,7 +69,7 @@ ANDES session, then POST /sessions/{id}/elements for each element (GET /topology
 TENSA translates the case, so there is nothing to open again.
 
 1. GET  /sessions/{id}/analyses            → {"analyses": [...]}: every analysis with "routine", "label", "group", "ready",
-                                             "missing" (what the case lacks: {need, detail}), "comparable", "engines" (which run it,
+                                             "missing" (what the case lacks, step 1b), "conditional", "assumed", "comparable", "engines" (which run it,
                                              whether each is installed here, its own options and, where it takes fewer choices of a
                                              common option than the others, "choices"), "options" (name, kind, unit, default,
                                              choices, required, limits), "takes" (load_model, disturbances) and "result" (where in
@@ -80,6 +80,19 @@ TENSA translates the case, so there is nothing to open again.
                                              column without a default: nothing takes it unless you send it. Beside "analyses" the answer has "elements"
                                              (how many of each kind the case has and the first keys; GET /sessions/{id}/keys has all),
                                              "areas" (for from_area and to_area) and "disturbances" (each kind and its fields).
+1b. GET  /sessions/{id}/analyses?routine=opf → that one analysis with every value it waits for. "missing" stops it on every
+                                             engine; "conditional" stops only its "engines", or only what "when" says; "assumed" is what
+                                             is taken where the case says nothing. Each is {need, id, detail, enough: one|all, values (the
+                                             least number that meets it), engines, when, count, places}, and a place is {key, field, name,
+                                             label, unit, sheet, column (of the workbook), why, suggestion: {value, source}|null, now,
+                                             choice}. The list without "routine" has "count" and leaves "places" empty. "can_fill" says
+                                             whether the next route works on this session. A suggestion is a choice for the user: never
+                                             send one without saying where it comes from.
+   POST /sessions/{id}/analyses/fill       {"values": {"gen:1-1": {"cost_c1": 21, "p_min_mw": 0, "p_max_mw": 70}}, "routine": "opf"}
+                                             → {"filled", "reset", "readiness"}: any number of values, in the units of the places,
+                                             all of them or none (422 with "problems": [{key, field, problem}]), one undo. It works
+                                             after a run: "reset" true means that what the runs before found has to be run again; the
+                                             edits and the disturbances are kept.
    POST /sessions/{id}/analyses/rows       {"routine": "protection", "option": "relays", "keys": ["branch:1-2-1"] or null for all}
                                              → {"rows", "notes"}: rows to begin from for an option with a "from_case" sentence, made
                                              of the case's ratings and impedances. Fill in what is null and send them in "options".
@@ -409,7 +422,7 @@ Workspace:       GET /workspace/files · GET/PUT /workspace/layout?case_path=<re
                  409 if the name exists and overwrite is not true; a <case>.layout.json name is refused, PUT /workspace/layout writes those)
 Examples:        GET /examples  → {"examples": [...]}: the catalog of example cases, each with "id", "title", "summary",
                  "category" (dynamic | steady-state), "tags", "size", "analyses" (pf, tds, eig), "holds" (the data in the file:
-                 network, dynamics, costs, machine-impedance, ratings, areas), "ready_for" (the analyses that is enough
+                 network, dynamics, every-machine, costs, limits, machine-impedance, every-impedance, ratings, areas), "ready_for" (the analyses that is enough
                  for, by name), "default", "provenance" (kind
                  andes | bundled | external, file path, sha256, source URL), "extra_files", "citations" ({role, text, bibtex,
                  doi, url}; role is system, data, software or model: the publication of the system, where the data comes
@@ -517,7 +530,7 @@ get_operating_point, list_workspace_files, list_examples, add_example,
 list_engines, network_matrix, run_dispatch, convert_result, compare_results,
 start_blank_system, describe_element, add_element, edit_element, delete_element,
 undo_last_edit, redo_edit, ...) and the analyses (list_analyses, describe_analysis,
-run_analysis, wait_for_analysis, stop_analysis, export_case) so MCP
+analysis_needs, fill_values, run_analysis, wait_for_analysis, stop_analysis, export_case) so MCP
 clients (Claude Code, etc.) can drive simulations as native tools. Each tool's
 description says which engines have it; an op an engine lacks answers with the
 engines that have it. An answer over 40,000 characters comes shortened, with "cut" (each
