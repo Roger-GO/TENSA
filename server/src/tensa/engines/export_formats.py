@@ -66,7 +66,7 @@ EXPORT_FORMATS: tuple[ExportFormat, ...] = (
     ),
     ExportFormat(
         "veragrid", "VeraGrid grid", (".veragrid",), ("veragrid",),
-        (_NETWORK, _LIMITS), (_DYNAMICS, _EVENTS, _COSTS, _ANGLES, _SERIES, _LAYOUT), "veragrid",
+        (_NETWORK, _LIMITS, _ANGLES, _COSTS, _DYNAMICS, _SERIES), (_EVENTS, _LAYOUT), "veragrid",
     ),
     ExportFormat(
         "tensa-case", "TENSA case document", (".tensa.json",), (),

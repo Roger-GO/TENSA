@@ -8,7 +8,10 @@ from typing import Any
 
 from tensa.core.errors import AndesAppError
 from tensa.engines.base import EngineRuntime
+from tensa.engines.case_doc import validate_case_document
+from tensa.engines.file_numbers import numbering_notes
 from tensa.engines.routines import run_routine
+from tensa.engines.veragrid.grid import build_grid
 from tensa.engines.veragrid.state import VeraGridState
 from tensa.engines.veragrid.static import (
     network_matrix,
@@ -123,13 +126,16 @@ def _handle_run_tds(state: VeraGridState, args: dict[str, Any], abort_event: Any
 
 
 def _handle_export_case(state: VeraGridState, args: dict[str, Any]) -> Any:
+    """Write the case as a ``.veragrid`` file, from a grid that holds more than a study's."""
     import VeraGridEngine as vg
 
-    _exchange, _document, grid, _keys = state.require()
+    exchange, document, _grid, _keys = state.require()
+    grid, _file_keys, notes = build_grid(exchange, for_file=True)
     requested = Path(args["path"])
     path = requested if requested.suffix == ".veragrid" else requested.with_suffix(".veragrid")
     vg.save_file(grid, str(path))
-    return {"path": str(path), "notes": list(state.notes)}
+    given = validate_case_document(exchange["document"])
+    return {"path": str(path), "notes": [*notes, *numbering_notes(given, document)]}
 
 
 _HANDLERS: dict[str, Any] = {
