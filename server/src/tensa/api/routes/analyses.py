@@ -6,11 +6,12 @@ import asyncio
 import contextlib
 import difflib
 import importlib.util
+import time
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
@@ -602,11 +603,18 @@ async def start_analysis_engines(
     return EnginesStartResponse(started=started, not_started=reasons)
 
 
-async def _stop_sides(manager: SessionManager, home_id: str, body: AnalysisRunRequest) -> None:
-    """Stop what the side workers are doing for this request, and start none."""
-    for engine in body.engines:
+#: How long a time-domain run that was asked to stop has to give what it calculated. One that
+#: has not begun, whose engine still compiles, looks at no flag and is ended with its worker.
+STOP_GRACE_SECONDS: Final = 8.0
+
+
+async def _stop_sides(
+    manager: SessionManager, home_id: str, engines: Iterable[str], *, cooperative: bool
+) -> None:
+    """Stop what the side workers of ``engines`` are doing, and start none."""
+    for engine in engines:
         with contextlib.suppress(Exception):
-            await manager.stop_side_session(home_id, engine, cooperative=body.routine == "tds")
+            await manager.stop_side_session(home_id, engine, cooperative=cooperative)
 
 
 #: The folders of the runs that go now, by name.
@@ -650,27 +658,32 @@ async def _run_engines(
         return outcome
 
     runs = asyncio.gather(*(one(engine) for engine in body.engines))
-    stopped = False
+    stopped_at: float | None = None
     # A run looks at its flag, but only one that has begun: it is asked until it has ended.
-    asked_again = body.routine == "tds"
+    cooperative = body.routine == "tds"
+
+    async def stop(*, ask: bool) -> None:
+        going_on = [engine for engine in body.engines if engine not in going.done]
+        await _stop_sides(manager, home_id, going_on, cooperative=ask)
+
     try:
         while not runs.done():
             await asyncio.wait([runs], timeout=0.25)
             if runs.done():
                 continue
-            if stopped:
-                if asked_again:
-                    await _stop_sides(manager, home_id, body)
+            if stopped_at is not None:
+                if cooperative:
+                    await stop(ask=time.monotonic() - stopped_at < STOP_GRACE_SECONDS)
                 continue
             record = manager.session_job_registry(home_id).get_job(job_id)
             if (record is not None and record.status == "cancelled") or await request.is_disconnected():
-                stopped = True
+                stopped_at = time.monotonic()
                 # The outcomes still come: each engine says it was stopped, and a
                 # time-domain run keeps what it had calculated.
-                await _stop_sides(manager, home_id, body)
+                await stop(ask=cooperative)
         return list(await runs)
     except asyncio.CancelledError:
-        await _stop_sides(manager, home_id, body)
+        await stop(ask=cooperative)
         runs.cancel()
         await asyncio.wait([runs])
         raise
