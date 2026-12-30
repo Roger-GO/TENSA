@@ -175,14 +175,16 @@ _EXTENSION_OF_FORMAT = {
     "psse-dyr": ".dyr",
     "matpower": ".m",
 }
+# Read by TENSA itself, whichever engine a session runs, and from ``xlsx`` too.
+_OF_TENSA = {"tensa"}
 # The capability name of each ``format`` a save request takes.
-_FORMAT_OF_SAVE = {"xlsx": "xlsx", "json": "json", "raw": "psse-raw", "m": "matpower"}
+_FORMAT_OF_SAVE = {"tensa": "tensa", "xlsx": "xlsx", "json": "json", "raw": "psse-raw", "m": "matpower"}
 
 
 def test_andes_reads_every_kind_of_case_file_the_workspace_takes() -> None:
     read = engine_capabilities("andes")["formats"]["read"]
     assert len(read) == len(set(read))
-    assert {_EXTENSION_OF_FORMAT[name] for name in read} == SUPPORTED_CASE_EXTENSIONS
+    assert {_EXTENSION_OF_FORMAT[name] for name in set(read) - _OF_TENSA} == SUPPORTED_CASE_EXTENSIONS
 
 
 def test_andes_writes_the_formats_a_save_takes() -> None:

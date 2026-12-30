@@ -2123,7 +2123,8 @@ class _Writer:
             keep("More engine data", "", long_names)
         for left in self.own_left:
             keep("Engine data", "workbook", left)
-        if any(own := self._own_names()):
+        own = self._own_names()
+        if any(own.values()):
             keep("Your own additions", "", own)
         order = [device.key for device in self.document.devices]
         if order != [r.values["key"] for k in dict.fromkeys(d.kind for d in self.document.devices)

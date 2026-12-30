@@ -178,10 +178,13 @@ class WrapperBase:
         """
         import logging
 
+        from tensa.core.wrapper.beyond import handles_in
         from tensa.engines.andes.keys import assign_andes_keys
 
         ss = self._require_loaded()
         handles: set[tuple[str, str]] = set()
+        if self._held is not None:
+            handles.update(handles_in(self._held))
         models = getattr(ss, "models", None)
         if models is not None:
             for model_name, model in models.items():
@@ -195,6 +198,7 @@ class WrapperBase:
                 except TypeError:
                     continue
         self._key_book.retain(handles)
+        self._key_book.know_also(self._stand_ins())
         assign_andes_keys(ss, self._identity, self._key_book)
         problems = self._key_book.problems
         if len(problems) > self._key_notes_logged:
@@ -203,6 +207,12 @@ class WrapperBase:
                 log.warning("keys: %s", note)
             self._key_notes_logged = len(problems)
         return self._key_book
+
+    def _stand_ins(self) -> dict[str, tuple[str, int | str]]:
+        """The model and the idx in the System of each element ANDES runs as another kind."""
+        from tensa.engines.andes.stand_ins import stand_ins
+
+        return {} if self._held is None else stand_ins(self._held.document, self._held.handles)
 
     def units(self) -> dict[UnitKey, GeneratorOpFact]:
         """What each static generator costs and how it may move, by its model and its idx as

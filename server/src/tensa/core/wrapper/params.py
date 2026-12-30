@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from tensa.core.andes_models import ANDES_MODELS, models_of
 from tensa.core.unit_data import UNIT_PARAMS
+from tensa.engines.language import kinds, unit_text
 
 # The buckets of a topology and the models each holds, so that every device of a case is
 # listed in one. A model goes by its ANDES group: what hangs on a generating unit is a
@@ -1070,14 +1071,50 @@ def _with_andes(model: str, shown: tuple[ParamMeta, ...]) -> tuple[ParamMeta, ..
     return tuple(told)
 
 
-_PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
-    model: _with_andes(model, _SHOWN_FIRST.get(model, ()))
-    for model in (*_SHOWN_FIRST, *(name for name in ANDES_MODELS if name not in _SHOWN_FIRST))
+#: How a reference to a group is given in a form.
+_KIND_OF_TARGET: dict[str, ParamKind] = {
+    "ACNode": "bus_idx",
+    "Bus": "bus_idx",
+    "StaticGen": "gen_idx",
+    "SynGen": "syn_idx",
 }
 
 
+def _of_the_catalogue(kind: str) -> tuple[ParamMeta, ...]:
+    """The parameters of a kind ANDES has no model for. A constant with no usual value has to be
+    given."""
+    told = [ParamMeta("idx", "string"), ParamMeta("name", "string")]
+    told.append(ParamMeta("u", "number", default=1.0, info="In service (1) or not (0)."))
+    for name, item in kinds()[kind]["params"].items():
+        default = item.get("default")
+        reference = item["type"] == "reference"
+        told.append(
+            ParamMeta(
+                name,
+                _KIND_OF_TARGET.get(str(item.get("to")), "string") if reference else "number",
+                required=bool(item.get("required")) or (not reference and default is None),
+                unit=unit_text(item, "pu"),
+                info=item.get("help"),
+                default=default,
+                refers_to=item.get("to"),
+            )
+        )
+    return tuple(told)
+
+
+def _can_be_added(kind: str) -> bool:
+    """Whether TENSA has names for the constants of ``kind``: some it only keeps as a file has them."""
+    return any(item["type"] != "reference" for item in kinds()[kind]["params"].values())
+
+
+_PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
+    model: _with_andes(model, _SHOWN_FIRST.get(model, ()))
+    for model in (*_SHOWN_FIRST, *(name for name in ANDES_MODELS if name not in _SHOWN_FIRST))
+} | {name: _of_the_catalogue(name) for name, kind in kinds().items() if kind["engines"].get("andes") is None and _can_be_added(name)}
+
+
 def allowed_param_names(model: str) -> tuple[str, ...]:
-    """Return the param names allowed for a given ANDES model class.
+    """Return the param names allowed for a kind of element.
 
     Used by the wrapper-side whitelist check before any ANDES call. Returns
     an empty tuple for unknown models — callers should treat that as

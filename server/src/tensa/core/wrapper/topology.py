@@ -13,6 +13,7 @@ from tensa.core.errors import NoCaseLoadedError
 from tensa.core.rated_voltage import still_without_rated_voltage
 from tensa.core.unit_data import params_of
 from tensa.core.wrapper.base import WrapperBase
+from tensa.core.wrapper.beyond import add_beyond, entry_of, is_beyond
 from tensa.core.wrapper.params import (
     _CONTROLLER_MODEL_NAMES,
     _GENERATOR_MODEL_NAMES,
@@ -48,6 +49,8 @@ class TopologyMixin(WrapperBase):
         """
         assert self._ss is not None
         snapshot = snapshot_of(self._ss, self._buses_without_vn)
+        if self._held is not None:
+            add_beyond(snapshot, self._held, self._stand_ins())
         snapshot.events = [*self._case_events, *self._restored_events]
         snapshot.undo = step_of(self._edit_log[-1]) if self._edit_log else None
         snapshot.redo = step_of(self._redo_log[-1]) if self._redo_log else None
@@ -84,6 +87,9 @@ class TopologyMixin(WrapperBase):
         ss = self._ss
         if ss is None:
             return None
+        if is_beyond(model):
+            key = self.held.keys.get((model, str(idx)))
+            return None if key is None else entry_of(self.held, key)
         model_obj = getattr(ss, model, None)
         if model_obj is None:
             return None

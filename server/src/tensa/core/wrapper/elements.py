@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import logging
 import math
 from collections.abc import Mapping
 from dataclasses import asdict
@@ -17,7 +18,6 @@ from tensa.core.edit_log import (
     DeviceRef,
     DroppedDisturbance,
     EditOp,
-    dependents,
     held_idx,
     is_event,
     is_label,
@@ -39,6 +39,7 @@ from tensa.core.esd1 import log_base_notice as log_esd1_base_notice
 from tensa.core.esd1 import prepare_add as prepare_esd1_add
 from tensa.core.unit_data import UNIT_MODELS, checked_unit_params, without_unit_params
 from tensa.core.wrapper.base import _sanitize_message, held_text
+from tensa.core.wrapper.beyond import add_op, all_dependents, edit_op, is_beyond
 from tensa.core.wrapper.case import CaseMixin
 from tensa.core.wrapper.params import _PARAMS_BY_MODEL, _SHUNT_MODEL_NAMES, allowed_param_names
 from tensa.core.wrapper.results import (
@@ -48,6 +49,7 @@ from tensa.core.wrapper.results import (
     TopologySnapshot,
 )
 from tensa.core.wrapper.topology import _system_base_mva, value_as_text
+from tensa.engines.andes.stand_ins import said_of_a_run
 
 if TYPE_CHECKING:
     from andes.system import System
@@ -204,6 +206,7 @@ class ElementsMixin(CaseMixin):
         ss = self._require_editable()
         self._require_room_in_edit_log()
 
+        params = dict(params)
         allowed = allowed_param_names(model)
         if not allowed:
             raise ElementValidationError(
@@ -216,6 +219,10 @@ class ElementsMixin(CaseMixin):
                 f"unknown param keys for {model}: {unknown}; "
                 f"allowed keys: {list(allowed)}"
             )
+
+        if is_beyond(model):
+            op = add_op(self.held, model, params)
+            return self._edit_beyond(op, model, op.params["idx"])
 
         # What a unit costs and how it may move is TENSA's to keep, since ANDES has no
         # parameter for it (``tensa.core.unit_data``).
@@ -483,6 +490,13 @@ class ElementsMixin(CaseMixin):
                 f"allowed keys: {list(allowed)}"
             )
 
+        if is_beyond(model):
+            self._require_room_in_edit_log()
+            change = edit_op(self.held, model, idx, params)
+            return self._edit_beyond(change, model, change.idx)
+
+        if self.keys().stands_for_another(model, idx):
+            raise ElementNotFoundError(f"no {model} with idx={idx!r}")
         model_obj = getattr(ss, model, None)
         if model_obj is None:
             raise ElementValidationError(
@@ -638,6 +652,24 @@ class ElementsMixin(CaseMixin):
             _validate_genrou_reactance_edit(current, edited)
         return edited
 
+    def _edit_beyond(self, op: AddOp | EditOp, model: str, idx: int | str) -> TopologyEntry:
+        """Make an edit of an element only the case has, and build the System again from it."""
+        ops = [*self._edit_log, op]
+        held = self._held_after(ops)
+        self._adopt_system(
+            self._system_of(held),
+            held=held,
+            edit_log=ops,
+            redo_log=[],
+            disturbances=self._disturbance_log,
+            restored_events=self._restored_events,
+        )
+        entry = self._lookup_topology_entry(model, idx)
+        assert entry is not None
+        if isinstance(op, AddOp):
+            logging.getLogger("tensa.notice").warning("%s", said_of_a_run(model, entry.key or str(idx)))
+        return entry
+
     def _require_editable(self) -> System:
         """The loaded System, which every edit needs to find before ``setup()``."""
         ss = self._require_loaded()
@@ -786,7 +818,7 @@ class ElementsMixin(CaseMixin):
         """Delete one element of the System, whether the case file brought it
         or this session added it.
 
-        ``model`` is any ANDES model the System has a device of. A device that
+        ``model`` is any kind the case has an element of. A device that
         ``add_disturbance`` put there is not one: it is a pending disturbance,
         which a reload clears.
 
@@ -805,8 +837,8 @@ class ElementsMixin(CaseMixin):
         ``undo_last_edit`` brings everything back. A failure leaves the
         session as it was.
 
-        Raises ``ElementValidationError`` for a model ANDES does not have,
-        ``ElementNotFoundError`` when the System holds no such device.
+        Raises ``ElementValidationError`` for a kind TENSA does not know,
+        ``ElementNotFoundError`` when the case holds no such element.
         """
         self._require_editable()
         self._require_room_in_edit_log()
@@ -831,12 +863,19 @@ class ElementsMixin(CaseMixin):
         live = self._require_loaded()
         # Membership in ``ss.models`` is the whitelist: the name never reaches
         # an attribute lookup unless ANDES has a model called that.
-        if model not in live.models:
+        own = self._stand_ins()
+        if is_beyond(model):
+            key = self.held.keys.get((model, str(idx)))
+            target_idx = None if key is None else self.held.handles[key][1]
+        elif model in live.models:
+            target_idx = held_idx(live.models[model], idx)
+            if (model, str(target_idx)) in {(name, str(at)) for name, at in own.values()}:
+                target_idx = None  # it is not of the case: it stands for an element that is
+        else:
             raise ElementValidationError(
                 f"unknown model {model!r}; the loaded System has devices of: "
                 f"{sorted(name for name, m in live.models.items() if m.n)}"
             )
-        target_idx = held_idx(live.models[model], idx)
         if target_idx is None:
             raise ElementNotFoundError(f"no {model} with idx={idx!r}")
         target: DeviceRef = (model, target_idx)
@@ -852,18 +891,22 @@ class ElementsMixin(CaseMixin):
         # the pending specs instead.
         bound = [
             ref
-            for ref in dependents(live, model, target_idx)
+            for ref in all_dependents(live, self.held, own, target)
             if ref not in self._client_events
         ]
-        elements = [ref for ref in bound if not is_event(live, ref[0])]
-        case_events = [ref for ref in bound if is_event(live, ref[0])]
+        elements = [ref for ref in bound if is_beyond(ref[0]) or not is_event(live, ref[0])]
+        case_events = [ref for ref in bound if ref not in elements]
         going = [target, *elements]
+        # A disturbance names what is in the System.
+        stands_for = {self.held.handles[key]: ref for key, ref in own.items()}
+        acted_on = [stands_for.get(ref, ref) for ref in going]
+        acted_on = [ref for ref in acted_on if ref[0] in live.models]
         dropped: list[DroppedDisturbance] = []
         # A pending disturbance that a bundle or a snapshot replayed is also
         # in ``_restored_events``; it leaves that list with the spec.
         kept_restored = list(range(len(self._restored_events)))
         for position, spec in enumerate(self._disturbance_log):
-            if not spec_targets(live, spec, going):
+            if not spec_targets(live, spec, acted_on):
                 continue
             event = event_from_spec(spec)
             restored_position = next(

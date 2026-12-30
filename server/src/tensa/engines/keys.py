@@ -9,6 +9,7 @@ is pure Python and imports no engine.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -78,6 +79,12 @@ def other_key(kind: str, idx: object) -> str:
     return f"{kind.lower()}:{_clean_id(str(idx))}"
 
 
+def named(keys: Sequence[str]) -> str:
+    """The keys of a sentence: all of a few, the first five of many and how many more."""
+    more = f" and {len(keys) - 5} more" if len(keys) > 5 else ""
+    return ", ".join(keys[:5]) + more
+
+
 _KEY_PATTERN = re.compile(r"^[a-z][a-z0-9]*:.+$")
 
 
@@ -118,6 +125,8 @@ class KeyBook:
     _by_handle: dict[tuple[str, str], KeyEntry] = field(default_factory=dict)
     _by_key: dict[str, KeyEntry] = field(default_factory=dict)
     _bus_numbers: dict[str, int] = field(default_factory=dict)
+    #: The key of an element by another handle an engine knows it by.
+    _aliases: dict[tuple[str, str], str] = field(default_factory=dict)
 
     def assign(self, entry: KeyEntry) -> KeyEntry:
         """Record ``entry`` and return the entry actually stored.
@@ -162,8 +171,17 @@ class KeyBook:
 
     def key_of(self, model: str, idx: int | str) -> str | None:
         """The key of a ``(model, idx)`` handle, or ``None``."""
-        entry = self._by_handle.get((model, str(idx)))
-        return entry.key if entry is not None else None
+        handle = (model, str(idx))
+        entry = self._by_handle.get(handle)
+        return entry.key if entry is not None else self._aliases.get(handle)
+
+    def stands_for_another(self, model: str, idx: object) -> bool:
+        """Whether an engine holds this in the place of an element of another kind."""
+        return (model, str(idx)) in self._aliases
+
+    def know_also(self, aliases: dict[str, tuple[str, int | str]]) -> None:
+        """The elements, by key, that an engine holds under another handle than their own."""
+        self._aliases = {(model, str(idx)): key for key, (model, idx) in aliases.items()}
 
     def entry_of(self, key: str) -> KeyEntry | None:
         """The entry stored under ``key``, or ``None``."""
@@ -175,7 +193,8 @@ class KeyBook:
 
     def has(self, model: str, idx: int | str) -> bool:
         """Whether a ``(model, idx)`` handle already has a key."""
-        return (model, str(idx)) in self._by_handle
+        handle = (model, str(idx))
+        return handle in self._by_handle or handle in self._aliases
 
     def retain(self, handles: set[tuple[str, str]]) -> None:
         """Drop every entry whose ``(model, idx)`` handle is not in ``handles``.

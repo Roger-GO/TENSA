@@ -179,6 +179,20 @@ class TopologyModelMeta(BaseModel):
         description="The ANDES group of the model (``SynGen``, ``Exciter``, ``DCLink``).",
     )
     info: str | None = Field(None, description="One or two lines on the model, from ANDES.")
+    engines: list[str] | None = Field(
+        None,
+        description=(
+            "The engines that have this model. ``null`` for an element of the network, which "
+            "every engine has."
+        ),
+    )
+    andes_runs_it_as: str | None = Field(
+        None,
+        description=(
+            "The model ANDES runs in its place, with its usual values, where ANDES has none "
+            "of this name. ``null`` where it has the model, or leaves the element out."
+        ),
+    )
 
 
 class DeletedDisturbance(BaseModel):

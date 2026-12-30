@@ -11,7 +11,7 @@ one it was given as it was, so taking an edit back is applying the ones before i
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Container, Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any, cast
@@ -39,8 +39,10 @@ from tensa.engines.case_doc import (
     LoadRecord,
     TransformerRecord,
 )
-from tensa.engines.keys import KeyBook, KeyEntry
+from tensa.engines.keys import KeyBook, KeyEntry, other_key, unit_model_key
 from tensa.engines.language import kinds, kinds_in
+from tensa.engines.language.plain import unit_of
+from tensa.engines.roles import role_of_model
 
 #: The kinds whose elements have a record of their own in the document.
 NETWORK_KINDS = frozenset(HELD_BY_FIELD)
@@ -193,6 +195,57 @@ _BUCKETS = {
     "ShuntSw": "shunt",
     "ShuntTD": "shunt",
 }
+
+
+def dependents_of(held: HeldCase, keys: Iterable[str]) -> list[str]:
+    """The devices that name one of ``keys``, those that name one of these, and so on, nearest
+    first. The records of the network, which name a bus by its number, are not among them."""
+    found: list[str] = []
+    named = set(keys)
+    waiting = list(held.document.devices)
+    while True:
+        nearer = [
+            device.key
+            for device in waiting
+            if device.key not in named
+            and any(
+                not named.isdisjoint([ref] if isinstance(ref, str) else ref)
+                for ref in device.refs.values()
+            )
+        ]
+        if not nearer:
+            return found
+        found += nearer
+        named.update(nearer)
+
+
+def device_key_for(held: HeldCase, kind: str, idx: int | str, refs: Iterable[str]) -> str:
+    """A new key for a device of ``kind`` that is connected to ``refs``: that of its unit with
+    its role in it, or its kind and its idx where it works for none."""
+    unit = next(
+        (
+            found
+            for ref in refs
+            if (found := ref if ref.startswith("gen:") and "/" not in ref else unit_of(ref, held.records))
+        ),
+        None,
+    )
+    return free_key(held.handles, kind, idx, unit)
+
+
+def free_key(taken: Container[str], kind: str, idx: int | str, unit: str | None) -> str:
+    """The first key that is not in ``taken`` for a device of ``kind`` that works for ``unit``."""
+    names = [other_key(kind, idx)]
+    if unit is not None:
+        role = role_of_model(kind)
+        names = [unit_model_key(unit, role), unit_model_key(unit, role, kind)]
+    for name in names:
+        if name not in taken:
+            return name
+    number = 2
+    while f"{names[-1]}-{number}" in taken:
+        number += 1
+    return f"{names[-1]}-{number}"
 
 
 def key_entry(held: HeldCase, key: str) -> KeyEntry:
@@ -629,6 +682,9 @@ __all__ = [
     "apply_ops",
     "as_dict",
     "book_of",
+    "dependents_of",
+    "device_key_for",
+    "free_key",
     "follow_keys",
     "from_dict",
     "open_case",

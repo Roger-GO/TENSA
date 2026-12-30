@@ -22,14 +22,16 @@ from tensa.core.rated_voltage import buses_without_rated_voltage
 from tensa.core.unit_data import UnitKey, read_units
 from tensa.engines.andes.build import device_records, event_devices_of, with_the_rest
 from tensa.engines.andes.case_doc import LoadedSystem, network_document
-from tensa.engines.andes.events import events_of
+from tensa.engines.andes.events import EventDevice, events_of
 from tensa.engines.andes.keys import assign_andes_keys
 from tensa.engines.angle_limits import AngleLimit, read_angle_limits
-from tensa.engines.case_doc import CaseDocument
+from tensa.engines.case_doc import CaseDocument, DeviceRecord
 from tensa.engines.case_facts import CaseFactsError, GeneratorOpFact, read_case_facts
 from tensa.engines.identity import CaseIdentity, read_identity
 from tensa.engines.keys import KeyBook, branch_key, generator_key
-from tensa.engines.language.held import Handle, HeldCase, open_case
+from tensa.engines.language import kinds
+from tensa.engines.language.held import Handle, HeldCase, follow_keys, free_key, open_case
+from tensa.engines.language.psse import read_records, split_records
 
 if TYPE_CHECKING:
     from andes.system import System
@@ -100,9 +102,112 @@ def load_system(case_path: Path, addfiles: Sequence[Path] | None, *, notify: boo
 
 
 def read_with_andes(case_path: Path, addfiles: Sequence[Path] | None = None) -> ReadCase:
-    """The open case of a file one of ANDES's readers takes."""
-    ss = load_system(case_path, addfiles)
-    return case_of_system(ss, case_path, addfiles or ())
+    """The open case of a file one of ANDES's readers takes.
+
+    The dynamic data beside a PSS/E ``.raw`` are read by TENSA (``language/psse.py``), which
+    keeps every model a record is of. ANDES's reader knows some forty, and gives an exciter it
+    has no model for the constants of another without a word.
+    """
+    dynamics = [path for path in addfiles or () if path.suffix.lower() == ".dyr"]
+    if not dynamics or case_path.suffix.lower() != ".raw":
+        return case_of_system(load_system(case_path, addfiles), case_path, addfiles or ())
+    rest = [path for path in addfiles or () if path not in dynamics]
+    ss = load_system(case_path, rest)
+    return _with_records(ss, case_of_system(ss, case_path, addfiles or ()), dynamics)
+
+
+def _text_of(path: Path) -> str:
+    try:
+        content = path.read_bytes()
+    except OSError as exc:
+        raise CaseLoadError(str(path), str(exc)) from exc
+    try:
+        return content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return content.decode("latin-1")
+
+
+def _with_records(ss: Any, read: ReadCase, files: Sequence[Path]) -> ReadCase:
+    """``read`` with the dynamic elements of its ``.dyr`` files."""
+    before = read.held.document
+    units = {unit.key for unit in before.generators}
+    taken = set(read.held.handles)
+    counts: dict[str, int] = {}
+
+    def key_for(kind: str, on: str) -> str:
+        counts[kind] = counts.get(kind, 0) + 1
+        key = free_key(taken, kind, f"{kind}_{counts[kind]}", on if on in units else None)
+        taken.add(key)
+        return key
+
+    # A record of one file can be connected to a machine of another.
+    texts = [without_events(_text_of(path)) for path in files]
+    found = read_records("\n".join(text for text, _ in texts), before, key_for)
+    shown = ", ".join(path.name for path in files)
+    for problem in found.problems:
+        _notice.warning("%s: %s", shown, problem)
+    notes = [*before.notes, *(f"{shown}: {problem}" for problem in found.problems)]
+    document = before.model_copy(update={"devices": [*before.devices, *found.devices]})
+    handles = {**read.held.handles, **_numbered(ss, read.held.handles, found.devices)}
+    keys = {(name, str(idx)): key for key, (name, idx) in handles.items()}
+    acting = [
+        EventDevice(kind=kind, idx=f"{kind}_{number}", params=params)
+        for number, (kind, params) in enumerate((one for _, events in texts for one in events), 1)
+    ]
+    told, names = _numbered_events(events_of(acting, document, keys, notes))
+    held = open_case(document.model_copy(update={"events": told, "notes": notes}), handles | names)
+    follow_keys(read.book, held)
+    return ReadCase(held, read.book, read.identity)
+
+
+#: The records ANDES has of its own in a dynamic file, and the names of their values.
+_EVENTS_OF_ANDES = {"TOGGLE": ("Toggle", ("model", "dev", "t")), "FAULT": ("Fault", ("bus", "tf", "tc", "xf", "rf"))}
+
+
+def without_events(text: str) -> tuple[str, list[tuple[str, dict[str, Any]]]]:
+    """A ``.dyr`` file less the events ANDES has records for in it, and those events."""
+    kept: list[str] = []
+    events: list[tuple[str, dict[str, Any]]] = []
+    for tokens in split_records(text):
+        name = tokens[1].upper() if len(tokens) > 1 else ""
+        if name in _EVENTS_OF_ANDES:
+            kind, params = _EVENTS_OF_ANDES[name]
+            given = [tokens[0], *tokens[2:]]
+            events.append((kind, {own: _number_of(value) for own, value in zip(params, given, strict=False)}))
+        else:
+            kept.append(" ".join(f"'{token}'" for token in tokens) + " /")
+    return "\n".join(kept), events
+
+
+def _number_of(token: str) -> float | int | str:
+    for kind in (int, float):
+        with contextlib.suppress(ValueError):
+            return kind(token)
+    return token
+
+
+def _numbered(
+    ss: Any, handles: Mapping[str, Handle], devices: Sequence[DeviceRecord]
+) -> dict[str, Handle]:
+    """The handle of each device of a dynamic file, with the number ANDES's reader gives it: its
+    place among all of its group, the kinds in the order of that reader. An edit or an event
+    kept from an earlier visit names a device by it."""
+    import andes
+    import yaml  # type: ignore[import-untyped]
+    from andes.io.psse import sort_psse_models
+
+    records = yaml.safe_load((Path(andes.__file__).parent / "io" / "psse-dyr.yaml").read_text("utf-8"))
+    order = {name: place for place, name in enumerate(sort_psse_models(records, ss))}
+    count: dict[str, int] = {}
+    for kind, _ in handles.values():
+        group = str(kinds()[kind]["group"])
+        count[group] = count.get(group, 0) + 1
+    numbered: dict[str, Handle] = {}
+    for device in sorted(devices, key=lambda one: order.get(one.kind, len(order))):
+        group = str(kinds()[device.kind]["group"])
+        count[group] = count.get(group, 0) + 1
+        numbered[device.key] = (device.kind, f"{device.kind}_{count[group]}")
+    return numbered
 
 
 def case_of_system(
@@ -159,9 +264,15 @@ def _events(
     ss: Any, document: CaseDocument, keys: Mapping[tuple[str, str], str], notes: list[str]
 ) -> tuple[list[dict[str, Any]], dict[str, Handle]]:
     """The events of the document, and the handle of the device each came from."""
+    return _numbered_events(events_of(event_devices_of(ss), document, keys, notes))
+
+
+def _numbered_events(
+    happening: Sequence[tuple[EventDevice, dict[str, Any]]],
+) -> tuple[list[dict[str, Any]], dict[str, Handle]]:
     events: list[dict[str, Any]] = []
     handles: dict[str, Handle] = {}
-    for number, (device, told) in enumerate(events_of(event_devices_of(ss), document, keys, notes), 1):
+    for number, (device, told) in enumerate(happening, 1):
         key = f"event:{number}"
         event = {"key": key, **told}
         if device.name is not None:
