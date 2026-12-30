@@ -34,6 +34,7 @@ from tensa.api.schemas.analyses import (
     CaseChoice,
     EnginesStartRequest,
     EnginesStartResponse,
+    RequiredWith,
 )
 from tensa.api.schemas.cases import (
     AlterableParamsResponse,
@@ -290,6 +291,7 @@ __all__ = [
     "AnalysisListResponse",
     "AnalysisMissing",
     "AnalysisOption",
+    "RequiredWith",
     "AnalysisOutcome",
     "AnalysisRowsRequest",
     "AnalysisRowsResponse",

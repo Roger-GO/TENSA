@@ -46,6 +46,7 @@ from tensa.api.schemas import (
     OpfComparisonOut,
     PflowComparisonOut,
     ProblemDetails,
+    RequiredWith,
     ShortCircuitComparisonOut,
     UnmatchedKeysOut,
 )
@@ -161,13 +162,19 @@ def _case_choices(option: Option, document: CaseDocument) -> list[CaseChoice]:
 
 
 def _option_out(option: Option, routine: str, document: CaseDocument) -> AnalysisOption:
+    needed = option.required_for is None or option.required_for(document)
+    choice = option.required_with if needed else None
     return AnalysisOption(
         name=option.name,
         label=option.label,
         kind=option.kind,
         unit=option.unit,
         default=option.default,
-        required=option.required,
+        required=option.required
+        or (needed and choice is None and option.required_for is not None),
+        required_with=None
+        if choice is None
+        else RequiredWith(option=choice[0], values=choice[1]),
         minimum=option.minimum,
         maximum=option.maximum,
         choices=option.choices,

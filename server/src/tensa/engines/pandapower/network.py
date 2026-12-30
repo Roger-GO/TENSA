@@ -21,7 +21,7 @@ from tensa.engines.case_doc import (
     system_base,
 )
 from tensa.engines.doc_raw import on_system_base
-from tensa.engines.zero_sequence import has_reactance
+from tensa.engines.zero_sequence import case_power_factor, has_reactance, without_power_factor
 
 # An unrated branch must not acquire a thermal constraint in an OPF.
 _UNRATED_CURRENT_KA = 1.0e9
@@ -105,16 +105,6 @@ def _say_shared_loads(built: BuiltNetwork) -> None:
             )
 
 
-def _case_power_factor(generator: GeneratorRecord) -> float | None:
-    """The turbine limit over the MVA rating, when it is a usable power factor."""
-    if generator.op is None or generator.op.p_max_mw is None or generator.mbase_mva is None:
-        return None
-    if generator.mbase_mva <= 0.0:
-        return None
-    factor = generator.op.p_max_mw / generator.mbase_mva
-    return factor if 0.0 < factor <= 1.0 else None
-
-
 def _machine_parameters(
     generator: GeneratorRecord,
     bus: BusRecord,
@@ -133,7 +123,7 @@ def _machine_parameters(
     reactance = generator.x_subtransient_pu
     if reactance is None:
         return {}
-    factor = rated_power_factor if rated_power_factor is not None else _case_power_factor(generator)
+    factor = rated_power_factor if rated_power_factor is not None else case_power_factor(generator)
     mbase = generator.mbase_mva or base_mva
     voltage = bus.vn_kv or 0.0
     resistance = _value(generator.r_source_pu)
@@ -366,13 +356,7 @@ def build_network(
     if short_circuit:
         if rated_power_factor is not None and not 0.0 < rated_power_factor <= 1.0:
             raise ElementValidationError("rated_power_factor must be greater than 0 and at most 1")
-        missing = [
-            generator.key
-            for generator in document.generators
-            if has_reactance(generator)
-            and rated_power_factor is None
-            and _case_power_factor(generator) is None
-        ]
+        missing = without_power_factor(document) if rated_power_factor is None else []
         if missing:
             shown = ", ".join(missing[:5])
             remainder = len(missing) - 5

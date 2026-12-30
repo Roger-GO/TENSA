@@ -25,6 +25,25 @@ def has_reactance(unit: GeneratorRecord) -> bool:
     return bool(unit.x_subtransient_pu and unit.x_subtransient_pu > 0.0)
 
 
+def case_power_factor(unit: GeneratorRecord) -> float | None:
+    """The largest active power of a unit over its rating, when it is a usable power factor."""
+    if unit.op is None or unit.op.p_max_mw is None or unit.mbase_mva is None:
+        return None
+    if unit.mbase_mva <= 0.0:
+        return None
+    factor = unit.op.p_max_mw / unit.mbase_mva
+    return factor if 0.0 < factor <= 1.0 else None
+
+
+def without_power_factor(document: CaseDocument) -> list[str]:
+    """The machines that feed a fault and whose rated power factor the case does not give."""
+    return [
+        unit.key
+        for unit in document.generators
+        if has_reactance(unit) and case_power_factor(unit) is None
+    ]
+
+
 def without_reactance(document: CaseDocument) -> list[str]:
     """The units in service that feed no fault, by key; one at least has to."""
     running = [unit for unit in document.generators if unit.in_service]

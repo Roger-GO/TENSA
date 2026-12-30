@@ -2623,6 +2623,8 @@ export interface components {
              * @description Whether the caller must supply a value.
              */
             required: boolean;
+            /** @description A choice with which the option is required, null where there is none. */
+            required_with: components["schemas"]["RequiredWith"] | null;
             /**
              * Minimum
              * @description The inclusive lower bound, when there is one.
@@ -5679,6 +5681,11 @@ export interface components {
              */
             analyses?: ("pf" | "tds" | "eig")[];
             /**
+             * Holds
+             * @description What the case has of what the analyses need: the ``network``, ``dynamics`` (models of its machines), ``costs`` of generation, ``machine-impedance`` for faults, ``ratings`` of its branches and ``areas`` (two or more). Empty for an entry of kind ``external``.
+             */
+            holds?: ("network" | "dynamics" | "costs" | "machine-impedance" | "ratings" | "areas")[];
+            /**
              * Default
              * @description Whether the case is put in an empty workspace when the server starts.
              * @default false
@@ -5725,6 +5732,11 @@ export interface components {
              * @description Whether the file in the workspace is not the one this TENSA ships for the case: a workspace made by an earlier release holds the file that release put under the name, or the user edited it. Only ever ``true`` for a case TENSA bundles (``provenance.kind`` ``bundled``) that is in the workspace. Add with ``overwrite`` puts the shipped file in its place.
              */
             differs: boolean;
+            /**
+             * Ready For
+             * @description The analyses the case has the data for (``holds``), by the names ``GET /sessions/{id}/analyses`` gives them. Empty for a case with no file.
+             */
+            ready_for: string[];
             /**
              * Available
              * @description Whether every file the case copies can be found: in the installed ANDES, or in this package. ``false`` for a case that has no file (``external``), and for an ANDES case the installed release does not hold.
@@ -8010,6 +8022,22 @@ export interface components {
              * @description Rows of stringified cell values. Numeric columns are pre-formatted by the wrapper so the frontend can render verbatim without locale issues.
              */
             rows: string[][];
+        };
+        /**
+         * RequiredWith
+         * @description The values of another option of the same list with which this one is required.
+         */
+        RequiredWith: {
+            /**
+             * Option
+             * @description The name of the other option.
+             */
+            option: string;
+            /**
+             * Values
+             * @description Its values that need this one.
+             */
+            values: string[];
         };
         /**
          * ResponseMetricsRequest

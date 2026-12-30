@@ -99,6 +99,23 @@ export function typicalDraft(option: AnalysisOption): string | null {
     : null;
 }
 
+/**
+ * The options as they stand with what was filled in: one that a choice of another needs
+ * (`required_with`) is required while that choice is made.
+ */
+export function asFilled(
+  options: readonly AnalysisOption[],
+  drafts: OptionDrafts,
+): readonly AnalysisOption[] {
+  return options.map((option) => {
+    const needs = option.required_with;
+    if (needs === null || needs === undefined || option.required) return option;
+    const other = options.find((entry) => entry.name === needs.option);
+    const choice = drafts[needs.option] ?? other?.default;
+    return needs.values.includes(String(choice)) ? { ...option, required: true } : option;
+  });
+}
+
 /** The required options nothing was given for that have a usual value, with it filled in. */
 export function withTypical(
   options: readonly AnalysisOption[],

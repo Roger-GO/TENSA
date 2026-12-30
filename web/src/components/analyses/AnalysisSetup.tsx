@@ -31,6 +31,7 @@ import {
   needLabel,
   onlyInSession,
   readOptions,
+  asFilled,
   startingEngines,
   withTypical,
   type OptionDrafts,
@@ -178,15 +179,21 @@ function GenericSetup({
   const hasCaseEvents = (topology?.events ?? []).length > 0;
 
   const chosenEngines = analysis.engines.filter((entry) => engines.includes(entry.engine));
-  const own = chosenEngines.filter((entry) => entry.options.length > 0);
-  const read = readOptions(analysis.options, form.options);
+  const own = chosenEngines
+    .filter((entry) => entry.options.length > 0)
+    .map((entry) => {
+      const drafts = form.engineOptions[entry.engine] ?? NO_DRAFTS;
+      return { ...entry, options: asFilled(entry.options, drafts), drafts };
+    });
+  const options = asFilled(analysis.options, form.options);
+  const read = readOptions(options, form.options);
   Object.assign(
     read.errors,
     choiceProblems(analysis.options, form.options, chosenEngines, engineLabel),
   );
   const readOwn = own.map((entry) => ({
     engine: entry.engine,
-    ...readOptions(entry.options, form.engineOptions[entry.engine] ?? NO_DRAFTS),
+    ...readOptions(entry.options, entry.drafts),
   }));
   const tolerances = compares ? readTolerances(form.tolerances) : { values: {}, errors: {} };
   const neutral =
@@ -208,7 +215,12 @@ function GenericSetup({
       analysis.options.find((option) => option.name === 'step_min')?.default ??
       60,
   );
-  const usual = withTypical(analysis.options, form.options);
+  const usual = withTypical(options, form.options);
+  const usualOwn = own.map((entry) => ({
+    engine: entry.engine,
+    ...withTypical(entry.options, entry.drafts),
+  }));
+  const usualCount = usualOwn.reduce((sum, entry) => sum + entry.filled, usual.filled);
   const running = activity?.state === 'running';
   const alone = chosenEngines.find(onlyInSession);
   const held = !analysis.ready
@@ -252,21 +264,29 @@ function GenericSetup({
 
   return (
     <div ref={formRef} className="border-border flex min-w-0 flex-col gap-3 border-t px-3 pt-3">
-      {usual.filled > 1 ? (
+      {usualCount > 1 ? (
         <Button
           type="button"
           variant="outline"
           size="sm"
           className="self-start"
           data-testid="analysis-fill-usual"
-          onClick={() => setForm(routine, { options: usual.drafts })}
+          onClick={() =>
+            setForm(routine, {
+              options: usual.drafts,
+              engineOptions: {
+                ...form.engineOptions,
+                ...Object.fromEntries(usualOwn.map((entry) => [entry.engine, entry.drafts])),
+              },
+            })
+          }
         >
-          Fill {usual.filled} empty fields with usual values
+          Fill {usualCount} empty fields with usual values
         </Button>
       ) : null}
       <OptionFields
         routine={routine}
-        options={analysis.options}
+        options={options}
         drafts={form.options}
         errors={read.errors}
         cells={read.cells}
@@ -309,7 +329,7 @@ function GenericSetup({
           <OptionFields
             routine={routine}
             options={entry.options}
-            drafts={form.engineOptions[entry.engine] ?? NO_DRAFTS}
+            drafts={entry.drafts}
             errors={readOwn.find((one) => one.engine === entry.engine)?.errors ?? {}}
             cells={readOwn.find((one) => one.engine === entry.engine)?.cells ?? {}}
             tried={tried}

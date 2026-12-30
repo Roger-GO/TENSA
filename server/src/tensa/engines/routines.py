@@ -14,12 +14,14 @@ it. No engine makes a value up for one.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
-from dataclasses import asdict, dataclass, field
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import asdict, dataclass, field, replace
 from importlib import import_module
 from typing import Any, Literal
 
 from tensa.core.errors import AndesAppError, ElementValidationError
+from tensa.engines.case_doc import CaseDocument
+from tensa.engines.zero_sequence import without_power_factor
 
 ColumnKind = Literal["key", "text", "number", "flag"]
 OptionKind = Literal["number", "integer", "flag", "choice", "text", "key", "keys", "numbers", "rows"]
@@ -88,6 +90,10 @@ class Option:
     value for an option without a default: it is offered to whoever fills the form in, and no
     engine takes it by itself. ``from_case`` says in a sentence what rows the case can be
     asked for (:mod:`tensa.engines.case_rows`), and is empty where it has none to give.
+
+    An option can be required some of the time: ``required_with`` names a choice option and
+    the values of it that need this one, and ``required_for`` answers whether an open case
+    does, being without what the engine would have taken from it. With both, both have to hold.
     """
 
     name: str
@@ -104,6 +110,8 @@ class Option:
     elements: tuple[ElementKind, ...] = ()
     typical: Any = None
     from_case: str = ""
+    required_with: tuple[str, tuple[str, ...]] | None = None
+    required_for: Callable[[CaseDocument], bool] | None = None
 
 
 @dataclass(frozen=True)
@@ -921,10 +929,12 @@ ROUTINES: tuple[Routine, ...] = (
             Option("model", "Heating", "choice", default="weather", choices=("weather", "rated_rise"),
                    help="weather: the heat balance of the conductor in the wind and the sun. rated_rise: the "
                         "temperature over the air goes with the losses, from the rise at the rating."),
-            Option("wind_m_s", "Wind speed", "number", "m/s", typical=0.61, minimum=0.0, help="Needed by the weather model."),
+            Option("wind_m_s", "Wind speed", "number", "m/s", typical=0.61, minimum=0.0, help="Needed by the weather model.",
+                   required_with=("model", ("weather",))),
             Option("wind_angle_deg", "Wind angle to the line", "number", "deg", typical=90.0, minimum=0.0, maximum=90.0,
-                   help="Needed by the weather model."),
-            Option("sun_w_m2", "Solar radiation", "number", "W/m2", typical=1000.0, minimum=0.0, help="Needed by the weather model."),
+                   help="Needed by the weather model.", required_with=("model", ("weather",))),
+            Option("sun_w_m2", "Solar radiation", "number", "W/m2", typical=1000.0, minimum=0.0, help="Needed by the weather model.",
+                   required_with=("model", ("weather",))),
             Option("absorptivity", "Part of the sunlight taken up", "number", "1", default=0.5, minimum=0.0,
                    maximum=1.0),
             Option("emissivity", "Emissivity", "number", "1", default=0.5, minimum=0.0, maximum=1.0),
@@ -1229,6 +1239,7 @@ RATED_POWER_FACTOR = Option(
     help="IEC 60909 corrects a machine's impedance by it. Left out, each machine's largest "
     "active power over its rating, so it is needed where the case does not give both.",
     typical=0.85,
+    required_for=lambda document: bool(without_power_factor(document)),
 )
 
 
@@ -1249,9 +1260,10 @@ STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
                choices=("iec_max", "iec_min", "power_flow"),
                help="The largest or the smallest current of IEC 60909, or the fault on the voltages "
                     "of the power flow, with no factor of the standard."),
-        RATED_POWER_FACTOR,
+        replace(RATED_POWER_FACTOR, required_with=("method", ("iec_max", "iec_min"))),
         Option("conductor_end_temperature_c", "Conductors at the end of the fault", "number", "°C",
-               minimum=20.0, typical=80.0, help="Needed for the smallest current."),
+               minimum=20.0, typical=80.0, help="Needed for the smallest current.",
+               required_with=("method", ("iec_min",))),
     ),
     ("pandapower", "protection"): (RATED_POWER_FACTOR,),
     ("sienna", "contingency"): (
@@ -1428,6 +1440,17 @@ def _needed_text(option: Option) -> str:
     return f"{option.name} ({option.label}: {what}{unit})"
 
 
+def _is_required(option: Option, answer: Mapping[str, Any]) -> bool:
+    """Whether a request has to give the option, whatever the case is.
+
+    What only a case can settle (``required_for``) is the engine's to refuse, which has it.
+    """
+    if option.required or option.required_with is None or option.required_for is not None:
+        return option.required
+    other, values = option.required_with
+    return answer.get(other) in values
+
+
 def check_values(
     label: str, options: tuple[Option, ...], given: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -1474,7 +1497,7 @@ def check_values(
         answer[option.name] = value
     absent = [
         option for option in options
-        if option.required and option.default is None and answer[option.name] in (None, [])
+        if _is_required(option, answer) and option.default is None and answer[option.name] in (None, [])
     ]
     if absent:
         raise ElementValidationError(

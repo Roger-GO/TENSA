@@ -473,6 +473,34 @@ describe('the options', () => {
     expect(sent().options).toEqual({ load_shares: [row] });
   });
 
+  it('asks for a field that a choice needs only while that choice is made', async () => {
+    const own = [
+      option('method', 'Method', 'choice', { choices: ['max', 'min'], default: 'max' }),
+      option('end_temperature', 'Conductors at the end', 'number', {
+        typical: 80,
+        required_with: { option: 'method', values: ['min'] },
+      }),
+      option('factor', 'Power factor', 'number', { typical: 0.85, required: true }),
+    ];
+    const engines = CONTINGENCY.engines.map((entry, index) =>
+      index === 0 ? { ...entry, options: own } : entry,
+    );
+    serve([{ ...CONTINGENCY, engines }]);
+    useAnalysesStore.setState({ routine: 'contingency' });
+    const user = userEvent.setup();
+    renderPanel();
+    await screen.findByTestId('analysis-option-contingency');
+    const field = () => screen.getByRole('textbox', { name: /Conductors at the end/ });
+    expect(field()).not.toHaveAttribute('aria-required', 'true');
+    expect(screen.queryByTestId('analysis-fill-usual')).toBeNull();
+    await user.selectOptions(screen.getByLabelText(/^Method/), 'min');
+    expect(field()).toHaveAttribute('aria-required', 'true');
+    // One button for the whole form, the fields of one engine included.
+    await user.click(screen.getByTestId('analysis-fill-usual'));
+    expect(field()).toHaveValue('80');
+    expect(screen.getByRole('textbox', { name: /Power factor/ })).toHaveValue('0.85');
+  });
+
   it('offers the usual values and the areas of the case, and fills none by itself', async () => {
     const usual = { required: true, typical: 3 };
     serve([

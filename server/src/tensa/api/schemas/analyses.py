@@ -38,6 +38,15 @@ class AnalysisCell(BaseModel):
     typical: Any = Field(description="A usual value to begin from; offered, never used by itself.")
 
 
+class RequiredWith(BaseModel):
+    """The values of another option of the same list with which this one is required."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    option: str = Field(description="The name of the other option.")
+    values: tuple[str, ...] = Field(description="Its values that need this one.")
+
+
 class AnalysisOption(BaseModel):
     """One option a client can draw a form control from."""
 
@@ -49,6 +58,9 @@ class AnalysisOption(BaseModel):
     unit: str = Field(description="The unit, empty when the value has none.")
     default: Any = Field(description="The value used when the option is omitted.")
     required: bool = Field(description="Whether the caller must supply a value.")
+    required_with: RequiredWith | None = Field(
+        description="A choice with which the option is required, null where there is none.",
+    )
     minimum: float | None = Field(description="The inclusive lower bound, when there is one.")
     maximum: float | None = Field(description="The inclusive upper bound, when there is one.")
     choices: tuple[str, ...] = Field(description="The allowed values of a choice option.")

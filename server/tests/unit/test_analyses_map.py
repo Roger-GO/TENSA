@@ -20,13 +20,19 @@ from tensa.api.analysis_runs import (
 from tensa.core.errors import ElementValidationError
 from tensa.core.pflow_options import METHODS
 from tensa.engines.analyses import ANALYSES, ENGINE_OPTIONS
-from tensa.engines.routines import ROUTINES, OptionKind
+from tensa.engines.routines import (
+    ROUTINES,
+    STUDY_ENGINE_OPTIONS,
+    OptionKind,
+    check_options,
+    routine,
+)
 
 
 def test_every_field_is_of_a_kind_the_form_draws() -> None:
     """A kind the page does not know gets a text box, which no value but text passes."""
     options = [
-        *(option for routine in ROUTINES for option in routine.options),
+        *(option for item in ROUTINES for option in item.options),
         *(option for item in ANALYSES for option in item.options),
         *(option for given in ENGINE_OPTIONS.values() for option in given),
     ]
@@ -34,6 +40,36 @@ def test_every_field_is_of_a_kind_the_form_draws() -> None:
     assert all(option.choices for option in options if option.kind == "choice")
     flags = [option for option in options if option.kind == "flag"]
     assert all(isinstance(option.default, bool) for option in flags)
+
+
+def test_a_choice_names_the_field_it_needs_and_a_request_without_it_is_refused() -> None:
+    lists = [
+        *(item.options for item in ROUTINES),
+        *(item.options for item in ANALYSES),
+        *ENGINE_OPTIONS.values(),
+        *STUDY_ENGINE_OPTIONS.values(),
+    ]
+    for options in lists:
+        by_name = {option.name: option for option in options}
+        for option in options:
+            if option.required_with is not None:
+                other, values = option.required_with
+                assert set(values) < set(by_name[other].choices), option.name
+    fault = routine("unbalanced_fault")
+    given = {
+        "rated_power_factor": 0.9,
+        "line_r0_r1": 3.0,
+        "line_x0_x1": 3.0,
+        "line_b0_b1": 0.6,
+        "transformer_connection": "Dyn",
+        "transformer_x0_x1": 1.0,
+        "machine_x2_x1": 1.0,
+        "machine_x0_x1": 0.5,
+    }
+    checked = check_options(fault, given, engine="pandapower")
+    assert checked["conductor_end_temperature_c"] is None
+    with pytest.raises(ElementValidationError, match="Conductors at the end of the fault"):
+        check_options(fault, {**given, "method": "iec_min"}, engine="pandapower")
 
 
 def test_every_non_study_table_row_has_an_operation() -> None:

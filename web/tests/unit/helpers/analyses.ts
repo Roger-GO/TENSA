@@ -36,6 +36,7 @@ export function option(
     choice_labels: {},
     case_choices: [],
     from_case: '',
+    required_with: null,
     rows_of: [],
     ...more,
   };
