@@ -179,7 +179,7 @@ async def test_the_schema_offers_esd1_with_its_two_links_as_pickers(
     }
     assert esd1["Sn"] == {
         "name": "Sn", "kind": "number", "required": True, **given,
-        "unit": "MVA", "info": "device MVA rating", "default": 100.0, "refers_to": None,
+        "unit": "MVA", "info": "Rated apparent power. Per-unit values on the element's own base are on this power.", "default": 100.0, "refers_to": None,
     }
     assert esd1["En"]["unit"] == "MWh" and esd1["En"]["required"] is True
     assert esd1["SOCinit"]["required"] is False

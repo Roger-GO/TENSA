@@ -7,7 +7,11 @@ system is read from ANDES here and kept in the package, in
 together with the hand-written table of the common models: those keep the order,
 the kinds and the required flags they have there, and gain what they lack.
 
-Regenerate it when ANDES is upgraded, from the root of the repository::
+The unit and the text of a parameter are those of the catalogue of kinds, so the page, the
+HTTP API, the tools of the MCP server and the workbook say the same of it. They are written in
+``scripts/catalogue_units.py``, and ``scripts/make_catalogue.py`` runs before this script.
+
+Regenerate it when ANDES is upgraded or a unit changes, from the root of the repository::
 
     PYTHONPATH=server/src python scripts/build_andes_models.py
 
@@ -51,39 +55,6 @@ KIND_OF_TARGET = {
     "Bus": "bus_idx",
     "StaticGen": "gen_idx",
     "SynGen": "syn_idx",
-}
-
-#: One spelling for each unit ANDES writes in several ways. ``None`` is no unit.
-UNITS = {
-    "bool": None,
-    "boolean": None,
-    "int": None,
-    "float": None,
-    "string": None,
-    "p.u.": "pu",
-    "p.u": "pu",
-    "sec": "s",
-    "second": "s",
-    "seconds": "s",
-    "radian": "rad",
-    "degree": "deg",
-    "deg.": "deg",
-    "p.u./sec": "pu/s",
-    "p.u./deg.": "pu/deg",
-    "p.u.(sys)": "pu (system base)",
-    "p.u. (mach base)": "pu (machine base)",
-    "p.u. (gen base)": "pu (machine base)",
-    "p.u. (MW)": "pu (MW)",
-    "p.u. (Hz)": "pu (Hz)",
-    "p.u. (power)": "pu (power)",
-    "kWs/KVA": "kWs/kVA",
-}
-
-#: Units ANDES leaves out, or has wrong (a rating is in MVA, not in MW).
-UNIT_OF = {
-    "Sn": "MVA",
-    "Vn": "kV",
-    **{(m, p): "pu" for m in ("PV", "Slack") for p in ("v0", "vmax", "vmin", "ra", "xs")},
 }
 
 #: What a model is where ANDES has no line on it.
@@ -178,6 +149,7 @@ def _param(model: str, name: str, param: Any, target: str | None) -> dict[str, A
     from andes.core.param import IdxParam, NumParam
 
     from tensa.core.edit_log import is_label
+    from tensa.engines.language import kinds, unit_text
 
     entry: dict[str, Any] = {"name": name}
     label = isinstance(param, IdxParam) and is_label(name, param)
@@ -200,15 +172,14 @@ def _param(model: str, name: str, param: Any, target: str | None) -> dict[str, A
         or number_without_default
     ):
         entry["required"] = True
-    unit = UNITS.get(param.unit, param.unit)
-    if entry["kind"] == "number":
-        unit = UNIT_OF.get((model, name)) or UNIT_OF.get(name) or unit
-    if unit:
+    # ``idx`` is the name of the device itself, which the catalogue has no parameter for.
+    told = kinds()[model]["params"].get(name, {})
+    if unit := unit_text(told, pu="pu"):
         entry["unit"] = unit
     if default is not None:
         entry["default"] = default
-    info = _text(param.info)
-    if info and param.unit in ("bool", "boolean"):
+    info = _text(told.get("help") or param.info)
+    if info and told.get("type") == "flag":
         info += " (0 or 1)"
     if info:
         entry["info"] = info

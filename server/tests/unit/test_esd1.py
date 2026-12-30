@@ -97,7 +97,7 @@ def test_esd1_units_are_the_ones_andes_gives() -> None:
     units = {p.name: p.unit for p in _PARAMS_BY_MODEL["ESD1"]}
     assert units["Sn"] == "MVA"
     assert units["En"] == "MWh"
-    assert units["pmx"] == "pu"
+    assert units["pmx"] == "pu, device base"
     assert units["fn"] == units["ft0"] == "Hz"
     assert units["SOCinit"] is None
 
