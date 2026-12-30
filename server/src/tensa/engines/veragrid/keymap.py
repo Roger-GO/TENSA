@@ -26,6 +26,8 @@ class KeyMap:
     loads: dict[str, Any] = field(default_factory=dict)
     shunts: dict[str, Any] = field(default_factory=dict)
     left_out: dict[str, str] = field(default_factory=dict)
+    #: What was said of the dynamic models, which only a study that uses them has to tell.
+    dynamics_notes: list[str] = field(default_factory=list)
 
     def fed_buses(self) -> set[int]:
         """The ids of the bus objects that a generator in service reaches."""

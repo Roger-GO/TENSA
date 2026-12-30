@@ -11,7 +11,6 @@ import numpy as np
 import pytest
 
 from tensa.engines.case_doc import validate_case_document
-from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.veragrid.runtime import veragrid_runtime
 from tests._exchange import andes_power_flow, document_exchange, loaded_state, make_exchange
 
@@ -315,15 +314,8 @@ def _two_bus_exchange(folder: Path) -> dict[str, Any]:
              "mbase_mva": 250.0, "r_source_pu": 0.0, "x_subtransient_pu": 0.5}
         ],
     })
-    write_raw_document(document, folder / "two_bus.raw")
     return {
         "document": document.model_dump(mode="json", by_alias=True),
-        "raw": str(folder / "two_bus.raw"),
-        "dyr": None,
-        "matpower": None,
-        "native": None,
-        "fingerprint": "test",
-        "notes": [],
     }
 
 

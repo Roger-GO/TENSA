@@ -76,7 +76,7 @@ async def test_the_scratch_dir_records_the_server_as_its_owner(
     sid = await manager.create_session()
     await manager.invoke(sid, "load_case", {"path": str(case)})
     session_root = tmp_path / "ws" / SESSIONS_DIRNAME / sid
-    await manager.invoke(sid, "export_exchange", {"directory": str(session_root / "exchange")})
+    await manager.invoke(sid, "export_exchange", {})
 
     # The worker wrote the marker, but it names this process (the server), with
     # the pid space and start time a later server needs to tell it from a stranger

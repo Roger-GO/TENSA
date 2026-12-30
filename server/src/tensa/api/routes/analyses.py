@@ -10,9 +10,7 @@ import time
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
 from typing import Annotated, Any, Final
-from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import ValidationError
@@ -56,7 +54,6 @@ from tensa.api.schemas import (
 from tensa.core.errors import ElementValidationError, EngineUnavailableError
 from tensa.core.session import SessionExpiredError, SessionManager, WorkerError
 from tensa.core.session.side import SideSessionsFullError
-from tensa.core.session_dirs import SESSIONS_DIRNAME, remove_tree
 from tensa.engines import routine_unavailable_reason
 from tensa.engines.analyses import (
     ANALYSES,
@@ -687,20 +684,6 @@ async def _stop_sides(
 
 
 #: The folders of the runs that go now, by name.
-_WRITTEN_FOR: set[str] = set()
-
-
-def _clear_exchanges(exchanges: Path, used: set[str]) -> None:
-    """Remove the files of earlier runs that no run and no engine still reads."""
-    folders: list[Path] = []
-    with contextlib.suppress(FileNotFoundError):  # the session was closed, and its files with it
-        folders = list(exchanges.iterdir())
-    for folder in folders:
-        if folder.name not in _WRITTEN_FOR and str(folder.resolve()) not in used:
-            with contextlib.suppress(OSError):  # a file an engine holds open goes after the next run
-                remove_tree(folder)
-
-
 async def _run_engines(
     manager: SessionManager,
     home_id: str,
@@ -776,7 +759,7 @@ async def _run_engines(
 async def run_analyses(
     session_id: str, body: AnalysisRunRequest, request: Request
 ) -> AnalysisRunResponse:
-    """Write one exchange on the home worker, then run all side engines at once."""
+    """Read the open case once on the home worker, then run all side engines on it at once."""
     manager = _manager(request)
     item, checked = _checked(body)
     document = await case_document_of(manager, session_id)
@@ -794,11 +777,6 @@ async def run_analyses(
         )
     _check_names(item, checked, document)
     islands = island_of_each(document)
-    # A folder for each run: two can go at once on different engines, with an edit of
-    # the case between them, and each has to load the case it was asked for.
-    exchanges = Path(request.app.state.workspace) / SESSIONS_DIRNAME / session_id / "analysis-exchange"
-    directory = exchanges / uuid4().hex
-    _WRITTEN_FOR.add(directory.name)
     try:
         async with _run_as_job(
             manager,
@@ -808,9 +786,7 @@ async def run_analyses(
             can_cancel=True,
         ) as job_id:
             async with manager.case_writing(session_id):
-                exchange = await manager.invoke(
-                    session_id, "export_exchange", {"directory": str(directory)}, timeout=600.0
-                )
+                exchange = await manager.invoke(session_id, "export_exchange", {}, timeout=600.0)
             going = _runs_going(request)[session_id, job_id] = _Going(
                 item, checked, islands
             )
@@ -824,9 +800,6 @@ async def run_analyses(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except WorkerError as exc:
         raise map_worker_error(exc) from exc
-    finally:
-        _WRITTEN_FOR.discard(directory.name)
-        await asyncio.to_thread(_clear_exchanges, exchanges, manager.side_folders(session_id))
     # Comparing the series of a large case takes a while, and other requests go on meanwhile.
     answer = await asyncio.to_thread(_answer, item, checked, raw_outcomes, islands)
     return AnalysisRunResponse.model_validate(answer)

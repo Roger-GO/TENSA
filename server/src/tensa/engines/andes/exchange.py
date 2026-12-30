@@ -2,28 +2,17 @@
 
 from __future__ import annotations
 
-import json
 import math
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
 from tensa.core.disturbance import DisturbanceSpec, FaultSpec, ToggleSpec
-from tensa.core.errors import AndesAppError
 from tensa.engines.andes.case_doc import at_power_flow, build_case_document
 from tensa.engines.andes.events import EVENT_EXTRAS, EventDevice, event_devices, events_of
 from tensa.engines.case_doc import CaseDocument
-from tensa.engines.doc_raw import RAW_HOLDS_NO
-from tensa.engines.exchange import (
-    Exchange,
-    as_disturbance,
-    exchange_directory,
-    fingerprint,
-    write_common,
-)
+from tensa.engines.exchange import Exchange, as_disturbance, fingerprint
 from tensa.engines.language.held import as_dict
-from tensa.engines.language.psse import write_records
 from tensa.engines.study_doc import Disturbance
 
 if TYPE_CHECKING:
@@ -71,50 +60,21 @@ def at_operating_point(wrapper: Wrapper, document: CaseDocument) -> CaseDocument
     )
 
 
-def export_exchange(wrapper: Wrapper, directory: str) -> dict[str, Any]:
-    """Write the case without changing the System, disturbances or edit log."""
-    try:
-        target = exchange_directory(
-            wrapper._workspace,  # noqa: SLF001
-            wrapper._session_id,  # noqa: SLF001
-            directory,
-            wrapper._owner_pid,  # noqa: SLF001
-        )
-    except ValueError as exc:
-        raise AndesAppError(str(exc)) from exc
+def export_exchange(wrapper: Wrapper) -> dict[str, Any]:
+    """The open case for the engines, without changing the System, disturbances or edit log."""
     document = build_case_document(wrapper)
-    raw, matpower, notes, matpower_notes = write_common(document, target)
-
-    records = write_records(document)
-    dynamics_notes = records.said()
-    notes.extend(dynamics_notes)
-    dyr_bytes = records.text.encode("utf-8")
-    dyr: Path | None = None
-    if records.written:
-        dyr = target / "exchange.dyr"
-        dyr.write_bytes(dyr_bytes)
-        notes = [note for note in notes if note != RAW_HOLDS_NO["dynamics"]]
-
-    native_path = target / "exchange.json"
-    native_path.write_text(json.dumps(as_dict(wrapper.held), allow_nan=False), encoding="utf-8")
-    native = {"path": str(native_path), "addfiles": [], "has_events": bool(document.events)}
     case_path = wrapper._case_path  # noqa: SLF001
+    folder = case_path.parent if case_path is not None else wrapper._workspace  # noqa: SLF001
     acting, acting_notes = _acting(wrapper)
-    answer = Exchange(
+    return Exchange(
         document=document.model_dump(mode="json", by_alias=True),
-        raw=str(raw),
-        dyr=str(dyr) if dyr is not None else None,
-        matpower=str(matpower) if matpower is not None else None,
-        native=native,
-        fingerprint=fingerprint(document, dyr_bytes),
-        notes=notes,
-        matpower_notes=matpower_notes,
-        dynamics_notes=dynamics_notes,
-        case_path=str(case_path) if case_path is not None else None,
+        held=as_dict(wrapper.held),
+        fingerprint=fingerprint(document),
         acting=acting,
         acting_notes=acting_notes,
-    )
-    return answer.as_dict()
+        case_path=str(case_path) if case_path is not None else None,
+        folder=str(folder) if folder is not None else None,
+    ).as_dict()
 
 
 def _acting(wrapper: Wrapper) -> tuple[list[dict[str, Any]], list[str]]:

@@ -13,7 +13,6 @@ import math
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, Literal, Protocol, cast
 
 from fastapi import HTTPException, status
@@ -34,14 +33,6 @@ from tensa.engines.andes.events import CONVERTER_MODELS
 from tensa.engines.angle_limits import angle_limit_notes
 from tensa.engines.capabilities import engine_capabilities
 from tensa.engines.case_doc import CaseDocument
-from tensa.engines.doc_matpower import MATPOWER_HOLDS_NO
-from tensa.engines.doc_raw import RAW_HOLDS_NO
-from tensa.engines.exchange_names import (
-    names_by_handle,
-    names_in_file,
-    renamed,
-    reversed_names,
-)
 from tensa.engines.fidelity import model_notes
 from tensa.engines.ops import ENGINE_LABELS, HOME_ENGINES, engines_with_op
 from tensa.engines.results_doc import (
@@ -56,7 +47,7 @@ from tensa.engines.results_doc import (
     study_document,
     tds_document,
 )
-from tensa.engines.sienna.dyr_models import lacking_records, refusal
+from tensa.engines.sienna.dyr_models import lacking_devices, refusal
 from tensa.engines.study_doc import Disturbance, StudyDocError, StudyDocument
 
 #: A bound for a worker that never answers. A study of a large system is let run,
@@ -611,145 +602,80 @@ def _sienna_opf_wire(payload: Mapping[str, Any]) -> dict[str, Any]:
 
 
 @dataclass(frozen=True)
-class _CaseFiles:
+class _CaseGiven:
     """What a side session loads for one analysis, and the mark it is known by."""
 
     op: str
     arguments: dict[str, Any]
     mark: str
-    exchanged: bool
 
 
-def case_files(
-    engine: str,
-    home_engine: str,
-    routine: str,
-    engine_options: Mapping[str, Any],
-    exchange: Mapping[str, Any],
-) -> _CaseFiles:
-    """The files ``engine`` reads the open case from for ``routine``.
+def _leaves_out(engine_options: Mapping[str, Any], exchange: Mapping[str, Any]) -> bool:
+    """Whether Sienna runs without the dynamic models it does not have: asked for with the
+    analysis, or when the case was opened."""
+    return bool(engine_options.get("leave_out_unsupported") or exchange.get("leave_out_unsupported"))
 
-    The engine of the open session reads the case's own files, so nothing is lost
-    on the way; the others read the exchange. Sienna gets the dynamic file only for
-    an analysis that needs it, since it refuses a case with a model it does not
-    have, and the MATPOWER file where the costs count, which PSS/E has no place for.
+
+def case_given(
+    engine: str, routine: str, engine_options: Mapping[str, Any], exchange: Mapping[str, Any]
+) -> _CaseGiven:
+    """The open case as ``engine`` loads it for ``routine``.
+
+    Every engine builds its system from TENSA's case. Sienna refuses one with a dynamic model
+    it does not have, which matters only to an analysis that uses them.
     """
-    fingerprint = str(exchange["fingerprint"])
-    if engine not in HOME_ENGINES:
-        document = {name: value for name, value in exchange.items() if not name.startswith("acting")}
-        return _CaseFiles("load_exchange", document, fingerprint, True)
-    needs = analysis(routine).needs
-    native = exchange.get("native") if engine == home_engine else None
-    source = native or {
-        "path": exchange["raw"],
-        "addfiles": [exchange["dyr"]] if exchange.get("dyr") else [],
-    }
-    path = str(source["path"])
-    addfiles = [str(item) for item in source.get("addfiles") or []]
-    arguments: dict[str, Any] = {}
+    mark = str(exchange["fingerprint"])
+    if engine == "andes":
+        given = {name: exchange.get(name) for name in ("held", "document", "folder")}
+        return _CaseGiven("load_document", given, mark)
     if engine == "sienna":
-        if "costs" in needs and not path.lower().endswith(".m"):
-            if exchange.get("matpower") is None:
-                raise ElementValidationError(
-                    "the case has costs that could not be written as a MATPOWER file, "
-                    "which is how Sienna is given them"
-                )
-            native, path, addfiles = None, str(exchange["matpower"]), []
-        if "dynamics" not in needs:
-            addfiles = [item for item in addfiles if not item.lower().endswith(".dyr")]
-        arguments["on_unsupported"] = (
-            "drop"
-            if engine_options.get("leave_out_unsupported")
-            else source.get("on_unsupported") or "refuse"
-        )
-    arguments.update(path=path, addfiles=addfiles or None)
-    # Every exchange has a folder of its own, so its files are known by their names: what
-    # they hold is what the fingerprint is of.
-    written = Path(exchange["raw"]).parent
-    known = [Path(item).name if Path(item).parent == written else item for item in (path, *addfiles)]
-    mark = "|".join([fingerprint, *known, str(arguments.get("on_unsupported", ""))])
-    return _CaseFiles("load_case", arguments, mark, native is None)
+        without = "dynamics" not in analysis(routine).needs or _leaves_out(engine_options, exchange)
+        handling = "drop" if without else "refuse"
+        given = {"document": exchange["document"], "on_unsupported": handling}
+        return _CaseGiven("load_document", given, f"{mark}|{handling}")
+    return _CaseGiven("load_exchange", {"document": exchange["document"]}, mark)
 
 
 def refuse_lacking_models(
-    engine: str, home_engine: str, request: AnalysisRequestLike, exchange: Mapping[str, Any]
+    engine: str, request: AnalysisRequestLike, exchange: Mapping[str, Any]
 ) -> None:
     """Refuse a case with dynamic models Sienna does not have before Julia is started for it.
 
-    Its own refusal is the same one, a minute or more later. The files are read as the load
-    reads them, so this never refuses what the load would take.
+    Its own refusal is the same one, a minute or more later.
     """
     if engine != "sienna":
         return
-    options = request.engine_options.get(engine, {})
-    arguments = case_files(engine, home_engine, request.routine, options, exchange).arguments
-    if arguments["on_unsupported"] != "refuse":
+    given = case_given(engine, request.routine, request.engine_options.get(engine, {}), exchange)
+    if given.arguments["on_unsupported"] != "refuse":
         return
-    for item in arguments["addfiles"] or []:
-        lacking = lacking_records(Path(item))
-        if lacking:
-            raise WorkerError(
-                "UnsupportedModelsError", refusal(lacking), extra={"unsupported": lacking}
-            )
+    lacking = lacking_devices(CaseDocument.model_validate(exchange["document"]))
+    if lacking:
+        raise WorkerError("UnsupportedModelsError", refusal(lacking), extra={"unsupported": lacking})
 
 
 async def load_side_case(
     manager: SessionManager,
-    home_id: str,
     engine: str,
     request: AnalysisRequestLike,
-    exchange: dict[str, Any],
+    exchange: Mapping[str, Any],
     side: Any,
 ) -> list[str]:
-    """Load the case where it is not the one held, and answer what was said of it."""
-    files = case_files(
-        engine,
-        manager.engine_of(home_id),
-        request.routine,
-        request.engine_options.get(engine, {}),
-        exchange,
-    )
-    if side.loaded != files.mark:
+    """Load the case where it is not the one held, and answer what was said of it.
+
+    What an engine says of the dynamic models is kept for the analyses that use them.
+    """
+    given = case_given(engine, request.routine, request.engine_options.get(engine, {}), exchange)
+    if side.loaded != given.mark:
         # Whatever happens to the load, the case held so far is gone.
         side.loaded = None
         answer = await manager.invoke(
-            side.session_id, files.op, files.arguments, timeout=ANALYSIS_TIMEOUT
+            side.session_id, given.op, given.arguments, timeout=ANALYSIS_TIMEOUT
         )
-        said = answer.get("notes") if isinstance(answer, dict) else None
-        side.notes = [str(note) for note in said] if isinstance(said, list) else []
-        # An engine that is given the whole exchange says itself what it could not take of
-        # it: it may never read the file these notes are about.
-        if files.exchanged and files.op == "load_case":
-            wrote = "matpower_notes" if str(files.arguments.get("path", "")).endswith(".m") else "notes"
-            side.notes = [*(str(note) for note in exchange.get(wrote, [])), *side.notes]
-        side.names = await _names_of_side(manager, home_id, engine, files, exchange, side)
-        side.loaded = files.mark
-        side.folder = str(Path(exchange["raw"]).parent)
-    return list(side.notes)
-
-
-async def _names_of_side(
-    manager: SessionManager,
-    home_id: str,
-    engine: str,
-    files: _CaseFiles,
-    exchange: Mapping[str, Any],
-    side: Any,
-) -> dict[str, str]:
-    """What the side session calls the elements that have another key in the open case.
-
-    An engine that is given the case document keeps its keys, and so does the one that
-    reads the open case's own files.
-    """
-    path = files.arguments.get("path")
-    if files.op != "load_case" or path == exchange.get("case_path"):
-        return {}
-    if path in (exchange["raw"], exchange.get("matpower")):
-        document = CaseDocument.model_validate(exchange["document"])
-        return await asyncio.to_thread(names_in_file, document, str(path))
-    return names_by_handle(
-        await _home_keys(manager, home_id), await _home_keys(manager, side.session_id)
-    )
+        said = answer if isinstance(answer, dict) else {}
+        side.notes = [str(note) for note in said.get("notes") or []]
+        side.dynamics_notes = [str(note) for note in said.get("dynamics_notes") or []]
+        side.loaded = given.mark
+    return [note for note in side.notes if note not in _unused_notes(request.routine, side)]
 
 
 def _acting(
@@ -867,19 +793,6 @@ async def _invoke(
     return finite_json(await manager.invoke(session_id, op, args, timeout=timeout))
 
 
-def _as_the_case_names_it(
-    document: ResultsDocument, notes: list[str], names: Mapping[str, str]
-) -> tuple[ResultsDocument, list[str]]:
-    """The answer with the open case's keys in place of the engine's own."""
-    if not names:
-        return document, notes
-    back = reversed_names(names)
-    whole = document.model_dump(mode="python", by_alias=True)
-    # The study is as it was asked, in the open case's keys already.
-    told = {name: value if name == "study" else renamed(value, back) for name, value in whole.items()}
-    return ResultsDocument.model_validate(told), [renamed(note, back) for note in notes]
-
-
 async def _document_for_run(
     manager: SessionManager,
     engine: str,
@@ -895,7 +808,6 @@ async def _document_for_run(
         request.engine_options.get(engine, {}),
         request.load_model,
     )
-    args = renamed(args, side.names)
     study: dict[str, Any] = {
         "routine": request.routine,
         "options": request.options,
@@ -906,10 +818,6 @@ async def _document_for_run(
     keys: list[dict[str, Any]] = []
     if request.routine == "tds":
         acting, notes = _acting(request, exchange)
-        in_engine = [
-            Disturbance.model_validate(renamed(item.model_dump(mode="json"), side.names))
-            for item in acting
-        ]
         told = [item.model_dump(mode="json", exclude_none=True) for item in acting]
         study["disturbances"] = told
         if engine in HOME_ENGINES:
@@ -917,7 +825,7 @@ async def _document_for_run(
                 manager,
                 engine,
                 side.session_id,
-                in_engine,
+                acting,
                 request.load_model or "impedance",
                 alone=True,
             )
@@ -973,7 +881,7 @@ async def _document_for_run(
         document = matrix_document(payload, engine=block, study=study)
         return document, [*notes, *_without_factors(document)]
     # A study keeps its notes in its table too.
-    unused = _notes_not_its_own(request.routine, exchange)
+    unused = _unused_notes(request.routine, side)
     payload = {**payload, "notes": notes_of_a_run(payload.get("notes") or [], unused)}
     return study_document(payload, engine=block, study=study), notes
 
@@ -994,9 +902,7 @@ async def _model_notes(
     if request.routine not in ("eig", "tds") or engine not in engines_with_op("fidelity"):
         return []
     entries = await _invoke(manager, side.session_id, "fidelity", {})
-    said = model_notes(ENGINE_LABELS[engine], entries, linear=request.routine == "eig")
-    back = reversed_names(side.names)
-    return [renamed(note, back) for note in said] if back else said
+    return model_notes(ENGINE_LABELS[engine], entries, linear=request.routine == "eig")
 
 
 def _problem(exc: Exception) -> dict[str, Any]:
@@ -1051,22 +957,15 @@ def _problem(exc: Exception) -> dict[str, Any]:
     }
 
 
-def _notes_not_its_own(routine: str, exchange: Mapping[str, Any]) -> list[str]:
-    """The notes on how the dynamic models were written, for an analysis that uses none."""
-    if "dynamics" in analysis(routine).needs:
-        return []
-    return [str(note) for note in exchange.get("dynamics_notes", [])]
+def _unused_notes(routine: str, side: Any) -> list[str]:
+    """What the engine said of the dynamic models, for an analysis that uses none."""
+    return [] if "dynamics" in analysis(routine).needs else list(side.dynamics_notes)
 
 
 def notes_of_a_run(notes: Iterable[str], unused: Iterable[str] = ()) -> list[str]:
-    """``notes``, each once, without what a file of the exchange has no place for.
-
-    An engine is given the rest beside that file: the dynamics in the ``.dyr``, the costs in
-    the ``.m``, the ids in the document, the events and the series in the request. Its result
-    has lost none of it. ``unused`` are the notes on what this analysis does not read.
-    """
-    beside = {*RAW_HOLDS_NO.values(), *MATPOWER_HOLDS_NO.values(), *unused}
-    return [note for note in dict.fromkeys(notes) if note not in beside]
+    """``notes``, each once, without those on what this analysis does not read."""
+    left_out = set(unused)
+    return [note for note in dict.fromkeys(notes) if note not in left_out]
 
 
 async def run_on_engine(
@@ -1093,18 +992,15 @@ async def run_on_engine(
         unavailable = routine_unavailable(engine, request.routine)
         if unavailable is not None:
             raise unavailable
-        await asyncio.to_thread(
-            refuse_lacking_models, engine, manager.engine_of(home_id), request, exchange
-        )
+        await asyncio.to_thread(refuse_lacking_models, engine, request, exchange)
         side = await manager.side_session(home_id, engine)
         async with side.lock:
             await manager.forget_stop(side.session_id)
             if spends_system:
                 side.loaded = None
             try:
-                notes.extend(await load_side_case(manager, home_id, engine, request, exchange, side))
+                notes.extend(await load_side_case(manager, engine, request, exchange, side))
                 document, said = await _document_for_run(manager, engine, request, exchange, side)
-                document, said = _as_the_case_names_it(document, said, side.names)
                 said.extend(_limits_not_held(engine, request, exchange))
                 models = await _model_notes(manager, engine, request, side)
                 ended_early = document.status != "completed"
@@ -1123,15 +1019,13 @@ async def run_on_engine(
         }
     except Exception as exc:  # noqa: BLE001 - one engine's failure is an outcome beside the others
         problem = _problem(exc)
-        if side is not None:
-            problem = renamed(problem, reversed_names(side.names))
     return EngineAnalysisOutcome(
         engine=engine,
         ran=document is not None,
         seconds=time.monotonic() - started,
         document=document,
         problem=problem,
-        notes=notes_of_a_run(notes, _notes_not_its_own(request.routine, exchange)),
+        notes=notes_of_a_run(notes, [] if side is None else _unused_notes(request.routine, side)),
         model_notes=models,
     )
 
@@ -1140,7 +1034,7 @@ __all__ = [
     "ANALYSIS_TIMEOUT",
     "EngineAnalysisOutcome",
     "add_disturbances",
-    "case_files",
+    "case_given",
     "finite_json",
     "load_side_case",
     "operation_args",

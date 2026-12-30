@@ -12,7 +12,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
+
+from tensa.engines.case_doc import CaseDocument
+from tensa.engines.language import kinds
+from tensa.engines.language.plain import unit_of
 
 DYR_MODELS: Final = frozenset(
     {
@@ -29,8 +33,35 @@ DYR_MODELS: Final = frozenset(
     }
 )  # fmt: skip
 
-#: ANDES's names for models a ``.dyr`` file calls something else (``core/dyr_writer.py``).
-_WRITTEN_AS: Final = {"TGOV1N": "TGOV1"}
+#: The groups whose kinds no study of a unit or a network needs, as ``TensaSiennaCase.jl`` has them.
+_BYSTANDERS: Final = frozenset(
+    {
+        "Calculation", "Collection", "DataSeries", "FreqMeasurement", "Information", "OutputSelect",
+        "PhasorMeasurement", "PLL", "TimedEvent",
+    }
+)  # fmt: skip
+
+
+def _simulated(kind: str) -> bool:
+    """Whether Sienna has a model for ``kind``, under its own name or as another one."""
+    told = kinds().get(kind, {}).get("sienna")
+    return told is not None and told.get("as", kind) in DYR_MODELS
+
+
+def lacking_devices(document: CaseDocument) -> list[dict[str, str]]:
+    """The devices of ``document`` Sienna has no model for: ``model``, ``bus`` and ``id``."""
+    records: dict[str, Any] = {unit.key: unit for unit in document.generators}
+    records |= {device.key: device for device in document.devices}
+    found = []
+    for device in document.devices:
+        if _simulated(device.kind) or kinds()[device.kind]["group"] in _BYSTANDERS:
+            continue
+        unit = records.get(unit_of(device.key, records) or "")
+        bus = unit.bus if unit is not None else str(device.refs.get("bus") or "").removeprefix("bus:")
+        found.append(
+            {"model": device.kind, "bus": str(bus), "id": str(unit.id).strip() if unit is not None else ""}
+        )
+    return found
 
 
 def lacking_records(dyr: Path) -> list[dict[str, str]]:
@@ -59,7 +90,7 @@ def lacking_records(dyr: Path) -> list[dict[str, str]]:
 
 def lacking_models(models: Iterable[str]) -> list[str]:
     """The names among ``models`` Sienna has no model for, each once and sorted."""
-    return sorted({name for name in models if _WRITTEN_AS.get(name, name) not in DYR_MODELS})
+    return sorted({name for name in models if not _simulated(name)})
 
 
 def refusal(records: Iterable[dict[str, str]]) -> str:

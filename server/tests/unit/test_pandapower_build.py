@@ -17,7 +17,7 @@ import pytest
 pytest.importorskip("pandapower")
 
 from tensa.engines.case_doc import CaseDocument, validate_case_document
-from tensa.engines.language.plain import EARTH_NOTE, plain_document
+from tensa.engines.language.plain import plain_document
 from tensa.engines.pandapower.convert import branch_loadings, pflow_result
 from tensa.engines.pandapower.network import build_network, follow_the_case
 from tensa.engines.pandapower.read import document_from_network, read_pandapower_file
@@ -279,9 +279,7 @@ def test_the_plain_view_does_not_count_equal_ends_twice() -> None:
     plain = plain_document(document)
     assert plain.lines[0].b_pu == pytest.approx(0.08)
     assert left_over(document, solved(build_network(plain).net)) < _CLOSE
-    # Its note that a conductance is left out is not true of pandapower.
-    assert any(note.startswith(EARTH_NOTE) for note in plain.notes)
-    assert _Session(plain).loaded["notes"] == [note for note in plain.notes if not note.startswith(EARTH_NOTE)]
+    assert _Session(plain).loaded["notes"] == plain.notes == []
 
 
 def test_a_bus_without_a_voltage_limit_gets_none_from_its_neighbour() -> None:

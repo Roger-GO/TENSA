@@ -47,6 +47,7 @@ ENGINE_OPS: dict[str, frozenset[str]] = {
     "andes": frozenset(
         {
             "load_case",
+            "load_document",
             "reload_case",
             "topology",
             "list_keys",

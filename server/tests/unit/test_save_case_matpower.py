@@ -14,10 +14,10 @@ import andes
 import pytest
 from andes.io.matpower import m2mpc
 
-from tensa.core import matpower_writer
 from tensa.core.errors import CaseSaveError, ElementValidationError
 from tensa.core.own_sheets import PREFIX
 from tensa.core.wrapper import Wrapper
+from tensa.engines import doc_matpower
 from tensa.engines.andes.case_doc import build_case_document
 
 
@@ -42,7 +42,7 @@ def test_save_as_m_writes_a_matpower_case(tmp_path: Path) -> None:
 
     text = target.read_text(encoding="utf-8")
     first = next(line.strip() for line in text.splitlines() if line.strip())
-    assert first.startswith("function")
+    assert first == "function mpc = out"
     for section in ("mpc.baseMVA", "mpc.bus =", "mpc.gen =", "mpc.branch ="):
         assert section in text
     assert len(m2mpc(str(target))["bus"]) == 14
@@ -57,9 +57,8 @@ def test_save_as_m_logs_what_the_file_leaves_out(
     with caplog.at_level(logging.WARNING, logger="tensa.notice"):
         w.save_case("m", str(tmp_path / "out.m"))
     notices = [r.getMessage() for r in caplog.records if r.name == "tensa.notice"]
-    assert len(notices) == 1
-    assert notices[0].startswith("out.m: ")
-    assert "GENROU (5)" in notices[0]
+    assert all(notice.startswith("out.m: ") for notice in notices)
+    assert sum("GENROU (5)" in notice for notice in notices) == 1
 
 
 @pytest.mark.unit
@@ -80,11 +79,11 @@ def test_a_bad_m_file_is_refused_and_leaves_the_target_as_it_was(
     w.save_case("m", str(target))
     good = target.read_bytes()
 
-    def bad_writer(system: Any, path: str, *_: Any) -> list[str]:
+    def bad_writer(document: Any, path: Path, **_: Any) -> list[str]:
         Path(path).write_text(content, encoding="utf-8")
         return ["never said"]
 
-    monkeypatch.setattr(matpower_writer, "write_matpower", bad_writer)
+    monkeypatch.setattr(doc_matpower, "write_matpower_document", bad_writer)
     with (
         caplog.at_level(logging.WARNING, logger="tensa.notice"),
         pytest.raises(CaseSaveError, match=reason),
@@ -106,10 +105,10 @@ def test_a_writer_error_becomes_a_case_save_error(
 ) -> None:
     w = _loaded(tmp_path)
 
-    def broken(system: Any, path: str, unit_of: Any) -> list[str]:
+    def broken(document: Any, path: Path, **_: Any) -> list[str]:
         raise KeyError("no such bus")
 
-    monkeypatch.setattr(matpower_writer, "write_matpower", broken)
+    monkeypatch.setattr(doc_matpower, "write_matpower_document", broken)
     with pytest.raises(CaseSaveError):
         w.save_case("m", str(tmp_path / "out.m"))
     assert not (tmp_path / "out.m").exists()

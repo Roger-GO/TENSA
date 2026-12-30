@@ -38,30 +38,24 @@ analysis neither changes nor locks the open case, and several engines run at onc
 
 ## 4. The exchange
 
-The home worker's op `export_exchange` with args `{"directory": str}` writes the case for
-other engines into `directory` (a folder in the session's scratch folder) and answers
+The home worker's op `export_exchange` answers the open case, with nothing written to a file:
 
-    {"document": <case document>, "raw": "<path>", "dyr": "<path>" | null,
-     "matpower": "<path>" | null, "native": {"path", "addfiles", "has_events"} | null,
-     "fingerprint": "<sha256 hex>", "notes": [str]}
+    {"document": <case document>, "held": <the case with the ids of its tables> | null,
+     "fingerprint": "<sha256 hex>", "case_path": str | null, "folder": str | null,
+     "acting": [<disturbance>], "acting_notes": [str], "leave_out_unsupported": bool}
 
-- `raw` (PSS/E v33, `engines/doc_raw.py`) and `matpower` (`engines/doc_matpower.py`) are
-  written from the case document, never from an engine's own objects. They carry the bus
-  numbers, circuit ids and device ids the keys are made of, so an engine that reads them
-  arrives at the same keys. `matpower` is null for a case without costs.
-- `dyr` is written by `core/dyr_writer.py` for ANDES, with the document's generator ids, and
-  is the case's own `.dyr` for Sienna. It is null for a case with no dynamic model.
-- `native` is what the home engine itself opens again: the case's own files when the case
-  has no edit; else the `raw` and the `dyr` when those leave nothing out; else, for ANDES,
-  an xlsx copy. `has_events` says whether those files hold events that act in a run.
-- `fingerprint` covers the document without its `source`, and the bytes of `dyr`.
-- `notes` says, one sentence each, everything the files leave out.
+- `document` is the case the session holds, in the terms of an engine that has one record for
+  each kind of element (`engines/language/plain.py`). Its keys are the keys of every answer.
+- `held` is the case whole, for a side session of ANDES, which so has the ids of the open one.
+- `fingerprint` covers the document without its `source`.
+- `acting` has the events and disturbances of the case a run starts from.
+- `folder` is where the data files the case names are.
 
-How each engine takes it: the home session's own engine through `load_case` on `native`;
-otherwise `andes` and `sienna` through `load_case` (`path` = raw, `addfiles` = [dyr]), and
-Sienna takes `matpower` for `opf`, `uc` and `sim`. `pandapower` and `veragrid` take the op
-`load_exchange` with the whole answer as its args: pandapower builds its network from the
-document, VeraGrid reads `raw` and `dyr`, and `matpower` for `opf`.
+How each engine takes it: `andes` and `sienna` by the op `load_document`, `pandapower` and
+`veragrid` by `load_exchange` with the document. Each builds its own network from it. A load
+answers `notes`, shown with every analysis, and `dynamics_notes`, shown with those that use the
+dynamic models. Sienna refuses a case with a dynamic model it does not have when the analysis
+uses them, unless the request leaves them out.
 
 ## 5. The analyses
 
@@ -277,8 +271,7 @@ Of the files:
 - A bus number is 1 to 999997 in a RAW file, where a record that starts with 0 ends its section.
   `engines/file_numbers.py` renumbers a case that has others, and the keys stay.
 - PowerSystems checks the type of every RAW field, so the metering code `CM` is an integer.
-- An engine that reads a written file names a branch by its place in the file.
-  `engines/exchange_names.py` gives the key back.
+- A program that reads a written file names a branch by its place in the file.
 
 Of pandapower:
 

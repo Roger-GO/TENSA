@@ -17,7 +17,6 @@ import numpy as np
 import pytest
 
 from tensa.engines.case_doc import CaseDocument, CaseDocumentError
-from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.veragrid.grid import build_grid
 from tensa.engines.veragrid.read import document_from_grid, read_veragrid_file
 
@@ -97,11 +96,8 @@ def _set(elm: Any, **values: Any) -> Any:
 
 def _rebuilt(document: CaseDocument, folder: Path) -> tuple[Any, Any]:
     """The grid TENSA builds from the document, and its keys."""
-    raw = folder / "case.raw"
-    write_raw_document(document, raw, no_limit_as_zero=True)
-    grid, keys, _notes = build_grid({
-        "document": document.model_dump(mode="json", by_alias=True), "raw": str(raw), "notes": [],
-    })
+    del folder
+    grid, keys, _notes = build_grid({"document": document.model_dump(mode="json", by_alias=True)})
     return grid, keys
 
 

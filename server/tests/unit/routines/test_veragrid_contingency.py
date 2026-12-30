@@ -8,7 +8,6 @@ from typing import Any
 import pytest
 
 from tensa.engines.case_doc import validate_case_document
-from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
 from tests._exchange import make_exchange
@@ -53,12 +52,8 @@ def _small_exchange(folder: Path) -> dict[str, Any]:
             {"key": "load:5-1", "bus": 5, "id": "1", "p_mw": 20.0, "q_mvar": 0.0},
         ],
     })
-    raw = folder / "contingency.raw"
-    write_raw_document(document, raw)
     return {
         "document": document.model_dump(mode="json", by_alias=True),
-        "raw": str(raw), "dyr": None, "matpower": None, "native": None,
-        "fingerprint": "test", "notes": [],
     }
 
 

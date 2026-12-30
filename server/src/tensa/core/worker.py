@@ -649,10 +649,24 @@ def _handle_fidelity(wrapper: Wrapper, args: dict[str, Any]) -> Any:
 
 
 def _handle_export_exchange(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    """Write the exchange without setting up or otherwise changing the case."""
+    """The open case for the engines of an analysis; nothing of the session changes."""
     from tensa.engines.andes.exchange import export_exchange
 
-    return export_exchange(wrapper, str(args["directory"]))
+    del args
+
+    return export_exchange(wrapper)
+
+
+def _handle_load_document(wrapper: Wrapper, args: dict[str, Any]) -> Any:
+    """Open the case of an exchange, whose data files are in its ``folder``."""
+    from pathlib import Path
+
+    from tensa.engines.exchange import held_case_of
+
+    case = held_case_of(args)
+    folder = args.get("folder")
+    wrapper.load_document(case.document, case.handles, Path(folder) if folder else None)
+    return {"notes": []}
 
 
 def _handle_case_document(wrapper: Wrapper, args: dict[str, Any]) -> Any:
@@ -718,24 +732,24 @@ def _handle_create_blank(wrapper: Wrapper, args: dict[str, Any]) -> Any:
 
 def _handle_save_case(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     from tensa.core.layout import carry_layout_sidecar
-    from tensa.core.matpower_writer import bus_numbers
+    from tensa.engines.file_numbers import numbered_for_files
 
     path = wrapper.save_case(args["format"], args["filename"])
     # A case saved under a new name opens with the diagram the open one has.
     # (A client that shows the diagram writes its current layout afterwards;
     # this is what a save through the API alone gets.) A ``.raw`` or ``.m``
     # file keeps no device idx, so the system read back from it is numbered
-    # afresh. A ``.m`` whose buses were numbered afresh as well (a bus idx that
-    # is not a positive integer) keeps nothing a layout could be matched by, so
-    # a copy gets none, and a stale one beside it is removed.
+    # afresh. One whose buses go by another number in the file (a bus idx that
+    # is a text, or that the format has no room for) keeps nothing a layout could
+    # be matched by, so a copy gets none, and a stale one beside it is removed.
     source = wrapper._case_path  # noqa: SLF001
-    if (
-        args["format"] == "m"
-        and bus_numbers(wrapper._require_loaded())[1]  # noqa: SLF001
-        and not wrapper._is_open_case_file(path)  # noqa: SLF001
-    ):
-        source = None
-    carry_layout_sidecar(source, path, renumbered=args["format"] in ("raw", "m"))
+    renumbered = args["format"] in ("raw", "m")
+    if renumbered:
+        held = wrapper.held
+        written = numbered_for_files(held.document).buses
+        if any(str(held.handles[bus.key][1]) != str(bus.number) for bus in written):
+            source = None
+    carry_layout_sidecar(source, path, renumbered=renumbered)
     return {"path": str(path), "notes": wrapper.save_notes}
 
 
@@ -2281,6 +2295,7 @@ HANDLERS: dict[str, Callable[..., Any]] = {
     "fidelity": _handle_fidelity,
     "case_document": _handle_case_document,
     "export_exchange": _handle_export_exchange,
+    "load_document": _handle_load_document,
     "add_disturbance": _handle_add_disturbance,
     "in_service_at": _handle_in_service_at,
     "setpoint_target": _handle_setpoint_target,

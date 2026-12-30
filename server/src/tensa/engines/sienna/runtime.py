@@ -542,10 +542,11 @@ def _handle_fidelity(state: SiennaState, args: dict[str, Any]) -> Any:
 
 
 def _handle_export_exchange(state: SiennaState, args: dict[str, Any]) -> Any:
-    """Write the exchange without rebuilding the System or touching its logs."""
+    """The open case for the engines of an analysis; nothing of the session changes."""
+    del args
     from tensa.engines.sienna.exchange import export_exchange
 
-    return export_exchange(state, str(args["directory"]))
+    return export_exchange(state)
 
 
 def _handle_case_document(state: SiennaState, args: dict[str, Any]) -> Any:

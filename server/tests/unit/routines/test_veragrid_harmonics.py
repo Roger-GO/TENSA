@@ -9,7 +9,6 @@ import pytest
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import validate_case_document
-from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
 from tests._exchange import make_exchange
@@ -76,12 +75,8 @@ def _document(machine: bool = True) -> dict[str, Any]:
 
 def _exchange(folder: Path, *, machine: bool = True) -> dict[str, Any]:
     document = validate_case_document(_document(machine))
-    raw = folder / "case.raw"
-    write_raw_document(document, raw)
     return {
         "document": document.model_dump(mode="json", by_alias=True),
-        "raw": str(raw), "dyr": None, "matpower": None, "native": None,
-        "fingerprint": "test", "notes": [],
     }
 
 
@@ -173,11 +168,8 @@ def test_a_part_without_a_reference_is_left_out_by_name(
     made["generators"][1]["in_service"] = unit
     made["loads"][1]["p_mw"] = 20.0
     document = validate_case_document(made)
-    raw = tmp_path / "case.raw"
-    write_raw_document(document, raw)
     exchange = {
-        "document": document.model_dump(mode="json", by_alias=True), "raw": str(raw), "dyr": None,
-        "matpower": None, "native": None, "fingerprint": "test", "notes": [],
+        "document": document.model_dump(mode="json", by_alias=True),
     }
     fed = {"key": "load:2-1", "order": 5.0, "percent": 10.0, "angle_deg": 0.0}
     dark = {**fed, "key": "load:4-1"}
@@ -201,11 +193,8 @@ def _behind_a_transformer(folder: Path) -> dict[str, Any]:
         "rate_mva": 100.0, "vn_from_kv": 100.0, "vn_to_kv": 100.0, "tap": 1.0,
     }]
     document = validate_case_document(made)
-    raw = folder / "case.raw"
-    write_raw_document(document, raw)
     return {
-        "document": document.model_dump(mode="json", by_alias=True), "raw": str(raw), "dyr": None,
-        "matpower": None, "native": None, "fingerprint": "test", "notes": [],
+        "document": document.model_dump(mode="json", by_alias=True),
     }
 
 

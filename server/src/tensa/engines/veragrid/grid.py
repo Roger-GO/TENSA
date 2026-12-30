@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import re
+import tempfile
 from pathlib import Path
 from typing import Any
 
 from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import DYNAMICS_NOTE, CaseDocument, validate_case_document
 from tensa.engines.file_numbers import numbered_for_files
-from tensa.engines.language.plain import EARTH_NOTE, SWITCHED_SHUNT_FIXED
+from tensa.engines.language.plain import SWITCHED_SHUNT_FIXED
+from tensa.engines.language.psse import write_records
 from tensa.engines.veragrid.build import NO_FREQUENCY, GridBuilder
 from tensa.engines.veragrid.keymap import KeyMap
 
@@ -165,22 +167,17 @@ def _attach_dynamics(document: CaseDocument, grid: Any, keys: KeyMap, dyr: str) 
     ]
 
 
-def _of_the_case(
-    exchange: dict[str, Any], document: CaseDocument, *, dynamics: bool, steps: bool
-) -> list[str]:
+def _of_the_case(document: CaseDocument, *, steps: bool) -> list[str]:
     """What the case itself says of what an engine is given of it.
 
-    The notes on the files of the exchange are left alone, since the grid is not read from
-    them, but for those on the dynamic models, which are. ``steps`` is whether the grid has the
-    steps of the switched shunts, of which the builder then says what there is to say.
+    ``steps`` is whether the grid has the steps of the switched shunts, of which the builder
+    then says what there is to say.
     """
-    taken = (EARTH_NOTE, SWITCHED_SHUNT_FIXED) if steps else (EARTH_NOTE,)
-    own = [
+    return [
         note
         for note in document.notes
-        if note != DYNAMICS_NOTE and not note.startswith(taken)
+        if note != DYNAMICS_NOTE and not (steps and note.startswith(SWITCHED_SHUNT_FIXED))
     ]
-    return [*own, *(str(note) for note in exchange.get("dynamics_notes") or [] if dynamics)]
 
 
 def build_grid(
@@ -194,10 +191,16 @@ def build_grid(
     """
     document = numbered_for_files(validate_case_document(exchange["document"]))
     grid, keys, said = GridBuilder(document, for_file=for_file).build()
-    dyr = None if for_opf else exchange.get("dyr")
-    notes = _of_the_case(exchange, document, dynamics=not for_opf, steps=for_file)
-    if dyr:
-        notes.extend(_attach_dynamics(document, grid, keys, str(dyr)))
+    notes = _of_the_case(document, steps=for_file)
+    if not for_opf:
+        records = write_records(document)
+        keys.dynamics_notes = records.said()
+        if records.written:
+            with tempfile.TemporaryDirectory(prefix="tensa-veragrid-") as folder:
+                dyr = Path(folder) / "models.dyr"
+                dyr.write_text(records.text, encoding="utf-8")
+                keys.dynamics_notes += _attach_dynamics(document, grid, keys, str(dyr))
+        notes.extend(keys.dynamics_notes)
     notes.extend(said)
     if for_opf:
         notes = [note for note in notes if not note.startswith(NO_FREQUENCY)]

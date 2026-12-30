@@ -272,7 +272,7 @@ def test_powerflows_and_pandapower_agree_on_ieee14(tmp_path: Path) -> None:
     exchange = make_exchange(tmp_path, "ieee14/ieee14.raw")
     state = SiennaState(workspace=str(tmp_path), session_id="contingency", owner_pid=None)
     try:
-        state.load_case(Path(exchange["raw"]))
+        state.load_document(validate_case_document(exchange["document"]))
     except EngineUnavailableError as exc:
         pytest.skip(str(exc))
     runtime = pandapower_runtime()

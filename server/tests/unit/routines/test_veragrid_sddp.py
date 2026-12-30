@@ -12,8 +12,6 @@ from scipy.optimize import linprog
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import validate_case_document
-from tensa.engines.doc_matpower import write_matpower_document
-from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
 from tests._exchange import make_exchange
@@ -72,13 +70,9 @@ def _document(**changes: Any) -> dict[str, Any]:
 
 def _state(folder: Path, document: dict[str, Any]) -> Any:
     checked = validate_case_document(document)
-    write_matpower_document(checked, folder / "case.m")
-    write_raw_document(checked, folder / "case.raw")
     state = veragrid_runtime().make_state(None, "test", None)
     state.load_exchange({
-        "document": checked.model_dump(mode="json", by_alias=True), "raw": str(folder / "case.raw"),
-        "dyr": None, "matpower": str(folder / "case.m"), "native": None,
-        "fingerprint": "test", "notes": [],
+        "document": checked.model_dump(mode="json", by_alias=True),
     })
     return state
 

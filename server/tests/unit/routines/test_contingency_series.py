@@ -10,7 +10,6 @@ import pytest
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import validate_case_document
-from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.pandapower.runtime import pandapower_runtime
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
@@ -33,12 +32,9 @@ def _run(engine: str, state: Any, routine: str, **options: Any) -> dict[str, Any
 
 def _exchange(folder: Path, document: dict[str, Any]) -> dict[str, Any]:
     checked = validate_case_document(document)
-    raw = folder / f"{document['name']}.raw"
-    write_raw_document(checked, raw)
+    del folder
     return {
         "document": checked.model_dump(mode="json", by_alias=True),
-        "raw": str(raw), "dyr": None, "matpower": None, "native": None,
-        "fingerprint": "test", "notes": [],
     }
 
 

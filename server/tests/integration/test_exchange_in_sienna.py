@@ -1,7 +1,4 @@
-"""The files TENSA writes of a case, read by Sienna: every element, and ANDES's voltages.
-
-PowerSystems checks the type of every field of a RAW file, which the other readers do not.
-"""
+"""The open case as Sienna is handed it: every element, and ANDES's voltages."""
 
 from __future__ import annotations
 
@@ -13,7 +10,6 @@ import pytest
 
 from tensa.core.wrapper import Wrapper
 from tensa.engines.case_doc import validate_case_document
-from tensa.engines.exchange_names import names_in_file
 from tensa.engines.sienna import environment
 from tensa.engines.sienna.bridge import JuliaBridge
 from tensa.engines.sienna.state import SiennaState
@@ -56,23 +52,21 @@ def _voltages(result: Any) -> list[float]:
         "wecc/wecc_gencls.xlsx",
     ],
 )
-def test_sienna_reads_the_written_case(case: str, bridge: JuliaBridge, tmp_path: Path) -> None:
+def test_sienna_has_the_case_andes_has(case: str, bridge: JuliaBridge, tmp_path: Path) -> None:
     exchange = make_exchange(tmp_path, case)
     document = validate_case_document(exchange["document"])
-    raw = Path(exchange["raw"])
     state = SiennaState(str(tmp_path), "test", None, bridge)
-    state.load_case(raw)
+    state.load_document(document, "drop")
 
-    names = names_in_file(document, raw)
     held = {entry.key for entry in state.keys().entries()}
     for record in (
         *document.buses, *document.lines, *document.transformers,
         *document.generators, *document.loads, *document.shunts,
     ):
-        assert names.get(record.key, record.key) in held
+        assert record.key in held
 
     wrapper = Wrapper(workspace=tmp_path)
-    wrapper.load_case(raw)
+    wrapper.load_case(tmp_path / "in" / Path(case).name)
     solved = wrapper.run_pflow()
     assert solved.converged
     found = state.run_pflow()

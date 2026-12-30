@@ -57,17 +57,13 @@ def shunt(at: int, ident: str, g: float, b: float, **more: Any) -> dict[str, Any
 def exchange(folder: Path, freq_hz: float = 60.0, **lists: Any) -> dict[str, Any]:
     """The exchange of a case made of the records above, on 100 MVA."""
     from tensa.engines.case_doc import validate_case_document
-    from tensa.engines.doc_raw import write_raw_document
 
     folder.mkdir(parents=True, exist_ok=True)
     document = validate_case_document(
         {"name": "case", "base_mva": 100.0, "freq_hz": freq_hz, **lists}
     )
-    write_raw_document(document, folder / "case.raw")
     return {
         "document": document.model_dump(mode="json", by_alias=True),
-        "raw": str(folder / "case.raw"), "dyr": None, "matpower": None, "native": None,
-        "fingerprint": "test", "notes": [],
     }
 
 

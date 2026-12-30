@@ -40,7 +40,7 @@ class VeraGridState:
         self.grid = grid
         self.keys = keys
         self.notes = notes
-        return {"notes": list(notes)}
+        return {"notes": list(notes), "dynamics_notes": list(keys.dynamics_notes)}
 
     def require(self) -> tuple[dict[str, Any], CaseDocument, Any, KeyMap]:
         if self.exchange is None or self.document is None or self.grid is None or self.keys is None:

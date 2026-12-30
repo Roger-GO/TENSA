@@ -8,7 +8,6 @@ from typing import Any
 import pytest
 
 from tensa.engines.case_doc import validate_case_document
-from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
 from tests._exchange import make_exchange
@@ -64,12 +63,9 @@ def _state(folder: Path, areas: tuple[int | None, ...]) -> Any:
         "shunts": [{"key": "shunt:3-1", "bus": 3, "id": "1", "g_mw": 2.0, "b_mvar": 10.0}],
     })
     folder.mkdir()
-    write_raw_document(document, folder / "case.raw")
     state = veragrid_runtime().make_state(None, "test", None)
     state.load_exchange({
         "document": document.model_dump(mode="json", by_alias=True),
-        "raw": str(folder / "case.raw"), "dyr": None, "matpower": None, "native": None,
-        "fingerprint": "test", "notes": [],
     })
     return state
 

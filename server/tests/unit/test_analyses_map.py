@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import math
-from pathlib import Path
 from types import SimpleNamespace
 from typing import get_args
 
@@ -14,7 +13,7 @@ from tensa.api.analysis_runs import (
     _sienna_opf_wire,
     _why_no_power_flow,
     _without_factors,
-    case_files,
+    case_given,
     finite_json,
     operation_args,
     operation_for,
@@ -171,58 +170,67 @@ def test_andes_gets_its_own_name_for_every_method_it_is_offered_with() -> None:
 
 
 _EXCHANGE = {
-    "document": {}, "raw": "x/exchange.raw", "dyr": "x/exchange.dyr", "matpower": "x/exchange.m",
-    "native": {"path": "case.xlsx", "addfiles": ["own.dyr"]}, "fingerprint": "f", "notes": [],
-    "acting": [{"kind": "branch_trip"}], "acting_notes": [],
+    "document": {"name": "x"}, "held": {"handles": {}}, "folder": "cases", "fingerprint": "f",
+    "case_path": "case.xlsx", "acting": [{"kind": "branch_trip"}], "acting_notes": [],
+    "leave_out_unsupported": False,
 }
 
 
-def test_the_engine_of_the_open_case_reads_the_case_s_own_files() -> None:
-    own = case_files("andes", "andes", "eig", {}, _EXCHANGE)
-    assert own.arguments == {"path": "case.xlsx", "addfiles": ["own.dyr"]}
-    assert not own.exchanged
-    other = case_files("andes", "sienna", "eig", {}, _EXCHANGE)
-    assert other.arguments == {"path": "x/exchange.raw", "addfiles": ["x/exchange.dyr"]}
-    assert other.exchanged and other.mark != own.mark
+def test_every_engine_is_given_the_case_of_tensa_and_no_file() -> None:
+    andes = case_given("andes", "eig", {}, _EXCHANGE)
+    assert andes.op == "load_document"
+    assert andes.arguments == {name: _EXCHANGE[name] for name in ("held", "document", "folder")}
+    sienna = case_given("sienna", "eig", {}, _EXCHANGE)
+    assert sienna.op == "load_document"
+    assert sienna.arguments == {"document": {"name": "x"}, "on_unsupported": "refuse"}
+    for engine in ("veragrid", "pandapower"):
+        given = case_given(engine, "pflow", {}, _EXCHANGE)
+        assert (given.op, given.arguments) == ("load_exchange", {"document": {"name": "x"}})
 
 
-def test_sienna_reads_dynamics_and_costs_only_where_they_count() -> None:
-    def files(routine: str, **options: bool) -> dict[str, object]:
-        return case_files("sienna", "andes", routine, options, _EXCHANGE).arguments
+def test_sienna_needs_its_dynamic_models_only_where_they_count() -> None:
+    def handling(routine: str, exchange: dict[str, object] = _EXCHANGE, **options: bool) -> object:
+        return case_given("sienna", routine, options, exchange).arguments["on_unsupported"]
 
-    assert files("pflow") == {"path": "x/exchange.raw", "addfiles": None, "on_unsupported": "refuse"}
-    assert files("tds")["addfiles"] == ["x/exchange.dyr"]
-    assert files("tds", leave_out_unsupported=True)["on_unsupported"] == "drop"
-    assert files("opf")["path"] == "x/exchange.m"
-    with pytest.raises(ElementValidationError, match="MATPOWER"):
-        case_files("sienna", "andes", "opf", {}, {**_EXCHANGE, "matpower": None})
+    assert handling("pflow") == handling("opf") == "drop"
+    assert handling("tds") == handling("eig") == "refuse"
+    assert handling("tds", leave_out_unsupported=True) == "drop"
+    # A case that was opened without them is run without them.
+    assert handling("tds", {**_EXCHANGE, "leave_out_unsupported": True}) == "drop"
+    marks = {case_given("sienna", routine, {}, _EXCHANGE).mark for routine in ("pflow", "opf", "tds")}
+    assert len(marks) == 2
 
 
-def test_a_model_sienna_lacks_is_refused_before_a_worker_is_asked(tmp_path: Path) -> None:
-    dyr = tmp_path / "own.dyr"
-    dyr.write_text(
-        " 1 'GENROU' 1 8.0 /\n 1 'ESST3A' 1 0.02 /\nLine 'Toggle' Line_8 2.0 /\n"
-        " 2,'ST2CUT','2',1,\n 0 /\n 9 'EXDC2' 1 not a record\n",
-        encoding="utf-8",
-    )
-    exchange = {**_EXCHANGE, "dyr": str(dyr)}
+def test_a_model_sienna_lacks_is_refused_before_a_worker_is_asked() -> None:
+    def case(*kinds_on: tuple[str, str]) -> dict[str, object]:
+        machine = {"key": "gen:1-1/machine", "kind": "GENROU", "refs": {"bus": "bus:1", "gen": "gen:1-1"}}
+        return {
+            "tensa_case": 1, "name": "x", "base_mva": 100.0, "freq_hz": 60.0,
+            "buses": [{"key": "bus:1", "number": 1, "vn_kv": 20.0, "type": "ref"}],
+            "generators": [{"key": "gen:1-1", "bus": 1, "id": "1", "in_service": True}],
+            "devices": [
+                machine,
+                *({"key": key, "kind": kind, "refs": {"syn": "gen:1-1/machine"}} for key, kind in kinds_on),
+            ],
+        }
 
-    def asked(routine: str = "tds", engine: str = "sienna", **options: bool) -> None:
+    def asked(document: dict[str, object], routine: str = "tds", engine: str = "sienna", **options: bool) -> None:
         request = SimpleNamespace(routine=routine, engine_options={engine: options})
-        refuse_lacking_models(engine, "andes", request, exchange)  # type: ignore[arg-type]
+        refuse_lacking_models(engine, request, {**_EXCHANGE, "document": document})  # type: ignore[arg-type]
 
+    lacking = case(("gen:1-1/exciter", "ESST3A"), ("gen:1-1/governor", "TGOV1N"), ("gen:1-1/pss", "ST2CUT"))
     with pytest.raises(WorkerError) as caught:
-        asked()
+        asked(lacking)
     assert caught.value.category == "UnsupportedModelsError"
+    # A TGOV1N is a TGOV1 to Sienna.
     assert caught.value.extra["unsupported"] == [
         {"model": "ESST3A", "bus": "1", "id": "1"},
-        {"model": "ST2CUT", "bus": "2", "id": "2"},
+        {"model": "ST2CUT", "bus": "1", "id": "1"},
     ]
-    asked(leave_out_unsupported=True)
-    asked("pflow")  # it is given no dynamic file
-    asked(engine="veragrid")
-    dyr.write_text(" 1 'GENROU' 1 8.0 /\n", encoding="utf-8")
-    asked()
+    asked(lacking, leave_out_unsupported=True)
+    asked(lacking, "pflow")
+    asked(lacking, engine="veragrid")
+    asked(case(("gen:1-1/exciter", "SEXS")))
 
 
 def test_an_option_says_what_the_open_case_means_for_it() -> None:
@@ -238,13 +246,6 @@ def test_an_option_says_what_the_open_case_means_for_it() -> None:
     assert says("ST2CUT", "GENROU", "ESST3A", "ESST3A") == (
         "Sienna does not have ESST3A, ST2CUT, which this case has."
     )
-
-
-def test_an_analysis_engine_gets_the_case_and_not_what_acts_in_it() -> None:
-    files = case_files("veragrid", "andes", "tds", {}, _EXCHANGE)
-    assert files.op == "load_exchange"
-    assert files.arguments["raw"] == "x/exchange.raw"
-    assert not any(name.startswith("acting") for name in files.arguments)
 
 
 def test_sienna_dc_and_opf_mappings() -> None:

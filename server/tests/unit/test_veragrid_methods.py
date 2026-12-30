@@ -11,7 +11,6 @@ import pytest
 from tensa.core.errors import ElementValidationError
 from tensa.engines.analyses import ENGINE_OPTIONS
 from tensa.engines.case_doc import validate_case_document
-from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.veragrid.runtime import veragrid_runtime
 from tests._awkward import opened
 from tests._exchange import exchange_of, make_exchange
@@ -113,15 +112,8 @@ def _radial_exchange(folder: Path) -> dict[str, Any]:
             ],
         }
     )
-    write_raw_document(document, folder / "radial.raw")
     return {
         "document": document.model_dump(mode="json", by_alias=True),
-        "raw": str(folder / "radial.raw"),
-        "dyr": None,
-        "matpower": None,
-        "native": None,
-        "fingerprint": "test",
-        "notes": [],
     }
 
 

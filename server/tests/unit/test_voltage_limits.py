@@ -152,14 +152,8 @@ def _opf_document(limits: bool = True, maximum: float = 0.95) -> dict[str, Any]:
 def _run(engine: str, folder: Path, document: dict[str, Any], args: dict[str, Any]) -> Any:
     runtime = {"pandapower": pandapower_runtime, "veragrid": veragrid_runtime}[engine]()
     state = runtime.make_state(None, "test", None)
-    checked = validate_case_document(document)
-    exchange = {
-        "document": document,
-        "raw": str(folder / "case.raw"),
-        "matpower": str(folder / "case.m"),
-    }
-    write_raw_document(checked, folder / "case.raw")
-    write_matpower_document(checked, folder / "case.m")
+    del folder
+    exchange = {"document": validate_case_document(document).model_dump(mode="json", by_alias=True)}
     runtime.dispatch(state, "load_exchange", exchange, None, None, None)
     return runtime.dispatch(state, "run_opf", args, None, None, None)
 

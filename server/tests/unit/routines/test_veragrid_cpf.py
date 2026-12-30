@@ -9,7 +9,6 @@ import pytest
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import validate_case_document
-from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
 from tests._exchange import make_exchange
@@ -40,10 +39,7 @@ def _two_bus_exchange(folder: Path) -> dict[str, Any]:
         "loads": [{"key": "load:2-1", "bus": 2, "id": "1", "p_mw": 100.0, "q_mvar": 0.0}],
     }
     document = validate_case_document(data)
-    raw = folder / "cpf_two_bus.raw"
-    write_raw_document(document, raw)
-    return {"document": document.model_dump(mode="json", by_alias=True), "raw": str(raw),
-            "dyr": None, "matpower": None, "native": None, "fingerprint": "test", "notes": []}
+    return {"document": document.model_dump(mode="json", by_alias=True)}
 
 
 def _run(exchange: dict[str, Any], options: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -91,7 +87,6 @@ def test_a_unit_at_its_limit_brings_the_nose_nearer(tmp_path: Path) -> None:
     document["buses"][1]["type"] = "pv"
     for unit in document["generators"][1:]:
         unit.update(v_set_pu=1.0, q_min_mvar=-25.0, q_max_mvar=25.0)
-    write_raw_document(validate_case_document(document), Path(exchange["raw"]))
     free = _run(exchange, {"direction": "load"})
     held = _run(exchange, {"direction": "load", "enforce_q_limits": True})
 
@@ -122,7 +117,6 @@ def test_a_unit_leaves_its_limit_when_the_voltage_is_back(tmp_path: Path) -> Non
     document["buses"][1]["type"] = "pv"
     for unit in document["generators"][1:]:
         unit.update(v_set_pu=0.98, q_min_mvar=0.0, q_max_mvar=25.0)
-    write_raw_document(validate_case_document(document), Path(exchange["raw"]))
     answer = _run(exchange, {"direction": "load", "enforce_q_limits": True})
 
     # The end is that of the case above: 0.5 pu at the bus. Held at 0 it would be 5 - 0.8.

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from tensa.api.analysis_runs import _notes_not_its_own, notes_of_a_run
+from tensa.api.analysis_runs import _unused_notes, notes_of_a_run
 from tensa.engines.case_doc import (
     BusRecord,
     CaseDocument,
@@ -19,7 +20,6 @@ from tensa.engines.case_doc import (
 from tensa.engines.case_facts import read_matpower_facts, read_psse_raw_facts
 from tensa.engines.doc_matpower import write_matpower_document
 from tensa.engines.doc_raw import write_raw_document
-from tensa.engines.exchange import write_common
 from tensa.engines.identity import read_identity
 from tensa.engines.keys import branch_key, bus_key, generator_key, load_key, shunt_key
 from tensa.engines.op_series import CostCurveRecord, GeneratorOp
@@ -237,22 +237,10 @@ def test_whole_number_fields_are_written_as_whole_numbers(tmp_path: Path) -> Non
     assert seen == list(_WHOLE)
 
 
-def test_the_exchange_invents_no_voltage_limits(tmp_path: Path) -> None:
-    """A file for a person holds 0.9 and 1.1 where the case has no limits, and says so; the
-    ones an engine is handed read back as without limits."""
+def test_a_file_says_where_its_voltage_limits_are_not_the_case_s(tmp_path: Path) -> None:
+    """A row cannot leave the limits out: it holds 0.9 and 1.1 where the case has none."""
     document = _small_document()
     document.buses[0].v_min_pu, document.buses[0].v_max_pu = 0.95, 1.05
-    document.generators[0].op = GeneratorOp(
-        p_min_mw=0.0,
-        p_max_mw=100.0,
-        cost=CostCurveRecord(kind="polynomial", coefficients=[0.0, 10.0]),
-    )
-    raw, handed, raw_notes, notes = write_common(document, tmp_path)
-    assert read_psse_raw_facts(raw.read_text()).voltage_limits == {1: (0.95, 1.05)}
-    assert not any("voltage limits" in note for note in raw_notes)
-    assert handed is not None
-    assert read_matpower_facts(handed.read_text()).voltage_limits == {1: (0.95, 1.05)}
-    assert not any("voltage limits" in note for note in notes)
     saved = tmp_path / "saved.m"
     notes = write_matpower_document(document, saved)
     assert read_matpower_facts(saved.read_text()).voltage_limits == {1: (0.95, 1.05), 2: (0.9, 1.1)}
@@ -261,26 +249,6 @@ def test_the_exchange_invents_no_voltage_limits(tmp_path: Path) -> None:
     notes = write_raw_document(document, saved)
     assert read_psse_raw_facts(saved.read_text()).voltage_limits == {1: (0.95, 1.05), 2: (0.9, 1.1)}
     assert any("1 buses have no voltage limits" in note for note in notes)
-
-
-def test_the_exchange_says_nothing_is_lost_that_goes_beside_the_raw(tmp_path: Path) -> None:
-    """An engine is given the costs in the MATPOWER file, so an optimal power flow that used
-    them does not come back with the note that they were not written."""
-    document = _small_document()
-    document.generators[0].op = GeneratorOp(
-        p_min_mw=0.0,
-        p_max_mw=100.0,
-        cost=CostCurveRecord(kind="polynomial", coefficients=[0.0, 10.0]),
-    )
-    _, matpower, raw_notes, matpower_notes = write_common(document, tmp_path)
-    assert matpower is not None and "mpc.gencost" in matpower.read_text()
-    assert any("cost" in note for note in raw_notes)
-    assert notes_of_a_run([*raw_notes, "one", "one"]) == [
-        *(note for note in raw_notes if "cost" not in note),
-        "one",
-    ]
-    assert any("no circuit ids" in note for note in matpower_notes)
-    assert not any("no circuit ids" in note for note in notes_of_a_run(matpower_notes))
 
 
 def test_missing_reactance_names_key(tmp_path: Path) -> None:
@@ -295,7 +263,8 @@ def test_missing_reactance_names_key(tmp_path: Path) -> None:
 
 def test_a_bus_without_limits_is_no_bus_held_to_zero_in_veragrid(tmp_path: Path) -> None:
     exchange = make_exchange(tmp_path, "ieee14/ieee14.raw")
-    assert read_psse_raw_facts(Path(exchange["raw"]).read_text("utf-8")).voltage_limits == {}
+    for bus in exchange["document"]["buses"]:
+        bus["v_min_pu"] = bus["v_max_pu"] = None
     grid = loaded_state("veragrid", exchange).grid
     assert {(bus.Vmin, bus.Vmax) for bus in grid.buses} == {(0.9, 1.1)}
 
@@ -331,7 +300,7 @@ def test_the_angle_limits_of_a_case_go_with_it(tmp_path: Path) -> None:
 
 
 def test_a_note_on_the_dynamic_models_comes_only_with_an_analysis_that_uses_them() -> None:
-    exchange = {"dynamics_notes": ["TGOV1N was written as TGOV1"]}
     said = ["no rating", "TGOV1N was written as TGOV1"]
+    side = SimpleNamespace(dynamics_notes=said[1:])
     for routine, notes in (("tds", said), ("ring_down", said), ("short_circuit", ["no rating"])):
-        assert notes_of_a_run(said, _notes_not_its_own(routine, exchange)) == notes, routine
+        assert notes_of_a_run([*said, "no rating"], _unused_notes(routine, side)) == notes, routine

@@ -3,11 +3,6 @@
 The writer keeps the file's identifiers and electrical bases explicit so that
 reading the file reconstructs the same network and the same TENSA keys. Data
 that RAW cannot represent is reported in the returned notes.
-
-A file is written for a person or for another engine to read the open case from
-(``no_limit_as_zero``). Both have the same network. The one for a person has the
-switched shunts with their steps, which the engines that read the other one would
-start to switch, and its notes name everything the file lacks.
 """
 
 from __future__ import annotations
@@ -431,15 +426,11 @@ def beyond_the_network(document: CaseDocument) -> list[str]:
     return [part for part in RAW_HOLDS_NO if held[part]]
 
 
-def voltage_limits(bus: BusRecord, no_limit_as_zero: bool) -> tuple[float, float]:
+def voltage_limits(bus: BusRecord) -> tuple[float, float]:
     """The highest and the lowest voltage of a bus row, in RAW and in MATPOWER.
 
-    A row cannot leave them out. A file for a person gets 1.1 and 0.9 where the case
-    has none; one for TENSA's own readers gets 0 and 0, which they take for no limit
-    (``case_facts``), so that nothing it holds passes for a limit of the case.
+    A row cannot leave them out, so it has 1.1 and 0.9 where the case has none.
     """
-    if (bus.v_max_pu is None or bus.v_min_pu is None) and no_limit_as_zero:
-        return 0.0, 0.0
     return (
         bus.v_max_pu if bus.v_max_pu is not None else 1.1,
         bus.v_min_pu if bus.v_min_pu is not None else 0.9,
@@ -520,7 +511,7 @@ def _area_lines(document: CaseDocument) -> tuple[list[str], list[str]]:
     return lines, unnumbered
 
 
-def _notes_for_a_person(
+def _named_losses(
     document: CaseDocument, in_steps: list[str], fixed: list[str]
 ) -> list[str]:
     """What the file says that the case does not, and what of the case it leaves out."""
@@ -588,9 +579,7 @@ def _notes_for_a_person(
     return notes + left_out(document, "A RAW file", holds)
 
 
-def write_raw_document(
-    document: CaseDocument, path: Path, *, no_limit_as_zero: bool = False
-) -> list[str]:
+def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
     """Write ``document`` as PSS/E RAW v33 and return its loss notes.
 
     A missing branch reactance is refused because substituting zero would
@@ -601,8 +590,6 @@ def write_raw_document(
     base_mva = system_base(document)
     ids = _ids_in_raw(document)
     switched, fixed = _switched(document, base_mva)
-    if no_limit_as_zero:
-        switched = {}
     buses = {bus.number: bus for bus in document.buses}
     lines = [
         f"0, {base_mva!r}, 33, 0, 0, {_number(document.freq_hz, 60.0)} / TENSA case document",
@@ -610,7 +597,7 @@ def write_raw_document(
         "",
     ]
     for bus in document.buses:
-        highest, lowest = voltage_limits(bus, no_limit_as_zero)
+        highest, lowest = voltage_limits(bus)
         lines.append(
             ", ".join(
                 [
@@ -749,7 +736,7 @@ def write_raw_document(
     without_limits = sum(
         bus.v_min_pu is None or bus.v_max_pu is None for bus in document.buses
     )
-    if without_limits and not no_limit_as_zero:
+    if without_limits:
         notes.append(
             f"{without_limits} buses have no voltage limits in the case. RAW requires the fields, "
             "so NVHI, NVLO, EVHI and EVLO are written with the format defaults 1.1 and 0.9 pu. "
@@ -762,17 +749,18 @@ def write_raw_document(
     renamed = [
         f"{key} is {ids[key]!r}" for key, ident in _own_ids(document).items() if ids[key] != ident.strip()
     ]
-    if renamed and not no_limit_as_zero:
+    if renamed:
         notes.append(
             "An id in a RAW file has at most two characters, and no two elements on a bus or between "
             f"two buses have the same one. In it {named(renamed)}."
         )
-    beyond = beyond_the_network(document)
-    if not no_limit_as_zero:
-        notes += _notes_for_a_person(document, list(switched), fixed)
-        # Those two are named there with their elements.
-        beyond = [part for part in beyond if part not in ("costs", "angle_limits")]
-    notes.extend(RAW_HOLDS_NO[part] for part in beyond)
+    notes += _named_losses(document, list(switched), fixed)
+    # Costs and angle limits are named there with their elements.
+    notes.extend(
+        RAW_HOLDS_NO[part]
+        for part in beyond_the_network(document)
+        if part not in ("costs", "angle_limits")
+    )
     return notes
 
 

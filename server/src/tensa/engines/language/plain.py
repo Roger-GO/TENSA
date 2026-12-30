@@ -41,11 +41,6 @@ _NO_RECORD_GROUPS = frozenset(
 #: How the note on the switched shunts begins, for an engine that has their steps.
 SWITCHED_SHUNT_FIXED = "a switched shunt (ShuntSw) is a fixed one here"
 _SWITCHED_SHUNTS = ("ShuntTD", "ShuntSw")
-#: How the note on what a branch has to earth begins, for an engine that takes it from ``more``.
-EARTH_NOTE = (
-    "these branches have a conductance to ground (g, g1, g2) or unequal ends (b1, b2), "
-    "which are left out: "
-)
 
 
 def unit_of(key: str, records: Mapping[str, Any]) -> str | None:
@@ -176,13 +171,10 @@ def plain_document(
             "voltage control are left out: " + ", ".join(switched)
         )
 
-    beyond: list[str] = []
-    lines = [_with_end_shunts(line, 1.0, net.vn, net.base_mva, beyond) for line in document.lines]
+    lines = [_with_end_shunts(line, 1.0, net.vn, net.base_mva) for line in document.lines]
     transformers = [
-        _with_end_shunts(transformer, 1.0, None, None, beyond) for transformer in document.transformers
+        _with_end_shunts(transformer, 1.0, None, None) for transformer in document.transformers
     ]
-    if beyond:
-        notes.append(EARTH_NOTE + ", ".join(beyond))
     if unused:
         notes.append(
             "these dynamic models are out of service (u = 0), or work for one that is, and are "
@@ -241,15 +233,12 @@ def _with_end_shunts[Branch: (LineRecord, TransformerRecord)](
     factor: float,
     vn: Mapping[int, float | None] | None,
     base_mva: float | None,
-    beyond: list[str],
 ) -> Branch:
     """``record`` with what it has at its two ends in its charging, where both have the same:
     half of the charging stands at each end, so equal ends are that much more of it."""
     more = {name: float(record.more.get(name, 0.0)) for name in ("g", "g1", "g2", "b1", "b2")}  # type: ignore[arg-type]
     if not any(more.values()):
         return record
-    if more["b1"] != more["b2"] or any(more[name] for name in ("g", "g1", "g2")):
-        beyond.append(record.key)
     if more["b1"] != more["b2"] or not more["b1"]:
         return record
     if vn is not None:
@@ -272,5 +261,5 @@ def _as_number(value: Any) -> float | None:
 
 
 __all__ = [
-    "EARTH_NOTE", "SWITCHED_SHUNT_FIXED", "idle_devices", "plain_document", "unit_of",
+    "SWITCHED_SHUNT_FIXED", "idle_devices", "plain_document", "unit_of",
 ]

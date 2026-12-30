@@ -143,10 +143,6 @@ def test_a_switched_shunt_has_its_steps_for_a_person_and_is_fixed_for_an_engine(
     assert [float(value) for value in row[10:]] == [2.0, 5.0, 3.0, 1.0]
     assert _section(path, "FIXED SHUNT") == []
     assert any("shunt:2-1 have their steps in the file" in note for note in notes)
-    # An engine solves the case at the step it stands at.
-    write_raw_document(_switched(), path, no_limit_as_zero=True)
-    assert _section(path, "SWITCHED SHUNT") == []
-    assert [float(value) for value in _section(path, "FIXED SHUNT")[0][3:5]] == [0.0, 5.0]
 
 
 def test_a_switched_shunt_with_a_conductance_is_fixed_and_said_so(tmp_path: Path) -> None:
@@ -273,9 +269,6 @@ def test_what_the_case_does_not_give_and_what_a_file_leaves_out_is_said(tmp_path
         assert any("smallest active power" in note and "gen:1-1" in note for note in notes)
     assert any("frequency of the case: 50 Hz" in note for note in matpower)
     assert not any("frequency" in note for note in raw)
-    # The file of an exchange is not for a person, and the engine gets the document beside it.
-    exchange = write_raw_document(document, tmp_path / "exchange.raw", no_limit_as_zero=True)
-    assert not any("names of lines" in note for note in exchange)
 
 
 def test_a_case_document_is_opened_from_its_file(tmp_path: Path) -> None:

@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from tensa.core.errors import ElementValidationError
+from tensa.engines.case_doc import validate_case_document
 from tensa.engines.routines import compare_answers, run_routine
 from tests._exchange import document_exchange, loaded_state, make_exchange
 
@@ -322,7 +323,7 @@ def test_sienna_commits_the_same(tmp_path: Path, before: str) -> None:
         "veragrid", loaded_state("veragrid", exchange), {"routine": "uc", "options": options}
     )
     sienna = SiennaState(workspace=str(tmp_path), session_id="uc", owner_pid=None)
-    sienna.load_case(Path(exchange["matpower"]))
+    sienna.load_document(validate_case_document(exchange["document"]))
     other = run_routine("sienna", sienna, {"routine": "uc", "options": options})
     compared = compare_answers(mine, other)
     assert not any(compared["only"].values()), compared["only"]
