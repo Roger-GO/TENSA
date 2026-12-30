@@ -32,6 +32,7 @@ from tensa.engines.case_doc import (
 )
 from tensa.engines.case_facts import CaseFactsError, read_case_facts
 from tensa.engines.keys import branch_key, bus_key, generator_key, load_key, shunt_key
+from tensa.engines.language import kinds, kinds_in, references
 from tensa.engines.roles import role_of_model
 
 if TYPE_CHECKING:
@@ -292,6 +293,18 @@ def cost_of(fact: GeneratorOpFact) -> CostCurveRecord | None:
     return None
 
 
+def _ends(from_bus: int, to_bus: int) -> dict[str, Any]:
+    """The two ends of a branch by the names of the document, one of which Python reserves."""
+    return {"from": from_bus, "to": to_bus}
+
+
+#: The groups a model of a generating unit names another model of the same unit in.
+_UNIT_GROUPS = frozenset(
+    {"SynGen", "Exciter", "TurbineGov", "RenGen", "RenExciter", "RenGovernor"}
+    | {"RenAerodynamics", "RenPitch", "RenPlant", "DG", "Motor"}
+)
+
+
 def _unit_key_of(wrapper: Wrapper, gen_idx: Any) -> str | None:
     """The key of the static generator an ANDES idx names, or ``None``."""
     for model in ("PV", "Slack"):
@@ -303,30 +316,31 @@ def _unit_key_of(wrapper: Wrapper, gen_idx: Any) -> str | None:
 
 def _dynamic_unit(
     entry: TopologyEntry,
-    by_idx: dict[str, TopologyEntry],
+    by_idx: dict[tuple[str, str], TopologyEntry],
     wrapper: Wrapper,
 ) -> str | None:
-    """The unit key a dynamic entry belongs to, following gen/syn/avr."""
-    params = entry.params
-    gen_ref = params.get("gen")
-    if gen_ref is not None:
-        key = _unit_key_of(wrapper, gen_ref)
-        if key is not None:
-            return key
-    syn_ref = params.get("syn")
-    if syn_ref is not None:
-        machine = by_idx.get(str(syn_ref))
-        if machine is not None:
-            machine_gen = machine.params.get("gen")
-            if machine_gen is not None:
-                key = _unit_key_of(wrapper, machine_gen)
-                if key is not None:
-                    return key
-    avr_ref = params.get("avr")
-    if avr_ref is not None:
-        exciter = by_idx.get(str(avr_ref))
-        if exciter is not None:
-            return _dynamic_unit(exciter, by_idx, wrapper)
+    """The key of the unit a machine or a controller belongs to, or ``None``.
+
+    An idx is unique in its model only: an exciter and a stabiliser can both be ``1``. The
+    reference is therefore followed among the kinds it can name, never by the idx alone.
+    """
+    seen: set[tuple[str, str]] = set()
+    here: TopologyEntry | None = entry
+    while here is not None and (here.kind, str(here.idx)) not in seen:
+        seen.add((here.kind, str(here.idx)))
+        if (gen := here.params.get("gen")) is not None:
+            return _unit_key_of(wrapper, gen)
+        targets = references(here.kind) if here.kind in kinds() else {}
+        here = next(
+            (
+                by_idx[(kind, str(value))]
+                for name, item in targets.items()
+                if item.get("to") in _UNIT_GROUPS and (value := here.params.get(name)) is not None
+                for kind in kinds_in(item["to"])
+                if (kind, str(value)) in by_idx
+            ),
+            None,
+        )
     return None
 
 
@@ -526,6 +540,15 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
     bus_vmin = _model_column(ss, "Bus", "vmin")
     bus_vmax = _model_column(ss, "Bus", "vmax")
     line_vn1 = _model_column(ss, "Line", "Vn1")
+    # A zero is ANDES's "no rating".
+    rating_b = _model_column(ss, "Line", "rate_b")
+    rating_c = _model_column(ss, "Line", "rate_c")
+    bus_owner = _model_column_any(ss, "Bus", "owner")
+    set_angle = _model_column(ss, "Slack", "a0")
+    regulated = {
+        **_model_column_any(ss, "PV", "busr"),
+        **_model_column_any(ss, "Slack", "busr"),
+    }
     line_vn2 = _model_column(ss, "Line", "Vn2")
     # Impedances and admittances as the case gave them, on each device's own
     # base, and what puts them on the system base (spec section 5: a line and
@@ -615,6 +638,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
                 v_min_pu=v_min,
                 area=_int_or_none(entry.params.get("area")),
                 zone=_int_or_none(entry.params.get("zone")),
+                owner=bus_owner.get(str(entry.idx)),
                 area_slack=True if number in slack_marked else None,
                 in_service=in_service(entry),
             )
@@ -651,12 +675,14 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
         lines.append(
             LineRecord(
                 key=book.key_of("Line", entry.idx) or branch_key(from_bus, to_bus, ckt),
-                **{"from": from_bus, "to": to_bus},
+                **_ends(from_bus, to_bus),
                 ckt=ckt,
                 r_pu=_scaled(line_r.get(idx), ratio),
                 x_pu=_scaled(line_x.get(idx), ratio),
                 b_pu=_scaled(line_b.get(idx), 1.0 / ratio if ratio else None),
                 rate_a_mva=_number(entry.params.get("rate_a")),
+                rate_b_mva=rating_b.get(str(entry.idx)) or None,
+                rate_c_mva=rating_c.get(str(entry.idx)) or None,
                 angle_min_deg=angle_min,
                 angle_max_deg=angle_max,
                 in_service=in_service(entry),
@@ -683,7 +709,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
         transformers.append(
             TransformerRecord(
                 key=book.key_of("Line", entry.idx) or branch_key(from_bus, to_bus, ckt),
-                **{"from": from_bus, "to": to_bus},
+                **_ends(from_bus, to_bus),
                 ckt=ckt,
                 # As the case gave them: on the transformer's Sn and Vn1.
                 r_pu=line_r.get(str(entry.idx)),
@@ -695,6 +721,8 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
                 tap=tap,
                 shift_deg=math.degrees(phi) if phi is not None else None,
                 rate_a_mva=_number(entry.params.get("rate_a")),
+                rate_b_mva=rating_b.get(str(entry.idx)) or None,
+                rate_c_mva=rating_c.get(str(entry.idx)) or None,
                 angle_min_deg=angle_min,
                 angle_max_deg=angle_max,
                 in_service=in_service(entry),
@@ -782,6 +810,8 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
                 p_mw=p0 * base_mva if p0 is not None and base_mva is not None else None,
                 q_mvar=q0 * base_mva if q0 is not None and base_mva is not None else None,
                 v_set_pu=_number(entry.params.get("v0")),
+                angle_set_deg=math.degrees(set_angle[idx]) if idx in set_angle else None,
+                regulated_bus=number_of(regulated[idx]) if regulated.get(idx) is not None else None,
                 q_min_mvar=qmin * base_mva if qmin is not None and base_mva is not None else None,
                 q_max_mvar=qmax * base_mva if qmax is not None and base_mva is not None else None,
                 mbase_mva=mbase,
@@ -881,9 +911,10 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
             )
         )
 
-    by_idx: dict[str, TopologyEntry] = {}
-    for entry in (*machine_entries, *snapshot.controllers):
-        by_idx[str(entry.idx)] = entry
+    by_idx = {
+        (entry.kind, str(entry.idx)): entry
+        for entry in (*machine_entries, *snapshot.controllers)
+    }
 
     dynamics: list[DynamicRecord] = []
     for entry in (*machine_entries, *snapshot.controllers):

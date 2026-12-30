@@ -88,9 +88,14 @@ class BusRecord(BaseModel):
     )
     area: int | None = Field(default=None, description="The area number, when the case has one.")
     zone: int | None = Field(default=None, description="The zone number, when the case has one.")
+    owner: int | str | None = Field(default=None, description="The owner, when the case has one.")
     area_slack: bool | None = Field(
         default=None,
         description="True for a bus the case names as its area's interchange slack; null when not known.",
+    )
+    more: dict[str, int | float | str | list[int] | list[float] | list[str]] = Field(
+        default_factory=dict,
+        description="Parameters given for the element that have no field here, by the catalogue's names.",
     )
     in_service: bool = Field(default=True, description="Whether the bus is in service.")
 
@@ -117,6 +122,12 @@ class LineRecord(BaseModel):
     rate_a_mva: float | None = Field(
         default=None, description="The long-term flow limit, in MVA; 0 where the case gives none."
     )
+    rate_b_mva: float | None = Field(
+        default=None, description="The short-time (emergency) rating, in MVA; null when not given."
+    )
+    rate_c_mva: float | None = Field(
+        default=None, description="The second emergency rating, in MVA; null when not given."
+    )
     angle_min_deg: float | None = Field(
         default=None,
         description="The least angle of the from bus over the to bus, in degrees; null for no limit.",
@@ -124,6 +135,10 @@ class LineRecord(BaseModel):
     angle_max_deg: float | None = Field(
         default=None,
         description="The largest angle of the from bus over the to bus, in degrees; null for no limit.",
+    )
+    more: dict[str, int | float | str | list[int] | list[float] | list[str]] = Field(
+        default_factory=dict,
+        description="Parameters given for the element that have no field here, by the catalogue's names.",
     )
     in_service: bool = Field(default=True, description="Whether the branch is in service.")
 
@@ -166,6 +181,12 @@ class TransformerRecord(BaseModel):
     rate_a_mva: float | None = Field(
         default=None, description="The long-term flow limit, in MVA; 0 where the case gives none."
     )
+    rate_b_mva: float | None = Field(
+        default=None, description="The short-time (emergency) rating, in MVA; null when not given."
+    )
+    rate_c_mva: float | None = Field(
+        default=None, description="The second emergency rating, in MVA; null when not given."
+    )
     angle_min_deg: float | None = Field(
         default=None,
         description="The least angle of the from bus over the to bus, in degrees; null for no limit.",
@@ -173,6 +194,10 @@ class TransformerRecord(BaseModel):
     angle_max_deg: float | None = Field(
         default=None,
         description="The largest angle of the from bus over the to bus, in degrees; null for no limit.",
+    )
+    more: dict[str, int | float | str | list[int] | list[float] | list[str]] = Field(
+        default_factory=dict,
+        description="Parameters given for the element that have no field here, by the catalogue's names.",
     )
     in_service: bool = Field(default=True, description="Whether the transformer is in service.")
 
@@ -191,6 +216,14 @@ class GeneratorRecord(BaseModel):
     )
     v_set_pu: float | None = Field(
         default=None, description="The voltage setpoint, per unit of the bus's base voltage."
+    )
+    angle_set_deg: float | None = Field(
+        default=None,
+        description="The angle it holds, for the generator of a reference bus; null for the bus's.",
+    )
+    regulated_bus: int | None = Field(
+        default=None,
+        description="The number of the bus whose voltage it holds; null for the bus it is on.",
     )
     q_min_mvar: float | None = Field(default=None, description="The lower reactive limit, in MVAr.")
     q_max_mvar: float | None = Field(default=None, description="The upper reactive limit, in MVAr.")
@@ -219,6 +252,10 @@ class GeneratorRecord(BaseModel):
             "for a case that has none, which is every PSS/E .raw case."
         ),
     )
+    more: dict[str, int | float | str | list[int] | list[float] | list[str]] = Field(
+        default_factory=dict,
+        description="Parameters given for the element that have no field here, by the catalogue's names.",
+    )
     in_service: bool = Field(default=True, description="Whether the generator is in service.")
 
 
@@ -238,6 +275,10 @@ class LoadRecord(BaseModel):
         default=None,
         description="How the power varies with the voltage; null when the engine does not hold it.",
     )
+    more: dict[str, int | float | str | list[int] | list[float] | list[str]] = Field(
+        default_factory=dict,
+        description="Parameters given for the element that have no field here, by the catalogue's names.",
+    )
     in_service: bool = Field(default=True, description="Whether the load is in service.")
 
 
@@ -255,6 +296,10 @@ class ShuntRecord(BaseModel):
     b_mvar: float | None = Field(
         default=None,
         description="The reactive power it supplies at 1.0 pu voltage, in MVAr (positive for a capacitor).",
+    )
+    more: dict[str, int | float | str | list[int] | list[float] | list[str]] = Field(
+        default_factory=dict,
+        description="Parameters given for the element that have no field here, by the catalogue's names.",
     )
     in_service: bool = Field(default=True, description="Whether the shunt is in service.")
 
@@ -307,7 +352,7 @@ class DeviceRecord(BaseModel):
         default_factory=dict,
         description="What the element is connected to: parameter name to the key of the other element.",
     )
-    params: dict[str, float | int | str | list[float] | list[str]] = Field(
+    params: dict[str, int | float | str | list[int] | list[float] | list[str]] = Field(
         default_factory=dict,
         description="The parameters that are given, by the catalogue's names, units and bases.",
     )
