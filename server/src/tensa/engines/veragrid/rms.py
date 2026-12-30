@@ -29,6 +29,7 @@ from tensa.engines.series_names import build_name
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.rms_solver import prepared
 from tensa.engines.veragrid.static import newton_options
+from tensa.engines.zero_sequence import named
 
 _CLEARING_STEPS = 12
 _CLEARING_DT = 1e-6
@@ -806,6 +807,54 @@ def _out_of_step(times: Any, variables: list[dict[str, Any]]) -> float | None:
     return float(times[beyond[0]]) if beyond.size else None
 
 
+def _cut_off(keys: KeyMap, disturbances: list[dict[str, Any]], until: float) -> list[str]:
+    """The buses that no machine reaches once what was switched by ``until`` is switched."""
+    branches = {key: bool(branch.active) for key, branch in keys.branches.items()}
+    units = {key: bool(unit.active) for key, unit in keys.generators.items()}
+    timed = [d for d in disturbances if d["kind"] in ("branch_trip", "branch_close", "gen_trip")]
+    for event in sorted(timed, key=lambda d: float(d["t"])):
+        if float(event["t"]) <= until:
+            place = units if event["kind"] == "gen_trip" else branches
+            place[str(event["target"])] = event["kind"] == "branch_close"
+    reached = {id(keys.generators[key].bus) for key, running in units.items() if running and key in keys.generators}
+    ends = [
+        {id(keys.branches[key].bus_from), id(keys.branches[key].bus_to)}
+        for key, closed in branches.items()
+        if closed and key in keys.branches
+    ]
+    grown = True
+    while grown:
+        grown = False
+        for pair in ends:
+            if len(pair & reached) == 1:
+                reached |= pair
+                grown = True
+    return [key for key, bus in keys.buses.items() if id(bus) not in reached]
+
+
+def _dead_at_the_end(
+    times: Any, variables: list[dict[str, Any]], disturbances: list[dict[str, Any]]
+) -> list[str]:
+    """The note on buses that end without a voltage where no fault acts any more."""
+    if not len(times) or any(
+        d["kind"] == "bus_fault" and float(d["t_on"]) <= times[-1] <= float(d["t_clear"]) + 0.05
+        for d in disturbances
+    ):
+        return []
+    dead = [
+        v["name"].split("|", 1)[1]
+        for v in variables
+        if v["name"].startswith("voltage|") and abs(v["values"][-1]) < 1.0e-2
+    ]
+    if not dead:
+        return []
+    return [
+        f"These buses have no voltage at the end of the run, with no fault on: {named(dead)}. "
+        "VeraGrid's solver found no other answer to the balance of power there, and the run is "
+        "not to be trusted from where the voltage goes."
+    ]
+
+
 def run_tds(
     grid: Any,
     keys: KeyMap,
@@ -843,7 +892,10 @@ def run_tds(
 
     class Driver(RmsSimulationDriver):  # type: ignore[misc]
         def _build_back_euler_solver(self, *args: Any, **kwargs: Any) -> Any:
-            solver = prepared(super()._build_back_euler_solver(*args, **kwargs))
+            solver = prepared(
+                super()._build_back_euler_solver(*args, **kwargs),
+                [float(event.time) for event in grid.rms_events],
+            )
             kept.append(_SolverThatKeeps(solver))
             return kept[-1]
 
@@ -958,6 +1010,7 @@ def run_tds(
         {"name": name, "values": [float(value) for value in samples[:count, column]]}
         for name, column in columns
     ]
+    notes += _dead_at_the_end(times, variables, disturbances)
     final_t = float(times[-1]) if len(times) else 0.0
     reached_end = final_t >= t_end - 1e-9
     converged = (
@@ -977,6 +1030,12 @@ def run_tds(
             f"VeraGrid's solver did not converge; it stopped at t = {final_t:g} s "
             f"of the requested {t_end:g} s."
         )
+        lost = _cut_off(keys, disturbances, final_t + step)
+        if lost:
+            message += (
+                f" The switching left these buses without a machine: {named(lost)}. VeraGrid has "
+                "no solution for a part of the network that nothing feeds."
+            )
         apart = _out_of_step(times, variables)
         if apart is not None:
             message += (

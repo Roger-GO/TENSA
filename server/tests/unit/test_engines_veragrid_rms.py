@@ -267,7 +267,7 @@ def _worst(
 ) -> tuple[float, float]:
     """The largest difference of a quantity away from the events, and its largest swing."""
     t = actual["t"]
-    clear = np.all([np.abs(t - event) > 2.5 * _STEP for event in events], axis=0)
+    clear = np.all([np.abs(t - event) > 2.5 * _STEP for event in events] or [t >= 0.0], axis=0)
     names = [n for n in reference if n.startswith(quantity + "|") and n not in skip]
     assert names
     worst = swing = 0.0
@@ -777,10 +777,10 @@ def test_a_valve_that_reaches_its_limit_stops_there(ieee14_exchange: dict[str, A
         system.add("Toggle", {"model": "Line", "dev": line, "t": 1.0})
 
     expected = _andes_tds(ieee14_exchange, open_the_line)
-    name = "rotor_speed|gen:1-1"
-    mine = np.interp(expected["t"], found["t"], found[name])
-    assert np.ptp(expected[name]) > 1e-3
-    assert float(np.max(np.abs(mine - expected[name]))) < 0.03 * float(np.ptp(expected[name]))
+    # At every sample, the ones beside the opening too: an event acts at its time, and not half
+    # a step beside it, which was 4 % of the swing.
+    worst, swing = _worst(found, expected, "rotor_speed", ())
+    assert swing > 1e-3 and worst <= 0.005 * swing, (worst, swing)
 
 
 def test_the_limits_of_a_state_are_read_off_its_slope() -> None:
@@ -795,7 +795,9 @@ def test_the_limits_of_a_state_are_read_off_its_slope() -> None:
     state, signal, low, high = (factory.add_var(name) for name in ("x", "u", "low", "high"))
     free = signal - state
     stopped = anti_windup_state_derivative(state, free, low, high)
-    assert stops_of(state, stopped) == (free, low, high)
+    found = stops_of(state, stopped)
+    assert found is not None
+    assert all(mine is theirs for mine, theirs in zip(found, (free, low, high), strict=True))
     assert stops_of(signal, stopped) is None
     assert stops_of(state, free) is None
     assert stops_of(state, free * signal) is None
@@ -804,6 +806,7 @@ def test_the_limits_of_a_state_are_read_off_its_slope() -> None:
 def test_the_voltage_returns_after_a_fault_is_cleared(tmp_path: Path) -> None:
     """No voltage at all balances the power of a bus, and is no answer once a fault is gone."""
     exchange = make_exchange(tmp_path, "ieee39/ieee39_full.xlsx")
+    notes: list[str] = []
     found = _tds(
         exchange,
         [
@@ -811,7 +814,9 @@ def test_the_voltage_returns_after_a_fault_is_cleared(tmp_path: Path) -> None:
             {"kind": "branch_trip", "target": "branch:21-22-1", "t": 0.2},
         ],
         t_end=0.5,
+        notes=notes,
     )
+    assert not any("no voltage" in note for note in notes)
     during = (found["t"] > 0.11) & (found["t"] < 0.2)
     after = found["t"] > 0.21
     assert float(found["voltage|bus:21"][during].max()) < 1e-4
@@ -820,17 +825,31 @@ def test_the_voltage_returns_after_a_fault_is_cleared(tmp_path: Path) -> None:
             assert float(values[after].min()) > 0.5, name
 
 
-def test_a_bus_cut_off_from_every_machine_stays_without_a_voltage(
-    ieee14_exchange: dict[str, Any],
-) -> None:
-    found = _tds(
-        ieee14_exchange,
-        [
-            {"kind": "branch_trip", "target": f"branch:{ends}-1", "t": 0.1}
-            for ends in ("9-14", "13-14")
+def test_a_bus_cut_off_from_every_machine_is_named(ieee14_exchange: dict[str, Any]) -> None:
+    """VeraGrid's equations have no solution there, and the message says which bus it is."""
+    grid, keys, document = _grid_and_keys(ieee14_exchange)
+    result = run_tds(
+        grid, keys, document=document, t_end=0.3, step=_STEP, load_model="impedance",
+        disturbances=[
+            {"kind": "branch_trip", "target": "branch:9-14-1", "t": 0.1},
+            {"kind": "branch_trip", "target": "branch:13-14-1", "t": 0.2},
         ],
-        t_end=0.3,
     )
-    after = found["t"] > 0.12
-    assert float(np.abs(found["voltage|bus:14"][after]).max()) < 1e-2
-    assert float(found["voltage|bus:9"][after].min()) > 0.9
+    assert not result["converged"]
+    assert result["final_t"] == pytest.approx(0.2)
+    assert "without a machine: bus:14." in result["message"]
+
+
+def test_a_bus_that_ends_without_a_voltage_is_said_unless_a_fault_is_on() -> None:
+    from tensa.engines.veragrid.rms import _dead_at_the_end
+
+    times = np.array([0.0, 0.5, 1.0])
+    variables = [
+        {"name": "voltage|bus:1", "values": [1.0, 1.0, 1.0]},
+        {"name": "voltage|bus:2", "values": [1.0, 0.0, 0.0]},
+    ]
+    fault = {"kind": "bus_fault", "bus": "bus:2", "t_on": 0.4, "t_clear": 0.6}
+    (note,) = _dead_at_the_end(times, variables, [fault])
+    assert "bus:2" in note and "bus:1" not in note
+    assert _dead_at_the_end(times, variables, [{**fault, "t_clear": 2.0}]) == []
+    assert _dead_at_the_end(times[:1], [{**v, "values": v["values"][:1]} for v in variables], []) == []

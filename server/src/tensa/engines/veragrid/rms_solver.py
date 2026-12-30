@@ -1,4 +1,4 @@
-"""VeraGrid's trapezoidal solver for the time domain, with two things of it put right.
+"""VeraGrid's trapezoidal solver for the time domain, with three things of it put right.
 
 A regulator or a valve that reaches its limit stops there. VeraGrid writes that as a slope that
 becomes zero at the limit, and its trapezoidal rule then has no answer for the step in which
@@ -16,12 +16,18 @@ connected to it, and after a fault Newton starts from voltages close to that ans
 stayed there: a fault was cleared and the bus was dead for the rest of the run, with machines
 running away that hold together. Here a step that leaves a bus with next to no voltage is
 solved again from the last voltages of the whole network, and the first answer is kept only where
-that gives no other: at a fault, or in a part that no machine feeds.
+that gives no other, as at a fault.
+
+The third is an event. Every step takes the mean of the slope at its start and at its end, and
+one of the two belongs to the network on the other side of an event, so the event acted half a
+step early or late: after a line had opened the speed of a machine was some 4 % of its swing
+off at 1/120 s. Here a very short step is taken before each event and another after it, so that
+no long one has an event at either end.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 import numpy as np
@@ -32,6 +38,9 @@ _MOST_CUTS = 12
 
 _NO_VOLTAGE_PU = 1.0e-2
 """Below this a bus is looked at again."""
+
+_BESIDE_S = 1.0e-6
+"""How long the step before an event is, and the one after it."""
 
 _WHOLE_PU = 0.5
 """With every bus above this the network is taken to be whole."""
@@ -55,7 +64,11 @@ def stops_of(state: Any, slope: Any) -> tuple[Any, Any, Any] | None:
     if getattr(slope, "op", None) != "*":
         return None
     steps = [node.arg for node in _nodes(slope.right) if getattr(node, "op", None) == "heaviside"]
-    gaps = [arg for arg in steps if getattr(arg, "op", None) == "-" and hasattr(arg, "left")]
+    gaps = [
+        arg
+        for arg in steps
+        if arg is not slope.left and getattr(arg, "op", None) == "-" and hasattr(arg, "left")
+    ]
     lower = [arg.right for arg in gaps if arg.left is state]
     upper = [arg.left for arg in gaps if arg.right is state]
     if len(steps) != 4 or len(lower) != 1 or len(upper) != 1:
@@ -145,9 +158,11 @@ class _Voltages:
         return start
 
 
-def prepared(solver: Any) -> Any:
-    """The solver with the limits of its states held, and able to look for a step's answer again."""
+def prepared(solver: Any, events: Iterable[float] = ()) -> Any:
+    """The solver with the limits of its states held, the voltage looked for again where it is
+    lost, and a short step on either side of each of ``events``, which are times in seconds."""
     kind = type(solver)
+    stations = np.unique([t + side for t in events for side in (-_BESIDE_S, 0.0, _BESIDE_S)])
     voltages = _Voltages(solver.problem)
 
     class Solver(kind):  # type: ignore[misc, valid-type]
@@ -155,6 +170,9 @@ def prepared(solver: Any) -> Any:
 
         def _advance_local_step(self, step: Any, t_macro_target: float, *rest: Any) -> bool:
             target = t_macro_target
+            place = int(np.searchsorted(stations, step.t_prev + 0.5 * _BESIDE_S))
+            if place < len(stations) and stations[place] < target - 0.5 * _BESIDE_S:
+                target = float(stations[place])
             for _ in range(_MOST_CUTS):
                 if super()._advance_local_step(step, target, *rest):
                     return True
