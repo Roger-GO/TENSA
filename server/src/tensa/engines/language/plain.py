@@ -39,6 +39,11 @@ _NO_RECORD_GROUPS = frozenset(
     {"Motor", "ACShort", "Interface", "StaticACDC", "DCTopology", "DCLink"}
 )
 _SWITCHED_SHUNTS = ("ShuntTD", "ShuntSw")
+#: How the note on what a branch has to earth begins, for an engine that takes it from ``more``.
+EARTH_NOTE = (
+    "these branches have a conductance to ground (g, g1, g2) or unequal ends (b1, b2), "
+    "which are left out: "
+)
 
 
 def unit_of(key: str, records: Mapping[str, Any]) -> str | None:
@@ -175,10 +180,7 @@ def plain_document(
         _with_end_shunts(transformer, 1.0, None, None, beyond) for transformer in document.transformers
     ]
     if beyond:
-        notes.append(
-            "these branches have a conductance to ground (g, g1, g2) or unequal ends (b1, b2), "
-            "which are left out: " + ", ".join(beyond)
-        )
+        notes.append(EARTH_NOTE + ", ".join(beyond))
     if unused:
         notes.append(
             "these dynamic models are out of service (u = 0), or work for one that is, and are "
@@ -256,11 +258,13 @@ def _with_end_shunts[Branch: (LineRecord, TransformerRecord)](
             vn.get(record.from_bus),
         )
         factor = 1.0 / own
-    return record.model_copy(update={"b_pu": (record.b_pu or 0.0) + 2.0 * more["b1"] * factor})
+    rest = {name: value for name, value in record.more.items() if name not in ("b1", "b2")}
+    charging = (record.b_pu or 0.0) + 2.0 * more["b1"] * factor
+    return record.model_copy(update={"b_pu": charging, "more": rest})
 
 
 def _as_number(value: Any) -> float | None:
     return float(value) if isinstance(value, int | float) else None
 
 
-__all__ = ["idle_devices", "plain_document", "unit_of"]
+__all__ = ["EARTH_NOTE", "idle_devices", "plain_document", "unit_of"]

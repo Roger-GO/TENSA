@@ -18,7 +18,7 @@ import numpy as np
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.pandapower.convert import _branch_flow
-from tensa.engines.pandapower.network import BuiltNetwork
+from tensa.engines.pandapower.network import BuiltNetwork, follow_the_case
 from tensa.engines.routines import Answer
 
 _METHOD = (
@@ -109,9 +109,6 @@ def _equivalent_net(
     for table in ("line", "trafo"):
         off = [row.index for row in dropped if row.table == table]
         small[table].loc[off, "in_service"] = False
-    # The charging of a branch built as a transformer stands on its buses as a shunt.
-    charging = [f"{row.key} charging" for row in dropped if row.table == "trafo"]
-    small.shunt.loc[small.shunt["name"].isin(charging), "in_service"] = False
     if len(pairs):
         pp.create_impedances(
             small, pairs[:, 0], pairs[:, 1], impedance.real, impedance.imag, built.base_mva
@@ -123,6 +120,7 @@ def _equivalent_net(
         p_mw=[loads[number].real for number in numbers],
         q_mvar=[loads[number].imag for number in numbers],
     )
+    follow_the_case(built, small)
     return small
 
 

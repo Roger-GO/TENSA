@@ -9,7 +9,13 @@ import numpy as np
 
 from tensa.engines.outage_series import DcNetwork, study_outages
 from tensa.engines.pandapower.convert import branch_loadings
-from tensa.engines.pandapower.network import BranchRow, BuiltNetwork, GeneratorRow, leaves_with
+from tensa.engines.pandapower.network import (
+    BranchRow,
+    BuiltNetwork,
+    GeneratorRow,
+    follow_the_case,
+    leaves_with,
+)
 from tensa.engines.routines import Answer
 
 
@@ -53,6 +59,7 @@ class _Network:
         row = self._rows[out] if out else None
         if row is not None:
             self.net[row.table].at[row.index, "in_service"] = False
+        follow_the_case(self.built, self.net, dc=dc)
         try:
             if dc:
                 pp.rundcpp(self.net, trafo_model="pi", numba=False)

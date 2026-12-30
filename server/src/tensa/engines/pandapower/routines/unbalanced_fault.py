@@ -16,6 +16,7 @@ from importlib import import_module
 from typing import Any
 
 from tensa.core.errors import ElementValidationError
+from tensa.engines.pandapower.convert import load_power
 from tensa.engines.pandapower.network import BuiltNetwork, build_network
 from tensa.engines.routines import Answer
 from tensa.engines.zero_sequence import (
@@ -92,8 +93,8 @@ def _prefault(built: BuiltNetwork, network: BuiltNetwork) -> bool:
     net._options = {"trafo_model": "pi"}
     # pandapower turns the loads into impedances at these voltages and leaves the shunts
     # out, so a shunt (the charging of a transformer too) goes in as the load it is.
-    net.load["p_mw"] = solved.res_load["p_mw"]
-    net.load["q_mvar"] = solved.res_load["q_mvar"]
+    for index, power in load_power(built, solved).items():
+        net.load.loc[index, ["p_mw", "q_mvar"]] = power
     for index in net.shunt.index[net.shunt["in_service"]]:
         pp.create_load(
             net,

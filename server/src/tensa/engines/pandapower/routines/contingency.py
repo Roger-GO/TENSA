@@ -11,7 +11,13 @@ import numpy as np
 from tensa.core.errors import ElementValidationError
 from tensa.engines.outage_series import PAST_PCT, PAST_PU
 from tensa.engines.pandapower.convert import branch_loadings
-from tensa.engines.pandapower.network import BranchRow, BuiltNetwork, GeneratorRow, leaves_with
+from tensa.engines.pandapower.network import (
+    BranchRow,
+    BuiltNetwork,
+    GeneratorRow,
+    follow_the_case,
+    leaves_with,
+)
 from tensa.engines.routines import Answer
 
 
@@ -133,6 +139,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
 
     def evaluate(net: Any, **kwargs: Any) -> None:
         """Solve one case and keep what it shows; a case with no solution stops nothing."""
+        follow_the_case(built, net, dc=reader.dc)
         try:
             (pp.rundcpp if reader.dc else pp.runpp)(net, **kwargs)
         except Exception as exc:  # noqa: BLE001 - every solver failure is this case's answer

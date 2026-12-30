@@ -271,3 +271,27 @@ def test_islands_unrated_branch_and_second_unit() -> None:
 def test_unknown_outage_key_is_refused() -> None:
     with pytest.raises(ElementValidationError, match="branch:10-99-1"):
         _study(_state(_triangle_document()), outages=["branch:10-99-1"])
+
+
+def test_a_transformer_that_is_out_takes_its_charging_with_it() -> None:
+    """It stands as shunts at its two buses in pandapower, which stayed on: the study of the
+    outage was that of a case nobody has. The reference is the case without the transformer."""
+    document = _triangle_document()
+    document["buses"].append({"key": "bus:40", "number": 40, "vn_kv": 20.0, "type": "pq"})
+    document["loads"].append(
+        {"key": "load:40-1", "bus": 40, "id": "1", "p_mw": 5.0, "q_mvar": 1.0}
+    )
+    document["transformers"] = [
+        {
+            "key": f"branch:30-40-{ckt}", "from": 30, "to": 40, "ckt": ckt, "r_pu": 0.0, "x_pu": 0.1,
+            "b_pu": 0.4, "tap": 1.02, "rate_mva": 100.0,
+        }
+        for ckt in ("1", "2")
+    ]
+    out = "branch:30-40-2"
+    study = _study(_state(document), outages=[out], method="ac", v_min_pu=0.99999, v_max_pu=1.00001)
+    document["transformers"].pop()
+    alone = _state(document)
+    solved = pandapower_runtime().dispatch(alone, "run_pflow", {}, None, None, None)
+    found = {row["key"]: row["value"] for row in study["tables"]["violations"]}
+    assert found["bus:40"] == pytest.approx(solved["bus_voltages"]["bus:40"], abs=1e-8)

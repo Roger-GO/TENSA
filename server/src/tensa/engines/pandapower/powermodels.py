@@ -31,7 +31,7 @@ from tensa.engines.angle_limits import angle_limits
 from tensa.engines.case_doc import GeneratorRecord
 from tensa.engines.costs import convex_polynomial, convex_segments, dispatch_cost
 from tensa.engines.loading import loading_pct
-from tensa.engines.pandapower.network import BuiltNetwork
+from tensa.engines.pandapower.network import BranchRow, BuiltNetwork, follow_the_case
 from tensa.engines.sienna import environment
 from tensa.engines.sienna.bridge import JuliaHost
 
@@ -287,9 +287,10 @@ def _converted(built: BuiltNetwork) -> tuple[Any, dict[str, Any], Any]:
     from pandapower.converter.pandamodels.to_pm import convert_to_pm_structure
 
     net = copy.deepcopy(built.net)
+    follow_the_case(built, net, constant_power=True)
     net.sn_mva = 1.0
-    # The charging of a transformer, which build_network puts at its buses, goes into the
-    # branch here, so that its flows and its limit have it.
+    # What build_network puts of a branch at its buses goes into the branch here, so that its
+    # flows and its limit have it.
     document_shunts = set(built.shunts.values())
     net.shunt = net.shunt[net.shunt.index.isin(document_shunts)]
     # The converter counts a load that is out of service against its bus's total.
@@ -458,7 +459,7 @@ def build_problem(
         if branch_at is not None and buses.get(row.from_bus) in inside:
             _put_branch(
                 problem, row.key, branch_at, converted["branch"][str(branch_at)], row.rate_a_mva,
-                row.charging_mvar, limits[row.key], dc=dc, short_angles=short_angles,
+                row, limits[row.key], dc=dc, short_angles=short_angles,
             )
     for kind, bus_field, values in (("load", "load_bus", ("pd", "qd")), ("shunt", "shunt_bus", ("gs", "bs"))):
         for index, item in converted[kind].items():
@@ -639,7 +640,7 @@ def _put_branch(
     index: int,
     converted: dict[str, Any],
     rate_mva: float | None,
-    charging_mvar: tuple[float, float],
+    row: BranchRow,
     limits_deg: tuple[float | None, float | None],
     *,
     dc: bool,
@@ -669,10 +670,10 @@ def _put_branch(
         "br_status": 1,
         "br_r": r,
         "br_x": x,
-        "g_fr": float(converted["g_fr"]) / base,
-        "g_to": float(converted["g_to"]) / base,
-        "b_fr": float(converted["b_fr"]) / base + charging_mvar[0] / base * tap * tap,
-        "b_to": float(converted["b_to"]) / base + charging_mvar[1] / base,
+        "g_fr": float(converted["g_fr"]) / base + row.loss_mw[0] / base * tap * tap,
+        "g_to": float(converted["g_to"]) / base + row.loss_mw[1] / base,
+        "b_fr": float(converted["b_fr"]) / base + row.charging_mvar[0] / base * tap * tap,
+        "b_to": float(converted["b_to"]) / base + row.charging_mvar[1] / base,
         "tap": tap,
         "shift": shift,
         "transformer": bool(converted["transformer"]),

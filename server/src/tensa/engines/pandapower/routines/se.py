@@ -27,7 +27,7 @@ from tensa.engines.estimation import (
     estimation_answer,
     given_or_made,
 )
-from tensa.engines.pandapower.network import BuiltNetwork
+from tensa.engines.pandapower.network import BuiltNetwork, follow_the_case
 from tensa.engines.routines import Answer
 
 # The estimator of the study as pandapower's algorithm and the estimator inside it.
@@ -54,6 +54,7 @@ class _Network:
         self.built = built
         self.base = float(built.net.sn_mva)
         self.net = copy.deepcopy(built.net)
+        follow_the_case(built, self.net, constant_power=True)
         charging = [i for i in self.net.shunt.index if i not in set(built.shunts.values())]
         self.net.shunt.loc[charging, "in_service"] = False
         self.solved = self._power_flow()
@@ -95,7 +96,7 @@ class _Network:
         """pandapower's arrays of the network with the measurements on them."""
         import pandapower as pp
         from pandapower.estimation.ppc_conversion import pp2eppci
-        from pandapower.pypower.idx_brch import BR_B
+        from pandapower.pypower.idx_brch import BR_B, BR_B_ASYM, BR_G, BR_G_ASYM, TAP
 
         net = self.net
         net.measurement = net.measurement.iloc[0:0]
@@ -119,8 +120,16 @@ class _Network:
             _net, _ppc, eppci = pp2eppci(net, v_start=None, delta_start=None, zero_injection=None)
         places = self._branches(eppci)
         for branch in self.built.branches:
-            if branch.key in places:
-                eppci["branch"][places[branch.key], BR_B] += 2.0 * branch.charging_mvar[1] / self.base
+            if branch.key in places and branch.shunts:
+                # Its shunts are off here and stand in the branch, the first behind the ratio.
+                at = eppci["branch"][places[branch.key]]
+                square = float(np.real(at[TAP]) or 1.0) ** 2
+                for own, more, mva in (
+                    (BR_G, BR_G_ASYM, branch.loss_mw), (BR_B, BR_B_ASYM, branch.charging_mvar)
+                ):
+                    first, second = mva[0] * square / self.base, mva[1] / self.base
+                    at[own] += 2.0 * first
+                    at[more] += 2.0 * (second - first)
         eppci["internal"].pop("Ybus", None)
         return eppci
 
