@@ -131,7 +131,17 @@ class DeleteOp:
     dropped: tuple[DroppedDisturbance, ...] = ()
 
 
-Op = AddOp | EditOp | DeleteOp
+@dataclass(frozen=True)
+class FillOp:
+    """Values put into the case for an analysis: by key, then by field of the case document.
+
+    They are one entry however many elements they are on, so one undo takes them all back.
+    """
+
+    values: dict[str, dict[str, Any]]
+
+
+Op = AddOp | EditOp | DeleteOp | FillOp
 
 
 @dataclass(frozen=True)
@@ -139,10 +149,12 @@ class EditStep:
     """What one entry of the log did, for a client to name it.
 
     ``params`` are the names an edit wrote, and ``also`` is how many devices a
-    delete removed besides the one it names.
+    delete removed besides the one it names. A ``fill`` names no device of an engine:
+    its ``model`` is ``Case``, its ``idx`` the key of the first element it gave a value,
+    ``params`` the fields and ``also`` how many more elements it gave values.
     """
 
-    op: Literal["add", "edit", "delete"]
+    op: Literal["add", "edit", "delete", "fill"]
     model: str
     idx: int | str | None
     params: tuple[str, ...] = ()
@@ -156,6 +168,15 @@ def step_of(op: Op) -> EditStep:
     if isinstance(op, EditOp):
         return EditStep(
             op="edit", model=op.model, idx=plain_idx(op.idx), params=tuple(op.params)
+        )
+    if isinstance(op, FillOp):
+        fields = dict.fromkeys(name for given in op.values.values() for name in given)
+        return EditStep(
+            op="fill",
+            model="Case",
+            idx=next(iter(op.values), None),
+            params=tuple(fields),
+            also=len(op.values) - 1,
         )
     return EditStep(
         op="delete", model=op.model, idx=plain_idx(op.idx), also=len(op.devices) - 1

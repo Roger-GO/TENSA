@@ -56,27 +56,27 @@ file in its place once you have confirmed it, since that overwrites your copy.
 
 | Case | Size | Data | First run | Source |
 | --- | --- | --- | --- | --- |
-| [IEEE 14-bus, with machines and controls](#ieee14) | 14 buses, 5 generators | network, dynamic models, machine impedances, areas | yes | Your ANDES install |
-| [Kundur two-area system, modified by ANDES](#kundur) | 10 buses, 4 generators | network, dynamic models, machine impedances, areas | yes | Your ANDES install |
+| [IEEE 14-bus, with machines and controls](#ieee14) | 14 buses, 5 generators | network, dynamic models, generation limits, machine impedances, areas | yes | Your ANDES install |
+| [Kundur two-area system, modified by ANDES](#kundur) | 10 buses, 4 generators | network, dynamic models, generation limits, machine impedances, areas | yes | Your ANDES install |
 | [WSCC 9-bus, with classical machines](#wscc9) | 9 buses, 3 generators | network, dynamic models, machine impedances | yes | Bundled with TENSA |
-| [IEEE 39-bus New England system, with machines, controls and stabilisers](#ieee39) | 39 buses, 10 generators | network, dynamic models, machine impedances, areas | yes | Your ANDES install |
-| [NPCC 140-bus, 48-machine system](#npcc) | 140 buses, 48 generators | network, dynamic models, machine impedances, areas | yes | Your ANDES install |
-| [WECC 179-bus, 29-machine system](#wecc) | 179 buses, 29 generators | network, dynamic models, machine impedances, areas | no | Your ANDES install |
-| [Kundur two-area system with a stabiliser on one generator](#kundur_pss) | 10 buses, 4 generators | network, dynamic models, machine impedances, areas | no | Your ANDES install |
-| [IEEE 14-bus with a fault built in](#ieee14_fault) | 14 buses, 5 generators | network, dynamic models, machine impedances, areas | no | Your ANDES install |
+| [IEEE 39-bus New England system, with machines, controls and stabilisers](#ieee39) | 39 buses, 10 generators | network, dynamic models, generation limits, machine impedances, areas | yes | Your ANDES install |
+| [NPCC 140-bus, 48-machine system](#npcc) | 140 buses, 48 generators | network, dynamic models, generation limits, machine impedances, areas | yes | Your ANDES install |
+| [WECC 179-bus, 29-machine system](#wecc) | 179 buses, 29 generators | network, dynamic models, generation limits, machine impedances, areas | no | Your ANDES install |
+| [Kundur two-area system with a stabiliser on one generator](#kundur_pss) | 10 buses, 4 generators | network, dynamic models, generation limits, machine impedances, areas | no | Your ANDES install |
+| [IEEE 14-bus with a fault built in](#ieee14_fault) | 14 buses, 5 generators | network, dynamic models, generation limits, machine impedances, areas | no | Your ANDES install |
 | [PJM 5-bus system with classical machines and a line trip](#pjm5bus) | 5 buses, 4 generators | network, dynamic models, machine impedances, areas | no | Your ANDES install |
-| [IEEE 14-bus with a solar plant](#ieee14_solar) | 14 buses, 5 generators | network, dynamic models, machine impedances, areas | no | Your ANDES install |
-| [IEEE 14-bus with a type-3 wind turbine](#ieee14_wt3) | 14 buses, 5 generators | network, dynamic models, machine impedances, areas | no | Your ANDES install |
-| [IEEE RTS-24 reliability test system, as PGLib-OPF holds it](#rts24) | 24 buses, 33 generators | network, generation costs, branch ratings, areas | no | Bundled with TENSA |
-| [IEEE 30-bus test case, as PGLib-OPF holds it](#ieee30) | 30 buses, 6 generators | network, generation costs, branch ratings | no | Bundled with TENSA |
-| [IEEE 57-bus test case, as PGLib-OPF holds it](#ieee57) | 57 buses, 7 generators | network, generation costs, branch ratings | no | Bundled with TENSA |
-| [RTS-GMLC reliability test system, 73 buses](#rts_gmlc) | 73 buses, 160 generators | network, branch ratings, areas | no | Bundled with TENSA |
-| [PEGASE 89-bus test case (part of the European transmission system)](#pegase89) | 89 buses, 12 generators | network, generation costs, branch ratings | no | Bundled with TENSA |
-| [IEEE 118-bus test case](#ieee118) | 118 buses, 54 generators | network, generation costs | no | Your ANDES install |
-| [ACTIVSg200 synthetic 200-bus test case (Illinois)](#activsg200) | 200 buses, 49 generators | network, generation costs, branch ratings | no | Bundled with TENSA |
-| [IEEE 300-bus test case](#ieee300) | 300 buses, 69 generators | network, generation costs | no | Your ANDES install |
-| [PEGASE 1354-bus test case (part of the European transmission system)](#pegase1354) | 1354 buses, 260 generators | network, generation costs, branch ratings | no | Bundled with TENSA |
-| [ACTIVSg2000 synthetic 2000-bus test case (Texas)](#activsg2000) | 2000 buses, 544 generators | network, generation costs, branch ratings, areas | no | Bundled with TENSA |
+| [IEEE 14-bus with a solar plant](#ieee14_solar) | 14 buses, 5 generators | network, dynamic models, generation limits, machine impedances, areas | no | Your ANDES install |
+| [IEEE 14-bus with a type-3 wind turbine](#ieee14_wt3) | 14 buses, 5 generators | network, dynamic models, generation limits, machine impedances, areas | no | Your ANDES install |
+| [IEEE RTS-24 reliability test system, as PGLib-OPF holds it](#rts24) | 24 buses, 33 generators | network, generation costs, generation limits, branch ratings, areas | no | Bundled with TENSA |
+| [IEEE 30-bus test case, as PGLib-OPF holds it](#ieee30) | 30 buses, 6 generators | network, generation costs, generation limits, branch ratings | no | Bundled with TENSA |
+| [IEEE 57-bus test case, as PGLib-OPF holds it](#ieee57) | 57 buses, 7 generators | network, generation costs, generation limits, branch ratings | no | Bundled with TENSA |
+| [RTS-GMLC reliability test system, 73 buses](#rts_gmlc) | 73 buses, 160 generators | network, generation limits, branch ratings, areas | no | Bundled with TENSA |
+| [PEGASE 89-bus test case (part of the European transmission system)](#pegase89) | 89 buses, 12 generators | network, generation costs, generation limits, branch ratings | no | Bundled with TENSA |
+| [IEEE 118-bus test case](#ieee118) | 118 buses, 54 generators | network, generation costs, generation limits | no | Your ANDES install |
+| [ACTIVSg200 synthetic 200-bus test case (Illinois)](#activsg200) | 200 buses, 49 generators | network, generation costs, generation limits, branch ratings | no | Bundled with TENSA |
+| [IEEE 300-bus test case](#ieee300) | 300 buses, 69 generators | network, generation costs, generation limits | no | Your ANDES install |
+| [PEGASE 1354-bus test case (part of the European transmission system)](#pegase1354) | 1354 buses, 260 generators | network, generation costs, generation limits, branch ratings | no | Bundled with TENSA |
+| [ACTIVSg2000 synthetic 2000-bus test case (Texas)](#activsg2000) | 2000 buses, 544 generators | network, generation costs, generation limits, branch ratings, areas | no | Bundled with TENSA |
 | [ACTIVSg200 with dynamic data (Texas A&M), 200 buses](#activsg200_dyn) | 200 buses, 49 generators | - | no | Link |
 | [ACTIVSg2000 with dynamic data (Texas A&M), 2000 buses](#activsg2000_dyn) | 2000 buses, 544 generators | Power flow | no | Link |
 | [Reduced 240-bus WECC with renewables (NLR), 243 buses](#wecc240) | 243 buses, 146 generators | Power flow | no | Link |
@@ -96,7 +96,7 @@ The IEEE 14-bus system with a round-rotor machine, an exciter and a governor on 
 - **Id:** `ieee14`
 - **Kind:** Dynamic
 - **Size:** 14 buses, 5 generators
-- **Data:** network, dynamic models, machine impedances, areas
+- **Data:** network, dynamic models, generation limits, machine impedances, areas
 - **Ready for:** 29 of the 48 analyses
 - **First run:** yes
 - **File:** `ieee14_full.xlsx`
@@ -179,7 +179,7 @@ Four generators in two areas joined by a weak tie, the standard case for inter-a
 - **Id:** `kundur`
 - **Kind:** Dynamic
 - **Size:** 10 buses, 4 generators
-- **Data:** network, dynamic models, machine impedances, areas
+- **Data:** network, dynamic models, generation limits, machine impedances, areas
 - **Ready for:** 29 of the 48 analyses
 - **First run:** yes
 - **File:** `kundur_full.xlsx`
@@ -283,7 +283,7 @@ The 3-machine, 9-bus system of Anderson and Fouad with its three machines on the
 - **Kind:** Dynamic
 - **Size:** 9 buses, 3 generators
 - **Data:** network, dynamic models, machine impedances
-- **Ready for:** 29 of the 48 analyses
+- **Ready for:** 28 of the 48 analyses
 - **First run:** yes
 - **File:** `wscc9.xlsx`
 
@@ -378,7 +378,7 @@ The 39-bus, 10-machine New England system with a round-rotor machine, an exciter
 - **Id:** `ieee39`
 - **Kind:** Dynamic
 - **Size:** 39 buses, 10 generators
-- **Data:** network, dynamic models, machine impedances, areas
+- **Data:** network, dynamic models, generation limits, machine impedances, areas
 - **Ready for:** 29 of the 48 analyses
 - **First run:** yes
 - **File:** `ieee39_full.xlsx`
@@ -482,7 +482,7 @@ A 140-bus, 48-machine model of the northeast of the Eastern Interconnection, wit
 - **Id:** `npcc`
 - **Kind:** Dynamic
 - **Size:** 140 buses, 48 generators
-- **Data:** network, dynamic models, machine impedances, areas
+- **Data:** network, dynamic models, generation limits, machine impedances, areas
 - **Ready for:** 29 of the 48 analyses
 - **First run:** yes
 - **File:** `npcc.xlsx`
@@ -590,8 +590,8 @@ A 179-bus, 29-machine model of the Western Interconnection with a governor, an e
 - **Id:** `wecc`
 - **Kind:** Dynamic
 - **Size:** 179 buses, 29 generators
-- **Data:** network, dynamic models, machine impedances, areas
-- **Ready for:** 29 of the 48 analyses
+- **Data:** network, dynamic models, generation limits, machine impedances, areas
+- **Ready for:** 27 of the 48 analyses
 - **First run:** no
 - **File:** `wecc_full.xlsx`
 
@@ -695,7 +695,7 @@ The modified Kundur two-area system of the Kundur case with a power system stabi
 - **Id:** `kundur_pss`
 - **Kind:** Dynamic
 - **Size:** 10 buses, 4 generators
-- **Data:** network, dynamic models, machine impedances, areas
+- **Data:** network, dynamic models, generation limits, machine impedances, areas
 - **Ready for:** 29 of the 48 analyses
 - **First run:** no
 - **File:** `kundur_ieeest.xlsx`
@@ -813,7 +813,7 @@ The IEEE 14-bus case with machines and controls (the data of the IEEE 14-bus ent
 - **Id:** `ieee14_fault`
 - **Kind:** Dynamic
 - **Size:** 14 buses, 5 generators
-- **Data:** network, dynamic models, machine impedances, areas
+- **Data:** network, dynamic models, generation limits, machine impedances, areas
 - **Ready for:** 29 of the 48 analyses
 - **First run:** no
 - **File:** `ieee14_fault.xlsx`
@@ -910,7 +910,7 @@ The PJM 5-bus test system of Li and Bo with four classical-model machines, a gov
 - **Kind:** Dynamic
 - **Size:** 5 buses, 4 generators
 - **Data:** network, dynamic models, machine impedances, areas
-- **Ready for:** 29 of the 48 analyses
+- **Ready for:** 28 of the 48 analyses
 - **First run:** no
 - **File:** `pjm5bus.xlsx`
 
@@ -1041,8 +1041,8 @@ The IEEE 14-bus case with the machine at bus 8 replaced by a converter-interface
 - **Id:** `ieee14_solar`
 - **Kind:** Dynamic
 - **Size:** 14 buses, 5 generators
-- **Data:** network, dynamic models, machine impedances, areas
-- **Ready for:** 29 of the 48 analyses
+- **Data:** network, dynamic models, generation limits, machine impedances, areas
+- **Ready for:** 26 of the 48 analyses
 - **First run:** no
 - **File:** `ieee14_solar.xlsx`
 
@@ -1182,8 +1182,8 @@ The IEEE 14-bus case with the machine at bus 8 replaced by a type-3 wind turbine
 - **Id:** `ieee14_wt3`
 - **Kind:** Dynamic
 - **Size:** 14 buses, 5 generators
-- **Data:** network, dynamic models, machine impedances, areas
-- **Ready for:** 29 of the 48 analyses
+- **Data:** network, dynamic models, generation limits, machine impedances, areas
+- **Ready for:** 26 of the 48 analyses
 - **First run:** no
 - **File:** `ieee14_wt3.xlsx`
 
@@ -1322,7 +1322,7 @@ The 24-bus IEEE Reliability Test System of 1979 as the PGLib-OPF library (v23.07
 - **Id:** `rts24`
 - **Kind:** Steady state
 - **Size:** 24 buses, 33 generators
-- **Data:** network, generation costs, branch ratings, areas
+- **Data:** network, generation costs, generation limits, branch ratings, areas
 - **Ready for:** 36 of the 48 analyses
 - **First run:** no
 - **File:** `pglib_opf_case24_ieee_rts.m`
@@ -1435,7 +1435,7 @@ The IEEE 30-bus test case of the University of Washington archive as the PGLib-O
 - **Id:** `ieee30`
 - **Kind:** Steady state
 - **Size:** 30 buses, 6 generators
-- **Data:** network, generation costs, branch ratings
+- **Data:** network, generation costs, generation limits, branch ratings
 - **Ready for:** 32 of the 48 analyses
 - **First run:** no
 - **File:** `pglib_opf_case30_ieee.m`
@@ -1543,7 +1543,7 @@ The IEEE 57-bus test case of the University of Washington archive as the PGLib-O
 - **Id:** `ieee57`
 - **Kind:** Steady state
 - **Size:** 57 buses, 7 generators
-- **Data:** network, generation costs, branch ratings
+- **Data:** network, generation costs, generation limits, branch ratings
 - **Ready for:** 32 of the 48 analyses
 - **First run:** no
 - **File:** `pglib_opf_case57_ieee.m`
@@ -1651,7 +1651,7 @@ The Reliability Test System of the Grid Modernization Lab Consortium (RTS-GMLC),
 - **Id:** `rts_gmlc`
 - **Kind:** Steady state
 - **Size:** 73 buses, 160 generators
-- **Data:** network, branch ratings, areas
+- **Data:** network, generation limits, branch ratings, areas
 - **Ready for:** 29 of the 48 analyses
 - **First run:** no
 - **File:** `RTS-GMLC.RAW`
@@ -1784,7 +1784,7 @@ A part of the European high-voltage transmission system as the PEGASE project of
 - **Id:** `pegase89`
 - **Kind:** Steady state
 - **Size:** 89 buses, 12 generators
-- **Data:** network, generation costs, branch ratings
+- **Data:** network, generation costs, generation limits, branch ratings
 - **Ready for:** 32 of the 48 analyses
 - **First run:** no
 - **File:** `case89pegase.m`
@@ -1899,7 +1899,7 @@ The IEEE 118-bus test case of the University of Washington archive as MATPOWER h
 - **Id:** `ieee118`
 - **Kind:** Steady state
 - **Size:** 118 buses, 54 generators
-- **Data:** network, generation costs
+- **Data:** network, generation costs, generation limits
 - **Ready for:** 23 of the 48 analyses
 - **First run:** no
 - **File:** `case118.m`
@@ -1997,7 +1997,7 @@ A synthetic 200-bus power system built to look like a transmission system of cen
 - **Id:** `activsg200`
 - **Kind:** Steady state
 - **Size:** 200 buses, 49 generators
-- **Data:** network, generation costs, branch ratings
+- **Data:** network, generation costs, generation limits, branch ratings
 - **Ready for:** 32 of the 48 analyses
 - **First run:** no
 - **File:** `case_ACTIVSg200.m`
@@ -2113,7 +2113,7 @@ The IEEE 300-bus test case of the University of Washington archive as MATPOWER h
 - **Id:** `ieee300`
 - **Kind:** Steady state
 - **Size:** 300 buses, 69 generators
-- **Data:** network, generation costs
+- **Data:** network, generation costs, generation limits
 - **Ready for:** 23 of the 48 analyses
 - **First run:** no
 - **File:** `case300.m`
@@ -2210,7 +2210,7 @@ A medium part of the European high-voltage transmission system as the PEGASE pro
 - **Id:** `pegase1354`
 - **Kind:** Steady state
 - **Size:** 1354 buses, 260 generators
-- **Data:** network, generation costs, branch ratings
+- **Data:** network, generation costs, generation limits, branch ratings
 - **Ready for:** 32 of the 48 analyses
 - **First run:** no
 - **File:** `case1354pegase.m`
@@ -2323,7 +2323,7 @@ A synthetic 2,000-bus power system built to look like a transmission system on t
 - **Id:** `activsg2000`
 - **Kind:** Steady state
 - **Size:** 2000 buses, 544 generators
-- **Data:** network, generation costs, branch ratings, areas
+- **Data:** network, generation costs, generation limits, branch ratings, areas
 - **Ready for:** 36 of the 48 analyses
 - **First run:** no
 - **File:** `case_ACTIVSg2000.m`

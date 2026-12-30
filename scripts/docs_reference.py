@@ -544,7 +544,10 @@ NEEDS = {
     "network": "a network with a reference bus",
     "dynamics": "dynamic models",
     "costs": "generator costs",
+    "limits": "active power limits of the generators",
     "machine-impedance": "machine impedances",
+    "every-machine": "a dynamic model on every generator",
+    "every-impedance": "a reactance above zero on every machine and branch",
     "ratings": "branch ratings",
     "areas": "two areas or more",
 }

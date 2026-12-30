@@ -1,0 +1,212 @@
+"""What an analysis lacks, rule by rule, read off a document without an engine.
+
+``tests/integration/test_analysis_needs.py`` holds the needs that a value can meet to the
+engines. Here are the ones no single value meets, those no analysis is stopped by, and what is
+true of every place: it names a column the workbook has, and a suggestion says where it is from.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import openpyxl
+import pytest
+
+from tensa.engines.analyses import ANALYSES, readiness, workbook_readiness
+from tensa.engines.case_doc import CaseDocument, CostCurveRecord, DynamicRecord
+from tensa.engines.language.fill import FIELDS, field_text, fill
+from tensa.engines.language.held import open_case
+from tensa.engines.language.workbook import write_workbook
+from tensa.engines.needs import ASSUMED, KNOWN, RULES, Missing, needs_of, view_of
+from tests._bare_cases import bare_case, whole_case, with_operation_of, with_values, without_machine
+
+_ENGINES = {item.routine: item.engines for item in ANALYSES}
+
+
+def _needs(document: CaseDocument, routine: str) -> dict[str, Missing]:
+    found = needs_of(view_of(document), routine, _ENGINES[routine])
+    return {row.id: row for row in (*found.missing, *found.conditional)}
+
+
+def _assumed(document: CaseDocument, routine: str) -> dict[str, Missing]:
+    return {row.id: row for row in needs_of(view_of(document), routine, _ENGINES[routine]).assumed}
+
+
+def test_every_analysis_has_its_needs_read() -> None:
+    assert {item.routine for item in ANALYSES} == KNOWN
+    named = {routine for rule in (*RULES, *ASSUMED) for routine in rule.routines}
+    assert named <= KNOWN
+    for rule in (*RULES, *ASSUMED):
+        reached = {engine for routine in rule.routines for engine in _ENGINES[routine]}
+        assert rule.engines <= reached, rule
+
+
+def test_every_field_to_fill_in_has_its_column_in_the_workbook(tmp_path: Any) -> None:
+    path = tmp_path / "whole.xlsx"
+    write_workbook(whole_case(machines=True), path)
+    book = openpyxl.load_workbook(path)
+    for kind, fields in FIELDS.items():
+        for name in fields:
+            said = field_text(kind, name)
+            assert said.sheet in book.sheetnames, (kind, name)
+            headers = {str(cell.value) for row in book[said.sheet].iter_rows(max_row=6) for cell in row}
+            assert said.column in headers, (kind, name, said.column)
+            assert said.label
+
+
+def test_a_place_says_what_it_is_for_and_where_its_suggestion_is_from() -> None:
+    for row in readiness(bare_case()):
+        for need in (*row.missing, *row.conditional):
+            assert need.detail and len(need.detail.split()) > 4
+            for place in need.places:
+                assert place.why and place.label and place.sheet and place.column
+                assert place.suggestion is None or place.suggestion.source
+
+
+def test_a_bare_case_and_a_whole_one() -> None:
+    ready = {row.routine: row for row in readiness(whole_case())}
+    assert not [row.routine for row in ready.values() if row.missing and row.routine not in ("eig", "tds", "ring_down")]
+    bare = {row.routine: row for row in readiness(bare_case())}
+    assert bare["pflow"].ready and not bare["opf"].ready
+    # Every unit in service, both limits of each, and one cost: the one out of service needs none.
+    assert [(row.id, row.values) for row in bare["opf"].missing] == [("cost", 2), ("active-limits", 4)]
+    assert {place.key for row in bare["opf"].missing for place in row.places} == {"gen:1-1", "gen:2-1"}
+
+
+@pytest.mark.parametrize(
+    ("change", "routine", "need", "keys"),
+    [
+        ({"base_mva": None}, "pflow", "system-base", {"system"}),
+        ({"buses": []}, "pflow", "bus", set()),
+    ],
+)
+def test_what_the_system_itself_lacks(
+    change: dict[str, Any], routine: str, need: str, keys: set[str]
+) -> None:
+    document = whole_case().model_copy(update=change)
+    if need == "bus":
+        document = document.model_copy(update={name: [] for name in ("lines", "transformers", "generators", "loads")})
+    found = _needs(document, routine)[need]
+    assert {place.key for place in found.places} == keys
+
+
+def test_a_case_whose_generators_are_all_out_of_service_can_have_one_put_in() -> None:
+    document = with_values(whole_case(), dict.fromkeys(("gen:1-1", "gen:2-1"), {"in_service": False}))
+    found = _needs(document, "pflow")["generator-in-service"]
+    assert found.enough == "one" and found.values == 1
+    assert {(place.key, place.field) for place in found.places} == {
+        (key, "in_service") for key in ("gen:1-1", "gen:2-1", "gen:2-2")
+    }
+
+
+def test_a_cost_no_engine_can_take_is_told_for_that_engine() -> None:
+    concave = CostCurveRecord(kind="polynomial", coefficients=[-0.02, 30.0, 0.0])
+    held = lambda cost: open_case(with_operation_of(whole_case(), "gen:2-1", cost=cost))  # noqa: E731
+    needs = _needs(held(concave).document, "opf")
+    assert set(needs["convex-cost"].engines) == {"sienna", "pandapower"}
+    (place,) = needs["convex-cost"].places
+    assert (place.field, place.now) == ("cost_c2", -0.02)
+    straightened = fill(held(concave), {"gen:2-1": {"cost_c2": 0.0}}).document
+    assert "convex-cost" not in _needs(straightened, "opf")
+    cubic = CostCurveRecord(kind="polynomial", coefficients=[0.001, 0.02, 30.0, 0.0])
+    needs = _needs(held(cubic).document, "opf")
+    assert needs["polynomial-cost"].engines == ("veragrid",)
+    (place,) = needs["polynomial-cost"].places
+    replaced = fill(held(cubic), {"gen:2-1": {place.field: 30.0}}).document
+    assert "polynomial-cost" not in _needs(replaced, "opf")
+
+
+def test_costs_in_pieces_beside_a_quadratic_one_stop_pandapower_alone() -> None:
+    pieces = CostCurveRecord(kind="piecewise", points=[(5.0, 100.0), (30.0, 700.0), (50.0, 1400.0)])
+    square = CostCurveRecord(kind="polynomial", coefficients=[0.02, 30.0, 0.0])
+    document = with_operation_of(with_operation_of(whole_case(), "gen:2-1", cost=pieces), "gen:1-1", cost=square)
+    assert _needs(document, "opf")["mixed-costs"].engines == ("pandapower",)
+    straight = with_operation_of(whole_case(), "gen:2-1", cost=pieces)
+    assert "mixed-costs" not in _needs(straight, "opf")
+
+
+def test_crossed_reactive_limits_are_shown_with_what_they_are() -> None:
+    document = with_values(whole_case(), {"gen:1-1": {"q_min_mvar": 50.0, "q_max_mvar": -10.0}})
+    found = _needs(document, "opf")["crossed-limits"]
+    assert found.engines == ("pandapower",)
+    assert [(place.field, place.now) for place in found.places] == [("q_min_mvar", 50.0), ("q_max_mvar", -10.0)]
+
+
+def test_a_phase_shifter_stops_the_unit_commitment_of_sienna_while_it_is_in_service() -> None:
+    shifted = with_values(whole_case(), {"branch:3-4-1": {"shift_deg": 30.0}})
+    found = _needs(shifted, "uc")["phase-shifter"]
+    assert found.engines == ("sienna",) and found.values == 0
+    assert "branch:3-4-1" in found.detail and "copper_plate" in found.when
+    out = with_values(shifted, {"branch:3-4-1": {"in_service": False}})
+    assert "phase-shifter" not in _needs(out, "uc")
+
+
+def test_a_unit_without_a_machine_is_told_by_what_each_engine_makes_of_it() -> None:
+    case = without_machine(whole_case(machines=True), "gen:2-1")
+    assert _needs(case, "tds")["every-machine"].engines == ("veragrid",)
+    taken = {name: found for name, found in _assumed(case, "tds").items() if found.need == "dynamics"}
+    assert {name: found.engines for name, found in taken.items()} == {
+        "static-units": ("andes",), "ideal-sources": ("sienna",),
+    }
+    assert "voltage source" in taken["ideal-sources"].detail
+    assert [(place.key, place.field) for place in taken["ideal-sources"].places] == [
+        ("gen:2-1", "GENCLS.M"), ("gen:2-1", "GENCLS.xd1"),
+    ]
+    whole = whole_case(machines=True)
+    assert "every-machine" not in _needs(whole, "tds") and "ideal-sources" not in _assumed(whole, "tds")
+
+
+def test_two_areas_that_nothing_joins() -> None:
+    ties = ("branch:1-2-1", "branch:1-2-2", "branch:1-3-1")
+    apart = with_values(whole_case(), dict.fromkeys(ties, {"in_service": False}))
+    # Each on its own network, so nothing can be moved from one to the other either.
+    assert set(_needs(apart, "transfer_capacity")) == {"tie", "area-generation"}
+    assert set(_needs(apart, "optimal_transfer_capacity")) == {"tie"}
+
+
+def test_a_transfer_moves_the_output_of_a_generator_in_each_area() -> None:
+    # Loads alone in the second area: nothing there can be turned down.
+    fed = with_values(whole_case(), {"bus:2": {"area": 1}})
+    found = _needs(fed, "transfer_capacity")["area-generation"]
+    assert found.values == 0 and not found.places and "Add a generator" in found.detail
+    assert "area-generation" not in _needs(fed, "optimal_transfer_capacity")
+
+    still = with_values(whole_case(), {"gen:2-1": {"p_mw": 0.0}, "gen:2-2": {"p_mw": 12.0}})
+    found = _needs(still, "transfer_capacity")["area-generation"]
+    assert found.enough == "one" and found.values == 1
+    assert [(place.key, place.field, place.now) for place in found.places] == [
+        ("gen:2-1", "p_mw", 0.0), ("gen:2-2", "in_service", False),
+    ]
+    # A unit of a reference bus gets an output with the balance of the network.
+    leading = with_values(still, {"bus:1": {"type": "pv"}, "bus:2": {"type": "ref"}})
+    assert "area-generation" not in _needs(leading, "transfer_capacity")
+
+
+def test_a_dynamic_model_sienna_lacks_is_named() -> None:
+    case = whole_case(machines=True)
+    record = DynamicRecord(key="gen:1-1/exciter", unit="gen:1-1", role="exciter", model="IEEEX1")
+    found = _needs(case.model_copy(update={"dynamics": [*case.dynamics, record]}), "tds")
+    assert found["models-lacking"].engines == ("sienna",) and "IEEEX1" in found["models-lacking"].detail
+    assert "leave" in found["models-lacking"].when or "left out" in found["models-lacking"].when
+
+
+def test_what_is_assumed_is_told_with_the_places_to_say_otherwise() -> None:
+    document = with_values(
+        whole_case(),
+        {"gen:2-1": {"v_set_pu": None, "p_mw": None}, "load:4-1": {"q_mvar": None}, "bus:3": {"vn_kv": None}},
+    )
+    found = _assumed(document, "pflow")
+    assert {"setpoint-assumed", "output-assumed", "load-assumed", "voltage-assumed"} <= set(found)
+    assert [(place.key, place.field) for place in found["load-assumed"].places] == [("load:4-1", "q_mvar")]
+    # The other generator on its bus holds the voltage it is asked for.
+    suggestion = found["voltage-assumed"].places[0].suggestion
+    assert suggestion is not None and suggestion.value == 110.0
+    assert not {"setpoint-assumed", "voltage-assumed"} & set(_assumed(whole_case(), "pflow"))
+
+
+def test_the_sheet_of_the_analyses_has_the_columns_to_fill_in() -> None:
+    rows = workbook_readiness(bare_case())
+    opf = [row for row in rows if row.label == "Optimal power flow"]
+    assert not opf[0].ready
+    said = {(row.sheet, row.column): row.keys for row in opf if row.sheet}
+    assert said[("Generator costs", "Upper active limit (MW)")] == {"gen:1-1", "gen:2-1"}

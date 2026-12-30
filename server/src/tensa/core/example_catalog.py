@@ -49,7 +49,10 @@ _LAYOUT_SUFFIX = ".layout.json"
 _MAX_NAME_BYTES = 255
 
 Analysis = Literal["pf", "tds", "eig"]
-CaseData = Literal["network", "dynamics", "costs", "machine-impedance", "ratings", "areas"]
+CaseData = Literal[
+    "network", "dynamics", "costs", "limits", "machine-impedance", "every-machine",
+    "every-impedance", "ratings", "areas",
+]
 CheckKind = Literal[
     "independent-solver",
     "published",
@@ -287,8 +290,10 @@ class Example(_Model):
         default_factory=list,
         description=(
             "What the case has of what the analyses need: the ``network``, ``dynamics`` "
-            "(models of its machines), ``costs`` of generation, ``machine-impedance`` for "
-            "faults, ``ratings`` of its branches and ``areas`` (two or more). Empty for an "
+            "(models of its machines), ``costs`` of generation, ``limits`` of the "
+            "active power of its generators, ``machine-impedance`` for "
+            "faults, ``every-machine`` when all generators in service have a dynamic model, "
+            "``every-impedance`` when all of them and all branches have a reactance above zero, ``ratings`` of its branches and ``areas`` (two or more). Empty for an "
             "entry of kind ``external``."
         ),
     )

@@ -7,6 +7,8 @@ specific HTTP status + rfc7807 ``ProblemDetails`` body in Unit 7.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -177,6 +179,29 @@ class ElementValidationError(AndesAppError):
     """
 
     recovery_kind: str | None = "none"
+
+
+@dataclass(frozen=True)
+class FillProblem:
+    """Why one value cannot be filled in: the element, its field and the reason in words."""
+
+    key: str
+    field: str
+    problem: str
+
+
+class FillError(ElementValidationError):
+    """Raised when some of the values to fill in cannot be taken. None of them is then.
+
+    ``problems`` has one entry for each, which the answer carries beside the sentence so that
+    a client can mark the cells.
+    """
+
+    def __init__(self, problems: Sequence[FillProblem]) -> None:
+        self.problems = list(problems)
+        shown = "; ".join(item.problem for item in self.problems[:5])
+        more = f"; and {len(self.problems) - 5} more" if len(self.problems) > 5 else ""
+        super().__init__(f"nothing was filled in: {shown}{more}")
 
 
 class ElementNotFoundError(AndesAppError):

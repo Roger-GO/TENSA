@@ -33,6 +33,7 @@ DATA_NAMES = {
     "network": "network",
     "dynamics": "dynamic models",
     "costs": "generation costs",
+    "limits": "generation limits",
     "machine-impedance": "machine impedances",
     "ratings": "branch ratings",
     "areas": "areas",
@@ -120,7 +121,7 @@ def _analyses(example: Example) -> str:
 
 
 def _holds(example: Example) -> str:
-    return ", ".join(DATA_NAMES[need] for need in example.holds) or "-"
+    return ", ".join(DATA_NAMES[need] for need in example.holds if need in DATA_NAMES) or "-"
 
 
 def _size(example: Example) -> str:

@@ -60,6 +60,7 @@ def _case(*, machine: bool = False, costs: bool = False) -> CaseDocument:
     )
     return CaseDocument(
         name="static",
+        base_mva=100.0,
         buses=[BusRecord(key="bus:1", number=1, type="ref")],
         generators=[generator],
         dynamics=dynamics,
@@ -83,12 +84,16 @@ def test_every_engine_of_every_row_has_the_worker_op() -> None:
 def test_a_bare_bus_is_ready_for_nothing_and_says_why() -> None:
     document = CaseDocument(
         name="bare",
+        base_mva=100.0,
         buses=[BusRecord(key="bus:1", number=1, type="pq")],
     )
     rows = readiness(document)
     assert len(rows) == len(ANALYSES)
     # The diagnosis of a case is what a case that lacks something is for.
     assert [row.routine for row in rows if row.ready] == ["diagnostic"]
+    # It is made on the engine's own network, which has to have a base for its per-unit values.
+    unbased = {row.routine: row for row in readiness(document.model_copy(update={"base_mva": None}))}
+    assert [item.id for item in unbased["diagnostic"].missing] == ["system-base"]
     for row in rows:
         if row.ready:
             continue
@@ -138,7 +143,9 @@ def test_costs_missing_on_one_generator_names_that_generator() -> None:
     costs = [item for item in result.missing if item.need == "costs"]
     assert len(costs) == 1
     assert "gen:1-1" in costs[0].detail
-    assert "no cost or no limits" in costs[0].detail
+    # The limits are told apart: an expansion or a loss minimum waits for them and for no cost.
+    assert [item.need for item in result.missing] == ["costs", "limits"]
+    assert "gen:1-1" in result.missing[1].detail
     complete = {item.routine: item for item in readiness(_case(costs=True))}["opf"]
     assert complete.ready
 
@@ -159,6 +166,11 @@ def test_a_limit_study_needs_a_rating_and_a_transfer_needs_two_areas() -> None:
         document.buses = [
             BusRecord(key=f"bus:{n}", number=n, type="ref" if n == 1 else "pq", area=area)
             for n, area in enumerate(areas, start=1)
+        ]
+        # What is moved is the output of generators, so the second area has one as well.
+        document.generators = [
+            document.generators[0],
+            document.generators[0].model_copy(update={"key": "gen:2-1", "bus": 2}),
         ]
         document.lines = [
             LineRecord.model_validate(
