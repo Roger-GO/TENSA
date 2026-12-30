@@ -17,7 +17,7 @@ from tensa.engines.veragrid.emt import (
     build_emt_case,
     quiet,
 )
-from tensa.engines.veragrid.grid import _logger_sentences
+from tensa.engines.veragrid.grid import _logger_sentences, reason_of
 
 _METHOD = (
     "VeraGrid integrates the instantaneous voltages and currents of the three phases with the "
@@ -145,7 +145,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         with quiet():
             driver.run()
     except (ValueError, RuntimeError, ArithmeticError) as exc:
-        return Answer(method=_METHOD, converged=False, status=f"VeraGrid stopped: {exc}")
+        return Answer(method=_METHOD, converged=False, status=f"VeraGrid stopped: {reason_of(exc)}")
     if driver.results is None:
         return Answer(method=_METHOD, converged=False, status="the run was cancelled")
 

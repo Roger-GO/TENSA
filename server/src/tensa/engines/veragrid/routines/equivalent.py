@@ -18,6 +18,7 @@ import numpy as np
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import Answer
+from tensa.engines.veragrid.grid import reason_of
 from tensa.engines.veragrid.static import run_dcpf, run_pflow
 
 _METHODS = {
@@ -475,7 +476,7 @@ def _alternating(work: _Reduction) -> Answer:
     try:
         work.ward()
     except (RuntimeError, np.linalg.LinAlgError) as exc:
-        return work.failed(f"the part to take away cannot be eliminated: {exc}")
+        return work.failed(f"the part to take away cannot be eliminated: {reason_of(exc)}")
     after = work.solved_voltages()
     if after is None:
         return work.failed("the power flow of the equivalent has no solution")
@@ -498,7 +499,7 @@ def _linear(work: _Reduction, *, share_slack: bool) -> Answer:
     try:
         off = work.ptdf(share_slack=share_slack)
     except np.linalg.LinAlgError as exc:
-        return work.failed(f"VeraGrid's PTDF reduction found no injections: {exc}")
+        return work.failed(f"VeraGrid's PTDF reduction found no injections: {reason_of(exc)}")
     if not off <= _SAME_FLOW_MW:
         return work.failed(
             f"the kept branches do not have the flows of the case: one is {off:.3g} MW off. "

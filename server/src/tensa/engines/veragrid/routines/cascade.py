@@ -14,6 +14,7 @@ import numpy as np
 from tensa.core.errors import ElementValidationError
 from tensa.engines.loading import loading_pct
 from tensa.engines.routines import Answer
+from tensa.engines.veragrid.grid import reason_of
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.static import _positions, _rate, newton_options
 
@@ -137,7 +138,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         return Answer(
             method=_METHOD,
             converged=False,
-            status=f"the power flow before the outages has no solution: {exc}",
+            status=f"the power flow before the outages has no solution: {reason_of(exc)}",
             notes=notes,
         )
     past = [key for key in overloaded(loading) if key not in first]
@@ -164,7 +165,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
                 converged=False,
                 status=(
                     f"the power flow after stage {stage} has no solution, so the cascade "
-                    f"cannot be followed further: {exc}"
+                    f"cannot be followed further: {reason_of(exc)}"
                 ),
                 summary={"stages": stage, "load_lost_mw": None, "islands": network.islands()},
                 tables={"trips": trips},

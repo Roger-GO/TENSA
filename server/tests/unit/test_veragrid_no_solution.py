@@ -75,3 +75,14 @@ def test_nor_does_the_short_circuit(tmp_path: Path) -> None:
         _state(tmp_path), "run_short_circuit", {"x_fault_pu": 0.0}, None, None, None
     )
     assert answer["converged"] is False
+
+
+def test_a_reason_is_told_without_the_log_it_came_with() -> None:
+    from tensa.engines.veragrid.grid import reason_of
+
+    logged = (
+        "The power flow did not converge: 09:52:10 Information: Using the limited support method   \n"
+        "09:52:10 Error: Did not converge, even after retry! \n09:52:11 Error: Did not converge, even after retry! \n"
+    )
+    assert reason_of(ValueError(logged)) == "The power flow did not converge: Did not converge, even after retry!"
+    assert reason_of(ValueError("Nothing is left at 09:52.")) == "Nothing is left at 09:52."

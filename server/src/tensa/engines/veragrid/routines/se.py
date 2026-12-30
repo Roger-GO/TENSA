@@ -32,6 +32,7 @@ from tensa.engines.estimation import (
     given_or_made,
 )
 from tensa.engines.routines import Answer
+from tensa.engines.veragrid.grid import reason_of
 from tensa.engines.veragrid.repeated import RepeatedPowerFlow
 
 _SOLVERS = {
@@ -308,7 +309,7 @@ def _fit(network: _Network, rows: list[Measurement], options: Mapping[str, Any])
                     voltage[fit.island.buses], options["solver"], tolerance, most
                 )
         except (ArithmeticError, RuntimeError, ValueError) as exc:
-            raise NoEstimateError(f"VeraGrid's estimator found no solution: {exc}") from exc
+            raise NoEstimateError(f"VeraGrid's estimator found no solution: {reason_of(exc)}") from exc
         if found is None:
             raise NoEstimateError(
                 f"VeraGrid's estimator did not settle to {tolerance:g} pu in {most} iterations; "

@@ -9,7 +9,7 @@ import numpy as np
 from tensa.core.eig_math import _compute_damping_ratio, _compute_frequency_hz, _settle_zero
 from tensa.engines.routines import Answer
 from tensa.engines.veragrid.emt import NoPowerFlowError, build_emt_case, quiet
-from tensa.engines.veragrid.grid import _logger_sentences
+from tensa.engines.veragrid.grid import _logger_sentences, reason_of
 
 _METHOD = (
     "VeraGrid linearises its electromagnetic model on the steady state and takes the multipliers "
@@ -64,7 +64,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             driver.sss_options.k = count
             driver.run_arnoldi()
     except (ValueError, RuntimeError, ArithmeticError) as exc:
-        return Answer(method=_METHOD, converged=False, status=f"VeraGrid stopped: {exc}")
+        return Answer(method=_METHOD, converged=False, status=f"VeraGrid stopped: {reason_of(exc)}")
     if driver.results is None:
         errors = "; ".join(_logger_sentences(driver.logger, "error"))
         return Answer(method=_METHOD, converged=False, status=errors or "VeraGrid gave no result")

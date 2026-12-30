@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.routines import Answer
 from tensa.engines.veragrid.keymap import KeyMap
@@ -20,8 +19,6 @@ def _regroup(grid: Any, keys: KeyMap, document: CaseDocument, by: str) -> dict[i
     from VeraGridEngine.Devices.Aggregation.zone import Zone
 
     numbers = {bus.key: getattr(bus, by) for bus in document.buses}
-    if all(number is None for number in numbers.values()):
-        raise ElementValidationError(f"the case gives no bus {'an area' if by == 'area' else 'a zone'}")
     order = sorted(set(numbers.values()), key=lambda number: (number is None, number or 0))
     names = {number: f"no {by}" if number is None else str(number) for number in order}
     make = Area if by == "area" else Zone
@@ -83,6 +80,8 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             "p_max_mw": float(values["Pmax"]) if limited else None,
         })
     notes = list(state.notes)
+    if list(names) == [None]:
+        notes.append(f"The case gives no bus {'an area' if by == 'area' else 'a zone'}, so all of it is one group.")
     shunts = float(totals["Pshunt"].sum())
     if shunts:
         notes.append(

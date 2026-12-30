@@ -35,6 +35,21 @@ def _logger_sentences(logger: Any, severity: str) -> list[str]:
     return list(dict.fromkeys(sentences))  # a study of several steps says a thing at each
 
 
+#: A line of VeraGrid's log inside the text of an exception: the time, the severity, what it says.
+_LOG_LINE = re.compile(r"\d{2}:\d{2}:\d{2} (\w+): *(.*?) *(?=\n|$|\d{2}:\d{2}:\d{2} \w+:)")
+
+
+def reason_of(exc: BaseException) -> str:
+    """What an exception of VeraGrid says, with the log it carries cut to its errors."""
+    text = str(exc)
+    logged = _LOG_LINE.findall(text)
+    if not logged:
+        return text.strip()
+    said = text[: _LOG_LINE.search(text).start()].strip()  # type: ignore[union-attr]
+    errors = dict.fromkeys(line for severity, line in logged if severity.lower() == "error")
+    return " ".join([said, *errors]).strip()
+
+
 #: How VeraGrid's reader begins the reason it left the dynamic records of a unit out.
 _NOT_READ = re.compile(r"^DYR assembly (?:not activated: )?")
 

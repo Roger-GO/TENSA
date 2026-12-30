@@ -11,6 +11,7 @@ import numpy as np
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import Answer
+from tensa.engines.veragrid.grid import reason_of
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.sequence import add_companion, no_fault_current
 from tensa.engines.veragrid.static import fault_driver
@@ -281,7 +282,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     except ValueError as exc:
         return Answer(
             _METHOD, converged=False, notes=notes,
-            status=f"VeraGrid could not solve the network after a breaker opened: {exc}",
+            status=f"VeraGrid could not solve the network after a breaker opened: {reason_of(exc)}",
         )
     cleared_at: float | None = None
     for event in events:

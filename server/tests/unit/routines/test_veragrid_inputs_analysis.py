@@ -7,7 +7,6 @@ from typing import Any
 
 import pytest
 
-from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import validate_case_document
 from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.routines import run_routine
@@ -112,9 +111,10 @@ def test_a_bus_without_an_area_is_not_put_in_area_one(tmp_path: Path) -> None:
     assert rows["no area"][:3] == (15.0, 25.0, -12.0)
 
 
-def test_a_case_without_areas_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(ElementValidationError, match="no bus an area"):
-        _run(_state(tmp_path / "case", (None, None, None, None)), "area")
+def test_a_case_without_areas_is_one_group(tmp_path: Path) -> None:
+    answer = _run(_state(tmp_path / "case", (None, None, None, None)), "area")
+    assert {name: row[:3] for name, row in _rows(answer).items()} == {"no area": (155.0, 105.0, 48.0)}
+    assert any("no bus an area, so all of it is one group" in note for note in answer["notes"])
 
 
 def test_ieee14_agrees_with_its_records(tmp_path: Path) -> None:
