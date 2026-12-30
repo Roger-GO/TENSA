@@ -21,22 +21,22 @@ import math
 from collections.abc import Iterable, Mapping
 from typing import Any, Final
 
+from tensa.engines.angle_limits import branches_of
 from tensa.engines.case_doc import (
     CaseDocument,
     CostCurveRecord,
     DeviceRecord,
     GeneratorRecord,
-    LineRecord,
-    TransformerRecord,
 )
-from tensa.engines.left_out import absent_as_zero, dynamic_kinds, left_out, named
+from tensa.engines.keys import named
+from tensa.engines.left_out import absent_as_zero, left_out, left_out_of_statics
 from tensa.engines.pandapower.network import BuiltNetwork, GeneratorRow, build_network
 from tensa.engines.pandapower.read import HELD_COLUMNS, WORKED_OUT_COLUMNS
 from tensa.engines.to_earth import switched_blocks
 
 #: The parts of a case (``left_out``) the network has a column or a table for.
 _HOLDS: Final = frozenset(
-    {"bus_names", "line_names", "transformer_names", "device_names", "zones", "earth"}
+    {"frequency", "bus_names", "line_names", "transformer_names", "device_names", "zones", "earth"}
     | {"voltage_dependence", "machine_base", "source_impedance", "subtransient", "costs", "remote_buses"}
 )
 _FORM: Final = "A pandapower network"
@@ -58,7 +58,7 @@ def network_for_file(document: CaseDocument) -> tuple[Any, list[str]]:
     _put_storages(built, kept, notes)
     if kept.elements:
         holds.add("ext.pandapower")
-    branches: list[LineRecord | TransformerRecord] = [*document.lines, *document.transformers]
+    branches = branches_of(document)
     notes += absent_as_zero(
         document,
         ("reactance of branches", [branch.key for branch in branches if branch.x_pu is None]),
@@ -81,7 +81,7 @@ def network_for_file(document: CaseDocument) -> tuple[Any, list[str]]:
         )
     if built.pairs:
         notes.append(
-            f"At {named(built.buses[bus].key for bus in built.pairs)} a unit and a shunt of the same "
+            f"At {named([built.buses[bus].key for bus in built.pairs])} a unit and a shunt of the same "
             "power are added, which cancel at 1 pu: pandapower has no other way to hold loads that "
             "follow the voltage beside a unit that gives a fixed power."
         )
@@ -91,9 +91,7 @@ def network_for_file(document: CaseDocument) -> tuple[Any, list[str]]:
             "mean of a bus, so each load there has the mean by power, which gives the case's sum."
         )
     notes += left_out(document, _FORM, holds)
-    if dynamic := dynamic_kinds(document):
-        listed = ", ".join(f"{model} ({count})" for model, count in dynamic.items())
-        notes.append(f"{_FORM} has no dynamic models; those of the case are not in it: {listed}.")
+    notes += left_out_of_statics(document, _FORM)
     return built.net, notes
 
 
@@ -392,7 +390,7 @@ def _put_steps(built: BuiltNetwork, notes: list[str]) -> set[str]:
     if tables:
         built.net["shunt_characteristic_table"] = pd.concat(tables, ignore_index=True)
         notes.append(
-            f"The switched shunts {named(device.key for device in held)} have their steps in "
+            f"The switched shunts {named([device.key for device in held])} have their steps in "
             "pandapower's table over the step. The voltage they switch for is not in the file."
         )
     if apart:

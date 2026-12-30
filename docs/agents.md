@@ -74,7 +74,7 @@ On Windows the command is the `tensa.exe` in the environment's `Scripts` folder,
 | `stop_analysis` | Stops one, and answers what it had by then |
 | `read_result` | Reads a part of an earlier answer that was shortened |
 | `list_export_formats` | Lists the file formats a case can be exported to, and the engines that read each |
-| `export_case` | Writes the open case to the workspace in one of those formats |
+| `export_case` | Writes the open case to the workspace in one of those formats; `tensa`, the TENSA workbook, holds all of it |
 | `get_topology` | Lists the buses, lines, transformers, generators, loads, shunts and controllers |
 | `add_fault` | Registers a three-phase bus fault between two times |
 | `add_toggle` | Registers a connect or disconnect of a device at a time |

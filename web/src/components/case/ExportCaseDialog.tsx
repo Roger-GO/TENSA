@@ -21,7 +21,7 @@ export interface ExportCaseDialogProps {
 }
 
 function readersOf(format: ExportFormat): string {
-  if (format.read_by.length === 0) return "TENSA's own record of the case";
+  if (format.read_by.length === 0) return 'Opens in TENSA, for every engine';
   return `Opens in ${format.read_by.map(engineLabel).join(', ')}`;
 }
 
@@ -192,14 +192,18 @@ export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) 
                           ))}
                         </ul>
                       </div>
-                      <div>
-                        <span className="font-medium">What it leaves out</span>
-                        <ul className="list-disc pl-5">
-                          {format.leaves_out.map((leftOut) => (
-                            <li key={leftOut}>{leftOut}</li>
-                          ))}
-                        </ul>
-                      </div>
+                      {format.leaves_out.length > 0 ? (
+                        <div>
+                          <span className="font-medium">What it leaves out</span>
+                          <ul className="list-disc pl-5">
+                            {format.leaves_out.map((leftOut) => (
+                              <li key={leftOut}>{leftOut}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : (
+                        <p>It holds everything of the case.</p>
+                      )}
                     </div>
                   ) : null}
                 </div>
@@ -251,7 +255,7 @@ export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) 
               data-testid="export-result"
             >
               <p>Wrote {result.files.join(', ')}.</p>
-              <p className="mt-2 font-medium">The file leaves these out</p>
+              <p className="mt-2 font-medium">Where the file differs from the case</p>
               <ul className="list-disc pl-5" data-testid="export-notes">
                 {result.notes.map((note) => (
                   <li key={note}>{note}</li>

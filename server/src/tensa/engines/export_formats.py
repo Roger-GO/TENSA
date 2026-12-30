@@ -37,6 +37,8 @@ class ExportFormat:
     leaves_out: tuple[str, ...]
     #: The engine whose package writes the file, where that is not TENSA itself.
     written_by: str | None = None
+    #: Whether the writer names every loss itself, with the elements it concerns.
+    says_losses: bool = False
 
     def unavailable_reason(self) -> str | None:
         """Why this installation cannot write the format, or ``None`` when it can."""
@@ -45,7 +47,11 @@ class ExportFormat:
 
 EXPORT_FORMATS: tuple[ExportFormat, ...] = (
     ExportFormat(
-        "xlsx", "Excel workbook (ANDES)", (".xlsx",), ("andes",),
+        "tensa", "TENSA workbook", (".xlsx",), (),
+        (_NETWORK, _LIMITS, _ANGLES, _COSTS, _DYNAMICS, _EVENTS, _SERIES, _LAYOUT), (),
+    ),
+    ExportFormat(
+        "xlsx", "ANDES workbook", (".xlsx",), ("andes",),
         (_NETWORK, _LIMITS, _ANGLES, _COSTS, _DYNAMICS, _EVENTS, _LAYOUT), (_SERIES,), "andes",
     ),
     ExportFormat(
@@ -62,7 +68,8 @@ EXPORT_FORMATS: tuple[ExportFormat, ...] = (
     ),
     ExportFormat(
         "pandapower", "pandapower network", (".json",), ("pandapower",),
-        (_NETWORK, _LIMITS), (_DYNAMICS, _EVENTS, _COSTS, _ANGLES, _SERIES, _LAYOUT), "pandapower",
+        (_NETWORK, _LIMITS, _COSTS), (_DYNAMICS, _EVENTS, _ANGLES, _SERIES, _LAYOUT), "pandapower",
+        says_losses=True,
     ),
     ExportFormat(
         "veragrid", "VeraGrid grid", (".veragrid",), ("veragrid",),

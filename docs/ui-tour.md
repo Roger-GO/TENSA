@@ -235,9 +235,9 @@ Finished runs of the open session and the kept power flows are stored in the bro
 
 ### Exporting a case for another engine
 
-**Export for another engine**, in the Export and Workspace menus and in the **Save system as** dialog, writes the case as it is now into the workspace, in a format you pick: ANDES's Excel workbook or JSON, PSS/E RAW and DYR, MATPOWER, a pandapower network, a VeraGrid grid, or TENSA's own case document. Each says which engines open it. The one that is picked also lists **What it keeps** and **What it leaves out**; a MATPOWER file, for one, has no dynamic models.
+**Export for another engine**, in the Export and Workspace menus and in the **Save system as** dialog, writes the case as it is now into the workspace, in a format you pick: the TENSA workbook, which holds everything, the ANDES workbook or JSON, PSS/E RAW and DYR, MATPOWER, a pandapower network, a VeraGrid grid, or TENSA's own case document. Each says which engines open it. The one that is picked also lists **What it keeps** and **What it leaves out**; a MATPOWER file, for one, has no dynamic models.
 
-The dialog proposes a name from the open case (`ieee14_full-copy`), says which files it will write, and asks before it replaces one. After **Export** it stays open and lists what this case had that the file does not hold. The case you have open does not change. You do not need an export to run an analysis on another engine: the Analysis tab translates the case for you.
+The dialog proposes a name from the open case (`ieee14_full-copy`), says which files it will write, and asks before it replaces one. After **Export** it stays open and lists where the file differs from the case, with the elements concerned. The case you have open does not change. You do not need an export to run an analysis on another engine: the Analysis tab translates the case for you.
 
 ## Keyboard shortcuts
 
