@@ -240,6 +240,7 @@ import {
   isTooSmallToRead,
   locateZoom,
   middleOfDiagram,
+  revealAdded,
   withinPane,
 } from './zoom';
 import { symbolBoxes } from './labels';
@@ -2965,6 +2966,47 @@ function SldCanvasInner({
     };
   }, [nodes, sizes, fitWithin, rf]);
 
+  // An element that is added in a form, by an agent or by Redo can come to stand
+  // out of view, and so can everything when the diagram is laid out again for it.
+  // The view then goes to what was added (`revealAdded`), or to the ends of a line
+  // that was. A new element is placed first and laid out a moment later, so it is
+  // followed for as long as that takes.
+  const knownRef = useRef<ReadonlySet<string> | null>(null);
+  const addedRef = useRef<{ ids: string[]; until: number }>({ ids: [], until: 0 });
+  useEffect(() => {
+    if (!fittedRef.current) return;
+    const own = nodes.filter((node) => draftIdOf(node) === null);
+    const known = knownRef.current;
+    const now = new Set([...own.map((node) => node.id), ...edges.map((edge) => edge.id)]);
+    knownRef.current = now;
+    if (known === null) return;
+    const added = own.filter((node) => !known.has(node.id)).map((node) => node.id);
+    for (const edge of edges) {
+      if (!known.has(edge.id) && draftIdOf(edge) === null) added.push(edge.source, edge.target);
+    }
+    if (added.length > 0) addedRef.current = { ids: added, until: Date.now() + REVEAL_MS };
+    if (dragging) addedRef.current = { ids: [], until: 0 };
+    const { ids, until } = addedRef.current;
+    if (ids.length === 0 || Date.now() > until) return;
+    const found = own.filter((node) => ids.includes(node.id));
+    if (found.length === 0 || !found.every((node) => sizes.has(node.id))) return;
+    const pane = canvasRef.current?.querySelector('.react-flow')?.getBoundingClientRect();
+    if (pane === undefined) return;
+    const middles = found.map((node) => centreOf(node, sizes.get(node.id)));
+    const zoom = rf.getZoom();
+    const way = revealAdded(
+      middles.map((at) => rf.flowToScreenPosition(at)),
+      pane,
+      rf.getNodesBounds(nodes),
+      zoom,
+    );
+    if (way === 'fit') fitWithin(250);
+    else if (way === 'centre') {
+      const at = middles[0]!;
+      void rf.setCenter(at.x, at.y, { zoom: locateZoom(zoom), duration: 250 });
+    }
+  }, [nodes, edges, sizes, dragging, fitWithin, rf]);
+
   // In a short pane what floats over the top left corner (the draw buttons,
   // the legends) would reach down onto the zoom controls of the bottom left
   // one: it stands beside their column then.
@@ -4508,6 +4550,9 @@ function isSelectedNode(
     nodeId === node.id
   );
 }
+
+/** How long after an element was added its place in a new layout is waited for, in ms. */
+const REVEAL_MS = 3000;
 
 /**
  * The middle of `node`'s box, which is what the view is centred on: its

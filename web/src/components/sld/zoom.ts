@@ -143,6 +143,25 @@ export function fittedZoom(
 }
 
 /**
+ * What brings an element that was added out of view into it: `fit`, the whole
+ * diagram, while that can be read or shows no less than the view does now, and
+ * `centre`, the element itself, in a diagram too large for that. `null` when it
+ * is in view already, by its middle: one that was put at the edge of the pane is
+ * where the user wants it.
+ */
+export function revealAdded(
+  middles: readonly { x: number; y: number }[],
+  pane: { left: number; right: number; top: number; bottom: number },
+  diagram: { width: number; height: number },
+  zoom: number,
+): 'fit' | 'centre' | null {
+  const size = { width: pane.right - pane.left, height: pane.bottom - pane.top };
+  if (size.width <= 0 || size.height <= 0 || withinPane(middles, pane, 0)) return null;
+  const fitted = fittedZoom(size, diagram);
+  return !isTooSmallToRead(fitted) || fitted >= zoom ? 'fit' : 'centre';
+}
+
+/**
  * Whether the bottom drawer is what keeps a diagram too small to read: the
  * pane is a strip (under `SHORT_PANE_PX`, which a drawer that was left tall
  * makes of it), fitted in it the diagram is too small, and in a pane higher
