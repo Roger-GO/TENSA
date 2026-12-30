@@ -28,6 +28,7 @@ from tensa.engines.case_doc import CaseDocument
 from tensa.engines.series_names import build_name
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.rms_solver import prepared
+from tensa.engines.veragrid.rotor import rotor_of
 from tensa.engines.veragrid.static import newton_options
 from tensa.engines.zero_sequence import named
 
@@ -73,6 +74,8 @@ def attach_rms(grid: Any, load_model: str) -> list[str]:
     for transformer in grid.transformers2w:
         set_rms_model(transformer, get_transformer2w_rms(factory).block, factory)
     for load in grid.get_loads():
+        if not load.rms_model.empty():
+            continue  # A motor or a composite load of the case.
         # The voltage-dependent template has a constant-current and a constant-impedance
         # law only; constant power is VeraGrid's plain load template.
         template = (
@@ -102,25 +105,31 @@ def _machine_model(generator: Any) -> str:
 
 
 def _check_machines(keys: KeyMap) -> None:
-    """Refuse a unit in service with no machine model before VeraGrid solves silently."""
-    without = [
-        key
-        for key, generator in keys.generators.items()
-        if generator.active and _machine_model(generator) == "no dynamic model"
-    ]
-    if not without:
-        return
+    """Refuse a case with a dynamic model VeraGrid did not take, or a unit that has none.
+
+    VeraGrid itself would run without it: a unit as a source of constant power, a load without
+    its motor.
+    """
+    devices = {**keys.generators, **keys.loads}
     reasons = [
         f"it could not take the models of {key} ({said})"
-        for key in without
-        if (said := keys.left_out.get(key)) is not None
+        for key, said in keys.left_out.items()
+        if key not in devices or devices[key].active
     ]
-    static = [key for key in without if key not in keys.left_out]
+    static = [
+        key
+        for key, generator in keys.generators.items()
+        if generator.active
+        and key not in keys.left_out
+        and _machine_model(generator) == "no dynamic model"
+    ]
     if static:
         reasons.append(f"the case has no machine model for {_listed(static)}")
-    raise AndesAppError(
-        "VeraGrid needs a machine model on every generator in service: " + "; ".join(reasons)
-    )
+    if reasons:
+        raise AndesAppError(
+            "VeraGrid needs the dynamic models of the case, and a machine model on every "
+            "generator in service: " + "; ".join(reasons)
+        )
 
 
 def _logger_errors(driver: Any) -> list[str]:
@@ -883,6 +892,13 @@ def run_tds(
     _check_machines(keys)
     notes += attach_rms(grid, load_model)
     notes += _add_disturbances(grid, keys, disturbances, load_model)
+    rotors = {key: rotor_of(unit) for key, unit in keys.generators.items() if unit.active}
+    still = [key for key, pair in rotors.items() if pair is None]
+    if still:
+        notes.append(
+            f"No rotor speed or angle for {_listed(still)}: the model has no rotor whose angle "
+            "turns with one speed."
+        )
     pf_results = _solved_power_flow(grid)
     kept: list[_SolverThatKeeps] = []
 
@@ -980,21 +996,12 @@ def run_tds(
                 ),
             )
         )
-    for quantity, prefix in (("rotor_speed", "omega"), ("rotor_angle", "delta")):
-        for key, generator in keys.generators.items():
-            code = str(generator.bus.code)
-            columns.append(
-                (
-                    build_name(quantity, key),
-                    _required_column(
-                        results,
-                        generator,
-                        (prefix,),
-                        (f"{prefix}{code}_1",),
-                        f"{quantity} of {key}",
-                    ),
-                )
-            )
+    for place, quantity in enumerate(("rotor_speed", "rotor_angle")):
+        columns += [
+            (build_name(quantity, key), int(results.uid2idx[pair[place].uid]))
+            for key, pair in rotors.items()
+            if pair is not None
+        ]
 
     selected = np.column_stack([samples[:, column] for _name, column in columns])
     finite_rows = np.all(np.isfinite(selected), axis=1)

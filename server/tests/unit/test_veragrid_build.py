@@ -223,7 +223,7 @@ def test_a_unit_holds_a_voltage_where_the_case_says_so() -> None:
     _grid, keys, notes = _build(document)
     assert _holding(keys) == {"gen:1-1", "gen:2-1", "gen:4-1"}
     assert keys.generators["gen:4-1"].Vset == 1.0
-    assert "gen:4-1" in _about(notes, "no voltage set-point, and 1 pu is taken")
+    assert "gen:4-1" in _about(notes, "no voltage set point is given, and 1 pu is taken")
     assert "gen:3-1" in _about(notes, "gives its stated reactive power")
 
 

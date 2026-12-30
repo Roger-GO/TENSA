@@ -3,16 +3,13 @@
 from __future__ import annotations
 
 import re
-import tempfile
-from pathlib import Path
 from typing import Any
 
-from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import DYNAMICS_NOTE, CaseDocument, validate_case_document
 from tensa.engines.file_numbers import numbered_for_files
 from tensa.engines.language.plain import SWITCHED_SHUNT_FIXED
-from tensa.engines.language.psse import write_records
 from tensa.engines.veragrid.build import NO_FREQUENCY, GridBuilder
+from tensa.engines.veragrid.dynamics import attach_dynamics
 from tensa.engines.veragrid.keymap import KeyMap
 
 
@@ -51,122 +48,6 @@ def reason_of(exc: BaseException) -> str:
     return " ".join([said, *errors]).strip()
 
 
-#: How VeraGrid's reader begins the reason it left the dynamic records of a unit out.
-_NOT_READ = re.compile(r"^DYR assembly (?:not activated: )?")
-
-
-def _records_by_line(dyr: str) -> dict[int, tuple[int, str, str]]:
-    """The bus, the machine id and the model of each record of a .dyr file, by its first line."""
-    found: dict[int, tuple[int, str, str]] = {}
-    waiting: list[str] = []
-    first = 0
-    for number, line in enumerate(Path(dyr).read_text(encoding="utf-8").splitlines(), start=1):
-        parts = line.split("/")
-        for place, part in enumerate(parts):
-            words = part.replace("'", " ").replace(",", " ").split()
-            if words and not waiting:
-                first = number
-            waiting += words
-            if place < len(parts) - 1:
-                if len(waiting) >= 3 and waiting[0].isdigit():
-                    found[first] = (int(waiting[0]), waiting[2], waiting[1])
-                waiting = []
-    return found
-
-
-def _units_left_out(logger: Any, dyr: str | None) -> dict[tuple[int, str], tuple[list[str], str]]:
-    """The units whose dynamic records VeraGrid left out: their models, and the reason it gave.
-
-    It leaves out every record of a unit for a fault in one, says so once a record, and
-    names the record by its line in the file alone.
-    """
-    if dyr is None:
-        return {}
-    by_line = _records_by_line(dyr)
-    left: dict[tuple[int, str], tuple[list[str], str]] = {}
-    for row in logger.to_df().to_dict(orient="records"):
-        message = str(row.get("Message", ""))
-        if row.get("Class") != "DYR" or not _NOT_READ.match(message):
-            continue
-        try:
-            bus, ident, model = by_line[int(row["Value"])]
-        except (KeyError, TypeError, ValueError):
-            continue
-        models, _reason = left.setdefault((bus, ident), ([], _NOT_READ.sub("", message)))
-        models.append(model)
-    return left
-
-
-def _attach_dynamics(document: CaseDocument, grid: Any, keys: KeyMap, dyr: str) -> list[str]:
-    """Give the units the dynamic models of a ``.dyr`` file, and answer what VeraGrid says of it.
-
-    VeraGrid puts the models of a unit together from its records as it reads them: which of two
-    limits holds, what a speed input is, how an exciter starts. Nothing but its reader of such
-    files does that, so the file is read, and its records are matched to the devices the grid
-    has already by the bus and the id. The rest of the source is what the reader asks of the
-    static data: the output, the rating and the source impedance of each machine, the voltage
-    each bus starts from, and the loads.
-    """
-    from VeraGridEngine.basic_structures import Logger
-    from VeraGridEngine.IO.raw.auxiliary_to_veragrid import PsseAuxiliaryConverter
-    from VeraGridEngine.IO.raw.psse_circuit import PsseCircuit
-    from VeraGridEngine.IO.raw.versioned.v33.bus import RawBusV33
-    from VeraGridEngine.IO.raw.versioned.v33.generator import RawGeneratorV33
-    from VeraGridEngine.IO.raw.versioned.v33.load import RawLoadV33
-
-    source = PsseCircuit()
-    source.REV, source.SBASE, source.BASFRQ = 33, float(grid.Sbase), float(grid.fBase)
-    records = {bus.number: bus for bus in document.buses}
-    for bus in document.buses:
-        place = RawBusV33()
-        place.I, place.NAME, place.BASKV = bus.number, bus.name or "", bus.vn_kv or 1.0
-        place.VM = 1.0 if bus.v_pu is None else bus.v_pu
-        place.VA = bus.angle_deg or 0.0
-        source.buses.append(place)
-    for load in document.loads:
-        device, drawn = keys.loads[load.key], RawLoadV33()
-        drawn.I, drawn.ID, drawn.STATUS = load.bus, str(load.id).strip(), int(load.in_service)
-        drawn.AREA, drawn.ZONE = records[load.bus].area or 1, records[load.bus].zone or 1
-        drawn.PL, drawn.QL = device.P, device.Q
-        drawn.IP, drawn.IQ, drawn.YP, drawn.YQ = device.Ir, -device.Ii, device.G, device.B
-        source.loads.append(drawn)
-    for unit in document.generators:
-        machine = RawGeneratorV33()
-        machine.I, machine.ID, machine.STAT = unit.bus, str(unit.id).strip(), int(unit.in_service)
-        machine.PG, machine.QG = unit.p_mw or 0.0, unit.q_mvar or 0.0
-        machine.MBASE = unit.mbase_mva or source.SBASE
-        machine.ZR = unit.r_source_pu or 0.0
-        # PSS/E's own value for a machine whose record leaves the reactance out.
-        machine.ZX = 1.0 if unit.x_source_pu is None else unit.x_source_pu
-        machine.RT, machine.XT = 0.0, 0.0
-        source.generators.append(machine)
-    source.read_auxiliary_file(dyr)
-    logger = Logger()
-    logger += source.auxiliary_logger
-    buses = {bus.number: keys.buses[bus.key] for bus in document.buses}
-    converter = PsseAuxiliaryConverter(source, grid, buses, logger)
-    branches: list[Any] = [*document.lines, *document.transformers]
-    for branch in branches:
-        ends = (branch.from_bus, branch.to_bus, str(branch.ckt).strip())
-        converter.branches.setdefault(ends, []).append(keys.branches[branch.key])
-    converter.convert()
-    errors = _logger_sentences(logger, "error")
-    if errors:
-        raise AndesAppError("VeraGrid refused the dynamic models: " + "; ".join(errors))
-    left_out = _units_left_out(logger, dyr)
-    for record in document.generators:
-        if (found := left_out.get((record.bus, str(record.id).strip()))) is not None:
-            models, reason = found
-            keys.left_out[record.key] = f"{', '.join(models)}: {reason}"
-    return [
-        *(text for text in _logger_sentences(logger, "warning") if "DYR assembly" not in text),
-        *(
-            f"VeraGrid left out the dynamic models of {key} ({said})."
-            for key, said in keys.left_out.items()
-        ),
-    ]
-
-
 def _of_the_case(document: CaseDocument, *, steps: bool) -> list[str]:
     """What the case itself says of what an engine is given of it.
 
@@ -193,13 +74,7 @@ def build_grid(
     grid, keys, said = GridBuilder(document, for_file=for_file).build()
     notes = _of_the_case(document, steps=for_file)
     if not for_opf:
-        records = write_records(document)
-        keys.dynamics_notes = records.said()
-        if records.written:
-            with tempfile.TemporaryDirectory(prefix="tensa-veragrid-") as folder:
-                dyr = Path(folder) / "models.dyr"
-                dyr.write_text(records.text, encoding="utf-8")
-                keys.dynamics_notes += _attach_dynamics(document, grid, keys, str(dyr))
+        keys.dynamics_notes = attach_dynamics(document, grid, keys)
         notes.extend(keys.dynamics_notes)
     notes.extend(said)
     if for_opf:
