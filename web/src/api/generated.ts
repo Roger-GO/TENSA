@@ -113,10 +113,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Re-load the current case to return to pre-setup state.
-         * @description Calls ``andes.load(setup=False)`` again. **Cost is honest** — this is
-         *     a full re-parse, not a fast path. Documented in the OpenAPI summary so
-         *     callers can budget for multi-second latency on large cases.
+         * Put the case back to what its file has, or to before the last run.
+         * @description Nothing asks for a reload before a change or another run: this is for going back.
+         *     The disturbances of the session are dropped with either form.
          */
         post: operations["reloadCase"];
         delete?: never;
@@ -146,7 +145,7 @@ export interface paths {
          *     The route requires a loaded case; ``ss.setup()`` is auto-called by
          *     the wrapper if it hasn't already been (matching ``run_pflow`` /
          *     ``run_eig`` behaviour). A ``SetupFailedError`` from the wrapper
-         *     surfaces as 422 with the standard reload-recovery hint.
+         *     surfaces as 422.
          */
         get: operations["getConnectivity"];
         put?: never;
@@ -172,10 +171,8 @@ export interface paths {
          *     column. It reflects the status of each device at the time of the call.
          *
          *     ANDES builds the matrix only on a System that is set up, so the wrapper
-         *     sets it up first when it is not, as the connectivity check does; after
-         *     that no disturbance can be added until the case is reloaded. No power
-         *     flow is needed. A ``SetupFailedError`` answers 422 with its reload hint and
-         *     the ``reload-case`` recovery.
+         *     sets it up first when it is not, as the connectivity check does. No power
+         *     flow is needed. A ``SetupFailedError`` answers 422.
          */
         get: operations["getBusAdmittanceMatrix"];
         put?: never;
@@ -435,9 +432,14 @@ export interface paths {
          */
         get: operations["listDisturbances"];
         put?: never;
-        /** Register one or more disturbances on a pre-setup session. */
+        /** Register one or more disturbances on a session. */
         post: operations["addDisturbances"];
-        delete?: never;
+        /**
+         * Take every disturbance of the session off the next run.
+         * @description The case and its edits stay as they are, and so do the events its own file
+         *     schedules, which are elements of the case.
+         */
+        delete: operations["clearDisturbances"];
         options?: never;
         head?: never;
         patch?: never;
@@ -473,7 +475,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add a topology element to a pre-setup session. */
+        /** Add a topology element to a session. */
         post: operations["addElement"];
         delete?: never;
         options?: never;
@@ -489,11 +491,11 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Edit parameters on an existing pre-setup element. */
+        /** Edit parameters on an existing element. */
         put: operations["editElement"];
         post?: never;
         /**
-         * Delete an element of a pre-setup session.
+         * Delete an element of the case.
          * @description Deletes any element of the loaded system: one the case file brought as
          *     well as one added since. The case file is not written. The delete is one
          *     edit, which ``POST /sessions/{id}/undo-last-edit`` takes back whole, with
@@ -586,125 +588,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/sessions/{session_id}/case/clone": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Initialise the clone-on-write copy of the active case. */
-        post: operations["initClone"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/sessions/{session_id}/case/clone/params/{model}/{idx}/{param}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Edit one whitelisted controller param on the clone (write + reload + setup). */
-        put: operations["applyCloneEdit"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/sessions/{session_id}/case/clone/undo": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Undo the most recent clone edit (restore prior file state + re-setup). */
-        post: operations["undoCloneEdit"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/sessions/{session_id}/case/clone/redo": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Re-apply the most recently undone clone edit. */
-        post: operations["redoCloneEdit"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/sessions/{session_id}/case/clone/save-as": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Write the clone to the workspace as a custom case. */
-        post: operations["saveCloneAs"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/sessions/{session_id}/case/clone/reset": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Discard the clone and revert to the original case files. */
-        post: operations["resetClone"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/sessions/{session_id}/case/clone/diff/{model}/{idx}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Diff the clone-file vs original-file values for one device. */
-        get: operations["getCloneDiff"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/sessions/{session_id}/tds": {
         parameters: {
             query?: never;
@@ -737,10 +620,8 @@ export interface paths {
          *     dynamic model is initialised from the power flow (which runs first if it
          *     has not), and the answer says whether the initialisation test passed and,
          *     when the case did not start from a steady state, which variables were
-         *     clamped at a limit and which equations kept a residual. The session is left
-         *     set up and initialised: disturbances and edits are refused until a reload,
-         *     as after a first run, and the next run carries on from this
-         *     initialisation. A quick check rather than a run, so no job is recorded.
+         *     clamped at a limit and which equations kept a residual. The next run
+         *     carries on from this initialisation, unless something was changed before it. A quick check rather than a run, so no job is recorded.
          */
         post: operations["initTds"];
         delete?: never;
@@ -1781,8 +1662,8 @@ export interface paths {
         get: operations["listPmus"];
         put?: never;
         /**
-         * Place a PMU at the given bus on a pre-setup session.
-         * @description Add a PMU instance to the session pre-setup.
+         * Place a PMU at the given bus on a session.
+         * @description Add a PMU to the case.
          *
          *     Returns the freshly-built ``TopologyEntry`` with the auto-assigned
          *     ANDES idx (``PMU_<n>``). The placement dialog seeds its local list
@@ -1806,11 +1687,10 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Remove a PMU from the pre-setup session.
+         * Remove a PMU from the session.
          * @description Delete a PMU, whether ``POST /pmu`` placed it or the case file brought it.
          *
-         *     Returns 204 on success. 404 when the idx isn't a known PMU. 409
-         *     when the session is post-setup (call /reload first).
+         *     Returns 204 on success. 404 when the idx isn't a known PMU.
          */
         delete: operations["deletePmu"];
         options?: never;
@@ -1884,8 +1764,8 @@ export interface paths {
         get: operations["listProfiles"];
         put?: never;
         /**
-         * Stage a TimeSeries profile assignment on a pre-setup session.
-         * @description Stage a TimeSeries device pre-setup.
+         * Stage a TimeSeries profile assignment on a session.
+         * @description Add a TimeSeries device to the case.
          *
          *     Returns the freshly-built ``TopologyEntry`` with the auto-assigned
          *     ANDES idx (``TimeSeries_<n>``).
@@ -1908,12 +1788,11 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Remove a staged TimeSeries from the pre-setup session.
+         * Remove a TimeSeries from the session.
          * @description Delete a TimeSeries, whether ``POST /profiles`` staged it or the case
          *     file brought it.
          *
          *     Returns 204 on success. 404 when the idx isn't a known TimeSeries.
-         *     409 when the session is post-setup (call /reload first).
          */
         delete: operations["deleteProfile"];
         options?: never;
@@ -2070,9 +1949,8 @@ export interface components {
          *
          *     Accepts a list so a caller can register multiple disturbances in one
          *     request — useful for the v0.2 timeline editor that wants to commit a
-         *     full study scenario at once. ANDES rejects all post-setup ``add()`` calls,
-         *     so this endpoint is gated on pre-setup state (returns 409 otherwise with
-         *     a hint to call ``/reload``).
+         *     full study scenario at once. They act in the
+         *     next run, whether or not something has run already.
          */
         AddDisturbancesRequest: {
             /**
@@ -2101,8 +1979,8 @@ export interface components {
          * AddElementRequest
          * @description Request body for ``POST /sessions/{id}/elements``.
          *
-         *     Adds a single topology element (Bus, Line, generator, load, shunt) to a
-         *     pre-setup System. The wrapper validates the model name + param keys
+         *     Adds a single topology element (Bus, Line, generator, load, shunt) to the
+         *     case. The wrapper validates the model name + param keys
          *     against an internal whitelist BEFORE invoking ANDES; unknown keys
          *     surface as 422 ``ProblemDetails`` listing both the rejected and the
          *     allowed sets.
@@ -3583,179 +3461,6 @@ export interface components {
             url?: string | null;
         };
         /**
-         * CloneDiffPair
-         * @description One changed param's original-vs-current file values.
-         */
-        CloneDiffPair: {
-            /**
-             * Original
-             * @description The param value in the ORIGINAL case file (pre-setup read). ``null`` when the param is absent on the original device.
-             */
-            original?: number | string | boolean | null;
-            /**
-             * Current
-             * @description The param value in the CLONE case file (pre-setup read). ``null`` when the param is absent on the clone device.
-             */
-            current?: number | string | boolean | null;
-        };
-        /**
-         * CloneDiffResponse
-         * @description Response body for ``GET /sessions/{id}/case/clone/diff/{model}/{idx}``.
-         *
-         *     Maps each whitelisted controller param whose clone-file value differs from
-         *     the original-file value to its ``{original, current}`` pair. An empty
-         *     ``params`` means no edits relative to the original (or no clone yet).
-         */
-        CloneDiffResponse: {
-            /**
-             * Params
-             * @description Changed params keyed by name; unchanged / unedited params are absent. Empty when no clone is initialised.
-             */
-            params?: {
-                [key: string]: components["schemas"]["CloneDiffPair"];
-            };
-        };
-        /**
-         * CloneEditRequest
-         * @description Request body for ``PUT /sessions/{id}/case/clone/params/{model}/{idx}/{param}``.
-         *
-         *     Carries only the new ``value`` — ``model`` / ``idx`` / ``param`` are path
-         *     parameters, whitelist-validated by the route BEFORE any clone work. The
-         *     edit modifies the cloned case file (never the original), then re-loads +
-         *     re-setups the System so runs reflect the new value.
-         */
-        CloneEditRequest: {
-            /**
-             * Value
-             * @description New value for the parameter. Written to the clone case file; ANDES re-reads it on the subsequent ``load(setup=False) → setup()`` cycle. A value in per unit is on the device's own base, as the case file has it.
-             */
-            value: number | string | boolean;
-        };
-        /**
-         * CloneEditResponse
-         * @description Response body for the clone edit / undo / redo routes.
-         *
-         *     Returns the value the System has now plus the current undo / redo stack
-         *     depths so the inspector can enable / disable its undo / redo affordances.
-         */
-        CloneEditResponse: {
-            /**
-             * Model
-             * @description ANDES model class of the edited device (echoed from the path). Empty string on undo / redo responses (the stack entry, not a single field, is the unit of work).
-             */
-            model: string;
-            /**
-             * Idx
-             * @description Device idx of the edited element (empty on undo / redo).
-             */
-            idx: string;
-            /**
-             * Param
-             * @description Edited parameter name (empty on undo / redo).
-             */
-            param: string;
-            /**
-             * New Value
-             * @description The parameter value read back from the re-setup System, on the device's own base. ``null`` on undo / redo.
-             */
-            new_value?: number | string | boolean | null;
-            /**
-             * Undo Depth
-             * @description Number of edits currently recoverable via undo (0-50).
-             */
-            undo_depth: number;
-            /**
-             * Redo Depth
-             * @description Number of undone edits currently re-appliable via redo.
-             */
-            redo_depth: number;
-            /**
-             * Job Id
-             * @description Job-registry id mirroring the clone routine (kinds ``clone-edit`` / ``clone-undo`` / ``clone-redo``). ``null`` on legacy responses.
-             */
-            job_id?: string | null;
-        };
-        /**
-         * CloneInitResponse
-         * @description Response body for ``POST /sessions/{id}/case/clone`` (clone init).
-         */
-        CloneInitResponse: {
-            /**
-             * Clone Dir
-             * @description Absolute path of the per-session clone scratch directory.
-             */
-            clone_dir: string;
-            /**
-             * Clone Files
-             * @description Absolute paths of the cloned case files (case + addfiles).
-             */
-            clone_files?: string[];
-            /**
-             * Already Initialized
-             * @description ``true`` when the clone already existed (idempotent re-init — no re-copy, so pending edits are preserved).
-             */
-            already_initialized: boolean;
-            /**
-             * Job Id
-             * @description Job-registry id for the ``clone-init`` routine.
-             */
-            job_id?: string | null;
-        };
-        /**
-         * CloneResetResponse
-         * @description Response body for ``POST /sessions/{id}/case/clone/reset``.
-         */
-        CloneResetResponse: {
-            /**
-             * Reset
-             * @description Always ``true`` — the clone dir was discarded and the session reverted to the original case files.
-             */
-            reset: boolean;
-            /**
-             * Job Id
-             * @description Job-registry id for the ``clone-reset`` routine.
-             */
-            job_id?: string | null;
-        };
-        /**
-         * CloneSaveAsRequest
-         * @description Request body for ``POST /sessions/{id}/case/clone/save-as``.
-         */
-        CloneSaveAsRequest: {
-            /**
-             * Name
-             * @description Workspace-relative case name (stem only — no extension, no path separators or traversal). The clone's files are written as ``<name>.<ext>`` for each cloned format.
-             */
-            name: string;
-            /**
-             * Overwrite
-             * @description When false (the default), save-as REFUSES to overwrite an existing workspace file (a 422) — this protects the loaded original case, which lives in the same workspace, from being silently clobbered. Pass true to intentionally overwrite an existing case.
-             * @default false
-             */
-            overwrite: boolean;
-        };
-        /**
-         * CloneSaveAsResponse
-         * @description Response body for ``POST /sessions/{id}/case/clone/save-as`` (201).
-         */
-        CloneSaveAsResponse: {
-            /**
-             * Name
-             * @description The saved case name (stem).
-             */
-            name: string;
-            /**
-             * Files
-             * @description Absolute paths of the written workspace files.
-             */
-            files?: string[];
-            /**
-             * Job Id
-             * @description Job-registry id for the ``clone-save-as`` routine.
-             */
-            job_id?: string | null;
-        };
-        /**
          * CompareRequest
          * @description Request body for ``POST /compare``.
          */
@@ -4536,7 +4241,7 @@ export interface components {
         DeleteElementResponse: {
             /**
              * State
-             * @description ``pre-setup`` if disturbances can still be added; ``committed`` after PF or TDS has triggered ``ss.setup()``. Once committed, callers must POST /sessions/{id}/reload to add more disturbances.
+             * @description ``committed`` once something has run on the case as it stands, so that the results of the last run are its own; ``pre-setup`` before that, and again after a change of the case. A change can be made in either state.
              * @enum {string}
              */
             state: "pre-setup" | "committed";
@@ -5265,7 +4970,7 @@ export interface components {
          * @description Request body for ``PUT /sessions/{id}/elements/{model}/{idx}``.
          *
          *     Updates one or more parameters on an existing element. The same
-         *     pre-setup gate + whitelist as ``AddElementRequest`` apply. ``idx`` and
+         *     whitelist as for ``AddElementRequest`` applies. ``idx`` and
          *     ``name`` cannot be edited (they would desync ANDES's internal indexes);
          *     create a new element if you need to reassign topology references.
          */
@@ -6666,10 +6371,10 @@ export interface components {
             id: string;
             /**
              * Kind
-             * @description Discriminator for the routine kind (``pflow``, ``tds-stream``, ``eig``, ``cpf``, ``cpf-qv``, ``se``, ``sweep``, ``snapshot-*``, ``bundle-*``, ``element-*``, ``clone-*``, etc.). The full enum lives in ``tensa.core.jobs.JobKind``.
+             * @description Discriminator for the routine kind (``pflow``, ``tds-stream``, ``eig``, ``cpf``, ``cpf-qv``, ``se``, ``sweep``, ``snapshot-*``, ``bundle-*``, ``element-*``, etc.). The full enum lives in ``tensa.core.jobs.JobKind``.
              * @enum {string}
              */
-            kind: "pflow" | "tds-batch" | "tds-stream" | "eig" | "cpf" | "cpf-qv" | "se" | "se-measurements" | "sweep" | "analysis" | "snapshot-save" | "snapshot-restore" | "snapshot-delete" | "bundle-export" | "bundle-import" | "case-load" | "case-reload" | "case-save" | "element-add" | "element-edit" | "element-delete" | "element-undo" | "element-redo" | "disturbance-commit" | "pmu-add" | "pmu-delete" | "profile-upload" | "profile-add" | "profile-delete" | "clone-init" | "clone-edit" | "clone-undo" | "clone-redo" | "clone-save-as" | "clone-reset";
+            kind: "pflow" | "tds-batch" | "tds-stream" | "eig" | "cpf" | "cpf-qv" | "se" | "se-measurements" | "sweep" | "analysis" | "snapshot-save" | "snapshot-restore" | "snapshot-delete" | "bundle-export" | "bundle-import" | "case-load" | "case-reload" | "case-save" | "element-add" | "element-edit" | "element-delete" | "element-undo" | "element-redo" | "disturbance-commit" | "pmu-add" | "pmu-delete" | "profile-upload" | "profile-add" | "profile-delete";
             /**
              * Status
              * @description Lifecycle state: ``pending`` (registered), ``running`` (worker actively executing), ``done`` (completed successfully), ``failed`` (worker raised; ``problem`` populated), or ``cancelled`` (cooperative-abort succeeded).
@@ -6693,12 +6398,12 @@ export interface components {
             ended_at?: number | null;
             /**
              * Can Cancel
-             * @description True if the job exposes a cooperative-abort path (TDS streaming, sweep, clone reload-replay). Synchronous routines like PF/EIG/CPF/SE are not cancellable; the UI must NOT render a cancel button for ``can_cancel: false`` records.
+             * @description True if the job exposes a cooperative-abort path (TDS streaming, a sweep). Synchronous routines like PF/EIG/CPF/SE are not cancellable; the UI must NOT render a cancel button for ``can_cancel: false`` records.
              */
             can_cancel: boolean;
             /**
              * Progress
-             * @description Fractional progress in ``[0.0, 1.0]`` when the job emits per-step progress (sweep iterations, clone reload-replay phases). ``None`` means indeterminate.
+             * @description Fractional progress in ``[0.0, 1.0]`` when the job emits per-step progress (sweep iterations phases). ``None`` means indeterminate.
              */
             progress?: number | null;
             /**
@@ -6710,7 +6415,7 @@ export interface components {
             };
             /**
              * Result Ref
-             * @description Opaque reference to the job's result, populated on ``done``. For TDS this is the ``run_id``; for sweep, the ``sweep_id``; for clone edits, the new param value reference.
+             * @description Opaque reference to the job's result, populated on ``done``. For TDS this is the ``run_id``; for sweep, the ``sweep_id``.
              */
             result_ref?: string | null;
             /** @description Populated on ``failed`` with the full ProblemDetails envelope (includes the typed ``recovery`` axes). Drives the Activity panel's per-job ``<ProblemDetailsErrorSurface>``. */
@@ -10646,13 +10351,13 @@ export interface components {
          * TopologySummary
          * @description Substrate's structural view of the loaded case.
          *
-         *     ``state`` reflects whether ``ss.setup()`` has been committed. Some
+         *     Some
          *     fields on individual elements are only populated after setup.
          */
         TopologySummary: {
             /**
              * State
-             * @description ``pre-setup`` if disturbances can still be added; ``committed`` after PF or TDS has triggered ``ss.setup()``. Once committed, callers must POST /sessions/{id}/reload to add more disturbances.
+             * @description ``committed`` once something has run on the case as it stands, so that the results of the last run are its own; ``pre-setup`` before that, and again after a change of the case. A change can be made in either state.
              * @enum {string}
              */
             state: "pre-setup" | "committed";
@@ -11672,7 +11377,10 @@ export interface operations {
     };
     reloadCase: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Keep the case as it stands, with every edit made since it was opened, and drop only the disturbances and the state the last run left. Without it a case that came from a file is read from the file again and the edits are gone; a system built from scratch has no file and keeps them either way. */
+                keep_edits?: boolean;
+            };
             header?: never;
             path: {
                 session_id: string;
@@ -11757,7 +11465,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description ANDES setup() failed before the connectivity check could run; call POST /api/sessions/{id}/reload to recover. */
+            /** @description ANDES setup() failed before the connectivity check could run. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -11806,7 +11514,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description ANDES setup() failed before the matrix could be built (recovery reload-case: POST /api/sessions/{id}/reload), or the matrix has more than 500000 nonzero entries, the most one answer carries. */
+            /** @description ANDES setup() failed before the matrix could be built, or the matrix has more than 500000 nonzero entries, the most one answer carries. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -12048,7 +11756,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description ANDES setup() failed, OR a previous EIG run mutated dae state (``TDS.initialized=True``). Either case requires POST /reload to recover. Also a setting outside its range (``tolerance``, ``max_iterations``, ``method``, ``n_factorize``, ``linesearch``), which needs no reload: fix the request. */
+            /** @description ANDES setup() failed, or a setting is outside its range (``tolerance``, ``max_iterations``, ``method``, ``n_factorize``, ``linesearch``). */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -12340,7 +12048,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Session has already been committed (PF or TDS has run); call POST /api/sessions/{id}/reload to return to pre-setup. */
+            /** @description No case has been loaded into this session yet. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12356,6 +12064,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    clearDisturbances: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Session not found or already closed. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No case has been loaded into this session yet. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -12413,7 +12168,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Session has already been committed (PF or TDS has run); call POST /api/sessions/{id}/reload to return to pre-setup. */
+            /** @description No case has been loaded into this session yet. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12477,7 +12232,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Session has already been committed; call POST /api/sessions/{id}/reload to return to pre-setup. */
+            /** @description No case has been loaded into this session yet. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12540,7 +12295,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Session has already been committed (PF or TDS has run); call POST /api/sessions/{id}/reload to return to pre-setup. */
+            /** @description No case has been loaded into this session yet. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12704,7 +12459,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Session has been committed (PF / TDS already ran); reset the run before undoing. */
+            /** @description No case has been loaded into this session yet. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12753,7 +12508,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Session has been committed (PF / TDS already ran); reset the run before redoing. */
+            /** @description No case has been loaded into this session yet. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12769,380 +12524,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeleteBlockedResponse"];
-                };
-            };
-        };
-    };
-    initClone: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CloneInitResponse"];
-                };
-            };
-            /** @description Session not found or already closed. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description No case is loaded, the session is busy with an in-flight job, or a sweep holds the session lock. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description The loaded case cannot be cloned (e.g. a blank session). */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    applyCloneEdit: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-                model: string;
-                idx: string;
-                param: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CloneEditRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CloneEditResponse"];
-                };
-            };
-            /** @description Session not found, or no device of the given model+idx exists. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description The session is busy with an in-flight job (e.g. TDS streaming) or a sweep holds the lock; retry when it completes. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Body exceeded the 64 KB cap. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description The (model, param) is not a whitelisted dynamic-controller param, the param is read-only in the loaded format, or the clone writer rejected the edit (malformed file / setup failed). */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    undoCloneEdit: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CloneEditResponse"];
-                };
-            };
-            /** @description Session not found or already closed. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Session busy with an in-flight job. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Nothing to undo. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    redoCloneEdit: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CloneEditResponse"];
-                };
-            };
-            /** @description Session not found or already closed. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Session busy with an in-flight job. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Nothing to redo. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    saveCloneAs: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CloneSaveAsRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CloneSaveAsResponse"];
-                };
-            };
-            /** @description Session not found or already closed. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Session busy with an in-flight job. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Body exceeded the 64 KB cap. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description No clone to save, an invalid / traversal name, the workspace is not configured, or the name collides with an existing workspace file (pass overwrite=true to replace it). */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    resetClone: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CloneResetResponse"];
-                };
-            };
-            /** @description Session not found or already closed. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Session busy with an in-flight job. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    getCloneDiff: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-                model: string;
-                idx: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CloneDiffResponse"];
-                };
-            };
-            /** @description Session not found or already closed. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Session busy with an in-flight job. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description The model is not a whitelisted dynamic-controller class. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
         };
@@ -13189,7 +12570,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description ANDES setup() failed (call /reload to recover), or the request names a step size or an override ANDES must not be given, or a controller the loaded case cannot bind (nothing was written, so there is nothing to reload). */
+            /** @description ANDES setup() failed, or the request names a step size or an override ANDES must not be given, or a controller the loaded case cannot bind. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -13242,7 +12623,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The power flow did not converge, TDS.init raised, the case has no dynamic models, or the System is already initialised, by this route, a run or an eigenvalue analysis (the detail says which; call POST /api/sessions/{id}/reload to initialise again). A failed initialisation test is not an error: it answers 200 with test_ok false. */
+            /** @description The power flow did not converge, TDS.init raised, or the case has no dynamic models (the detail says which). A failed initialisation test is not an error: it answers 200 with test_ok false. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -15415,7 +14796,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Session has already been committed (PF or TDS has run); call POST /api/sessions/{id}/reload to return to pre-setup. */
+            /** @description No case has been loaded into this session yet. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -15463,7 +14844,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Session has already been committed; call POST /api/sessions/{id}/reload to return to pre-setup. */
+            /** @description No case has been loaded into this session yet. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -15513,7 +14894,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description No case has been loaded OR the session has not yet committed setup() (i.e., no PF or TDS run has fired). */
+            /** @description No case has been loaded, or nothing has run on it yet. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -15686,7 +15067,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Session has already been committed (PF or TDS has run); call POST /api/sessions/{id}/reload to return to pre-setup. */
+            /** @description No case has been loaded into this session yet. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -15734,7 +15115,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Session has already been committed; call POST /api/sessions/{id}/reload to return to pre-setup. */
+            /** @description No case has been loaded into this session yet. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -15810,7 +15191,7 @@ export interface operations {
     listJobs: {
         parameters: {
             query?: {
-                kind?: ("pflow" | "tds-batch" | "tds-stream" | "eig" | "cpf" | "cpf-qv" | "se" | "se-measurements" | "sweep" | "analysis" | "snapshot-save" | "snapshot-restore" | "snapshot-delete" | "bundle-export" | "bundle-import" | "case-load" | "case-reload" | "case-save" | "element-add" | "element-edit" | "element-delete" | "element-undo" | "element-redo" | "disturbance-commit" | "pmu-add" | "pmu-delete" | "profile-upload" | "profile-add" | "profile-delete" | "clone-init" | "clone-edit" | "clone-undo" | "clone-redo" | "clone-save-as" | "clone-reset") | null;
+                kind?: ("pflow" | "tds-batch" | "tds-stream" | "eig" | "cpf" | "cpf-qv" | "se" | "se-measurements" | "sweep" | "analysis" | "snapshot-save" | "snapshot-restore" | "snapshot-delete" | "bundle-export" | "bundle-import" | "case-load" | "case-reload" | "case-save" | "element-add" | "element-edit" | "element-delete" | "element-undo" | "element-redo" | "disturbance-commit" | "pmu-add" | "pmu-delete" | "profile-upload" | "profile-add" | "profile-delete") | null;
                 /** @description Optional lifecycle-state filter (pending/running/done/failed/cancelled). */
                 status?: ("pending" | "running" | "done" | "failed" | "cancelled") | null;
             };
