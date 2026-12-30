@@ -161,4 +161,4 @@ def test_a_batch_run_refused_for_a_busy_session_names_the_job_that_holds_it() ->
 
     assert refused.value.current_job is not None
     assert refused.value.current_job.id == pflow
-    assert f"in-flight pflow operation (job {pflow})" in str(refused.value)
+    assert f"busy with pflow (job {pflow})" in str(refused.value)

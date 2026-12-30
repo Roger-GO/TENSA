@@ -99,7 +99,7 @@ def test_the_stamps_of_a_failed_job_stay_ordered_when_it_is_not_coalesced() -> N
 def test_a_busy_refusal_does_not_name_the_job_it_refuses() -> None:
     """A route's job is running before it asks for the session, so it is the
     newest job in flight when the session is found held, and the gate named it:
-    "busy with an in-flight clone-edit operation (job <its own id>)"."""
+    "busy with clone-edit (job <its own id>)"."""
     from tensa.api._run_as_job import busy_with_another
     from tensa.core.errors import SessionBusyError
 
@@ -109,7 +109,7 @@ def test_a_busy_refusal_does_not_name_the_job_it_refuses() -> None:
     own = mgr.registry.register_job(kind="clone-edit", can_cancel=False)
     mgr.registry.mark_running(own)
     gate_said = SessionBusyError(current_job=mgr.registry.get_job(own))
-    assert f"clone-edit operation (job {own})" in str(gate_said)
+    assert f"clone-edit (job {own})" in str(gate_said)
 
     corrected = busy_with_another(gate_said, mgr, "s1", own)
 
