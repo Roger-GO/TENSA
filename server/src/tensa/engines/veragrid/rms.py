@@ -33,6 +33,10 @@ _CLEARING_STEPS = 12
 _CLEARING_DT = 1e-6
 
 
+#: An eigenvalue over this, in 1/s, is an infinite one that rounding made finite.
+_INFINITE = 1.0e9
+
+
 def attach_rms(grid: Any, load_model: str) -> list[str]:
     """Attach every RMS model VeraGrid needs and return what was changed.
 
@@ -241,8 +245,15 @@ def run_eig(grid: Any, keys: KeyMap, *, load_model: str) -> dict[str, Any]:
     # VeraGrid's dense solver can use a generalized eigenproblem internally.
     # Its returned state matrix alone is not sufficient to reproduce that
     # decomposition, so keep the solver's paired eigenvalues and factors.
-    values = [complex(value) for value in driver.results.eigenvalues]
-    factors = np.asarray(driver.results.participation_factors, dtype=float).T.tolist()
+    names = [str(name) for name in driver.results.stat_vars_array]
+    solved = np.asarray(driver.results.eigenvalues, dtype=complex)
+    # With a model that takes the derivative of an algebraic variable, such as EXDC2, the
+    # generalized problem has every variable in it: the states come first, and an algebraic
+    # equation gives an infinite eigenvalue, which is no mode.
+    modal = np.isfinite(solved) & (np.abs(solved) < _INFINITE)
+    values = [complex(value) for value in solved[modal]]
+    shares = np.asarray(driver.results.participation_factors, dtype=float)
+    factors = shares[: len(names), modal].T.tolist()
     modes = [_settle_axis(_settle_zero(value, 1e-6)) for value in values]
     notes.append(
         "Eigenvalues and participation factors come from VeraGrid's paired "
@@ -253,9 +264,9 @@ def run_eig(grid: Any, keys: KeyMap, *, load_model: str) -> dict[str, Any]:
         "damping_ratios": [_compute_damping_ratio(z) for z in modes],
         "frequencies_hz": [_compute_frequency_hz(z) for z in modes],
         "mode_count": len(modes),
-        "state_count": len(modes),
+        "state_count": len(names),
         "participation_factors": factors,
-        "state_names": [str(name) for name in driver.results.stat_vars_array],
+        "state_names": names,
         "load_model": load_model,
         "notes": notes,
     }

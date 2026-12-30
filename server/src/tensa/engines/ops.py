@@ -150,6 +150,15 @@ ENGINE_OPS: dict[str, frozenset[str]] = {
 }
 
 
+#: What an engine is called in a sentence for a user.
+ENGINE_LABELS: dict[str, str] = {
+    "andes": "ANDES",
+    "sienna": "Sienna",
+    "pandapower": "pandapower",
+    "veragrid": "VeraGrid",
+}
+
+
 def engines_with_op(op: str) -> list[str]:
     """The engine names whose set holds ``op``, in ``ENGINE_NAMES`` order."""
     return [name for name in ENGINE_NAMES if op in ENGINE_OPS[name]]

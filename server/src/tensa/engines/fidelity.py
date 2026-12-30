@@ -256,6 +256,51 @@ def fidelity_entries(
     return entries
 
 
+def _units(entries: list[Mapping[str, Any]]) -> str:
+    """The generators of some entries, cut where a large case has many."""
+    keys = list(dict.fromkeys(str(entry["key"]).split("/", 1)[0] for entry in entries))
+    more = f" and {len(keys) - 8} more" if len(keys) > 8 else ""
+    return ", ".join(keys[:8]) + more
+
+
+def model_notes(
+    engine_label: str, entries: list[Mapping[str, Any]], *, linear: bool = False
+) -> list[str]:
+    """What the fidelity entries of a case mean for an answer, as sentences for a user.
+
+    With ``linear`` the answer is an eigenvalue analysis, and a difference that only a
+    large movement shows is left out.
+    """
+    notes: list[str] = []
+    dropped: dict[str, list[Mapping[str, Any]]] = {}
+    known: dict[str, list[Mapping[str, Any]]] = {}
+    unverified: dict[str, list[Mapping[str, Any]]] = {}
+    for entry in entries:
+        state = str(entry["state"])
+        if state == UNSUPPORTED:
+            dropped.setdefault(str(entry["model"]), []).append(entry)
+        elif state == UNVERIFIED:
+            unverified.setdefault(str(entry["model"]), []).append(entry)
+        elif state.startswith(KNOWN_DIFFERENCE_PREFIX):
+            known.setdefault(state[len(KNOWN_DIFFERENCE_PREFIX) :], []).append(entry)
+    if dropped:
+        what = "; ".join(f"{model} of {_units(rows)}" for model, rows in sorted(dropped.items()))
+        notes.append(f"{engine_label} ran without these models, which it does not have: {what}.")
+    for difference in KNOWN_DIFFERENCES:
+        rows = known.get(difference.id)
+        if rows and (difference.small_signal or not linear):
+            notes.append(
+                f"{difference.model} is not the same model in every engine: {difference.summary} "
+                f"The case has it on {_units(rows)}."
+            )
+    if unverified:
+        notes.append(
+            f"These models of {engine_label} have not been compared with those of another "
+            f"engine: {', '.join(sorted(unverified))}."
+        )
+    return notes
+
+
 def models_map(engine: str) -> dict[str, str]:
     """The ``models`` block of the capabilities of one engine (spec section 7):
     every model of ``COMMON_MODELS`` mapped to its state for that engine, by

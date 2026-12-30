@@ -96,6 +96,7 @@ function ComparisonPart({
   const allCount =
     valueRows(comparison).length + comparison.series.length + comparison.eigenvalues.length;
   const agreement = showAll ? null : nothingOutside(comparison);
+  const modelNotes = comparison.model_notes ?? [];
   const unmatched: string[] = [];
   const sides = [
     comparison.power_flow?.unmatched,
@@ -130,6 +131,19 @@ function ComparisonPart({
       <h3 className="text-foreground text-xs font-semibold">
         {other} compared with {base}
       </h3>
+      {modelNotes.length > 0 ? (
+        <div
+          data-testid={`analysis-difference-models-${comparison.engine}`}
+          className="text-foreground text-xs"
+        >
+          <p>What the two do not model alike, which shows in the differences:</p>
+          <ul className="list-disc pl-5">
+            {modelNotes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {agreement !== null ? (
         <p
           data-testid={`analysis-difference-none-${comparison.engine}`}
@@ -214,6 +228,7 @@ function ComparisonPart({
               minWidth: 88,
               numeric: true,
               accessor: (row) => row.index_ref,
+              format: String,
             },
             {
               key: 'otherMode',
@@ -221,6 +236,7 @@ function ComparisonPart({
               minWidth: 88,
               numeric: true,
               accessor: (row) => row.index_new,
+              format: String,
             },
             {
               key: 'baseFrequency',

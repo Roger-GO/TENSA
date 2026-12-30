@@ -12,7 +12,7 @@ import asyncio
 import math
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol, cast
 
@@ -38,7 +38,8 @@ from tensa.engines.exchange_names import (
     renamed,
     reversed_names,
 )
-from tensa.engines.ops import HOME_ENGINES
+from tensa.engines.fidelity import model_notes
+from tensa.engines.ops import ENGINE_LABELS, HOME_ENGINES, engines_with_op
 from tensa.engines.results_doc import (
     EngineBlock,
     ResultsDocError,
@@ -78,6 +79,8 @@ class EngineAnalysisOutcome:
     document: ResultsDocument | None
     problem: dict[str, Any] | None
     notes: list[str]
+    #: What of the notes is about the engine's models of the case, for a comparison.
+    model_notes: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -909,6 +912,18 @@ async def _document_for_run(
     return study_document(payload, engine=block, study=study), notes
 
 
+async def _model_notes(
+    manager: SessionManager, engine: str, request: AnalysisRequestLike, side: Any
+) -> list[str]:
+    """What the engine models otherwise than the case has it, or not at all."""
+    if request.routine not in ("eig", "tds") or engine not in engines_with_op("fidelity"):
+        return []
+    entries = await _invoke(manager, side.session_id, "fidelity", {})
+    said = model_notes(ENGINE_LABELS[engine], entries, linear=request.routine == "eig")
+    back = reversed_names(side.names)
+    return [renamed(note, back) for note in said] if back else said
+
+
 def _problem(exc: Exception) -> dict[str, Any]:
     """Turn one engine's failure into the problem document of its outcome."""
     if isinstance(exc, WorkerError):
@@ -976,6 +991,7 @@ async def run_on_engine(
     """
     started = time.monotonic()
     notes: list[str] = []
+    models: list[str] = []
     side: Any = None
     spends_system = engine == "andes" and request.routine in ("eig", "tds")
     document: ResultsDocument | None = None
@@ -993,7 +1009,8 @@ async def run_on_engine(
                 notes.extend(await load_side_case(manager, home_id, engine, request, exchange, side))
                 document, said = await _document_for_run(manager, engine, request, exchange, side)
                 document, said = _as_the_case_names_it(document, said, side.names)
-                notes.extend(said)
+                models = await _model_notes(manager, engine, request, side)
+                notes.extend([*said, *models])
             finally:
                 if spends_system:
                     side.loaded = None
@@ -1017,6 +1034,7 @@ async def run_on_engine(
         document=document,
         problem=problem,
         notes=list(dict.fromkeys(notes)),
+        model_notes=models,
     )
 
 

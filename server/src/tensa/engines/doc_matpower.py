@@ -21,6 +21,10 @@ from tensa.engines.case_doc import (
 from tensa.engines.doc_raw import format_defaults, voltage_limits
 from tensa.engines.file_numbers import numbered_for_files, numbering_notes
 
+MATPOWER_HOLDS_NO_EVENTS = (
+    "A MATPOWER case holds no time-domain events; the case events are not written."
+)
+
 
 def _number(value: float | int) -> str:
     """A number that Python and MATLAB read back as the same double."""
@@ -222,7 +226,7 @@ def write_matpower_document(
     if document.dynamics:
         notes.append("A MATPOWER case holds no dynamic models; the dynamics are not written.")
     if document.events:
-        notes.append("A MATPOWER case holds no time-domain events; the case events are not written.")
+        notes.append(MATPOWER_HOLDS_NO_EVENTS)
     if document.series is not None:
         notes.append("A MATPOWER case holds no time series profiles; the series are not written.")
     path.write_text("\n".join(output) + "\n", encoding="utf-8", newline="\n")

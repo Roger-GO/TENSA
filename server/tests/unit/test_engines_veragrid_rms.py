@@ -652,6 +652,14 @@ def test_kundur_with_every_control_has_andes_modes(tmp_path: Path) -> None:
         if mode.imag > 3.0:
             nearest = min(ours, key=lambda z: abs(z - mode))
             assert abs(nearest - mode) < 0.05, (mode, nearest)
+    # Its exciter makes VeraGrid solve for every variable, whose algebraic equations have
+    # infinite eigenvalues. Those are no modes.
+    states = len(answer["state_names"])
+    assert np.isfinite(ours).all()
+    assert len(ours) == len(_andes_modes(exchange)) == states == answer["mode_count"]
+    factors = np.array(answer["participation_factors"])
+    assert factors.shape == (states, states)
+    assert factors.sum(axis=1) == pytest.approx(np.ones(states), abs=1e-6)
 
 
 @pytest.mark.parametrize("name", ["5bus/pjm5bus.xlsx", "smib/SMIB.xlsx"])

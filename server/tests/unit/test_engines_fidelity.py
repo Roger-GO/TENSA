@@ -17,6 +17,7 @@ from tensa.engines.fidelity import (
     fidelity_entries,
     load_audited_models,
     load_known_differences,
+    model_notes,
     model_state,
     models_map,
 )
@@ -250,3 +251,20 @@ def test_common_models_matches_the_matrix() -> None:
         }
     ) == COMMON_MODELS
     assert len(COMMON_MODELS) == 14
+
+
+def test_the_entries_of_a_case_are_said_to_the_user() -> None:
+    rows = [{"model": "TGOV1", "bus": bus, "id": "1"} for bus in range(1, 11)]
+    entries = fidelity_entries(
+        "sienna",
+        [*rows, {"model": "EXST1", "bus": 1, "id": "1"}, {"model": "GENROU", "bus": 1, "id": "1"}],
+        [{"model": "EXDC2", "bus": 2, "id": "1", "reason": "no such model"}],
+    )
+    dropped, *known = model_notes("Sienna", entries)
+    assert dropped == "Sienna ran without these models, which it does not have: EXDC2 of gen:2-1."
+    assert [note.split(" ", 1)[0] for note in known] == ["TGOV1", "EXST1"]
+    assert "a torque of P_m / omega" in known[0]
+    assert known[0].endswith("gen:10-1, gen:2-1, gen:3-1, gen:4-1, gen:5-1, gen:6-1, gen:7-1 and 2 more.")
+    # What only a large movement shows is no matter for the modes.
+    assert not any("EXST1" in note for note in model_notes("Sienna", entries, linear=True))
+    assert model_notes("ANDES", []) == []
