@@ -58,7 +58,7 @@ from tensa.engines.case_doc import (
     ZipFractions,
     validate_case_document,
 )
-from tensa.engines.language import kinds, kinds_in
+from tensa.engines.language import kinds, kinds_in, unit_text
 from tensa.engines.op_series import CaseSeries, SeriesProfile
 from tensa.engines.study_doc import Disturbance
 
@@ -482,27 +482,6 @@ _SYSTEM_COLUMNS: Final = (
             help="The SHA-256 digest of each source file, in the same order."),
 )
 
-_UNIT_WORDS: Final = {
-    "pu": "p.u.", "p.u": "p.u.", "p.u.": "p.u.", "sec": "s", "second": "s", "seconds": "s",
-    "deg.": "deg", "degree": "deg", "radian": "rad", "int": "", "float": "", "boolean": "",
-    "kWs/KVA": "kWs/kVA",
-}
-
-
-def _parameter_unit(item: Mapping[str, Any]) -> str | None:
-    """The unit of a catalogue parameter as a header shows it, the machine base included."""
-    raw = str(item.get("unit") or "").strip()
-    unit = _UNIT_WORDS.get(raw, raw)
-    machine = bool(item.get("per_unit_of")) or bool(re.search(r"\((mach|gen) base\)", unit))
-    unit = re.sub(r"\s*\((mach|gen) base\)", "", unit)
-    unit = re.sub(r"\s*\(sys\)", ", system base", unit)
-    unit = re.sub(r"\s*\(([^()]*)\)", r" \1", re.sub(r"^p\.?u\b\.?", "p.u.", unit))
-    unit = re.sub(r"/sec\b", "/s", unit).rstrip(".") if not unit.endswith("p.u.") else unit
-    if machine:
-        unit = f"{unit}, machine base" if unit else "machine base"
-    return unit or None
-
-
 def _parameter_column(name: str, item: Mapping[str, Any]) -> _Column:
     """The column of one parameter of the catalogue."""
     needed = bool(item.get("required"))
@@ -519,7 +498,7 @@ def _parameter_column(name: str, item: Mapping[str, Any]) -> _Column:
         return _Column(name, f"Connected to: {name}", "bus" if to_bus else "ref", into="refs",
                        help=text, needed=needed, aliases=(name,))
     if item.get("per_unit_of"):
-        text += f" On the base of the machine ({item['per_unit_of']})."
+        text += f" Per unit of: {item['per_unit_of']}."
     default = item.get("default")
     if default is not None and default != "":
         text += f" The default of the engines is {default}."
@@ -528,7 +507,7 @@ def _parameter_column(name: str, item: Mapping[str, Any]) -> _Column:
         text += " Several values are written as 1; 2; 3."
     if item["type"] == "flag":
         text += " 1 for on, 0 for off."
-    return _Column(name, name, forms[item["type"]], _parameter_unit(item), "params", text,
+    return _Column(name, name, forms[item["type"]], unit_text(item), "params", text,
                    needed=needed, texts_too=True)
 
 

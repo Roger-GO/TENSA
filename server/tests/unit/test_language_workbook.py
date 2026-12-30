@@ -362,7 +362,7 @@ def test_the_sheets_read_as_the_design_says(tmp_path: Path) -> None:
     assert [row["Cost values"] for row in costs] == ["0.11; 5; 150", "0, 0; 100, 2500.5", None]
     machine = _cells(path, "GENROU")[0]
     assert machine["Connected to: bus"] == 1 and machine["Connected to: gen"] == "gen:1-1"
-    assert machine["xd (machine base)"] == 1.8 and machine["xq (machine base)"] is None
+    assert machine["xd (p.u., machine base)"] == 1.8 and machine["xq (p.u., machine base)"] is None
     assert [_cells(path, "AC11C")[0][f"Constant {i}"] for i in (1, 2, 3)] == [0.02, "A", 7]
     profiles = _cells(path, "Load profiles")
     assert [row["All loads (every 3600 s)"] for row in profiles] == [1, 0.9, 0.8]
@@ -481,13 +481,13 @@ def test_two_parameters_that_differ_by_case_are_told_apart(tmp_path: Path) -> No
 
     def change(book: Any) -> None:
         sheet = book["AC8B"]
-        sheet.cell(row=1, column=_column(sheet, "kD"), value="Kd")
+        sheet.cell(row=1, column=_column(sheet, "kD (p.u. s)"), value="Kd")
 
     _edit(path, change)
     with pytest.raises(WorkbookError) as caught:
         read_workbook(path)
     [problem] = caught.value.problems
-    assert problem.sheet == "AC8B" and problem.column == "Kd" and "kD or KD" in problem.right
+    assert problem.sheet == "AC8B" and problem.column == "Kd" and "kD (p.u. s) or KD (p.u.)" in problem.right
 
 
 def test_what_tensa_does_not_know_is_kept_said_once_and_written_back(tmp_path: Path) -> None:
