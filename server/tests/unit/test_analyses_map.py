@@ -11,6 +11,7 @@ import pytest
 from tensa.api.analysis_runs import (
     _sienna_opf_wire,
     _why_no_power_flow,
+    _without_factors,
     case_files,
     finite_json,
     operation_args,
@@ -20,6 +21,7 @@ from tensa.api.analysis_runs import (
 from tensa.core.errors import ElementValidationError
 from tensa.core.pflow_options import METHODS
 from tensa.engines.analyses import ANALYSES, ENGINE_OPTIONS
+from tensa.engines.results_doc import EngineBlock, matrix_document
 
 
 def test_every_non_study_table_row_has_an_operation() -> None:
@@ -79,6 +81,21 @@ def test_a_power_flow_without_a_solution_says_why() -> None:
         "The sweep did not converge. It is made for radial networks."
     )
     assert "did not converge after 26 iterations" in _why_no_power_flow({"notes": []}, wire)
+    # Sienna keeps no count, which is no count of 0.
+    assert "did not converge. More" in _why_no_power_flow({}, {**wire, "iterations": 0})
+
+
+def test_an_outage_without_factors_is_named() -> None:
+    axis = [{"from": 1, "to": 2, "keys": ["branch:1-2-1"]}, {"from": 2, "to": 3, "keys": ["branch:2-3-1"]}]
+    answer = {
+        "kind": "lodf", "n_rows": 2, "n_cols": 2, "complex": False, "base_mva": 100.0,
+        "rows": axis, "cols": axis, "values": [[-1.0, None], [0.0, None]],
+    }
+    block = EngineBlock(name="pandapower", versions={})
+    (note,) = _without_factors(matrix_document(answer, engine=block, study=None))
+    assert note == "The loss of each of these splits the network, so it has no factors: branch:2-3-1."
+    answer["values"] = [[-1.0, 0.0], [0.0, -1.0]]
+    assert _without_factors(matrix_document(answer, engine=block, study=None)) == []
 
 
 def test_andes_gets_no_more_iterations_than_it_takes() -> None:

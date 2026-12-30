@@ -210,6 +210,59 @@ end
         end
     end
 
+    @testset "a phase shift is no part of the shift and outage factors" begin
+        # The line 1-3 made a phase shifter of the same reactance: the factors stay those of
+        # the triangle. Read off the admittance matrix, its susceptance would be 1 / cos(0.5)
+        # of its own.
+        sys = deepcopy(s.sys)
+        before = Dict{String, Matrix{Float64}}()
+        for kind in ("ptdf", "lodf")
+            file = joinpath(dir, "before-$(kind).bin")
+            TensaSiennaNet.network_matrix_json(s; kind = kind, file = file)
+            before[kind] = read_matrix(file, 3, 3)
+        end
+        old = only(PSY.get_components(br -> minmax(TensaSienna._arc_numbers(br)...) == (1, 3), PSY.Line, sys))
+        name, arc = PSY.get_name(old), PSY.get_arc(old)
+        PSY.remove_component!(sys, old)
+        PSY.add_component!(sys, PSY.PhaseShiftingTransformer(;
+            name = name, available = true, active_power_flow = 0.0, reactive_power_flow = 0.0,
+            arc = arc, r = 0.0, x = 0.1, primary_shunt = 0.0im, tap = 1.0, α = 0.5,
+            rating = 1.0, base_power = 100.0,
+        ))
+        shifted = TensaSienna.Session(
+            sys, "built", nothing, Dict{String, Any}[], Dict{String, Any}[],
+            String[], Int[], Dict{String, Any}[], Dict{String, Any}[],
+            mktempdir(), false, Dict{Int, Tuple{Float64, Float64}}(),
+        )
+        for kind in ("ptdf", "lodf")
+            file = joinpath(dir, "shifted-$(kind).bin")
+            TensaSiennaNet.network_matrix_json(shifted; kind = kind, file = file)
+            @test maximum(abs, read_matrix(file, 3, 3) - before[kind]) <= 1e-6
+        end
+        # A second circuit beside 1-3 with another r / x: the susceptances 1 / x add up.
+        beside(r) = (r = r, x = 0.2)
+        factors = map((0.0, 0.1)) do r
+            twice = deepcopy(sys)
+            first_one = only(PSY.get_components(PSY.PhaseShiftingTransformer, twice))
+            PSY.set_α!(first_one, 0.0)
+            PSY.add_component!(twice, PSY.Line(;
+                name = "1-3-i_2", available = true, active_power_flow = 0.0,
+                reactive_power_flow = 0.0, arc = PSY.get_arc(first_one), beside(r)...,
+                b = (from = 0.0, to = 0.0), rating = 0.0, angle_limits = (min = -1.0, max = 1.0),
+            ))
+            two = TensaSienna.Session(
+                twice, "built", nothing, Dict{String, Any}[], Dict{String, Any}[],
+                String[], Int[], Dict{String, Any}[], Dict{String, Any}[],
+                mktempdir(), false, Dict{Int, Tuple{Float64, Float64}}(),
+            )
+            file = joinpath(dir, "twice.bin")
+            TensaSiennaNet.network_matrix_json(two; kind = "ptdf", file = file)
+            read_matrix(file, 3, 3)
+        end
+        @test maximum(abs, factors[1] - factors[2]) <= 1e-6
+        @test PSY.get_α(only(PSY.get_components(PSY.PhaseShiftingTransformer, sys))) == 0.5
+    end
+
     @testset "unknown kind" begin
         err = try
             TensaSiennaNet.network_matrix_json(s; kind = "modf", file = joinpath(dir, "x.bin"))

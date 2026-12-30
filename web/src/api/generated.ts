@@ -7081,14 +7081,19 @@ export interface components {
             distributed_slack: boolean;
             /**
              * Values
-             * @description The matrix, row by row, for ptdf, lodf and incidence; absent for ybus.
+             * @description The matrix, row by row, for ptdf, lodf and incidence; absent for ybus. Null where an outage has no factor.
              */
-            values?: number[][] | null;
+            values?: (number | null)[][] | null;
             /**
              * Entries
              * @description The nonzero entries for ybus; absent for the dense kinds.
              */
             entries?: components["schemas"]["NetworkMatrixEntrySchema"][] | null;
+            /**
+             * Notes
+             * @description What to know of the values, such as the circuits that share a row.
+             */
+            notes?: string[];
         };
         /**
          * NotComparableOut

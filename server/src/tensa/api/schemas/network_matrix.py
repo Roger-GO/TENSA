@@ -58,11 +58,16 @@ class NetworkMatrixResponse(BaseModel):
         description="Keys of the reference buses the matrix was built against; absent for ybus.",
     )
     distributed_slack: bool = Field(description="Always false; no distributed slack is applied.")
-    values: list[list[float]] | None = Field(
+    values: list[list[float | None]] | None = Field(
         default=None,
-        description="The matrix, row by row, for ptdf, lodf and incidence; absent for ybus.",
+        description="The matrix, row by row, for ptdf, lodf and incidence; absent for ybus. "
+        "Null where an outage has no factor.",
     )
     entries: list[NetworkMatrixEntrySchema] | None = Field(
         default=None,
         description="The nonzero entries for ybus; absent for the dense kinds.",
+    )
+    notes: list[str] = Field(
+        default_factory=list,
+        description="What to know of the values, such as the circuits that share a row.",
     )

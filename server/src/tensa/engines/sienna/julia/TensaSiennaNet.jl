@@ -60,6 +60,38 @@ function _write_triplets(file::AbstractString, matrix)
     return length(cells)
 end
 
+# The branches with a resistance of their own.
+const RESISTIVE = Union{PSY.Line, PSY.MonitoredLine, PSY.TwoWindingTransformer}
+
+# PowerNetworkMatrices takes the susceptance of a branch out of the admittance matrix. A shift
+# turns the entry between the two buses, and 1 / (x * ratio * cos(shift)) comes out of it; of
+# circuits in parallel with unlike r / x it comes out as that of their complex sum. In the
+# equations of a DC power flow neither the shift nor the resistance is part of it, so both are
+# taken off a copy.
+function _reactances_alone!(copy)
+    for br in PSY.get_components(PSY.PhaseShiftingTransformer, copy)
+        PSY.set_α!(br, 0.0)
+    end
+    for br in PSY.get_components(RESISTIVE, copy)
+        br.r = 0.0
+    end
+    return copy
+end
+
+# Whether the shift or the resistance of a branch would change a factor.
+function _needs_reactances_alone(sys)
+    pairs = [
+        minmax(TS._arc_numbers(br)...) for br in PSY.get_components(RESISTIVE, sys) if
+        PSY.get_available(br)
+    ]
+    return !allunique(pairs) ||
+           any(br -> PSY.get_α(br) != 0.0, PSY.get_components(PSY.PhaseShiftingTransformer, sys))
+end
+
+# The System the shift and outage factors are worked out from: the session's own where that
+# gives them.
+_for_factors(sys) = _needs_reactances_alone(sys) ? _reactances_alone!(deepcopy(sys)) : sys
+
 """
     network_matrix_json(s::TS.Session; kind, file) -> String
 
@@ -78,7 +110,7 @@ function network_matrix_json(s::TS.Session; kind::AbstractString, file::Abstract
     base = basename(String(file))
     n_entries = nothing
     if kind == "ptdf"
-        m = PNM.PTDF(s.sys)
+        m = PNM.PTDF(_for_factors(s.sys))
         data = PNM.get_ptdf_data(m)
         _write_matrix(String(file), data)
         rows = [_arc_entry(a) for a in PNM.get_arc_axis(m)]
@@ -87,7 +119,7 @@ function network_matrix_json(s::TS.Session; kind::AbstractString, file::Abstract
         complex = false
         files = Any[base]
     elseif kind == "lodf"
-        m = PNM.LODF(s.sys)
+        m = PNM.LODF(_for_factors(s.sys))
         data = PNM.get_lodf_data(m)
         _write_matrix(String(file), data)
         rows = [_arc_entry(a) for a in PNM.get_arc_axis(m)]
@@ -142,6 +174,48 @@ function _dc_solver(method::AbstractString)
     throw(ArgumentError("unknown DC power flow method: $(method); the methods are dc and ptdf-dc"))
 end
 
+# A load on `bus` of the copy `sys`, in per unit on the system base.
+function _add_draw!(sys, name::AbstractString, bus, p_pu::Float64)
+    base_mva = PSY.get_base_power(sys)
+    PSY.add_component!(sys, PSY.PowerLoad(;
+        name = name, available = true, bus = bus, active_power = p_pu, reactive_power = 0.0,
+        base_power = base_mva, max_active_power = abs(p_pu), max_reactive_power = 0.0,
+    ))
+    return nothing
+end
+
+# PowerFlows' DC power flow has no phase shift and no conductance of a shunt. The flow of a
+# branch is b * (angle_from - angle_to - shift): the part b * shift is put on the copy as
+# what its two buses draw, and is taken off the flow of the branch again. A shunt draws its
+# conductance at 1 pu. The answer is the part of each shifter in MW, by name, and what was
+# added to the load of each bus for the shifters.
+function _add_shifts_and_shunts!(sys)
+    base_mva = PSY.get_base_power(sys)
+    part_of = Dict{String, Float64}()
+    drawn = Dict{Int, Float64}()
+    PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
+        for br in collect(PSY.get_components(PSY.TwoWindingTransformer, sys))
+            PSY.get_available(br) && TS._shift(br) != 0.0 || continue
+            part = PSY.get_series_susceptance(br) * TS._shift(br)
+            name = PSY.get_name(br)
+            arc = PSY.get_arc(br)
+            for (bus, p) in ((PSY.get_from(arc), -part), (PSY.get_to(arc), part))
+                n = PSY.get_number(bus)
+                _add_draw!(sys, "shift-$(name)-at-$(n)", bus, p)
+                drawn[n] = get(drawn, n, 0.0) + p * base_mva
+            end
+            part_of[name] = part * base_mva
+        end
+        for T in (PSY.FixedAdmittance, PSY.SwitchedAdmittance)
+            for c in collect(PSY.get_components(T, sys))
+                g = PSY.get_available(c) ? real(PSY.get_Y(c)) : 0.0
+                g == 0.0 || _add_draw!(sys, "shunt-$(PSY.get_name(c))", PSY.get_bus(c), g)
+            end
+        end
+    end
+    return part_of, drawn
+end
+
 """
     dc_pflow_json(s::TS.Session; method) -> String
 
@@ -150,7 +224,8 @@ Solve the DC power flow of the loaded case with PowerFlows' `solve_power_flow`
 deep copy of the session's System, which stays untouched, and answer the
 shape `pflow_json` answers with these differences: every reactive power is
 `null`, every bus voltage magnitude is 1.0, which is what a DC power flow
-takes it to be (a setpoint has no part in it), and
+takes it to be (a setpoint has no part in it), a phase shifter has its angle and a
+shunt draws its conductance (`_add_shifts_and_shunts!`), and
 a field `method` names the method. `tolerance` and `max_iterations` are
 `null`: a DC power flow has neither. What PowerFlows logs at warning level
 and above comes back as `notes`, not printed. Throws an `ArgumentError` for a
@@ -177,6 +252,11 @@ function dc_pflow_json(s::TS.Session; method::AbstractString)::String
     # with a reference each are reported against 0.
     shift = length(ref_angles) == 1 ? ref_angles[1] : 0.0
 
+    # The loads of the case, before those the copy is given for its shifters and shunts.
+    case_loads = [c for c in PSY.get_components(PSY.StaticInjection, sys) if TS._is_load(c)]
+    shift_part, shift_drawn = _add_shifts_and_shunts!(sys)
+    _reactances_alone!(sys)
+
     logger = TS._NoteLogger()
     solved = Logging.with_logger(logger) do
         PF.solve_power_flow(solver, sys, PF.FlowReporting.BRANCH_FLOWS)
@@ -198,7 +278,7 @@ function dc_pflow_json(s::TS.Session; method::AbstractString)::String
     for row in eachrow(bus_results)
         n = Int(row[:bus_number])
         angle_of[n] = Float64(row[:θ]) + shift
-        p_load_of[n] = Float64(row[:P_load])
+        p_load_of[n] = Float64(row[:P_load]) - get(shift_drawn, n, 0.0)
     end
     # The active power each bus sends into the network, in MW: what its
     # generators make less what its loads draw.
@@ -206,8 +286,9 @@ function dc_pflow_json(s::TS.Session; method::AbstractString)::String
     for row in eachrow(flow_results)
         f = Int(row[:bus_from])
         t = Int(row[:bus_to])
-        net_out[f] = get(net_out, f, 0.0) + Float64(row[:P_from_to])
-        net_out[t] = get(net_out, t, 0.0) + Float64(row[:P_to_from])
+        part = get(shift_part, String(row[:flow_name]), 0.0)
+        net_out[f] = get(net_out, f, 0.0) + Float64(row[:P_from_to]) - part
+        net_out[t] = get(net_out, t, 0.0) + Float64(row[:P_to_from]) + part
     end
     p_gen_of = Dict{Int, Float64}(
         n => get(net_out, n, 0.0) + get(p_load_of, n, 0.0) for n in keys(p_load_of)
@@ -239,7 +320,7 @@ function dc_pflow_json(s::TS.Session; method::AbstractString)::String
         f, t = TS._arc_numbers(br)
         name = PSY.get_name(br)
         row = get(flow_by_name, name, nothing)
-        p_from = row === nothing ? 0.0 : Float64(row[:P_from_to])
+        p_from = row === nothing ? 0.0 : Float64(row[:P_from_to]) - get(shift_part, name, 0.0)
         push!(branches, (
             name = name,
             from = f,
@@ -285,8 +366,7 @@ function dc_pflow_json(s::TS.Session; method::AbstractString)::String
                 q_mvar = nothing,
             ))
         end
-        for c in PSY.get_components(PSY.StaticInjection, sys)
-            TS._is_load(c) || continue
+        for c in case_loads
             bus = PSY.get_bus(c)
             n = PSY.get_number(bus)
             p, _ = TS._load_pq(c, 1.0)

@@ -464,13 +464,31 @@ def _pflow_wire(payload: Any) -> dict[str, Any]:
     return _result_from_payload(dict(payload), run_id="analysis").model_dump(mode="json")
 
 
+def _without_factors(document: ResultsDocument) -> list[str]:
+    """What to say of the outages an outage factor matrix has null for."""
+    matrix = document.tables.matrix
+    if matrix is None or matrix.kind != "lodf" or not matrix.values:
+        return []
+    empty = [
+        key
+        for column, key in enumerate(matrix.col_keys)
+        if any(row[column] is None for row in matrix.values)
+    ]
+    if not empty:
+        return []
+    listed = ", ".join(empty[:5]) + (f" and {len(empty) - 5} more" if len(empty) > 5 else "")
+    return [f"The loss of each of these splits the network, so it has no factors: {listed}."]
+
+
 def _why_no_power_flow(payload: Any, wire: Mapping[str, Any]) -> str:
     """What to say of a power flow without a solution: the engine's own words where it has some."""
     said = payload.get("notes") if isinstance(payload, dict) else None
     if isinstance(said, list) and said:
         return " ".join(str(note) for note in said)
+    # An engine that keeps no count of its iterations gives none.
+    after = f" after {wire['iterations']} iterations" if wire["iterations"] else ""
     return (
-        f"The power flow did not converge after {wire['iterations']} iterations. More iterations, "
+        f"The power flow did not converge{after}. More iterations, "
         "another method or a case with less load may have a solution."
     )
 
@@ -929,7 +947,8 @@ async def _document_for_run(
     if request.routine == "short_circuit":
         return short_circuit_document(payload, engine=block, study=study), notes
     if request.routine == "matrices":
-        return matrix_document(payload, engine=block, study=study), notes
+        document = matrix_document(payload, engine=block, study=study)
+        return document, [*notes, *_without_factors(document)]
     return study_document(payload, engine=block, study=study), notes
 
 
