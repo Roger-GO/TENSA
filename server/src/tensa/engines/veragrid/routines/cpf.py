@@ -18,6 +18,10 @@ _METHOD = (
 
 # A reactive output this close to its limit, in MVAr, is at it and not past it.
 _Q_TOLERANCE_MVAR = 1.0e-6
+# A voltage has to be this far back across its set-point, in pu, for a unit to leave its limit.
+_V_TOLERANCE_PU = 1.0e-7
+# How often the units of one bus may leave a limit, so that no two paths can take turns for ever.
+_MOST_RELEASES = 3
 
 
 def _logger_errors(logger: Any) -> list[str]:
@@ -118,6 +122,16 @@ def _bus_limits(grid: Any, keys: KeyMap, reference_buses: set[int]) -> dict[int,
     return limits
 
 
+def _setpoints(grid: Any, keys: KeyMap) -> dict[int, float]:
+    """The voltage set-point of the units that hold a bus voltage, by the bus's place."""
+    place = {id(bus): i for i, bus in enumerate(grid.buses)}
+    return {
+        place[id(unit.bus)]: float(unit.Vset)
+        for unit in keys.generators.values()
+        if unit.active and unit.is_controlled
+    }
+
+
 def _reactive_demand(grid: Any, keys: KeyMap) -> tuple[Any, Any]:
     """The load of each bus less the units there that hold no voltage, and its growth, in MVAr."""
     place = {id(bus): i for i, bus in enumerate(grid.buses)}
@@ -200,6 +214,39 @@ def _first_past_limit(
     return None
 
 
+def _first_let_go(
+    path: _Path, holding: dict[int, tuple[str, float]], start: int
+) -> tuple[int, float, list[int]] | None:
+    """The first point where units at a limit would take their voltage up again, and where.
+
+    A unit at its highest output leaves it once the voltage is above its set-point, and one at
+    its lowest once the voltage is below.
+    """
+    for point in range(max(start, 1), len(path.loading)):
+        where = float(path.loading[point])
+        free: list[int] = []
+        for bus, (side, setpoint) in holding.items():
+            back = (path.voltage[:, bus] - setpoint) * (1.0 if side == "Qmax" else -1.0)
+            if back[point] <= _V_TOLERANCE_PU:
+                continue
+            free.append(bus)
+            if back[point - 1] <= 0.0:
+                share = -back[point - 1] / (back[point] - back[point - 1])
+                step = float(path.loading[point] - path.loading[point - 1])
+                where = min(where, float(path.loading[point - 1]) + share * step)
+        if free:
+            return point, where, free
+    return None
+
+
+def _let_go(grid: Any, keys: KeyMap, buses: list[int], units: set[str]) -> None:
+    """The units that held the voltage of ``buses`` hold it again."""
+    place = {id(bus): i for i, bus in enumerate(grid.buses)}
+    for key, unit in keys.generators.items():
+        if key in units and unit.active and place[id(unit.bus)] in buses:
+            unit.is_controlled = True
+
+
 def _hold_at_limit(grid: Any, keys: KeyMap, crossed: dict[int, str]) -> None:
     """Units past a limit stop holding the voltage and give the limit."""
     place = {id(bus): i for i, bus in enumerate(grid.buses)}
@@ -216,7 +263,8 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     A generator that reaches a reactive limit changes the network's equations. Each set of
     units at their limits is traced as a path of its own from the same base, so the loading
     factor means the same on every path, and the curve goes over from one to the next where a
-    unit reaches its limit. VeraGrid's own limit control in this study starts the increase
+    unit reaches its limit, or leaves it because the voltage is back across its set-point.
+    VeraGrid's own limit control in this study starts the increase
     again from the point of the switch and keeps the old base, which changes that meaning.
     """
     import VeraGridEngine as vg
@@ -227,6 +275,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     reference = {bus.number for bus in document.buses if bus.type == "ref"}
     for unit in keys.generators.values():
         unit.is_controlled = int(str(unit.bus.code)) in controlled
+    holders = {key for key, unit in keys.generators.items() if unit.is_controlled}
     direction = str(options["direction"])
     enforce = bool(options["enforce_q_limits"])
     bus_keys = _positions(grid.buses, keys.buses)
@@ -235,6 +284,8 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     voltage: list[Any] = []
     notes = list(state.notes)
     held: list[str] = []
+    let_go: list[str] = []
+    holding: dict[int, tuple[str, float]] = {}
     since = 0.0
     nose_found = False
     status = "nose reached"
@@ -263,10 +314,25 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             break
         begin = int(np.searchsorted(path.loading, since, side="right")) if loading else 0
         crossing = None
+        release = None
         if enforce:
             demand, growth = _reactive_demand(grid, keys)
             limits = _bus_limits(grid, keys, reference)
             crossing = _first_past_limit(path, demand, growth, limits, begin)
+            free = {
+                bus: at for bus, at in holding.items()
+                if let_go.count(bus_keys[bus]) < _MOST_RELEASES
+            }
+            release = _first_let_go(path, free, begin)
+        if release is not None and (crossing is None or release[1] < crossing[1]):
+            loading.extend(float(value) for value in path.loading[begin : release[0]])
+            voltage.extend(path.voltage[begin : release[0]])
+            since = release[1]
+            let_go.extend(bus_keys[bus] for bus in release[2])
+            _let_go(grid, keys, release[2], holders)
+            for bus in release[2]:
+                del holding[bus]
+            continue
         end = len(path.loading) if crossing is None else crossing[0]
         loading.extend(float(value) for value in path.loading[begin:end])
         voltage.extend(path.voltage[begin:end])
@@ -278,11 +344,19 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             break
         since = crossing[1]
         held.extend(bus_keys[bus] for bus in crossing[2])
+        setpoints = _setpoints(grid, keys)
+        holding.update({bus: (side, setpoints[bus]) for bus, side in crossing[2].items()})
         _hold_at_limit(grid, keys, crossing[2])
 
     if held:
         notes.append(
-            f"Units reached a reactive limit at {len(held)} buses on the way, first at {held[0]}."
+            f"Units reached a reactive limit at {len(set(held))} buses on the way, first at "
+            f"{held[0]}."
+        )
+    if let_go:
+        notes.append(
+            f"Units left their reactive limit again at {len(set(let_go))} buses on the way, first "
+            f"at {let_go[0]}, where the voltage came back to its set-point."
         )
     if enforce:
         notes.append("The reference bus has no reactive limit in this study.")

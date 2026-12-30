@@ -322,6 +322,12 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         built.document, options, lambda asked: network.values(truth, asked), network.supplied,
         engine="pandapower", quantities=(*BUS_QUANTITIES, *BRANCH_QUANTITIES),
     )
+    if any(row.type == "i_flow" for row in rows) and not all(
+        bus.vn_kv for bus in built.document.buses
+    ):
+        raise ElementValidationError(
+            "a measured current in kA needs the base voltage of every bus, and the case lacks some"
+        )
     if len(network.bus) < len(built.buses):
         notes.append(
             f"{len(built.buses) - len(network.bus)} buses are not supplied and have no estimate."

@@ -197,14 +197,10 @@ def test_a_dc_optimal_power_flow_of_a_matpower_case(client: TestClient, sid: str
 def test_an_ac_optimal_power_flow_of_a_matpower_case(
     client: TestClient, sid: str, engine: str
 ) -> None:
-    """PowerSimulations leaves the shunt at bus 9 out of an AC network, which costs
-    0.08 percent, and says so."""
+    """With the shunt at bus 9, which PowerSimulations' AC model has no place for of its own."""
     _open(client, sid, "case14.m")
     (outcome,) = _run(client, sid, "opf", [engine], options={"network_model": "ac"})["outcomes"]
-    tolerance = 1e-3 if engine == "sienna" else 1e-4
-    assert _opf(outcome)["objective_usd_h"] == pytest.approx(_CASE14_USD_H["ac"], rel=tolerance)
-    if engine == "sienna":
-        assert any("leaves bus shunts out" in note for note in outcome["notes"])
+    assert _opf(outcome)["objective_usd_h"] == pytest.approx(_CASE14_USD_H["ac"], rel=1e-5)
 
 
 @pytest.mark.parametrize("engine", ["sienna", "pandapower"])
@@ -227,15 +223,11 @@ def test_a_case_without_voltage_limits_takes_those_of_the_request(
     assert min(volts) >= 0.97 - 1e-6
     assert max(volts) == pytest.approx(1.02, abs=1e-5)
     assert any("no voltage limits for 14 of its 14 buses" in note for note in outcome["notes"])
-    if engine == "sienna":
-        # From 0.98 up the case has no solution without the shunt of bus 9, which
-        # PowerSimulations' AC model leaves out (pandapower finds none either once
-        # the shunt is gone, and one with it), and the refusal says so.
-        body["options"] = {**options, "v_min_pu": 0.98}
-        (outcome,) = client.post(f"/api/sessions/{sid}/analyses", json=body).json()["outcomes"]
-        assert outcome["ran"] is False
-        assert "leaves bus shunts out" in outcome["problem"]["detail"]
-        assert "bus 9" in outcome["problem"]["detail"]
+    # From 0.98 up the case has a solution only with the shunt of bus 9.
+    body["options"] = {**options, "v_min_pu": 0.98}
+    (outcome,) = client.post(f"/api/sessions/{sid}/analyses", json=body).json()["outcomes"]
+    assert outcome["ran"] is True, outcome["problem"]
+    assert min(row["v_pu"] for row in _opf(outcome)["buses"]) >= 0.98 - 1e-6
 
 
 def test_a_dc_power_flow_agrees_on_every_value(client: TestClient, sid: str) -> None:

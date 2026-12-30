@@ -220,6 +220,50 @@ end
         @test before == after
     end
 
+    @testset "a phase shifter has its angle and a shunt its conductance" begin
+        # The line 1-3 made a phase shifter of ratio 1.25 and a shift of 0.1 rad, with a shunt
+        # of 0.3 pu at bus 3. With b = 10, 10 and 8 (1-2, 2-3, 1-3), the balances of buses 2
+        # and 3 are 20 t2 - 10 t3 = 0.5 and -10 t2 + 18 t3 = -1.5 - 0.3 - 0.8.
+        sys = three_bus_system()
+        old = PSY.get_component(PSY.Line, sys, "1-3-i_1")
+        arc = PSY.get_arc(old)
+        PSY.remove_component!(sys, old)
+        PSY.add_component!(sys, PSY.PhaseShiftingTransformer(;
+            name = "1-3-i_1", available = true, active_power_flow = 0.0,
+            reactive_power_flow = 0.0, arc = arc, r = 0.0, x = 0.1, primary_shunt = 0.0im,
+            tap = 1.25, α = 0.1, rating = 1.0, base_power = 100.0,
+        ))
+        bus3 = PSY.get_component(PSY.ACBus, sys, "BUS3")
+        PSY.add_component!(sys, PSY.FixedAdmittance(;
+            name = "3-1", available = true, bus = bus3, Y = 0.3 + 0.5im,
+        ))
+        shifted = TensaSienna.Session(
+            sys, "built", nothing, Dict{String, Any}[], Dict{String, Any}[],
+            String[], Int[], Dict{String, Any}[], Dict{String, Any}[],
+            mktempdir(), false, Dict{Int, Tuple{Float64, Float64}}(),
+        )
+        t2, t3 = [20.0 -10.0; -10.0 18.0] \ [0.5, -2.6]
+        expected = Dict(
+            "1-2-i_1" => -1000.0 * t2, "2-3-i_1" => 1000.0 * (t2 - t3),
+            "1-3-i_1" => 800.0 * (-t3 - 0.1),
+        )
+        for method in ("dc", "ptdf-dc")
+            answer = JSON3.read(TensaSiennaNet.dc_pflow_json(shifted; method = method))
+            for row in answer[:branches]
+                @test abs(Float64(row[:p_from_mw]) - expected[String(row[:name])]) <= 1e-6
+                @test Float64(row[:p_to_mw]) == -Float64(row[:p_from_mw])
+            end
+            angles = Dict(Int(r[:number]) => Float64(r[:angle_rad]) - 0.3 for r in answer[:buses])
+            @test abs(angles[2] - t2) <= 1e-9 && abs(angles[3] - t3) <= 1e-9
+            # The reference unit gives the load and the shunt less what bus 2 gives, and the
+            # loads are those of the case.
+            gens = Dict(String(r[:name]) => Float64(r[:p_mw]) for r in answer[:generators])
+            @test abs(gens["generator-1-1"] - (150.0 + 30.0 - 50.0)) <= 1e-6
+            @test [Float64(r[:p_mw]) for r in answer[:loads]] == [150.0]
+        end
+        @test isempty(PSY.get_components(c -> startswith(PSY.get_name(c), "shift-"), PSY.PowerLoad, sys))
+    end
+
     @testset "unknown method" begin
         err = try
             TensaSiennaNet.dc_pflow_json(s; method = "qndf")

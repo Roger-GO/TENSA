@@ -10,7 +10,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from tensa.core.errors import NoCaseLoadedError
+from tensa.core.errors import ElementValidationError, NoCaseLoadedError
 from tensa.engines.case_doc import validate_case_document
 from tests._exchange import andes_power_flow, make_exchange
 
@@ -82,6 +82,27 @@ def test_off_nominal_transformer_keeps_tap_on_low_voltage_from_side(case_exchang
     assert net_row.hv_bus == transformer.from_bus
     assert net_row.vn_hv_kv == pytest.approx(from_vn * transformer.tap)
     assert net_row.vn_lv_kv == pytest.approx(to_vn)
+
+
+def test_a_case_without_base_voltages_has_the_same_power_flow(case_exchange: dict[str, Any]) -> None:
+    """MATPOWER's own IEEE cases give none. Per unit nothing depends on them; a current in kA
+    does, so a short circuit is refused."""
+    runtime, state = _loaded(case_exchange)
+    expected = _run(runtime, state, "run_pflow")
+    bare = copy.deepcopy(case_exchange)
+    for bus in bare["document"]["buses"]:
+        bus["vn_kv"] = None
+    for transformer in bare["document"]["transformers"]:
+        transformer["vn_from_kv"] = transformer["vn_to_kv"] = None
+    runtime, state = _loaded(bare)
+    answer = _run(runtime, state, "run_pflow")
+    assert answer["bus_voltages"] == pytest.approx(expected["bus_voltages"], abs=1e-9)
+    assert answer["bus_angles"] == pytest.approx(expected["bus_angles"], abs=1e-9)
+    for key, flow in expected["line_flows"].items():
+        assert answer["line_flows"][key]["q_to"] == pytest.approx(flow["q_to"], abs=1e-6)
+    assert any("gives no base voltage at bus:1, bus:2" in note for note in state.notes)
+    with pytest.raises(ElementValidationError, match="kA needs the base voltage of every bus"):
+        _run(runtime, state, "run_short_circuit", {"rated_power_factor": 0.9})
 
 
 def _bus_axis(axis: list[dict[str, Any]]) -> list[str]:

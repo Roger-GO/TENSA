@@ -198,6 +198,7 @@ def test_ieee14_real_engine(tmp_path_factory: pytest.TempPathFactory) -> None:
         state.load_case(
             Path(exchange["raw"]),
             addfiles=[Path(exchange["dyr"])] if exchange["dyr"] else None,
+            on_unsupported="drop",
         )
     except EngineUnavailableError as exc:
         pytest.skip(str(exc))

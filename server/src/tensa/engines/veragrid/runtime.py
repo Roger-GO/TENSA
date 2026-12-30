@@ -172,7 +172,7 @@ def _warm_up() -> None:
         grid.add_bus(first)
         grid.add_bus(second)
         grid.add_line(vg.Line(bus_from=first, bus_to=second, r=0.01, x=0.1, b=0.02, rate=100.0))
-        grid.add_generator(first, vg.Generator(name="warmup generator", P=50.0, Vset=1.0))
+        grid.add_generator(first, vg.Generator(name="warmup generator", P=50.0, vset=1.0))
         grid.add_load(second, vg.Load(name="warmup load", P=50.0, Q=10.0))
         vg.power_flow(grid)
     except Exception as exc:  # noqa: BLE001 - warm-up is best effort

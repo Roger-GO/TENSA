@@ -262,6 +262,8 @@ def test_run_eig_handler_echoes_load_model_and_notes(state: SiennaState) -> None
     )
 
     class _Double:
+        eig_notes = (SIENNA_EIG_NOTE,)
+
         def run_eig(self, load_model: str = "impedance") -> EigResult:
             seen.append(load_model)
             return result

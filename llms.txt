@@ -175,8 +175,8 @@ Dispatch:        POST /sessions/{id}/dispatch  (Sienna only; body {"network_mode
                  as PowerSimulations names them; ac (the full AC power flow equations, solved with Ipopt) also
                  returns buses (v_pu and angle_rad, keyed bus:<number>), each generator's q_mvar, branches
                  (p_from_mw, q_from_mvar, p_to_mw, q_to_mvar and the losses, keyed branch:<from>-<to>-<ckt>) and
-                 total_losses_mw, which are null or empty for the lossless models (the AC model leaves bus
-                 shunts out, and a note names them); 422 for a bad network_model
+                 total_losses_mw, which are null or empty for the lossless models (bus shunts are in
+                 every model; a phase shifter is in dc and ac, and ptdf refuses it); 422 for a bad network_model
                  or a case with no generator cost
                  data (a PSS/E .raw case carries none: dispatch takes a MATPOWER .m case), 409 on an ANDES session)
 Unit commitment: POST /sessions/{id}/uc  (Sienna only; body {"network_model": "copper_plate"|"dc"|"ptdf",

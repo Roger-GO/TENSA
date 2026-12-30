@@ -114,6 +114,41 @@ def test_a_unit_at_its_limit_brings_the_nose_nearer(tmp_path: Path) -> None:
     assert curve["x"] == sorted(curve["x"])
 
 
+def test_a_unit_leaves_its_limit_when_the_voltage_is_back(tmp_path: Path) -> None:
+    """The units at bus 2 are set to 0.98 pu and may give 0 to 50 MVAr. The light load leaves the
+    voltage above that, so they start at 0, take the voltage up on the way and end at 50."""
+    exchange = _two_bus_exchange(tmp_path)
+    document = exchange["document"]
+    document["buses"][1]["type"] = "pv"
+    for unit in document["generators"][1:]:
+        unit.update(v_set_pu=0.98, q_min_mvar=0.0, q_max_mvar=25.0)
+    write_raw_document(validate_case_document(document), Path(exchange["raw"]))
+    answer = _run(exchange, {"direction": "load", "enforce_q_limits": True})
+
+    # The end is that of the case above: 0.5 pu at the bus. Held at 0 it would be 5 - 0.8.
+    assert answer["summary"]["max_loading"] == pytest.approx(30**0.5 - 0.8, abs=1e-3)
+    assert any("left their reactive limit" in note for note in answer["notes"])
+    curve = answer["curves"]["voltage"]
+    assert curve["x"] == sorted(curve["x"])
+    # Without reactive power V = cos d and P = V sin d / X, so V is 0.98 at this loading. It is
+    # held until (V^2 - V cos d) / X is 0.5.
+    taken = 10.0 * 0.98 * (1.0 - 0.98**2) ** 0.5 - 0.8
+    cosine = (0.98**2 - 0.05) / 0.98
+    given = 10.0 * 0.98 * (1.0 - cosine**2) ** 0.5 - 0.8
+    seen = {"above": 0, "held": 0, "below": 0}
+    for loading, value in zip(curve["x"], curve["lines"]["bus:2"], strict=True):
+        if loading < taken:
+            seen["above"] += 1
+            assert value > 0.98
+        elif loading < given:
+            seen["held"] += 1
+            assert value == pytest.approx(0.98, abs=1e-6)
+        else:
+            seen["below"] += 1
+            assert value < 0.98
+    assert all(seen.values()), seen
+
+
 @pytest.fixture(scope="module")
 def ieee14_exchange(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     return make_exchange(tmp_path_factory.mktemp("veragrid_cpf_ieee14"),

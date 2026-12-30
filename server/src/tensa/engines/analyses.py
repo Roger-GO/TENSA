@@ -82,7 +82,7 @@ _BUILT_IN: tuple[Analysis, ...] = (
         "The voltage of every bus and the flow of every branch.",
         (
             Option("enforce_q_limits", "Hold generators to their reactive limits", "flag", default=False),
-            Option("tolerance", "Tolerance", "number", "pu", minimum=1e-14, maximum=1.0,
+            Option("tolerance", "Tolerance", "number", "pu", minimum=1e-12, maximum=1e-2,
                    help="Left out, the engine's own."),
             Option("max_iterations", "Most iterations", "integer", minimum=1, maximum=10000,
                    help="Left out, the engine's own."),
@@ -251,8 +251,9 @@ ENGINE_OPTIONS[("veragrid", "opf")] = (
            help="For a DC network. Off, only the linear part of each cost counts."),
     cost_pieces_option(100),
     Option("losses", "Approximate the losses", "flag", default=False, help="For a DC network."),
-    Option("tolerance", "Tolerance", "number", "pu", default=1e-6, minimum=1e-12, maximum=1e-2,
-           help="For an AC network."),
+    Option("tolerance", "Tolerance", "number", "pu", minimum=1e-12, maximum=1e-2,
+           help="For an AC network. Left out, the solver goes as near as it can "
+                "to the least cost."),
     Option("max_iterations", "Most iterations", "integer", default=200, minimum=1, maximum=10000,
            help="For an AC network."),
 )

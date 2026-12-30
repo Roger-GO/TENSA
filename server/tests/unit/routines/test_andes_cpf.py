@@ -69,10 +69,9 @@ def test_lossless_two_bus_nose_matches_hand_calculation(tmp_path: Path) -> None:
 
     assert answer["converged"]
     assert answer["summary"]["nose_found"] is True
-    # Adaptive continuation steps locate the fold approximately; 0.03 in L and
-    # 0.005 pu are tighter than the visible discretisation of this small curve.
-    assert answer["summary"]["max_loading"] == pytest.approx(4.0, abs=0.03)
-    assert answer["summary"]["load_margin_mw"] == pytest.approx(400.0, abs=3.0)
+    # ANDES's own steps stop up to 1 % short of a nose; those of the study may not.
+    assert answer["summary"]["max_loading"] == pytest.approx(4.0, abs=0.002)
+    assert answer["summary"]["load_margin_mw"] == pytest.approx(400.0, abs=0.2)
     rows = {row["key"]: row for row in answer["tables"]["buses"]}
     assert rows["bus:20"]["v_pu"] == pytest.approx(2**-0.5, abs=0.005)
     # Independently, the base voltage is sqrt(0.5 + sqrt(0.25 - X^2 P^2)).
@@ -89,13 +88,21 @@ def test_nothing_to_increase_is_refused(tmp_path: Path) -> None:
         run_routine("andes", wrapper, {"routine": "cpf", "options": {}})
 
 
-def test_limits_refused_when_base_power_flow_is_past_one(tmp_path: Path) -> None:
+def test_a_base_case_past_a_limit_is_solved_with_the_limit(tmp_path: Path) -> None:
+    """The unit at bus 20 would give the 100 MVAr of the load and may give none."""
     wrapper = _small_wrapper(tmp_path, past_q_limit=True)
-    with pytest.raises(ElementValidationError, match="past a reactive limit"):
-        run_routine(
-            "andes", wrapper,
-            {"routine": "cpf", "options": {"enforce_q_limits": True}},
-        )
+    answer = run_routine(
+        "andes", wrapper, {"routine": "cpf", "options": {"enforce_q_limits": True}}
+    )
+    # A load of 1 + 1j behind X = 0.1 at 1 pu: its power factor is 1/sqrt(2), so the most active
+    # power is cos / (2 X (1 + sin)), and the voltage before solves the usual quadratic.
+    half = 2**-0.5
+    assert answer["summary"]["max_loading"] == pytest.approx(half / 0.2 / (1 + half) - 1, abs=0.002)
+    rows = {row["key"]: row for row in answer["tables"]["buses"]}
+    b = 1 - 2 * 0.1
+    assert rows["bus:20"]["v_base_pu"] == pytest.approx(
+        ((b + (b * b - 4 * 0.02) ** 0.5) / 2) ** 0.5, abs=1e-6)
+    assert any("reference unit" in note for note in answer["notes"])
 
 
 @pytest.fixture(scope="module")

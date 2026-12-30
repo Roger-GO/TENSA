@@ -288,7 +288,8 @@ def commitment(
 ) -> Commitment:
     """The cheapest commitment, as a mixed-integer program over states, starts and outputs.
 
-    ``on_before`` says whether the units run before the first step. Costs are linear. The
+    ``on_before`` says whether the units run before the first step, at their output in the
+    case. Costs are linear. The
     minimum times are in steps and count inside the horizon only. With ``start_ramp`` a unit
     that starts may reach its least output and one step of its ramp above it, and may stop from
     as much; without it the ramp counts from and to zero. Without ``stop_cost`` stopping is free.
@@ -321,7 +322,8 @@ def commitment(
             row[[on, up, down]] = 1.0, -1.0, 1.0
             if t:
                 row[on - width] = -1.0
-            before = 0.0 if t else float(on_before) * works
+            before_on = float(on_before) * works
+            before = 0.0 if t else before_on
             hold(row, before, before)
             row = np.zeros(size)
             row[[up, down]] = 1.0
@@ -345,7 +347,7 @@ def commitment(
                     row[p - width] = -sign
                 if start_ramp:
                     row[change] = -case.gen[u, 9]
-                hold(row, -np.inf, rate + (0.0 if t else sign * case.gen[u, 1]))
+                hold(row, -np.inf, rate + (0.0 if t else sign * case.gen[u, 1] * before_on))
         low[at + 4 * units : at + width], high[at + 4 * units : at + width] = -np.inf, np.inf
         balance = np.zeros((buses, size))
         balance[case.at, at + 3 * units + np.arange(units)] = 1.0

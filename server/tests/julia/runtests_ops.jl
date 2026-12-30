@@ -543,24 +543,110 @@ end
         ) <= 1e-3
     end
 
-    @testset "ac: bus shunts are left out, and the answer says so" begin
-        # The two-bus case with a shunt conductance of 10 MW (at 1 pu) at
-        # bus 2. Were it in the model, A would carry about 10 MW more. The
-        # answer is the shunt-free hand case's: PowerSimulations' AC model
-        # hands PowerModels no shunt table, and a note names the shunt.
+    @testset "a bus shunt draws its power, in the ac and in the linear networks" begin
+        # A shunt of 10 MW at 1 pu at bus 2: 10 * v^2 MW in the ac network, 10 MW in a linear
+        # one. Nothing the copy was given for it is in the answer.
         path = two_bus_ac_case(dir; gs_2 = 10.0, name = "two_bus_shunt")
         s = load_session(path)
         @test length(collect(PSY.get_components(PSY.FixedAdmittance, s.sys))) == 1
         answer = JSON3.read(TensaSiennaOps.dispatch_json(s; network_model = "ac"))
-        dispatch = dispatch_of(answer)
-        @test abs(dispatch["gen-1"] - 101.7099) <= 1e-3
-        @test abs(answer[:objective_per_h] - 1017.099) <= 1e-2
-        texts = [String(n[:text]) for n in answer[:notes]]
-        note = only(filter(t -> occursin("leaves bus shunts out", t), texts))
-        @test occursin("at bus 2", note)
-        # The linear models carry no such note.
-        linear = JSON3.read(TensaSiennaOps.dispatch_json(s; network_model = "dc"))
-        @test !any(occursin("shunt", String(n[:text])) for n in linear[:notes])
+        v = Dict(Int(row[:bus]) => Float64(row[:v_pu]) for row in answer[:buses])
+        @test sort(collect(keys(v))) == [1, 2]
+        @test length(answer[:branches]) == 1
+        @test abs(Float64(answer[:total_shunt_mw]) - 10.0 * v[2]^2) <= 1e-4
+        # What comes to bus 2 is the load and the shunt less what B gives.
+        come = -Float64(only(answer[:branches])[:p_to_mw])
+        @test abs(come - (100.0 + 10.0 * v[2]^2 - dispatch_of(answer)["gen-2"])) <= 1e-3
+        @test dispatch_of(answer)["gen-1"] > 108.0
+        @test !any(occursin("shunt", String(n[:text])) for n in answer[:notes])
+        for model in ("copper_plate", "dc", "ptdf")
+            linear = JSON3.read(TensaSiennaOps.dispatch_json(s; network_model = model))
+            @test abs(dispatch_of(linear)["gen-1"] - 110.0) <= 1e-4
+            @test Float64(linear[:total_load_mw]) == 100.0
+            @test abs(Float64(linear[:total_shunt_mw]) - 10.0) <= 1e-9
+        end
+    end
+
+    # The two-bus case with a second circuit, no resistance and 60 MW on each.
+    function two_circuits(name; x2 = 0.3, second = "0  0", load = "100.0  0.0")
+        path = two_bus_ac_case(dir; name = name)
+        row = "  1  2  0.02  0.1  0.0  0  0  0  0  0  1  -360  360;"
+        text = read(path, String)
+        @assert occursin(row, text)
+        text = replace(text, row =>
+            "  1  2  0.0  0.1  0.0  60  0  0  0  0  1  -360  360;\n" *
+            "  1  2  0.0  $(x2)  0.0  60  0  0  $(second)  1  -360  360;",
+            "100.0  30.0" => load)
+        write(path, text)
+        return path
+    end
+
+    @testset "circuits in parallel each keep their own rating and flow" begin
+        # x of 0.1 and 0.3 pu share the flow three to one, so the first comes to its 60 MW
+        # with 20 MW on the other: 80 MW from A and 20 MW from B, 1200 \$/h. Held as one
+        # branch with the rating of one circuit they would take 60 MW.
+        for model in ("dc", "ptdf")
+            answer = JSON3.read(TensaSiennaOps.dispatch_json(
+                load_session(two_circuits("two_circuits")); network_model = model, duals = true,
+            ))
+            @test abs(dispatch_of(answer)["gen-1"] - 80.0) <= 1e-4
+            @test abs(answer[:objective_per_h] - 1200.0) <= 1e-3
+            model == "ptdf" && continue
+            flows = sort([Float64(row[:p_mw]) for row in answer[:flows]])
+            @test length(flows) == 2 && all(abs.(flows .- [20.0, 60.0]) .<= 1e-4)
+            @test sort([Int(row[:bus]) for row in answer[:prices]]) == [1, 2]
+        end
+        # The ac network has both circuits, with their own ends and losses.
+        path = two_circuits("two_circuits_ac"; x2 = 0.1, load = "100.0  30.0")
+        text = replace(read(path, String), "0.0  0.1  0.0  60" => "0.04  0.2  0.02  0")
+        write(path, text)
+        answer = JSON3.read(TensaSiennaOps.dispatch_json(load_session(path); network_model = "ac"))
+        @test length(answer[:buses]) == 2 && length(answer[:branches]) == 2
+        # Two of twice the impedance are the one line of the case above. Their charging goes to
+        # the units, which are free to take it: the active power is the same.
+        a, b = answer[:branches]
+        for field in (:p_from_mw, :q_from_mvar, :p_to_mw, :q_to_mvar)
+            @test abs(Float64(a[field]) - Float64(b[field])) <= 1e-3
+        end
+        @test abs(Float64(answer[:total_losses_mw]) - 1.7099) <= 1e-3
+        @test abs(Float64(a[:losses_mw]) - Float64(answer[:total_losses_mw]) / 2) <= 1e-3
+    end
+
+    @testset "a phase shifter has its angle in the dc and the ac network" begin
+        # Two circuits of 0.1 pu, the second with a shift of 0.1 rad: it takes 1 pu less than
+        # the first. With 100 MW through both that is 100 and 0, past the rating of 60 MW, so
+        # the most that passes is 60 and -40: 20 MW from A.
+        path = two_circuits("shifted"; x2 = 0.1, second = "1  $(rad2deg(0.1))")
+        s = load_session(path)
+        @test length(collect(PSY.get_components(PSY.PhaseShiftingTransformer, s.sys))) == 1
+        answer = JSON3.read(TensaSiennaOps.dispatch_json(s; network_model = "dc"))
+        @test abs(dispatch_of(answer)["gen-1"] - 20.0) <= 1e-4
+        flows = sort([Float64(row[:p_mw]) for row in answer[:flows]])
+        @test all(abs.(flows .- [-40.0, 60.0]) .<= 1e-4)
+        ac = JSON3.read(TensaSiennaOps.dispatch_json(s; network_model = "ac"))
+        # P = v1 v2 / x sin(angle), with the voltages of the answer.
+        v = Dict(Int(row[:bus]) => (Float64(row[:v_pu]), Float64(row[:angle_rad])) for row in ac[:buses])
+        across = v[1][2] - v[2][2]
+        p = Dict(String(row[:ckt]) => Float64(row[:p_from_mw]) for row in ac[:branches])
+        @test abs(p["1"] - 1000.0 * v[1][1] * v[2][1] * sin(across)) <= 1e-3
+        @test abs(p["2"] - 1000.0 * v[1][1] * v[2][1] * sin(across - 0.1)) <= 1e-3
+        @test p["1"] <= 60.0 + 1e-3 && p["2"] < 0.0
+        err = try
+            TensaSiennaOps.dispatch_json(s; network_model = "ptdf")
+            nothing
+        catch e
+            e
+        end
+        @test err !== nothing && occursin("no angle of a phase shifter", sprint(showerror, err))
+    end
+
+    @testset "the dc network says where its branch is another" begin
+        said(path) = any(
+            occursin("x / (r^2 + x^2)", String(n[:text])) for n in
+            JSON3.read(TensaSiennaOps.dispatch_json(load_session(path); network_model = "dc"))[:notes]
+        )
+        @test said(two_bus_ac_case(dir; name = "with_r"))
+        @test !said(two_circuits("no_r"))
     end
 
     @testset "ac: the session's system is unchanged" begin

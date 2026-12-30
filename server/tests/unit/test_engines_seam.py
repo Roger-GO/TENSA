@@ -384,6 +384,7 @@ def test_every_sienna_op_has_a_dispatch_path(monkeypatch: pytest.MonkeyPatch) ->
         def __init__(self) -> None:
             self._session = object()
             self._bridge = _StubBridge()
+            self.eig_notes: list[str] = []
 
         def keys(self) -> Any:
             from tensa.engines.keys import KeyBook, KeyEntry

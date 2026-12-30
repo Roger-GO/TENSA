@@ -301,6 +301,20 @@ end
 
 _is_shunt(c) = c isa PSY.FixedAdmittance || c isa PSY.SwitchedAdmittance
 _is_load(c) = c isa PSY.ElectricLoad && !_is_shunt(c)
+
+# Make every switched shunt in service of `sys` (a copy) a fixed one of the same admittance.
+# PowerNetworkMatrices' Ybus holds zero for a switched shunt, since PSS/E leaves it out of
+# its own. PowerFlows adds it back from the System and PowerSimulationsDynamics does not: a
+# network it builds would be without the shunt, and start away from the power flow.
+function _fix_switched_shunts!(sys)
+    for c in collect(PSY.get_components(PSY.get_available, PSY.SwitchedAdmittance, sys))
+        name, bus, y = PSY.get_name(c), PSY.get_bus(c), PSY.get_Y(c)
+        PSY.remove_component!(sys, c)
+        PSY.has_component(PSY.FixedAdmittance, sys, name) && (name = "switched-" * name)
+        PSY.add_component!(sys, PSY.FixedAdmittance(; name = name, available = true, bus = bus, Y = y))
+    end
+    return sys
+end
 _is_generator(c) = c isa PSY.StaticInjection && !(c isa PSY.ElectricLoad) && !_is_shunt(c)
 
 # The branch types the module describes and reports flows for.

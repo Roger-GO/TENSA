@@ -35,11 +35,18 @@ _BATTERY = {"name": "battery", "bus": "bus:3", "p_max_mw": 30.0, "energy_mwh": 6
 _OWN_AC = "AC equations of the test, solved by scipy's SLSQP from several starts (tests/published/_ac.py)"
 #: The loads of the hours of the four-unit commitment example, in MW.
 _HOURS = [450.0, 530.0, 600.0, 540.0, 400.0, 280.0, 290.0, 500.0]
-#: What each engine takes the units to have done before the first step, which its notes say.
-_BEFORE: dict[str, dict[str, bool]] = {
-    "veragrid": {"on_before": True, "first_step_ramp": True},
-    "sienna": {"on_before": False, "first_step_ramp": False, "start_ramp": True},
+#: How each engine reads the ramp of a unit that starts or stops, which its notes say.
+_RAMPS: dict[str, dict[str, bool]] = {
+    "veragrid": {"first_step_ramp": True},
+    "sienna": {"first_step_ramp": True, "start_ramp": True},
 }
+_STATES = ("as_in_case", "all_off")
+
+
+def _assumed(engine: str, before: str) -> dict[str, bool]:
+    return {"on_before": before == "as_in_case", **_RAMPS[engine]}
+
+
 #: A line of 1 pu at 30 degrees and 100 MVA: 100 (pi / 6) MW without losses in the DC equations,
 #: 100 sin(30 degrees) MW at most in the AC ones, where voltages of 1.1 pu make it 121 times
 #: a half. The rest of the 100 MW costs 30 instead of 10 $/MWh.
@@ -169,22 +176,36 @@ def test_the_dispatch_holds_the_angle_limits_of_the_case(
 # -- commitment ------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("before", _STATES)
 @pytest.mark.parametrize("network", ["copper_plate", "dc"])
-def test_the_commitment_is_the_cheapest_one(bench: Bench, network: str) -> None:
+def test_the_commitment_is_the_cheapest_one(bench: Bench, network: str, before: str) -> None:
     case = _dispatch.read(CASES / _SMALL)
     bench.open("three buses", _SMALL)
-    options = {"load_profile": _PROFILE, "network_model": network}
+    options = {"load_profile": _PROFILE, "network_model": network, "units_before": before}
     for engine, tables in bench.run("uc", options=options).items():
         study = _study(tables)
-        own = _dispatch.commitment(case, _PROFILE, network=network == "dc", **_BEFORE[engine])
-        bench.check("uc", engine, f"cost of the horizon, {network}", study["summary"]["cost_usd"], own.cost,
+        own = _dispatch.commitment(case, _PROFILE, network=network == "dc", **_assumed(engine, before))
+        bench.check("uc", engine, f"cost of the horizon, {network}, {before}", study["summary"]["cost_usd"], own.cost,
                     source=_OWN_INTEGER, kind="independent", unit="$", rel=1e-5)
         rows = study["tables"]["units"]
         first = min(row["step"] for row in rows)
-        bench.check("uc", engine, f"output of the units, {network}",
+        bench.check("uc", engine, f"output of the units, {network}, {before}",
                     {f"{row['key']} at {row['step'] - first}": row["p_mw"] for row in rows},
                     _by_step(own.p, case.gens), source=_OWN_INTEGER, kind="independent", unit="MW", abs=0.01)
         assert not own.on.all(), "a commitment in which no unit is ever off tests nothing"
+
+
+def test_the_first_step_ramps_from_the_output_in_the_case(bench: Bench) -> None:
+    case, profile = _dispatch.read(CASES / _SMALL), [1.5, 1.0]
+    bench.open("three buses", _SMALL)
+    options = {"load_profile": profile, "network_model": "copper_plate", "units_before": "as_in_case"}
+    for engine, tables in bench.run("uc", options=options).items():
+        assumed = _assumed(engine, "as_in_case")
+        own = _dispatch.commitment(case, profile, **assumed)
+        free = _dispatch.commitment(case, profile, **{**assumed, "first_step_ramp": False})
+        assert own.cost > free.cost + 1.0, "no ramp binds in the first step"
+        bench.check("uc", engine, "cost with a first step at its ramp", _study(tables)["summary"]["cost_usd"],
+                    own.cost, source=_OWN_INTEGER, kind="independent", unit="$", rel=1e-5)
 
 
 def test_the_commitment_example_of_the_book(bench: Bench) -> None:
@@ -196,7 +217,7 @@ def test_the_commitment_example_of_the_book(bench: Bench) -> None:
     options = {"load_profile": profile, "network_model": "copper_plate"}
     for engine, tables in bench.run("uc", options=options).items():
         study = _study(tables)
-        own = _dispatch.commitment(case, profile, **_BEFORE[engine])
+        own = _dispatch.commitment(case, profile, **_assumed(engine, "as_in_case"))
         bench.check("uc", engine, "cost of the horizon", study["summary"]["cost_usd"], own.cost,
                     source=_OWN_INTEGER, kind="independent", unit="$", rel=1e-5)
         rows = study["tables"]["units"]
@@ -226,8 +247,8 @@ def test_the_commitment_route_holds_minimum_times(sienna: _Sienna, network: str)
             for i, key in enumerate(case.gens)
         },
     })
-    own = _dispatch.commitment(case, profile, startup=start, min_up=up, min_down=down, **_BEFORE["sienna"])
-    free = _dispatch.commitment(case, profile, startup=start, **_BEFORE["sienna"])
+    own = _dispatch.commitment(case, profile, startup=start, min_up=up, min_down=down, **_assumed("sienna", "all_off"))
+    free = _dispatch.commitment(case, profile, startup=start, **_assumed("sienna", "all_off"))
     assert own.cost > free.cost + 1.0, "the minimum times have to cost something here"
     sienna.bench.check("uc", "sienna", f"cost with minimum times, {network}", found["cost"]["total"], own.cost,
                        source=_OWN_INTEGER, kind="independent", unit="$", rel=1e-5)
@@ -236,19 +257,22 @@ def test_the_commitment_route_holds_minimum_times(sienna: _Sienna, network: str)
 # -- the day-ahead and real-time simulation --------------------------------------------
 
 
+@pytest.mark.parametrize("before", _STATES)
 @pytest.mark.parametrize("network", ["copper_plate", "dc"])
-def test_the_simulated_day_is_a_commitment_and_its_dispatch(bench: Bench, network: str) -> None:
+def test_the_simulated_day_is_a_commitment_and_its_dispatch(
+    bench: Bench, network: str, before: str
+) -> None:
     case = _dispatch.read(CASES / _SMALL)
     bench.open("three buses", _SMALL)
     # Every hour starts below its mean and ends above it, so that the two stages differ.
     hours = [_PROFILE[(hour // 4) % 6] for hour in range(24)]
     quarters = [hour * (0.97 + 0.02 * part) for hour in hours for part in range(4)]
     means = np.reshape(quarters, (24, 4)).mean(axis=1).tolist()
-    options = {"load_profile": quarters, "network_model": network}
+    options = {"load_profile": quarters, "network_model": network, "units_before": before}
     for engine, tables in bench.run("sim", options=options).items():
         study = _study(tables)
-        ahead = _dispatch.commitment(case, means, network=network == "dc", **_BEFORE[engine])
-        bench.check("sim", engine, f"cost of the day ahead, {network}", study["summary"]["day_ahead_cost_usd"],
+        ahead = _dispatch.commitment(case, means, network=network == "dc", **_assumed(engine, before))
+        bench.check("sim", engine, f"cost of the day ahead, {network}, {before}", study["summary"]["day_ahead_cost_usd"],
                     ahead.cost, source=_OWN_INTEGER, kind="independent", unit="$", rel=1e-5)
         rows = study["tables"]["commitment"]
         first = min(row["hour"] for row in rows)
@@ -262,10 +286,10 @@ def test_the_simulated_day_is_a_commitment_and_its_dispatch(bench: Bench, networ
             held.cost[:, 5] = 0.0
             real = _dispatch.dispatch(held, [factor], network=network == "dc", step_h=0.25)
             cost, p[step] = cost + real.cost, real.p[0]
-        bench.check("sim", engine, f"energy cost of the real time, {network}",
+        bench.check("sim", engine, f"energy cost of the real time, {network}, {before}",
                     study["summary"]["real_time_cost_usd"], cost, source=_OWN, kind="independent", unit="$",
                     rel=1e-5)
-        bench.check("sim", engine, f"output in real time, {network}",
+        bench.check("sim", engine, f"output in real time, {network}, {before}",
                     _lines(study, "real_time", case.gens), _by_step(p, case.gens), source=_OWN,
                     kind="independent", unit="MW", abs=0.01)
 
@@ -332,7 +356,7 @@ def test_a_series_that_does_not_hold_the_angle_limits_says_so(bench: Bench) -> N
         ("two circuits", ["\t1\t2\t0\t2\t0\t900\t0\t0\t0\t0\t1\t-30\t30;"] * 2),
     ],
 )
-def test_an_angle_limit_no_engine_holds_is_named(bench: Bench, what: str, rows: list[str]) -> None:
+def test_an_angle_limit_an_engine_does_not_hold_is_named(bench: Bench, what: str, rows: list[str]) -> None:
     text = (CASES / "angle2.m").read_text(encoding="utf-8")
     line = "\t1\t2\t0\t1\t0\t900\t0\t0\t0\t0\t1\t-30\t30;"
     assert text.count(line) == 1
@@ -343,10 +367,14 @@ def test_an_angle_limit_no_engine_holds_is_named(bench: Bench, what: str, rows: 
         "routine": "opf_series", "engines": bench.engines("opf_series"), "options": {"load_profile": [1.0]},
     })
     for row in answer["outcomes"]:
-        assert any("does not hold that limit: branch:1-2-1" in note for note in row["notes"]), row
-        bench.check("opf_series", row["engine"], "cost without the angle limit, as the note says",
-                    row["document"]["tables"]["study"]["summary"]["cost_usd"], 1000.0, unit="$", abs=0.01,
-                    source="the whole load from the unit at 10 $/MWh", kind="closed-form")
+        told = any("does not hold that limit: branch:1-2-1" in note for note in row["notes"])
+        # Two circuits of 2 pu are the line of 1 pu, and Sienna holds the limit across them.
+        held = row["engine"] == "sienna" and what == "two circuits"
+        assert told is not held, row["notes"]
+        bench.check("opf_series", row["engine"], f"cost {'with' if held else 'without'} the angle limit "
+                    f"across {what}", row["document"]["tables"]["study"]["summary"]["cost_usd"],
+                    _ANGLE_DC if held else 1000.0, unit="$", abs=0.01, kind="closed-form",
+                    source=_ANGLE if held else "the whole load from the unit at 10 $/MWh")
 
 
 # -- storage ---------------------------------------------------------------------------

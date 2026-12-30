@@ -1,14 +1,13 @@
 """The limits of the angle across a branch, and what is said where an engine holds none.
 
 A MATPOWER case can limit the angle between the two ends of a branch. PowerModels holds the
-limit, and so does PowerSimulations for a line that has its two buses to itself. The optimal
+limit, and so does PowerSimulations for a line. The optimal
 power flows of pandapower and VeraGrid have no such constraint, so the same case can cost
 less there, and the user is told why.
 """
 
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -83,21 +82,11 @@ def limited_branches(document: CaseDocument) -> list[str]:
 
 
 def _not_held_by_sienna(document: CaseDocument, network_model: str) -> list[str]:
-    """PowerSimulations fixes the angle across a transformer, and across circuits it joins
-    into one, at 90 degrees, and its PTDF equations have no angles."""
+    """PowerSimulations fixes the angle across a transformer at 90 degrees, and its PTDF
+    equations have no angles."""
     if network_model == "ptdf":
         return limited_branches(document)
-    circuits = Counter(
-        frozenset((branch.from_bus, branch.to_bus))
-        for branch in _branches(document)
-        if branch.in_service
-    )
-    return [
-        branch.key
-        for branch in _limited(document)
-        if isinstance(branch, TransformerRecord)
-        or circuits[frozenset((branch.from_bus, branch.to_bus))] > 1
-    ]
+    return [branch.key for branch in _limited(document) if isinstance(branch, TransformerRecord)]
 
 
 def angle_limit_notes(

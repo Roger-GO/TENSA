@@ -379,30 +379,20 @@ def test_dc_case14_is_the_published_optimum(client: tuple[Any, Path]) -> None:
 
 
 def test_ac_case14(client: tuple[Any, Path]) -> None:
-    """MATPOWER case14. The published MATPOWER AC OPF objective is
-    8081.53 $/h (MATPOWER runopf('case14')); this engine gives 8088.22 $/h,
-    0.08 percent above, with 0.17 MW more losses. The whole difference is
-    the 19 MVAr capacitor at bus 9 (the bus row's Bs), which
-    PowerSimulations' AC model leaves out: it hands PowerModels an empty
-    shunt table (pm_translator.jl) and has no device model for a
-    FixedAdmittance. Measured on this environment: the Sienna AC dispatch of
-    the file, and of the same System with the shunt removed, both give
-    8088.223850710725 $/h with bus 9 at 1.0178795 pu; PowerModels'
-    solve_ac_opf with Ipopt on the file gives 8081.5247 $/h (MATPOWER's
-    figure), and on the file with its shunt table emptied 8088.22385 $/h
-    with bus 9 at 1.0178795 pu. The answer carries a note naming the shunt.
-    The test holds the measured value within 1e-4 relative."""
+    """MATPOWER case14, whose published AC optimal power flow costs 8081.53 $/h (MATPOWER's
+    runopf). The capacitor of 19 MVAr at bus 9 is in it, which PowerSimulations' AC model has
+    no place for of its own: without it the cost is 8088.22 $/h."""
     test_client, _ = client
     session = _session(test_client, "case14.m")
     response = _dispatch(test_client, session, {"network_model": "ac"})
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["objective_per_h"] == pytest.approx(8088.22, rel=1e-4)
-    assert body["objective_check_per_h"] == pytest.approx(8088.22, rel=1e-4)
+    assert body["objective_per_h"] == pytest.approx(8081.53, abs=0.02)
+    assert body["objective_check_per_h"] == pytest.approx(8081.53, abs=0.02)
     # case14's gencost constant terms are all 0.
     assert body["fixed_per_h"] == 0.0
-    (note,) = [n for n in body["notes"] if "leaves bus shunts out" in n]
-    assert "at bus 9" in note
+    assert not [n for n in body["notes"] if "shunt" in n]
+    assert len(body["buses"]) == 14 and len(body["branches"]) == 20
     for key in body["branches"]:
         assert key.startswith("branch:")
         parts = key.split(":", 1)[1].split("-")

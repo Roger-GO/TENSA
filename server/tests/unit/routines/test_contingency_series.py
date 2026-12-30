@@ -143,6 +143,31 @@ def test_a_triangle_by_hand(engine: str, tmp_path: Path) -> None:
     assert [rows[f"branch:{ends}-1"]["times_over"] for ends in ("1-2", "2-3")] == [0, 1]
 
 
+@pytest.mark.parametrize("engine", ["pandapower", "veragrid"])
+@pytest.mark.parametrize("method", ["dc", "ac"])
+def test_a_value_at_its_limit_is_not_past_it(engine: str, method: str, tmp_path: Path) -> None:
+    """A dispatch that ends on a limit gives a loading a rounding error to either side of it."""
+    state = _state(engine, _exchange(tmp_path, _triangle()))
+    found = _run(engine, state, "contingency", method=method)["tables"]["outages"]
+    loading = max(row["max_loading_pct"] for row in found)
+    low = [row["v_min_pu"] for row in found if row["v_min_pu"] is not None]
+    lowest = min(low) if low else None
+    limits = {"loading_limit_pct": loading * (1 - 1e-9)}
+    if lowest is not None:
+        limits["v_min_pu"] = lowest + 1e-9
+    at = _run(engine, state, "contingency", method=method, **limits)
+    assert at["summary"]["with_violations"] == 0
+    limits = {"loading_limit_pct": loading * (1 - 1e-4)}
+    if lowest is not None:
+        limits["v_min_pu"] = lowest + 1e-4
+    past = _run(engine, state, "contingency", method=method, **limits)
+    kinds = {row["quantity"] for row in past["tables"]["violations"]}
+    assert kinds == ({"loading"} if lowest is None else {"loading", "v_min"})
+    profile = _run(engine, state, "contingency_series", method=method, load_profile=[1.0],
+                   loading_limit_pct=loading * (1 - 1e-9))
+    assert profile["tables"]["steps"][0]["violations"] == 0
+
+
 def _all_elements(exchange: dict[str, Any]) -> list[str]:
     document = exchange["document"]
     return [

@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 
 from tensa.core.errors import ElementValidationError
+from tensa.engines.outage_series import PAST_PCT, PAST_PU
 from tensa.engines.pandapower.convert import branch_loadings
 from tensa.engines.pandapower.network import BranchRow, BuiltNetwork, GeneratorRow, leaves_with
 from tensa.engines.routines import Answer
@@ -73,7 +74,7 @@ class _Reader:
         found.extend(
             (branch, "loading", value, self.limit)
             for branch, value in loadings.items()
-            if value > self.limit
+            if value > self.limit + PAST_PCT
         )
         if not self.dc:
             volts = net.res_bus["vm_pu"].reindex(self.numbers).to_numpy(dtype=float)
@@ -88,9 +89,9 @@ class _Reader:
                     v_max_key=self.bus_keys[highest],
                 )
             for i in supplied:
-                if volts[i] < self.low[i]:
+                if volts[i] < self.low[i] - PAST_PU:
                     found.append((self.bus_keys[i], "v_min", float(volts[i]), float(self.low[i])))
-                if volts[i] > self.high[i]:
+                if volts[i] > self.high[i] + PAST_PU:
                     found.append((self.bus_keys[i], "v_max", float(volts[i]), float(self.high[i])))
         row["violations"] = len(found)
         return row, [

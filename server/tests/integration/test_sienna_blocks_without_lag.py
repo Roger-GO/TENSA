@@ -2,8 +2,9 @@
 
 A ``.dyr`` record leaves the filter of an IEEEST out by giving A1 to A6 as zero, as the IEEE
 14-bus case of ANDES does. PowerSimulationsDynamics has no solution for a second-order block
-with neither term in its denominator, so ``TensaSiennaDyn.jl`` gives such a block a lag of
-1e-4 s in the run's copy. The modes are held to those of ANDES, which bypasses the block.
+with neither term in its denominator, so ``TensaSiennaDyn.jl`` gives such a block a lag
+of 1e-4 s in the copy it works on. The modes and a run are held to those of ANDES, which bypasses the
+block.
 """
 
 from __future__ import annotations
@@ -51,17 +52,22 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
         yield client
 
 
-def test_a_stabiliser_without_its_filter_has_the_modes_andes_finds(client: TestClient) -> None:
-    sid = client.post("/api/sessions", json={}).json()["session_id"]
+def _open(client: TestClient) -> str:
+    sid: str = client.post("/api/sessions", json={}).json()["session_id"]
     opened = client.post(
         f"/api/sessions/{sid}/case", json={"primary_path": "bypass.raw", "addfiles": ["bypass.dyr"]}
     )
     assert opened.status_code == 200, opened.text
+    return sid
+
+
+def test_a_stabiliser_without_its_filter_has_the_modes_andes_finds(client: TestClient) -> None:
+    sid = _open(client)
     answer = client.post(
         f"/api/sessions/{sid}/analyses", json={"routine": "eig", "engines": ["andes", "sienna"]}
     ).json()
     andes, sienna = answer["outcomes"]
-    assert andes["ran"] and sienna["ran"], answer
+    assert andes["ran"] and sienna["ran"], [one["problem"] for one in answer["outcomes"]]
     assert sum("IEEEST at bus 3, id 1: A3, A4 and A1, A2 are zero" in note for note in sienna["notes"]) == 1
     (compared,) = answer["comparisons"]
     compared = compared.get("comparison", compared)
@@ -72,3 +78,23 @@ def test_a_stabiliser_without_its_filter_has_the_modes_andes_finds(client: TestC
     assert sorted(round(value["re"]) for value in alone) == [-50, -10], alone
     assert max(pair["distance"] for pair in compared["eigenvalues"]) < 1e-2
     assert min(value["re"] for value in sienna["document"]["tables"]["eig"]["eigenvalues"]) < -9000
+
+
+def test_a_run_with_such_a_stabiliser_gets_past_a_switching(client: TestClient) -> None:
+    """The case trips a line at 1 s and closes it 0.1 s later, which the input of the filter
+    jumps with. With a single lag in its place IDA stopped at the trip."""
+    sid = _open(client)
+    answer = client.post(
+        f"/api/sessions/{sid}/analyses",
+        json={"routine": "tds", "engines": ["andes", "sienna"], "options": {"t_end": 5.0}},
+    ).json()
+    andes, sienna = answer["outcomes"]
+    assert andes["ran"] and sienna["ran"], [one["problem"] for one in answer["outcomes"]]
+    assert sienna["document"]["status"] == "completed", sienna["notes"]
+    assert sienna["document"]["series"][0]["t"][-1] == pytest.approx(5.0)
+    (compared,) = answer["comparisons"]
+    series = compared.get("comparison", compared)["series"]
+    speeds = [row for row in series if row["quantity"] == "rotor_speed"]
+    assert len(speeds) == 5
+    # The trip moves the speeds by up to 1e-3 pu.
+    assert max(row["max_diff"] for row in speeds) < 2e-5, speeds

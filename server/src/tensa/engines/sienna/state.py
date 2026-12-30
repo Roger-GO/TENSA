@@ -105,7 +105,7 @@ from tensa.engines.sienna.edit_log import (
 )
 from tensa.engines.sienna.ext import SiennaExtSpec, ext_to_json, validate_ext
 from tensa.engines.sienna.keys import assign_sienna_keys
-from tensa.engines.sienna.matrix_io import read_matrix
+from tensa.engines.sienna.matrix_io import matrix_notes, outage_factors, read_matrix
 from tensa.engines.sienna.sim import SimResult, check_load_profile, sim_result
 from tensa.engines.sienna.uc import (
     UcResult,
@@ -1451,6 +1451,7 @@ class SiennaState:
             "rows": rows,
             "cols": cols,
             "distributed_slack": False,
+            "notes": matrix_notes(kind, rows),
         }
         if "ref_buses" in descriptor:
             answer["ref_buses"] = [
@@ -1482,7 +1483,7 @@ class SiennaState:
                     raise NetworkMatrixTooLargeError(kind, n_entries, MAX_YBUS_ENTRIES)
                 matrix = read_matrix(file, n_rows, n_cols, what=what, error=SiennaError)
                 answer["n_entries"] = n_entries
-                answer["values"] = matrix.tolist()
+                answer["values"] = outage_factors(matrix) if kind == "lodf" else matrix.tolist()
         finally:
             for path in files:
                 try:

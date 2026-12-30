@@ -55,9 +55,9 @@ def test_a_run_names_the_limits_it_does_not_hold(
         assert note.endswith(f"does not hold that limit: {', '.join(named)}.")
 
 
-def test_a_second_circuit_takes_the_limit_of_a_line_from_sienna() -> None:
+def test_sienna_holds_the_limit_of_a_line_with_a_second_circuit() -> None:
     (note,) = angle_limit_notes("sienna", "opf", {"network_model": "dc"}, _case(second_circuit=True))
-    assert "branch:1-2-1, branch:1-3-1" in note
+    assert note.endswith("does not hold that limit: branch:1-3-1.")
 
 
 def test_a_case_without_limits_says_nothing() -> None:

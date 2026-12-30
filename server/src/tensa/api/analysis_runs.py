@@ -24,6 +24,7 @@ from tensa.api.routes.results_doc import _eig_result, _key_book, _pflow_result
 from tensa.api.schemas.keys import KeyEntrySchema
 from tensa.api.schemas.tds import TdsTraces, TdsTraceSeries
 from tensa.core.errors import ElementValidationError, EngineUnavailableError
+from tensa.core.pflow_options import MAX_ITERATIONS_MAX
 from tensa.core.session import SessionExpiredError, SessionManager, WorkerError
 from tensa.core.session.side import SideSessionsFullError
 from tensa.core.stream import decode_batch
@@ -123,6 +124,10 @@ def _andes_pflow_arguments(options: Mapping[str, Any], load_model: str | None) -
     arguments = _pflow_arguments(options, load_model)
     if "method" in arguments:
         arguments["method"] = _ANDES_METHODS[arguments["method"]]
+    if "max_iterations" in arguments:
+        # The slow methods of other engines take more than ANDES allows, and none of its own
+        # gets anywhere near its limit.
+        arguments["max_iterations"] = min(arguments["max_iterations"], MAX_ITERATIONS_MAX)
     return arguments
 
 
@@ -459,6 +464,35 @@ async def _streamed_tds(
 def _pflow_wire(payload: Any) -> dict[str, Any]:
     """Put a worker power-flow answer in the shape its result reader takes."""
     return _result_from_payload(dict(payload), run_id="analysis").model_dump(mode="json")
+
+
+def _without_factors(document: ResultsDocument) -> list[str]:
+    """What to say of the outages an outage factor matrix has null for."""
+    matrix = document.tables.matrix
+    if matrix is None or matrix.kind != "lodf" or not matrix.values:
+        return []
+    empty = [
+        key
+        for column, key in enumerate(matrix.col_keys)
+        if any(row[column] is None for row in matrix.values)
+    ]
+    if not empty:
+        return []
+    listed = ", ".join(empty[:5]) + (f" and {len(empty) - 5} more" if len(empty) > 5 else "")
+    return [f"The loss of each of these splits the network, so it has no factors: {listed}."]
+
+
+def _why_no_power_flow(payload: Any, wire: Mapping[str, Any]) -> str:
+    """What to say of a power flow without a solution: the engine's own words where it has some."""
+    said = payload.get("notes") if isinstance(payload, dict) else None
+    if isinstance(said, list) and said:
+        return " ".join(str(note) for note in said)
+    # An engine that keeps no count of its iterations gives none.
+    after = f" after {wire['iterations']} iterations" if wire["iterations"] else ""
+    return (
+        f"The power flow did not converge{after}. More iterations, "
+        "another method or a case with less load may have a solution."
+    )
 
 
 def _run_status(payload: Any) -> Literal["completed", "aborted", "failed"]:
@@ -909,7 +943,10 @@ async def _document_for_run(
     if isinstance(payload, dict) and isinstance(payload.get("notes"), list):
         notes.extend(str(note) for note in payload["notes"])
     if request.routine in ("pflow", "dcpf"):
-        return pflow_document(_pflow_result(_pflow_wire(payload)), engine=block, study=study), notes
+        wire = _pflow_wire(payload)
+        if not wire["converged"]:
+            raise ResultsDocError(_why_no_power_flow(payload, wire))
+        return pflow_document(_pflow_result(wire), engine=block, study=study), notes
     if request.routine == "eig":
         return eig_document(_eig_result(dict(payload)), engine=block, study=study), notes
     if request.routine == "tds":
@@ -929,12 +966,13 @@ async def _document_for_run(
         notes.extend(f"{item.name}: {item.reason}" for item in skipped)
         return document, notes
     if request.routine == "opf":
-        wire = _sienna_opf_wire(payload) if engine == "sienna" else payload
-        return opf_document(wire, engine=block, study=study), notes
+        dispatch = _sienna_opf_wire(payload) if engine == "sienna" else payload
+        return opf_document(dispatch, engine=block, study=study), notes
     if request.routine == "short_circuit":
         return short_circuit_document(payload, engine=block, study=study), notes
     if request.routine == "matrices":
-        return matrix_document(payload, engine=block, study=study), notes
+        document = matrix_document(payload, engine=block, study=study)
+        return document, [*notes, *_without_factors(document)]
     # A study keeps its notes in its table too.
     unused = _notes_not_its_own(request.routine, exchange)
     payload = {**payload, "notes": notes_of_a_run(payload.get("notes") or [], unused)}

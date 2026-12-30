@@ -483,9 +483,10 @@ def run_dcpf(grid: Any, keys: KeyMap, document: CaseDocument) -> dict[str, Any]:
 
 # The least a MWh of load not served is taken to cost, which is VeraGrid's own value.
 _UNSERVED_USD_MWH = 1200.0
-#: Where VeraGrid's interior-point method stops, in place of its own 1e-4, which leaves
-#: the voltages and the cost short of the optimum in the fourth digit.
-OPF_TOLERANCE = 1e-6
+#: Where VeraGrid's interior-point method stops, in place of its own 1e-4: the first where it
+#: gets there. At the second it can leave a third of a MVA over at a bus and cost 0.15 % more
+#: than the least, but there are large networks where it does not get past it.
+OPF_TOLERANCES = (1e-10, 1e-6)
 OPF_ITERATIONS = 200
 
 
@@ -549,7 +550,7 @@ def run_opf(
     quadratic_costs: bool = True,
     cost_pieces: int = 100,
     losses: bool = False,
-    tolerance: float = OPF_TOLERANCE,
+    tolerance: float | None = None,
     max_iterations: int = OPF_ITERATIONS,
 ) -> dict[str, Any]:
     """Run the requested OPF. The cost is worked out from the case's own curves.
@@ -595,13 +596,28 @@ def run_opf(
             device = keys.buses[bus.key]
             device.Vmin, device.Vmax = limits[bus.number]
         drop_idle_branches(grid)
-        result = vg.nonlinear_opf(
-            grid,
-            scn_idx=0,
-            opf_options=vg.OptimalPowerFlowOptions(
-                ips_tolerance=tolerance, ips_iterations=max_iterations
-            ),
-        )
+        tried = OPF_TOLERANCES if tolerance is None else (tolerance,)
+        for limit in tried:
+            try:
+                result = vg.nonlinear_opf(
+                    grid,
+                    scn_idx=0,
+                    opf_options=vg.OptimalPowerFlowOptions(
+                        ips_tolerance=limit, ips_iterations=max_iterations
+                    ),
+                )
+            except (ValueError, ArithmeticError, RuntimeError):
+                # What it ends in where it has no solution, or none as near as this.
+                if limit == tried[-1]:
+                    raise
+                continue
+            if bool(result.converged):
+                break
+        if bool(result.converged) and limit != tried[0]:
+            notes.append(
+                f"VeraGrid's solver got no nearer than {limit:g} pu, so the powers can be a little "
+                "out of balance and the cost a little more than the least there is."
+            )
         base = float(grid.Sbase)
         active, reactive = np.asarray(result.Pg) * base, np.asarray(result.Qg) * base
         s_from, s_to = np.asarray(result.Sf) * base, np.asarray(result.St) * base

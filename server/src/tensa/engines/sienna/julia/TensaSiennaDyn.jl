@@ -433,18 +433,21 @@ function _set_load_power!(l, p, q)
     return nothing
 end
 
-# The lag, in seconds, a second-order block with no lag of its own is given.
+# The lag, in seconds, a second-order block with no lag of its own is given. A run gives it
+# twice: with one, x1 below would jump with the input at a switching, and IDA does not get
+# past that. An eigenvalue analysis gives it once: the square of it in the state matrix would
+# make every slow mode one the solver cannot tell from zero.
 const LEAST_LAG = 1.0e-4
 
 # The second-order blocks of PSID's models, each by the coefficients of s and s^2 in its
-# denominator, the first of which is the lag `set!` writes.
+# denominator and what makes them those of a lag of `a` and one of `b`.
 _second_order_blocks(c::PSY.IEEEST) = (
-    (PSY.get_A3(c), PSY.get_A4(c), "A3, A4", x -> PSY.set_A3!(c, x)),
-    (PSY.get_A1(c), PSY.get_A2(c), "A1, A2", x -> PSY.set_A1!(c, x)),
+    (PSY.get_A3(c), PSY.get_A4(c), "A3, A4", (a, b) -> (PSY.set_A3!(c, a + b); PSY.set_A4!(c, a * b))),
+    (PSY.get_A1(c), PSY.get_A2(c), "A1, A2", (a, b) -> (PSY.set_A1!(c, a + b); PSY.set_A2!(c, a * b))),
 )
 _second_order_blocks(c::Union{PSY.DEGOV, PSY.DEGOV1}) = (
-    (PSY.get_T1(c), PSY.get_T1(c) * PSY.get_T2(c), "T1, T1 T2", x -> PSY.set_T1!(c, x)),
-    (PSY.get_T5(c) + PSY.get_T6(c), PSY.get_T5(c) * PSY.get_T6(c), "T5, T6", x -> PSY.set_T6!(c, x)),
+    (PSY.get_T1(c), PSY.get_T1(c) * PSY.get_T2(c), "T1, T1 T2", (a, b) -> (PSY.set_T1!(c, a + b); PSY.set_T2!(c, a * b / (a + b)))),
+    (PSY.get_T5(c) + PSY.get_T6(c), PSY.get_T5(c) * PSY.get_T6(c), "T5, T6", (a, b) -> (PSY.set_T5!(c, b); PSY.set_T6!(c, a))),
 )
 _second_order_blocks(_) = ()
 
@@ -453,20 +456,20 @@ _second_order_blocks(_) = ()
 # x1 from: the eigenvalue analysis meets a singular matrix and a run has an equation the
 # solver cannot take. Such a block gets a lag of LEAST_LAG, far under what a run or a mode
 # of a machine sees. Answers what was changed, a sentence for each device.
-function _give_blocks_a_lag!(sys)
+function _give_blocks_a_lag!(sys, twice::Bool)
     said = String[]
     for (g, d) in _generators(sys)
         d isa PSY.DynamicGenerator || continue
         for c in (PSY.get_pss(d), PSY.get_prime_mover(d))
             switched_off = [b for b in _second_order_blocks(c) if b[1] == 0.0 && b[2] == 0.0]
             isempty(switched_off) && continue
-            foreach(b -> b[4](LEAST_LAG), switched_off)
+            foreach(b -> b[4](LEAST_LAG, twice ? LEAST_LAG : 0.0), switched_off)
             zeros = join((b[3] for b in switched_off), ", ", " and ")
             push!(
                 said,
                 "$(nameof(typeof(c))) at bus $(_bus_number(g)), id $(_gen_id(g)): $(zeros) are zero, " *
-                "which Sienna's equations have no solution for. Each block they switch off has a lag of " *
-                "0.1 ms in its place, which adds a mode near $(-round(Int, 1 / LEAST_LAG)) 1/s.",
+                "which Sienna's equations have no solution for. Each block they switch off has $(twice ? "two lags" : "a lag") of " *
+                "0.1 ms in its place, which add modes near $(-round(Int, 1 / LEAST_LAG)) 1/s.",
             )
         end
     end
@@ -475,9 +478,10 @@ end
 
 # The copy of the session's System a call works on, with the load model
 # applied, what became of the loads, and what else was changed in the models.
-function _prepared_copy(s::TS.Session, load_model)
+function _prepared_copy(s::TS.Session, load_model; for_modes = false)
     sys = deepcopy(s.sys)
-    changed = _give_blocks_a_lag!(sys)
+    TS._fix_switched_shunts!(sys)
+    changed = _give_blocks_a_lag!(sys, !for_modes)
     loads = _apply_load_model!(sys, load_model)
     return sys, loads, changed
 end
@@ -643,9 +647,24 @@ end
 
 # Build PSID's simulation of `sys` over `tspan` with the given perturbations.
 # Answers (sim or nothing, error text or nothing, seconds). Never throws.
+#
+# PSID solves for the initial state from a first guess, which some of its models start from a
+# wrong value (the washout of an IEEEST). In a case without a governor and without an
+# infinite bus nothing holds the speed there: the Jacobian is singular, and the solve can
+# drift to a speed PSID refuses. So each rotor has damping while the state is solved for,
+# whose torque is zero at rated speed, where the state is. The simulation reads the damping
+# of the case, which is put back before anything is run.
 function _build(s, sys, sim_dir, tspan, perts)
     sim = nothing
     err = nothing
+    damping = Dict(PSY.get_name(d) => PSY.get_D(PSY.get_shaft(d)) for (_, d) in _rotor_machines(sys))
+    function damp!(machines, extra)
+        for d in machines
+            haskey(damping, PSY.get_name(d)) && PSY.set_D!(PSY.get_shaft(d), damping[PSY.get_name(d)] + extra)
+        end
+        return nothing
+    end
+    damp!((d for (_, d) in _rotor_machines(sys)), 1.0)
     t = @elapsed try
         sim = PSID.Simulation(
             PSID.ResidualModel,
@@ -659,6 +678,11 @@ function _build(s, sys, sim_dir, tspan, perts)
         )
     catch e
         err = _clean(s, _message(e))
+    end
+    damp!((d for (_, d) in _rotor_machines(sys)), 0.0)
+    # The simulation works on copies of the devices.
+    if sim !== nothing && sim.inputs !== nothing
+        damp!((w.device for w in PSID.get_dynamic_injectors(sim.inputs)), 0.0)
     end
     if err === nothing && (sim === nothing || sim.status != PSID.BUILT)
         reason = _psid_error(s, sim_dir)
@@ -783,7 +807,7 @@ function eig_json(s::TS.Session; load_model = "impedance", matrix_file = nothing
 
         logger = TS._NoteLogger()
         _quietly(logger) do
-            sys, loads, changed = _prepared_copy(s, String(load_model))
+            sys, loads, changed = _prepared_copy(s, String(load_model); for_modes = true)
             sim_dir = _sim_dir(s)
             sim, err, build_s = _build(s, sys, sim_dir, (0.0, 1.0), PSID.Perturbation[])
             _take_notes!(notes, logger, s)
