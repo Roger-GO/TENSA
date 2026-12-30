@@ -79,7 +79,7 @@ export function engineOf(engine: string, more: Partial<AnalysisEngine> = {}): An
 
 const VERAGRID_MISSING = 'VeraGrid is not installed (pip install "tensa[veragrid]").';
 
-function analysis(
+export function analysis(
   routine: string,
   label: string,
   group: string,
@@ -94,6 +94,8 @@ function analysis(
     study: true,
     ready: true,
     missing: [],
+    conditional: [],
+    assumed: [],
     comparable: true,
     options: [],
     takes: [],
@@ -269,7 +271,14 @@ export const UNBALANCED = analysis(
     missing: [
       {
         need: 'machine-impedance',
+        id: 'machine-reactance',
         detail: 'Open the case with a dynamic file, or give each generator its reactance.',
+        enough: 'one',
+        values: 1,
+        engines: [],
+        when: '',
+        count: 2,
+        places: [],
       },
     ],
   },

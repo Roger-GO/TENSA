@@ -1,7 +1,7 @@
 /**
  * What one edit to the system did, in words, for the Undo and Redo commands and
  * the notes they leave. An edit is what the topology's `undo` and `redo` name: an
- * element added, changed or deleted before a run (`EditStep`).
+ * element added, changed or deleted, or values filled in for an analysis (`EditStep`).
  */
 import type { EditStep } from '@/api/types';
 
@@ -31,6 +31,10 @@ export function describeChanged(step: Pick<EditStep, 'model' | 'idx' | 'params'>
 export function describeStep(step: EditStep): string {
   const name = elementName(step);
   if (step.op === 'add') return `add ${name}`;
+  if (step.op === 'fill') {
+    const first = `fill in values of ${String(step.idx)}`;
+    return step.also > 0 ? `${first} and ${step.also} more` : first;
+  }
   if (step.op === 'edit') return `change ${describeChanged(step)}`;
   return step.also > 0 ? `delete ${name} and ${step.also} more` : `delete ${name}`;
 }

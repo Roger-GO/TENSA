@@ -8,10 +8,10 @@ import { Button } from '@/components/ui/button';
 import { CursorIcon, EmptyState } from '@/components/ui/EmptyState';
 import { describeError } from '@/lib/describeError';
 import { engineRoutines } from '@/lib/engines';
+import { useCaseRevision } from '@/lib/caseRevision';
 import { selectRoutine } from '@/lib/selectRoutine';
 import { useAnalysesStore } from '@/store/analyses';
 import { useCaseStore } from '@/store/case';
-import { useEditJournalStore } from '@/store/editJournal';
 import { useRunsStore } from '@/store/runs';
 import { useSessionStore } from '@/store/session';
 import { AnalysisList } from './AnalysisList';
@@ -22,7 +22,6 @@ import { canRun } from './options';
 export function AnalysisPanel() {
   const selection = useCaseStore((s) => s.selection);
   const hasTopology = useCaseStore((s) => s.topology !== null);
-  const edits = useEditJournalStore((s) => s.revision);
   const engine = useSessionStore((s) => s.engine);
   const engineList = useSessionStore((s) => s.engines);
   // The session answers nothing while it steps a run, so the list waits for it.
@@ -34,10 +33,7 @@ export function AnalysisPanel() {
   const listOpen = useAnalysesStore((s) => s.listOpen);
   const setListOpen = useAnalysesStore((s) => s.setListOpen);
   const caseOpen = selection !== null && hasTopology;
-  const list = useAnalyses(
-    caseOpen && !busy,
-    `${selection?.primaryPath ?? ''}|${(selection?.addfiles ?? []).join('|')}|${edits}`,
-  );
+  const list = useAnalyses(caseOpen && !busy, useCaseRevision());
 
   if (selection === null) {
     return (

@@ -64,13 +64,27 @@ export type AnalysisEngine = Omit<Schemas['AnalysisEngine'], 'options'> & {
 };
 
 /** Something the case lacks for an analysis, and how to add it. */
-export type AnalysisMissing = Schemas['AnalysisMissing'];
+export type AnalysisMissing = Omit<Schemas['AnalysisMissing'], 'places'> & { places: FillPlace[] };
+
+/** One value of one element that an analysis waits for, and where it goes. */
+export type FillPlace = Omit<Schemas['FillPlace'], 'choice'> & {
+  choice: Schemas['FillChoice'] | null;
+};
+export type FillValue = boolean | number | string;
+export type FillRequest = Schemas['FillRequest'];
+/** What a fill did, with the list of the analyses as it is after it. */
+export type FillResponse = Omit<Schemas['FillResponse'], 'readiness'> & {
+  readiness: AnalysesResponse;
+};
 
 /** An analysis as the server lists it; the answer of a `study` is in `document.tables.study`. */
 export type AnalysisReadiness = Omit<
   Schemas['AnalysisListEntry'],
-  'options' | 'engines' | 'summary' | 'tables' | 'curves'
+  'options' | 'engines' | 'summary' | 'tables' | 'curves' | 'missing' | 'conditional' | 'assumed'
 > & {
+  missing: AnalysisMissing[];
+  conditional: AnalysisMissing[];
+  assumed: AnalysisMissing[];
   options: AnalysisOption[];
   engines: AnalysisEngine[];
   summary: StudyColumn[];
@@ -80,6 +94,9 @@ export type AnalysisReadiness = Omit<
 
 export interface AnalysesResponse {
   analyses: AnalysisReadiness[];
+  /** Whether values can be put into the open case, and why not. */
+  can_fill: boolean;
+  can_fill_reason: string | null;
 }
 
 export type Disturbance = Schemas['Disturbance'];

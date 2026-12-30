@@ -139,6 +139,12 @@ export interface AnalysesState {
   setEngines: (routine: AnalysisRoutine, engines: string[]) => void;
   forms: Partial<Record<AnalysisRoutine, AnalysisForm>>;
   setForm: (routine: AnalysisRoutine, change: Partial<AnalysisForm>) => void;
+  /**
+   * What is typed into the places the analyses wait for (`placeId`), and not in the case yet.
+   * A value two analyses wait for is typed once.
+   */
+  fills: Readonly<Record<string, string>>;
+  setFills: (change: Readonly<Record<string, string>>) => void;
   activity: Partial<Record<AnalysisRoutine, AnalysisActivity>>;
   /** A run was sent off. Answers the id its end is told with. */
   begin: (request: RunAnalysisRequest, sessionId: string | null) => number;
@@ -193,6 +199,8 @@ export const useAnalysesStore = create<AnalysesState>((set, get) => ({
     set((s) => ({
       forms: { ...s.forms, [routine]: { ...(s.forms[routine] ?? EMPTY_FORM), ...change } },
     })),
+  fills: {},
+  setFills: (change) => set((s) => ({ fills: { ...s.fills, ...change } })),
   activity: {},
   begin: (request, sessionId) => {
     lastRunId += 1;
@@ -303,5 +311,5 @@ export const useAnalysesStore = create<AnalysesState>((set, get) => ({
         ]),
       ),
     })),
-  clear: () => set({ runs: {}, shown: null, forms: {}, activity: {} }),
+  clear: () => set({ runs: {}, shown: null, forms: {}, fills: {}, activity: {} }),
 }));

@@ -224,6 +224,7 @@ export function liveEditRevisions(entries: readonly JournalEntry[]): {
       case 'add':
       case 'edit':
       case 'delete':
+      case 'fill':
         done.element.push(entry.rev);
         undone.element = [];
         break;
@@ -310,7 +311,13 @@ useCaseStore.subscribe((state) => {
   }
 });
 
-const NEW_EDITS: ReadonlySet<JournalEntry['op']> = new Set(['add', 'edit', 'delete', 'clone-edit']);
+const NEW_EDITS: ReadonlySet<JournalEntry['op']> = new Set([
+  'add',
+  'edit',
+  'delete',
+  'fill',
+  'clone-edit',
+]);
 useEditJournalStore.subscribe((state, previous) => {
   if (state.revision === previous.revision) return;
   const newest = state.entries[state.entries.length - 1];

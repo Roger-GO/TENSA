@@ -159,6 +159,8 @@ export function sessionAnalyses(
             study: false,
             ready: true,
             missing: [],
+            conditional: [],
+            assumed: [],
             comparable: false,
             options: [],
             takes: [],

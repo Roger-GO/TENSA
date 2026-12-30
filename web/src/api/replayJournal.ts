@@ -107,6 +107,11 @@ async function send(sessionId: SessionId, entry: JournalEntry): Promise<unknown>
         timeoutMs: TIMEOUTS.caseLoad,
         query: entry.cascade === true ? { cascade: 'true' } : undefined,
       });
+    case 'fill':
+      return await andesClient.post(`${base}/analyses/fill`, {
+        body: { values: entry.values },
+        timeoutMs: TIMEOUTS.caseLoad,
+      });
     case 'undo':
       return await andesClient.post(`${base}/undo-last-edit`, {
         body: {},
