@@ -12,9 +12,16 @@ from tensa.engines.routines import Answer
 from tensa.engines.veragrid.static import _positions
 
 _METHOD = (
-    "VeraGrid maximizes the added injection at the selected buses in one linear DC "
-    "optimal power flow with branch ratings and generation limits."
+    "VeraGrid's linear optimal power flow with the DC equations adds as much as the ratings of "
+    "the branches allow, while the units of the case give way between their limits."
 )
+
+#: What a MW over a rating, or of load not served, costs in the optimization. VeraGrid gives 100
+#: for a MW that is added and lets a branch overload at a price of the same size, so with the
+#: prices of the case an answer can have a branch at several times its rating.
+_PRICE = 1e6
+#: MW over the ratings that count as rounding.
+_OVER_MW = 1e-3
 
 
 def _errors(logger: Any) -> list[str]:
@@ -38,7 +45,7 @@ def _errors(logger: Any) -> list[str]:
 
 
 def run(state: Any, options: dict[str, Any]) -> Answer:
-    """Maximize generation or load at the requested buses on a fresh grid."""
+    """Find what each requested bus can take, or all of them together, on a fresh grid."""
     from VeraGridEngine.Simulations.NodalCapacity.nodal_capacity_driver import (
         NodalCapacityDriver,
     )
@@ -54,51 +61,71 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     if unknown:
         raise ElementValidationError(f"unknown bus key {unknown[0]!r} in buses")
 
-    selected = set(requested)
-    indices = np.array([i for i, key in enumerate(bus_keys) if key in selected], dtype=int)
+    selected = [key for key in bus_keys if key in set(requested)]
     sign = 1.0 if options["kind"] == "generation" else -1.0
-    driver = NodalCapacityDriver(
-        grid=grid,
-        scn_idx=0,
-        options=NodalCapacityOptions(capacity_nodes_idx=indices, nodal_capacity_sign=sign),
-    )
-    driver.run()
-    errors = _errors(driver.logger)
-    if errors:
-        return Answer(method=_METHOD, converged=False, status="; ".join(errors))
-    if not bool(driver.results.converged):
-        return Answer(
-            method=_METHOD,
-            converged=False,
-            status="VeraGrid's nodal-capacity optimization found no acceptable solution",
-        )
+    # What is added is found whatever the units cost.
+    for branch in grid.get_branches(add_vsc=False, add_hvdc=False, add_switch=True):
+        branch.Cost = _PRICE
+    for load in grid.loads:
+        load.Cost = _PRICE
+    for unit in grid.generators:
+        unit.Cost0 = unit.Cost = unit.Cost2 = 0.0
 
-    capacities = np.asarray(driver.results.nodal_capacity, dtype=float).reshape(-1)
-    # The linear study returns one value per selected bus, in the order of the indices
-    # given to it. Accept a full bus array as well so the mapping stays explicit.
-    if capacities.size == len(indices):
-        by_key = {bus_keys[i]: float(capacities[j]) for j, i in enumerate(indices)}
-    elif capacities.size == len(bus_keys):
-        by_key = {key: float(capacities[i]) for i, key in enumerate(bus_keys)}
-    else:
-        raise AndesAppError(
-            f"VeraGrid answered {capacities.size} nodal capacities for "
-            f"{len(indices)} selected buses out of {len(bus_keys)}"
+    def most(keys_of: list[str]) -> tuple[dict[str, float], float] | Answer:
+        """What the buses can take together, and the MW over the ratings that are left."""
+        driver = NodalCapacityDriver(
+            grid=grid,
+            scn_idx=0,
+            options=NodalCapacityOptions(
+                capacity_nodes_idx=np.array([bus_keys.index(key) for key in keys_of], dtype=int),
+                nodal_capacity_sign=sign,
+            ),
         )
+        driver.run()
+        errors = _errors(driver.logger)
+        if errors:
+            return Answer(method=_METHOD, converged=False, status="; ".join(errors))
+        results = driver.results
+        if not bool(results.converged):
+            return Answer(
+                method=_METHOD,
+                converged=False,
+                status="VeraGrid's nodal-capacity optimization found no acceptable solution",
+            )
+        found = np.abs(np.asarray(results.nodal_capacity, dtype=float).reshape(-1))
+        if found.size != len(keys_of):
+            raise AndesAppError(
+                f"VeraGrid answered {found.size} nodal capacities for {len(keys_of)} buses"
+            )
+        over = float(np.nansum(np.abs(np.asarray(results.overloads, dtype=float))))
+        return dict(zip(keys_of, found.tolist(), strict=True)), over
+
+    by_key: dict[str, float] = {}
+    over = 0.0
+    for together in [selected] if options["together"] else [[key] for key in selected]:
+        answer = most(together)
+        if isinstance(answer, Answer):
+            return answer
+        by_key.update(answer[0])
+        over = max(over, answer[1])
     rows = []
     for key in bus_keys:
-        if key not in selected:
+        if key not in by_key:
             continue
         value = by_key[key]
         rows.append({"key": key, "capacity_mw": value if math.isfinite(value) else None})
-    return Answer(
-        method=_METHOD,
-        tables={"buses": rows},
-        notes=[
-            "The linear study assumes a lossless DC network, so reactive power and "
-            "voltage limits do not restrict the answer."
-        ],
-    )
+    notes = [
+        "The DC equations have no losses, and voltages and reactive power set no limit.",
+        "The buses share what the network can take: another split of the same total can be as good."
+        if options["together"]
+        else "Each bus is taken by itself, with nothing added at the others.",
+    ]
+    if over > _OVER_MW:
+        notes.append(
+            f"The case has {over:.4g} MW over the ratings that no output of the units takes away. "
+            "What is added does not make it worse."
+        )
+    return Answer(method=_METHOD, tables={"buses": rows}, notes=notes)
 
 
 __all__ = ["run"]

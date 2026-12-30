@@ -271,6 +271,9 @@ def _hold_branches(document: CaseDocument, grid: Any, keys: KeyMap) -> None:
         branch.X = held.x_pu * scale
         branch.B = (held.b_pu or 0.0) / scale
         branch.rate = held.rate_a_mva or 0.0
+        # VeraGrid's optimizations hold a watched branch to its rating, and no rating is a rating
+        # of 0 MVA to them.
+        branch.monitor_loading = bool(held.rate_a_mva)
         if (
             not hasattr(branch, "delete_virtual_taps")
             and branch.bus_from.Vnom != branch.bus_to.Vnom

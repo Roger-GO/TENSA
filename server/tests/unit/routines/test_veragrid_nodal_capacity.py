@@ -15,7 +15,7 @@ from tensa.engines.veragrid.runtime import veragrid_runtime
 from tests._exchange import make_exchange
 
 
-def _small_state(folder: Path) -> Any:
+def _small_state(folder: Path, **changes: Any) -> Any:
     """Two rated paths in parallel, one out, and an unrated branch beyond them."""
     data = {
         "tensa_case": 1,
@@ -55,6 +55,7 @@ def _small_state(folder: Path) -> Any:
             },
         ],
     }
+    data.update(changes)
     document = validate_case_document(data)
     raw = folder / "capacity.raw"
     write_raw_document(document, raw)
@@ -97,6 +98,48 @@ def test_small_case_capacity_with_an_overloaded_base_case(tmp_path: Path) -> Non
     assert [row["key"] for row in answer["tables"]["buses"]] == ["bus:2", "bus:3"]
     for row in answer["tables"]["buses"]:
         assert row["capacity_mw"] == pytest.approx(0.0, abs=1e-4)
+
+
+def _with_loads(folder: Path) -> Any:
+    """60 MW at bus 1 and 30 MW at bus 2, behind a line of 40 MVA; units of 0 to 100 MW."""
+    units = [
+        {
+            "key": f"gen:1-{i}", "bus": 1, "id": str(i), "p_mw": 45.0, "q_mvar": 0.0,
+            "op": {"p_min_mw": 0.0, "p_max_mw": 100.0},
+            "v_set_pu": 1.0, "q_min_mvar": -100.0, "q_max_mvar": 100.0,
+            "mbase_mva": 100.0, "x_subtransient_pu": 0.2,
+        }
+        for i in (1, 2)
+    ]
+    loads = [
+        {"key": "load:1-1", "bus": 1, "id": "1", "p_mw": 60.0, "q_mvar": 0.0},
+        {"key": "load:2-1", "bus": 2, "id": "1", "p_mw": 30.0, "q_mvar": 0.0},
+    ]
+    return _small_state(folder, generators=units, loads=loads)
+
+
+def _capacity(state: Any, **options: Any) -> dict[str, float]:
+    answer = run_routine("veragrid", state, {"routine": "nodal_capacity", "options": options})
+    assert answer["converged"], answer["status"]
+    return {row["key"]: row["capacity_mw"] for row in answer["tables"]["buses"]}
+
+
+def test_each_bus_is_taken_by_itself_and_stays_inside_the_rating(tmp_path: Path) -> None:
+    state = _with_loads(tmp_path)
+    # Beyond the line: the 30 MW there and 40 MW back over it. At bus 1 the units give way to
+    # all of the load, and the line carries the 30 MW it has to.
+    found = _capacity(state, kind="generation")
+    assert found == pytest.approx({"bus:1": 90.0, "bus:2": 70.0, "bus:3": 70.0}, abs=1e-3)
+    # More load: the 10 MW the line has left, or what the units have left.
+    found = _capacity(state, kind="load")
+    assert found == pytest.approx({"bus:1": 110.0, "bus:2": 10.0, "bus:3": 10.0}, abs=1e-3)
+
+
+def test_buses_added_at_together_share_the_line(tmp_path: Path) -> None:
+    found = _capacity(
+        _with_loads(tmp_path), kind="generation", buses=["bus:2", "bus:3"], together=True
+    )
+    assert sum(found.values()) == pytest.approx(70.0, abs=1e-3)
 
 
 def test_ieee14_answers_the_requested_bus(ieee14_state: Any) -> None:

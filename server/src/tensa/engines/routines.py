@@ -572,7 +572,10 @@ ROUTINES: tuple[Routine, ...] = (
         "How much more generation or load each bus can take before a limit is met.",
         options=(
             Option("kind", "What is added", "choice", default="generation", choices=("generation", "load")),
-            Option("buses", "Buses", "keys", elements=("bus",), help="Left out, every bus."),
+            Option("buses", "Buses", "keys", elements=("bus",),
+                   help="Left out, every bus. Each is an optimization of its own, so name some in a large network."),
+            Option("together", "Add at all the buses together", "boolean", default=False,
+                   help="Off, each bus is taken by itself with nothing added at the others."),
         ),
         tables=(Table("buses", "Capacity", ("key",), (
             _key("Bus"), Column("capacity_mw", "Capacity", unit="MW"))),),
@@ -857,7 +860,7 @@ ROUTINES: tuple[Routine, ...] = (
         "Moves the taps of the given transformers until each holds the voltage it is set to.",
         options=(
             Option("controls", "Tap changers", "rows", required=True,
-                   from_case="A tap changer on a transformer, holding the bus on its side without a generator.",
+                   from_case="A tap changer on a transformer, holding the bus on its side without a generator, or the one of lower voltage where neither has one.",
                    columns=(Cell("key", "Transformer", "key", elements=("transformer",)),
                             Cell("bus", "Bus it holds", "key", elements=("bus",)),
                             Cell("v_set_pu", "Voltage", unit="pu", typical=1.0),

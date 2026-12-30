@@ -88,6 +88,18 @@ def test_a_tap_changer_holds_the_side_without_a_unit(document: CaseDocument) -> 
     assert row["bus"] == "bus:3"
 
 
+@pytest.mark.parametrize(("from_kv", "to_kv", "held"), [(100.0, 20.0, "bus:3"), (20.0, 100.0, "bus:2")])
+def test_a_tap_changer_between_two_sides_without_a_unit_holds_the_lower_voltage(
+    document: CaseDocument, from_kv: float, to_kv: float, held: str
+) -> None:
+    changed = document.model_copy(deep=True)
+    changed.generators = [unit for unit in changed.generators if unit.bus == 1]
+    buses = {bus.number: bus for bus in changed.buses}
+    buses[2].vn_kv, buses[3].vn_kv = from_kv, to_kv
+    (row,) = case_rows(changed, "tap_control", "controls").rows
+    assert row["bus"] == held
+
+
 def test_a_conductor_table_has_every_voltage_of_the_lines(document: CaseDocument) -> None:
     assert {row["vn_kv"] for row in case_rows(document, "conductor_choice", "conductors").rows} == {100.0}
     with pytest.raises(ElementValidationError, match="leave out keys"):

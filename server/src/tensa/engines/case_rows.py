@@ -99,9 +99,14 @@ def _named_relay(case: _Case, record: Any) -> Row:
 
 
 def _tap_changer(case: _Case, record: Any) -> Row:
-    """The side without a unit that holds its voltage; the second one where neither has."""
-    free = [number for number in (record.to_bus, record.from_bus) if number not in case.held]
-    return {"key": record.key, "bus": case.bus[(free or [record.to_bus])[0]].key}
+    """The side with no unit that holds its voltage; of two such sides the one of lower voltage.
+
+    The network of the higher voltage is the stiffer one: taps that are to hold it run to their
+    last position and take the voltage of the side with the loads along.
+    """
+    sides = (record.to_bus, record.from_bus)
+    free = [number for number in sides if number not in case.held] or sides[:1]
+    return {"key": record.key, "bus": case.bus[min(free, key=lambda n: case.kv(n) or 0.0)].key}
 
 
 def _length_km(case: _Case, record: Any) -> float | None:
