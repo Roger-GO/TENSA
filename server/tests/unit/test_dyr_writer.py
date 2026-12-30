@@ -242,3 +242,31 @@ def test_a_file_is_written_with_one_read_of_the_reader_s_table(
     reads.clear()  # ANDES's own readers are not what is counted
     assert write_dyr(system, tmp_path / "case.dyr").records
     assert len(reads) == 1
+
+
+def _stabilised(tmp_path: Path, exciter: dict[str, Any], stabiliser: dict[str, Any]) -> Path:
+    """The .dyr of a machine with an ESST1A and an IEEEST of the given parameters."""
+    ss = andes.System(no_output=True, default_config=True)
+    ss.add("Bus", {"idx": 1, "name": "B1", "Vn": 20.0})
+    ss.add("Slack", {"idx": 1, "name": "S1", "bus": 1, "Vn": 20.0})
+    ss.add("GENROU", {"idx": "G", "name": "G", "bus": 1, "gen": 1, "Vn": 20.0})
+    ss.add("ESST1A", {"idx": "E", "name": "E", "syn": "G", **exciter})
+    ss.add("IEEEST", {"idx": "P", "name": "P", "avr": "E", "MODE": 1, **stabiliser})
+    dyr = tmp_path / "case.dyr"
+    write_dyr(ss, dyr)
+    return dyr
+
+
+def test_where_the_signals_of_an_esst1a_go_in_is_written(tmp_path: Path) -> None:
+    """ANDES has UEL and VOS under other names, and a record without them has a
+    stabiliser that goes in nowhere."""
+    dyr = _stabilised(tmp_path, {"UELc": 1, "VOSc": 2, "KA": 210.0}, {})
+    record = _record(dyr, "ESST1A")
+    assert record[:2] == [1, 2]
+    assert 210.0 in record
+
+
+def test_a_threshold_no_voltage_is_under_is_written_as_none(tmp_path: Path) -> None:
+    """ANDES's default is -999, which other readers of the file refuse; PSS/E writes none as 0."""
+    assert _record(_stabilised(tmp_path, {}, {"VCU": 1.2, "VCL": -999.0}), "IEEEST")[-2:] == [1.2, 0]
+    assert _record(_stabilised(tmp_path, {}, {"VCU": 1.2, "VCL": 0.8}), "IEEEST")[-2:] == [1.2, 0.8]

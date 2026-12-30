@@ -418,6 +418,9 @@ def _record_tokens(
     # path puts back (contract 15); a column PSS/E has and ANDES's inputs
     # lack keeps the parameter the table names.
     ordered = list(psse_order) if psse_order is not None else columns
+    if psse_order is not None:
+        # The table names parameters, not ANDES's columns (UELc, which ANDES reads from UEL).
+        by_input = {**by_input, **{name: name for name in psse_order}}
     off = _switched_off(model_obj, position)
     values: list[str] = []
     for column in ordered:
@@ -426,6 +429,10 @@ def _record_tokens(
             value = 0
         elif by_input.get(column) in ("busr", "busr2"):
             value = bus_numbers.get(value, value)
+        elif column == "VCL" and float(value) < 0:
+            # A stabiliser's lower voltage threshold no voltage is under (ANDES's own default is
+            # -999) is none, which PSS/E writes as 0.
+            value = 0
         values.append(_number(value))
     return [_number(bus_numbers.get(bus, bus)), f"'{psse_model}'", _id_token(subidx), *values]
 
