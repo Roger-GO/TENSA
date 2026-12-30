@@ -309,6 +309,8 @@ test('top bar: at 1280 px the More menu opens Search, History and Theme, and its
 test('top bar: a toast leaves the bar and an open menu in reach', async ({ page }) => {
   await loadCaseAndRunPf(page); // leaves its toasts up
   const toast = page.locator('[data-sonner-toast]').first();
+  // The toasts are in the middle of the window, which a menu of the bar reaches in a narrow one.
+  await page.setViewportSize({ width: 800, height: 900 });
 
   // Rest the pointer on the toast. A toast under the pointer does not time out, so
   // the toasts are there for everything that follows, however long it takes.
@@ -324,12 +326,12 @@ test('top bar: a toast leaves the bar and an open menu in reach', async ({ page 
     })
     .toBeGreaterThanOrEqual(bar.y + bar.height);
 
-  // Move the pointer to the right end of the toast, where no menu reaches, and open
+  // Move the pointer to the left end of the toast, where no menu reaches, and open
   // the Export menu from the keyboard, so the pointer stays on the toast. The menu
-  // opens into the corner the toasts are in.
+  // opens over the place the toasts are in.
   const box = await toast.boundingBox();
   if (box === null) throw new Error('the toast is gone from under the pointer');
-  await toast.hover({ position: { x: box.width - 12, y: box.height / 2 } });
+  await toast.hover({ position: { x: 12, y: box.height / 2 } });
   await page.getByTestId('topbar-menu-export-trigger').focus();
   await page.keyboard.press('Enter');
   const entries = page.getByTestId('topbar-menu-export-content').getByRole('menuitem');

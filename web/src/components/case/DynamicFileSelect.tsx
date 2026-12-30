@@ -42,7 +42,7 @@ export function DynamicFileSelect({
         onChange={(event) => openCase(primary, event.target.value ? [event.target.value] : [])}
         className="border-border bg-background text-foreground h-7 w-full min-w-0 rounded border px-1.5 font-mono text-xs focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none disabled:opacity-60"
       >
-        <option value="">None: the network only</option>
+        <option value="">None (network only)</option>
         {all.map((name) => (
           <option key={name} value={name}>
             {baseName(name)}

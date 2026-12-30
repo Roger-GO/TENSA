@@ -34,7 +34,7 @@ describe('<DynamicFileSelect />', () => {
     expect(select).toHaveValue('k.dyr');
     await user.selectOptions(select, 'k_genrou.dyr');
     expect(openCase).toHaveBeenLastCalledWith('k.raw', ['k_genrou.dyr']);
-    await user.selectOptions(select, 'None: the network only');
+    await user.selectOptions(select, 'None (network only)');
     expect(openCase).toHaveBeenLastCalledWith('k.raw', []);
   });
 
