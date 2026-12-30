@@ -34,6 +34,7 @@ from tensa.engines.estimation import (
 from tensa.engines.routines import Answer
 from tensa.engines.veragrid.grid import reason_of
 from tensa.engines.veragrid.repeated import RepeatedPowerFlow
+from tensa.engines.veragrid.static import case_angles
 
 _SOLVERS = {
     "newton": ("solve_se_nr", "Newton's method on the normal equations"),
@@ -103,7 +104,15 @@ class _Network:
             for key in (*island.bus_place, *island.branch_place)
         }
         solved = flow.solve()
-        self.solved = None if solved is None else np.asarray(solved.voltage)
+        # VeraGrid holds a reference at zero, and the case may give it an angle.
+        size = len(self.keys)
+        self.reference = np.array(case_angles(flow.grid, flow.document, np.ones(size)))
+        self.solved = None
+        if solved is not None:
+            found = np.asarray(solved.voltage)
+            self.solved = np.abs(found) * np.exp(
+                1j * np.array(case_angles(flow.grid, flow.document, found))
+            )
 
     def supplied(self, key: str) -> bool:
         """Whether a bus is in a part with a reference."""
@@ -118,8 +127,8 @@ class _Network:
         for island in self.islands:
             given = np.asarray(island.circuit.bus_data.Vbus)
             held = np.asarray(island.indices.vd)
-            voltage[island.buses] = np.exp(1j * np.angle(given[held[0]]))
-            voltage[island.buses[held]] = given[held]
+            voltage[island.buses] = np.exp(1j * self.reference[island.buses])
+            voltage[island.buses[held]] *= np.abs(given[held])
         return voltage
 
     def values(self, voltage: Any, rows: Sequence[Measurement]) -> Any:

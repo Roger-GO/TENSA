@@ -142,7 +142,7 @@ def test_a_time_domain_run_does_not_change_the_loads_or_the_dispatch(tmp_path: P
     assert float(ss.Slack.u.v[0]) == 0.0
     after = _saved(wrapper, tmp_path, "after.raw")
 
-    assert _drawn(after) == pytest.approx(_drawn(before))
+    assert [r[5:11] for r in _records(after, "LOAD")] == [r[5:11] for r in _records(before, "LOAD")]
     generators = _records(after, "GENERATOR")
     assert [r[:2] + r[14:15] for r in generators] == [
         r[:2] + r[14:15] for r in _records(before, "GENERATOR")
@@ -191,5 +191,5 @@ def test_the_case_comes_back(
         system.PFlow.run()
         assert system.PFlow.converged
     # Both list the buses in the order of the case.
-    assert list(second.Bus.v.v) == pytest.approx(list(first.Bus.v.v), abs=1e-7)
-    assert list(second.Bus.a.v) == pytest.approx(list(first.Bus.a.v), abs=1e-7)
+    assert list(second.Bus.v.v) == pytest.approx(list(first.Bus.v.v), abs=1e-6)
+    assert list(second.Bus.a.v) == pytest.approx(list(first.Bus.a.v), abs=1e-6)

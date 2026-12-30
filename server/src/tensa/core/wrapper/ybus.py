@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from tensa.core.errors import YbusTooLargeError
+from tensa.core.open_lines import ends_out_of_service_count
 from tensa.core.wrapper.base import WrapperBase
 from tensa.core.wrapper.results import YbusEntry, YbusResult
 from tensa.core.wrapper.topology import _system_base_mva
@@ -39,7 +40,8 @@ class YbusMixin(WrapperBase):
         """
         ss = self._require_loaded()
         self._ensure_setup()
-        ybus = ss.build_ybus()
+        with ends_out_of_service_count(ss):
+            ybus = ss.build_ybus()
         triplets = [
             (int(row), int(col), complex(value))
             for row, col, value in zip(list(ybus.I), list(ybus.J), list(ybus.V), strict=True)
