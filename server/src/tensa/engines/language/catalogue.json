@@ -1916,7 +1916,29 @@
     "TMIN",
     "DROOP",
     "TE"
-   ]
+   ],
+   "sienna": {
+    "prime_mover": {
+     "type": "DEGOV1",
+     "fields": {
+      "droop_flag": "DROOP_CONTROL",
+      "T1": "T1",
+      "T2": "T2",
+      "T3": "T3",
+      "K": "K",
+      "T4": "T4",
+      "T5": "T5",
+      "T6": "T6",
+      "Td": "TD",
+      "T_lim": [
+       "TMIN",
+       "TMAX"
+      ],
+      "R": "DROOP",
+      "Te": "TE"
+     }
+    }
+   }
   },
   "DEGOV1D": {
    "group": "TurbineGov",
@@ -2198,7 +2220,72 @@
     "Vpr",
     "Iq_lim_2",
     "Iq_lim_1"
-   ]
+   ],
+   "sienna": {
+    "dynamic_injection": {
+     "type": "AggregateDistributedGenerationA",
+     "fields": {
+      "Pf_Flag": "Pf_Flag",
+      "Freq_Flag": "Freq_Flag",
+      "PQ_Flag": "PQ_Flag",
+      "Gen_Flag": "Gen_Flag",
+      "Vtrip_Flag": "Vtrip_Flag",
+      "Ftrip_Flag": "Ftrip_Flag",
+      "T_rv": "T_rv",
+      "Trf": "Trf",
+      "dbd_pnts": [
+       "dbd_pnts_1",
+       "dbd_pnts_2"
+      ],
+      "K_qv": "K_qv",
+      "Tp": "Tp",
+      "T_iq": "T_iq",
+      "D_dn": "D_dn",
+      "D_up": "D_up",
+      "fdbd_pnts": [
+       "fdbd_pnts_1",
+       "fdbd_pnts_2"
+      ],
+      "fe_lim": [
+       "fe_lim_1",
+       "fe_lim_2"
+      ],
+      "P_lim": [
+       "P_lim_1",
+       "P_lim_2"
+      ],
+      "dP_lim": [
+       "dP_lim_1",
+       "dP_lim_2"
+      ],
+      "Tpord": "Tpord",
+      "Kpg": "Kpg",
+      "Kig": "Kig",
+      "I_max": "I_max",
+      "vl_pnts": [
+       "vl_pnts_1",
+       "vl_pnts_2"
+      ],
+      "vh_pnts": [
+       "vh_pnts_1",
+       "vh_pnts_2"
+      ],
+      "Vrfrac": "Vrfrac",
+      "fl": "fl",
+      "fh": "fh",
+      "tfl": "tfl",
+      "tfh": "tfh",
+      "Tg": "Tg",
+      "rrpwr": "rrpwr",
+      "Tv": "Tv",
+      "Vpr": "Vpr",
+      "Iq_lim": [
+       "Iq_lim_1",
+       "Iq_lim_2"
+      ]
+     }
+    }
+   }
   },
   "DGPRCT1": {
    "group": "DGProtection",
@@ -2698,7 +2785,55 @@
     "SE2",
     "VRMAX",
     "VRMIN"
-   ]
+   ],
+   "sienna": {
+    "avr": {
+     "type": "ESAC1A",
+     "fields": {
+      "Tr": "TR",
+      "Tb": "TB",
+      "Tc": "TC",
+      "Ka": "KA",
+      "Ta": "TA",
+      "Va_lim": [
+       "VAMIN",
+       "VAMAX"
+      ],
+      "Te": "TE",
+      "Kf": "KF",
+      "Tf": "TF",
+      "Kc": "KC",
+      "Kd": "KD",
+      "Ke": "KE",
+      "E_sat": [
+       "E1",
+       "E2"
+      ],
+      "Se": [
+       "SE1",
+       "SE2"
+      ],
+      "Vr_lim": [
+       "VRMIN",
+       "VRMAX"
+      ]
+     }
+    },
+    "off": {
+     "params": [
+      "E1",
+      "SE1",
+      "E2",
+      "SE2"
+     ],
+     "values": [
+      0.0,
+      0.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
   },
   "ESAC2A": {
    "group": "Exciter",
@@ -3278,7 +3413,45 @@
     "Se_1",
     "E_sat_2",
     "Se_2"
-   ]
+   ],
+   "sienna": {
+    "avr": {
+     "type": "ESAC6A",
+     "fields": {
+      "Tr": "Tr",
+      "Ka": "Ka",
+      "Ta": "Ta",
+      "Tk": "Tk",
+      "Tb": "Tb",
+      "Tc": "Tc",
+      "Va_lim": [
+       "Va_lim_1",
+       "Va_lim_2"
+      ],
+      "Vr_lim": [
+       "Vr_lim_1",
+       "Vr_lim_2"
+      ],
+      "Te": "Te",
+      "VFE_lim": "VFE_lim",
+      "Kh": "Kh",
+      "VH_max": "VH_max",
+      "Th": "Th",
+      "Tj": "Tj",
+      "Kc": "Kc",
+      "Kd": "Kd",
+      "Ke": "Ke",
+      "E_sat": [
+       "E_sat_1",
+       "E_sat_2"
+      ],
+      "Se": [
+       "Se_1",
+       "Se_2"
+      ]
+     }
+    }
+   }
   },
   "ESAC8B": {
    "group": "Exciter",
@@ -3370,7 +3543,35 @@
     "SE1",
     "E2",
     "SE2"
-   ]
+   ],
+   "sienna": {
+    "avr": {
+     "type": "ESAC8B",
+     "fields": {
+      "Tr": "TR",
+      "Kp": "KP",
+      "Ki": "KI",
+      "Kd": "KD",
+      "Td": "TD",
+      "Ka": "KA",
+      "Ta": "TA",
+      "Vr_lim": [
+       "VRMIN",
+       "VRMAX"
+      ],
+      "Te": "TE",
+      "Ke": "KE",
+      "E_sat": [
+       "E1",
+       "E2"
+      ],
+      "Se": [
+       "SE1",
+       "SE2"
+      ]
+     }
+    }
+   }
   },
   "ESD1": {
    "group": "DG",
@@ -3756,7 +3957,50 @@
     "SE1",
     "E2",
     "SE2"
-   ]
+   ],
+   "sienna": {
+    "avr": {
+     "type": "ESDC1A",
+     "fields": {
+      "Tr": "TR",
+      "Ka": "KA",
+      "Ta": "TA",
+      "Tb": "TB",
+      "Tc": "TC",
+      "Vr_lim": [
+       "VRMIN",
+       "VRMAX"
+      ],
+      "Ke": "KE",
+      "Te": "TE",
+      "Kf": "KF",
+      "Tf": "TF1",
+      "switch": "Switch",
+      "E_sat": [
+       "E1",
+       "E2"
+      ],
+      "Se": [
+       "SE1",
+       "SE2"
+      ]
+     }
+    },
+    "off": {
+     "params": [
+      "E1",
+      "SE1",
+      "E2",
+      "SE2"
+     ],
+     "values": [
+      0.0,
+      0.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
   },
   "ESDC2A": {
    "group": "Exciter",
@@ -3894,7 +4138,50 @@
     "SE1",
     "E2",
     "SE2"
-   ]
+   ],
+   "sienna": {
+    "avr": {
+     "type": "ESDC2A",
+     "fields": {
+      "Tr": "TR",
+      "Ka": "KA",
+      "Ta": "TA",
+      "Tb": "TB",
+      "Tc": "TC",
+      "Vr_lim": [
+       "VRMIN",
+       "VRMAX"
+      ],
+      "Ke": "KE",
+      "Te": "TE",
+      "Kf": "KF",
+      "Tf": "TF1",
+      "switch": "Switch",
+      "E_sat": [
+       "E1",
+       "E2"
+      ],
+      "Se": [
+       "SE1",
+       "SE2"
+      ]
+     }
+    },
+    "off": {
+     "params": [
+      "E1",
+      "SE1",
+      "E2",
+      "SE2"
+     ],
+     "values": [
+      0.0,
+      0.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
   },
   "ESST1A": {
    "group": "Exciter",
@@ -4047,7 +4334,40 @@
     "TF",
     "KLR",
     "ILR"
-   ]
+   ],
+   "sienna": {
+    "avr": {
+     "type": "ESST1A",
+     "fields": {
+      "UEL_flags": "UELc",
+      "PSS_flags": "VOSc",
+      "Tr": "TR",
+      "Vi_lim": [
+       "VIMIN",
+       "VIMAX"
+      ],
+      "Tc": "TC",
+      "Tb": "TB",
+      "Tc1": "TC1",
+      "Tb1": "TB1",
+      "Ka": "KA",
+      "Ta": "TA",
+      "Va_lim": [
+       "VAMIN",
+       "VAMAX"
+      ],
+      "Vr_lim": [
+       "VRMIN",
+       "VRMAX"
+      ],
+      "Kc": "KC",
+      "Kf": "KF",
+      "Tf": "TF",
+      "K_lr": "KLR",
+      "I_lr": "ILR"
+     }
+    }
+   }
   },
   "ESST2A": {
    "group": "Exciter",
@@ -4438,7 +4758,35 @@
     "KC",
     "XL",
     "THETAP"
-   ]
+   ],
+   "sienna": {
+    "avr": {
+     "type": "ESST4B",
+     "fields": {
+      "Tr": "TR",
+      "K_pr": "KPR",
+      "K_ir": "KIR",
+      "Vr_lim": [
+       "VRMIN",
+       "VRMAX"
+      ],
+      "Ta": "TA",
+      "K_pm": "KPM",
+      "K_im": "KIM",
+      "Vm_lim": [
+       "VMMIN",
+       "VMMAX"
+      ],
+      "Kg": "KG",
+      "Kp": "KP",
+      "Ki": "KI",
+      "VB_max": "VBMAX",
+      "Kc": "KC",
+      "Xl": "XL",
+      "\u03b8p": "THETAP"
+     }
+    }
+   }
   },
   "EV1": {
    "group": "DG",
@@ -5096,7 +5444,51 @@
     "SE1",
     "E2",
     "SE2"
-   ]
+   ],
+   "sienna": {
+    "avr": {
+     "type": "EXAC1",
+     "fields": {
+      "Tr": "TR",
+      "Tb": "TB",
+      "Tc": "TC",
+      "Ka": "KA",
+      "Ta": "TA",
+      "Vr_lim": [
+       "VRMIN",
+       "VRMAX"
+      ],
+      "Te": "TE",
+      "Kf": "KF",
+      "Tf": "TF",
+      "Kc": "KC",
+      "Kd": "KD",
+      "Ke": "KE",
+      "E_sat": [
+       "E1",
+       "E2"
+      ],
+      "Se": [
+       "SE1",
+       "SE2"
+      ]
+     }
+    },
+    "off": {
+     "params": [
+      "E1",
+      "SE1",
+      "E2",
+      "SE2"
+     ],
+     "values": [
+      0.0,
+      0.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
   },
   "EXAC1A": {
    "group": "Exciter",
@@ -5198,7 +5590,37 @@
     "SE1",
     "E2",
     "SE2"
-   ]
+   ],
+   "sienna": {
+    "avr": {
+     "type": "EXAC1A",
+     "fields": {
+      "Tr": "TR",
+      "Tb": "TB",
+      "Tc": "TC",
+      "Ka": "KA",
+      "Ta": "TA",
+      "Va_lim": [
+       "VRMIN",
+       "VRMAX"
+      ],
+      "Te": "TE",
+      "Kf": "KF",
+      "Tf": "TF",
+      "Kc": "KC",
+      "Kd": "KD",
+      "Ke": "KE",
+      "E_sat": [
+       "E1",
+       "E2"
+      ],
+      "Se": [
+       "SE1",
+       "SE2"
+      ]
+     }
+    }
+   }
   },
   "EXAC2": {
    "group": "Exciter",
@@ -5383,7 +5805,59 @@
     "SE1",
     "E2",
     "SE2"
-   ]
+   ],
+   "sienna": {
+    "avr": {
+     "type": "EXAC2",
+     "fields": {
+      "Tr": "TR",
+      "Tb": "TB",
+      "Tc": "TC",
+      "Ka": "KA",
+      "Ta": "TA",
+      "Va_lim": [
+       "VAMIN",
+       "VAMAX"
+      ],
+      "Kb": "KB",
+      "Vr_lim": [
+       "VRMIN",
+       "VRMAX"
+      ],
+      "Te": "TE",
+      "Kl": "KL",
+      "Kh": "KH",
+      "Kf": "KF",
+      "Tf": "TF",
+      "Kc": "KC",
+      "Kd": "KD",
+      "Ke": "KE",
+      "V_lr": "VLR",
+      "E_sat": [
+       "E1",
+       "E2"
+      ],
+      "Se": [
+       "SE1",
+       "SE2"
+      ]
+     }
+    },
+    "off": {
+     "params": [
+      "E1",
+      "SE1",
+      "E2",
+      "SE2"
+     ],
+     "values": [
+      0.0,
+      0.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
   },
   "EXAC3": {
    "group": "Exciter",
@@ -6066,7 +6540,48 @@
     "KP",
     "KI",
     "KC"
-   ]
+   ],
+   "sienna": {
+    "avr": {
+     "type": "EXPIC1",
+     "fields": {
+      "Tr": "TR",
+      "Ka": "KA",
+      "Ta": "TA1",
+      "Va_lim": [
+       "VR2",
+       "VR1"
+      ],
+      "Ta_2": "TA2",
+      "Ta_3": "TA3",
+      "Ta_4": "TA4",
+      "Vr_lim": [
+       "VRMIN",
+       "VRMAX"
+      ],
+      "Kf": "KF",
+      "Tf_1": "TF1",
+      "Tf_2": "TF2",
+      "Efd_lim": [
+       "EFDMIN",
+       "EFDMAX"
+      ],
+      "Ke": "KE",
+      "Te": "TE",
+      "E_sat": [
+       "E1",
+       "E2"
+      ],
+      "Se": [
+       "SE1",
+       "SE2"
+      ],
+      "Kp": "KP",
+      "Ki": "KI",
+      "Kc": "KC"
+     }
+    }
+   }
   },
   "EXST1": {
    "group": "Exciter",
@@ -6167,7 +6682,30 @@
     "KC",
     "KF",
     "TF"
-   ]
+   ],
+   "sienna": {
+    "avr": {
+     "type": "EXST1",
+     "fields": {
+      "Tr": "TR",
+      "Vi_lim": [
+       "VIMIN",
+       "VIMAX"
+      ],
+      "Tc": "TC",
+      "Tb": "TB",
+      "Ka": "KA",
+      "Ta": "TA",
+      "Vr_lim": [
+       "VRMIN",
+       "VRMAX"
+      ],
+      "Kc": "KC",
+      "Kf": "KF",
+      "Tf": "TF"
+     }
+    }
+   }
   },
   "EXST2": {
    "group": "Exciter",
@@ -6656,7 +7194,25 @@
     "VMAX",
     "VMIN",
     "Dt"
-   ]
+   ],
+   "sienna": {
+    "prime_mover": {
+     "type": "GasTG",
+     "fields": {
+      "R": "R",
+      "T1": "T1",
+      "T2": "T2",
+      "T3": "T3",
+      "AT": "AT",
+      "Kt": "KT",
+      "V_lim": [
+       "VMIN",
+       "VMAX"
+      ],
+      "D_turb": "Dt"
+     }
+    }
+   }
   },
   "GAST2A": {
    "group": "TurbineGov",
@@ -6829,7 +7385,35 @@
      "times": 0.5
     },
     "D"
-   ]
+   ],
+   "sienna": {
+    "machine": {
+     "type": "BaseMachine",
+     "fields": {
+      "R": {
+       "param": "ra",
+       "unit": "r_source_pu"
+      },
+      "Xd_p": {
+       "param": "xd1",
+       "unit": "x_source_pu"
+      },
+      "eq_p": {
+       "value": 1.0
+      }
+     }
+    },
+    "shaft": {
+     "type": "SingleMass",
+     "fields": {
+      "H": {
+       "param": "M",
+       "times": 0.5
+      },
+      "D": "D"
+     }
+    }
+   }
   },
   "GENROE": {
    "group": "SynGen",
@@ -6922,7 +7506,38 @@
     "Xl",
     "S10",
     "S12"
-   ]
+   ],
+   "sienna": {
+    "machine": {
+     "type": "RoundRotorExponential",
+     "fields": {
+      "R": {
+       "unit": "r_source_pu"
+      },
+      "Td0_p": "Tdo1",
+      "Td0_pp": "Tdo2",
+      "Tq0_p": "Tqo1",
+      "Tq0_pp": "Tqo2",
+      "Xd": "Xd",
+      "Xq": "Xq",
+      "Xd_p": "Xd1",
+      "Xq_p": "Xq1",
+      "Xd_pp": "Xd2",
+      "Xl": "Xl",
+      "Se": [
+       "S10",
+       "S12"
+      ]
+     }
+    },
+    "shaft": {
+     "type": "SingleMass",
+     "fields": {
+      "H": "H",
+      "D": "D"
+     }
+    }
+   }
   },
   "GENROU": {
    "group": "SynGen",
@@ -7112,7 +7727,55 @@
     "xl",
     "S10",
     "S12"
-   ]
+   ],
+   "sienna": {
+    "machine": {
+     "type": "RoundRotorQuadratic",
+     "fields": {
+      "R": {
+       "param": "ra",
+       "unit": "r_source_pu"
+      },
+      "Td0_p": "Td10",
+      "Td0_pp": "Td20",
+      "Tq0_p": "Tq10",
+      "Tq0_pp": "Tq20",
+      "Xd": "xd",
+      "Xq": "xq",
+      "Xd_p": "xd1",
+      "Xq_p": "xq1",
+      "Xd_pp": "xd2",
+      "Xl": "xl",
+      "Se": [
+       "S10",
+       "S12"
+      ]
+     }
+    },
+    "shaft": {
+     "type": "SingleMass",
+     "fields": {
+      "H": {
+       "param": "M",
+       "times": 0.5
+      },
+      "D": "D"
+     }
+    },
+    "off": {
+     "params": [
+      "S10",
+      "S12"
+     ],
+     "values": [
+      0.0,
+      1.0
+     ]
+    },
+    "same": {
+     "xq2": "xd2"
+    }
+   }
   },
   "GENSAE": {
    "group": "SynGen",
@@ -7195,7 +7858,36 @@
     "Xl",
     "S10",
     "S12"
-   ]
+   ],
+   "sienna": {
+    "machine": {
+     "type": "SalientPoleExponential",
+     "fields": {
+      "R": {
+       "unit": "r_source_pu"
+      },
+      "Td0_p": "Tdo1",
+      "Td0_pp": "Tdo2",
+      "Tq0_pp": "Tqo2",
+      "Xd": "Xd",
+      "Xq": "Xq",
+      "Xd_p": "Xd1",
+      "Xd_pp": "Xd2",
+      "Xl": "Xl",
+      "Se": [
+       "S10",
+       "S12"
+      ]
+     }
+    },
+    "shaft": {
+     "type": "SingleMass",
+     "fields": {
+      "H": "H",
+      "D": "D"
+     }
+    }
+   }
   },
   "GENSAL": {
    "group": "SynGen",
@@ -7278,7 +7970,36 @@
     "Xl",
     "S10",
     "S12"
-   ]
+   ],
+   "sienna": {
+    "machine": {
+     "type": "SalientPoleQuadratic",
+     "fields": {
+      "R": {
+       "unit": "r_source_pu"
+      },
+      "Td0_p": "Tdo1",
+      "Td0_pp": "Tdo2",
+      "Tq0_pp": "Tqo2",
+      "Xd": "Xd",
+      "Xq": "Xq",
+      "Xd_p": "Xd1",
+      "Xd_pp": "Xd2",
+      "Xl": "Xl",
+      "Se": [
+       "S10",
+       "S12"
+      ]
+     }
+    },
+    "shaft": {
+     "type": "SingleMass",
+     "fields": {
+      "H": "H",
+      "D": "D"
+     }
+    }
+   }
   },
   "GENTRA": {
    "group": "SynGen",
@@ -7537,7 +8258,55 @@
     "TSB",
     "RUP",
     "RDOWN"
-   ]
+   ],
+   "sienna": {
+    "prime_mover": {
+     "type": "GeneralGovModel",
+     "fields": {
+      "Rselect": "RSELECT",
+      "fuel_flag": "FLAG",
+      "R": "R",
+      "Tpelec": "TPELEC",
+      "speed_error_signal": [
+       "MINERR",
+       "MAXERR"
+      ],
+      "Kp_gov": "KPGOV",
+      "Ki_gov": "KIGOV",
+      "Kd_gov": "KDGOV",
+      "Td_gov": "TDGOV",
+      "valve_position_limits": [
+       "VMIN",
+       "VMAX"
+      ],
+      "T_act": "TACT",
+      "K_turb": "KTURB",
+      "Wf_nl": "WFNL",
+      "Tb": "TB",
+      "Tc": "TC",
+      "T_eng": "TENG",
+      "Tf_load": "TFLOAD",
+      "Kp_load": "KPLOAD",
+      "Ki_load": "KILOAD",
+      "Ld_ref": "LDREF",
+      "Dm": "DM",
+      "R_open": "ROPEN",
+      "R_close": "RCLOSE",
+      "Ki_mw": "KIMW",
+      "A_set": "ASET",
+      "Ka": "KA",
+      "Ta": "TA",
+      "T_rate": "TRATE",
+      "db": "DB",
+      "Tsa": "TSA",
+      "Tsb": "TSB",
+      "R_lim": [
+       "RDOWN",
+       "RUP"
+      ]
+     }
+    }
+   }
   },
   "GGOV1D": {
    "group": "TurbineGov",
@@ -7723,7 +8492,28 @@
     "At",
     "Dt",
     "qNL"
-   ]
+   ],
+   "sienna": {
+    "prime_mover": {
+     "type": "HydroTurbineGov",
+     "fields": {
+      "R": "R",
+      "r": "r",
+      "Tr": "Tr",
+      "Tf": "Tf",
+      "Tg": "Tg",
+      "VELM": "VELM",
+      "gate_position_limits": [
+       "GMIN",
+       "GMAX"
+      ],
+      "Tw": "Tw",
+      "At": "At",
+      "D_T": "Dt",
+      "q_nl": "qNL"
+     }
+    }
+   }
   },
   "HYGOV2": {
    "group": "TurbineGov",
@@ -8434,7 +9224,36 @@
     "T7",
     "K7",
     "K8"
-   ]
+   ],
+   "sienna": {
+    "prime_mover": {
+     "type": "IEEETurbineGov1",
+     "fields": {
+      "K": "K",
+      "T1": "T1",
+      "T2": "T2",
+      "T3": "T3",
+      "U0": "UO",
+      "U_c": "UC",
+      "valve_position_limits": [
+       "PMIN",
+       "PMAX"
+      ],
+      "T4": "T4",
+      "K1": "K1",
+      "K2": "K2",
+      "T5": "T5",
+      "K3": "K3",
+      "K4": "K4",
+      "T6": "T6",
+      "K5": "K5",
+      "K6": "K6",
+      "T7": "T7",
+      "K7": "K7",
+      "K8": "K8"
+     }
+    }
+   }
   },
   "IEEEG1D": {
    "group": "TurbineGov",
@@ -8786,7 +9605,40 @@
     "LSMIN",
     "VCU",
     "VCL"
-   ]
+   ],
+   "sienna": {
+    "pss": {
+     "type": "IEEEST",
+     "fields": {
+      "input_code": "MODE",
+      "remote_bus_control": {
+       "bus": "busr"
+      },
+      "A1": "A1",
+      "A2": "A2",
+      "A3": "A3",
+      "A4": "A4",
+      "A5": "A5",
+      "A6": "A6",
+      "T1": "T1",
+      "T2": "T2",
+      "T3": "T3",
+      "T4": "T4",
+      "T5": "T5",
+      "T6": "T6",
+      "Ks": "KS",
+      "Ls_lim": [
+       "LSMIN",
+       "LSMAX"
+      ],
+      "Vcu": "VCU",
+      "Vcl": {
+       "param": "VCL",
+       "least": 0.0
+      }
+     }
+    }
+   }
   },
   "IEEET1": {
    "group": "Exciter",
@@ -8910,7 +9762,48 @@
     "SE1",
     "E2",
     "SE2"
-   ]
+   ],
+   "sienna": {
+    "avr": {
+     "type": "IEEET1",
+     "fields": {
+      "Tr": "TR",
+      "Ka": "KA",
+      "Ta": "TA",
+      "Vr_lim": [
+       "VRMIN",
+       "VRMAX"
+      ],
+      "Ke": "KE",
+      "Te": "TE",
+      "Kf": "KF",
+      "Tf": "TF",
+      "switch": "Switch",
+      "E_sat": [
+       "E1",
+       "E2"
+      ],
+      "Se": [
+       "SE1",
+       "SE2"
+      ]
+     }
+    },
+    "off": {
+     "params": [
+      "E1",
+      "SE1",
+      "E2",
+      "SE2"
+     ],
+     "values": [
+      0.0,
+      0.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
   },
   "IEEET2": {
    "group": "Exciter",
@@ -11371,7 +12264,43 @@
     "TW",
     "VELMAX",
     "VELMIN"
-   ]
+   ],
+   "sienna": {
+    "prime_mover": {
+     "type": "PIDGOV",
+     "fields": {
+      "feedback_flag": "FEEDBACK",
+      "Rperm": "RPERM",
+      "T_reg": "TREG",
+      "Kp": "KP",
+      "Ki": "KI",
+      "Kd": "KD",
+      "Ta": "TA",
+      "Tb": "TB",
+      "D_turb": "DTURB",
+      "gate_openings": [
+       "G0",
+       "G1",
+       "G2"
+      ],
+      "power_gate_openings": [
+       "P1",
+       "P2",
+       "P3"
+      ],
+      "G_lim": [
+       "GMIN",
+       "GMAX"
+      ],
+      "A_tw": "ATW",
+      "Tw": "TW",
+      "V_lim": [
+       "VELMIN",
+       "VELMAX"
+      ]
+     }
+    }
+   }
   },
   "PIDGOVD": {
    "group": "TurbineGov",
@@ -13914,7 +14843,67 @@
     "PMIN",
     "Imax",
     "Tpord"
-   ]
+   ],
+   "sienna": {
+    "active_power_control": {
+     "type": "ActiveRenewableControllerAB",
+     "fields": {
+      "dP_lim": [
+       "dPmin",
+       "dPmax"
+      ],
+      "P_lim_inner": [
+       "PMIN",
+       "PMAX"
+      ],
+      "T_pord": "Tpord"
+     }
+    },
+    "reactive_power_control": {
+     "type": "ReactiveRenewableControllerAB",
+     "fields": {
+      "PF_Flag": "PFFLAG",
+      "V_Flag": "VFLAG",
+      "T_p": "Tp",
+      "Q_lim_inner": [
+       "QMin",
+       "QMax"
+      ],
+      "V_lim": [
+       "VMIN",
+       "VMAX"
+      ],
+      "K_qp": "Kqp",
+      "K_qi": "Kqi"
+     }
+    },
+    "inner_control": {
+     "type": "RECurrentControlB",
+     "fields": {
+      "Q_Flag": "QFLAG",
+      "PQ_Flag": "PQFLAG",
+      "Vdip_lim": [
+       "Vdip",
+       "Vup"
+      ],
+      "T_rv": "Trv",
+      "dbd_pnts": [
+       "dbd1",
+       "dbd2"
+      ],
+      "K_qv": "Kqv",
+      "Iqinj_lim": [
+       "Iql1",
+       "Iqh1"
+      ],
+      "V_ref0": "Vref0",
+      "K_vp": "Kvp",
+      "K_vi": "Kvi",
+      "T_iq": "Tiq",
+      "I_max": "Imax"
+     }
+    }
+   }
   },
   "REECBU1": {
    "group": "RenExciter",
@@ -14116,7 +15105,33 @@
     "Iqrmax",
     "Iqrmin",
     "Accel"
-   ]
+   ],
+   "sienna": {
+    "converter": {
+     "type": "RenewableEnergyConverterTypeA",
+     "fields": {
+      "T_g": "Tg",
+      "Rrpwr": "Rrpwr",
+      "Brkpt": "Brkpt",
+      "Zerox": "Zerox",
+      "Lvpl1": "Lvpl1",
+      "Vo_lim": "Volim",
+      "Lv_pnts": [
+       "Lvpnt0",
+       "Lvpnt1"
+      ],
+      "Io_lim": "Iolim",
+      "T_fltr": "Tfltr",
+      "K_hv": "Khv",
+      "Iqr_lims": [
+       "Iqrmin",
+       "Iqrmax"
+      ],
+      "Accel": "Accel",
+      "Lvpl_sw": "Lvplsw"
+     }
+    }
+   }
   },
   "REGCAU1": {
    "group": "RenGen",
@@ -15420,7 +16435,91 @@
     "Tg",
     "Ddn",
     "Dup"
-   ]
+   ],
+   "sienna": {
+    "active_power_control": {
+     "type": "ActiveRenewableControllerAB",
+     "fields": {
+      "bus_control": {
+       "bus": "busr"
+      },
+      "from_branch_control": {
+       "branch": "line",
+       "end": "from"
+      },
+      "to_branch_control": {
+       "branch": "line",
+       "end": "to"
+      },
+      "branch_id_control": {
+       "branch": "line",
+       "end": "circuit"
+      },
+      "Freq_Flag": "Fflag",
+      "K_pg": "Kpg",
+      "K_ig": "Kig",
+      "T_p": "Tp",
+      "fdbd_pnts": [
+       "fdbd1",
+       "fdbd2"
+      ],
+      "fe_lim": [
+       "femin",
+       "femax"
+      ],
+      "P_lim": [
+       "Pmin",
+       "Pmax"
+      ],
+      "T_g": "Tg",
+      "D_dn": "Ddn",
+      "D_up": "Dup"
+     }
+    },
+    "reactive_power_control": {
+     "type": "ReactiveRenewableControllerAB",
+     "fields": {
+      "bus_control": {
+       "bus": "busr"
+      },
+      "from_branch_control": {
+       "branch": "line",
+       "end": "from"
+      },
+      "to_branch_control": {
+       "branch": "line",
+       "end": "to"
+      },
+      "branch_id_control": {
+       "branch": "line",
+       "end": "circuit"
+      },
+      "VC_Flag": "VCFlag",
+      "Ref_Flag": "RefFlag",
+      "T_fltr": "Tfltr",
+      "K_p": "Kp",
+      "K_i": "Ki",
+      "T_ft": "Tft",
+      "T_fv": "Tfv",
+      "V_frz": "Vfrz",
+      "R_c": "Rc",
+      "X_c": "Xc",
+      "K_c": "Kc",
+      "e_lim": [
+       "emin",
+       "emax"
+      ],
+      "dbd_pnts": [
+       "dbd1",
+       "dbd2"
+      ],
+      "Q_lim": [
+       "Qmin",
+       "Qmax"
+      ]
+     }
+    }
+   }
   },
   "REPCAU1": {
    "group": "RenPlant",
@@ -15728,7 +16827,24 @@
     "EMAX",
     "CSWITCH",
     "RC_RFD"
-   ]
+   ],
+   "sienna": {
+    "avr": {
+     "type": "SCRX",
+     "fields": {
+      "Ta_Tb": "TATB",
+      "Tb": "TB",
+      "K": "K",
+      "Te": "TE",
+      "Efd_lim": [
+       "EMIN",
+       "EMAX"
+      ],
+      "switch": "CSWITCH",
+      "rc_rfd": "RC_RFD"
+     }
+    }
+   }
   },
   "SEXS": {
    "group": "Exciter",
@@ -15793,7 +16909,22 @@
     "TE",
     "EMIN",
     "EMAX"
-   ]
+   ],
+   "sienna": {
+    "avr": {
+     "type": "SEXS",
+     "fields": {
+      "Ta_Tb": "TATB",
+      "Tb": "TB",
+      "K": "K",
+      "Te": "TE",
+      "V_lim": [
+       "EMIN",
+       "EMAX"
+      ]
+     }
+    }
+   }
   },
   "SHAFT5": {
    "group": "DynShaft",
@@ -16367,7 +17498,35 @@
     "Vr_lim_1",
     "Kg",
     "Tg"
-   ]
+   ],
+   "sienna": {
+    "avr": {
+     "type": "ST6B",
+     "fields": {
+      "OEL_Flag": "OEL_Flag",
+      "Tr": "Tr",
+      "K_pa": "K_pa",
+      "K_ia": "K_ia",
+      "K_da": "K_da",
+      "T_da": "T_da",
+      "Va_lim": [
+       "Va_lim_1",
+       "Va_lim_2"
+      ],
+      "K_ff": "K_ff",
+      "K_m": "K_m",
+      "K_ci": "K_ci",
+      "K_lr": "K_lr",
+      "I_lr": "I_lr",
+      "Vr_lim": [
+       "Vr_lim_1",
+       "Vr_lim_2"
+      ],
+      "Kg": "Kg",
+      "Tg": "Tg"
+     }
+    }
+   }
   },
   "ST6C": {
    "group": "Exciter",
@@ -16650,7 +17809,48 @@
     "K_c2",
     "K_i2",
     "VB2_max"
-   ]
+   ],
+   "sienna": {
+    "avr": {
+     "type": "ST8C",
+     "fields": {
+      "OEL_Flag": "OEL_Flag",
+      "UEL_Flag": "UEL_Flag",
+      "SCL_Flag": "SCL_Flag",
+      "SW1_Flag": "SW1_Flag",
+      "Tr": "Tr",
+      "K_pr": "K_pr",
+      "K_ir": "K_ir",
+      "Vpi_lim": [
+       "Vpi_lim_1",
+       "Vpi_lim_2"
+      ],
+      "K_pa": "K_pa",
+      "K_ia": "K_ia",
+      "Va_lim": [
+       "Va_lim_1",
+       "Va_lim_2"
+      ],
+      "K_a": "K_a",
+      "T_a": "T_a",
+      "Vr_lim": [
+       "Vr_lim_1",
+       "Vr_lim_2"
+      ],
+      "K_f": "K_f",
+      "T_f": "T_f",
+      "K_c1": "K_c1",
+      "K_p": "K_p",
+      "K_i1": "K_i1",
+      "X_l": "X_l",
+      "\u03b8_p": "\u03b8_p",
+      "VB1_max": "VB1_max",
+      "K_c2": "K_c2",
+      "K_i2": "K_i2",
+      "VB2_max": "VB2_max"
+     }
+    }
+   }
   },
   "ST9C": {
    "group": "Exciter",
@@ -16717,7 +17917,21 @@
     "T2overT4",
     "T4",
     "HLIM"
-   ]
+   ],
+   "sienna": {
+    "pss": {
+     "type": "STAB1",
+     "fields": {
+      "KT": "KoverT",
+      "T": "T",
+      "T1T3": "T1overT3",
+      "T3": "T3",
+      "T2T4": "T2overT4",
+      "T4": "T4",
+      "H_lim": "HLIM"
+     }
+    }
+   }
   },
   "STAB2A": {
    "group": "PSS",
@@ -17469,7 +18683,32 @@
     "T2",
     "T3",
     "Dt"
-   ]
+   ],
+   "sienna": {
+    "prime_mover": {
+     "type": "SteamTurbineGov1",
+     "fields": {
+      "R": "R",
+      "T1": "T1",
+      "valve_position_limits": [
+       "VMIN",
+       "VMAX"
+      ],
+      "T2": "T2",
+      "T3": "T3",
+      "D_T": "Dt",
+      "DB_h": {
+       "value": 0.0
+      },
+      "DB_l": {
+       "value": 0.0
+      },
+      "T_rate": {
+       "value": 0.0
+      }
+     }
+    }
+   }
   },
   "TGOV1D": {
    "group": "TurbineGov",
@@ -17585,13 +18824,83 @@
      "to": "SynGen",
      "default": null,
      "required": true
+    },
+    "R": {
+     "type": "number",
+     "default": null
+    },
+    "T1": {
+     "type": "number",
+     "default": null
+    },
+    "valve_position_limits_2": {
+     "type": "number",
+     "default": null
+    },
+    "valve_position_limits_1": {
+     "type": "number",
+     "default": null
+    },
+    "T2": {
+     "type": "number",
+     "default": null
+    },
+    "T3": {
+     "type": "number",
+     "default": null
+    },
+    "D_T": {
+     "type": "number",
+     "default": null
+    },
+    "DB_h": {
+     "type": "number",
+     "default": null
+    },
+    "DB_l": {
+     "type": "number",
+     "default": null
+    },
+    "T_rate": {
+     "type": "number",
+     "default": null
     }
    },
    "engines": {
     "veragrid": "TGOV1DU",
     "sienna": "TGOV1DU"
    },
-   "psse": null
+   "psse": [
+    "R",
+    "T1",
+    "valve_position_limits_2",
+    "valve_position_limits_1",
+    "T2",
+    "T3",
+    "D_T",
+    "DB_h",
+    "DB_l",
+    "T_rate"
+   ],
+   "sienna": {
+    "prime_mover": {
+     "type": "SteamTurbineGov1",
+     "fields": {
+      "R": "R",
+      "T1": "T1",
+      "valve_position_limits": [
+       "valve_position_limits_1",
+       "valve_position_limits_2"
+      ],
+      "T2": "T2",
+      "T3": "T3",
+      "D_T": "D_T",
+      "DB_h": "DB_h",
+      "DB_l": "DB_l",
+      "T_rate": "T_rate"
+     }
+    }
+   }
   },
   "TGOV1N": {
    "group": "TurbineGov",
@@ -17670,6 +18979,10 @@
    },
    "engines": {
     "andes": "TGOV1N"
+   },
+   "sienna": {
+    "as": "TGOV1",
+    "differs": "Its reference is summed before the droop there and after it here"
    }
   },
   "TGOV1NDB": {
@@ -18296,7 +19609,45 @@
     "gate_openings_3",
     "power_gate_openings_2",
     "power_gate_openings_3"
-   ]
+   ],
+   "sienna": {
+    "prime_mover": {
+     "type": "WPIDHY",
+     "fields": {
+      "T_reg": "T_reg",
+      "reg": "reg",
+      "Kp": "Kp",
+      "Ki": "Ki",
+      "Kd": "Kd",
+      "Ta": "Ta",
+      "Tb": "Tb",
+      "V_lim": [
+       "V_lim_1",
+       "V_lim_2"
+      ],
+      "G_lim": [
+       "G_lim_1",
+       "G_lim_2"
+      ],
+      "Tw": "Tw",
+      "P_lim": [
+       "P_lim_1",
+       "P_lim_2"
+      ],
+      "D": "D",
+      "gate_openings": [
+       "gate_openings_1",
+       "gate_openings_2",
+       "gate_openings_3"
+      ],
+      "power_gate_openings": [
+       "power_gate_openings_1",
+       "power_gate_openings_2",
+       "power_gate_openings_3"
+      ]
+     }
+    }
+   }
   },
   "WSIEG1": {
    "group": "TurbineGov",
