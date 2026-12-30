@@ -17,7 +17,9 @@ from tensa.core.wrapper.base import (
     changes_the_case,
     held_text,
 )
+from tensa.core.wrapper.beyond import is_beyond
 from tensa.core.wrapper.params import _ALTERABLE_SERVICES
+from tensa.engines.andes.stand_ins import STAND_INS, acting_params, alteration
 
 # The value the equations read where a governor's declared ``pref0`` is read by none.
 _POWER_REFERENCE_READ = {"IEEEG1": "tm012", "HYGOV": "q0", "HYGOVDB": "q0"}
@@ -75,6 +77,24 @@ class DisturbanceMixin(WrapperBase):
             )
         return idx
 
+    def _in_the_run(self, model: str, idx: int | str) -> tuple[str, int | str]:
+        """What a System has in the place of an element, which is the element itself unless
+        ANDES has no model for its kind."""
+        if not is_beyond(model):
+            return model, idx
+        key = self.held.keys.get((model, str(idx)))
+        if key is None:
+            held = [str(own) for kind, own in self.held.handles.values() if kind == model]
+            raise DisturbanceValidationError(
+                f"no {model} with idx {idx!r} to disturb. {held_text(held)}"
+            )
+        standing = self._stand_ins().get(key)
+        if standing is None:
+            raise DisturbanceValidationError(
+                f"ANDES has no model {model}, so {key} is not in its runs and nothing can happen to it"
+            )
+        return standing
+
     @changes_the_case
     def add_disturbance(self, spec: DisturbanceSpec) -> int | str:
         """Add a disturbance to the next run. Returns the assigned
@@ -98,9 +118,10 @@ class DisturbanceMixin(WrapperBase):
             }
             model_name = "Fault"
         elif isinstance(spec, ToggleSpec):
+            model, dev = self._in_the_run(spec.model, spec.dev_idx)
             kwargs = {
-                "model": spec.model,
-                "dev": self._acting_on(self._ss, spec.model, spec.dev_idx),
+                "model": model,
+                "dev": self._acting_on(self._ss, model, dev),
                 "t": spec.t,
             }
             model_name = "Toggle"
@@ -110,18 +131,25 @@ class DisturbanceMixin(WrapperBase):
             # to the current value of ``src``. The old code passed ``value`` and
             # every Alter failed at add() with "Mandatory parameter method
             # missing", so load-increase / parameter-alter were 100% broken.
-            if not hasattr(getattr(self._ss, spec.model, None), spec.src):
+            model, dev = self._in_the_run(spec.model, spec.dev_idx)
+            source, amount = spec.src, spec.amount
+            if model != spec.model:
+                try:
+                    source, amount = alteration(spec.model, source, spec.method, amount)
+                except ValueError as exc:
+                    raise DisturbanceValidationError(str(exc)) from exc
+            if not hasattr(getattr(self._ss, model, None), source):
                 raise DisturbanceValidationError(
                     f"{spec.model} has no parameter {spec.src!r} to change. It has "
                     f"{', '.join(self.alterable_params(spec.model))}."
                 )
             kwargs = {
-                "model": spec.model,
-                "dev": self._acting_on(self._ss, spec.model, spec.dev_idx),
-                "src": spec.src,
+                "model": model,
+                "dev": self._acting_on(self._ss, model, dev),
+                "src": source,
                 "t": spec.t,
                 "method": spec.method,
-                "amount": spec.amount,
+                "amount": amount,
             }
             model_name = "Alter"
         else:  # pragma: no cover — Pydantic discriminator should prevent this
@@ -148,6 +176,7 @@ class DisturbanceMixin(WrapperBase):
         status the device starts with and on every switch of it that comes before.
         """
         ss = self._require_loaded()
+        model, dev_idx = self._in_the_run(model, dev_idx)
         found = getattr(ss, model)
         idx = self._coerce_existing_idx(ss, model, dev_idx)
         on = bool(found.u.v[list(found.idx.v).index(idx)])
@@ -279,6 +308,8 @@ class DisturbanceMixin(WrapperBase):
         from andes.core.param import ExtParam, NumParam
 
         ss = self._require_loaded()
+        if is_beyond(model):
+            return acting_params(model) if model in STAND_INS else []
         model_obj = getattr(ss, model, None)
         # ANDES populates a ``params`` OrderedDict on every Model instance at
         # ``__init__``. Reject not-a-model attributes like ``ss.config`` or

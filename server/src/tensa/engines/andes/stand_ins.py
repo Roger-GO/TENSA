@@ -69,6 +69,41 @@ STAND_INS: Mapping[str, StandIn] = {
 }
 
 
+def acts_through(kind: str, param: str) -> tuple[str, float] | None:
+    """The one param of the stand-in that ``param`` of ``kind`` is in a System, and what it is
+    multiplied by there. ``None`` for one ANDES does not use, or that makes more than one."""
+    one, two = (STAND_INS[kind].params_of({param: value}) for value in (1.0, 2.0))
+    if len(one) != 1:
+        return None
+    [(own, factor)] = one.items()
+    return (own, factor) if two[own] == 2.0 * factor else None
+
+
+def acting_params(kind: str) -> list[str]:
+    """The params of ``kind`` a change during a run can reach."""
+    return [
+        name
+        for name, entry in kinds()[kind]["params"].items()
+        if entry["type"] == "number" and acts_through(kind, name) is not None
+    ]
+
+
+def alteration(kind: str, param: str, method: str, amount: float) -> tuple[str, float]:
+    """The param and the amount an ``Alter`` of ``param`` of ``kind`` takes on its stand-in.
+
+    Raises ``ValueError``, in words for the user, where there is none.
+    """
+    found = acts_through(kind, param)
+    if found is None:
+        some = acting_params(kind)
+        raise ValueError(
+            f"ANDES has no {kind} and runs it as {STAND_INS[kind].model}, where a change of {param} "
+            f"has no single meaning. It can change {', '.join(some) if some else 'none of its values'}"
+        )
+    own, factor = found
+    return own, amount if method in ("*", "/") else amount * factor
+
+
 def runs_as(kind: str) -> str | None:
     """The model of ANDES an element of ``kind`` is in a System, ``None`` where it is in none."""
     if kinds()[kind]["engines"].get("andes") is not None:
@@ -113,4 +148,14 @@ def notes_of(devices: list[DeviceRecord]) -> list[str]:
     ]
 
 
-__all__ = ["STAND_INS", "StandIn", "notes_of", "runs_as", "said_of_a_run", "stand_ins"]
+__all__ = [
+    "STAND_INS",
+    "StandIn",
+    "acting_params",
+    "acts_through",
+    "alteration",
+    "notes_of",
+    "runs_as",
+    "said_of_a_run",
+    "stand_ins",
+]

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Any
 
-from tensa.core.edit_log import device_position
+from tensa.core.edit_log import EditOp, device_position
 from tensa.core.eig_math import (
     _AXIS_NOISE as _AXIS_NOISE,
 )
@@ -30,8 +30,11 @@ from tensa.core.errors import EigComputationError, EigPrerequisiteError, Element
 from tensa.core.klu_pattern import factorise_new_patterns
 from tensa.core.pflow_options import pflow_options_applied
 from tensa.core.wrapper.base import _sanitize_message
+from tensa.core.wrapper.beyond import is_beyond
 from tensa.core.wrapper.case import CaseMixin
 from tensa.core.wrapper.pflow import solve_pflow
+from tensa.engines.andes.stand_ins import STAND_INS
+from tensa.engines.language import kinds
 
 if TYPE_CHECKING:
     from andes.system import System
@@ -203,7 +206,10 @@ class EigMixin(CaseMixin):
         point carries its own list and no mode is tracked across the sweep.
         """
         ss = self._solved(EigPrerequisiteError)
-        _check_sweep_target(ss, model, idx, param)
+        if is_beyond(model):
+            self._check_sweep_beyond(model, idx, param)
+        else:
+            _check_sweep_target(ss, model, idx, param)
         checked = _check_sweep_values(values)
         settings = self._sweep_pflow_settings(ss)
         zero_tol = _zero_tolerance(ss)
@@ -248,6 +254,23 @@ class EigMixin(CaseMixin):
             return None
         return remembered[1]
 
+    def _check_sweep_beyond(self, model: str, idx: str, param: str) -> None:
+        """:func:`_check_sweep_target` for an element ANDES runs as another model or not at all."""
+        key = self.held.keys.get((model, idx))
+        if key is None:
+            raise ElementNotFoundError(f"{model} {idx!r} does not exist in this case")
+        entry = kinds()[model]["params"].get(param)
+        if entry is None or entry["type"] != "number":
+            raise ElementNotFoundError(f"{model} has no parameter {param!r}")
+        if key not in self._stand_ins():
+            raise EigComputationError(
+                f"ANDES has no model {model}, so {key} is not in its runs and its {param} changes nothing"
+            )
+        if not STAND_INS[model].params_of({param: 1.0}):
+            raise EigComputationError(
+                f"ANDES has no {model} and runs {key} as {STAND_INS[model].model}, which does not use its {param}"
+            )
+
     def _sweep_point(
         self,
         model: str,
@@ -260,12 +283,11 @@ class EigMixin(CaseMixin):
         ``model`` ``idx`` at ``value``. Raises ``EigComputationError`` for a
         System that does not set up, a power flow that does not converge or an
         eigenvalue routine that fails."""
-        fresh = self._build_system(self._edit_log)
-        model_obj = fresh.models[model]
-        position = device_position(model_obj, idx)
-        if position is None:  # the session's System has it, and is built the same way
-            raise EigComputationError(f"{model} {idx!r} is not in the rebuilt system")
-        getattr(model_obj, param).v[position] = value
+        key = self.held.keys.get((model, idx))
+        if key is None:  # one ANDES adds by itself, such as the frequency measurement of a bus
+            raise EigComputationError(f"{model} {idx!r} is ANDES's own and not an element of the case")
+        own = self.held.handles[key][1]
+        fresh = self._build_system([*self._edit_log, EditOp(model=model, idx=own, params={param: value})])
         factorise_new_patterns()
         if not fresh.setup():
             raise EigComputationError("the system did not set up")

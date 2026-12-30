@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from tensa.engines.andes.elements import network_of, params_of
+from tensa.engines.andes.stand_ins import alteration
 from tensa.engines.case_doc import CaseDocument, system_base
 from tensa.engines.language import kinds, kinds_in
 from tensa.engines.roles import role_of_model
@@ -209,6 +210,7 @@ def event_devices(document: CaseDocument, handles: Mapping[str, Handle]) -> list
         for name in ("lines", "transformers", "generators", "loads", "shunts", "buses", "devices")
         for record in getattr(document, name)
     }
+    kind_of = {record.key: record.kind for record in document.devices}
     net = network_of(document)
     full = {
         load.key: (drawn["p0"] * base, drawn["q0"] * base)
@@ -271,8 +273,14 @@ def event_devices(document: CaseDocument, handles: Mapping[str, Handle]) -> list
             return switch(key, bool(event.get("value")), t)
         if kind == "set":
             extra = {name: event[name] for name in _CHANGES_OF_AN_ALTER if name in event}
-            change = {"model": model, "dev": idx, "src": event.get("param"), "t": t,
-                      "method": event.get("method") or "=", "amount": event.get("value")}  # fmt: skip
+            source, method, amount = event.get("param"), event.get("method") or "=", event.get("value")
+            own = kind_of.get(key, model)
+            if own != model:
+                try:
+                    source, amount = alteration(own, str(source), method, float(amount or 0.0))
+                except ValueError as exc:
+                    return Acting(problem=str(exc))
+            change = {"model": model, "dev": idx, "src": source, "t": t, "method": method, "amount": amount}
             return Acting((("Alter", change | extra),))
         return Acting(problem=f"ANDES has nothing for an event of the kind {kind}")
 

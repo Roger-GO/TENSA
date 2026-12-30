@@ -10,7 +10,10 @@ from typing import Any
 import andes
 import pytest
 
+from tensa.core.disturbance import AlterSpec, ToggleSpec
 from tensa.core.errors import (
+    DisturbanceValidationError,
+    EigComputationError,
     ElementHasDependentsError,
     ElementNotFoundError,
     ElementValidationError,
@@ -161,6 +164,71 @@ def test_a_file_of_andes_does_not_take_the_place_of_a_case_it_cannot_hold(
 ) -> None:
     wrapper.save_case("xlsx", str(tmp_path / "for-andes.xlsx"))
     assert any("GENSAL" in note and "GENROU" in note for note in wrapper.save_notes)
+
+
+def test_a_machine_andes_runs_as_another_model_can_be_tripped(wrapper: Wrapper) -> None:
+    wrapper.add_disturbance(ToggleSpec(kind="toggle", model="GENSAL", dev_idx="GENSAL_1", t=0.5))
+    assert not wrapper.in_service_at("GENSAL", "GENSAL_1", 0.6)
+    assert wrapper.run_tds(tf=1.0).converged
+    machine = wrapper._require_loaded().GENROU  # noqa: SLF001
+    assert machine.u.v[0] == 0.0
+    # It is on the next run too, which has another System.
+    wrapper.edit_element("GENSAL", "GENSAL_1", {"H": 3.5})
+    assert not wrapper.in_service_at("GENSAL", "GENSAL_1", 0.6)
+
+
+def test_a_change_of_a_constant_reaches_the_one_that_stands_for_it(wrapper: Wrapper) -> None:
+    assert {"H", "D", "Xd"} <= set(wrapper.alterable_params("GENSAL"))
+    assert wrapper.alterable_params("ESAC6A") == wrapper.alterable_params("PSS2A") == []
+
+    def after(source: str, method: str, amount: float) -> dict[str, Any]:
+        wrapper.clear_disturbances()
+        wrapper.add_disturbance(
+            AlterSpec(
+                kind="alter", model="GENSAL", dev_idx="GENSAL_1", src=source, t=0.5, method=method, amount=amount
+            )
+        )
+        alter = wrapper._require_loaded().Alter  # noqa: SLF001
+        return {name: getattr(alter, name).v[0] for name in ("model", "dev", "src", "method", "amount")}
+
+    # M is twice H, so a value of H and a step of it are doubled and a factor is not.
+    at = {"model": "GENROU", "dev": "GENSAL_1", "src": "M"}
+    assert after("H", "=", 4.0) == {**at, "method": "=", "amount": 8.0}
+    assert after("H", "+", 1.0) == {**at, "method": "+", "amount": 2.0}
+    assert after("H", "*", 1.5) == {**at, "method": "*", "amount": 1.5}
+
+
+@pytest.mark.parametrize(
+    ("model", "idx", "source", "said"),
+    [
+        ("GENSAL", "GENSAL_1", "Xd1", "no single meaning"),  # both axes take it
+        ("ESAC6A", "ESAC6A_1", "Ka", "none of its values"),
+        ("PSS2A", "PSS2A_1", "KS1", "not in its runs"),
+        ("GENSAL", "GENSAL_7", "H", "It has GENSAL_1"),
+    ],
+)
+def test_a_change_that_would_do_nothing_is_refused(
+    wrapper: Wrapper, model: str, idx: str, source: str, said: str
+) -> None:
+    spec = AlterSpec(kind="alter", model=model, dev_idx=idx, src=source, t=0.5, method="=", amount=1.0)
+    with pytest.raises(DisturbanceValidationError, match=said):
+        wrapper.add_disturbance(spec)
+    assert wrapper.list_disturbances() == []
+
+
+def test_a_sweep_of_a_constant_is_a_case_with_each_value(wrapper: Wrapper) -> None:
+    def modes(result: Any) -> list[complex]:
+        return sorted((complex(e.real, e.imag) for e in result.eigenvalues), key=lambda e: (e.real, e.imag))
+
+    low, high = wrapper.run_eig_sweep("GENSAL", "GENSAL_1", "H", [2.0, 6.0]).points
+    assert modes(low) != pytest.approx(modes(high), abs=1e-3)
+    for value, point in ((2.0, low), (6.0, high)):
+        wrapper.edit_element("GENSAL", "GENSAL_1", {"H": value})
+        assert modes(point) == pytest.approx(modes(wrapper.run_eig()), abs=1e-8)
+    with pytest.raises(EigComputationError, match="does not use its Ka"):
+        wrapper.run_eig_sweep("ESAC6A", "ESAC6A_1", "Ka", [1.0])
+    with pytest.raises(EigComputationError, match="not in its runs"):
+        wrapper.run_eig_sweep("PSS2A", "PSS2A_1", "KS1", [1.0])
 
 
 def test_the_stand_ins_are_those_of_andes_s_own_reader() -> None:
