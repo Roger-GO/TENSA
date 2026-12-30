@@ -104,6 +104,7 @@ PUBLIC_METHODS: tuple[str, ...] = (
     "delete_snapshot",
     "delete_timeseries",
     "edit_element",
+    "fill_values",
     "eig_participation",
     "export_pmu_csv",
     "generate_measurements_from_pflow",
