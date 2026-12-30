@@ -28,7 +28,7 @@ import userEvent from '@testing-library/user-event';
 
 import { ProblemDetailsError } from '@/api/client';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
-import type { TopologySummary } from '@/api/types';
+import type { TopologySchema, TopologySummary } from '@/api/types';
 import { ELEMENT_KINDS, groupElementKinds } from '@/components/elements/elementKinds';
 import { COMPONENT_DND_MIME, ComponentLibrary } from '@/components/shell/ComponentLibrary';
 import { provideResetRun } from '@/lib/resetRunRequest';
@@ -37,8 +37,11 @@ import { DEFAULT_LAYOUT, useLayoutStore } from '@/store/layout';
 import { usePflowStore } from '@/store/pflow';
 import { useSessionStore } from '@/store/session';
 import { useSldStore } from '@/store/sld';
+import { TOPOLOGY_SCHEMA } from '../../helpers/topologySchema';
 
 let MOCK_TOPOLOGY: TopologySummary | null = null;
+/** Not in yet, as on a first visit, unless a test says otherwise. */
+let mockSchema: TopologySchema | undefined;
 const blankMutate = vi.fn();
 let blankPending = false;
 const loadCaseMutate = vi.fn();
@@ -48,6 +51,7 @@ vi.mock('@/api/queries', async () => {
   return {
     ...actual,
     useCurrentTopology: () => MOCK_TOPOLOGY,
+    useTopologySchema: () => ({ data: mockSchema }),
     useBlankSystem: () => ({ mutate: blankMutate, isPending: blankPending }),
     // What the note of a case closed by a reload asks for.
     useListWorkspaceFiles: () => ({ data: { files: [{ name: 'kundur_full.xlsx' }] } }),
@@ -105,6 +109,7 @@ function dataTransferStub() {
 
 beforeEach(() => {
   MOCK_TOPOLOGY = null;
+  mockSchema = undefined;
   blankPending = false;
   blankMutate.mockReset();
   loadCaseMutate.mockReset();
@@ -672,5 +677,48 @@ describe('<ComponentLibrary /> when nothing can be added', () => {
     blankPending = true;
     render(<ComponentLibrary />);
     expectBlocked(/Starting a new system/);
+  });
+});
+
+describe('<ComponentLibrary /> with every model of ANDES', () => {
+  beforeEach(() => {
+    openCase();
+    mockSchema = TOPOLOGY_SCHEMA;
+  });
+
+  it('opens on the common kinds, and shows every model the server lists on All models', async () => {
+    const user = userEvent.setup();
+    render(<ComponentLibrary />);
+    expect(shownKinds()).toEqual(ELEMENT_KINDS.map((k) => k.value));
+    await user.click(screen.getByTestId('component-library-all'));
+    const shown = new Set(shownKinds());
+    const common = new Map(ELEMENT_KINDS.map((k) => [k.submitModel, k.value]));
+    for (const model of Object.keys(TOPOLOGY_SCHEMA.models)) {
+      expect(shown, model).toContain(common.get(model) ?? model);
+    }
+    expect(screen.getByRole('region', { name: 'DC network' })).toBeInTheDocument();
+    await user.click(screen.getByTestId('component-library-common'));
+    expect(shownKinds()).toHaveLength(ELEMENT_KINDS.length);
+  });
+
+  it('searches all of them, by name, by group and by what the server says of a model', async () => {
+    const user = userEvent.setup();
+    render(<ComponentLibrary />);
+    await user.type(search(), 'motor');
+    expect(shownKinds()).toEqual(['Motor3', 'Motor5']);
+    await user.clear(search());
+    await user.type(search(), 'hydro');
+    expect(shownKinds()).toEqual(['HYGOV', 'HYGOVDB', 'HYGOV4']);
+    await user.clear(search());
+    await user.type(search(), 'hvdc converter');
+    expect(shownKinds()).toEqual(['VSCShunt']);
+  });
+
+  it('opens the form on a model that is not a common one', async () => {
+    const user = userEvent.setup();
+    render(<ComponentLibrary />);
+    await user.type(search(), 'motor5');
+    await user.click(row('Motor5'));
+    expect(useCaseStore.getState()).toMatchObject({ addPanelOpen: true, addPanelKind: 'Motor5' });
   });
 });

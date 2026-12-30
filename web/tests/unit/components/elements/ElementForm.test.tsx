@@ -8,7 +8,7 @@
  * - Duplicate-idx client-side rejection.
  * - Defaults injection (kind-pick prefill, e.g., transformer tap=1.05).
  * - Cancel + dirty-change tracking.
- * - Optional fields collapse under "Show advanced".
+ * - Optional fields collapse under "More parameters".
  * - A model with help (the ESD1 battery) gets a note, a line under the fields it
  *   explains, and a warning under a rating that is not the system base.
  * - A controller's idx is prefilled and checked against the controllers the
@@ -383,7 +383,7 @@ describe('<ElementForm />', () => {
       ),
     );
     // Optional fields land under the advanced disclosure; expand it.
-    await userEvent.click(screen.getByText(/Show advanced/i));
+    await userEvent.click(screen.getByText(/^More parameters \(/));
     const tapInput = screen.getByTestId('field-tap').querySelector('input') as HTMLInputElement;
     expect(tapInput.value).toBe('1.05');
   });

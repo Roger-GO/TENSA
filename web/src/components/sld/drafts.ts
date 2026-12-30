@@ -34,7 +34,7 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { ParamValue, TopologyParamMeta, TopologySchema, TopologySummary } from '@/api/types';
 import { elementDefaults } from '@/components/elements/elementHelp';
-import { ELEMENT_KINDS, type ElementKind } from '@/components/elements/elementKinds';
+import { elementKindOf, type ElementKind } from '@/components/elements/elementKinds';
 import {
   checkElementValues,
   existingIdxSetFor,
@@ -87,11 +87,13 @@ const NODE_TYPE_OF_MODEL: Readonly<Record<string, 'generator' | 'load' | 'shunt'
   Slack: 'generator',
   PQ: 'load',
   Shunt: 'shunt',
+  ShuntTD: 'shunt',
+  ShuntSw: 'shunt',
 };
 
-/** The entry of `ELEMENT_KINDS` a draft is of, or `null` for a kind the app no longer offers. */
-export function draftKind(draft: Pick<DraftElement, 'kind'>): ElementKind | null {
-  return ELEMENT_KINDS.find((k) => k.value === draft.kind) ?? null;
+/** The entry of the kind a draft is of (`elementKindOf`). */
+export function draftKind(draft: Pick<DraftElement, 'kind'>): ElementKind {
+  return elementKindOf(draft.kind);
 }
 
 export interface DraftStatus {
@@ -113,7 +115,7 @@ export function draftFields(
   schema: TopologySchema | null | undefined,
 ): readonly TopologyParamMeta[] | null {
   const kind = draftKind(draft);
-  const metas = kind === null ? undefined : schema?.models[kind.submitModel];
+  const metas = schema?.models[kind.submitModel];
   return metas === undefined || metas.length === 0 ? null : metas;
 }
 
@@ -138,7 +140,7 @@ export function draftReservedIdxs(
   drafts: readonly DraftElement[],
   topology: TopologySummary | null,
 ): Map<string, string[]> {
-  const modelOf = (draft: DraftElement) => draftKind(draft)?.submitModel;
+  const modelOf = (draft: DraftElement) => draftKind(draft).submitModel;
   const typed = (draft: DraftElement): string | null => {
     const idx = draft.values.idx;
     return idx === undefined || String(idx) === '' ? null : String(idx);
@@ -148,7 +150,6 @@ export function draftReservedIdxs(
   const reserved = new Map<string, string[]>();
   for (const draft of drafts) {
     const model = modelOf(draft);
-    if (model === undefined) continue;
     const before = proposed.get(model) ?? [];
     const kept = [
       ...drafts
@@ -180,7 +181,7 @@ export function draftStatus(
 ): DraftStatus | null {
   const kind = draftKind(draft);
   const metas = draftFields(draft, schema);
-  if (kind === null || metas === null) return null;
+  if (metas === null) return null;
   const model = kind.submitModel;
   const defaults = draftDefaults(kind, topology?.base_mva ?? null);
   const values = withBusRating(
@@ -238,7 +239,7 @@ export function draftSummary(status: DraftStatus | null): string {
 /** A draft as the list of drafts shows it (`SldDraftsIndicator`). */
 export interface DraftRow {
   id: string;
-  /** The kind the draft is of: a `value` of `ELEMENT_KINDS`. */
+  /** The kind the draft is of: a `value` of `elementKindOf`. */
   kind: string;
   /** What the draft is called, `PV generator 3`. */
   name: string;
@@ -269,7 +270,7 @@ export function draftRows(
 
 /** What a draft is called: its kind and the idx it has now, `PV generator 3`. */
 export function draftName(draft: DraftElement, status: DraftStatus | null): string {
-  const label = draftKind(draft)?.label ?? draft.kind;
+  const label = draftKind(draft).label;
   const idx = status?.values.idx;
   return idx === undefined || idx === '' ? label : `${label} ${String(idx)}`;
 }
@@ -316,7 +317,7 @@ export interface DraftNodeData extends Record<string, unknown> {
   idx: string;
   /** What the draft is called, `PV generator 3`. */
   name: string;
-  /** The kind it is a draft of: a `value` of `ELEMENT_KINDS`. */
+  /** The kind it is a draft of: a `value` of `elementKindOf`. */
   kind: string;
   /** The short name under the symbol. */
   caption: string;
@@ -483,7 +484,8 @@ export function addedElement(
   if (model === 'PV' || model === 'Slack' || model === 'GENROU' || model === 'GENCLS') {
     return { kind: 'generator', idx, modelClass: model };
   }
-  if (model === 'PQ' || model === 'ZIP') return { kind: 'load', idx, modelClass: model };
-  if (model === 'Shunt') return { kind: 'shunt', idx };
+  if (model === 'PQ' || model === 'ZIP' || model === 'FLoad')
+    return { kind: 'load', idx, modelClass: model };
+  if (model.startsWith('Shunt')) return { kind: 'shunt', idx, modelClass: model };
   return { kind: 'controller', subKind: subKindForControllerClass(model), modelClass: model, idx };
 }

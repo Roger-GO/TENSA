@@ -40,6 +40,7 @@
 import type { ReactNode } from 'react';
 import type { RecoveryDescriptor } from '@/lib/recovery';
 import { engineLabel, engineRoutines } from '@/lib/engines';
+import { DYNAMIC_GENERATOR_KINDS } from '@/lib/topology';
 import { useAnalyzeStore } from '@/store/analyze';
 import { useCaseStore } from '@/store/case';
 import { usePflowStore } from '@/store/pflow';
@@ -134,15 +135,17 @@ const DYNAMIC_REQUIRED: ReadonlySet<RunRoutine> = new Set(['tds', 'eig']);
 /**
  * Whether a system has dynamic-model data: a synchronous-machine generator
  * (GENROU / GENCLS), which carries the rotor DAE states, or a controller
- * (exciter, governor, PSS) on top. A GENCLS-only system is dynamic.
+ * (exciter, governor, PSS) on top. A GENCLS-only system is dynamic, and so is
+ * one whose only dynamic model is a motor.
  */
 export function hasDynamicModels(
   topology: NonNullable<ReturnType<typeof useCaseStore.getState>['topology']>,
 ): boolean {
-  const hasDynamicGenerator = (topology.generators ?? []).some(
-    (g) => g.kind === 'GENROU' || g.kind === 'GENCLS',
+  const hasDynamicGenerator = (topology.generators ?? []).some((g) =>
+    DYNAMIC_GENERATOR_KINDS.has(g.kind),
   );
-  return hasDynamicGenerator || (topology.controllers ?? []).length > 0;
+  const hasMotor = (topology.others ?? []).some((e) => e.group === 'Motor');
+  return hasDynamicGenerator || hasMotor || (topology.controllers ?? []).length > 0;
 }
 
 /** How a routine is named for the user in the engine-availability reason. */

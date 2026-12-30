@@ -41,7 +41,6 @@ import { Button } from '@/components/ui/button';
 import { EditModeToggle } from '@/components/inspector/EditModeToggle';
 import { announceEdit } from '@/lib/announceEdit';
 import { RESET_RUN_KEEPS, RESET_RUN_LOSES, runLockNotice } from '@/lib/runLock';
-import { toast } from '@/lib/toast';
 import { useReloadDiscardsEdits, useResetRunAction } from '@/lib/useResetRunAction';
 import { useCaseStore } from '@/store/case';
 import { usePflowStore } from '@/store/pflow';
@@ -62,13 +61,6 @@ export interface GridEditTarget<Row> {
    */
   controllers?: boolean;
   /**
-   * The rows are dynamic models (machines, exciters, governors; set with
-   * ``controllers``). ANDES holds their values on the machine's own base and a
-   * case that is set up reads them on the system base, so a locked table says so,
-   * and so does a block pasted into controllers in Edit mode.
-   */
-  dynamic?: boolean;
-  /**
    * Settles the params of one device's cells before they are sent as one request,
    * for a model whose table has two columns that set one value (a machine's H and
    * M). ``row`` is the device as the table shows it. It throws an ``Error`` whose
@@ -83,10 +75,7 @@ const EDIT_HINT = 'Double-click a value to change it, or paste values copied fro
 const CONTROLLER_EDIT_HINT = `${EDIT_HINT} Edit mode keeps controller changes through a run.`;
 
 const CLONE_HINT =
-  'Edit mode: double-click a value to change it. A change goes to a copy of the case file and the case is read again from it, which drops values changed before Edit mode was on. Once the case is set up its values are shown on the system base, so a value can read differently from the one typed.';
-
-const PASTE_BASE_WARNING =
-  "Pasted values are written as typed, on each controller's own base. This table shows the case on the system base, so values copied from it come back different wherever the two bases differ.";
+  'Edit mode: double-click a value to change it. A change goes to a copy of the case file and the case is read again from it, which drops values changed before Edit mode was on.';
 
 const STREAMING_REASON = 'A run is streaming. Values can be changed when it ends.';
 
@@ -94,9 +83,6 @@ const PFLOW_REASON = 'A power flow is running. Values can be changed when it end
 
 /** What the bar of a table of controllers offers besides the reset. */
 const CONTROLLER_EDIT_MODE = 'Edit mode changes controller values without a reset.';
-
-const BASE_NOTE =
-  'The values of a case that is set up are shown on the system base, which can differ from the ones in the file.';
 
 /** What the server or the client said about a refused write, as a sentence. */
 function reasonOf(err: unknown): string {
@@ -119,7 +105,7 @@ interface ElementGroup<Row> {
 }
 
 export function useGridEditing<Row>(target: GridEditTarget<Row>): GridEditing<Row> {
-  const { model: modelOf, idx: idxOf, controllers = false, dynamic = controllers, settle } = target;
+  const { model: modelOf, idx: idxOf, controllers = false, settle } = target;
   const queryClient = useQueryClient();
   const topology = useCurrentTopology();
   const schema = useTopologySchema();
@@ -158,7 +144,6 @@ export function useGridEditing<Row>(target: GridEditTarget<Row>): GridEditing<Ro
       route = 'element';
     } else {
       lockedReason = runLockNotice(discardsEdits, controllers ? CONTROLLER_EDIT_MODE : undefined);
-      if (dynamic) lockedReason = `${lockedReason} ${BASE_NOTE}`;
       lockedByRun = true;
     }
   }
@@ -224,9 +209,6 @@ export function useGridEditing<Row>(target: GridEditTarget<Row>): GridEditing<Ro
               applied += group.count;
             }
           } else {
-            if (dynamic && edits.length > 1 && state !== 'pre-setup') {
-              toast.warning(PASTE_BASE_WARNING);
-            }
             for (const e of edits) {
               const model = modelOf(e.row);
               const idx = idxOf(e.row);
@@ -265,7 +247,7 @@ export function useGridEditing<Row>(target: GridEditTarget<Row>): GridEditing<Ro
       chain.current = result;
       return result;
     },
-    [sessionId, route, state, dynamic, settle, modelOf, idxOf, editElement, cloneEdit, queryClient],
+    [sessionId, route, settle, modelOf, idxOf, editElement, cloneEdit, queryClient],
   );
 
   // Named by the column that was typed into, which for a machine's H is not the

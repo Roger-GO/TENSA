@@ -8,7 +8,7 @@
  * it is.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -112,6 +112,9 @@ afterEach(() => {
   useCaseStore.setState({ selection: null, selectedElement: null });
 });
 
+/** The list of the `bus` field: a PV has a second one, for the bus it regulates. */
+const busSelect = () => within(screen.getByTestId('field-bus')).getByTestId('bus-idx-select');
+
 describe('<DraftInspector />', () => {
   it('says that it is a draft, what it is, and what it still lacks', () => {
     renderDraft();
@@ -133,7 +136,7 @@ describe('<DraftInspector />', () => {
   it('keeps every field with the draft as it is set', async () => {
     const user = userEvent.setup();
     renderDraft();
-    await user.selectOptions(screen.getByTestId('bus-idx-select'), '4');
+    await user.selectOptions(busSelect(), '4');
     expect(held()).toEqual({ bus: '4' });
     await user.type(screen.getByTestId('field-Sn').querySelector('input')!, '100');
     expect(held()).toEqual({ bus: '4', Sn: '100' });
@@ -146,10 +149,10 @@ describe('<DraftInspector />', () => {
     const user = userEvent.setup();
     renderDraft();
     await user.type(screen.getByTestId('field-Sn').querySelector('input')!, '100');
-    expect(screen.getByTestId('bus-idx-select')).toHaveValue('');
+    expect(busSelect()).toHaveValue('');
     // The draft was dropped on bus 9, or the end of its connector dragged there.
     act(() => useDraftsStore.getState().connect(CASE, 'draft-1', { bus: '9' }));
-    expect(screen.getByTestId('bus-idx-select')).toHaveValue('9');
+    expect(busSelect()).toHaveValue('9');
     expect(screen.getByTestId('field-Sn').querySelector('input')).toHaveValue(100);
     expect(screen.getByTestId('draft-inspector-summary')).toHaveTextContent(
       'Missing Vn, p0 and v0.',
@@ -162,7 +165,7 @@ describe('<DraftInspector />', () => {
   it('puts the cursor in the field that was asked for, once, and only for its own draft', async () => {
     // The Pick a bus button of the notice for a device that was dropped on no bus.
     renderDraft();
-    const bus = screen.getByTestId('bus-idx-select');
+    const bus = busSelect();
     expect(bus).not.toHaveFocus();
     // Asked of another draft: not this form's to answer.
     act(() => useDraftsStore.getState().askField({ id: 'draft-9', name: 'bus' }));
@@ -183,7 +186,7 @@ describe('<DraftInspector />', () => {
         values: { bus: '4', Sn: '100', Vn: '69', p0: '0.4', v0: '1.02' },
       },
     ]);
-    expect(screen.getByTestId('bus-idx-select')).toHaveValue('4');
+    expect(busSelect()).toHaveValue('4');
     expect(screen.getByTestId('draft-inspector-status')).toHaveTextContent('Ready');
     expect(screen.getByTestId('draft-inspector-summary')).toHaveTextContent(
       'Ready: press Add to system.',

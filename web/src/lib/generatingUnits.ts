@@ -97,7 +97,8 @@ function refOf(entry: TopologyEntry, param: string): string | null {
  * A wind turbine continues the converter's chain: its drive train (`WTDTA1`)
  * names the electrical control in `ree`, its aerodynamics the drive train in
  * `rego`, its pitch control the aerodynamics in `rea` and its torque control
- * the pitch control in `rep`.
+ * the pitch control in `rep`. The protection of a distributed resource names
+ * the resource in `dev`, a param a time series has too, for any model at all.
  */
 const CHAIN_REFS: ReadonlyArray<{ param: string; meant: (kind: string) => boolean }> = [
   { param: 'avr', meant: (kind) => subKindForControllerClass(kind) === 'exciter' },
@@ -107,6 +108,8 @@ const CHAIN_REFS: ReadonlyArray<{ param: string; meant: (kind: string) => boolea
   { param: 'rea', meant: (kind) => kind.startsWith('WTAR') },
   { param: 'rep', meant: (kind) => kind.startsWith('WTP') },
 ];
+const PROTECTED: ReadonlySet<string> = new Set(['PVD1', 'ESD1', 'EV1', 'EV2']);
+const PROTECTION_REFS: typeof CHAIN_REFS = [{ param: 'dev', meant: (kind) => PROTECTED.has(kind) }];
 
 /** The order the controllers of one model are listed in. */
 const ROLE_ORDER: readonly UnitRole[] = [
@@ -214,13 +217,14 @@ export function generatingUnits(topology: TopologySummary): GeneratingUnits {
       const found = staticByIdx.get(gen) ?? machineByIdx.get(gen);
       if (found !== undefined) return found;
     }
-    for (const { param, meant } of CHAIN_REFS) {
+    const chain = entry.kind.startsWith('DGPRCT') ? PROTECTION_REFS : CHAIN_REFS;
+    for (const { param, meant } of chain) {
       const ref = refOf(entry, param);
       if (ref === null) continue;
       const named = (controllersByIdx.get(ref) ?? []).filter((other) => other !== entry);
       return (
         named.find((other) => meant(other.kind)) ??
-        named.find((other) => subKindForControllerClass(other.kind) === 'other') ??
+        named.find((other) => subKindForControllerClass(other.kind, other.group) === 'other') ??
         null
       );
     }
@@ -254,7 +258,8 @@ export function generatingUnits(topology: TopologySummary): GeneratingUnits {
     else childrenOf.set(parent, [entry]);
   }
 
-  const roleOf = (entry: TopologyEntry): UnitRole => subKindForControllerClass(entry.kind);
+  const roleOf = (entry: TopologyEntry): UnitRole =>
+    subKindForControllerClass(entry.kind, entry.group);
   const units = drafts.map((draft): GeneratingUnit => {
     const members: UnitMember[] = [];
     const add = (entry: TopologyEntry, role: UnitRole, depth: number): void => {

@@ -43,7 +43,7 @@ const CASE_FILE = 'ieee14_full.xlsx';
 /** A case whose file sets a disturbance, so the Disturbances section has a line to show. */
 const CASE_WITH_EVENT = 'kundur_full.xlsx';
 
-/** How many kinds the palette lists: `ELEMENT_KINDS` in `elementKinds.ts`. */
+/** How many kinds the palette opens with: `ELEMENT_KINDS` in `elementKinds.ts`. */
 const KINDS = 17;
 
 // A laptop-width window: the sidebar is at its usual fifth of it, 256 px.
@@ -116,8 +116,13 @@ test('the sidebar opens on Project, the palette is searched, and the tab is reme
   // ---- Search ----------------------------------------------------------------
   const search = page.getByRole('textbox', { name: 'Search components' });
   await search.pressSequentially('exciter');
-  await expect(paletteRows(page)).toHaveCount(4);
-  await expect(page.getByTestId('component-library-count')).toHaveText(`4 of ${KINDS} components`);
+  // The search looks through every model the server lists, not the common ones alone.
+  await expect(page.getByRole('button', { name: 'Add IEEET1' })).toBeVisible();
+  const found = await paletteRows(page).count();
+  expect(found).toBeGreaterThan(4);
+  await expect(page.getByTestId('component-library-count')).toHaveText(
+    new RegExp(`^${found} of \\d+ components$`),
+  );
   await expect(page.getByRole('button', { name: 'Add SEXS exciter (simple)' })).toBeVisible();
 
   await search.fill('');

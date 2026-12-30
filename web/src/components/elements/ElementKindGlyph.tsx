@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
 import { ControllerGlyph } from '@/components/sld/nodes/ControllerGlyph';
+import { subKindForControllerClass } from '@/lib/controllers';
 import { cn } from '@/lib/cn';
 
 /**
- * The symbol of a kind of element the app can add (`ELEMENT_KINDS`): the one
+ * The symbol of a kind of element the app can add (`elementKindOf`): the one
  * the diagram draws for it (`src/icons/iec60617`), as an inline SVG. A row of
  * the Components palette shows it, and so does a draft on the diagram and in
  * the Inspector, so a kind reads the same wherever it is offered or placed.
@@ -13,7 +14,7 @@ import { cn } from '@/lib/cn';
  * the diagram.
  */
 export interface ElementKindGlyphProps {
-  /** A `value` of `ELEMENT_KINDS`; a kind without a symbol of its own gets a plain block. */
+  /** The `value` of a kind; one without a symbol of its own gets a plain block. */
   kind: string;
   /** The size of the symbol. Default: 18 px square, the size of a palette row. */
   className?: string;
@@ -22,10 +23,11 @@ export interface ElementKindGlyphProps {
 const DEFAULT_SIZE = 'h-[18px] w-[18px]';
 
 export function ElementKindGlyph({ kind, className = DEFAULT_SIZE }: ElementKindGlyphProps) {
-  const controller = CONTROLLER_GLYPHS[kind];
-  if (controller !== undefined)
+  const drawn = GLYPHS[kind];
+  const controller = subKindForControllerClass(kind);
+  if (drawn === undefined && controller !== 'other')
     return <ControllerGlyph subKind={controller} className={className} />;
-  const draw = GLYPHS[kind] ?? blockGlyph;
+  const draw = drawn ?? blockGlyph;
   return (
     <svg
       viewBox="0 0 24 24"
@@ -41,15 +43,6 @@ export function ElementKindGlyph({ kind, className = DEFAULT_SIZE }: ElementKind
     </svg>
   );
 }
-
-const CONTROLLER_GLYPHS: Readonly<Record<string, 'exciter' | 'governor'>> = {
-  IEEEX1: 'exciter',
-  ESDC2A: 'exciter',
-  EXST1: 'exciter',
-  SEXS: 'exciter',
-  TGOV1: 'governor',
-  IEEEG1: 'governor',
-};
 
 // The bar a bus is drawn as, with its two end ticks.
 const busGlyph = (
@@ -126,7 +119,15 @@ const batteryGlyph = (
   </>
 );
 
-// A plain block, for a kind the list gains before it has a symbol here.
+// The circle of a machine around an M: an induction motor.
+const motorGlyph = (
+  <>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M8 16V8.5l4 5 4-5V16" />
+  </>
+);
+
+// A plain block, for a kind without a symbol here.
 const blockGlyph = <rect x="5" y="7" width="14" height="10" rx="1.5" />;
 
 const GLYPHS: Readonly<Record<string, ReactNode>> = {
@@ -140,5 +141,11 @@ const GLYPHS: Readonly<Record<string, ReactNode>> = {
   ESD1: batteryGlyph,
   PQ: loadGlyph,
   ZIP: loadGlyph,
+  FLoad: loadGlyph,
   Shunt: shuntGlyph,
+  ShuntTD: shuntGlyph,
+  ShuntSw: shuntGlyph,
+  Motor3: motorGlyph,
+  Motor5: motorGlyph,
+  Node: busGlyph,
 };

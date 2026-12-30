@@ -14,6 +14,7 @@ const TAB_LABELS: Record<BottomDrawerTab, string> = {
   machines: 'Machines',
   exciters: 'Exciters',
   governors: 'Governors',
+  others: 'Other models',
 };
 
 export interface BottomDrawerProps {

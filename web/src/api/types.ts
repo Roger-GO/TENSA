@@ -73,13 +73,20 @@ export type DeleteBlockedResponse = components['schemas']['DeleteBlockedResponse
 export type DeletedDisturbance = components['schemas']['DeletedDisturbance'];
 /** One edit made before a run, as the topology's ``undo`` and ``redo`` name it. */
 export type EditStep = components['schemas']['EditStep'];
-export type TopologySchema = components['schemas']['TopologySchema'];
+export interface TopologySchema {
+  models: Record<string, TopologyParamMeta[]>;
+  /** The ANDES group of each model and a line on it. */
+  kinds?: Record<string, components['schemas']['TopologyModelMeta']>;
+}
 export type VersionInfo = components['schemas']['VersionInfo'];
 /** What one engine of `GET /engines` can do: routines, formats, versions. */
 export type EngineCapabilities = components['schemas']['EngineCapabilities'];
 /** The engines the server can start a session for, from `GET /engines`. */
 export type EngineList = components['schemas']['EngineList'];
-export type TopologyParamMeta = components['schemas']['TopologyParamMeta'];
+type ServedParamMeta = components['schemas']['TopologyParamMeta'];
+/** `more` is left out for a parameter that is shown from the start. */
+export type TopologyParamMeta = Omit<ServedParamMeta, 'more'> &
+  Partial<Pick<ServedParamMeta, 'more'>>;
 export type SaveCaseRequest = components['schemas']['SaveCaseRequest'];
 export type SaveCaseResponse = components['schemas']['SaveCaseResponse'];
 export type GeneratorOutput = components['schemas']['GeneratorOutput'];

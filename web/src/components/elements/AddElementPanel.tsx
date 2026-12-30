@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useAddElement, useCurrentTopology, useTopologySchema } from '@/api/queries';
 import { useSessionStore } from '@/store/session';
@@ -6,10 +6,11 @@ import { useCaseStore } from '@/store/case';
 import { ProblemDetailsError } from '@/api/client';
 import type { ParamValue } from '@/api/types';
 import { cn } from '@/lib/cn';
+import { isUndrawnGroup, UNDRAWN_TEXT } from '@/lib/topology';
 import { ElementForm } from './ElementForm';
 import { CancelConfirmDialog } from './CancelConfirmDialog';
 import { elementDefaults } from './elementHelp';
-import { ELEMENT_KINDS, groupElementKinds } from './elementKinds';
+import { allElementKinds, ELEMENT_KINDS, elementKindOf, groupElementKinds } from './elementKinds';
 
 /**
  * AddElementPanel — compact slide-over from the right edge of the dock
@@ -36,9 +37,6 @@ import { ELEMENT_KINDS, groupElementKinds } from './elementKinds';
  * Opened from a bus of the diagram ("Add element here"), the panel says which
  * bus and every form with a bus field opens on it (`addPanelBus`).
  */
-
-/** The Kind picker's groups: the same list, in the same order, as the Components palette. */
-const KIND_SECTIONS = groupElementKinds(ELEMENT_KINDS);
 
 /**
  * A caller may name a family, not a model: "Battery" is what the Add a battery
@@ -67,6 +65,12 @@ function describeAdded(label: string, params: Readonly<Record<string, ParamValue
   const idx = text(params.idx);
   const bus = text(params.bus);
   return `${label}${idx === null ? '' : ` ${idx}`}${bus === null ? '' : ` on bus ${bus}`}`;
+}
+
+/** Whether the picker lists the requested kind without being asked for every model. */
+function isCommonKind(requested: string): boolean {
+  const kind = pickerKindFor(requested);
+  return ELEMENT_KINDS.some((k) => k.value === kind);
 }
 
 export interface AddElementPanelProps {
@@ -100,6 +104,17 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
   const [lastAdded, setLastAdded] = useState<string | null>(null);
   const panelRef = useRef<HTMLElement>(null);
 
+  // The picker lists the common kinds, and every model once that is asked for
+  // or the panel was opened on one of the others (a row of the palette).
+  const [showAll, setShowAll] = useState(false);
+  const everyKind = useMemo(() => allElementKinds(schema.data), [schema.data]);
+  const common = requestedKind === null || isCommonKind(requestedKind);
+  const allShown = showAll || !common;
+  const sections = useMemo(
+    () => groupElementKinds(allShown ? everyKind : ELEMENT_KINDS),
+    [allShown, everyKind],
+  );
+
   // The confirmation is about this visit to the panel: the next time it opens,
   // the element it names was added a while ago.
   if (!open && lastAdded !== null) setLastAdded(null);
@@ -117,8 +132,9 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
     setServerError(null);
   };
 
-  const kindEntry = ELEMENT_KINDS.find((k) => k.value === kind);
-  const submitModel = kindEntry?.submitModel ?? kind ?? '';
+  const kindEntry = kind === null ? undefined : elementKindOf(kind);
+  const submitModel = kindEntry?.submitModel ?? '';
+  const undrawn = isUndrawnGroup(schema.data?.kinds?.[submitModel]?.group);
   const formModel = submitModel; // ElementForm renders fields from this model's schema.
   // What the kind itself sets (a transformer's tap), then what the model opens
   // with for this case (a battery's rating is the system base).
@@ -221,7 +237,7 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
             <option value="" disabled>
               Pick a kind…
             </option>
-            {KIND_SECTIONS.map(({ group, kinds }) => (
+            {sections.map(({ group, kinds }) => (
               <optgroup key={group} label={group}>
                 {kinds.map((k) => (
                   <option key={k.value} value={k.value}>
@@ -231,6 +247,30 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
               </optgroup>
             ))}
           </select>
+          {common && everyKind.length > ELEMENT_KINDS.length ? (
+            <button
+              type="button"
+              onClick={() => setShowAll((shown) => !shown)}
+              aria-expanded={showAll}
+              data-testid="add-element-all-kinds"
+              className={cn(
+                'text-muted-foreground hover:text-foreground self-start text-[11px] underline underline-offset-2',
+                'focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none',
+              )}
+            >
+              {showAll
+                ? 'List only the common kinds'
+                : `List all ${everyKind.length} kinds, with every other model of ANDES`}
+            </button>
+          ) : null}
+          {undrawn ? (
+            <p
+              data-testid="add-element-undrawn"
+              className="text-muted-foreground text-[11px] leading-snug"
+            >
+              {UNDRAWN_TEXT}
+            </p>
+          ) : null}
         </div>
 
         {seedBus !== null && seedBusName !== null ? (

@@ -158,10 +158,10 @@ describe('the check of a set of values', () => {
 
   it('lists what the lists of a form offer', () => {
     const targets = pickTargets(TOPOLOGY);
-    expect([...targets.bus_idx]).toEqual(['1', '2']);
-    expect([...targets.gen_idx]).toEqual(['2']);
-    expect([...targets.syn_idx]).toEqual(['GENROU_1']);
-    expect(pickTargets(null).bus_idx.size).toBe(0);
+    expect([...targets('ACNode')]).toEqual(['1', '2']);
+    expect([...targets('StaticGen')]).toEqual(['2']);
+    expect([...targets('SynGen')]).toEqual(['GENROU_1']);
+    expect(pickTargets(null)('ACNode').size).toBe(0);
   });
 });
 

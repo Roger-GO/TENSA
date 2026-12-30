@@ -28,6 +28,8 @@ import { isFiniteNumber } from '@/lib/finite';
 interface ShuntRow {
   rowId: string;
   idx: string;
+  /** The ANDES model (`Shunt`, `ShuntTD`, `ShuntSw`). */
+  kind: string;
   bus: string | null;
   b: number | null;
   g: number | null;
@@ -67,7 +69,7 @@ const COLUMNS: ColumnConfig<ShuntRow>[] = [
   },
 ];
 
-const EDIT_TARGET: GridEditTarget<ShuntRow> = { model: () => 'Shunt', idx: (r) => r.idx };
+const EDIT_TARGET: GridEditTarget<ShuntRow> = { model: (r) => r.kind, idx: (r) => r.idx };
 
 export interface ShuntsGridProps {
   className?: string;
@@ -88,6 +90,7 @@ export function ShuntsGrid({ className }: ShuntsGridProps) {
       return {
         rowId: `shunt-${idx}`,
         idx,
+        kind: sh.kind,
         bus: paramString(sh, 'bus'),
         b: numberOrNumeral(sh, 'b'),
         g: numberOrNumeral(sh, 'g'),

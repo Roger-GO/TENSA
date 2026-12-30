@@ -3527,7 +3527,7 @@ export interface components {
         CloneEditRequest: {
             /**
              * Value
-             * @description New value for the parameter. Written to the clone case file; ANDES re-reads it on the subsequent ``load(setup=False) → setup()`` cycle. Some params are per-unit-normalised at setup, so the read-back live value may differ from the file value.
+             * @description New value for the parameter. Written to the clone case file; ANDES re-reads it on the subsequent ``load(setup=False) → setup()`` cycle. A value in per unit is on the device's own base, as the case file has it.
              */
             value: number | string | boolean;
         };
@@ -3535,7 +3535,7 @@ export interface components {
          * CloneEditResponse
          * @description Response body for the clone edit / undo / redo routes.
          *
-         *     Returns the post-setup live value plus the current undo / redo stack
+         *     Returns the value the System has now plus the current undo / redo stack
          *     depths so the inspector can enable / disable its undo / redo affordances.
          */
         CloneEditResponse: {
@@ -3556,7 +3556,7 @@ export interface components {
             param: string;
             /**
              * New Value
-             * @description The parameter value read back from the re-setup System (``ss.<model>.<param>.v[i]``). ``null`` on undo / redo.
+             * @description The parameter value read back from the re-setup System, on the device's own base. ``null`` on undo / redo.
              */
             new_value?: number | string | boolean | null;
             /**
@@ -4457,19 +4457,24 @@ export interface components {
             generators: components["schemas"]["TopologyEntry"][];
             /**
              * Loads
-             * @description Load elements — both static (PQ) and dynamic (ZIP).
+             * @description Load elements: the static ones (``PQ``) and the dynamic ones that take a static load over in a time-domain run (``ZIP``, ``FLoad``).
              */
             loads: components["schemas"]["TopologyEntry"][];
             /**
              * Shunts
-             * @description Shunt elements (capacitors and reactors). Modeled as ANDES ``Shunt`` devices; rendered with the IEC 60617 shunt-cap or shunt-reactor icon depending on the sign of ``b``.
+             * @description Shunt elements (capacitors and reactors): ANDES's ``Shunt``, ``ShuntTD`` and the switched ``ShuntSw``; rendered with the IEC 60617 shunt-cap or shunt-reactor icon depending on the sign of ``b``.
              */
             shunts?: components["schemas"]["TopologyEntry"][];
             /**
              * Controllers
-             * @description Dynamic controller devices: exciters (``IEEEX1``, ``ESDC2A``, ``SEXS``), governors (``IEEEG1``, ``TGOV1``), the ``IEEEST`` PSS, and the ``REGCA1`` renewable-converter model. Surfaces the seven Unit-8 whitelist additions so the disturbance editor can populate device pickers when the case includes them. An ``ESD1`` battery is listed here as well: like ``REGCA1`` it takes over a static generator (its ``gen``) in a time-domain run. Empty for cases that carry no dynamics addfile (stock IEEE 14 .raw alone).
+             * @description Dynamic devices that hang on a generating unit: exciters, governors, stabilizers, voltage compensators and shafts of a machine, and the converters, plant controls and wind turbine parts of a renewable plant. A distributed resource (``PVD1``, ``ESD1``, ``EV1``) is listed here as well: like ``REGCA1`` it takes over a static generator (its ``gen``) in a time-domain run. ``PMU`` and ``TimeSeries`` devices are here too. ``group`` says which of these an entry is. Empty for cases that carry no dynamics addfile (stock IEEE 14 .raw alone).
              */
             controllers?: components["schemas"]["TopologyEntry"][];
+            /**
+             * Others
+             * @description Every other device of the case: motors, frequency measurements and phase-locked loops, the DC network (``Node``, ``R``, ``VSCShunt``), jumpers, areas, and what is worked out over them (``ACE``, ``COI``). The diagram does not draw them. A disturbance of the case is in ``events``, not here.
+             */
+            others?: components["schemas"]["TopologyEntry"][];
             /**
              * Freq Hz
              * @description System nominal frequency in Hz, as the case sets it: the header of a PSS/E RAW file, or the ``_config`` section of an xlsx or json file. A MATPOWER file, and any other case that sets none, keeps ANDES's default of 60. A per-unit rotor speed ``omega`` times this is the speed in Hz. ``null`` when the configuration has no usable value.
@@ -10111,6 +10116,11 @@ export interface components {
              */
             kind: string;
             /**
+             * Group
+             * @description The ANDES group of the model (``Exciter``, ``TurbineGov``, ``RenGen``, ``Motor``), which says what the element is without a list of models. ``null`` for a model ANDES does not have.
+             */
+            group?: string | null;
+            /**
              * Params
              * @description Flat dict of model-input parameters for this element (e.g., for a Bus: ``Vn`` rated voltage in kV, ``vmax``/``vmin`` voltage limits, ``area``, ``zone``; for a Line: ``r``, ``x``, ``b``, ``g``, ``tap``, ``phi``; for a generator: ``Sn`` rated MVA, ``Vn``, ``bus``, plus model-specific params). The Inspector Properties tab in the v0.1 UI consumes this dict; absent params (None or unavailable on a given model) are omitted.
              */
@@ -10129,6 +10139,22 @@ export interface components {
             job_id?: string | null;
         };
         /**
+         * TopologyModelMeta
+         * @description What one model is.
+         */
+        TopologyModelMeta: {
+            /**
+             * Group
+             * @description The ANDES group of the model (``SynGen``, ``Exciter``, ``DCLink``).
+             */
+            group: string;
+            /**
+             * Info
+             * @description One or two lines on the model, from ANDES.
+             */
+            info?: string | null;
+        };
+        /**
          * TopologyParamMeta
          * @description One parameter row in a model's add/edit form schema.
          */
@@ -10140,13 +10166,13 @@ export interface components {
             name: string;
             /**
              * Kind
-             * @description Form-input kind. ``string`` and ``number`` map to text/number inputs; ``bus_idx`` renders as a dropdown of existing buses; ``gen_idx`` a dropdown of existing static generators; ``syn_idx`` a dropdown of existing synchronous machines (GENROU/GENCLS) for an exciter/governor's machine link; ``bool`` is a checkbox.
+             * @description Form-input kind. ``string`` and ``number`` map to text/number inputs; ``bus_idx`` renders as a dropdown of existing buses; ``gen_idx`` a dropdown of existing static generators; ``syn_idx`` a dropdown of existing synchronous machines (GENROU/GENCLS) for an exciter/governor's machine link; ``bool`` is a checkbox. A ``string`` with a ``refers_to`` names a device too, of the group or model given there.
              * @enum {string}
              */
             kind: "string" | "number" | "bus_idx" | "gen_idx" | "syn_idx" | "bool";
             /**
              * Required
-             * @description Whether the field is required when adding a new element. Optional fields collapse under the form's ``Show advanced`` disclosure.
+             * @description Whether the field is required when adding a new element. Optional fields collapse under the form's ``More parameters`` disclosure.
              * @default false
              */
             required: boolean;
@@ -10165,6 +10191,27 @@ export interface components {
              * @description ``operation`` for what a generator costs and how it may move, which the optimal power flow, the unit commitment and the planning studies read. A device without a value for one has none, and an empty text takes a value away.
              */
             group?: "operation" | null;
+            /**
+             * Info
+             * @description What ANDES says the parameter is. Null where it says nothing.
+             */
+            info?: string | null;
+            /**
+             * Default
+             * @description The value ANDES gives the parameter when it is left out. Null where it has none. A line or a transformer added without ``Sn``, ``Vn1`` or ``Vn2`` gets the MVA base of the system and the voltages of its buses in their place.
+             */
+            default?: number | string | null;
+            /**
+             * Refers To
+             * @description For a parameter that names another device: the group (``StaticGen``, ``Exciter``, ``RenGen``) or the model (``Node``, ``Area``) of ANDES the device has to belong to. ``kinds`` gives the group of every model. ``<model>`` is the ``dev`` of a ``TimeSeries``, whose model is the one its ``model`` names. Null for a parameter that names none.
+             */
+            refers_to?: string | null;
+            /**
+             * More
+             * @description ``true`` for a parameter that is seldom set, which a form or a table keeps out of sight until it is asked for.
+             * @default false
+             */
+            more: boolean;
         };
         /**
          * TopologySchema
@@ -10182,6 +10229,13 @@ export interface components {
              */
             models: {
                 [key: string]: components["schemas"]["TopologyParamMeta"][];
+            };
+            /**
+             * Kinds
+             * @description The group of each model of ``models`` and what the model is.
+             */
+            kinds?: {
+                [key: string]: components["schemas"]["TopologyModelMeta"];
             };
         };
         /**
@@ -10220,19 +10274,24 @@ export interface components {
             generators: components["schemas"]["TopologyEntry"][];
             /**
              * Loads
-             * @description Load elements — both static (PQ) and dynamic (ZIP).
+             * @description Load elements: the static ones (``PQ``) and the dynamic ones that take a static load over in a time-domain run (``ZIP``, ``FLoad``).
              */
             loads: components["schemas"]["TopologyEntry"][];
             /**
              * Shunts
-             * @description Shunt elements (capacitors and reactors). Modeled as ANDES ``Shunt`` devices; rendered with the IEC 60617 shunt-cap or shunt-reactor icon depending on the sign of ``b``.
+             * @description Shunt elements (capacitors and reactors): ANDES's ``Shunt``, ``ShuntTD`` and the switched ``ShuntSw``; rendered with the IEC 60617 shunt-cap or shunt-reactor icon depending on the sign of ``b``.
              */
             shunts?: components["schemas"]["TopologyEntry"][];
             /**
              * Controllers
-             * @description Dynamic controller devices: exciters (``IEEEX1``, ``ESDC2A``, ``SEXS``), governors (``IEEEG1``, ``TGOV1``), the ``IEEEST`` PSS, and the ``REGCA1`` renewable-converter model. Surfaces the seven Unit-8 whitelist additions so the disturbance editor can populate device pickers when the case includes them. An ``ESD1`` battery is listed here as well: like ``REGCA1`` it takes over a static generator (its ``gen``) in a time-domain run. Empty for cases that carry no dynamics addfile (stock IEEE 14 .raw alone).
+             * @description Dynamic devices that hang on a generating unit: exciters, governors, stabilizers, voltage compensators and shafts of a machine, and the converters, plant controls and wind turbine parts of a renewable plant. A distributed resource (``PVD1``, ``ESD1``, ``EV1``) is listed here as well: like ``REGCA1`` it takes over a static generator (its ``gen``) in a time-domain run. ``PMU`` and ``TimeSeries`` devices are here too. ``group`` says which of these an entry is. Empty for cases that carry no dynamics addfile (stock IEEE 14 .raw alone).
              */
             controllers?: components["schemas"]["TopologyEntry"][];
+            /**
+             * Others
+             * @description Every other device of the case: motors, frequency measurements and phase-locked loops, the DC network (``Node``, ``R``, ``VSCShunt``), jumpers, areas, and what is worked out over them (``ACE``, ``COI``). The diagram does not draw them. A disturbance of the case is in ``events``, not here.
+             */
+            others?: components["schemas"]["TopologyEntry"][];
             /**
              * Freq Hz
              * @description System nominal frequency in Hz, as the case sets it: the header of a PSS/E RAW file, or the ``_config`` section of an xlsx or json file. A MATPOWER file, and any other case that sets none, keeps ANDES's default of 60. A per-unit rotor speed ``omega`` times this is the speed in Hz. ``null`` when the configuration has no usable value.

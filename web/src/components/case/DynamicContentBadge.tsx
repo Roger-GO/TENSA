@@ -12,6 +12,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { DYNAMIC_GENERATOR_KINDS } from '@/lib/topology';
 import { midSentence } from '@/lib/midSentence';
 import { cn } from '@/lib/cn';
 
@@ -22,7 +23,7 @@ import { cn } from '@/lib/cn';
  * data — the precondition for the dynamic routines (TDS / EIG). Three states:
  *
  *   - `loading`     — a case is selected but its topology hasn't resolved yet.
- *   - `dynamic`     — the case has ≥1 controller; tooltip lists the categories.
+ *   - `dynamic`     — the case has a controller, a machine or a motor; tooltip lists the categories.
  *   - `static-only` — no controllers; tooltip nudges toward a `.dyr` addfile.
  *
  * Derived entirely client-side from `topology.controllers` (no dedicated
@@ -83,14 +84,18 @@ export function DynamicContentBadge({ compact = false, className }: DynamicConte
   // TDS/EIG readiness gate). Without this, a from-scratch GENCLS system read
   // as "static-only".
   const dynamicGenCount = useMemo(
-    () =>
-      (topology?.generators ?? []).filter((g) => g.kind === 'GENROU' || g.kind === 'GENCLS').length,
+    () => (topology?.generators ?? []).filter((g) => DYNAMIC_GENERATOR_KINDS.has(g.kind)).length,
     [topology?.generators],
+  );
+
+  const motorCount = useMemo(
+    () => (topology?.others ?? []).filter((e) => e.group === 'Motor').length,
+    [topology?.others],
   );
 
   if (selection === null) return null;
 
-  const isDynamic = summary.total > 0 || dynamicGenCount > 0;
+  const isDynamic = summary.total > 0 || dynamicGenCount > 0 || motorCount > 0;
   const state: BadgeState = topology === null ? 'loading' : isDynamic ? 'dynamic' : 'static-only';
 
   const label = state === 'loading' ? 'Loading…' : state === 'dynamic' ? 'Dynamic' : 'Static-only';
@@ -99,6 +104,7 @@ export function DynamicContentBadge({ compact = false, className }: DynamicConte
     ...(dynamicGenCount > 0
       ? [`${dynamicGenCount} synchronous machine${dynamicGenCount > 1 ? 's' : ''}`]
       : []),
+    ...(motorCount > 0 ? [`${motorCount} motor${motorCount > 1 ? 's' : ''}`] : []),
     ...SUBKIND_ORDER.filter((k) => summary.bySubKind[k] > 0).map(
       (k) => `${summary.bySubKind[k]} ${midSentence(controllerSubKindLabel(k))}`,
     ),

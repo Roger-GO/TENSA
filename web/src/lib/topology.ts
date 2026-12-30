@@ -30,7 +30,7 @@ export function bucketFor(
     case 'shunt':
       return topology.shunts ?? [];
     case 'controller':
-      return topology.controllers ?? [];
+      return [...(topology.controllers ?? []), ...(topology.others ?? [])];
     default:
       return null;
   }
@@ -44,7 +44,8 @@ export function findTopologyEntry(
   const bucket = bucketFor(topology, selected.kind);
   if (!bucket) return null;
   if (selected.kind === 'controller') {
-    // Disambiguate by (modelClass, idx): a numeric idx can be shared across
+    // The devices the diagram does not draw (a motor, a DC node) are selected
+    // the same way. Disambiguate by (modelClass, idx): a numeric idx can be shared across
     // controller models, so matching on idx alone could alias to the wrong
     // device (e.g. an exciter vs a governor both at idx 1).
     return (
@@ -77,7 +78,7 @@ export function loadBusIdx(load: TopologyEntry, loads: readonly TopologyEntry[])
 }
 
 /** Every element a topology lists, whatever its bucket. */
-function entriesOf(topology: TopologySummary): TopologyEntry[] {
+export function entriesOf(topology: TopologySummary): TopologyEntry[] {
   return [
     ...topology.buses,
     ...topology.lines,
@@ -86,7 +87,61 @@ function entriesOf(topology: TopologySummary): TopologyEntry[] {
     ...topology.loads,
     ...(topology.shunts ?? []),
     ...(topology.controllers ?? []),
+    ...(topology.others ?? []),
   ];
+}
+
+/** The devices of one ANDES model, in the order the case lists them. */
+export function devicesOfModel(topology: TopologySummary | null, model: string): TopologyEntry[] {
+  return topology === null ? [] : entriesOf(topology).filter((entry) => entry.kind === model);
+}
+
+/** The ANDES groups of the devices the diagram has no symbol for (`others` of a topology). */
+const UNDRAWN_GROUPS: ReadonlySet<string> = new Set([
+  'ACShort',
+  'Calculation',
+  'Collection',
+  'DCLink',
+  'DCTopology',
+  'FreqMeasurement',
+  'Interface',
+  'Motor',
+  'PLL',
+  'StaticACDC',
+]);
+
+export function isUndrawnGroup(group: string | null | undefined): boolean {
+  return group !== null && group !== undefined && UNDRAWN_GROUPS.has(group);
+}
+
+/** Where a device the diagram does not draw is found. */
+export const UNDRAWN_TEXT =
+  'The diagram does not draw it: it is in the Other models table of the System bar.';
+
+/** The group of a model, for an entry that comes without one. */
+const GROUP_OF_MODEL: Readonly<Record<string, string>> = {
+  Bus: 'ACNode',
+  Line: 'ACLine',
+  PV: 'StaticGen',
+  Slack: 'StaticGen',
+  GENROU: 'SynGen',
+  GENCLS: 'SynGen',
+  PQ: 'StaticLoad',
+};
+
+/**
+ * The devices a param that `refers_to` a group or a model of ANDES can name:
+ * every exciter for `Exciter`, every DC node for `Node`.
+ */
+export function devicesReferredTo(
+  topology: TopologySummary | null,
+  target: string,
+): TopologyEntry[] {
+  if (topology === null) return [];
+  return entriesOf(topology).filter(
+    (entry) =>
+      entry.kind === target || (entry.group ?? GROUP_OF_MODEL[entry.kind] ?? null) === target,
+  );
 }
 
 /**

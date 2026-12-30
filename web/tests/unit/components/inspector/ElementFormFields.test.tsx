@@ -77,6 +77,17 @@ vi.mock('@/api/queries', async () => {
             { name: 'rate_a', kind: 'number', required: false, unit: 'MVA' },
           ],
           PQ: [{ name: 'p0', kind: 'number', required: false, unit: 'pu' }],
+          Motor5: [
+            { name: 'Sn', kind: 'number', required: false, unit: 'MVA', default: 100 },
+            {
+              name: 'gammap',
+              kind: 'number',
+              required: false,
+              default: 1,
+              more: true,
+              info: 'P ratio of linked static gen',
+            },
+          ],
           PV: [
             { name: 'p0', kind: 'number', required: true, unit: 'pu' },
             { name: 'pmax', kind: 'number', required: false, unit: 'pu' },
@@ -585,5 +596,56 @@ describe('<ElementFormFields />', () => {
     mockTopology = { ...topology('committed'), generators: [unit] };
     render(withQueryClient(<ElementFormFields />));
     expect(screen.getByTestId('inspector-properties')).not.toHaveTextContent('Energy cost');
+  });
+});
+
+describe('<ElementFormFields /> on a device the diagram does not draw', () => {
+  const motor = (params: Record<string, number>): TopologySummary => ({
+    ...topology(),
+    others: [{ idx: 'M1', name: 'Pump', kind: 'Motor5', group: 'Motor', params }],
+  });
+  const selectMotor = () => {
+    putSpy.mockClear();
+    useSessionStore.setState({ sessionId: parseSessionId('test-session-id') });
+    useCaseStore.setState({
+      selection: { primaryPath: parseWorkspacePath('case.xlsx'), addfiles: [] },
+      selectedElement: { kind: 'controller', subKind: 'other', modelClass: 'Motor5', idx: 'M1' },
+      editMode: 'run',
+    });
+  };
+
+  it('keeps a seldom set parameter at its default behind More parameters', async () => {
+    const user = userEvent.setup();
+    mockTopology = motor({ Sn: 5, gammap: 1 });
+    selectMotor();
+    render(withQueryClient(<ElementFormFields />));
+    expect(screen.getByText('Sn')).toBeInTheDocument();
+    expect(screen.queryByText('gammap')).toBeNull();
+    await user.click(screen.getByTestId('inspector-more-params'));
+    expect(screen.getByText('gammap')).toBeInTheDocument();
+  });
+
+  it('shows one that is not at its default from the start', () => {
+    mockTopology = motor({ Sn: 5, gammap: 0.5 });
+    selectMotor();
+    render(withQueryClient(<ElementFormFields />));
+    expect(screen.getByText('gammap')).toBeInTheDocument();
+    expect(screen.queryByTestId('inspector-more-params')).toBeNull();
+  });
+
+  it('changes a motor in the case itself, with no word of Edit mode', async () => {
+    const user = userEvent.setup();
+    mockTopology = motor({ Sn: 5, gammap: 1 });
+    selectMotor();
+    render(withQueryClient(<ElementFormFields />));
+    await user.click(screen.getByTestId('edit-Sn'));
+    const input = screen.getByTestId('edit-input-Sn').querySelector('input')!;
+    await user.clear(input);
+    await user.type(input, '7{Enter}');
+    await waitFor(() =>
+      expect(putSpy).toHaveBeenCalledWith(expect.stringContaining('/elements/Motor5/M1'), {
+        params: { Sn: 7 },
+      }),
+    );
   });
 });

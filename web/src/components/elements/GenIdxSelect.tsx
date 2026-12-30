@@ -75,8 +75,9 @@ export function GenIdxSelect({
         className,
       )}
     >
-      <option value="" disabled>
-        Pick a generator…
+      {/* A param that can be left out can be emptied again. */}
+      <option value="" disabled={required !== false}>
+        {required === false ? 'None' : 'Pick a generator…'}
       </option>
       {staticGens.map((g) => {
         const where = [g.bus === null ? null : `bus ${g.bus}`, usedBy(g)]
