@@ -768,6 +768,27 @@ def test_a_machine_that_swings_apart_from_its_system_is_told() -> None:
     assert max(rows[f"bus:{n}"].max_diff for n in range(1, 5)) < 1e-9
 
 
+def test_a_coarse_run_agrees_with_a_fine_one_whose_buses_pass_one_another() -> None:
+    """Bus 3 passes bus 2 at 0.45 s, between two samples of the coarse run, and is the middle one from there."""
+    lines = {"bus:1": (-1.0, 0.0), "bus:2": (0.0, 0.0), "bus:3": (-0.45, 1.0), "bus:4": (1.0, 0.0), "bus:5": (1.1, 0.0)}
+    fine, coarse = [i * 0.01 for i in range(101)], [0.0, 0.3, 0.6, 1.0]
+
+    def run(t: list[float]) -> dict[str, list[float]]:
+        return {key: [start + rate * x for x in t] for key, (start, rate) in lines.items()}
+
+    rows = _angle_rows(_angles(run(fine), fine), _angles(run(coarse), coarse))
+    assert max(row.max_diff for row in rows.values()) < 1e-12
+
+
+def test_a_bus_that_leaves_the_others_has_no_part_in_the_frame() -> None:
+    t = [i * 0.1 for i in range(51)]
+    buses = {f"bus:{n}": [0.1 * n] * len(t) for n in range(1, 8)}
+    other = {**buses, "bus:4": [0.4 + 0.5 * x for x in t]}
+    rows = _angle_rows(_angles(buses, t), _angles(other, t))
+    assert rows["bus:4"].max_diff == pytest.approx(2.5)
+    assert max(row.max_diff for key, row in rows.items() if key != "bus:4") < 1e-9
+
+
 def test_each_island_has_its_own_frame() -> None:
     t = [i * 0.1 for i in range(51)]
     names = [f"bus:{n}" for n in range(1, 8)]

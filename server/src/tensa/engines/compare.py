@@ -24,10 +24,13 @@ quantity and key:
 - An angle is compared as seen from its own system. Every engine measures angles from a
   frame of its own, and all the angles of a system move against that frame together once
   its frequency is off nominal, so two runs that agree drift apart without bound. The
-  bus and rotor angles of each document are therefore taken from the median bus angle of
-  their island at the same instant (of the machines where a document has no bus angles),
-  over the elements both documents have without a gap, and the difference and the swing are of that.
-  The median stays with the many when one bus is faulted or one machine runs away. Two
+  bus and rotor angles of each document are therefore taken from the mean angle of the
+  middle of their island at the same instant, and the difference and the swing are of that.
+  The middle is the half of the buses (of the machines where a document has no bus angles)
+  that stay nearest the median through both runs, among those both documents have without a
+  gap, so a faulted bus or a machine that runs away has no part in it. The frame is not the
+  median itself, which goes from one bus to the next during a run: between two samples it
+  then bends where the angles do not, and a coarse run reads as different from a fine one. Two
   angles are taken from the first of them, and one alone is compared as it is. A
   frequency that differs between the engines shows in ``rotor_speed``.
 - ``rms_diff`` is time-weighted: ``d*d`` is integrated by the trapezoid rule over
@@ -384,43 +387,51 @@ def _whole(series: Series) -> bool:
     return all(v is not None and math.isfinite(v) for v in series.y)
 
 
-def _own_frame(
-    series: Mapping[tuple[str, str], Series],
+def _own_frames(
+    documents: Sequence[Mapping[tuple[str, str], Series]],
     shared: Collection[tuple[str, str]],
     whole: Collection[tuple[str, str]],
     islands: Mapping[str, int],
-) -> dict[tuple[str, str], list[float | None]] | None:
-    """The angles of one document as seen from their island, see the module docstring.
+) -> list[dict[tuple[str, str], list[float | None]]]:
+    """The angles of each document as seen from their island, see the module docstring.
 
-    ``whole`` are the angles without a gap in either document: the frame is taken from
-    them, so that it is of the same elements in both. ``None`` when the angles are not
-    sampled at the same instants, so that there is no frame to take.
+    ``whole`` are the angles without a gap in any document: the frame is taken from
+    them, so that it is of the same elements in every one. Nothing is found when the
+    angles of a document are not sampled at the same instants.
     """
-    angles = [pair for pair in shared if pair[0] in _ANGLES]
-    if len({tuple(series[pair].t) for pair in angles}) > 1:
-        return None
+    angles = sorted(pair for pair in shared if pair[0] in _ANGLES)
+    found: list[dict[tuple[str, str], list[float | None]]] = [{} for _ in documents]
+    if any(len({tuple(series[pair].t) for pair in angles}) > 1 for series in documents):
+        return found
     members: dict[int, list[tuple[str, str]]] = {}
-    for pair in sorted(angles):
+    for pair in angles:
         members.setdefault(islands.get(pair[1], -1), []).append(pair)
-    found: dict[tuple[str, str], list[float | None]] = {}
     for pairs in members.values():
         given = [pair for pair in pairs if pair in whole]
         given = [pair for pair in given if pair[0] == "angle"] or given
         if len(pairs) < 2 or not given:
             continue
-        turned = {
-            pair: unwrap_angle(
-                np.array([math.nan if v is None else v for v in series[pair].y], dtype=np.float64)
-            )
-            for pair in pairs
-        }
-        frame = (
-            np.median([turned[pair] for pair in given], axis=0)
-            if len(given) > 2
-            else turned[given[0]]
-        )
-        for pair, angle in turned.items():
-            found[pair] = [float(v) if math.isfinite(v) else None for v in angle - frame]
+        turned = [
+            {
+                pair: unwrap_angle(
+                    np.array([math.nan if v is None else v for v in series[pair].y], dtype=np.float64)
+                )
+                for pair in pairs
+            }
+            for series in documents
+        ]
+        middle = given[:1]
+        if len(given) > 2:
+            away = np.zeros(len(given))
+            for angles_of in turned:
+                rows = np.array([angles_of[pair] for pair in given])
+                away = np.maximum(away, np.abs(rows - np.median(rows, axis=0)).max(axis=1))
+            nearest = np.argsort(away, kind="stable")[: (len(given) + 1) // 2]
+            middle = [given[i] for i in nearest]
+        for angles_of, out in zip(turned, found, strict=True):
+            frame = np.mean([angles_of[pair] for pair in middle], axis=0)
+            for pair, angle in angles_of.items():
+                out[pair] = [float(v) if math.isfinite(v) else None for v in angle - frame]
     return found
 
 
@@ -1164,10 +1175,7 @@ def compare_documents(
         for pair in shared
         if pair[0] in _ANGLES and _whole(ref_series[pair]) and _whole(new_series[pair])
     }
-    ref_angles = _own_frame(ref_series, shared, whole, islands or {})
-    new_angles = _own_frame(new_series, shared, whole, islands or {})
-    if ref_angles is None or new_angles is None:
-        ref_angles, new_angles = {}, {}
+    ref_angles, new_angles = _own_frames((ref_series, new_series), shared, whole, islands or {})
     for pair_key in sorted(shared, key=lambda pair: (pair[0], in_order(pair[1]))):
         quantity, of = pair_key
         ref_s = ref_series[pair_key]
