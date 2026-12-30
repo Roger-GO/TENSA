@@ -69,6 +69,34 @@ def test_currents_are_those_of_an_independent_solution(
         assert found[bus["key"]] == pytest.approx(expected, rel=1e-7), bus["key"]
 
 
+@pytest.mark.parametrize("engine", ["veragrid", "pandapower"])
+@pytest.mark.parametrize("fault", FAULTS)
+def test_a_phase_shifter_in_a_loop_turns_two_sequences_and_not_the_zero_one(
+    tmp_path: Path, fault: str, engine: str
+) -> None:
+    from tensa.engines.veragrid.runtime import veragrid_runtime
+
+    document = fault_document()
+    document["transformers"].append({
+        "key": "branch:25-31-9", "from": 25, "to": 31, "ckt": "9", "r_pu": 0.004, "x_pu": 0.08,
+        "rate_mva": 100.0, "tap": 1.0, "shift_deg": 20.0,
+    })
+    options = {**SEQUENCE, "transformer_connection": "YNyn"}
+    matrices = sequence_matrices(document, options)
+    case = document_exchange(tmp_path, document)
+    held = loaded_state("veragrid", case)
+    before = veragrid_runtime().dispatch(held, "run_pflow", {"tolerance": 1e-10}, None, None, None)["bus_voltages"]
+    asked = {"fault_type": fault, "transformer_connection": "YNyn"}
+    if engine == "pandapower":
+        answer = _answer(loaded_state(engine, case), engine, method="power_flow", **asked)
+        found = {row["key"]: row["ik_ka"] for row in answer["tables"]["buses"]}
+    else:
+        found = _currents(held, **asked)
+    for bus in document["buses"]:
+        expected = fault_ka(document, matrices, fault, bus["number"], before[bus["key"]])
+        assert found[bus["key"]] == pytest.approx(expected, rel=1e-7), bus["key"]
+
+
 def test_line_to_ground_by_hand(tmp_path: Path) -> None:
     document = fault_document()
     document["buses"] = [{**bus, "type": kind, "v_pu": 1.0} for bus, kind in

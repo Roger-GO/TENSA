@@ -15,6 +15,7 @@ from tensa.engines.veragrid.sequence import (
     no_fault_current,
     set_branches,
     set_machines,
+    unturned_zero_sequence,
 )
 from tensa.engines.veragrid.static import newton_options
 from tensa.engines.zero_sequence import OPEN_PU, POWER_FLOW_FAULT, unearthed_parts
@@ -134,7 +135,8 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             pf_results=before,
             pf_results3ph=None,
         )
-        driver.run()
+        with unturned_zero_sequence():
+            driver.run()
         errors = _logger_sentences(driver.logger, "error")
         if errors:
             return Answer(

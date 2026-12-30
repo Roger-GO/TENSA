@@ -7,10 +7,11 @@ from typing import Any
 
 import pytest
 
+from tensa.engines.case_doc import validate_case_document
 from tensa.engines.pandapower.runtime import pandapower_runtime
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
-from tensa.engines.zero_sequence import IEC_60909_FAULT, POWER_FLOW_FAULT
+from tensa.engines.zero_sequence import IEC_60909_FAULT, POWER_FLOW_FAULT, iec_60909_notes
 from tests._exchange import document_exchange, loaded_state
 from tests._unbalanced import SEQUENCE, fault_document
 
@@ -57,3 +58,14 @@ def test_an_unbalanced_fault_names_the_method_that_was_asked(
         "veragrid", loaded_state("veragrid", exchange), {"routine": "unbalanced_fault", "options": options}
     )
     assert POWER_FLOW_FAULT in other["notes"]
+
+
+def test_a_phase_shifter_left_out_of_the_iec_currents_is_named() -> None:
+    document = fault_document()
+    for unit in document["transformers"]:
+        unit["shift_deg"] = 0.0
+    assert iec_60909_notes(validate_case_document(document)) == [IEC_60909_FAULT]
+    document["transformers"][0]["shift_deg"] = 30.0
+    method, shifters = iec_60909_notes(validate_case_document(document))
+    assert method == IEC_60909_FAULT
+    assert document["transformers"][0]["key"] in shifters

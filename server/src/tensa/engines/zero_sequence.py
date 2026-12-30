@@ -56,6 +56,18 @@ def open_sequences(document: CaseDocument) -> list[str]:
     return [f"No reactance, so no path for the negative and the zero sequence: {named(without)}."]
 
 
+def iec_60909_notes(document: CaseDocument) -> list[str]:
+    """The notes on a study by IEC 60909: the method, and the phase shifters it leaves out."""
+    shifted = [t.key for t in document.transformers if t.in_service and t.shift_deg]
+    if not shifted:
+        return [IEC_60909_FAULT]
+    return [
+        IEC_60909_FAULT,
+        f"The phase shift of these transformers is left out of the fault: {named(shifted)}. That "
+        "changes a current only where the shifts around a loop do not cancel.",
+    ]
+
+
 def named(keys: list[str]) -> str:
     """The first few of ``keys``, and how many more there are."""
     return ", ".join(keys[:5]) + (f" and {len(keys) - 5} more" if len(keys) > 5 else "")
@@ -105,6 +117,7 @@ def unearthed_parts(document: CaseDocument, transformer_connection: str) -> list
 
 
 __all__ = [
-    "IEC_60909_FAULT", "OPEN_PU", "POWER_FLOW_FAULT", "has_reactance", "named", "open_sequences",
+    "IEC_60909_FAULT", "OPEN_PU", "POWER_FLOW_FAULT", "has_reactance", "iec_60909_notes",
+    "named", "open_sequences",
     "unearthed_parts", "without_reactance",
 ]

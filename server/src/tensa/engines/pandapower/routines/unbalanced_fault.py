@@ -10,15 +10,18 @@ from __future__ import annotations
 
 import cmath
 import math
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
+from importlib import import_module
 from typing import Any
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.pandapower.network import BuiltNetwork, build_network
 from tensa.engines.routines import Answer
 from tensa.engines.zero_sequence import (
-    IEC_60909_FAULT,
     OPEN_PU,
     POWER_FLOW_FAULT,
+    iec_60909_notes,
     unearthed_parts,
 )
 
@@ -209,6 +212,34 @@ def _earth_machines(network: BuiltNetwork, options: dict[str, Any], *, corrected
         _earth(network, part[0], f"bus {part[0]} open", weak, kt)
 
 
+@contextmanager
+def _phase_shifts() -> Iterator[None]:
+    """Keep the phase shifts of the transformers in the networks of a fault.
+
+    pandapower builds them for IEC 60909, without the shifts. A study on the power flow has the
+    network of the power flow. The zero sequence is turned by no transformer.
+    """
+    from pandapower.pypower.idx_brch import SHIFT
+
+    # The package has a function of the module's name, which an import by name would find.
+    faults: Any = import_module("pandapower.shortcircuit.calc_sc")
+    set_up, zero = faults._add_ppc_options, faults._pd2ppc_zero
+
+    def with_angles(net: Any, **given: Any) -> None:
+        set_up(net, **{**given, "calculate_voltage_angles": True})
+
+    def unturned(*given: Any) -> Any:
+        whole, network = zero(*given)
+        network["branch"][:, SHIFT] = 0.0
+        return whole, network
+
+    faults._add_ppc_options, faults._pd2ppc_zero = with_angles, unturned
+    try:
+        yield
+    finally:
+        faults._add_ppc_options, faults._pd2ppc_zero = set_up, zero
+
+
 def _impedances(
     network: BuiltNetwork, numbers: list[int], options: dict[str, Any]
 ) -> dict[int, tuple[complex, complex, complex]]:
@@ -305,7 +336,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     )
     network = _fault_network(built, options)
     notes = list(dict.fromkeys([*built.notes, *network.notes]))
-    notes.append(POWER_FLOW_FAULT if method == "power_flow" else IEC_60909_FAULT)
+    notes += [POWER_FLOW_FAULT] if method == "power_flow" else iec_60909_notes(network.document)
     if method == "power_flow":
         if not _prefault(built, network):
             return Answer(
@@ -319,7 +350,8 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
                      "of the positive and the negative sequence.")
     _zero_sequence_of_branches(network, options)
     notes.append("A machine has its source resistance in all three sequences.")
-    impedances = _impedances(network, [by_key[key] for key in keys], options)
+    with _phase_shifts() if method == "power_flow" else nullcontext():
+        impedances = _impedances(network, [by_key[key] for key in keys], options)
     z_fault = complex(options["r_fault_pu"], options["x_fault_pu"])
     rows: list[dict[str, Any]] = []
     for key in keys:

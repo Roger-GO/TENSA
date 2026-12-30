@@ -6,7 +6,11 @@ not set here stays at the constants VeraGrid gives a new device.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
+
+import numpy as np
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument
@@ -87,6 +91,30 @@ def no_fault_current(document: CaseDocument) -> list[str]:
     return [f"No subtransient reactance, so no fault current: {named(without)}."] if without else []
 
 
+@contextmanager
+def unturned_zero_sequence() -> Iterator[None]:
+    """Keep VeraGrid's fault study from turning the zero sequence by a phase shifter.
+
+    A shifter makes its angle from the voltages between phases, which have no zero sequence.
+    """
+    from VeraGridEngine.Simulations.ShortCircuitStudies.NumericalMethods import (
+        short_circuit_sequences as faults,
+    )
+
+    build = faults.compute_admittances_seq
+
+    def unturned(**given: Any) -> Any:
+        if given["seq"] == 0:
+            given["tap_angle"] = np.zeros_like(given["tap_angle"])
+        return build(**given)
+
+    faults.compute_admittances_seq = unturned
+    try:
+        yield
+    finally:
+        faults.compute_admittances_seq = build
+
+
 def weak_earth(
     grid: Any,
     keys: KeyMap,
@@ -145,4 +173,4 @@ def add_companion(grid: Any, bus: Any) -> None:
     )
 
 
-__all__ = ["add_companion", "no_fault_current", "set_branches", "set_machines", "weak_earth", "weak_earth_note"]
+__all__ = ["add_companion", "no_fault_current", "set_branches", "set_machines", "unturned_zero_sequence", "weak_earth", "weak_earth_note"]
