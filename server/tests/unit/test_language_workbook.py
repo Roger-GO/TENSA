@@ -79,6 +79,12 @@ class _Maker:
         a, b = self.rng.random(), self.rng.random()
         return [a, b, 1.0 - a - b]
 
+    def more(self) -> dict[str, Any]:
+        """Parameters with no field of their own: of the catalogue, and of nobody's."""
+        names = self.rng.sample(("g1", "xs", "mystery", "my value", "Key", "Bus", "x (p.u.)", "u", '"q"'), 3)
+        makers = (self.text, self.number, lambda: [1.5, 2.0], lambda: ["1", "b"], lambda: 3)
+        return {name: self.rng.choice(makers)() for name in names} if self.full or self.flag() else {}
+
     def cost(self) -> CostCurveRecord:
         ends = {"startup_usd": self.maybe(self.number), "shutdown_usd": self.maybe(self.number)}
         if self.flag():
@@ -110,7 +116,7 @@ class _Maker:
                 type=rng.choice(("pq", "pv", "ref", "isolated")), v_pu=self.maybe(self.number),
                 angle_deg=self.maybe(self.number), v_max_pu=self.maybe(lambda: rng.uniform(1, 1.2)),
                 v_min_pu=self.maybe(lambda: rng.uniform(0.8, 1)), area=self.maybe(lambda: rng.randint(-3, 10**12)),
-                zone=self.maybe(lambda: rng.randint(0, 9)), area_slack=self.maybe(self.flag), in_service=self.flag(),
+                zone=self.maybe(lambda: rng.randint(0, 9)), owner=self.maybe(lambda: rng.randint(0, 9)), more=self.more(), area_slack=self.maybe(self.flag), in_service=self.flag(),
             )
             for i, n in enumerate(numbers)
         ]
@@ -118,32 +124,32 @@ class _Maker:
         for i in range(6):
             a, b = ends()
             lines.append(LineRecord(
-                key=f"branch:{a}-{b}-{i}", from_bus=a, to_bus=b, ckt=self.text(), in_service=self.flag(),
-                **self.fields("r_pu x_pu b_pu rate_a_mva angle_min_deg angle_max_deg"),
+                key=f"branch:{a}-{b}-{i}", from_bus=a, to_bus=b, ckt=self.text(), in_service=self.flag(), name=self.maybe(self.text),
+                **self.fields("r_pu x_pu b_pu rate_a_mva rate_b_mva rate_c_mva angle_min_deg angle_max_deg"), more=self.more(),
             ))
             transformers.append(TransformerRecord(
-                key=f"branch:{b}-{a}-T{i}", from_bus=b, to_bus=a, ckt=self.text(), in_service=self.flag(),
-                **self.fields("r_pu x_pu b_pu rate_mva vn_from_kv vn_to_kv tap shift_deg rate_a_mva angle_min_deg angle_max_deg"),
+                key=f"branch:{b}-{a}-T{i}", from_bus=b, to_bus=a, ckt=self.text(), in_service=self.flag(), name=self.maybe(self.text),
+                **self.fields("r_pu x_pu b_pu rate_mva vn_from_kv vn_to_kv tap shift_deg rate_a_mva rate_b_mva rate_c_mva angle_min_deg angle_max_deg"), more=self.more(),
             ))
         generators = [
             GeneratorRecord(
                 key=f"gen:{i}" if i else "gen: odd; one", bus=rng.choice(numbers), id=self.text(), op=self.maybe(self.op),
-                in_service=self.flag(),
-                **self.fields("p_mw q_mvar v_set_pu q_min_mvar q_max_mvar mbase_mva r_source_pu x_source_pu x_subtransient_pu"),
+                in_service=self.flag(), name=self.maybe(self.text), regulated_bus=self.maybe(lambda: rng.choice(numbers)), more=self.more(),
+                **self.fields("p_mw q_mvar v_set_pu angle_set_deg q_min_mvar q_max_mvar mbase_mva r_source_pu x_source_pu x_subtransient_pu"),
             )
             for i in range(5)
         ]
         loads = [
             LoadRecord(
                 key=("all loads", "load:7-1 (every 5 s)", " padded ", "load:4")[i], bus=rng.choice(numbers), id=self.text(),
-                zip=self.maybe(lambda: ZipFractions(p=self.shares(), q=self.shares())), in_service=self.flag(),
-                **self.fields("p_mw q_mvar"),
+                zip=self.maybe(lambda: ZipFractions(p=self.shares(), q=self.shares())), in_service=self.flag(), name=self.maybe(self.text),
+                **self.fields("p_mw q_mvar"), more=self.more(),
             )
             for i in range(4)
         ]
         shunts = [
-            ShuntRecord(key=f"shunt:{i}", bus=rng.choice(numbers), id=self.text(), in_service=self.flag(),
-                        **self.fields("g_mw b_mvar"))
+            ShuntRecord(key=f"shunt:{i}", bus=rng.choice(numbers), id=self.text(), in_service=self.flag(), name=self.maybe(self.text),
+                        **self.fields("g_mw b_mvar"), more=self.more())
             for i in range(3)
         ]
         dynamics = []
@@ -278,7 +284,7 @@ def test_every_field_of_every_record_has_a_label() -> None:
         labelled.setdefault(sheet, set()).add(name.partition(".")[0])
     for sheet, model in workbook._MODELS.items():
         extra = {"key"} if sheet == "Generator costs" else set()
-        assert labelled[sheet] == (set(model.model_fields) - {"op"}) | extra, sheet
+        assert labelled[sheet] == (set(model.model_fields) - {"op", "more"}) | extra, sheet
         headers = [column.header for column in workbook._record_columns()[sheet]]
         assert len({header.casefold() for header in headers}) == len(headers)
 
@@ -346,7 +352,7 @@ def test_the_sheets_read_as_the_design_says(tmp_path: Path) -> None:
         "Read me", "System", "Buses", "Lines", "Transformers", "Generators", "Loads", "Shunts", "Generator costs",
         "GENROU", "AC11C", "Load profiles", "Events", "Analyses", "Notes",
     ]
-    assert book["Buses"].freeze_panes == "B2" and book["Buses"].auto_filter.ref == "A1:M3"
+    assert book["Buses"].freeze_panes == "B2" and book["Buses"].auto_filter.ref == "A1:N3"
     first, second = _cells(path, "Buses")
     assert first["Base voltage (kV)"] == 138 and first["In service"] == "yes"
     assert second["Name"] is None and second["Voltage magnitude (p.u.)"] is None
@@ -434,7 +440,7 @@ def test_columns_in_any_order_blank_rows_and_missing_sheets_are_read(tmp_path: P
                 buses.cell(row=index, column=column, value=value)
         for title in ("Shunts", "Read me", "Analyses", "Events"):
             del book[title]
-        book["Lines"]["E2"] = "0.01"  # a number typed as text
+        book["Lines"]["F2"] = "0.01"  # a number typed as text
         machine = book["GENROU"]
         machine.cell(row=1, column=_column(machine, "Connected to: gen"), value="gen")
         machine.cell(row=1, column=_column(machine, "In service"), value="u")
@@ -451,7 +457,7 @@ def test_a_row_added_by_hand_is_read_with_only_what_was_given(tmp_path: Path) ->
 
     def change(book: Any) -> None:
         book["Buses"].append(["bus:3", 3, None, None, "Slack"])
-        book["Loads"].append(["load:3-1", 3, 1, "12.5"])
+        book["Loads"].append(["load:3-1", 3, 1, None, "12.5"])
         book["TGOV1"] if "TGOV1" in book.sheetnames else book.create_sheet("tgov1").append(["Key", "syn", "r"])
         book["tgov1"].append(["gen:1-1/governor", "gen:1-1/machine", 0.05])
         book["Load profiles"].cell(row=1, column=3, value="load:20-1 (every 15 min)")
@@ -494,8 +500,8 @@ def test_what_tensa_does_not_know_is_kept_said_once_and_written_back(tmp_path: P
     def change(book: Any) -> None:
         buses = book["Buses"]
         column = buses.max_column + 1
-        buses.cell(row=1, column=column, value="Owner")
-        buses.cell(row=3, column=column, value="Utility B")
+        buses.cell(row=1, column=column, value="Utility")
+        buses.cell(row=3, column=column, value="Company B")
         buses.cell(row=2, column=column + 1, value=5)
         buses.cell(row=1, column=column + 2, value="Twice kV")
         buses.cell(row=2, column=column + 2, value="=D2*2")
@@ -513,18 +519,18 @@ def test_what_tensa_does_not_know_is_kept_said_once_and_written_back(tmp_path: P
             "A1": "Total", "B1": {"formula": "=SUM(B2:B9)"}, "C4": 1.5, "D5": True, "E6": {"date": "2026-03-01T12:00:00"},
             "F7": {"time": "06:30:00"}, "G8": {"duration_s": 108000.0}, "H9": {"error": "#N/A"},
         }},
-        "columns": {"Buses": {"Owner": {"bus:20": "Utility B"}, "Column O": {"bus:1": 5},
+        "columns": {"Buses": {"Utility": {"bus:20": "Company B"}, "Column P": {"bus:1": 5},
                               "Twice kV": {"bus:1": {"formula": "=D2*2"}}}},
         "properties": {"Author": "R. Smith"},
     }
     said = read.notes[1:]
     assert len(said) == 6
-    for words in ("My sums", "Owner", "Column O", "Twice kV", "Author", "Measured in May"):
+    for words in ("My sums", "Utility", "Column P", "Twice kV", "Author", "Measured in May"):
         assert sum(words in note for note in said) == 1
     again = _round(read, path)
     assert again == read
     book = load_workbook(path)
-    assert book["My sums"]["C4"].value == 1.5 and "Owner" in [cell.value for cell in book["Buses"][1]]
+    assert book["My sums"]["C4"].value == 1.5 and "Utility" in [cell.value for cell in book["Buses"][1]]
     assert book["My sums"]["B1"].value == "=SUM(B2:B9)"
 
 
@@ -556,16 +562,16 @@ def test_every_kind_of_mistake_is_reported_at_once_with_its_place(tmp_path: Path
 
     def change(book: Any) -> None:
         book["Lines"]["C3"] = 99  # unknown bus
-        book["Lines"]["F1"] = "Reactance (ohm)"  # wrong unit
-        book["Loads"]["D2"] = "eighteen"  # text for a number
-        book["Loads"]["F2"] = "0.5; 0.6; 0.4"
+        book["Lines"]["G1"] = "Reactance (ohm)"  # wrong unit
+        book["Loads"]["E2"] = "eighteen"  # text for a number
+        book["Loads"]["G2"] = "0.5; 0.6; 0.4"
         book["Transformers"]["A2"] = "branch:1-20-1"  # duplicate key
         book["AC11C"].title = "GENRUO"  # unknown kind
         book["GENROU"]["C2"] = 98
         book["GENROU"]["D2"] = "gen:9-9"
         book["Generators"].delete_cols(3)  # missing required column
         book["Buses"]["E2"] = "swing"
-        book["Buses"]["M3"] = "perhaps"
+        book["Buses"]["N3"] = "perhaps"
         book["Buses"]["I3"] = 1.3
         book["Generator costs"]["I3"] = "0, 0; 100"
         book["Generator costs"]["A4"] = "gen:7-7"
@@ -597,12 +603,12 @@ def test_every_kind_of_mistake_is_reported_at_once_with_its_place(tmp_path: Path
     ("Buses", "A3", None, "empty"),
     ("Buses", "C1", "Key", "same column as Key"),
     ("Buses", "C1", "Name (kV)", "no unit"),
-    ("Lines", "E2", "0,01", "not a number"),
-    ("Lines", "E2", True, "not a number"),
+    ("Lines", "F2", "0,01", "not a number"),
+    ("Lines", "F2", True, "not a number"),
     ("Lines", "D2", "2026-05-01", None),
-    ("Lines", "E2", "=1/0", "no result"),
-    ("Lines", "E2", "#REF!", "#REF!"),
-    ("Loads", "G2", None, "only one of the two"),
+    ("Lines", "F2", "=1/0", "no result"),
+    ("Lines", "F2", "#REF!", "#REF!"),
+    ("Loads", "H2", None, "only one of the two"),
     ("Generator costs", "H2", None, "not what curve"),
     ("Generator costs", "I2", "0,11; 5", "coefficients"),
     ("Generator costs", "B2", 31, "above the upper limit"),

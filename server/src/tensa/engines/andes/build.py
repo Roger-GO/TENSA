@@ -15,7 +15,16 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from tensa.engines.case_doc import CaseDocument, DeviceRecord, GeneratorRecord, system_base
+from tensa.engines.andes.elements import (
+    HELD_BY_FIELD,
+    Record,
+    network_of,
+    params_of,
+    record_of,
+    shares_of,
+    varies_with_voltage,
+)
+from tensa.engines.case_doc import CaseDocument, DeviceRecord, system_base
 from tensa.engines.language import kinds, kinds_in
 
 if TYPE_CHECKING:
@@ -23,22 +32,9 @@ if TYPE_CHECKING:
 
 #: Kinds the document has records of its own for. ``ZIP`` is the split of a load.
 NETWORK_KINDS = frozenset({"Bus", "Line", "PQ", "PV", "Slack", "Shunt", "ZIP"})
+_BUS_LIKE = frozenset({"Bus", "ACNode", "ACTopology"})
 #: Kinds that hold what an engine wrote about a case, and not the case.
 _ABOUT_THE_FILE = frozenset({"Summary", "Output"})
-
-
-#: The params of each network model a field of its record holds. The others go to ``more``.
-HELD_BY_FIELD: dict[str, frozenset[str]] = {
-    "Bus": frozenset({"Vn", "v0", "a0", "vmax", "vmin", "area", "zone", "owner"}),
-    "Line": frozenset(
-        {"bus1", "bus2", "Sn", "fn", "Vn1", "Vn2", "r", "x", "b", "trans", "tap", "phi"}
-        | {"rate_a", "rate_b", "rate_c"}
-    ),
-    "PQ": frozenset({"bus", "Vn", "p0", "q0"}),
-    "PV": frozenset({"bus", "busr", "Vn", "p0", "q0", "v0", "qmin", "qmax", "pmin", "pmax"}),
-    "Slack": frozenset({"bus", "busr", "Vn", "p0", "q0", "v0", "a0", "qmin", "qmax", "pmin", "pmax"}),
-    "Shunt": frozenset({"bus", "Sn", "Vn", "fn", "g", "b"}),
-}  # fmt: skip
 
 
 @dataclass
@@ -78,38 +74,28 @@ def with_the_rest(
 ) -> CaseDocument:
     """``document`` with what ANDES holds of each network element and no field has.
 
-    A param at ANDES's own default was not given by the case and is not written.
+    A param at ANDES's own default was not given by the case and is not written. ``document``
+    has its devices already: a unit is rated as its machine.
     """
+    net = network_of(document)
     where = {name: {idx: at for at, idx in enumerate(ss.models[name].idx.v)} for name in HELD_BY_FIELD}
-
-    transformers = {unit.key for unit in document.transformers}
+    number_of = {idx_of[bus.key][1]: bus.number for bus in document.buses}
 
     def rest(record: Any) -> Any:
         model, idx = idx_of[record.key]
-        params = ss.models[model].params
-        found: dict[str, Any] = {}
+        params: dict[str, Any] = {}
         for own, entry in kinds()[model]["params"].items():
-            if own in ("u", "name") or own in HELD_BY_FIELD[model]:
+            if own in ("u", "name") or own not in ss.models[model].params:
                 continue
-            value = _held(params[own], where[model][idx])
-            if value is not None and value != entry["default"]:
-                found[own] = value
-        # What the record says of the element in another way than the case gave it.
-        if model == "Line":
-            changer = record.key in transformers
-            if bool(_held(params["trans"], where[model][idx])) != changer:
-                found["trans"] = int(not changer)
-        elif model in ("PV", "Slack"):
-            # The unit's base is its machine's; the static generator can be rated apart.
-            for own, said in (
-                ("Sn", record.mbase_mva),
-                ("ra", record.r_source_pu),
-                ("xs", record.x_source_pu),
-            ):
-                value = _held(params[own], where[model][idx])
-                if value is not None and (said is None or not math.isclose(value, said)):
-                    found[own] = value
-        return record.model_copy(update={"more": found})
+            value = _held(ss.models[model].params[own], where[model][idx])
+            to_bus = entry["type"] == "reference" and entry.get("to") in _BUS_LIKE
+            params[own] = number_of.get(value) if to_bus and value is not None else value
+        ident = str(getattr(record, "number", "")) or getattr(record, "ckt", "") or record.id
+        found = record_of(model, record.key, ident, params, net, record)
+        name = str(ss.models[model].name.v[where[model][idx]] or "")
+        # ANDES names an element after its idx where the case gives it none.
+        given = name if name and name != str(idx) else None
+        return record.model_copy(update={"more": found.more, "name": given})
 
     lists = ("buses", "lines", "transformers", "generators", "loads", "shunts")
     return document.model_copy(
@@ -170,28 +156,6 @@ def device_records(
     return records, loose
 
 
-def _generator_params(record: GeneratorRecord, base: float, vn: float | None) -> dict[str, Any]:
-    op = record.op
-    per_unit = {
-        "p0": record.p_mw,
-        "q0": record.q_mvar,
-        "qmin": record.q_min_mvar,
-        "qmax": record.q_max_mvar,
-        "pmin": op.p_min_mw if op else None,
-        "pmax": op.p_max_mw if op else None,
-    }
-    params = {name: value / base for name, value in per_unit.items() if value is not None}
-    # A source impedance is on the unit's own base, which is what ANDES keeps Sn for.
-    given = {
-        "Sn": record.mbase_mva,
-        "Vn": vn,
-        "v0": record.v_set_pu,
-        "ra": record.r_source_pu,
-        "xs": record.x_source_pu,
-    }
-    return params | {name: value for name, value in given.items() if value is not None}
-
-
 def build_system(
     document: CaseDocument,
     handles: Mapping[str, tuple[str, int | str]] | None = None,
@@ -208,8 +172,7 @@ def build_system(
     import andes  # heavy import, kept lazy
 
     ss = andes.System(no_output=True, default_config=True)
-    base = system_base(document)
-    ss.config.mva = base
+    ss.config.mva = system_base(document)
     if folder is not None:
         ss.files.case_path = folder
     if document.freq_hz is not None:
@@ -241,138 +204,34 @@ def build_system(
             },
         )
 
+    net = network_of(document)
     bus_idx: dict[int, int | str] = {}
-    vn = {bus.number: bus.vn_kv for bus in document.buses}
-    voltage = {bus.number: bus.v_pu for bus in document.buses}
-    angles = {bus.number: bus.angle_deg for bus in document.buses}
-    reference = {bus.number for bus in document.buses if bus.type == "ref"}
     for bus in document.buses:
         bus_idx[bus.number] = handle(bus.key, "Bus", bus.number)
-        add(
-            "Bus",
-            bus_idx[bus.number],
-            bus.name,
-            bus.in_service,
-            bus.more
-            | {
-                "Vn": bus.vn_kv,
-                "v0": bus.v_pu,
-                "a0": math.radians(bus.angle_deg) if bus.angle_deg is not None else None,
-                "vmax": bus.v_max_pu,
-                "vmin": bus.v_min_pu,
-                "area": bus.area,
-                "zone": bus.zone,
-                "owner": bus.owner,
-            },
-        )
+        add("Bus", bus_idx[bus.number], bus.name, bus.in_service, params_of(bus, net)[1])
+
+    def add_record(record: Record) -> int | str:
+        model, params = params_of(record, net, known.get(record.key, (None,))[0])
+        for own in ("bus", "bus1", "bus2", "busr"):
+            if own in params:
+                params[own] = bus_idx[params[own]]
+        idx = handle(record.key, model)
+        add(model, idx, record.name, record.in_service, params)
+        return idx
+
     for line in document.lines:
-        add(
-            "Line",
-            handle(line.key, "Line"),
-            None,
-            line.in_service,
-            {
-                "bus1": bus_idx[line.from_bus],
-                "bus2": bus_idx[line.to_bus],
-                "Sn": base,
-                "Vn1": vn[line.from_bus],
-                "Vn2": vn[line.to_bus],
-                "r": line.r_pu,
-                "x": line.x_pu,
-                "b": line.b_pu,
-                "rate_a": line.rate_a_mva,
-                "rate_b": line.rate_b_mva,
-                "rate_c": line.rate_c_mva,
-                "trans": 0,
-            }
-            | line.more,
-        )
-    for unit in document.transformers:
-        vn_from = unit.vn_from_kv or vn[unit.from_bus]
-        vn_to = unit.vn_to_kv or vn[unit.to_bus]
-        tap = unit.tap if unit.tap is not None else 1.0
-        # The document has the ratio between the rated voltages, ANDES between those of the buses.
-        if vn_from and vn_to:
-            tap *= vn_from / (vn[unit.from_bus] or vn_from)
-            tap /= vn_to / (vn[unit.to_bus] or vn_to)
-        add(
-            "Line",
-            handle(unit.key, "Line"),
-            None,
-            unit.in_service,
-            {
-                "bus1": bus_idx[unit.from_bus],
-                "bus2": bus_idx[unit.to_bus],
-                "Sn": unit.rate_mva or base,
-                "Vn1": vn_from,
-                "Vn2": vn_to,
-                "r": unit.r_pu,
-                "x": unit.x_pu,
-                "b": unit.b_pu,
-                "tap": tap,
-                "phi": math.radians(unit.shift_deg) if unit.shift_deg is not None else None,
-                "rate_a": unit.rate_a_mva,
-                "rate_b": unit.rate_b_mva,
-                "rate_c": unit.rate_c_mva,
-                "trans": 1,
-            }
-            | unit.more,
-        )
+        add_record(line)
+    for transformer in document.transformers:
+        add_record(transformer)
     for generator in document.generators:
-        model = "Slack" if generator.bus in reference else "PV"
-        if generator.key in known and known[generator.key][0] in ("PV", "Slack"):
-            model = known[generator.key][0]
-        params = _generator_params(generator, base, vn[generator.bus])
-        if model == "Slack":
-            angle = generator.angle_set_deg
-            if angle is None:
-                angle = angles.get(generator.bus)
-            params["a0"] = math.radians(angle) if angle is not None else None
-        params["bus"] = bus_idx[generator.bus]
-        if generator.regulated_bus is not None:
-            params["busr"] = bus_idx[generator.regulated_bus]
-        # ``more`` is last: a static generator can be rated apart from its machine.
-        params |= generator.more
-        idx = handle(generator.key, model)
-        add(model, idx, None, generator.in_service, params)
+        add_record(generator)
     for load in document.loads:
-        v = voltage[load.bus] or 1.0
-        shares: dict[str, float] = {}
-        power: dict[str, float] = {}
-        for letter, amount, parts in (
-            ("p", load.p_mw, load.zip.p if load.zip else [0.0, 0.0, 1.0]),
-            ("q", load.q_mvar, load.zip.q if load.zip else [0.0, 0.0, 1.0]),
-        ):
-            at_v = [parts[0] * v * v, parts[1] * v, parts[2]]
-            total = sum(at_v)
-            power[letter] = (amount or 0.0) / base * total
-            for own, part in zip("zip", at_v, strict=True):
-                shares[f"k{letter}{own}"] = 100.0 * part / total if total else 0.0
-        idx = handle(load.key, "PQ")
-        add(
-            "PQ",
-            idx,
-            None,
-            load.in_service,
-            load.more | {"bus": bus_idx[load.bus], "Vn": vn[load.bus], "p0": power["p"], "q0": power["q"]},
-        )
-        if load.zip is not None and (load.zip.p != [0.0, 0.0, 1.0] or load.zip.q != [0.0, 0.0, 1.0]):
-            ss.add("ZIP", {"idx": f"ZIP_{idx}", "pq": idx, **shares})
+        idx = add_record(load)
+        if varies_with_voltage(load):
+            split = f"{load.key}/zip"
+            add("ZIP", handle(split, "ZIP"), None, True, {"pq": idx, **shares_of(load, net)})
     for shunt in document.shunts:
-        add(
-            "Shunt",
-            handle(shunt.key, "Shunt"),
-            None,
-            shunt.in_service,
-            shunt.more
-            | {
-                "bus": bus_idx[shunt.bus],
-                "Sn": base,
-                "Vn": vn[shunt.bus],
-                "g": shunt.g_mw / base if shunt.g_mw is not None else None,
-                "b": shunt.b_mvar / base if shunt.b_mvar is not None else None,
-            },
-        )
+        add_record(shunt)
 
     here = {record.key: kinds()[record.kind]["engines"].get("andes") for record in document.devices}
     for record in document.devices:

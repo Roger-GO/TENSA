@@ -440,6 +440,7 @@ class _Reader:
     notes: list[str] = field(default_factory=list)
     elements: dict[str, dict[str, Any]] = field(default_factory=dict)
     left_out: dict[str, dict[str, Any]] = field(default_factory=dict)
+    names: dict[str, str] = field(default_factory=dict)
     # The voltage a unit holds at a bus, for the buses where one in service does.
     held: dict[int, float] = field(default_factory=dict)
     counts: Counter[tuple[Any, ...]] = field(default_factory=Counter)
@@ -478,7 +479,9 @@ class _Reader:
 
     def _keep(self, table: str, index: int, row: Row, keys: list[str]) -> None:
         """Say what an element became, with the columns no field of the document holds."""
-        held = _HELD[table]
+        held = _HELD[table] | {"name"}
+        if _given(row.get("name")) and str(row["name"]):
+            self.names.update(dict.fromkeys(keys, str(row["name"])))
         if table in _SCALED and _or(_number(row, "scaling"), 1.0) == 1.0:
             held |= {"p_mw", "q_mvar"}
         rest = {
@@ -1449,6 +1452,10 @@ class _Reader:
                 f"The network gives no usable impedance for {_some(self.broken)}: left open."
             )
         rest = self.read_rest()
+        named: list[LineRecord | TransformerRecord | GeneratorRecord | LoadRecord | ShuntRecord]
+        named = [*self.lines, *self.transformers, *self.generators, *self.loads, *self.shunts]
+        for record in named:
+            record.name = self.names.get(record.key)
         return CaseDocument(
             name=self.name,
             base_mva=self.base,

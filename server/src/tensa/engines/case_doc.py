@@ -109,6 +109,7 @@ class LineRecord(BaseModel):
     from_bus: int = Field(alias="from", description="The number of the bus the branch leaves.")
     to_bus: int = Field(alias="to", description="The number of the bus the branch reaches.")
     ckt: str = Field(description="The circuit id that tells parallel branches apart.")
+    name: str | None = Field(default=None, description="The line's name, when it has one.")
     r_pu: float | None = Field(
         default=None, description="The series resistance, per unit on base_mva and the bus voltage."
     )
@@ -156,6 +157,7 @@ class TransformerRecord(BaseModel):
     from_bus: int = Field(alias="from", description="The number of the bus of the first winding.")
     to_bus: int = Field(alias="to", description="The number of the bus of the second winding.")
     ckt: str = Field(description="The circuit id that tells parallel branches apart.")
+    name: str | None = Field(default=None, description="The transformer's name, when it has one.")
     r_pu: float | None = Field(
         default=None, description="The series resistance, per unit on rate_mva and vn_from_kv."
     )
@@ -210,6 +212,7 @@ class GeneratorRecord(BaseModel):
     key: str = Field(description="The generating unit's TENSA key.")
     bus: int = Field(description="The number of the bus the generator is on.")
     id: str = Field(description="The generator's id on its bus.")
+    name: str | None = Field(default=None, description="The generator's name, when it has one.")
     p_mw: float | None = Field(default=None, description="The scheduled active power, in MW.")
     q_mvar: float | None = Field(
         default=None, description="The reactive power the case stores, in MVAr."
@@ -267,6 +270,7 @@ class LoadRecord(BaseModel):
     key: str = Field(description="The load's TENSA key.")
     bus: int = Field(description="The number of the bus the load is on.")
     id: str = Field(description="The load's id on its bus.")
+    name: str | None = Field(default=None, description="The load's name, when it has one.")
     p_mw: float | None = Field(default=None, description="The active power at 1.0 pu voltage, in MW.")
     q_mvar: float | None = Field(
         default=None, description="The reactive power at 1.0 pu voltage, in MVAr."
@@ -290,6 +294,7 @@ class ShuntRecord(BaseModel):
     key: str = Field(description="The shunt's TENSA key.")
     bus: int = Field(description="The number of the bus the shunt is on.")
     id: str = Field(description="The shunt's id on its bus.")
+    name: str | None = Field(default=None, description="The shunt's name, when it has one.")
     g_mw: float | None = Field(
         default=None, description="The active power it draws at 1.0 pu voltage, in MW."
     )

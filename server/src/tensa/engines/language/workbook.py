@@ -188,16 +188,20 @@ _LABELS: Final[tuple[tuple[str, str, str, str | None], ...]] = (
     (BUSES, "v_min_pu", "Lower voltage limit", "p.u."),
     (BUSES, "area", "Area", None),
     (BUSES, "zone", "Zone", None),
+    (BUSES, "owner", "Owner", None),
     (BUSES, "area_slack", "Area slack", None),
     (BUSES, "in_service", "In service", None),
     (LINES, "key", "Key", None),
     (LINES, "from_bus", "From bus", None),
     (LINES, "to_bus", "To bus", None),
     (LINES, "ckt", "Circuit", None),
+    (LINES, "name", "Name", None),
     (LINES, "r_pu", "Resistance", "p.u."),
     (LINES, "x_pu", "Reactance", "p.u."),
     (LINES, "b_pu", "Charging susceptance", "p.u."),
     (LINES, "rate_a_mva", "Flow limit", "MVA"),
+    (LINES, "rate_b_mva", "Short-term flow limit", "MVA"),
+    (LINES, "rate_c_mva", "Emergency flow limit", "MVA"),
     (LINES, "angle_min_deg", "Least angle difference", "deg"),
     (LINES, "angle_max_deg", "Largest angle difference", "deg"),
     (LINES, "in_service", "In service", None),
@@ -205,6 +209,7 @@ _LABELS: Final[tuple[tuple[str, str, str, str | None], ...]] = (
     (TRANSFORMERS, "from_bus", "From bus", None),
     (TRANSFORMERS, "to_bus", "To bus", None),
     (TRANSFORMERS, "ckt", "Circuit", None),
+    (TRANSFORMERS, "name", "Name", None),
     (TRANSFORMERS, "r_pu", "Resistance", "p.u."),
     (TRANSFORMERS, "x_pu", "Reactance", "p.u."),
     (TRANSFORMERS, "b_pu", "Charging susceptance", "p.u."),
@@ -214,15 +219,20 @@ _LABELS: Final[tuple[tuple[str, str, str, str | None], ...]] = (
     (TRANSFORMERS, "tap", "Turns ratio", "p.u."),
     (TRANSFORMERS, "shift_deg", "Phase shift", "deg"),
     (TRANSFORMERS, "rate_a_mva", "Flow limit", "MVA"),
+    (TRANSFORMERS, "rate_b_mva", "Short-term flow limit", "MVA"),
+    (TRANSFORMERS, "rate_c_mva", "Emergency flow limit", "MVA"),
     (TRANSFORMERS, "angle_min_deg", "Least angle difference", "deg"),
     (TRANSFORMERS, "angle_max_deg", "Largest angle difference", "deg"),
     (TRANSFORMERS, "in_service", "In service", None),
     (GENERATORS, "key", "Key", None),
     (GENERATORS, "bus", "Bus", None),
     (GENERATORS, "id", "ID", None),
+    (GENERATORS, "name", "Name", None),
     (GENERATORS, "p_mw", "Active power", "MW"),
     (GENERATORS, "q_mvar", "Reactive power", "MVAr"),
     (GENERATORS, "v_set_pu", "Voltage setpoint", "p.u."),
+    (GENERATORS, "regulated_bus", "Regulated bus", None),
+    (GENERATORS, "angle_set_deg", "Angle setpoint", "deg"),
     (GENERATORS, "q_min_mvar", "Lower reactive limit", "MVAr"),
     (GENERATORS, "q_max_mvar", "Upper reactive limit", "MVAr"),
     (GENERATORS, "mbase_mva", "Rated power", "MVA"),
@@ -233,6 +243,7 @@ _LABELS: Final[tuple[tuple[str, str, str, str | None], ...]] = (
     (LOADS, "key", "Key", None),
     (LOADS, "bus", "Bus", None),
     (LOADS, "id", "ID", None),
+    (LOADS, "name", "Name", None),
     (LOADS, "p_mw", "Active power", "MW"),
     (LOADS, "q_mvar", "Reactive power", "MVAr"),
     (LOADS, "zip.p", "Active power shares", "Z; I; P"),
@@ -241,6 +252,7 @@ _LABELS: Final[tuple[tuple[str, str, str, str | None], ...]] = (
     (SHUNTS, "key", "Key", None),
     (SHUNTS, "bus", "Bus", None),
     (SHUNTS, "id", "ID", None),
+    (SHUNTS, "name", "Name", None),
     (SHUNTS, "g_mw", "Active power drawn", "MW"),
     (SHUNTS, "b_mvar", "Reactive power supplied", "MVAr"),
     (SHUNTS, "in_service", "In service", None),
@@ -401,7 +413,7 @@ def _record_columns() -> Mapping[str, tuple[_Column, ...]]:
     for sheet, model in _MODELS.items():
         rows = [(name, label, unit) for title, name, label, unit in _LABELS if title == sheet]
         named = {name.partition(".")[0] for name, _, _ in rows}
-        rows += [(n, n, None) for n in model.model_fields if n not in named and n != "op"]
+        rows += [(n, n, None) for n in model.model_fields if n not in named and n not in ("op", "more")]
         labels = {name.rpartition(".")[2]: label for name, label, _ in rows}
         labels["base_mva"] = "Base power (sheet System)"
         columns = []
@@ -1528,6 +1540,34 @@ def _extra_column(into: Literal["refs", "params"], name: str, kind: str) -> _Col
                    help=f"A {what} that TENSA's catalogue does not have for {kind}. It is kept as it was given.")
 
 
+# The kinds of the catalogue whose names the further parameters of a network element are.
+_MORE_KINDS: Final = {
+    BUSES: ("Bus",), LINES: ("Line",), TRANSFORMERS: ("Line",), GENERATORS: ("PV", "Slack"),
+    LOADS: ("PQ",), SHUNTS: ("Shunt",),
+}
+
+
+def _more_column(sheet: str, name: str) -> _Column:
+    """The column of a parameter of a network element that its record has no field for."""
+    for kind in _MORE_KINDS[sheet]:
+        item = kinds()[kind]["params"].get(name)
+        if item is not None and item["type"] != "reference":
+            column = _parameter_column(name, item)
+            return replace(column, label=f"Parameter: {name}", form="free", into="more", needed=False)
+    shown = name if re.fullmatch(r"\w+", name) and not _UNSAFE.search(name) else _json(name)
+    return _Column(name, f"Parameter: {shown}", "free", into="more",
+                   help="A parameter that TENSA has no column for. It is kept as it was given.")
+
+
+def _record_header(sheet: str, header: str) -> list[_Column]:
+    """The columns of a network sheet a header can mean."""
+    found = _DYNAMIC_HEADER.fullmatch(header.strip())
+    if sheet not in _MORE_KINDS or not found or found[1][0] in "cC":
+        return _find_column(_split_header(header)[0], _record_columns()[sheet])
+    name, quoted = _read_text(found[2])
+    return [_more_column(sheet, name if quoted else _split_header(name)[0])]
+
+
 def _device_header(kind: str, header: str) -> list[_Column]:
     """The columns of the sheet of ``kind`` a header can mean."""
     constant = _CONSTANT.fullmatch(header.strip())
@@ -1883,7 +1923,10 @@ class _Writer:
 
     def _records(self, sheet: str, tab: str) -> None:
         rows = [(row.values["key"], row.values) for row in self.found.rows[sheet]]
-        self._table(sheet, _record_columns()[sheet], rows, tab)
+        more = dict.fromkeys(name for _, values in rows for name in values.get("more") or {})
+        columns = _record_columns()[sheet]
+        extra = [_more_column(sheet, name) for name in more]
+        self._table(sheet, [*columns[:-1], *extra, columns[-1]], rows, tab)
 
     def _costs(self) -> None:
         """One row for each generator, so that the ones with no data yet can be filled in."""
@@ -2648,7 +2691,7 @@ class _Reader:
     def _records(self, sheet: str) -> list[Any]:
         columns = _record_columns()[sheet]
         required = [column for column in columns if column.required]
-        rows = self._table(sheet, lambda h: _find_column(_split_header(h)[0], columns), required)
+        rows = self._table(sheet, lambda h: _record_header(sheet, h), required)
         records = []
         for row in rows:
             values = dict(row.values)
