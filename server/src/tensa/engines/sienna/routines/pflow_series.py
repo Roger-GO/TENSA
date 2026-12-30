@@ -40,7 +40,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     state = state.study_copy()
     topology = state.topology()
     book = state.keys()
-    base_mva = float(state.base_mva)
+    base_mva = float(state.base_mva())
     loads = [entry for entry in topology.loads if entry.key is not None]
     generators = [entry for entry in topology.generators if entry.key is not None]
     bus_keys = [entry.key for entry in topology.buses if entry.key is not None]

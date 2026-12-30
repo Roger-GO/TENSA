@@ -57,7 +57,6 @@ class _State:
             self.book.assign(KeyEntry(key, bucket, model, idx, "test"))
         self._bridge = _Bridge(self)
 
-    @property
     def base_mva(self) -> float:
         return 100.0
 
