@@ -244,8 +244,9 @@ ENGINE_OPTIONS[("veragrid", "opf")] = (
            help="For a DC network, where each curve is taken in four straight pieces. Off, "
                 "only its linear part counts."),
     Option("losses", "Approximate the losses", "flag", default=False, help="For a DC network."),
-    Option("tolerance", "Tolerance", "number", "pu", default=1e-6, minimum=1e-12, maximum=1e-2,
-           help="For an AC network."),
+    Option("tolerance", "Tolerance", "number", "pu", minimum=1e-12, maximum=1e-2,
+           help="For an AC network. Left out, the solver goes as near as it can "
+                "to the least cost."),
     Option("max_iterations", "Most iterations", "integer", default=200, minimum=1, maximum=10000,
            help="For an AC network."),
 )

@@ -153,6 +153,36 @@ def test_ac_optimal_power_flow_costs_what_pglib_publishes(rts24: dict[str, Any])
     assert load < served < 1.05 * load
 
 
+def test_the_ac_optimal_power_flow_is_as_near_as_the_solver_gets(
+    rts24: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The nearer tolerance first, the other where the solver does not reach it, which is said.
+    A tolerance that was asked for is the only one."""
+    import VeraGridEngine as vg
+
+    asked: list[float] = []
+    whole = vg.nonlinear_opf
+
+    def solver(grid: Any, *, opf_options: Any, **rest: Any) -> Any:
+        asked.append(opf_options.ips_tolerance)
+        if opf_options.ips_tolerance < 1e-8:
+            opf_options.ips_iterations = 3
+        return whole(grid, opf_options=opf_options, **rest)
+
+    found = _dispatch(rts24["state"], "run_opf", {"network_model": "ac"})
+    assert not any("no nearer than" in note for note in found["notes"])
+    monkeypatch.setattr(vg, "nonlinear_opf", solver)
+    loose = _dispatch(rts24["state"], "run_opf", {"network_model": "ac"})
+    assert asked == [1e-10, 1e-6]
+    assert loose["converged"]
+    assert loose["objective_usd_h"] == pytest.approx(found["objective_usd_h"], rel=1e-4)
+    assert any("no nearer than 1e-06 pu" in note for note in loose["notes"])
+    asked.clear()
+    own = _dispatch(rts24["state"], "run_opf", {"network_model": "ac", "tolerance": 1e-9})
+    assert asked == [1e-9]
+    assert own["converged"] is False
+
+
 def test_dc_optimal_power_flow_finds_the_least_cost(rts24: dict[str, Any]) -> None:
     """A quadratic curve counts in four pieces; by its linear part alone the dispatch costs more."""
     answer = _dispatch(rts24["state"], "run_opf", {"network_model": "dc"})

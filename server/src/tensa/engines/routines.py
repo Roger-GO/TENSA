@@ -1295,8 +1295,9 @@ STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
         Option("losses", "Approximate the losses", "flag", default=False,
                help="For the DC network. A branch loses its flow times its resistance times its "
                     "rating: the loss at its rating, and too much below it."),
-        Option("tolerance", "Tolerance", "number", "pu", default=1e-6, minimum=1e-12, maximum=1e-2,
-               help="For the AC network."),
+        Option("tolerance", "Tolerance", "number", "pu", minimum=1e-12, maximum=1e-2,
+               help="For the AC network. Left out, the solver goes as near as it can "
+                    "to the least cost."),
         Option("max_iterations", "Most iterations", "integer", default=200, minimum=1, maximum=10000,
                help="For the AC network."),
     ),
