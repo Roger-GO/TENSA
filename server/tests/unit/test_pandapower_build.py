@@ -385,7 +385,7 @@ def test_what_a_file_does_not_hold_is_said(tmp_path: Path) -> None:
         "the emergency ratings of branches (rates B and C): branch:1-2-1",
         "the limits of the angle across branches: branch:1-2-1",
         "these devices of the case: Area (1)",
-        "no dynamic models; those of the case are not in it: GENCLS (1)",
+        "no dynamic models; those of the case are not in the file: GENCLS (1)",
         "keeps from another program (another)",
     ):
         assert part in said
