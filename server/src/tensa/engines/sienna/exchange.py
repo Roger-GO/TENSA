@@ -15,7 +15,7 @@ from tensa.engines.exchange import (
     fingerprint,
     write_common,
 )
-from tensa.engines.sienna.case_doc import build_case_document
+from tensa.engines.language.psse import write_records
 from tensa.engines.sienna.state import SiennaState
 
 
@@ -25,10 +25,8 @@ def export_exchange(state: SiennaState, directory: str) -> dict[str, Any]:
         target = exchange_directory(state._workspace, state._session_id, directory)  # noqa: SLF001
     except ValueError as exc:
         raise AndesAppError(str(exc)) from exc
-    topology, report, corrections, identity, book, case_path, addfiles = state.case_document_parts()
-    document = build_case_document(
-        topology, report, corrections, identity, book, case_path, addfiles
-    )
+    *_, case_path, addfiles = state.case_document_parts()
+    document = state.case_document()
     raw, matpower, notes, matpower_notes = write_common(document, target)
 
     own_dyr = next(
@@ -36,13 +34,20 @@ def export_exchange(state: SiennaState, directory: str) -> dict[str, Any]:
     )
     dyr: Path | None = None
     dyr_bytes = b""
+    said: list[str] = []
     if own_dyr is not None:
         dyr_bytes = own_dyr.read_bytes()
+    elif document.devices:
+        records = write_records(document)
+        dyr_bytes = records.text.encode("utf-8")
+        said = [*records.notes, *(f"{key}: {why}" for key, why in records.left_out.items())]
+    if dyr_bytes:
         dyr = target / "exchange.dyr"
         temporary = target / ".exchange.dyr.tmp"
         temporary.write_bytes(dyr_bytes)
         os.replace(temporary, dyr)
         notes = [note for note in notes if note != RAW_HOLDS_NO["dynamics"]]
+    notes = [*notes, *said]
 
     has_events = bool(document.events) or any(
         event.source == "case" for event in state.topology().events

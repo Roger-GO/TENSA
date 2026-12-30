@@ -1,0 +1,482 @@
+"""Systems of PowerSystems built from the case document, held to the ones its readers make.
+
+One Julia runs in this process and no worker beside it. Each case is loaded twice: from its
+document, and from the ``.raw`` and ``.dyr`` or the ``.m`` file TENSA writes of the same
+document. The two solve the same power flow, have the same modes and cost the same, and the
+file ``to_json`` writes of the first reads back as the document. The bounds are far above what
+a run gives: 6e-8 rad at the most in the power flow and 1e-12 in the modes.
+"""
+
+from __future__ import annotations
+
+import cmath
+import math
+import os
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tensa.core.disturbance import FaultSpec, ToggleSpec
+from tensa.core.errors import (
+    CaseLoadError,
+    CaseSaveError,
+    ElementNotFoundError,
+    ElementValidationError,
+    SiennaError,
+    UnsupportedModelsError,
+)
+from tensa.engines.case_doc import CaseDocument, validate_case_document
+from tensa.engines.exchange import write_common
+from tensa.engines.language.psse import write_records
+from tensa.engines.sienna.bridge import JuliaBridge
+from tensa.engines.sienna.case_builder import write_sienna_file
+from tensa.engines.sienna.environment import sienna_unavailable_reason
+from tensa.engines.sienna.read import read_sienna_file
+from tensa.engines.sienna.state import SiennaState
+from tests._exchange import andes_case
+from tests._sienna_documents import awkward_document, case_with_files
+
+_REASON = sienna_unavailable_reason()
+pytestmark = [
+    pytest.mark.sienna,
+    pytest.mark.integration,
+    pytest.mark.skipif(_REASON is not None, reason=str(_REASON)),
+]
+
+EXAMPLES = Path(__file__).parents[2] / "src" / "tensa" / "examples" / "cases"
+
+# What the .dyr path cannot be compared on: PowerSystems has no IEEEX1, and its reader then
+# leaves the stabiliser on an exciter that is none, which TENSA takes out with the exciter.
+_WITHOUT = {"ieee39": ("IEEEX1", "IEEEST")}
+
+
+def _files(name: str) -> tuple[Path, ...]:
+    return {
+        "wscc9": (EXAMPLES / "wscc9.xlsx",),
+        "kundur": (andes_case("kundur/kundur_full.xlsx"),),
+        "kundur-classical": (andes_case("kundur/kundur.raw"), andes_case("kundur/kundur_gencls.dyr")),
+        "ieee14": (andes_case("ieee14/ieee14_full.xlsx"),),
+        "ieee39": (andes_case("ieee39/ieee39_full.xlsx"),),
+        "rts24": (EXAMPLES / "pglib_opf_case24_ieee_rts.m",),
+    }[name]
+
+
+CASES = ("wscc9", "kundur", "kundur-classical", "ieee14", "ieee39", "rts24", "awkward")
+
+
+@pytest.fixture(scope="module")
+def document_of(tmp_path_factory: pytest.TempPathFactory) -> Callable[[str], CaseDocument]:
+    held: dict[str, dict[str, Any]] = {}
+
+    def made(name: str) -> CaseDocument:
+        if name not in held:
+            folder = tmp_path_factory.mktemp(name)
+            held[name] = (
+                awkward_document() if name == "awkward" else case_with_files(folder, *_files(name))["document"]
+            )
+        document = validate_case_document(held[name])
+        dropped = _WITHOUT.get(name, ())
+        document.devices = [device for device in document.devices if device.kind not in dropped]
+        return document
+
+    return made
+
+
+@pytest.fixture(scope="module")
+def bridge() -> Iterator[JuliaBridge]:
+    julia = JuliaBridge()
+    julia.start()
+    yield julia
+
+
+@pytest.fixture()
+def session(bridge: JuliaBridge, tmp_path: Path) -> Callable[[], SiennaState]:
+    return lambda: SiennaState(str(tmp_path), "builder", os.getpid(), bridge)
+
+
+def _from_files(state: SiennaState, document: CaseDocument, folder: Path, *, costs: bool = False) -> SiennaState:
+    """``state`` with the case read from the files TENSA writes of ``document``."""
+    raw, matpower, _, _ = write_common(document, folder)
+    if costs:
+        assert matpower is not None
+        state.load_case(matpower)
+        return state
+    text = write_records(document).text
+    dyr = folder / "exchange.dyr"
+    dyr.write_text(text, encoding="utf-8")
+    state.load_case(raw, [dyr] if text.strip() else None, "drop")
+    return state
+
+
+def _as_a_file_can_say_it(document: CaseDocument) -> CaseDocument:
+    """The same system with the values a ``.raw`` and ``.dyr`` pair has no base for put on the
+    one it has: a machine on ``mbase_mva`` and the voltage of its bus, and the whole ratio of a
+    transformer on its first winding (the impedance in the file is written as if there were none
+    on the second, and PowerSystems multiplies it by that one)."""
+    same = document.model_copy(deep=True)
+    vn = {bus.number: bus.vn_kv for bus in same.buses}
+    for item in same.transformers:
+        rated, at_bus = item.vn_to_kv, vn[item.to_bus]
+        if rated and at_bus and rated != at_bus:
+            item.tap, item.vn_to_kv = (item.tap or 1.0) * at_bus / rated, at_bus
+    units = {unit.key: unit for unit in same.generators}
+    machines = {device.key: device for device in same.devices if "gen" in device.refs}
+    for device in same.devices:
+        machine = machines.get(device.refs.get("syn", device.key))
+        if machine is None:
+            continue
+        unit, params = units[machine.refs["gen"]], device.params
+        base = unit.mbase_mva or same.base_mva or 0.0
+        if device is machine and params.get("Sn"):
+            size, volts = params["Sn"], vn[unit.bus] or 1.0
+            z = base / size * (params.get("Vn", volts) / volts) ** 2
+            for name in ("ra", "xl", "xd", "xq", "xd1", "xq1", "xd2", "xq2"):
+                if name in params:
+                    params[name] *= z
+            for name in ("M", "D"):
+                params[name] *= size / base
+            params["Sn"], params["Vn"], unit.r_source_pu = base, volts, params.get("ra", 0.0)
+        elif device.kind == "TGOV1" and params.get("Tn"):
+            size = params["Tn"]
+            params["R"] *= base / size
+            params["VMAX"], params["VMIN"] = params["VMAX"] * size / base, params["VMIN"] * size / base
+            params["Tn"] = base
+    return same
+
+
+def _farthest(first: list[complex], second: list[complex]) -> float:
+    """The largest distance between the modes of two lists, each matched to the nearest left."""
+    left, worst = list(second), 0.0
+    for mode in first:
+        nearest = min(range(len(left)), key=lambda place: abs(left[place] - mode))
+        worst = max(worst, abs(left.pop(nearest) - mode))
+    return worst
+
+
+def _modes(state: SiennaState) -> list[complex]:
+    return [complex(value.real, value.imag) for value in state.run_eig().eigenvalues]
+
+
+def _same_solution(first: SiennaState, second: SiennaState, bound: float = 1e-6) -> None:
+    one, two = first.run_pflow(tolerance=1e-10), second.run_pflow(tolerance=1e-10)
+    assert one.converged and two.converged
+    assert one.bus_voltages.keys() == two.bus_voltages.keys()
+    for bus, voltage in two.bus_voltages.items():
+        assert one.bus_voltages[bus] == pytest.approx(voltage, abs=bound), bus
+        assert one.bus_angles[bus] == pytest.approx(two.bus_angles[bus], abs=bound), bus
+
+
+def _differences(first: Any, second: Any, path: str = "") -> list[tuple[str, Any, Any]]:
+    if isinstance(first, dict) and isinstance(second, dict):
+        names = {**first, **second}
+        return [d for n in names for d in _differences(first.get(n, "-"), second.get(n, "-"), f"{path}.{n}")]
+    if isinstance(first, list) and isinstance(second, list) and len(first) == len(second):
+        pairs = enumerate(zip(first, second, strict=True))
+        return [d for n, (a, b) in pairs for d in _differences(a, b, f"{path}[{n}]")]
+    if isinstance(first, int | float) and isinstance(second, int | float) and not isinstance(first, bool):
+        return [] if math.isclose(first, second, rel_tol=1e-9, abs_tol=1e-12) else [(path, first, second)]
+    return [] if first == second else [(path, first, second)]
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_the_system_solves_as_the_one_read_from_the_files(
+    name: str, document_of: Any, session: Any, tmp_path: Path
+) -> None:
+    document = document_of(name)
+    if name == "awkward":
+        # PowerSystems reads no .dyr file where a unit on a bus with machines has none.
+        document.generators = [unit for unit in document.generators if unit.key != "gen:20-2"]
+    built = session()
+    built.load_document(document, "drop")
+    assert built.keys().problems == []
+    read = _from_files(session(), _as_a_file_can_say_it(document), tmp_path)
+    _same_solution(built, read)
+    if document.devices:
+        one, two = _modes(built), _modes(read)
+        assert len(one) == len(two) > 0
+        assert _farthest(one, two) < 1e-4
+
+
+def _solved_from_the_equations(document: CaseDocument) -> dict[int, complex]:
+    """The voltages of a case by Newton's method on the document's own field descriptions, with
+    nothing of an engine in it."""
+    import numpy as np
+    from scipy.optimize import root
+
+    base = document.base_mva or 0.0
+    live = [bus for bus in document.buses if bus.in_service and bus.type != "isolated"]
+    at, vn = {bus.number: i for i, bus in enumerate(live)}, {bus.number: bus.vn_kv or 1.0 for bus in live}
+    size = len(live)
+    y = np.zeros((size, size), complex)
+
+    def branch(ends: tuple[int, int], series: complex, half: complex, ratio: complex) -> None:
+        i, j = at[ends[0]], at[ends[1]]
+        y[i, i] += (series + half) / abs(ratio) ** 2
+        y[j, j] += series + half
+        y[i, j] -= series / ratio.conjugate()
+        y[j, i] -= series / ratio
+
+    for line in document.lines:
+        if line.in_service and line.from_bus in at and line.to_bus in at:
+            series = 1 / complex(line.r_pu or 0.0, line.x_pu or 0.0)
+            branch((line.from_bus, line.to_bus), series, 0.5j * (line.b_pu or 0.0), 1 + 0j)
+    for item in document.transformers:
+        if item.in_service and item.from_bus in at and item.to_bus in at:
+            first = (item.vn_from_kv or vn[item.from_bus]) / vn[item.from_bus]
+            second = (item.vn_to_kv or vn[item.to_bus]) / vn[item.to_bus]
+            # An admittance on the rating and its first voltage, on the system base and the bus's.
+            own = (item.rate_mva or base) / base / first**2
+            series = own / complex(item.r_pu or 0.0, item.x_pu or 0.0)
+            turned = np.exp(1j * np.radians(item.shift_deg or 0.0))
+            ratio = complex((item.tap or 1.0) * first / second * turned)
+            branch((item.from_bus, item.to_bus), series, 0.5j * (item.b_pu or 0.0) * own, ratio)
+    for shunt in document.shunts:
+        if shunt.in_service and shunt.bus in at:
+            y[at[shunt.bus], at[shunt.bus]] += complex(shunt.g_mw or 0.0, shunt.b_mvar or 0.0) / base
+    given = np.zeros(size, complex)
+    volts, angles = np.ones(size), np.zeros(size)
+    for unit in document.generators:
+        if unit.in_service:
+            given[at[unit.bus]] += (unit.p_mw or 0.0) / base
+            volts[at[unit.bus]] = unit.v_set_pu
+    slack = next(i for i, bus in enumerate(live) if bus.type == "ref")
+    angles[:] = np.radians(live[slack].angle_deg or 0.0)
+    turning = [i for i in range(size) if i != slack]
+    free = [i for i, bus in enumerate(live) if bus.type == "pq"]
+
+    def drawn(v: Any) -> Any:
+        total = np.zeros(size, complex)
+        for load in document.loads:
+            if load.in_service and load.bus in at:
+                here = v[at[load.bus]]
+                p, q = (load.zip.p, load.zip.q) if load.zip else ([0, 0, 1], [0, 0, 1])
+                part = [z * here**2 + i * here + s for z, i, s in (p, q)]
+                total[at[load.bus]] += complex((load.p_mw or 0.0) * part[0], (load.q_mvar or 0.0) * part[1]) / base
+        return total
+
+    def phasors(x: Any) -> Any:
+        v, a = volts.copy(), angles.copy()
+        a[turning], v[free] = x[: len(turning)], x[len(turning) :]
+        return v * np.exp(1j * a)
+
+    def mismatch(x: Any) -> Any:
+        u = phasors(x)
+        s = u * np.conj(y @ u) - given + drawn(np.abs(u))
+        return np.concatenate([s.real[turning], s.imag[free]])
+
+    found = root(mismatch, np.concatenate([angles[turning], volts[free]]), tol=1e-13)
+    assert np.abs(mismatch(found.x)).max() < 1e-11
+    return {number: complex(phasors(found.x)[i]) for number, i in at.items()}
+
+
+def test_the_awkward_case_solves_as_its_equations_say(document_of: Any, session: Any) -> None:
+    document = document_of("awkward")
+    expected = _solved_from_the_equations(document)
+    state = session()
+    state.load_document(document)
+    found = state.run_pflow(tolerance=1e-10)
+    assert found.converged
+    for bus, phasor in expected.items():
+        assert cmath.rect(found.bus_voltages[bus], found.bus_angles[bus]) == pytest.approx(phasor, abs=1e-6), bus
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_every_key_is_the_document_s(name: str, document_of: Any, session: Any) -> None:
+    document = document_of(name)
+    built = session()
+    topology = built.load_document(document, "drop")
+    own = {
+        record.key
+        for field in ("buses", "lines", "transformers", "generators", "loads", "shunts", "devices")
+        for record in getattr(document, field)
+    }
+    assert {entry.key for entry in built.keys().entries()} <= own
+    assert {bus.key for bus in topology.buses} == {bus.key for bus in document.buses}
+    held = {entry.key for entry in built.keys().entries()}
+    for field in ("buses", "lines", "transformers", "generators", "loads", "shunts"):
+        assert {record.key for record in getattr(document, field)} <= held, field
+
+
+@pytest.mark.parametrize("network", ["copper_plate", "dc", "ac"])
+def test_a_dispatch_costs_the_same(network: str, document_of: Any, session: Any, tmp_path: Path) -> None:
+    document = document_of("rts24")
+    built = session()
+    built.load_document(document)
+    read = _from_files(session(), document, tmp_path, costs=True)
+    one, two = built.run_dispatch(network), read.run_dispatch(network)
+    assert one.objective_check_per_h == pytest.approx(two.objective_check_per_h, rel=1e-6)
+    assert one.objective_per_h == pytest.approx(two.objective_per_h, rel=1e-6)
+
+
+def test_a_commitment_costs_the_same(document_of: Any, session: Any, tmp_path: Path) -> None:
+    document = document_of("rts24")
+    built = session()
+    built.load_document(document)
+    read = _from_files(session(), document, tmp_path, costs=True)
+    one, two = (state.run_uc("copper_plate", 4, 60, [0.6, 0.8, 1.0, 0.7]) for state in (built, read))
+    assert one.objective == pytest.approx(two.objective, rel=1e-6)
+
+
+@pytest.mark.parametrize("name", [*CASES, "solar"])
+def test_the_file_reads_back_as_the_document(name: str, document_of: Any, bridge: JuliaBridge, tmp_path: Path) -> None:
+    if name == "solar":
+        made = case_with_files(tmp_path / "solar", andes_case("ieee14/ieee14_solar.xlsx"))
+        document = validate_case_document(made["document"])
+    else:
+        document = document_of(name)
+    path = tmp_path / "out.json"
+    write_sienna_file(document, path, bridge=bridge)
+    assert not list(tmp_path.glob(".sienna-*/file/*"))
+    back = read_sienna_file(path)
+    first = document.model_dump(mode="json", by_alias=True)
+    second = back.model_dump(mode="json", by_alias=True)
+    if document.source is None:
+        second["source"] = None
+    assert [d for d in _differences(first, second) if not d[0].startswith(".notes")] == []
+
+
+@pytest.mark.parametrize("name", ["awkward", "kundur"])
+def test_a_file_without_what_tensa_kept_is_the_same_network(
+    name: str, document_of: Any, session: Any, bridge: JuliaBridge, tmp_path: Path
+) -> None:
+    """Another program can drop what is in ``ext``. The System is then all there is, and what
+    is read of it, built again, solves as the case did."""
+    import json
+
+    document = document_of(name)
+    path = tmp_path / "out.json"
+    write_sienna_file(document, path, bridge=bridge)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["internal"]["ext"] = None
+    for component in data["data"]["components"]:
+        if "ext" in component:
+            component["ext"] = {}
+    bare = tmp_path / "bare.json"
+    bare.write_text(json.dumps(data), encoding="utf-8")
+    first, second = session(), session()
+    first.load_document(document, "drop")
+    second.load_document(read_sienna_file(bare), "drop")
+    _same_solution(first, second)
+    assert _farthest(_modes(first), _modes(second)) < 1e-4
+
+
+def test_edits_are_edits_of_the_document(document_of: Any, session: Any, tmp_path: Path) -> None:
+    document = document_of("awkward")
+    state = session()
+    state.load_document(document)
+    before = state.run_pflow().bus_voltages[50]
+    state.edit_element("load:50-1", "p_mw", 20.0)
+    state.edit_element("branch:10-30-2", "in_service", False)
+    state.add_element("shunt", {"bus": 50, "g_mw": 0.0, "b_mvar": 4.0})
+    state.delete_element("load:50-B")
+    held = state.case_document()
+    assert next(load.p_mw for load in held.loads if load.key == "load:50-1") == 20.0
+    assert [shunt.b_mvar for shunt in held.shunts if shunt.bus == 50] == [4.0]
+    assert "load:50-B" not in {load.key for load in held.loads}
+    # The document that was given is as it was.
+    assert next(load.p_mw for load in document.loads if load.key == "load:50-1") == 12.0
+    afresh = session()
+    afresh.load_document(held)
+    _same_solution(state, afresh, 1e-9)
+    for _ in range(4):
+        state.undo_last_edit()
+    assert state.run_pflow().bus_voltages[50] == pytest.approx(before, abs=1e-9)
+    state.redo_edit()
+    assert next(load.p_mw for load in state.case_document().loads if load.key == "load:50-1") == 20.0
+    with pytest.raises(ElementNotFoundError):
+        state.edit_element("load:99-1", "p_mw", 1.0)
+
+
+def test_a_study_copy_leaves_the_session_alone(document_of: Any, session: Any) -> None:
+    state = session()
+    state.load_document(document_of("awkward"))
+    copy = state.study_copy()
+    copy.edit_element("load:40-1", "in_service", False)
+    assert copy.run_pflow().bus_voltages[40] != pytest.approx(state.run_pflow().bus_voltages[40], abs=1e-4)
+    assert [entry.key for entry in copy.keys().entries()] == [entry.key for entry in state.keys().entries()]
+
+
+def test_a_run_with_a_fault_and_a_trip_is_that_of_the_files(document_of: Any, session: Any, tmp_path: Path) -> None:
+    document = document_of("kundur")
+    built = session()
+    built.load_document(document, "drop")
+    read = _from_files(session(), document, tmp_path)
+    answers = []
+    for state in (built, read):
+        line = state.keys().entry_of("branch:7-8-1")
+        assert line is not None
+        assert state.run_pflow(tolerance=1e-10).converged
+        state.add_disturbance(FaultSpec(bus_idx=8, tf=0.1, tc=0.15, xf=0.05, rf=0.0))
+        state.add_disturbance(ToggleSpec(model="Line", dev_idx=line.idx, t=0.15))
+        answers.append(state.run_tds(tf=1.0, h=0.01))
+    assert all(answer["converged"] for answer in answers)
+    one, two = ({v["name"]: v["values"][-1] for v in answer["traces"]["variables"]} for answer in answers)
+    assert one.keys() == two.keys()
+    assert max(abs(one[name] - two[name]) for name in one) < 1e-5
+
+
+def test_models_sienna_has_not_are_refused_or_left_out(document_of: Any, session: Any) -> None:
+    state = session()
+    with pytest.raises(UnsupportedModelsError) as refused:
+        state.load_document(document_of("kundur"))
+    assert {row["model"] for row in refused.value.models} == {"EXDC2"}
+    state.load_document(document_of("kundur"), "drop")
+    keys = {entry.key for entry in state.keys().entries()}
+    assert "gen:1-1/machine" in keys and "gen:3-1/exciter" not in keys
+
+
+def test_what_no_system_can_be_made_of_is_refused(document_of: Any, session: Any) -> None:
+    state = session()
+    document = document_of("awkward")
+    document.base_mva = None
+    with pytest.raises(SiennaError, match="base"):
+        state.load_document(document)
+    document = document_of("awkward")
+    document.lines[0].x_pu = None
+    with pytest.raises(SiennaError, match="branch:10-30-1"):
+        state.load_document(document)
+    with pytest.raises(CaseLoadError, match="on_unsupported"):
+        state.load_document(document_of("awkward"), "maybe")
+
+
+def test_a_dispatch_names_the_units_without_a_cost(document_of: Any, session: Any) -> None:
+    state = session()
+    state.load_document(document_of("ieee14"), "drop")
+    with pytest.raises(ElementValidationError, match="gen:1-1"):
+        state.run_dispatch("copper_plate")
+
+
+def test_the_awkward_case_has_a_dispatch(document_of: Any, session: Any) -> None:
+    """Two units, one quadratic at 0.01 P^2 + 18 P + 120 and one of pieces that costs 18.67 a
+    MWh up to 20 MW and 25.5 above. The load is 48.2 MW with what the shunt draws."""
+    state = session()
+    state.load_document(document_of("awkward"))
+    found = state.run_dispatch("copper_plate")
+    grid, plant = (found.generators[f"generator-{name}"].p_mw for name in ("10-G1", "20-1"))
+    assert grid + plant == pytest.approx(48.2, abs=1e-4)
+    # The quadratic passes the slope of the first piece at 33.3 MW, which leaves 14.87 MW.
+    assert grid == pytest.approx(100 / 3, abs=1e-2)
+    cost = 0.01 * grid**2 + 18 * grid + 120 + 200 + (480 - 200) / 15 * (plant - 5)
+    assert found.objective_check_per_h == pytest.approx(cost, rel=1e-6)
+
+
+def test_the_handler_takes_the_document_as_data(document_of: Any, session: Any) -> None:
+    from tensa.engines.sienna.runtime import _HANDLERS
+
+    state = session()
+    data = document_of("wscc9").model_dump(mode="json", by_alias=True)
+    answer = _HANDLERS["load_document"](state, {"document": data})
+    assert len(answer["buses"]) == 9
+    assert _HANDLERS["case_document"](state, {}) == data
+    with pytest.raises(CaseLoadError):
+        _HANDLERS["load_document"](state, {"document": {**data, "buses": "none"}})
+
+
+def test_a_file_goes_where_it_can(document_of: Any, bridge: JuliaBridge, tmp_path: Path) -> None:
+    document = document_of("wscc9")
+    with pytest.raises(CaseSaveError, match="json"):
+        write_sienna_file(document, tmp_path / "case.raw", bridge=bridge)
+    with pytest.raises(CaseSaveError, match="folder"):
+        write_sienna_file(document, tmp_path / "none" / "case.json", bridge=bridge)

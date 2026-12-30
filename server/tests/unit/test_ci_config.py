@@ -711,6 +711,7 @@ def test_the_sienna_job_sets_the_environment_up_and_runs_both_test_suites() -> N
     )
     assert julia_files == [
         "runtests.jl",
+        "runtests_case.jl",
         "runtests_dcpf.jl",
         "runtests_dyn.jl",
         "runtests_edit.jl",

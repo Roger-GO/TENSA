@@ -91,6 +91,7 @@ def kundur(workspace: Path) -> Path:
 def test_the_handler_table_is_exactly_the_literal_set() -> None:
     assert set(_HANDLERS) == {
         "load_case",
+        "load_document",
         "reload_case",
         "topology",
         "operating_point",

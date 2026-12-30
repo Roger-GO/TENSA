@@ -366,6 +366,7 @@ class JuliaBridge(JuliaHost):
         self._ts_dyn: Any = None
         self._ts_net: Any = None
         self._ts_ops: Any = None
+        self._ts_case: Any = None
 
     def _unavailable(self, reason: str) -> EngineUnavailableError:
         """The Sienna engine is this Julia, so without it the engine is unavailable."""
@@ -407,6 +408,47 @@ class JuliaBridge(JuliaHost):
             self._ts_ops = self._start_module(
                 "TensaSiennaOps", environment.ops_module_path(), "operations"
             )
+
+    @property
+    def case_started(self) -> bool:
+        """Whether :meth:`start_case` has run to the end."""
+        return self._ts_case is not None
+
+    def start_case(self) -> None:
+        """Include the module that builds a System from a document. Safe to call again."""
+        if not self.case_started:
+            self._ts_case = self._start_module(
+                "TensaSiennaCase", environment.case_module_path(), "case builder"
+            )
+
+    def build_case(
+        self, document_json: str, scratch: Path, unsimulated: str
+    ) -> tuple[Any, dict[str, Any]]:
+        """Build a System from a case document (its JSON text).
+
+        The answer is the Julia session object, as :meth:`load_case` gives it, and what the
+        build says: ``names``, ``notes``, ``left_out`` and ``unsupported``. ``unsimulated``
+        is what becomes of a unit whose machine Sienna has no model of: ``"leave_out"`` or
+        ``"keep"`` it without a dynamic model."""
+        self.start_case()
+        built = self._call(
+            "build_case",
+            document_json,
+            _module=self._ts_case,
+            scratch=str(scratch),
+            unsimulated=unsimulated,
+        )
+        return built[0], self._json(built[1])
+
+    def export_case(self, document_json: str, path: Path, scratch: Path) -> dict[str, Any]:
+        """Write the System of a case document to ``path`` with PowerSystems' ``to_json``,
+        and answer what the build says."""
+        self.start_case()
+        return self._json(
+            self._call(
+                "export_case", document_json, str(path), _module=self._ts_case, scratch=str(scratch)
+            )
+        )
 
     def load_case(
         self,

@@ -19,7 +19,7 @@ engine.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -61,8 +61,14 @@ def unit_key_of(book: KeyBook, bus: int, id: str) -> str | None:
 
     A machine entry's key is ``<unit key>/<role>``; the unit key is the part
     before the ``/``. Static generator entries (``PV``, ``Slack``) hold the
-    unit key itself. The first entry found in assignment order wins.
+    unit key itself. The first entry found in assignment order wins, and before
+    all of them the unit whose name in the System says this bus and id, since the
+    key of a document need not.
     """
+    for model in ("PV", "Slack"):
+        found = book.key_of(model, f"generator-{bus}-{id}")
+        if found is not None:
+            return found
     wanted = f"gen:{bus}-{id}"
     for entry in book.entries():
         if entry.bucket != "generator" and not (
@@ -442,6 +448,7 @@ def run_json_entries(
     pending: list[PendingDisturbance],
     book: KeyBook,
     switched: Sequence[Literal["trip", "close"]] | None = None,
+    topology: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """The ``disturbances`` list ``tds_run_json`` takes, in pending order.
 
@@ -449,8 +456,9 @@ def run_json_entries(
     has in the System beside them: PowerSystems numbers the circuits of a
     MATPOWER case its own way. ``switched`` says for every branch trip or
     closing, in order, which of the two it is (``walk_switchings``). A key whose
-    text does not parse, or that the book no longer holds (the case was
-    reloaded under it; the run must not guess), raises
+    text does not parse is looked up by its name in ``topology``. One that is not
+    there either, or that the book no longer holds (the case was reloaded under
+    it; the run must not guess), raises
     :class:`DisturbanceValidationError` naming the key.
     """
     entries: list[dict[str, Any]] = []
@@ -459,7 +467,7 @@ def run_json_entries(
         neutral = item.neutral
         kind = str(neutral["kind"])
         key = str(neutral.get("target") or neutral.get("bus"))
-        address = _address(kind, key)
+        address = _address(kind, key) or _in_topology(kind, book.entry_of(key), topology or {})
         if address is None or _bucket_of(book, key) is None:
             raise DisturbanceValidationError(
                 f"the disturbance on {key} cannot be run: "
@@ -480,6 +488,22 @@ def _name_of(entry: KeyEntry | None) -> dict[str, str]:
     if entry is None or entry.bucket == "bus" or not isinstance(entry.idx, str):
         return {}
     return {"name": entry.idx}
+
+
+def _in_topology(
+    kind: str, entry: KeyEntry | None, topology: Mapping[str, Any]
+) -> dict[str, Any] | None:
+    """The numbers and ids of an element whose key says none, by its name in the System."""
+    if entry is None:
+        return None
+    if kind == "bus_fault":
+        return {"bus": int(entry.idx)}
+    fields: tuple[str, ...] = ("bus", "id")
+    rows = "loads" if kind == "load_step" else "generators"
+    if kind.startswith("branch_"):
+        rows, fields = "branches", ("from", "to", "ckt")
+    row = next((r for r in topology.get(rows, []) if r.get("name") == entry.idx), None)
+    return None if row is None else {field: row[field] for field in fields}
 
 
 def _address(kind: str, key: str) -> dict[str, Any] | None:

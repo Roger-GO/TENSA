@@ -27,7 +27,7 @@ import os
 from collections.abc import Mapping
 from copy import deepcopy
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, NoReturn
 
 from tensa.core.disturbance import DisturbanceSpec, FaultSpec, ToggleSpec
 from tensa.core.edit_log import EditStep
@@ -68,6 +68,7 @@ from tensa.engines.keys import KeyBook, KeyEntry
 from tensa.engines.matrix_answer import kinds_of
 from tensa.engines.series_names import build_name
 from tensa.engines.sienna.bridge import JuliaBridge
+from tensa.engines.sienna.case_builder import build_session, operations_rows, with_edits
 from tensa.engines.sienna.case_doc import build_case_document
 from tensa.engines.sienna.convert import (
     file_ratings,
@@ -121,6 +122,7 @@ from tensa.security.paths import (
 )
 
 if TYPE_CHECKING:
+    from tensa.engines.case_doc import CaseDocument
     from tensa.engines.identity import CaseIdentity
 
 log = logging.getLogger("tensa.notice")
@@ -359,6 +361,9 @@ class SiennaState:
         self._bridge = bridge
         self._session: Any = None
         self._case_path: Path | None = None
+        # A session that was given a document: the document as it came, and with the edits.
+        self._held: CaseDocument | None = None
+        self._edited: CaseDocument | None = None
         self._addfiles: list[Path] | None = None
         self._on_unsupported: str = "refuse"
         self._identity: CaseIdentity | None = None
@@ -398,6 +403,13 @@ class SiennaState:
             )
         return self._workspace
 
+    def _case_file(self) -> Path:
+        """The case file, or the name of the document in its place, for a message to name."""
+        if self._case_path is not None:
+            return self._case_path
+        assert self._held is not None  # noqa: S101 - a session has a file or a document
+        return Path(self._held.name)
+
     def _scratch_dir(self, workspace: Path, name: str) -> Path:
         """The ``sienna`` subfolder of the session's own scratch directory,
         ``<workspace>/.sessions/<session id>/sienna``, made with the owner marker
@@ -419,6 +431,8 @@ class SiennaState:
         is released."""
         self._session = None
         self._case_path = None
+        self._held = None
+        self._edited = None
         self._addfiles = None
         self._on_unsupported = "refuse"
         self._identity = None
@@ -567,12 +581,7 @@ class SiennaState:
         unsupported = report.get("unsupported") or []
         if unsupported and on_unsupported == "refuse":
             del session
-            self._drop_case()
-            models = [
-                {name: str(row.get(name)) for name in ("model", "bus", "id")}
-                for row in unsupported
-            ]
-            raise UnsupportedModelsError(path.name, refusal(models), models)
+            self._refuse(path.name, unsupported)
 
         # Keys: keep the book when the same file content is loaded again,
         # start a new one when the file's path, size or modification time
@@ -582,22 +591,12 @@ class SiennaState:
             self._key_book = KeyBook()
             self._keyed_case = stamp
         self._identity = identity
-
-        self._session = session
         self._case_path = path
+        self._held = None
+        self._edited = None
         self._addfiles = [dyr] if dyr is not None else None
-        self._on_unsupported = on_unsupported
-        self._topology_json = topology
-        self._report_json = report
-        self._pflow_json = None
-        self._pflow_settings = None
         self._document = document
-        self._eig_result = None
-        self._eig_participation = None
-        # A fresh case holds no disturbances, as the ANDES wrapper's load_case
-        # wipes the disturbance log; an edit keeps them.
-        if not keep_disturbances:
-            self._pending_disturbances = []
+        self._adopt(session, topology, report, on_unsupported, keep_disturbances)
 
         book = assign_sienna_keys(topology, identity, self._key_book)
         added, removed = self._log_handle_delta(edit_log)
@@ -610,11 +609,7 @@ class SiennaState:
                 "PowerSystems reads: its records could not be read in Python",
                 path.name,
             )
-        for level, text in report_messages(report):
-            if level == "warning":
-                log.warning("%s", text)
-            else:
-                log.info("%s", text)
+        self._log_report(report)
         for note in (document or {}).get("notes") or []:
             log.warning("%s", note)
 
@@ -622,11 +617,127 @@ class SiennaState:
             topology_snapshot(topology, report, book, ratings=self._ratings(log_unmatched=True))
         )
 
+    def _refuse(self, name: str, unsupported: list[Mapping[str, Any]]) -> NoReturn:
+        """End a load that found dynamic models Sienna cannot simulate: no case is held."""
+        self._drop_case()
+        models = [
+            {field: str(row.get(field)) for field in ("model", "bus", "id")} for row in unsupported
+        ]
+        raise UnsupportedModelsError(name, refusal(models), models)
+
+    def _adopt(
+        self,
+        session: Any,
+        topology: dict[str, Any],
+        report: dict[str, Any],
+        on_unsupported: str,
+        keep_disturbances: bool,
+    ) -> None:
+        """Make a System that was read or built the session's, with nothing solved yet."""
+        self._session = session
+        self._on_unsupported = on_unsupported
+        self._topology_json = topology
+        self._report_json = report
+        self._pflow_json = None
+        self._pflow_settings = None
+        self._eig_result = None
+        self._eig_participation = None
+        # A fresh case holds no disturbances, as the ANDES wrapper's load_case
+        # wipes the disturbance log; an edit keeps them.
+        if not keep_disturbances:
+            self._pending_disturbances = []
+
+    @staticmethod
+    def _log_report(report: Mapping[str, Any]) -> None:
+        for level, text in report_messages(report):
+            log.log(logging.WARNING if level == "warning" else logging.INFO, "%s", text)
+
+    # ---- load_document --------------------------------------------------------
+
+    def load_document(
+        self, document: CaseDocument, on_unsupported: str = "refuse"
+    ) -> TopologySnapshot:
+        """Load a case from its TENSA document, with no file in between.
+
+        The System has the network, the costs, the ramps and the dynamic models of the document
+        at once, and the document stays the case: an edit changes it, and the System is built
+        again from it. ``on_unsupported`` is as in :meth:`load_case`.
+
+        Raises :class:`CaseLoadError` for an ``on_unsupported`` it does not know,
+        :class:`UnsupportedModelsError` for dynamic models Sienna cannot simulate unless they
+        are to be left out, and :class:`SiennaError` for a document no System can be made of
+        (one without a system base, a branch without a reactance); a session that held a case
+        keeps it then, but for the refusal of the models.
+        """
+        snapshot = self._build(document, on_unsupported, [], keep_disturbances=False)
+        self._edit_log = []
+        self._redo_log = []
+        return snapshot
+
+    def _build(
+        self,
+        document: CaseDocument,
+        on_unsupported: str,
+        edit_log: list[NeutralOp],
+        *,
+        keep_disturbances: bool,
+    ) -> TopologySnapshot:
+        """Build the System of ``document`` with ``edit_log`` made on it, and hold both."""
+        name = document.name
+        if on_unsupported not in ("refuse", "drop"):
+            raise CaseLoadError(
+                name, f'on_unsupported must be "refuse" or "drop", got {short_repr(on_unsupported)}'
+            )
+        workspace = self._require_workspace(Path(name))
+        edited = with_edits(document, edit_log)
+        bridge = self._require_bridge()
+        session, answer = build_session(bridge, edited, self._scratch_dir(workspace, name))
+        unsupported = answer.get("unsupported") or []
+        if unsupported and on_unsupported == "refuse":
+            del session
+            self._refuse(name, unsupported)
+        report = bridge.report(session)
+        topology = bridge.topology(session)
+
+        # The keys are the document's own; the book keeps them through the edits of one case.
+        book = self._key_book if self._held is document else KeyBook()
+        handles = {(str(row["model"]), str(row["idx"])) for row in answer["names"]}
+        book.retain(handles)
+        for row in answer["names"]:
+            book.assign(KeyEntry(row["key"], row["bucket"], row["model"], row["idx"], "document"))
+        self._key_book = assign_sienna_keys(topology, None, book)
+        self._key_book.retain(handles | _topology_handles(topology))
+        self._keyed_case = None
+        self._identity = None
+        self._case_path = None
+        self._held = document
+        self._edited = edited
+        self._addfiles = None
+        self._document = None
+        self._adopt(session, topology, report, on_unsupported, keep_disturbances)
+        self._log_report(report)
+        return self._with_steps(
+            topology_snapshot(topology, report, self._key_book, ratings=self._ratings())
+        )
+
+    def case_document(self) -> CaseDocument:
+        """The loaded case as a document: the one the session was given with its edits made,
+        or the one read off the System of a case file."""
+        self._require_session()
+        if self._edited is not None:
+            return self._edited
+        return build_case_document(*self.case_document_parts())
+
     def _ratings(self, *, log_unmatched: bool = False) -> dict[str, float] | None:
         """The file's branch ratings, keyed by branch key, for the snapshot and
         the power flow result: where the file gives a branch no rating,
         PowerSystems invents one. ``log_unmatched`` says on ``tensa.notice`` how
         many branch records of the file matched no branch of the System."""
+        if self._edited is not None:
+            return {
+                **{line.key: line.rate_a_mva or 0.0 for line in self._edited.lines},
+                **{unit.key: unit.rate_a_mva or 0.0 for unit in self._edited.transformers},
+            }
         ratings, unmatched = file_ratings(self._document, self._key_book)
         if unmatched and log_unmatched:
             log.warning(
@@ -685,14 +796,22 @@ class SiennaState:
     def reload_case(self) -> TopologySnapshot:
         """Load the same files again with the same ``on_unsupported`` and the
         edit log applied; the pending disturbances are dropped."""
+        return self._again(self._edit_log, keep_disturbances=False)
+
+    def _again(self, edit_log: list[NeutralOp], *, keep_disturbances: bool) -> TopologySnapshot:
+        """The case the session holds, from its document or its files, with ``edit_log``."""
+        if self._held is not None:
+            return self._build(
+                self._held, self._on_unsupported, edit_log, keep_disturbances=keep_disturbances
+            )
         if self._case_path is None:
             raise NoCaseLoadedError("no case has been loaded")
         return self._load(
             self._case_path,
             self._addfiles,
             self._on_unsupported,
-            self._edit_log,
-            keep_disturbances=False,
+            edit_log,
+            keep_disturbances=keep_disturbances,
         )
 
     def study_copy(self) -> SiennaState:
@@ -704,7 +823,6 @@ class SiennaState:
         disturbances and its solved power flow as they were.
         """
         self._require_session()
-        assert self._case_path is not None  # noqa: S101 - a session has a case
         copy = SiennaState(
             workspace=str(self._workspace) if self._workspace is not None else None,
             session_id=self._session_id,
@@ -713,13 +831,11 @@ class SiennaState:
         )
         copy._key_book = deepcopy(self._key_book)
         copy._keyed_case = self._keyed_case
-        copy._load(
-            self._case_path,
-            self._addfiles,
-            self._on_unsupported,
-            list(self._edit_log),
-            keep_disturbances=False,
-        )
+        copy._held = self._held
+        copy._case_path = self._case_path
+        copy._addfiles = self._addfiles
+        copy._on_unsupported = self._on_unsupported
+        copy._again(list(self._edit_log), keep_disturbances=False)
         copy._edit_log = list(self._edit_log)
         return copy
 
@@ -933,8 +1049,7 @@ class SiennaState:
                 f"{short_repr(load_model)}"
             )
 
-        assert self._case_path is not None  # noqa: S101 - a session has a case
-        workspace = self._require_workspace(self._case_path)
+        workspace = self._require_workspace(self._case_file())
         scratch = self._scratch_dir(workspace, "eig")
         sim_dir = scratch / "sim"
         sim_dir.mkdir(parents=True, exist_ok=True)
@@ -953,13 +1068,10 @@ class SiennaState:
         # the state as PSID names it (``gen:1-1 δ``). A device the key book has
         # no entry for (one PowerSystems renamed) falls back to the name Julia
         # gave, so a name is never empty.
-        from tensa.engines.keys import generator_key
-
         state_names: list[str] = []
         for row in answer["states"]:
-            key = generator_key(int(row["bus"]), str(row["id"]))
-            entry = self._key_book.entry_of(key)
-            prefix = entry.key if entry is not None else str(row["device"])
+            key = unit_key_of(self._key_book, int(row["bus"]), str(row["id"]))
+            prefix = key if key is not None else str(row["device"])
             state_names.append(f"{prefix} {row['state']}")
 
         n_states = int(answer["n_states"])
@@ -1088,7 +1200,7 @@ class SiennaState:
         snapshot = self._reload_with(log_ops)
         self._edit_log = log_ops
         self._redo_log = []
-        if isinstance(op, AddElementOp):
+        if isinstance(op, AddElementOp) and self._held is None:
             # The key was decided before the apply; the book must hold it even
             # when the re-read topology does not show the element yet.
             model, idx = _add_handle(op)
@@ -1128,19 +1240,11 @@ class SiennaState:
         return self._record_edit(op)
 
     def _reload_with(self, log_ops: list[NeutralOp]) -> TopologySnapshot:
-        """Load the case's files again with ``log_ops`` applied, keeping the
+        """The case again with ``log_ops`` applied, keeping the
         pending disturbances and leaving the state's own log fields untouched
         until the caller adopts them. A load clears the solved state, so the
         next power flow solves the edited case."""
-        if self._case_path is None:
-            raise NoCaseLoadedError("no case has been loaded")
-        return self._load(
-            self._case_path,
-            self._addfiles,
-            self._on_unsupported,
-            log_ops,
-            keep_disturbances=True,
-        )
+        return self._again(log_ops, keep_disturbances=True)
 
     def undo_last_edit(self) -> TopologySnapshot:
         """Take back the last edit: rebuild the case from the file with the log
@@ -1199,9 +1303,6 @@ class SiennaState:
         """
         self._require_session()
         check_network_model(network_model)
-        # A PSS/E .raw file has no cost data, and PowerSystems gives each of
-        # its generators a placeholder cost of 1 $/MWh, which the Julia check
-        # cannot tell from a real one; only a MATPOWER file carries gencost.
         if self._case_path is not None and self._case_path.suffix.lower() != ".m":
             raise DispatchRequestError(
                 f"{NO_COST_DATA_MESSAGE}, which a PSS/E .raw case does not carry; "
@@ -1209,7 +1310,8 @@ class SiennaState:
             )
         limits: dict[int, tuple[float, float]] | None = None
         said: list[str] = []
-        document = build_case_document(*self.case_document_parts())
+        document = self.case_document()
+        self._require_costs(document, network_model, commits=False)
         if network_model == "ac":
             limits, said = opf_voltage_limits(document, v_min_pu, v_max_pu)
         bridge = self._require_bridge()
@@ -1232,12 +1334,39 @@ class SiennaState:
                     log.info("%s", text)
         return dispatch_result(payload, self._key_book)
 
+    def _require_costs(self, document: CaseDocument, network_model: str, *, commits: bool) -> None:
+        """Refuse a study of the costs of a case that lacks some.
+
+        A PSS/E .raw file has no cost data, and PowerSystems gives each of its generators a
+        placeholder cost of 1 $/MWh, which the Julia check cannot tell from a real one: only a
+        MATPOWER file carries gencost, and that is refused before this. A document says of each
+        unit what it has, so the ones without a cost or a limit are named.
+        """
+        if self._edited is not None:
+            from tensa.engines.sienna.operations import check_case
+
+            for note in check_case(document, network_model, commits=commits):
+                log.info("%s", note)
+
+    def _operations_rows(self) -> list[dict[str, Any]] | None:
+        """The ramps of the units for the operations module: by the name a unit has in the
+        System for a document, and by its row for a MATPOWER file."""
+        if self._edited is None:
+            rows = (self._document or {}).get("generator_ops")
+            return rows if isinstance(rows, list) else None
+        found = []
+        for row in operations_rows(self._edited):
+            entry = self._key_book.entry_of(row.pop("key"))
+            if entry is not None:
+                found.append({"name": str(entry.idx), **row})
+        return found
+
     # ---- run_uc ---------------------------------------------------------------
 
     def _curves(self, pieces: int) -> dict[str, Any]:
         """The ``curves`` of a commitment for the bridge, where a unit's cost is not straight."""
         found = []
-        for unit in build_case_document(*self.case_document_parts()).generators:
+        for unit in self.case_document().generators:
             entry = self._key_book.entry_of(unit.key)
             points = curve_in_pieces(unit, pieces) if unit.in_service else None
             if points is None or entry is None:
@@ -1254,7 +1383,7 @@ class SiennaState:
         if units_before != "as_in_case":
             return {}
         found = []
-        for unit in build_case_document(*self.case_document_parts()).generators:
+        for unit in self.case_document().generators:
             entry = self._key_book.entry_of(unit.key)
             if entry is None or not running_before(unit):
                 continue
@@ -1295,8 +1424,9 @@ class SiennaState:
                 f"{NO_COST_DATA_MESSAGE}, which a PSS/E .raw case does not carry; "
                 f"use a MATPOWER .m case"
             )
+        self._require_costs(self.case_document(), str(network_model), commits=True)
         named = check_uc_overrides(overrides or {}, self._key_book)
-        ops = (self._document or {}).get("generator_ops")
+        ops = self._operations_rows()
         bridge = self._require_bridge()
         payload = bridge.uc(
             self._session,
@@ -1305,7 +1435,7 @@ class SiennaState:
             int(resolution_min),
             [float(f) for f in series],
             named,
-            ops if isinstance(ops, list) else None,
+            ops,
             **self._curves(cost_pieces),
             **self._before(units_before),
         )
@@ -1353,13 +1483,13 @@ class SiennaState:
                 f"{NO_COST_DATA_MESSAGE}, which a PSS/E .raw case does not carry; "
                 f"use a MATPOWER .m case"
             )
-        ops = (self._document or {}).get("generator_ops")
+        ops = self._operations_rows()
         bridge = self._require_bridge()
         payload = bridge.sim(
             self._session,
             profile,
             str(network_model),
-            ops if isinstance(ops, list) else None,
+            ops,
             **self._curves(cost_pieces),
             **self._before(units_before),
         )
@@ -1430,8 +1560,7 @@ class SiennaState:
         self._require_session()
         if kind not in NETWORK_MATRIX_KINDS:
             raise NetworkMatrixKindError(kind)
-        assert self._case_path is not None  # noqa: S101 - a session has a case
-        workspace = self._require_workspace(self._case_path)
+        workspace = self._require_workspace(self._case_file())
         scratch = self._scratch_dir(workspace, "network-matrix")
         file = scratch / f"{kind}.bin"
         descriptor = self._require_bridge().network_matrix(self._session, kind, file)
@@ -1658,13 +1787,24 @@ class SiennaState:
             from_bus = int(column.get("from", 0))
             to_bus = int(column.get("to", 0))
             ckt = str(column.get("ckt", ""))
-            branch = branch_key(from_bus, to_bus, ckt)
-            entry = self._key_book.entry_of(branch)
-            if entry is not None:
+            # By the name of the branch in the System, since a key can be written the other way.
+            branch = next(
+                (
+                    self._key_book.key_of("Line", str(row.get("name")))
+                    for row in (self._topology_json or {}).get("branches", [])
+                    if (int(row["from"]), int(row["to"]), str(row.get("ckt", "")))
+                    == (from_bus, to_bus, ckt)
+                ),
+                None,
+            )
+            if branch is None:
+                entry = self._key_book.entry_of(branch_key(from_bus, to_bus, ckt))
+                branch = entry.key if entry is not None else None
+            if branch is not None:
                 # Not ``build_name``: the quantity catalogue of spec section
                 # 6.5 is not extended, so it has no ``i_from``/``i_to``; the
                 # name is composed here, as the fallback below composes it.
-                return f"{quantity}|{entry.key}"
+                return f"{quantity}|{branch}"
             notes.append(
                 f"no key for branch {from_bus}-{to_bus}-{ckt}; "
                 f"its series is named {quantity}|branch {from_bus}-{to_bus}-{ckt}"
@@ -1770,6 +1910,7 @@ class SiennaState:
             self._pending_disturbances,
             self._key_book,
             self._switched(self._pending_disturbances),
+            self._topology_json,
         )
 
         hook: Any = on_step

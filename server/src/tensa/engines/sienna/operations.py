@@ -23,9 +23,8 @@ _FIELDS = {
 
 def case_document(state: Any) -> CaseDocument:
     """The loaded case with its operations data, by the state's own builder."""
-    from tensa.engines.sienna.case_doc import build_case_document
-
-    return build_case_document(*state.case_document_parts())
+    held: CaseDocument = state.case_document()
+    return held
 
 
 def named(keys: list[str]) -> str:

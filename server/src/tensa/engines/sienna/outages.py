@@ -22,9 +22,8 @@ CUT_OFF = (
 
 def held_document(state: Any) -> CaseDocument:
     """The case the state holds, its edits applied."""
-    from tensa.engines.sienna.case_doc import build_case_document
-
-    return build_case_document(*state.case_document_parts())
+    held: CaseDocument = state.case_document()
+    return held
 
 
 @contextmanager
