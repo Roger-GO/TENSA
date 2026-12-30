@@ -374,15 +374,16 @@ def _shown_cuts(cut: dict[str, int]) -> dict[str, Any]:
     return told
 
 
-def _fitted(value: Any, rows: int) -> tuple[Any, dict[str, Any]]:
+def _fitted(value: Any, rows: int, beside: Any = None) -> tuple[Any, dict[str, Any]]:
     """``value`` with at most ``rows`` entries in a list, fewer where that is still too long
-    for one answer, and what was cut."""
+    for one answer, and what was cut. ``beside`` is what the answer holds with the two."""
+    room = _MOST_CHARACTERS - _length({**(beside or {}), "answer": None, "cut": None})
     fields = _RECORD_FIELDS
     while True:
         cut: dict[str, int] = {}
         short = _excerpt(value, rows, "", cut, fields)
         shown = _shown_cuts(cut)
-        if _length(short) + _length(shown) <= _MOST_CHARACTERS:
+        if _length(short) + _length(shown) <= room:
             return short, shown
         if rows > 1:
             rows = max(1, rows // 2)
@@ -400,8 +401,9 @@ def _sized[**P](tool: Callable[P, Any]) -> Callable[P, Any]:
         answer = tool(*args, **kwargs)
         if _length(answer) <= _MOST_CHARACTERS:
             return answer
-        short, cut = _fitted(answer, _ROWS)
-        return {"result_id": _keep(answer), "answer": short, "cut": cut, "note": _CUT_NOTE}
+        said = {"result_id": _keep(answer), "note": _CUT_NOTE}
+        short, cut = _fitted(answer, _ROWS, said)
+        return {"result_id": said["result_id"], "answer": short, "cut": cut, "note": _CUT_NOTE}
 
     return answered
 
@@ -1195,14 +1197,15 @@ def _run_named(result_id: str) -> _Run:
     return run
 
 
-def _so_far(run: _Run) -> dict[str, Any]:
-    """The answers of the engines that have ended, in a run whose others still go."""
+def _so_far(run: _Run, going: dict[str, Any]) -> dict[str, Any]:
+    """The answers of the engines that have ended, in a run whose others still go: they are
+    shown beside ``going``."""
     path = f"/sessions/{run.session_id}/analyses/{run.body['routine']}/so-far"
     try:
         found = _api("GET", path)
     except _ToolError:  # none has begun yet, or the last one has just ended
         return {"outcomes": [], "waiting": run.body["engines"]}
-    short, cut = _fitted(found, run.rows)
+    short, cut = _fitted(found, run.rows, going)
     return {**(short or {}), "cut": cut}
 
 
@@ -1211,19 +1214,20 @@ def _run_answer(run: _Run, wait_s: float, so_far: bool = False) -> Any:
     if not 0 <= wait_s <= _MOST_WAIT:
         raise _ToolError(f"wait_s has to be from 0 to {_MOST_WAIT:g}")
     if not run.ended.wait(wait_s):
-        return {
+        going = {
             "result_id": run.result_id,
             "state": "running",
             "routine": run.body["routine"],
             "engines": run.body["engines"],
             "seconds": round(time.monotonic() - run.began, 1),
             "next": "wait_for_analysis waits for it, stop_analysis ends it",
-            **(_so_far(run) if so_far else {}),
         }
+        return going | (_so_far(run, going) if so_far else {})
     if run.problem is not None:
         raise _ToolError(run.problem)
-    short, cut = _fitted(_kept(run.result_id), run.rows)
-    return {"result_id": run.result_id, "state": "ended", **(short or {}), "cut": cut}
+    said = {"result_id": run.result_id, "state": "ended"}
+    short, cut = _fitted(_kept(run.result_id), run.rows, said)
+    return {**said, **(short or {}), "cut": cut}
 
 
 @mcp.tool()

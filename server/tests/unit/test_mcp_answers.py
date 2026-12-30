@@ -20,6 +20,8 @@ from tensa.mcp_server import (
     _MOST_CHARACTERS,
     _KeptOpen,
     _problem_text,
+    _Run,
+    _run_answer,
     _sized,
     _ToolError,
     read_result,
@@ -50,8 +52,25 @@ _TABLES: dict[str, Any] = {
 @pytest.mark.parametrize("name", _TABLES)
 def test_no_answer_is_longer_than_an_agent_can_read(name: str) -> None:
     shown = _tool(_TABLES[name])
-    assert len(json.dumps(shown)) <= _MOST_CHARACTERS + 1000
+    assert len(json.dumps(shown, ensure_ascii=False)) <= _MOST_CHARACTERS
     assert shown["cut"] and shown["result_id"]
+
+
+def test_what_a_run_found_is_shortened_once_whatever_its_length(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What the answer holds beside the result counts: an answer just over the length was
+    wrapped again, with its state and its outcomes a level down and a second result_id."""
+    run = _Run("r1", "s", {"routine": "tds", "engines": ["andes"]}, 40)
+    run.ended.set()
+    going = _Run("r2", "s", run.body, 40)
+    # Around the length where the result alone fits and the answer does not.
+    for spare in range(-40, 400, 20):
+        found = {"outcomes": [{"engine": "andes", "said": "x" * (_MOST_CHARACTERS - 60 - spare)}]}
+        mcp_server._keep(found, "r1")
+        shown = _sized(lambda: _run_answer(run, 0))()
+        assert (shown["result_id"], shown["state"]) == ("r1", "ended"), spare
+        monkeypatch.setattr(mcp_server, "_api", lambda *_: found)  # noqa: B023
+        shown = _sized(lambda: _run_answer(going, 0, True))()
+        assert (shown["result_id"], shown["state"]) == ("r2", "running"), spare
 
 
 def test_a_short_answer_is_given_as_it_is() -> None:
