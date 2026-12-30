@@ -53,6 +53,24 @@ def test_a_run_with_no_request_reports_andes_defaults() -> None:
     assert pf.settings.enforce_q_limits is False
 
 
+def test_a_limit_holds_where_the_power_flow_converges_at_once(tmp_path: Path) -> None:
+    """The unit at bus 20 would give the 100 MVAr of the load there and may give none. ANDES
+    converges in two iterations, before it has looked at the limits."""
+    from tests.unit.routines.test_andes_cpf import _small_wrapper
+
+    w = _small_wrapper(tmp_path, past_q_limit=True)
+    free = w.run_pflow()
+    assert max(out.q for out in free.generator_outputs.values()) > 90.0
+    held = w.run_pflow(enforce_q_limits=True)
+    assert held.converged
+    # 1 + 1j behind X = 0.1 at 1 pu: u^2 + (2 X Q - 1) u + X^2 (P^2 + Q^2) = 0 for u = V^2.
+    voltage = ((0.8 + (0.8**2 - 4 * 0.02) ** 0.5) / 2) ** 0.5
+    assert min(held.bus_voltages.values()) == pytest.approx(voltage, abs=1e-6)
+    # The next run without limits is free of them again.
+    again = w.run_pflow(enforce_q_limits=False)
+    assert again.bus_voltages == pytest.approx(free.bus_voltages, abs=1e-9)
+
+
 def test_enforcing_q_limits_holds_generators_at_the_limit() -> None:
     w = _loaded()
     free = w.run_pflow()

@@ -9,6 +9,7 @@ import math
 import weakref
 from typing import TYPE_CHECKING
 
+from tensa.core.cpf_options import generators_past_limits
 from tensa.core.errors import EigDirtyDaeError
 from tensa.core.messages import NOTICE_LOGGER
 from tensa.core.pflow_options import pflow_options_applied, validate_pflow_options
@@ -50,9 +51,43 @@ def _residual(ss: System) -> float:
     return float(np.max(np.abs(values))) if values.size else 0.0
 
 
+def _hold_past_limits(ss: System) -> bool:
+    """Set the limiter flags of every generator the solution leaves past a
+    reactive limit while limits are enforced; whether there was one."""
+    held = False
+    for past in generators_past_limits(ss):
+        model = getattr(ss, past.model)
+        limiter = model.qlim
+        if not bool(limiter.enable):
+            continue
+        at = model.idx2uid(past.idx)
+        flags = ("zu", "qu") if past.limit == "qmax" else ("zl", "ql")
+        for flag in flags:
+            getattr(limiter, flag)[at] = 1.0
+        limiter.zi[at] = 0.0
+        held = True
+    return held
+
+
 def solve_pflow(ss: System, method: str) -> None:
     """Run `ss.PFlow` with the settings already applied, `method` being the
-    one in effect. A Newton-Krylov run that did not converge is left with
+    one in effect, until no generator is past a limit that is enforced.
+
+    ANDES looks at the limits from the third iteration on and once the mismatch
+    is under 0.01 pu, so a run that converges before that (a small or lightly
+    loaded network) ends with a generator past one and calls it converged. Such
+    a generator is held at the limit here and the power flow solved again; the
+    limiter lets go of none, so this ends.
+    """
+    _run_pflow(ss, method)
+    while bool(getattr(ss.PFlow, "converged", False)) and _hold_past_limits(ss):
+        before = int(getattr(ss.PFlow, "niter", 0))
+        _run_pflow(ss, method)
+        ss.PFlow.niter += before
+
+
+def _run_pflow(ss: System, method: str) -> None:
+    """One run of `ss.PFlow`. A Newton-Krylov run that did not converge is left with
     `PFlow.converged` False instead of raising, and SciPy's printing is kept
     off stdout; any other failure is raised as it is."""
     # ANDES 2.0.0 runs `newton_krylov` with `verbose=True` whatever its log
