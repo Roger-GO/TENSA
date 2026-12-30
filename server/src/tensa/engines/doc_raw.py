@@ -56,12 +56,10 @@ def _transformer_lines(
     from_bus = buses[transformer.from_bus]
     to_bus = buses[transformer.to_bus]
     rate = transformer.rate_mva if transformer.rate_mva is not None else base_mva
-    vn_from = transformer.vn_from_kv
-    vn_to = transformer.vn_to_kv
-    if vn_from is None:
-        vn_from = from_bus.vn_kv if from_bus.vn_kv is not None else 1.0
-    if vn_to is None:
-        vn_to = to_bus.vn_kv if to_bus.vn_kv is not None else 1.0
+    # A bus without a base voltage is written at 1 kV, where a winding's own kV would be read
+    # as a ratio of it: there the winding is at the bus's voltage, as `on_system_base` has it.
+    vn_from = (transformer.vn_from_kv or from_bus.vn_kv) if from_bus.vn_kv else 1.0
+    vn_to = (transformer.vn_to_kv or to_bus.vn_kv) if to_bus.vn_kv else 1.0
     tap = 1.0 if transformer.tap is None else transformer.tap
     rating = _number(transformer.rate_a_mva)
     on_bus_voltage = (vn_from / (from_bus.vn_kv or vn_from)) ** 2

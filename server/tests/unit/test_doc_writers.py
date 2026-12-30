@@ -122,6 +122,35 @@ def test_off_nominal_transformer_uses_its_own_base(tmp_path: Path) -> None:
     assert _solution(raw)[2][0] == pytest.approx(_solution(matpower)[2][0], abs=1e-6)
 
 
+def test_a_winding_of_a_bus_without_a_base_voltage_is_at_the_ratio_of_the_case(tmp_path: Path) -> None:
+    """Such a bus is written at 1 kV. The winding's own kV on it was read as a ratio of 107."""
+    document = _small_document()
+    for bus in document.buses:
+        bus.vn_kv = None
+    document.transformers = [
+        TransformerRecord(
+            key="branch:1-2-1",
+            **{"from": 1, "to": 2},
+            ckt="1",
+            x_pu=0.1,
+            vn_from_kv=110.0,
+            vn_to_kv=220.0,
+            tap=0.978,
+        )
+    ]
+    raw = tmp_path / "no_kv.raw"
+    matpower = tmp_path / "no_kv.m"
+    write_raw_document(document, raw)
+    write_matpower_document(document, matpower)
+    row = raw.read_text(encoding="utf-8").splitlines().index(
+        next(line for line in raw.read_text(encoding="utf-8").splitlines() if "branch:1-2-1" in line)
+    )
+    lines = raw.read_text(encoding="utf-8").splitlines()
+    assert float(lines[row + 2].split(",")[0]) == pytest.approx(0.978)
+    assert float(lines[row + 3].split(",")[0]) == 1.0
+    assert _solution(raw)[2][0] == pytest.approx(_solution(matpower)[2][0], abs=1e-6)
+
+
 def test_zip_load_and_out_of_service_branch(tmp_path: Path) -> None:
     """ZIP columns use PSS/E signs and an offline branch has STAT zero."""
     document = _small_document()
