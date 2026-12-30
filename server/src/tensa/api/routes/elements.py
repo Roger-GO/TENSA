@@ -31,6 +31,7 @@ from tensa.api._run_as_job import _run_as_job
 from tensa.api.error_mapping import map_worker_error
 from tensa.api.schemas import (
     AddElementRequest,
+    BlankSystemRequest,
     BlankSystemResponse,
     DeleteBlockedResponse,
     DeletedDisturbance,
@@ -152,7 +153,12 @@ async def topology_schema() -> TopologySchema:
     for model_name, metas in _PARAMS_BY_MODEL.items():
         models[model_name] = [
             TopologyParamMeta(
-                name=m.name, kind=m.kind, required=m.required, unit=m.unit
+                name=m.name,
+                kind=m.kind,
+                required=m.required,
+                unit=m.unit,
+                label=m.label,
+                group=m.group,
             )
             for m in metas
         ]
@@ -299,8 +305,8 @@ async def edit_element(
         409: {
             "model": ProblemDetails,
             "description": (
-                "A System is already loaded on this session; reload or open "
-                "a fresh session first."
+                "A System is already loaded on this session and the request does "
+                "not say to replace it."
             ),
         },
     },
@@ -308,6 +314,7 @@ async def edit_element(
 async def create_blank(
     session_id: str,
     request: Request,
+    body: BlankSystemRequest | None = None,
 ) -> BlankSystemResponse:
     # No body; size cap is moot but we still don't want a giant Content-Length
     # to slip through.
@@ -317,7 +324,7 @@ async def create_blank(
         payload: Any = await mgr.invoke(
             session_id,
             "create_blank",
-            {},
+            {"replace": body is not None and body.replace},
         )
     except SessionExpiredError as exc:
         raise HTTPException(

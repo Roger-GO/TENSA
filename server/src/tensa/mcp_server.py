@@ -523,8 +523,10 @@ def load_case(
 
 @mcp.tool()
 @_sized
-def start_blank_system(session_id: str) -> Any:
+def start_blank_system(session_id: str, replace: bool = False) -> Any:
     """Start an empty system in the session, to build a case with add_element.
+
+    replace puts it in the place of a case that is open, whose unsaved edits are lost.
 
     Add the buses first, then what stands on them: a Slack (the reference), PV generators,
     PQ loads, Line for lines and transformers, Shunt, and for a time-domain run the
@@ -532,7 +534,7 @@ def start_blank_system(session_id: str) -> Any:
     describe_element gives the parameters of each. export_case writes the case to a file
     any engine reads. Engines: andes.
     """
-    return _api("POST", f"/sessions/{session_id}/blank", {})
+    return _api("POST", f"/sessions/{session_id}/blank", {"replace": replace})
 
 
 @mcp.tool()

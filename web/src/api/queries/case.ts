@@ -105,16 +105,23 @@ export function useReloadCase(): UseMutationResult<TopologySummary, Error, Sessi
  * returned blank summary so the canvas renders the empty-state prompt
  * without an extra round-trip.
  */
-export function useBlankSystem(): UseMutationResult<BlankSystemResponse, Error, SessionId> {
+export function useBlankSystem(): UseMutationResult<
+  BlankSystemResponse,
+  Error,
+  SessionId | { sessionId: SessionId; replace: boolean }
+> {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (sessionId: SessionId) => {
+    mutationFn: async (vars) => {
+      const { sessionId, replace } =
+        typeof vars === 'string' ? { sessionId: vars, replace: false } : vars;
       return await andesClient.post<BlankSystemResponse>(
         `/sessions/${encodeURIComponent(sessionId)}/blank`,
-        { body: {}, timeoutMs: TIMEOUTS.workspace },
+        { body: replace ? { replace } : {}, timeoutMs: TIMEOUTS.caseLoad },
       );
     },
-    onSuccess: (data, sessionId) => {
+    onSuccess: (data, vars) => {
+      const sessionId = typeof vars === 'string' ? vars : vars.sessionId;
       queryClient.setQueryData(queryKeys.topology(sessionId), data.topology);
       useCaseStore.getState().setTopology(data.topology);
     },
@@ -149,7 +156,7 @@ export function useSaveCase(): UseMutationResult<SaveCaseResponse, Error, SaveCa
     mutationFn: async ({ sessionId, body }: SaveCaseVars) => {
       return await andesClient.post<SaveCaseResponse>(
         `/sessions/${encodeURIComponent(sessionId)}/save`,
-        { body, timeoutMs: TIMEOUTS.workspace },
+        { body, timeoutMs: TIMEOUTS.caseLoad },
       );
     },
     onMutate: () => ({ jobId: registerJob('case-save') }),

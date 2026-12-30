@@ -58,8 +58,8 @@ vi.mock('@/api/client', async () => {
       get: vi.fn(),
       put: vi.fn(),
       delete: vi.fn(),
-      post: (path: string) => {
-        postSpy(path);
+      post: (path: string, options?: { body?: unknown }) => {
+        postSpy(path, options?.body);
         return nextPost();
       },
     },
@@ -95,7 +95,7 @@ beforeEach(() => {
 });
 
 describe('<NewSystemButton />', () => {
-  it('renders the "+ New system" button enabled when a session exists', () => {
+  it('renders the "New system" button enabled when a session exists', () => {
     render(withQueryClient(<NewSystemButton />));
     const btn = screen.getByTestId('new-system-button');
     expect(btn).toBeInTheDocument();
@@ -116,6 +116,7 @@ describe('<NewSystemButton />', () => {
       expect(postSpy).toHaveBeenCalled();
     });
     expect(postSpy.mock.calls[0]?.[0]).toContain('/sessions/test-session-id/blank');
+    expect(postSpy.mock.calls[0]?.[1]).toEqual({});
     // No confirmation dialog.
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
@@ -137,7 +138,7 @@ describe('<NewSystemButton />', () => {
     });
     render(withQueryClient(<NewSystemButton />));
     await userEvent.click(screen.getByTestId('new-system-button'));
-    expect(screen.getByRole('dialog')).toHaveTextContent(/Discard current system\?/i);
+    expect(await screen.findByRole('dialog')).toHaveTextContent(/Discard current system\?/i);
     expect(screen.getByTestId('new-system-confirm')).toBeInTheDocument();
     // Mutation has NOT fired yet.
     expect(postSpy).not.toHaveBeenCalled();
@@ -149,7 +150,7 @@ describe('<NewSystemButton />', () => {
     });
     render(withQueryClient(<NewSystemButton />));
     await userEvent.click(screen.getByTestId('new-system-button'));
-    await userEvent.click(screen.getByRole('button', { name: /Keep current/i }));
+    await userEvent.click(await screen.findByRole('button', { name: /Keep current/i }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
@@ -162,11 +163,13 @@ describe('<NewSystemButton />', () => {
     });
     render(withQueryClient(<NewSystemButton />));
     await userEvent.click(screen.getByTestId('new-system-button'));
-    await userEvent.click(screen.getByTestId('new-system-confirm'));
+    await userEvent.click(await screen.findByTestId('new-system-confirm'));
     await waitFor(() => {
       expect(postSpy).toHaveBeenCalled();
     });
     expect(postSpy.mock.calls[0]?.[0]).toContain('/sessions/test-session-id/blank');
+    // The substrate refuses an empty system over an open one unless it is told to.
+    expect(postSpy.mock.calls[0]?.[1]).toEqual({ replace: true });
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });

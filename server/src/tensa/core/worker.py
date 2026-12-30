@@ -721,7 +721,7 @@ def _handle_edit_element(wrapper: Wrapper, args: dict[str, Any]) -> Any:
 
 
 def _handle_create_blank(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return _serialize_dataclass(wrapper.create_blank())
+    return _serialize_dataclass(wrapper.create_blank(replace=bool(args.get("replace", False))))
 
 
 def _handle_save_case(wrapper: Wrapper, args: dict[str, Any]) -> Any:

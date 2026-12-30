@@ -38,7 +38,7 @@ export function useAddElement(): UseMutationResult<ElementCreated, Error, AddEle
     mutationFn: async ({ sessionId, body }: AddElementVars) => {
       return await andesClient.post<ElementCreated>(
         `/sessions/${encodeURIComponent(sessionId)}/elements`,
-        { body, timeoutMs: TIMEOUTS.workspace },
+        { body, timeoutMs: TIMEOUTS.caseLoad },
       );
     },
     onMutate: ({ body }) => ({ jobId: registerJob('element-add', { model: body.model }) }),
@@ -76,7 +76,7 @@ export function useEditElement(): UseMutationResult<TopologyEntry, Error, EditEl
       const body: EditElementRequest = { params };
       return await andesClient.put<TopologyEntry>(
         `/sessions/${encodeURIComponent(sessionId)}/elements/${encodeURIComponent(model)}/${encodeURIComponent(idx)}`,
-        { body, timeoutMs: TIMEOUTS.workspace },
+        { body, timeoutMs: TIMEOUTS.caseLoad },
       );
     },
     onMutate: ({ model, idx, params }) => ({
@@ -130,7 +130,7 @@ export function useEditElements(): UseMutationResult<TopologyEntry[], Error, Edi
           made.push(
             await andesClient.put<TopologyEntry>(
               `/sessions/${session}/elements/${encodeURIComponent(model)}/${encodeURIComponent(idx)}`,
-              { body, timeoutMs: TIMEOUTS.workspace },
+              { body, timeoutMs: TIMEOUTS.caseLoad },
             ),
           );
           journal.record({ op: 'edit', model, idx, params: { ...params } });

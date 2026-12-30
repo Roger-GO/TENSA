@@ -33,7 +33,6 @@ import type { ReactNode } from 'react';
 import { TopBarMenu, TopBarMenuItem, TopBarMenuSeparator } from './TopBarMenu';
 import { LazyMount } from '@/components/ui/Lazy';
 import { lazyNamed } from '@/lib/lazyNamed';
-import { BundleImportDialog } from '@/components/bundle/BundleImportDialog';
 import { useMenuCommands, subscribePaletteDialog } from '@/lib/commands';
 import { startSessionOver } from '@/api/useSessionRecovery';
 import { useSessionStore } from '@/store/session';
@@ -48,6 +47,12 @@ import { toast } from '@/lib/toast';
 const SwitchEngineConfirmDialog = lazyNamed(
   () => import('@/components/shell/SwitchEngineConfirmDialog'),
   'SwitchEngineConfirmDialog',
+  'overlay',
+);
+
+const BundleImportDialog = lazyNamed(
+  () => import('@/components/bundle/BundleImportDialog'),
+  'BundleImportDialog',
   'overlay',
 );
 
@@ -273,7 +278,9 @@ export function WorkspaceMenu() {
         />
         <ExportCaseDialog open={exportOpen} onOpenChange={setExportOpen} />
       </LazyMount>
-      <BundleImportDialog open={importBundleOpen} onOpenChange={setImportBundleOpen} />
+      <LazyMount when={importBundleOpen} onLoadFailed={() => setImportBundleOpen(false)}>
+        <BundleImportDialog open={importBundleOpen} onOpenChange={setImportBundleOpen} />
+      </LazyMount>
       <LazyMount when={pmuOpen} onLoadFailed={() => setPmuOpen(false)}>
         <PmuPlacementDialog open={pmuOpen} onOpenChange={setPmuOpen} />
       </LazyMount>

@@ -25,14 +25,6 @@
  */
 import { useEffect, useState } from 'react';
 import { TopBarMenu, TopBarMenuItem } from './TopBarMenu';
-import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { useReloadCase } from '@/api/queries';
 import { useSessionStore } from '@/store/session';
 import { useMenuCommands, subscribePaletteDialog } from '@/lib/commands';
@@ -40,8 +32,13 @@ import { ProblemDetailsError } from '@/api/client';
 import { LazyMount } from '@/components/ui/Lazy';
 import { lazyNamed } from '@/lib/lazyNamed';
 
-// Fetched the first time the ``clone.save-as`` command opens it: the menu is
-// on the first screen, the dialog is not.
+// Fetched the first time a command opens them: the menu is on the first screen,
+// the dialogs are not.
+const ReloadConfirmDialog = lazyNamed(
+  () => import('@/components/shell/ReloadConfirmDialog'),
+  'ReloadConfirmDialog',
+  'overlay',
+);
 const SaveAsCustomCaseDialog = lazyNamed(
   () => import('@/components/case/SaveAsCustomCaseDialog'),
   'SaveAsCustomCaseDialog',
@@ -118,51 +115,15 @@ export function EditMenu() {
           <div className="text-muted-foreground px-2 py-1.5 text-xs">No edits available.</div>
         ) : null}
       </TopBarMenu>
-      <Dialog
-        open={confirmOpen}
-        onOpenChange={(next) => {
-          if (!next) setConfirmOpen(false);
-        }}
-      >
-        <DialogContent>
-          <DialogTitle>Reload from file?</DialogTitle>
-          <DialogDescription className="mt-2">
-            Reloading will re-parse the case from disk and discard every change made since loading:
-            the elements you&apos;ve added, edited or deleted. Any PF results will be cleared. This
-            cannot be undone.
-          </DialogDescription>
-          {error ? (
-            <p
-              role="alert"
-              className="text-danger mt-2 text-xs"
-              data-testid="edit-menu-reload-error"
-            >
-              {error}
-            </p>
-          ) : null}
-          <DialogFooter className="mt-4">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setConfirmOpen(false)}
-              disabled={reload.isPending}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              size="sm"
-              onClick={handleReload}
-              disabled={reload.isPending}
-              data-testid="reload-confirm"
-            >
-              {reload.isPending ? 'Reloading…' : 'Discard edits & reload'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <LazyMount when={confirmOpen} onLoadFailed={() => setConfirmOpen(false)}>
+        <ReloadConfirmDialog
+          open={confirmOpen}
+          error={error}
+          isReloading={reload.isPending}
+          onCancel={() => setConfirmOpen(false)}
+          onConfirm={handleReload}
+        />
+      </LazyMount>
       {/* Save-as-custom-case dialog (Unit 22), opened by the ``save-as-custom``
           palette bridge that the ``clone.save-as`` command (menu click and
           its shortcut) posts. */}

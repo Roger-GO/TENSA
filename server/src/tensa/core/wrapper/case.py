@@ -25,6 +25,7 @@ from tensa.core.errors import (
     SystemAlreadyLoadedError,
 )
 from tensa.core.rated_voltage import buses_without_rated_voltage
+from tensa.core.unit_data import UnitKey, read_units, write_units
 from tensa.core.wrapper.base import _sanitize_message
 from tensa.core.wrapper.disturbances import DisturbanceMixin
 from tensa.core.wrapper.results import TopologySnapshot
@@ -133,8 +134,11 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
             )
             return None
 
-    def _read_file_units(self, case_path: Path) -> dict[tuple[str, str], GeneratorOpFact]:
-        """The operations data of a ``.m`` file's generators, by the element of each.
+    def _read_file_units(self, case_path: Path) -> dict[UnitKey, GeneratorOpFact]:
+        """What the file says of its generators' costs and ramps, by the element of each.
+
+        A ``.m`` file has it in its own columns, and an ``.xlsx`` or ``.json`` that TENSA
+        saved on a sheet of its own (``tensa.core.unit_data``).
 
         Read while the System is the file and nothing else, when the keys of its
         generators are those of the file's rows. A file whose data cannot be read is a
@@ -143,11 +147,11 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         from tensa.engines.case_facts import CaseFactsError, read_case_facts
         from tensa.engines.keys import generator_key
 
-        if case_path.suffix.lower() != ".m":
-            return {}
         try:
+            if case_path.suffix.lower() != ".m":
+                return read_units(case_path)
             facts = read_case_facts(case_path)
-        except (OSError, CaseFactsError) as exc:
+        except (OSError, ValueError, CaseFactsError) as exc:
             logging.getLogger("tensa.notice").warning(
                 "the generation costs in %s could not be read: %s", case_path.name, exc
             )
@@ -503,15 +507,13 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
             else:  # m
                 from tensa.core.matpower_writer import write_matpower
 
-                notes = write_matpower(ss, str(tmp_path), self.file_unit)
-
-            if format in ("xlsx", "json") and any(
-                self.file_unit(*handle) is not None for handle in self._file_units
-            ):
-                notes.append(
-                    "the generation costs and ramp rates of the case are not in it, because "
-                    f"a .{format} file has no place for them. Save as .m to keep them"
+                units = self.units()
+                notes = write_matpower(
+                    ss, str(tmp_path), lambda model, idx: units.get((model, str(idx)))
                 )
+
+            if format in ("xlsx", "json"):
+                write_units(tmp_path, self.units())
 
             # Validate the artifact BEFORE exposing it. A 0-byte or truncated
             # write must never become a "saved case".
@@ -572,6 +574,7 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         for note in self.save_notes:
             notice.warning("%s: %s", target.name, note)
         if overwrites_open_case:
+            self._file_units = self.units()
             self._edit_log = []
             self._redo_log = []
         return target
@@ -585,17 +588,17 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         except OSError:  # one of the two does not exist
             return False
 
-    def create_blank(self) -> TopologySnapshot:
+    def create_blank(self, *, replace: bool = False) -> TopologySnapshot:
         """Create a brand-new empty ``andes.System()`` for this session.
 
-        409s if a System is already loaded — the caller should reload or
-        open a fresh session. The edit log is reset so the new blank
-        session starts from zero.
+        409s if a System is already loaded, unless ``replace`` says to put the new one in
+        its place, which is what a load of another case does. Everything that belongs to
+        the System before goes with it, so the new one starts from zero.
         """
-        if self._ss is not None:
+        if self._ss is not None and not replace:
             raise SystemAlreadyLoadedError(
-                "a System is already loaded; call reload_case() or open a "
-                "fresh session"
+                "a System is already loaded; send replace to put an empty one in its "
+                "place, or open a fresh session"
             )
         import andes  # heavy import — kept lazy
 
@@ -607,6 +610,11 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         self._edit_log = []
         self._redo_log = []
         self._client_events = []
+        self._restored_events = []
+        self._disturbance_log = []
+        self._case_events = events_in_case(self._ss)
+        self._buses_without_vn = frozenset()
+        self._se_measurements = None
         # A blank system has no file, so no identity, and a fresh book.
         from tensa.engines.keys import KeyBook
 

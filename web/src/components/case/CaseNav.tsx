@@ -7,7 +7,6 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { ChangeCaseConfirmDialog } from './ChangeCaseConfirmDialog';
 import { DynamicContentBadge } from './DynamicContentBadge';
 import { AddElementButton } from '@/components/elements/AddElementButton';
 import { useCaseStore } from '@/store/case';
@@ -23,6 +22,14 @@ import { requestResetRun } from '@/lib/resetRunRequest';
 import { useAddComponent } from '@/lib/useAddComponent';
 import type { CaseSelection } from '@/store/case';
 import type { TopologySummary } from '@/api/types';
+import { LazyMount } from '@/components/ui/Lazy';
+import { lazyNamed } from '@/lib/lazyNamed';
+
+const ChangeCaseConfirmDialog = lazyNamed(
+  () => import('@/components/case/ChangeCaseConfirmDialog'),
+  'ChangeCaseConfirmDialog',
+  'overlay',
+);
 
 /**
  * CaseNav. Left-rail container for case management. Two states:
@@ -350,14 +357,16 @@ export function CaseNav({ className }: CaseNavProps) {
         />
       )}
 
-      <ChangeCaseConfirmDialog
-        open={confirmOpen}
-        onCancel={() => {
-          if (!isConfirming) setConfirmOpen(false);
-        }}
-        onConfirm={onConfirmChangeCase}
-        isConfirming={isConfirming}
-      />
+      <LazyMount when={confirmOpen} onLoadFailed={() => setConfirmOpen(false)}>
+        <ChangeCaseConfirmDialog
+          open={confirmOpen}
+          onCancel={() => {
+            if (!isConfirming) setConfirmOpen(false);
+          }}
+          onConfirm={onConfirmChangeCase}
+          isConfirming={isConfirming}
+        />
+      </LazyMount>
     </div>
   );
 }

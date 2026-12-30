@@ -8,6 +8,7 @@ import { useSnapshotStore } from '@/store/snapshot';
 import { ProblemDetailsError } from '@/api/client';
 import type { WorkspaceFile } from '@/api/types';
 import { AddCaseFilesButton } from '@/components/case/AddCaseFilesButton';
+import { NewSystemButton } from '@/components/case/NewSystemButton';
 import { ExampleCasesButton } from '@/components/examples/ExampleCasesButton';
 import { CASE_FILE_EXTENSIONS } from '@/lib/caseUpload';
 import { isPrimaryCase, useOpenCase } from '@/lib/openCase';
@@ -190,7 +191,8 @@ export function SavedCasesList({ className }: SavedCasesListProps) {
           >
             Workspace
           </p>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <NewSystemButton />
             <ExampleCasesButton />
             <AddCaseFilesButton />
           </div>

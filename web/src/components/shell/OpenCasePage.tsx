@@ -10,6 +10,7 @@
  * It is its own cmdk root because cmdk filters the items of one root, and the
  * two pages have nothing in common but the look.
  */
+import type { KeyboardEvent } from 'react';
 import { Command as CmdkCommand } from 'cmdk';
 
 import { useListWorkspaceFiles } from '@/api/queries';
@@ -41,7 +42,7 @@ export function OpenCasePage() {
           autoFocus
           data-testid="command-palette-input"
           placeholder="Open case: type a file name…"
-          onKeyDown={(event) => {
+          onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
             if (event.key === 'Backspace' && event.currentTarget.value === '') {
               event.preventDefault();
               setPage('commands');

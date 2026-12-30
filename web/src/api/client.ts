@@ -344,7 +344,11 @@ export const andesClient = {
 export const TIMEOUTS = {
   /** Session create / list / describe / delete. Snappy; 10s is generous. */
   sessionLifecycle: 10_000,
-  /** Case load may include first-time prep + parse. */
+  /**
+   * Whatever the session's worker does to the case: a load, a blank system, an
+   * edit, a save. The first of them in a session loads the engine, which takes
+   * longer than a file lister may on a busy machine.
+   */
   caseLoad: 60_000,
   /** PF run on a moderately-sized case can take seconds. */
   pflowRun: 60_000,

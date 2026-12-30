@@ -44,6 +44,21 @@ class LoadCaseRequest(BaseModel):
     )
 
 
+class BlankSystemRequest(BaseModel):
+    """Request body for ``POST /sessions/{id}/blank``, which can be left out."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    replace: bool = Field(
+        default=False,
+        description=(
+            "Put the empty System in the place of the one that is open, as a load of another "
+            "case does. Its edits that were not saved are lost. When false, an open System "
+            "is a 409."
+        ),
+    )
+
+
 class BlankSystemResponse(BaseModel):
     """Response body for ``POST /sessions/{id}/blank`` (201).
 

@@ -1,29 +1,28 @@
 import { useState } from 'react';
-import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { useBlankSystem } from '@/api/queries';
 import { useSessionStore } from '@/store/session';
 import { useCaseStore } from '@/store/case';
+import { cn } from '@/lib/cn';
+import { LazyMount } from '@/components/ui/Lazy';
+import { describeError } from '@/lib/describeError';
+import { lazyNamed } from '@/lib/lazyNamed';
 import { ProblemDetailsError } from '@/api/client';
 
+const NewSystemConfirmDialog = lazyNamed(
+  () => import('@/components/case/NewSystemConfirmDialog'),
+  'NewSystemConfirmDialog',
+  'overlay',
+);
+
 /**
- * NewSystemButton — workspace-picker affordance that creates a blank
- * `andes.System()` and switches the canvas to the empty-state prompt.
+ * NewSystemButton: starts a system with nothing in it, to be built in the page, and
+ * switches the canvas to the empty-state prompt.
  *
  * Behavior:
  *
  * - With no current case: clicking fires `useBlankSystem()` directly.
- * - With a loaded case: shows a destructive-confirmation modal first
- *   (per R18 — discarding the loaded system loses PF results).
- * - On 409 from the substrate (a System is already loaded): the
- *   substrate's contract; the modal flow guards against this so the
- *   error path is rarely reached.
+ * - With a case open: asks first (per R18, since the open system and its results
+ *   go), and tells the substrate to put the empty system in its place.
  */
 export interface NewSystemButtonProps {
   className?: string;
@@ -42,16 +41,16 @@ export function NewSystemButton({ className }: NewSystemButtonProps) {
   const fireBlank = () => {
     if (!sessionId) return;
     setError(null);
-    blank.mutate(sessionId, {
+    blank.mutate(hasLoadedCase ? { sessionId, replace: true } : sessionId, {
       onSuccess: () => {
         setCase({ primaryPath: null, addfiles: [], blank: true });
       },
       onError: (err) => {
-        if (err instanceof ProblemDetailsError && err.status === 409) {
-          setError('A system is already loaded; discard it first or open a fresh tab.');
-        } else if (err instanceof Error) {
-          setError(err.message);
-        }
+        setError(
+          err instanceof ProblemDetailsError && err.status === 409
+            ? 'A system is already loaded. Reload the page and try again.'
+            : `${describeError(err)}.`,
+        );
       },
     });
   };
@@ -67,54 +66,43 @@ export function NewSystemButton({ className }: NewSystemButtonProps) {
   return (
     <>
       <div className={className}>
-        <Button
+        <button
           type="button"
-          variant="outline"
-          size="sm"
           onClick={handleClick}
           disabled={!sessionId || blank.isPending}
           data-testid="new-system-button"
-          className="w-full"
+          title="Start with an empty system and build it here."
+          className={cn(
+            'border-border text-primary rounded-[var(--radius-sm)] border px-2 py-0.5',
+            'text-[11px] font-medium',
+            'hover:bg-muted transition-colors duration-[var(--duration-fast)]',
+            'focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none',
+            'disabled:cursor-not-allowed disabled:opacity-60',
+          )}
         >
-          {blank.isPending ? 'Creating…' : '+ New system'}
-        </Button>
+          {blank.isPending ? 'Creating…' : 'New system'}
+        </button>
         {error ? (
-          <p role="alert" data-testid="new-system-error" className="text-danger mt-1 text-[10px]">
+          <p
+            role="alert"
+            data-testid="new-system-error"
+            className="text-danger mt-1 text-[10px] break-words"
+          >
             {error}
           </p>
         ) : null}
       </div>
-      <Dialog
-        open={confirmOpen}
-        onOpenChange={(next) => {
-          if (!next) setConfirmOpen(false);
-        }}
-      >
-        <DialogContent>
-          <DialogTitle>Discard current system?</DialogTitle>
-          <DialogDescription className="mt-2">
-            Starting a new blank system will discard the loaded case + any PF results. This cannot
-            be undone.
-          </DialogDescription>
-          <DialogFooter className="mt-4">
-            <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmOpen(false)}>
-              Keep current
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              size="sm"
-              onClick={() => {
-                setConfirmOpen(false);
-                fireBlank();
-              }}
-              data-testid="new-system-confirm"
-            >
-              Discard &amp; start blank
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <LazyMount when={confirmOpen} onLoadFailed={() => setConfirmOpen(false)}>
+        <NewSystemConfirmDialog
+          open={confirmOpen}
+          fromFile={selection?.primaryPath != null}
+          onCancel={() => setConfirmOpen(false)}
+          onConfirm={() => {
+            setConfirmOpen(false);
+            fireBlank();
+          }}
+        />
+      </LazyMount>
     </>
   );
 }

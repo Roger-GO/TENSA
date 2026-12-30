@@ -173,6 +173,23 @@ async def test_create_blank_when_case_loaded_returns_409(
         f"/api/sessions/{sid}/blank",
     )
     assert resp.status_code == 409, resp.text
+    # Asked to, it takes the place of the case, and nothing of that is left.
+    await client.post(
+        f"/api/sessions/{sid}/disturbances",
+        json={"kind": "fault", "bus_idx": 1, "tf": 1.0, "tc": 1.1},
+    )
+    resp = await client.post(f"/api/sessions/{sid}/blank", json={"replace": True})
+    assert resp.status_code == 201, resp.text
+    topology = (await client.get(f"/api/sessions/{sid}/topology")).json()
+    assert topology["buses"] == [] and topology["state"] == "pre-setup"
+    added = await client.post(
+        f"/api/sessions/{sid}/elements", json={"model": "Bus", "params": {"idx": 7, "Vn": 230.0}}
+    )
+    assert added.status_code < 300, added.text
+    topology = (await client.get(f"/api/sessions/{sid}/topology")).json()
+    assert [bus["key"] for bus in topology["buses"]] == ["bus:7"]
+    pending = (await client.get(f"/api/sessions/{sid}/disturbances")).json()
+    assert not pending.get("disturbances"), pending
 
 
 # ---- POST /elements (add) -------------------------------------------------
