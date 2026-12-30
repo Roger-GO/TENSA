@@ -80,7 +80,7 @@ _BUILT_IN: tuple[Analysis, ...] = (
         "The voltage of every bus and the flow of every branch.",
         (
             Option("enforce_q_limits", "Hold generators to their reactive limits", "flag", default=False),
-            Option("tolerance", "Tolerance", "number", "pu", minimum=1e-14, maximum=1.0,
+            Option("tolerance", "Tolerance", "number", "pu", minimum=1e-12, maximum=1e-2,
                    help="Left out, the engine's own."),
             Option("max_iterations", "Most iterations", "integer", minimum=1, maximum=10000,
                    help="Left out, the engine's own."),

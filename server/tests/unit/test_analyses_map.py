@@ -10,6 +10,7 @@ import pytest
 
 from tensa.api.analysis_runs import (
     _sienna_opf_wire,
+    _why_no_power_flow,
     case_files,
     finite_json,
     operation_args,
@@ -69,6 +70,22 @@ def test_pflow_options_and_non_default_method() -> None:
         "enforce_q_limits": True,
         "method": "iwamoto",
     }
+
+
+def test_a_power_flow_without_a_solution_says_why() -> None:
+    wire = {"converged": False, "iterations": 26}
+    said = {"notes": ["The sweep did not converge.", "It is made for radial networks."]}
+    assert _why_no_power_flow(said, wire) == (
+        "The sweep did not converge. It is made for radial networks."
+    )
+    assert "did not converge after 26 iterations" in _why_no_power_flow({"notes": []}, wire)
+
+
+def test_andes_gets_no_more_iterations_than_it_takes() -> None:
+    """One limit goes to every engine asked, and 2000 are for the slow methods of others."""
+    options = {"max_iterations": 2000}
+    assert operation_args("andes", "pflow", options, {}, None)[1] == {"max_iterations": 1000}
+    assert operation_args("pandapower", "pflow", options, {}, None)[1] == options
 
 
 def test_andes_gets_its_own_name_for_every_method_it_is_offered_with() -> None:
