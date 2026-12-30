@@ -101,6 +101,7 @@ from tensa.api.schemas.elements import (
     DeleteElementResponse,
     EditElementRequest,
     ElementCreated,
+    TopologyModelMeta,
     TopologyParamMeta,
     TopologySchema,
 )
@@ -458,6 +459,7 @@ __all__ = [
     "UcRequest",
     "UcResponse",
     "UcSlackSchema",
+    "TopologyModelMeta",
     "TopologyParamMeta",
     "TopologySchema",
     "TopologySummary",

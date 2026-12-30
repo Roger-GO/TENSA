@@ -3,14 +3,25 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Literal
+
+import numpy as np
 
 from tensa.core.edit_log import step_of
 from tensa.core.errors import NoCaseLoadedError
 from tensa.core.rated_voltage import still_without_rated_voltage
 from tensa.core.unit_data import params_of
 from tensa.core.wrapper.base import WrapperBase
-from tensa.core.wrapper.params import _CONTROLLER_MODEL_NAMES, _PARAMS_BY_MODEL, ParamMeta
+from tensa.core.wrapper.params import (
+    _CONTROLLER_MODEL_NAMES,
+    _GENERATOR_MODEL_NAMES,
+    _LOAD_MODEL_NAMES,
+    _OTHER_MODEL_NAMES,
+    _PARAMS_BY_MODEL,
+    _SHUNT_MODEL_NAMES,
+    ParamMeta,
+)
 from tensa.core.wrapper.results import ParamValue, TopologyEntry, TopologySnapshot
 
 if TYPE_CHECKING:
@@ -47,13 +58,11 @@ class TopologyMixin(WrapperBase):
             buses=_collect_models(ss, ["Bus"]),
             lines=lines,
             transformers=transformers,
-            generators=_collect_models(
-                ss,
-                ["PV", "Slack", "GENROU", "GENCLS"],
-            ),
-            loads=_collect_models(ss, ["PQ", "ZIP"]),
-            shunts=_collect_models(ss, ["Shunt"]),
-            controllers=_collect_models(ss, list(_CONTROLLER_MODEL_NAMES)),
+            generators=_collect_models(ss, _GENERATOR_MODEL_NAMES),
+            loads=_collect_models(ss, _LOAD_MODEL_NAMES),
+            shunts=_collect_models(ss, _SHUNT_MODEL_NAMES),
+            controllers=_collect_models(ss, _CONTROLLER_MODEL_NAMES),
+            others=_collect_models(ss, _OTHER_MODEL_NAMES),
             freq_hz=_system_frequency_hz(ss),
             base_mva=_system_base_mva(ss),
             buses_without_vn=still_without_rated_voltage(ss, self._buses_without_vn),
@@ -75,6 +84,7 @@ class TopologyMixin(WrapperBase):
             *snapshot.loads,
             *snapshot.shunts,
             *snapshot.controllers,
+            *snapshot.others,
         ):
             entry.key = book.key_of(entry.kind, entry.idx)
         snapshot.has_dynamics = any(
@@ -158,6 +168,40 @@ def _coerce_scalar(value: Any) -> ParamValue | None:
     return None
 
 
+def value_as_text(param: Any, value: Any) -> Any:
+    """``value`` as a case file writes it: the text of a list for a param that holds one."""
+    convert = getattr(param, "oconvert", None)
+    if not callable(convert) or not isinstance(value, list | np.ndarray):
+        return value
+    return convert(value)
+
+
+def values_as_given(param: Any, n: int) -> dict[int, Any]:
+    """The values of ``param`` that ``setup()`` has put on another base, as the case has them.
+
+    ANDES converts what is per unit of a device's own rating to the system base when it sets
+    a System up, and keeps the case's value in ``vin``. An impedance is read beside the
+    ``Sn`` and the ``Vn`` it is per unit of, so it has to be the case's one after a run as
+    before it. A value no conversion touched is read as it stands, since a run can change it
+    (the status of a line that tripped).
+    """
+    given = getattr(param, "vin", None)
+    factors = getattr(param, "pu_coeff", None)
+    if given is None or factors is None or getattr(factors, "ndim", 0) < 1:
+        return {}
+    if len(given) != n or len(factors) != n:
+        return {}
+    changed: dict[int, Any] = {}
+    for i, factor in enumerate(factors):
+        try:
+            same = all(float(f) == 1.0 for f in (factor if hasattr(factor, "__len__") else [factor]))
+        except (TypeError, ValueError):
+            continue
+        if not same:
+            changed[i] = given[i]
+    return changed
+
+
 def _extract_params(
     model: Any, param_metas: tuple[ParamMeta, ...]
 ) -> list[dict[str, ParamValue]]:
@@ -189,15 +233,16 @@ def _extract_params(
             continue
         if len(vlist) != n:
             continue
+        given = values_as_given(param, n)
         for i, raw in enumerate(vlist):
-            coerced = _coerce_scalar(raw)
+            coerced = _coerce_scalar(value_as_text(param, given.get(i, raw)))
             if coerced is None:
                 continue
             per_device[i][meta.name] = coerced
     return per_device
 
 
-def _collect_models(ss: System, model_names: list[str]) -> list[TopologyEntry]:
+def _collect_models(ss: System, model_names: Sequence[str]) -> list[TopologyEntry]:
     """Walk a list of ANDES model class names on the System and collect their
     devices into a flat list keyed by idx + name.
 

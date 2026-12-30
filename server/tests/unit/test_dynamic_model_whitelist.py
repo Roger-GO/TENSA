@@ -83,8 +83,11 @@ def test_idx_and_name_lead(model: str) -> None:
 
 @pytest.mark.parametrize("model", NEW_MODELS)
 def test_param_names_match_real_andes(model: str, system: andes.System) -> None:
+    """The hand table's, in ANDES's order, then the ones the data file adds."""
     got = [p.name for p in _PARAMS_BY_MODEL[model]]
-    assert got == _expected_param_names(model, system)
+    expected = _expected_param_names(model, system)
+    assert got[: len(expected)] == expected
+    assert got[len(expected) :] == ["u"]
 
 
 @pytest.mark.parametrize("model", NEW_MODELS)

@@ -67,7 +67,8 @@ def test_esd1_params_are_andes_own_in_its_order(system: andes.System) -> None:
         if name in ("idx", "name", "u") or isinstance(param, ExtParam):
             continue
         expected.append(name)
-    assert [p.name for p in _PARAMS_BY_MODEL["ESD1"]] == expected
+    # The status is the one the data file adds, after the hand table's.
+    assert [p.name for p in _PARAMS_BY_MODEL["ESD1"]] == [*expected, "u"]
 
 
 def test_esd1_numbers_are_numbers_and_links_are_pickers(system: andes.System) -> None:

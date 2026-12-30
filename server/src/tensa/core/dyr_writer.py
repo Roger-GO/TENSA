@@ -455,6 +455,35 @@ def _record_lines(tokens: list[str]) -> list[str]:
     return lines
 
 
+#: The reference by which a dynamic model hangs on the one it works for, and its group.
+_WORKS_FOR = {
+    "syn": "SynGen",
+    "avr": "Exciter",
+    "reg": "RenGen",
+    "ree": "RenExciter",
+    "rego": "RenGovernor",
+    "rea": "RenAerodynamics",
+    "rep": "RenPitch",
+}
+
+
+def _out_of_use(ss: System, model_obj: Any, position: int) -> bool:
+    """Whether a dynamic device, or one it works for, has a status of 0."""
+    status = getattr(getattr(model_obj, "u", None), "v", None)
+    if status is not None and float(status[position]) == 0.0:
+        return True
+    for name, group_name in _WORKS_FOR.items():
+        reference = getattr(getattr(model_obj, name, None), "v", None)
+        group = ss.groups.get(group_name)
+        if reference is None or group is None or reference[position] is None:
+            continue
+        for other in group.models.values():
+            held = [str(idx) for idx in other.idx.v]
+            if str(reference[position]) in held:
+                return _out_of_use(ss, other, held.index(str(reference[position])))
+    return False
+
+
 def write_dyr(
     ss: System,
     path: str | Path,
@@ -501,6 +530,12 @@ def write_dyr(
     order = [m for m in _MODEL_ORDER if m in destinations]
     order += sorted(m for m in destinations if m not in _MODEL_ORDER)
     noted: set[str] = set()
+    unused: list[str] = []
+    # Asked once: following every reference of a large case for nothing takes seconds.
+    some_off = any(
+        float(u) == 0.0 for name in _WORKS_FOR.values() if name in ss.groups
+        for model in ss.groups[name].models.values() for u in model.u.v
+    ) or any(float(u) == 0.0 for name in order for u in getattr(ss, name).u.v)
     for andes_model in order:
         model_obj = getattr(ss, andes_model, None)
         n = int(getattr(model_obj, "n", 0) or 0) if model_obj is not None else 0
@@ -515,6 +550,9 @@ def write_dyr(
             noted.add(andes_model)
         written = 0
         for position in range(n):
+            if some_off and _out_of_use(ss, model_obj, position):
+                unused.append(f"{andes_model} {model_obj.idx.v[position]}")
+                continue
             tokens = _record_tokens(
                 ss, psse_model, entry, model_obj, position, generator_ids, bus_numbers
             )
@@ -527,11 +565,18 @@ def write_dyr(
         if written:
             report.records[psse_model] = report.records.get(psse_model, 0) + written
 
+    if unused:
+        report.notes.append(
+            "A .dyr record has no status. Dynamic models that are out of service (u = 0), or "
+            "work for one that is, are not written: " + ", ".join(unused)
+        )
+
     # A dynamic device of a model no reader entry covers is listed, not
     # written. The models walked are the ones ANDES groups as dynamic.
-    for group_name in ("SynGen", "Exciter", "TurbineGov", "PSS", "RenGen",
-                       "RenExciter", "RenGovernor", "RenAerodynamics",
-                       "RenPitch", "DynLoad"):
+    for group_name in ("SynGen", "Exciter", "TurbineGov", "PSS", "VoltComp",
+                       "DynShaft", "RenGen", "RenExciter", "RenPlant",
+                       "RenGovernor", "RenAerodynamics", "RenPitch",
+                       "RenTorque", "DG", "DGProtection", "DynLoad"):
         group = ss.groups.get(group_name) if hasattr(ss, "groups") else None
         if group is None:
             continue

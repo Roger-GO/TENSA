@@ -91,6 +91,7 @@ SURFACE: dict[str, str] = {
     "TdsTraceSeries": "tds",
     "TdsTraces": "tds",
     "TopologyEntry": "topology",
+    "TopologyModelMeta": "elements",
     "TopologyParamMeta": "elements",
     "TopologySchema": "elements",
     "TopologySummary": "topology",

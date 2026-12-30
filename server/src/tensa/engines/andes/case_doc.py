@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import hashlib
 import math
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
+from tensa.core.andes_models import group_of
 from tensa.core.case_events import CaseEvent
+from tensa.core.wrapper.params import _SHUNT_MODEL_NAMES
 from tensa.core.wrapper.topology import _system_base_mva, _system_frequency_hz
 from tensa.engines.case_doc import (
     DYNAMICS_NOTE,
@@ -48,6 +51,24 @@ _MACHINE_KINDS = frozenset({"GENROU", "GENCLS", "GENSAL", "GENSAE", "GENROE"})
 CONVERTER_MODELS = frozenset(
     {"REGCA1", "REGCP1", "REGCV1", "REGCV2", "REGF1", "REGF2", "REGF3", "PVD1", "ESD1", "EV1", "EV2"}
 )
+
+#: Groups of ANDES whose devices act on the network and have no record in the document.
+_NO_RECORD_GROUPS = frozenset(
+    {"Motor", "ACShort", "Interface", "StaticACDC", "DCTopology", "DCLink"}
+)
+
+#: The references by which a dynamic model hangs on the one it works for, with the group
+#: that one is of: an idx is unique in a group only.
+_WORKS_FOR = {
+    "syn": "SynGen",
+    "avr": "Exciter",
+    "reg": "RenGen",
+    "ree": "RenExciter",
+    "rego": "RenGovernor",
+    "rea": "RenAerodynamics",
+    "rep": "RenPitch",
+    "dev": "DG",
+}
 
 
 # ANDES's defaults for the active power limits of a generator, per unit of the system base.
@@ -303,7 +324,7 @@ def _unit_key_of(wrapper: Wrapper, gen_idx: Any) -> str | None:
 
 def _dynamic_unit(
     entry: TopologyEntry,
-    by_idx: dict[str, TopologyEntry],
+    by_idx: dict[tuple[str | None, str], TopologyEntry],
     wrapper: Wrapper,
 ) -> str | None:
     """The unit key a dynamic entry belongs to, following gen/syn/avr."""
@@ -315,7 +336,7 @@ def _dynamic_unit(
             return key
     syn_ref = params.get("syn")
     if syn_ref is not None:
-        machine = by_idx.get(str(syn_ref))
+        machine = by_idx.get(("SynGen", str(syn_ref)))
         if machine is not None:
             machine_gen = machine.params.get("gen")
             if machine_gen is not None:
@@ -324,7 +345,7 @@ def _dynamic_unit(
                     return key
     avr_ref = params.get("avr")
     if avr_ref is not None:
-        exciter = by_idx.get(str(avr_ref))
+        exciter = by_idx.get(("Exciter", str(avr_ref)))
         if exciter is not None:
             return _dynamic_unit(exciter, by_idx, wrapper)
     return None
@@ -477,6 +498,56 @@ def at_power_flow(ss: Any) -> bool:
     return bool(getattr(ss.PFlow, "converged", False)) and not float(ss.dae.t) > 0.0
 
 
+def out_of_use(ss: Any, entries: Sequence[TopologyEntry]) -> set[tuple[str, str]]:
+    """The ``(model, idx)`` of the dynamic devices that take no part in a run: those whose
+    status is 0, and those that work for one of them (the exciter of such a machine)."""
+    status: dict[str, dict[str, float]] = {}
+    off: set[tuple[str, str]] = set()
+    for entry in entries:
+        if entry.kind not in status:
+            status[entry.kind] = _input_column(ss, entry.kind, "u")
+        if status[entry.kind].get(str(entry.idx), 1.0) == 0.0:
+            off.add((entry.kind, str(entry.idx)))
+    if not off:
+        return off
+    grew = True
+    while grew:
+        idle = {(group_of(kind), idx) for kind, idx in off}
+        more = {
+            (entry.kind, str(entry.idx))
+            for entry in entries
+            if any(
+                (group, str(entry.params.get(name))) in idle for name, group in _WORKS_FOR.items()
+            )
+        }
+        grew = not more <= off
+        off |= more
+    return off
+
+
+def _line_shunts(ss: Any) -> tuple[dict[str, float], list[str]]:
+    """What a branch has at its ends beside ``b``: by idx the susceptance to add to ``b``,
+    and the branches whose shunts one ``b`` in two equal halves cannot hold.
+
+    ANDES puts ``b / 2 + b1`` at the from end and ``b / 2 + b2`` at the to end, so equal
+    ends are ``b + 2 b1``.
+    """
+    columns = {name: _input_column(ss, "Line", name) for name in ("g", "g1", "g2", "b1", "b2")}
+    extra: dict[str, float] = {}
+    beyond: list[str] = []
+    for idx, b1 in columns["b1"].items():
+        b2 = columns["b2"].get(idx, 0.0)
+        if b1 == b2:
+            if b1 != 0.0:
+                extra[idx] = 2.0 * b1
+        else:
+            beyond.append(idx)
+            continue
+        if any(columns[name].get(idx, 0.0) != 0.0 for name in ("g", "g1", "g2")):
+            beyond.append(idx)
+    return extra, beyond
+
+
 def split_at_one_pu(
     power: float | None, parts: list[float], voltage: float
 ) -> tuple[float | None, list[float]]:
@@ -514,7 +585,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
     # every static generator a machine takes over.
     status = {
         model: _input_column(ss, model, "u")
-        for model in ("Bus", "Line", "PQ", "Shunt", "PV", "Slack")
+        for model in ("Bus", "Line", "PQ", "PV", "Slack", *_SHUNT_MODEL_NAMES)
     }
 
     def in_service(entry: TopologyEntry) -> bool:
@@ -535,10 +606,18 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
     line_r = _input_column(ss, "Line", "r")
     line_x = _input_column(ss, "Line", "x")
     line_b = _input_column(ss, "Line", "b")
+    end_shunts, beyond_b = _line_shunts(ss)
+    for line_idx, more in end_shunts.items():
+        line_b[line_idx] = line_b.get(line_idx, 0.0) + more
     line_ratio = _impedance_ratios(ss, "Line", "bus1", "Vn1", base_mva)
-    shunt_g = _input_column(ss, "Shunt", "g")
-    shunt_b = _input_column(ss, "Shunt", "b")
-    shunt_ratio = _impedance_ratios(ss, "Shunt", "bus", "Vn", base_mva)
+    shunt_values = {
+        model: (
+            _input_column(ss, model, "g"),
+            _input_column(ss, model, "b"),
+            _impedance_ratios(ss, model, "bus", "Vn", base_mva),
+        )
+        for model in _SHUNT_MODEL_NAMES
+    }
     gen_q0: dict[str, float] = {}
     gen_pmin: dict[str, float] = {}
     gen_pmax: dict[str, float] = {}
@@ -712,10 +791,11 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
     # The document lists the units in bus order, as the file does; ANDES lists
     # the PV entries before the Slack wherever their buses fall.
     static_entries.sort(key=lambda entry: number_of(entry.params.get("bus")) or 0)
+    idle = out_of_use(ss, [*machine_entries, *snapshot.controllers])
     machine_by_gen = {
         str(entry.params.get("gen")): entry
         for entry in machine_entries
-        if entry.params.get("gen") is not None
+        if entry.params.get("gen") is not None and (entry.kind, str(entry.idx)) not in idle
     }
     machine_values: dict[str, dict[str, float]] = {}
     for kind in {entry.kind for entry in machine_entries}:
@@ -859,17 +939,24 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
 
     shunt_ids = ids_of(snapshot.shunts, "shunt", "bus")
     shunts: list[ShuntRecord] = []
+    switched: list[str] = []
     for entry in snapshot.shunts:
         bus = number_of(entry.params.get("bus"))
         if bus is None:
             continue
         device_id = shunt_ids[str(entry.idx)]
-        # On the system base, whatever the shunt's own Sn and Vn (the
-        # snapshot's shunts are ANDES's ``Shunt`` model).
-        ratio = shunt_ratio.get(str(entry.idx))
+        # On the system base, whatever the shunt's own Sn and Vn.
+        own_g, own_b, ratios = shunt_values[entry.kind]
+        ratio = ratios.get(str(entry.idx))
         divisor = 1.0 / ratio if ratio else None
-        g = _scaled(shunt_g.get(str(entry.idx)), divisor)
-        b = _scaled(shunt_b.get(str(entry.idx)), divisor)
+        g = _scaled(own_g.get(str(entry.idx)), divisor)
+        b = _scaled(own_b.get(str(entry.idx)), divisor)
+        if entry.kind == "ShuntSw":
+            switched.append(str(entry.idx))
+            if solved:
+                # The blocks the power flow left in, on the system base already.
+                g = _model_column(ss, "ShuntSw", "geff").get(str(entry.idx), g)
+                b = _model_column(ss, "ShuntSw", "beff").get(str(entry.idx), b)
         shunts.append(
             ShuntRecord(
                 key=book.key_of(entry.kind, entry.idx) or shunt_key(bus, device_id),
@@ -881,14 +968,18 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
             )
         )
 
-    by_idx: dict[str, TopologyEntry] = {}
+    by_idx: dict[tuple[str | None, str], TopologyEntry] = {}
     for entry in (*machine_entries, *snapshot.controllers):
-        by_idx[str(entry.idx)] = entry
+        by_idx[group_of(entry.kind), str(entry.idx)] = entry
 
     dynamics: list[DynamicRecord] = []
+    unused: list[str] = []
     for entry in (*machine_entries, *snapshot.controllers):
         unit = _dynamic_unit(entry, by_idx, wrapper)
         if unit is None:
+            continue
+        if (entry.kind, str(entry.idx)) in idle:
+            unused.append(f"{entry.kind} {entry.idx}")
             continue
         key = book.key_of(entry.kind, entry.idx)
         if key is None:
@@ -915,6 +1006,30 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
         notes.append(
             "the constant impedance, current and power parts of these loads do not add up to "
             "100 % in the case and are taken as shares of the whole: " + ", ".join(uneven)
+        )
+    if switched:
+        held = "at the blocks the power flow left in" if solved else "at its fixed part (g and b)"
+        notes.append(
+            f"a switched shunt (ShuntSw) is a fixed one here, {held}, and its blocks and its "
+            "voltage control are left out: " + ", ".join(switched)
+        )
+    if beyond_b:
+        notes.append(
+            "these branches have a conductance to ground (g, g1, g2) or unequal ends (b1, b2), "
+            "which are left out: " + ", ".join(beyond_b)
+        )
+    if unused:
+        notes.append(
+            "these dynamic models are out of service (u = 0), or work for one that is, and are "
+            "left out: " + ", ".join(unused)
+        )
+    no_record = Counter(
+        entry.kind for entry in snapshot.others if group_of(entry.kind) in _NO_RECORD_GROUPS
+    )
+    if no_record:
+        notes.append(
+            "these devices of ANDES have no counterpart here and are left out: "
+            + ", ".join(f"{kind} ({count})" for kind, count in no_record.items())
         )
     if unread_limits is not None:
         notes.append(unread_limits)

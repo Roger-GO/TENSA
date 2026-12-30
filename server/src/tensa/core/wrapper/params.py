@@ -3,10 +3,20 @@ models the topology snapshot lists apart."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Literal
+from dataclasses import dataclass, replace
+from typing import Any, Literal
 
+from tensa.core.andes_models import ANDES_MODELS, models_of
 from tensa.core.unit_data import UNIT_PARAMS
+
+# The buckets of a topology and the models each holds, so that every device of a case is
+# listed in one. A model goes by its ANDES group: what hangs on a generating unit is a
+# controller, which the diagram draws with its unit, and what has no place on the diagram
+# is in ``others`` (motors, meters, the DC network, areas).
+_GENERATOR_MODEL_NAMES: tuple[str, ...] = ("PV", "Slack", "GENROU", "GENCLS")
+# The dynamic loads take over a static load (``pq``) and stand beside it.
+_LOAD_MODEL_NAMES: tuple[str, ...] = (*models_of("StaticLoad"), *models_of("DynLoad"))
+_SHUNT_MODEL_NAMES: tuple[str, ...] = models_of("StaticShunt")
 
 # Unit-8 dynamic-model class names surfaced as a separate ``controllers``
 # bucket on the topology snapshot (Unit 8.1). Order is the canonical
@@ -15,7 +25,7 @@ from tensa.core.unit_data import UNIT_PARAMS
 # (``ss.IEEEX1``, ``ss.IEEEG1``, etc.). Models with no instances on a given
 # case are simply absent from the bucket — ``_collect_models`` skips empty
 # / missing model attrs.
-_CONTROLLER_MODEL_NAMES: tuple[str, ...] = (
+_FIRST_CONTROLLERS: tuple[str, ...] = (
     "IEEEX1",
     "ESDC2A",
     "SEXS",
@@ -84,6 +94,46 @@ _CONTROLLER_MODEL_NAMES: tuple[str, ...] = (
     "TimeSeries",
 )
 
+# ANDES's groups of models that hang on a generating unit: on its machine, on its exciter,
+# on its converter, or in place of its static generator.
+_UNIT_GROUPS: tuple[str, ...] = (
+    "Exciter",
+    "TurbineGov",
+    "PSS",
+    "VoltComp",
+    "DynShaft",
+    "RenGen",
+    "RenExciter",
+    "RenPlant",
+    "RenGovernor",
+    "RenAerodynamics",
+    "RenPitch",
+    "RenTorque",
+    "DG",
+    "DGProtection",
+)
+# ``PLBVFU1`` is in ANDES's group of machines and is none: it plays back a voltage and a
+# frequency behind an impedance, and has no inertia, no reactances and no controllers.
+_CONTROLLER_MODEL_NAMES: tuple[str, ...] = (
+    *_FIRST_CONTROLLERS,
+    *(name for name in models_of(*_UNIT_GROUPS) if name not in _FIRST_CONTROLLERS),
+    "PLBVFU1",
+)
+
+_OTHER_MODEL_NAMES: tuple[str, ...] = tuple(
+    name
+    for name in ANDES_MODELS
+    if name
+    not in {
+        "Bus",
+        "Line",
+        *_GENERATOR_MODEL_NAMES,
+        *_LOAD_MODEL_NAMES,
+        *_SHUNT_MODEL_NAMES,
+        *_CONTROLLER_MODEL_NAMES,
+    }
+)
+
 
 # Per-model ConstService sources that ANDES accepts as an ``Alter`` ``src`` but
 # which are NOT NumParams (so ``alterable_params``' NumParam scan misses them).
@@ -138,6 +188,13 @@ class ParamMeta:
     label: str | None = None
     #: ``operation`` for what a unit costs and how it may move: a device can have none of it.
     group: Literal["operation"] | None = None
+    #: What ANDES says of it, and the value it takes when it is left out.
+    info: str | None = None
+    default: float | str | None = None
+    #: The group or the model of ANDES whose devices a reference can name.
+    refers_to: str | None = None
+    #: Not among the ones a form or a table shows first.
+    more: bool = False
 
 
 # What a unit costs and how it may move. ANDES has none of these: TENSA keeps them beside
@@ -160,7 +217,10 @@ _UNIT_PARAMS = tuple(
 )
 
 
-_PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
+# The parameters of the common models that are shown first, in the order they are shown.
+# ``_with_andes`` adds what is not here from ANDES's own definitions, for these models
+# and for every other.
+_SHOWN_FIRST: dict[str, tuple[ParamMeta, ...]] = {
     "Bus": (
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
@@ -671,12 +731,12 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("avr", "string", required=True),
-        ParamMeta("MODE", "number"),
-        ParamMeta("busr", "string", required=True),
-        ParamMeta("busf", "string", required=True),
-        ParamMeta("MODE2", "number"),
-        ParamMeta("busr2", "string", required=True),
-        ParamMeta("busf2", "string", required=True),
+        ParamMeta("MODE", "number", required=True),
+        ParamMeta("busr", "string"),
+        ParamMeta("busf", "string"),
+        ParamMeta("MODE2", "number", required=True),
+        ParamMeta("busr2", "string"),
+        ParamMeta("busf2", "string"),
         ParamMeta("K1", "number"),
         ParamMeta("K2", "number"),
         ParamMeta("T1", "number"),
@@ -717,18 +777,18 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("Accel", "number"),
         ParamMeta("gammap", "number"),
         ParamMeta("gammaq", "number"),
-        ParamMeta("pll", "string", required=True),
+        ParamMeta("pll", "string"),
     ),
     "REECA1": (
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("reg", "string", required=True),
-        ParamMeta("busr", "string", required=True),
-        ParamMeta("PFFLAG", "number"),
-        ParamMeta("VFLAG", "number"),
-        ParamMeta("QFLAG", "number"),
-        ParamMeta("PFLAG", "number"),
-        ParamMeta("PQFLAG", "number"),
+        ParamMeta("busr", "string"),
+        ParamMeta("PFFLAG", "number", required=True),
+        ParamMeta("VFLAG", "number", required=True),
+        ParamMeta("QFLAG", "number", required=True),
+        ParamMeta("PFLAG", "number", required=True),
+        ParamMeta("PQFLAG", "number", required=True),
         ParamMeta("Vdip", "number", unit="pu"),
         ParamMeta("Vup", "number", unit="pu"),
         ParamMeta("Trv", "number"),
@@ -779,12 +839,12 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("ree", "string", required=True),
-        ParamMeta("line", "string", required=True),
-        ParamMeta("busr", "string", required=True),
-        ParamMeta("busf", "string", required=True),
-        ParamMeta("VCFlag", "number"),
-        ParamMeta("RefFlag", "number"),
-        ParamMeta("Fflag", "number"),
+        ParamMeta("line", "string"),
+        ParamMeta("busr", "string"),
+        ParamMeta("busf", "string"),
+        ParamMeta("VCFlag", "number", required=True),
+        ParamMeta("RefFlag", "number", required=True),
+        ParamMeta("Fflag", "number", required=True),
         ParamMeta("PLflag", "number"),
         ParamMeta("Tfltr", "number"),
         ParamMeta("Kp", "number"),
@@ -792,8 +852,8 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("Tft", "number"),
         ParamMeta("Tfv", "number"),
         ParamMeta("Vfrz", "number"),
-        ParamMeta("Rc", "number"),
-        ParamMeta("Xc", "number"),
+        ParamMeta("Rc", "number", required=True),
+        ParamMeta("Xc", "number", required=True),
         ParamMeta("Kc", "number"),
         ParamMeta("emax", "number"),
         ParamMeta("emin", "number"),
@@ -862,7 +922,7 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("Twref", "number", unit="s"),
         ParamMeta("Temax", "number", unit="pu"),
         ParamMeta("Temin", "number", unit="pu"),
-        ParamMeta("Tflag", "number"),
+        ParamMeta("Tflag", "number", required=True),
         ParamMeta("p1", "number", unit="pu"),
         ParamMeta("sp1", "number", unit="pu"),
         ParamMeta("p2", "number", unit="pu"),
@@ -871,7 +931,7 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("sp3", "number", unit="pu"),
         ParamMeta("p4", "number", unit="pu"),
         ParamMeta("sp4", "number", unit="pu"),
-        ParamMeta("Tn", "number", unit="MVA"),
+        ParamMeta("Tn", "number", required=True, unit="MVA"),
     ),
     # ESD1, the distributed energy storage model: PVD1's converter params
     # (pvd1.py, PVD1Data) followed by the state-of-charge ones (esd1.py,
@@ -963,6 +1023,55 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("dev", "string", required=True),
         ParamMeta("dests", "string", required=True),
     ),
+}
+
+
+# Parameters a form or a table shows at once although ``_SHOWN_FIRST`` has them not: whether
+# a device is in service, and the base the impedances of a line or a transformer are on.
+_NEVER_MORE: frozenset[tuple[str, str]] = frozenset(
+    {("Line", "Sn"), ("Line", "Vn1"), ("Line", "Vn2")}
+)
+
+
+def _with_andes(model: str, shown: tuple[ParamMeta, ...]) -> tuple[ParamMeta, ...]:
+    """``shown`` with what ANDES says of each parameter, and the parameters it lacks after them."""
+    declared: dict[str, dict[str, Any]] = {
+        param["name"]: param for param in ANDES_MODELS[model].params
+    }
+    told: list[ParamMeta] = []
+    for meta in shown:
+        found = declared.pop(meta.name, None)
+        if found is None:
+            told.append(meta)
+            continue
+        told.append(
+            replace(
+                meta,
+                unit=meta.unit or found.get("unit"),
+                info=found.get("info"),
+                default=found.get("default"),
+                refers_to=found.get("refers_to"),
+            )
+        )
+    for name, found in declared.items():
+        told.append(
+            ParamMeta(
+                name,
+                found["kind"],
+                required=bool(found.get("required")),
+                unit=found.get("unit"),
+                info=found.get("info"),
+                default=found.get("default"),
+                refers_to=found.get("refers_to"),
+                more=bool(shown) and name != "u" and (model, name) not in _NEVER_MORE,
+            )
+        )
+    return tuple(told)
+
+
+_PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
+    model: _with_andes(model, _SHOWN_FIRST.get(model, ()))
+    for model in (*_SHOWN_FIRST, *(name for name in ANDES_MODELS if name not in _SHOWN_FIRST))
 }
 
 

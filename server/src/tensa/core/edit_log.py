@@ -80,6 +80,13 @@ _UNTYPED_REFERENCES: dict[tuple[str, str], str] = {
     ("DGPRCTExt", "dev"): "DG",
 }
 
+# Groups a reference names by a name ANDES no longer has.
+_RENAMED_GROUPS: dict[str, str] = {"Synchronous": "SynGen"}
+
+# References that say what a bus belongs to: a code of the case, which a system can hold
+# with no device of that idx, so nothing goes when the device it names does.
+LABEL_PARAMS: frozenset[str] = frozenset({"area", "zone", "owner"})
+
 # ``IdxParam`` that hold the name of a parameter, not the idx of a device.
 _NOT_REFERENCES: frozenset[tuple[str, str]] = frozenset(
     {("Alter", "src"), ("Alter", "attr")}
@@ -169,6 +176,17 @@ def step_of(op: Op) -> EditStep:
 # ----- replay -----
 
 
+def write_value(param: Any, position: int, value: Any) -> None:
+    """Give one device a value of ``param``, as ``System.add`` would.
+
+    A param that holds a list (the blocks of a ``ShuntSw``, the ``fields`` of a
+    ``TimeSeries``) is given as text and converted by ANDES's own converter. The edit log
+    keeps the text.
+    """
+    convert = getattr(param, "iconvert", None)
+    param.v[position] = convert(value) if callable(convert) else value
+
+
 def apply_op(ss: Any, op: Op) -> None:
     """Do to ``ss`` what ``op`` records. ``ss`` must not be set up."""
     if isinstance(op, AddOp):
@@ -180,7 +198,7 @@ def apply_op(ss: Any, op: Op) -> None:
         if position is None:
             raise KeyError(f"no {op.model} with idx={op.idx!r}")
         for name, value in without_unit_params(op.model, op.params).items():
-            getattr(model_obj, name).v[position] = value
+            write_value(getattr(model_obj, name), position, value)
     else:
         for model, idx in op.devices:
             remove_device(ss, model, idx)
@@ -480,11 +498,32 @@ def _references(ss: Any, name: str, model_obj: Any) -> list[tuple[str | list[Any
             kinds = _values(getattr(model_obj, paired[0], None))
             out.append((kinds + [None] * (len(values) - len(kinds)), values))
             continue
-        if target is None:
-            target = _UNTYPED_REFERENCES.get((name, param_name))
+        target = _target_of(name, param_name, param)
+        if is_label(param_name, param):
+            continue
         if isinstance(target, str) and (target in ss.groups or target in ss.models):
             out.append((target, values))
     return out
+
+
+def _target_of(model: str, name: str, param: Any) -> str | None:
+    """The group or model a reference points into, where ANDES or this module says one."""
+    target = getattr(param, "model", None)
+    if not isinstance(target, str):
+        return _UNTYPED_REFERENCES.get((model, name))
+    return _RENAMED_GROUPS.get(target, target)
+
+
+def is_label(name: str, param: Any) -> bool:
+    """Whether a reference is only the code of an area, a zone or an owner.
+
+    The ``area`` of an ``ACE`` device is none: it is mandatory, and the device works out
+    nothing without it.
+    """
+    if name not in LABEL_PARAMS:
+        return False
+    get_property = getattr(param, "get_property", None)
+    return not (callable(get_property) and get_property("mandatory"))
 
 
 def reference_params(ss: Any) -> dict[tuple[str, str], str | None]:
@@ -504,10 +543,8 @@ def reference_params(ss: Any) -> dict[tuple[str, str], str | None]:
                 out[(name, param_name)] = None
             elif target is None and paired is not None and param_name == paired[1]:
                 out[(name, param_name)] = f"<{paired[0]}>"
-            elif target is None:
-                out[(name, param_name)] = _UNTYPED_REFERENCES.get((name, param_name))
             else:
-                out[(name, param_name)] = target
+                out[(name, param_name)] = _target_of(name, param_name, param)
     return out
 
 
