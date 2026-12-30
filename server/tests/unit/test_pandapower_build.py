@@ -255,7 +255,7 @@ def test_only_a_unit_that_holds_a_voltage_is_told_of_a_missing_set_point() -> No
     assert build_network(_case(generators=[*base["generators"], free])).notes == []
     held = [base["buses"][0], base["buses"][1] | {"type": "pv"}]
     notes = build_network(_case(buses=held, generators=[*base["generators"], free])).notes
-    assert notes == ["Generator gen:2-1 has no voltage set-point; 1 pu is taken."]
+    assert notes == ["gen:2-1: no voltage set point is given, and 1 pu is taken"]
 
 
 def test_units_of_a_bus_that_disagree_and_a_unit_that_controls_another_bus() -> None:
@@ -269,8 +269,8 @@ def test_units_of_a_bus_that_disagree_and_a_unit_that_controls_another_bus() -> 
     built = build_network(_case(buses=held, generators=[*base["generators"], *units]))
     assert abs(solved(built.net)[2]) == pytest.approx(1.01)
     assert len(built.notes) == 2
-    assert "controls the voltage of bus 1" in built.notes[0]
-    assert "gen:2-2 is set to 1.03 pu" in built.notes[1]
+    assert built.notes[0].startswith("gen:2-2 is set to 1.03 pu and gen:2-1")
+    assert "controls the voltage of bus 1" in built.notes[1]
 
 
 def test_the_plain_view_does_not_count_equal_ends_twice() -> None:

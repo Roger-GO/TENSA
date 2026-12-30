@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from tensa.core.pflow_options import FIXED_Q
 from tensa.engines.andes.elements import (
     HELD_BY_FIELD,
     Record,
@@ -28,6 +29,7 @@ from tensa.engines.andes.stand_ins import STAND_INS, notes_of, runs_as, stand_in
 from tensa.engines.case_doc import CaseDocument, DeviceRecord, system_base
 from tensa.engines.keys import named
 from tensa.engines.language import kinds, kinds_in
+from tensa.engines.language.holding import holding
 
 if TYPE_CHECKING:
     from andes.system import System
@@ -231,7 +233,11 @@ def build_system(
         add_record(line)
     for transformer in document.transformers:
         add_record(transformer)
+    held = holding(document)
     for generator in document.generators:
+        voltage = held.volts.get(generator.key)
+        if voltage is not None and voltage != generator.v_set_pu:
+            generator = generator.model_copy(update={"v_set_pu": voltage})
         add_record(generator)
     for load in document.loads:
         idx = add_record(load)
@@ -276,9 +282,16 @@ def build_system(
         add(model, built.handles[record.key][1], record.name, record.in_service, params | refs)
 
     built.left_out[:0] = [f"{named(keys)}: ANDES has no model {kind}" for kind, keys in unknown.items()]
-    built.notes = notes_of(
+    built.notes = held.notes + notes_of(
         [record for record in document.devices if record.key in built.handles and here[record.key] != record.kind]
     )
+    limits: dict[tuple[str, int | str], tuple[float, float]] = {}
+    for generator in document.generators:
+        if generator.key not in held.volts:
+            model, idx = built.handles[generator.key]
+            at = ss.models[model].idx.v.index(idx)
+            limits[model, idx] = (float(ss.models[model].qmin.v[at]), float(ss.models[model].qmax.v[at]))
+    setattr(ss, FIXED_Q, limits)
     for number, (event, acting) in enumerate(
         zip(document.events, event_devices(document, built.handles), strict=True), start=1
     ):

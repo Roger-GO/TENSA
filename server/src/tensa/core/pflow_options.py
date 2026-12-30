@@ -148,8 +148,35 @@ def q_limiters(ss: System) -> list[Any]:
     return found
 
 
+#: The attribute of a System that names the generators that hold no voltage: the reactive
+#: limits of each, by its model and idx.
+FIXED_Q = "tensa_fixed_q"
+
+
+def fixed_q(ss: Any) -> dict[tuple[str, Any], tuple[float, float]]:
+    """The static generators of ``ss`` that give the reactive power they are set to, with the
+    limits the case has for each."""
+    found: dict[tuple[str, Any], tuple[float, float]] = getattr(ss, FIXED_Q, None) or {}
+    return found
+
+
+def give_fixed_q(ss: Any) -> None:
+    """Have every generator of :func:`fixed_q` give the reactive power it is set to.
+
+    A PV or Slack of ANDES holds its voltage unless its limiter has it at a limit, and is then
+    at that limit. So the two limits of such a generator are its set value and it is at one.
+    """
+    for (name, idx), _ in fixed_q(ss).items():
+        model = getattr(ss, name)
+        at = model.idx2uid(idx)
+        model.qmin.v[at] = model.qmax.v[at] = model.q0.v[at]
+        for flag, value in (("zl", 1.0), ("ql", 1.0), ("zu", 0.0), ("qu", 0.0), ("zi", 0.0)):
+            getattr(model.qlim, flag)[at] = value
+
+
 def clear_q_limiters(limiters: list[Any]) -> None:
-    """Put each limiter's flags back to "no generator at a limit"."""
+    """Put each limiter's flags back to "no generator at a limit", but for the generators that
+    hold no voltage in the case (:func:`give_fixed_q`)."""
     for limiter in limiters:
         for flag, value in (("zl", 0.0), ("zu", 0.0), ("zi", 1.0), ("ql", 0.0), ("qu", 0.0)):
             values = getattr(limiter, flag, None)
@@ -159,6 +186,9 @@ def clear_q_limiters(limiters: list[Any]) -> None:
         for count in ("nql", "nqu"):
             if hasattr(limiter, count):
                 setattr(limiter, count, 0)
+    owner = getattr(limiters[0], "owner", None) if limiters else None
+    if owner is not None:
+        give_fixed_q(owner.system)
 
 
 def _finite(value: Any, fallback: float) -> float:

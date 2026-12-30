@@ -1,19 +1,15 @@
-"""``POST /tds`` ends a setup failure with one hint to reload, not two, and
-answers a refused request value with no hint at all.
+"""``POST /tds`` says why a run could not begin, and names no step that would lose work.
 
-``SetupFailedError`` ends every message with the Python API's recovery hint
-(``call reload_case() to recover``), which is also all a WebSocket client sees.
-The route replaces it with the REST endpoint instead of adding a second hint
-after it. ``TdsRequestError`` (a step size or override value the wrapper refuses
-before it writes anything) has nothing to recover from, so it carries neither the
-hint nor a recovery action.
+A setup that failed leaves the case as it was, and the next run builds another System from it,
+so there is nothing to reload. A refused request value (``TdsRequestError``) has nothing to
+recover from either.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from tensa.api.routes.tds import _to_http_error
+from tensa.api.error_mapping import map_worker_error
 from tensa.core.errors import SetupFailedError, TdsRequestError
 from tensa.core.session import WorkerError
 
@@ -21,7 +17,7 @@ from tensa.core.session import WorkerError
 def _rest_message(detail: str) -> str:
     """The text a REST caller gets for ``SetupFailedError(detail)``, built the
     way the worker reports it: the error's ``str`` over the Pipe."""
-    error = _to_http_error(WorkerError("SetupFailedError", str(SetupFailedError(detail))))
+    error = map_worker_error(WorkerError("SetupFailedError", str(SetupFailedError(detail))))
     assert error.status_code == 422
     body = error.detail
     assert isinstance(body, dict)
@@ -39,17 +35,15 @@ def _rest_message(detail: str) -> str:
         "power flow did not converge; TDS cannot begin",
     ],
 )
-def test_setup_failure_carries_exactly_one_reload_hint(detail: str) -> None:
+def test_a_setup_failure_is_its_reason_and_no_reload(detail: str) -> None:
     message = _rest_message(detail)
-    assert message == (
-        f"ANDES setup() failed: {detail} — call POST /api/sessions/{{id}}/reload to recover."
-    )
-    assert "reload_case()" not in message
+    assert message == f"ANDES setup() failed: {detail}"
+    assert "reload" not in message.lower()
 
 
 @pytest.mark.unit
 def test_other_categories_are_not_given_a_reload_hint() -> None:
-    error = _to_http_error(WorkerError("no-case-loaded", "no case is loaded"))
+    error = map_worker_error(WorkerError("no-case-loaded", "no case is loaded"))
     assert error.status_code == 409
     assert isinstance(error.detail, dict)
     assert error.detail["detail"] == "no case is loaded"
@@ -68,7 +62,7 @@ def test_a_refused_request_value_is_a_plain_422_with_no_reload_to_offer(detail: 
     """Nothing was written to the System, so the response is the refusal alone:
     no ``setup()`` prefix, no hint to reload, and no ``recovery`` action for the
     web UI to turn into a Reload button."""
-    error = _to_http_error(WorkerError("TdsRequestError", str(TdsRequestError(detail))))
+    error = map_worker_error(WorkerError("TdsRequestError", str(TdsRequestError(detail))))
     assert error.status_code == 422
     body = error.detail
     assert isinstance(body, dict)

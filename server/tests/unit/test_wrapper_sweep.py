@@ -81,7 +81,8 @@ def _stubbed_wrapper(
     w._base = w._held = _case()  # noqa: SLF001
     rec = _Recorder()
 
-    def _reload_case() -> None:
+    def _reload_case(*, keep_edits: bool = False) -> None:
+        assert keep_edits, "a value of a sweep runs on the case as it stands"
         rec.reloads += 1
         rec.added.append([])
         w._disturbance_log = []  # noqa: SLF001
@@ -349,7 +350,7 @@ def test_the_plan_needs_a_workspace() -> None:
         Wrapper().sweep_plan(snapshot_name="base", parameter_kind=FAULT_TC, parameter_target=0)
 
 
-def test_a_case_file_session_is_the_case_as_it_was_read(tmp_path: Path) -> None:
+def test_a_case_file_session_is_the_case_as_it_is_now(tmp_path: Path) -> None:
     w = Wrapper(workspace=tmp_path)
     w._case_path = tmp_path / "case.raw"  # noqa: SLF001
     w._addfiles = [tmp_path / "a.dyr", tmp_path / "b.dyr"]  # noqa: SLF001
@@ -358,7 +359,7 @@ def test_a_case_file_session_is_the_case_as_it_was_read(tmp_path: Path) -> None:
     assert w.sweep_source() == {
         "case_path": str(tmp_path / "case.raw"),
         "addfiles": [str(tmp_path / "a.dyr"), str(tmp_path / "b.dyr")],
-        "case": as_dict(_case()),
+        "case": as_dict(_case(vn_kv=138.0)),
     }
 
 

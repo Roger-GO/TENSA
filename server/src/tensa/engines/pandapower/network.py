@@ -22,6 +22,7 @@ from tensa.engines.case_doc import (
     system_base,
 )
 from tensa.engines.doc_raw import on_system_base
+from tensa.engines.language.holding import holding
 from tensa.engines.to_earth import alike, branch_to_earth, line_scale
 from tensa.engines.zero_sequence import case_power_factor, has_reactance, without_power_factor
 
@@ -77,7 +78,6 @@ class BuiltNetwork:
     shunts: dict[str, int] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
     # The voltage each bus with a unit that controls it is held at.
-    held: dict[int, float] = field(default_factory=dict)
     # The unit and the shunt that stand at a bus for its voltage dependence alone, by index.
     pairs: dict[int, tuple[int, int]] = field(default_factory=dict)
 
@@ -268,10 +268,13 @@ def _add_generator(
     generator: GeneratorRecord,
     *,
     first_ref: bool,
+    volts: float | None,
     short_circuit: bool,
     rated_power_factor: float | None,
 ) -> None:
-    """Create one static generator, or one IEC machine in a short-circuit net."""
+    """Create one static generator, or one IEC machine in a short-circuit net.
+
+    ``volts`` is the voltage the unit holds, ``None`` for one that gives its reactive power."""
     import pandapower as pp
 
     net = built.net
@@ -280,28 +283,15 @@ def _add_generator(
     is_ref = bus_type == "ref"
     p_mw = _value(generator.p_mw)
     q_mvar = _value(generator.q_mvar)
-    # The unit that meets the balance of a reference bus, and every unit of a pv bus.
-    holds = generator.in_service and bus.in_service and ((is_ref and first_ref) or bus_type == "pv")
-    vm_pu = generator.v_set_pu
-    if vm_pu is None:
-        # As the files of the exchange have it, so that every engine holds the same voltage.
-        vm_pu = 1.0
-        if holds and not short_circuit:
-            built.notes.append(f"Generator {generator.key} has no voltage set-point; 1 pu is taken.")
-    if holds and not short_circuit:
-        first = built.held.setdefault(generator.bus, vm_pu)
-        if vm_pu != first:
-            built.notes.append(
-                f"Generator {generator.key} is set to {vm_pu:g} pu and another unit of {bus.key} to "
-                f"{first:g} pu. pandapower holds a bus at one voltage; {first:g} pu is taken."
-            )
-            vm_pu = first
-        if generator.regulated_bus not in (None, generator.bus):
-            built.notes.append(
-                f"Generator {generator.key} controls the voltage of bus {generator.regulated_bus} in "
-                f"the case. In pandapower a unit holds the voltage of its own bus, so {bus.key} is "
-                f"held at {vm_pu:g} pu."
-            )
+    # The unit that meets the balance of a reference bus, and every other that holds a voltage.
+    holds = generator.in_service and bus.in_service and volts is not None and (first_ref or not is_ref)
+    vm_pu = volts if volts is not None else 1.0
+    if holds and not short_circuit and generator.regulated_bus not in (None, generator.bus):
+        built.notes.append(
+            f"Generator {generator.key} controls the voltage of bus {generator.regulated_bus} in "
+            f"the case. In pandapower a unit holds the voltage of its own bus, so {bus.key} is "
+            f"held at {vm_pu:g} pu."
+        )
     machine = _machine_parameters(
         generator, bus, rated_power_factor, built.base_mva, short_circuit=short_circuit
     )
@@ -342,7 +332,7 @@ def _add_generator(
             **limits,
         )
         table = "ext_grid"
-    elif bus_type == "pv":
+    elif bus_type == "pv" and volts is not None:
         index = pp.create_gen(net, vm_pu=vm_pu, **common, **limits, **machine)
         table = "gen"
     else:
@@ -654,6 +644,9 @@ def build_network(
         _add_earth(built, row, at_from / ratio**2, at_to)
         built.branches.append(row)
 
+    held = holding(document)
+    if not short_circuit:
+        built.notes.extend(held.notes)
     ref_seen: set[int] = set()
     for generator in document.generators:
         if short_circuit and not has_reactance(generator):
@@ -662,14 +655,19 @@ def build_network(
                 "contributes no fault current."
             )
             continue
-        # A unit that is off cannot hold the reference bus for the others there.
-        first_ref = generator.in_service and generator.bus not in ref_seen
+        # A unit that is off, or holds no voltage, cannot hold the reference bus for the others.
+        first_ref = (
+            generator.in_service
+            and generator.bus not in ref_seen
+            and (short_circuit or generator.key in held.volts)
+        )
         if first_ref and built.buses[generator.bus].type == "ref":
             ref_seen.add(generator.bus)
         _add_generator(
             built,
             generator,
             first_ref=first_ref,
+            volts=held.volts.get(generator.key),
             short_circuit=short_circuit,
             rated_power_factor=rated_power_factor,
         )

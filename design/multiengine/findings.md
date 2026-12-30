@@ -37,6 +37,14 @@ Size: S is a day or less, M a few days, L a week or more.
 | E29 | ANDES JSON and pandapower exports get the same file name. | Export | Put the format in the name. | S |
 | E30 | The list of signals of a time-domain run takes most of the panel. | Time-domain simulation | Group it and leave it folded, with a search. | S |
 | E31 | ANDES runs a GENSAL as a GENROU whose q axis has a small second reactance, which is close and not the same. | Dynamics in ANDES | Pick the stand-in constants that give the least error in the first swing, and say how large it is. | M |
+| E32 | A unit on a bus that a file calls a load bus gives its stated reactive power and holds no voltage. A message says so. The way to have it hold one is to type a voltage set point, which nothing on the page says. | Generator form, Generators table | A switch "Holds the voltage of its bus" on the unit. | S |
+| E33 | The constants of a machine or a controller are typed one by one, with no usual values and no paste. | Add element form | Fill in usual values for the kind and the rating, marked as assumed, and take a pasted row of a spreadsheet or a .dyr record. | M |
+| E34 | The form of a GENSAL says "pu, machine base" and has no field for that base, which is the rating of the generator it is on. | Add element form | Show the rating it will use beside the unit. | S |
+| E35 | The input signals of a stabiliser are numbers (IC1, IC2) with nothing to say what each number is. | Add element form | A list of the signals by name. | S |
+| E36 | The search of the palette keeps its text after an element was added. | Components palette | Clear it. | S |
+| E37 | What an engine ran as another model is told in Messages and not beside the results. | Results section | The same line in the notes of the run. | S |
+| E38 | A generator that a machine takes over in a run is shown as off (u = 0) in its table after it. | Generators table | Show the state the case has. | S |
+| E39 | The page offers a new system while a case is still loading. | Diagram | Wait for the case. | S |
 
 ## Faster
 

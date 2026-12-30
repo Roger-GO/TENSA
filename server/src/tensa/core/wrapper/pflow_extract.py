@@ -7,6 +7,7 @@ import math
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
+from tensa.core.pflow_options import fixed_q
 from tensa.core.wrapper.results import GeneratorOutput, LineFlow, LoadConsumption, PflowSummary
 from tensa.core.wrapper.topology import _coerce_scalar
 
@@ -106,6 +107,10 @@ def _extract_generator_outputs(ss: System) -> dict[str, GeneratorOutput]:
         u_arr = _in_service_flags(model)
         qmin_arr = _safe_list(getattr(model, "qmin", None))
         qmax_arr = _safe_list(getattr(model, "qmax", None))
+        for (own, idx), (low, high) in fixed_q(ss).items():
+            if own == model_name:
+                at = idx_values.index(idx)
+                qmin_arr[at], qmax_arr[at] = low, high
         for i, idx in enumerate(idx_values):
             try:
                 p_pu = float(p_arr[i]) if i < len(p_arr) else 0.0

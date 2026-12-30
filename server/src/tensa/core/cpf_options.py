@@ -142,6 +142,7 @@ import numpy as np
 
 from tensa.core.cpf_result import CpfGeneratorTrace, CpfLimitEvent
 from tensa.core.errors import CpfPrerequisiteError, CpfRequestError, short_repr
+from tensa.core.pflow_options import fixed_q
 
 if TYPE_CHECKING:
     from andes.system import System
@@ -686,6 +687,7 @@ class GeneratorPath:
         for g, group in enumerate(self._groups):
             model = group.model
             count = int(model.n)
+            fixed = fixed_q(getattr(model, "system", None))
             on = _in_service(model, count)
             qmin, qmax = _values(model.qmin, count), _values(model.qmax, count)
             setpoint = _values(model.v0, count)
@@ -695,16 +697,20 @@ class GeneratorPath:
                 if on[i] < _SET:
                     continue
                 bus = str(buses[i]) if i < len(buses) else ""
+                limits = fixed.get((group.name, device))
+                low, high = limits or (float(qmin[i]), float(qmax[i]))
                 traces.append(
                     CpfGeneratorTrace(
                         idx=str(device),
                         model=group.name,
                         bus=bus,
                         q=[float(point.q[g][i]) * self._mva for point in points],
-                        q_min=_scaled(qmin[i], self._mva),
-                        q_max=_scaled(qmax[i], self._mva),
+                        q_min=_scaled(low, self._mva),
+                        q_max=_scaled(high, self._mva),
                     )
                 )
+                if limits is not None:
+                    continue  # it holds no voltage, so it reaches no limit
                 for k, point in enumerate(points):
                     at_upper, at_lower = point.zu[g][i] > _SET, point.zl[g][i] > _SET
                     if at_upper or at_lower:

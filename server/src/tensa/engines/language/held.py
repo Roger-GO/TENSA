@@ -11,7 +11,7 @@ one it was given as it was, so taking an edit back is applying the ones before i
 from __future__ import annotations
 
 import math
-from collections.abc import Container, Iterable, Mapping
+from collections.abc import Container, Iterable, Mapping, Set
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any, cast
@@ -417,7 +417,7 @@ def _add(held: HeldCase, op: AddOp) -> HeldCase:
     record = _record(after, op.model, op.key, ident, params, None)
     if isinstance(record, GeneratorRecord):
         record = with_operation(record, checked_unit_params(op.model, op.params))
-    return _settle(_put(after, record), {_bus_of(record)})
+    return _settle(_put(after, record), held, {_bus_of(record)})
 
 
 def _edit(held: HeldCase, op: EditOp) -> HeldCase:
@@ -444,7 +444,9 @@ def _edit(held: HeldCase, op: EditOp) -> HeldCase:
     after = _put(held, record)
     if isinstance(record, BusRecord):
         return _rebased(after, held, record.number)
-    return _settle(after, {_bus_of(before), _bus_of(record)})
+    # A unit that is given a voltage to hold is to hold it, whatever its bus was before.
+    asked = {_bus_of(record)} if given.get("v0") is not None else set()
+    return _settle(after, held, {_bus_of(before), _bus_of(record)}, asked)
 
 
 def _delete(held: HeldCase, op: DeleteOp) -> HeldCase:
@@ -489,7 +491,7 @@ def _delete(held: HeldCase, op: DeleteOp) -> HeldCase:
     )
     for unit in units:
         after = _rerate(after, held, unit)
-    return _settle(after, buses)
+    return _settle(after, held, buses)
 
 
 # ----- the split of a load -----
@@ -645,17 +647,28 @@ def _ident(
     return str(number)
 
 
-def _settle(held: HeldCase, buses: set[int]) -> HeldCase:
-    """The type of each of ``buses`` by the generators that stand on it now."""
+def _settle(
+    held: HeldCase, before: HeldCase, buses: set[int], asked: Set[int] = frozenset()
+) -> HeldCase:
+    """The type of each of ``buses`` by the generators that stand on it now.
+
+    A bus whose voltage no unit holds stays one, with units that give the reactive power they
+    are set to, until a unit is added to it or, for a bus of ``asked``, is given a voltage.
+    """
     held_by: dict[int, set[str]] = {number: set() for number in buses}
+    came = set(asked)
+    stood = {generator.key: generator.bus for generator in before.document.generators}
     for generator in held.document.generators:
         if generator.bus in held_by:
             held_by[generator.bus].add(held.handles[generator.key][0])
+            if stood.get(generator.key) != generator.bus:
+                came.add(generator.bus)
     changed = []
     for bus in held.document.buses:
         if bus.number in buses and bus.type != "isolated":
             found = held_by[bus.number]
-            kind = "ref" if "Slack" in found else "pv" if found else "pq"
+            free = bus.type == "pq" and bus.number not in came
+            kind = "ref" if "Slack" in found else "pv" if found and not free else "pq"
             if kind != bus.type:
                 bus = bus.model_copy(update={"type": kind})
         changed.append(bus)

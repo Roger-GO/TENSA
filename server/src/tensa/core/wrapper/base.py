@@ -16,6 +16,7 @@ from tensa.core.disturbance import BOLTED_FAULT_PU, DisturbanceSpec
 from tensa.core.edit_log import DeviceRef, Op
 from tensa.core.errors import AndesAppError, NoCaseLoadedError, SetupFailedError
 from tensa.core.klu_pattern import factorise_new_patterns
+from tensa.core.pflow_options import give_fixed_q
 from tensa.core.tds_controllers import ControllerBank
 from tensa.core.unit_data import UnitKey, unit_fact
 from tensa.engines.angle_limits import angle_limits
@@ -304,6 +305,7 @@ class WrapperBase:
         if not ok:
             self._setup_failed = True
             raise SetupFailedError("setup() returned False")
+        give_fixed_q(ss)
 
 
 def changes_the_case[**P, R](

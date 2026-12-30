@@ -35,7 +35,7 @@ def test_a_file_an_engine_writes_is_not_told_of_as_a_raw_file() -> None:
 
 
 def test_what_a_format_leaves_out_is_said_without_a_raw_file_on_the_way() -> None:
-    notes = _of_the_file_written(export_format("veragrid"), _document(), [])
+    notes = _of_the_file_written(export_format("matpower"), _document(), [])
     assert notes == ["The case has parts that are not in the file: dynamic models (GENROU 1)."]
     # A writer that names every loss itself is not repeated.
     assert _of_the_file_written(export_format("pandapower"), _document(), ["its own"]) == ["its own"]

@@ -18,6 +18,7 @@ from tensa.core.wrapper.params import (
     _SHOWN_FIRST,
     _SHUNT_MODEL_NAMES,
 )
+from tensa.engines.language import kinds
 from tests._repo import REPO_ROOT
 
 
@@ -69,7 +70,11 @@ def test_every_model_is_in_one_bucket_of_the_topology() -> None:
     ]
     placed = [name for bucket in buckets for name in bucket]
     assert len(placed) == len(set(placed))
-    assert set(placed) == set(ANDES_MODELS) == set(_PARAMS_BY_MODEL)
+    assert set(placed) == set(ANDES_MODELS)
+    # A kind ANDES has no model for is in the bucket of what it is by its group.
+    beyond = set(_PARAMS_BY_MODEL) - set(ANDES_MODELS)
+    assert set(ANDES_MODELS) < set(_PARAMS_BY_MODEL)
+    assert beyond and all("andes" not in kinds()[name]["engines"] for name in beyond)
     # A motor or a DC node is no part of a generating unit, which is what the diagram
     # draws the controllers with.
     assert {"Motor3", "Node", "BusFreq", "Area", "PLL1"} <= set(_OTHER_MODEL_NAMES)

@@ -108,7 +108,7 @@ class _SnapshotDouble(SnapshotMixin):
         self._redo_log: list[object] = []
         self._client_events: list[object] = []
         self._restored_events: list[object] = []
-        self._held = open_case(CaseDocument(name="ieee14"), {})
+        self._held = open_case(CaseDocument(name="ieee14", base_mva=100.0), {})
         self._setup_failed = False
         self._se_measurements = None
         self.reload_case = Mock()
