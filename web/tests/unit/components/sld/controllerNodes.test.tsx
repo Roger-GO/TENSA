@@ -17,15 +17,16 @@ import {
   type UnitNodeData,
 } from '@/components/sld/graph';
 import type { TopologySummary, TopologyEntry } from '@/api/types';
+import { modelGroup } from '../../helpers/modelGroup';
 
 function bus(idx: number | string): TopologyEntry {
   return { idx, name: `b${idx}`, kind: 'Bus', params: {} };
 }
 function gen(idx: number | string, busIdx: number | string, kind = 'GENROU'): TopologyEntry {
-  return { idx, name: `gen-${idx}`, kind, params: { bus: busIdx } };
+  return { idx, name: `gen-${idx}`, kind, group: modelGroup(kind), params: { bus: busIdx } };
 }
 function ctrl(idx: string, kind: string, params: Record<string, number | string>): TopologyEntry {
-  return { idx, name: `${kind} ${idx}`, kind, params };
+  return { idx, name: `${kind} ${idx}`, kind, group: modelGroup(kind), params };
 }
 
 function makeTopology(opts: Partial<TopologySummary>): TopologySummary {

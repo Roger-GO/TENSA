@@ -75,7 +75,10 @@ export const GeneratorNode = memo(function GeneratorNode({ data, selected }: Nod
   const chainSide = d.unit?.side ?? 'above';
   const glyph = (
     <img
-      src={iconForModel(d.symbolKind ?? d.kind)}
+      src={iconForModel(
+        d.symbolKind ?? d.kind,
+        d.symbolKind === undefined ? d.group : d.symbolGroup,
+      )}
       alt=""
       aria-hidden="true"
       className="h-6 w-6 object-contain"

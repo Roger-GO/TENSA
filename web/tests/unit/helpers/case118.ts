@@ -7,6 +7,7 @@
  * on, for a large system.
  */
 import type { TopologyEntry, TopologySummary } from '@/api/types';
+import { modelGroup } from './modelGroup';
 
 /** The name of each bus, in the order of their numbers (1 to 118). */
 // prettier-ignore
@@ -85,7 +86,7 @@ const entry = (
   kind: string,
   params: TopologyEntry['params'],
   name: string,
-): TopologyEntry => ({ idx, name, kind, params });
+): TopologyEntry => ({ idx, name, kind, group: modelGroup(kind), params });
 
 function branches(transformers: boolean): TopologyEntry[] {
   const out: TopologyEntry[] = [];

@@ -45,6 +45,7 @@ import {
   withHeldValues,
 } from '@/components/elements/elementValues';
 import { subKindForControllerClass } from '@/lib/controllers';
+import { groupOfKind } from '@/lib/modelGroups';
 import type { RouteOverride, SelectedElement } from '@/store/case';
 import { DRAFT_NODE_SIZE, type DraftElement, type KeptRoute } from '@/store/drafts';
 
@@ -81,14 +82,11 @@ export function draftBranchEdgeId(draftId: string): string {
 /** The kinds a draft is drawn as a branch for, once it names both its buses. */
 const BRANCH_KINDS: ReadonlySet<string> = new Set(['Line', 'Transformer2W']);
 
-/** The models whose element is a node of its own on the diagram, with the type of that node. */
-const NODE_TYPE_OF_MODEL: Readonly<Record<string, 'generator' | 'load' | 'shunt'>> = {
-  PV: 'generator',
-  Slack: 'generator',
-  PQ: 'load',
-  Shunt: 'shunt',
-  ShuntTD: 'shunt',
-  ShuntSw: 'shunt',
+/** The groups whose elements are nodes of their own on the diagram, with the type of that node. */
+const NODE_TYPE_OF_GROUP: Readonly<Record<string, 'generator' | 'load' | 'shunt'>> = {
+  StaticGen: 'generator',
+  StaticLoad: 'load',
+  StaticShunt: 'shunt',
 };
 
 /** The entry of the kind a draft is of (`elementKindOf`). */
@@ -241,6 +239,8 @@ export interface DraftRow {
   id: string;
   /** The kind the draft is of: a `value` of `elementKindOf`. */
   kind: string;
+  /** The group of its model, which its symbol goes by (`ElementKindGlyph`). */
+  modelGroup: string | null;
   /** What the draft is called, `PV generator 3`. */
   name: string;
   /** Whether it can be added to the system as it is. */
@@ -261,6 +261,7 @@ export function draftRows(
     return {
       id: draft.id,
       kind: draft.kind,
+      modelGroup: draftModelGroup(draft, schema),
       name: draftName(draft, status),
       ready: status?.ready === true,
       summary: draftSummary(status),
@@ -283,6 +284,14 @@ export function draftCaption(draft: DraftElement, status: DraftStatus | null): s
   const text = String(idx);
   // An idx that already says what it is (`GENROU_2`) stands alone.
   return text.toLowerCase().startsWith(model.toLowerCase()) ? text : `${model} ${text}`;
+}
+
+/** The group of the model a draft is of, or `null` while nothing names it. */
+export function draftModelGroup(
+  draft: Pick<DraftElement, 'kind'>,
+  schema: TopologySchema | null | undefined,
+): string | null {
+  return groupOfKind(draftKind(draft).submitModel, schema);
 }
 
 /** What a draft is connected to on the diagram, from the values it holds. */
@@ -319,6 +328,8 @@ export interface DraftNodeData extends Record<string, unknown> {
   name: string;
   /** The kind it is a draft of: a `value` of `elementKindOf`. */
   kind: string;
+  /** The group of its model, which its symbol goes by. */
+  modelGroup: string | null;
   /** The short name under the symbol. */
   caption: string;
   ready: boolean;
@@ -414,6 +425,7 @@ export function draftGraph(
       idx: draft.id,
       name,
       kind: draft.kind,
+      modelGroup: draftModelGroup(draft, schema),
       caption: draftCaption(draft, status),
       ready: status?.ready === true,
       summary,
@@ -452,40 +464,47 @@ export function draftIdOf(item: { data?: unknown } | null | undefined): string |
 
 /**
  * The id of the node the element a draft was added as is drawn on, for a
- * model that has a node of its own: a bus, a static generator, a load, a
- * shunt. `null` for the others (a line is an edge, a machine joins the
+ * model that has a node of its own by its `group`: a bus, a static generator,
+ * a load, a shunt. `null` for the others (a line is an edge, a machine joins the
  * symbol of its generator, a controller is named on that symbol).
  */
-export function addedNodeId(model: string, idx: string): string | null {
-  if (model === 'Bus') return idx;
-  const type = NODE_TYPE_OF_MODEL[model];
+export function addedNodeId(group: string | null, idx: string): string | null {
+  if (group === 'ACNode') return idx;
+  const type = group === null ? undefined : NODE_TYPE_OF_GROUP[group];
   return type === undefined ? null : `${type}-${idx}`;
 }
 
 /**
  * The element a draft was added as, as the Inspector selects one: by the
- * model it was sent as and the values it was sent with. A line with a tap
+ * model it was sent as, the group of that model and the values it was sent with. A line with a tap
  * or a phase shift is listed with the transformers.
  */
 export function addedElement(
   model: string,
+  group: string | null,
   params: Readonly<Record<string, ParamValue>>,
 ): SelectedElement | null {
   const idx = params.idx === undefined ? '' : String(params.idx);
   if (idx === '') return null;
-  if (model === 'Bus') return { kind: 'bus', idx };
-  if (model === 'Line') {
+  if (group === 'ACNode') return { kind: 'bus', idx };
+  if (group === 'ACLine') {
     const off = (name: string, nominal: number): boolean => {
       const value = params[name];
       return value !== undefined && Math.abs(Number(value) - nominal) > 1e-9;
     };
     return { kind: off('tap', 1) || off('phi', 0) ? 'transformer' : 'line', idx };
   }
-  if (model === 'PV' || model === 'Slack' || model === 'GENROU' || model === 'GENCLS') {
+  if (group === 'StaticGen' || group === 'SynGen') {
     return { kind: 'generator', idx, modelClass: model };
   }
-  if (model === 'PQ' || model === 'ZIP' || model === 'FLoad')
+  if (group === 'StaticLoad' || group === 'DynLoad') {
     return { kind: 'load', idx, modelClass: model };
-  if (model.startsWith('Shunt')) return { kind: 'shunt', idx, modelClass: model };
-  return { kind: 'controller', subKind: subKindForControllerClass(model), modelClass: model, idx };
+  }
+  if (group === 'StaticShunt') return { kind: 'shunt', idx, modelClass: model };
+  return {
+    kind: 'controller',
+    subKind: subKindForControllerClass(model, group),
+    modelClass: model,
+    idx,
+  };
 }

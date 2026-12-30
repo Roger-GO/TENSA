@@ -60,13 +60,14 @@ cases require. ANDES model classes mapped by `manifest.ts`:
 - `Transformer` / `Trafo` / `Trafo2` / `Transformer2W` → `transformer-2w.svg`
 - `Trafo3` / `Transformer3W` → `transformer-3w.svg`
 - `PV` / `Slack` / `SW` → `generator.svg`
-- `GENROU` / `GENCLS` → `generator-syngen.svg`
-- `PQ` / `ZIP` → `load.svg`
 - `Shunt` / `ShuntCap` / `ShuntC` → `shunt-cap.svg`
 - `ShuntL` / `ShuntReactor` → `shunt-reactor.svg`
 - `Ground` → `ground.svg`
 
-Unknown kinds fall back to `bus.svg` (see `iconForModel`).
+A model that is not listed is drawn by its group (`iconOfGroup`): `SynGen` →
+`generator-syngen.svg`, `StaticGen` → `generator.svg`, `StaticLoad` / `DynLoad` /
+`Motor` → `load.svg`, `StaticShunt` → `shunt-cap.svg`. One whose group has no
+symbol falls back to `bus.svg` (see `iconForModel`).
 
 ## Deferred icons
 

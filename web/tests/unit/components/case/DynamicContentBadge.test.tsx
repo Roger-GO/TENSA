@@ -10,6 +10,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { useCaseStore } from '@/store/case';
 import { parseWorkspacePath } from '@/api/types';
 import type { TopologySummary } from '@/api/types';
+import { OTHER_MODELS } from '../../helpers/otherModels';
 import { DynamicContentBadge } from '@/components/case/DynamicContentBadge';
 
 const DYNAMIC: TopologySummary = {
@@ -23,7 +24,7 @@ const DYNAMIC: TopologySummary = {
     { idx: 'EXST1_1', name: 'e', kind: 'EXST1', params: {} },
     { idx: 'EXST1_2', name: 'e', kind: 'EXST1', params: {} },
     { idx: 'TGOV1_1', name: 't', kind: 'TGOV1', params: {} },
-    { idx: 'IEEEST_1', name: 'p', kind: 'IEEEST', params: {} },
+    { idx: 'IEEEST_1', name: 'p', kind: 'IEEEST', group: 'PSS', params: {} },
   ],
 };
 
@@ -92,6 +93,21 @@ describe('<DynamicContentBadge />', () => {
     const badge = screen.getByTestId('dynamic-content-badge');
     expect(badge).toHaveAttribute('data-state', 'dynamic');
     expect(badge.getAttribute('aria-label')).toMatch(/1 synchronous machine/i);
+  });
+
+  it('counts machines, controllers and motors of models that are on no list of common ones', () => {
+    loadCase(OTHER_MODELS);
+    render(<DynamicContentBadge />);
+    const label = screen.getByTestId('dynamic-content-badge').getAttribute('aria-label');
+    expect(label).toMatch(/2 synchronous machines/);
+    expect(label).toMatch(/1 exciter/);
+    expect(label).toMatch(/1 PSS/);
+    expect(label).toMatch(/1 motor/);
+    cleanup();
+    // A motor alone is dynamic: a run has its speed to follow.
+    loadCase({ ...OTHER_MODELS, generators: [], controllers: [], others: [] });
+    render(<DynamicContentBadge />);
+    expect(screen.getByTestId('dynamic-content-badge')).toHaveAttribute('data-state', 'dynamic');
   });
 
   it('compact mode hides the text label but keeps the accessible name', () => {

@@ -169,10 +169,12 @@ describe('<RightInspector />', () => {
     render(withQueryClient(<RightInspector />));
     const button = screen.getByTestId('delete-element-button');
     // The request names the ANDES model of the entry, the text the kind shown.
-    expect(button).toHaveAttribute('aria-label', 'Delete generator G1');
+    expect(button).toHaveAttribute('aria-label', 'Delete generator G1 (PV)');
     expect(button).not.toHaveAttribute('aria-disabled');
     await user.click(button);
-    expect(screen.getByTestId('delete-element-dialog')).toHaveTextContent('Delete generator G1?');
+    expect(screen.getByTestId('delete-element-dialog')).toHaveTextContent(
+      'Delete generator G1 (PV)?',
+    );
   });
 
   it('keeps the delete button in place after a run, greyed out, saying the run has to be reset', async () => {

@@ -48,7 +48,11 @@ let currentTopology: TopologySummary = TOPOLOGY;
 
 vi.mock('@/api/queries', async () => {
   const actual = await vi.importActual<typeof import('@/api/queries')>('@/api/queries');
-  return { ...actual, useCurrentTopology: () => currentTopology };
+  return {
+    ...actual,
+    useCurrentTopology: () => currentTopology,
+    useTopologySchema: () => ({ data: undefined }),
+  };
 });
 
 const onFitView = vi.fn();

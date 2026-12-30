@@ -4,7 +4,7 @@
  * ``v_current <method> amount``.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -13,6 +13,8 @@ import type { ReactNode } from 'react';
 import { AlterSpecForm } from '@/components/disturbance/AlterSpecForm';
 import { blankAlterSpec } from '@/store/disturbance';
 import type { AlterSpec, TopologySummary } from '@/api/types';
+import { useSessionStore } from '@/store/session';
+import { TOPOLOGY_SCHEMA } from '../../helpers/topologySchema';
 
 let MOCK_TOPOLOGY: TopologySummary | null = null;
 let MOCK_ALTER_PARAMS = {
@@ -26,6 +28,7 @@ vi.mock('@/api/queries', async () => {
   return {
     ...actual,
     useCurrentTopology: () => MOCK_TOPOLOGY,
+    useTopologySchema: () => ({ data: TOPOLOGY_SCHEMA }),
     useAlterableParams: (model: string | null) => useAlterableParamsMock(model),
   };
 });
@@ -39,6 +42,7 @@ function withQueryClient(ui: ReactNode) {
 
 beforeEach(() => {
   useAlterableParamsMock.mockClear();
+  useSessionStore.setState({ engine: null });
   MOCK_ALTER_PARAMS = {
     data: { model: 'PQ', params: ['p0', 'q0'] },
     isLoading: false,
@@ -200,9 +204,9 @@ describe('<AlterSpecForm />', () => {
       current = next;
     });
     render(withQueryClient(<AlterSpecForm spec={current} onChange={onChange} />));
-    await user.selectOptions(screen.getByTestId('alter-model'), 'GENROU');
+    await user.selectOptions(screen.getByTestId('alter-model'), 'Shunt');
     expect(onChange).toHaveBeenCalledWith(
-      expect.objectContaining({ model: 'GENROU', dev_idx: '', src: '' }),
+      expect.objectContaining({ model: 'Shunt', dev_idx: '', src: '' }),
     );
   });
 
@@ -218,36 +222,42 @@ describe('<AlterSpecForm />', () => {
     expect(src.querySelector('option')?.textContent).toMatch(/Loading/);
   });
 
-  it('exposes Unit 8 dynamic models (IEEEX1, ESDC2A, IEEEG1, TGOV1, IEEEST, SEXS, REGCA1) in the model picker', () => {
+  it('offers the dynamic models the case has, each with what it is, and no other', () => {
+    MOCK_TOPOLOGY = {
+      ...(MOCK_TOPOLOGY as TopologySummary),
+      loads: [
+        ...(MOCK_TOPOLOGY as TopologySummary).loads,
+        { idx: 'CIM5BL_1', name: 'Pump', kind: 'CIM5BL', group: 'Motor', params: { bus: 1 } },
+      ],
+      controllers: [
+        { idx: 'S1', name: 'S1', kind: 'PSS2A', group: 'PSS', params: { avr: 'E1' } },
+        { idx: 'E1', name: 'E1', kind: 'ESAC6A', group: 'Exciter', params: { syn: 'G1' } },
+      ],
+      others: [{ idx: 'A1', name: 'North', kind: 'Area', group: 'Collection', params: {} }],
+    };
     render(
       withQueryClient(
         <AlterSpecForm spec={{ ...blankAlterSpec(), model: 'PQ' }} onChange={() => {}} />,
       ),
     );
-    const select = screen.getByTestId('alter-model') as HTMLSelectElement;
-    const values = Array.from(select.querySelectorAll('option')).map((o) => o.value);
-    for (const m of ['IEEEX1', 'ESDC2A', 'IEEEG1', 'TGOV1', 'IEEEST', 'SEXS', 'REGCA1']) {
-      expect(values).toContain(m);
-    }
+    const labels = within(screen.getByTestId('alter-model'))
+      .getAllByRole('option')
+      .map((o) => o.textContent);
+    // An area is counted over other devices: a timed change of one does nothing.
+    expect(labels.slice(-3)).toEqual(['CIM5BL (motor)', 'ESAC6A (exciter)', 'PSS2A (PSS)']);
+    expect(labels).not.toContain('SEXS (exciter)');
   });
 
-  it('selecting a dynamic model with no devices in topology disables the device picker with explanation', async () => {
-    const user = userEvent.setup();
-    let current: AlterSpec = { ...blankAlterSpec(), model: 'PQ', dev_idx: 'L1' };
-    const onChange = vi.fn((next: AlterSpec) => {
-      current = next;
-    });
-    const { rerender } = render(
-      withQueryClient(<AlterSpecForm spec={current} onChange={onChange} />),
+  it('keeps the model of a change whose device has gone, and says the case has none', () => {
+    render(
+      withQueryClient(
+        <AlterSpecForm
+          spec={{ ...blankAlterSpec(), model: 'IEEEX1', dev_idx: 'E9' }}
+          onChange={() => {}}
+        />,
+      ),
     );
-    await user.selectOptions(screen.getByTestId('alter-model'), 'IEEEX1');
-    expect(onChange).toHaveBeenCalledWith(
-      expect.objectContaining({ model: 'IEEEX1', dev_idx: '', src: '' }),
-    );
-    // Re-render with the updated spec; topology mock has no IEEEX1 bucket so
-    // devicesForModel returns []; the device picker should disable with an
-    // empty-state placeholder.
-    rerender(withQueryClient(<AlterSpecForm spec={current} onChange={onChange} />));
+    expect(screen.getByTestId('alter-model')).toHaveValue('IEEEX1');
     const dev = screen.getByTestId('alter-dev-idx') as HTMLSelectElement;
     expect(dev).toBeDisabled();
     expect(dev.querySelector('option')?.textContent).toMatch(/No IEEEX1s in topology/);
@@ -280,7 +290,9 @@ describe('<AlterSpecForm />', () => {
   it('Unit 8.1: REGCA1 device picker pulls REGCA1 entries from the controllers bucket', () => {
     MOCK_TOPOLOGY = {
       ...(MOCK_TOPOLOGY as TopologySummary),
-      controllers: [{ idx: 'REGCA_1', name: 'REGCA1_1', kind: 'REGCA1', params: {} }],
+      controllers: [
+        { idx: 'REGCA_1', name: 'REGCA1_1', kind: 'REGCA1', group: 'RenGen', params: {} },
+      ],
     };
     render(
       withQueryClient(
@@ -300,7 +312,7 @@ describe('<AlterSpecForm />', () => {
       ...(MOCK_TOPOLOGY as TopologySummary),
       controllers: [
         { idx: 'ESD1_1', name: 'BESS', kind: 'ESD1', params: {} },
-        { idx: 'REGCA_1', name: 'REGCA1_1', kind: 'REGCA1', params: {} },
+        { idx: 'REGCA_1', name: 'REGCA1_1', kind: 'REGCA1', group: 'RenGen', params: {} },
       ],
     };
     render(
@@ -321,6 +333,25 @@ describe('<AlterSpecForm />', () => {
       .map((o) => o.value)
       .filter((v) => v.length > 0);
     expect(options).toEqual(['ESD1_1']);
+  });
+
+  it('asks for no params of a model the engine lacks, and says that it lacks it', () => {
+    MOCK_TOPOLOGY = {
+      ...(MOCK_TOPOLOGY as TopologySummary),
+      controllers: [{ idx: 'PSS2A_1', name: 'PSS', kind: 'PSS2A', group: 'PSS', params: {} }],
+    };
+    useSessionStore.setState({ engine: 'andes' });
+    render(
+      withQueryClient(
+        <AlterSpecForm spec={{ ...blankAlterSpec(), model: 'PSS2A' }} onChange={() => {}} />,
+      ),
+    );
+    expect(useAlterableParamsMock).toHaveBeenCalledWith(null);
+    expect(useAlterableParamsMock).not.toHaveBeenCalledWith('PSS2A');
+    expect(screen.getByRole('option', { name: 'PSS2A (PSS)' })).toBeDisabled();
+    expect(screen.getByTestId('alter-model-lacked')).toHaveTextContent(
+      'ANDES has no model named PSS2A, so its runs cannot act on it.',
+    );
   });
 
   it('flags missing src as required', async () => {

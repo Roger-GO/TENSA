@@ -15,6 +15,7 @@ import {
   type GeneratingUnit,
   type UnitMemberInfo,
 } from '@/lib/generatingUnits';
+import { groupOf } from '@/lib/modelGroups';
 import { generatorRowKey } from '@/lib/topology';
 import { entryBaseKv, unratedBusIdx } from '@/lib/units';
 import { busVoltageLimits } from './voltage';
@@ -1505,7 +1506,12 @@ export function buildGraph(
     // The row of the PF result this node prints, or null when another
     // node prints it (see `assignUnitRows`).
     const unit = unitOfRoot.get(entry);
-    const pflowIdx = unit ? (unitRows.get(unit) ?? null) : String(entry.idx);
+    // The power flow has no row for a motor that stands for a load.
+    const pflowIdx = unit
+      ? (unitRows.get(unit) ?? null)
+      : groupOf(entry) === 'Motor'
+        ? null
+        : String(entry.idx);
     // A unit of more than one model says so on its symbol. Its chain is
     // drawn out when the layout says so for a unit on this bus.
     const members = device.members !== undefined && device.members.length > 1 ? device.members : [];
@@ -1530,10 +1536,15 @@ export function buildGraph(
         idx: String(entry.idx),
         name: entry.name,
         kind: entry.kind,
+        group: groupOf(entry),
         parentBus: parentIdx,
         pflowIdx,
         ...(members.length > 0
-          ? { unit: { members, expanded }, symbolKind: machine?.kind ?? entry.kind }
+          ? {
+              unit: { members, expanded },
+              symbolKind: machine?.kind ?? entry.kind,
+              symbolGroup: machine?.group ?? groupOf(entry),
+            }
           : {}),
       },
     } satisfies Node);
@@ -1894,6 +1905,7 @@ function appendControllerNodes(
         idx,
         name: entry.name,
         kind: entry.kind,
+        group: groupOf(entry),
         subKind,
         orphan: !parent,
         connectorDx,

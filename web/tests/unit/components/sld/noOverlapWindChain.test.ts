@@ -21,6 +21,7 @@ import type { ElkNode } from 'elkjs/lib/elk-api';
 import type { TopologyEntry, TopologySummary } from '@/api/types';
 import { bothWays, opened, tidied } from '../../helpers/diagramStates';
 import { IEEE14 } from '../../helpers/exampleCases';
+import { modelGroup } from '../../helpers/modelGroup';
 
 vi.mock('@/components/sld/elkClient', async () => {
   const { default: ELK } = await import('elkjs/lib/elk.bundled.js');
@@ -29,7 +30,7 @@ vi.mock('@/components/sld/elkClient', async () => {
 });
 
 function ctrl(idx: string, kind: string, params: Record<string, number | string>): TopologyEntry {
-  return { idx, name: `${kind} ${idx}`, kind, params };
+  return { idx, name: `${kind} ${idx}`, kind, group: modelGroup(kind), params };
 }
 
 /** IEEE 14 with a wind turbine's chain on `bus`, whose converter names a generator that is not there. */

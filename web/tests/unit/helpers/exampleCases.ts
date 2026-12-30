@@ -5,6 +5,7 @@
  * what places and routes a diagram (no electrical parameters).
  */
 import type { TopologyEntry, TopologySummary } from '@/api/types';
+import { modelGroup } from './modelGroup';
 
 type Idx = number | string;
 
@@ -13,7 +14,7 @@ const entry = (
   kind: string,
   params: TopologyEntry['params'],
   name = String(idx),
-): TopologyEntry => ({ idx, name, kind, params });
+): TopologyEntry => ({ idx, name, kind, group: modelGroup(kind), params });
 
 const branches = (pairs: readonly [Idx, Idx][], firstNumber: number): TopologyEntry[] =>
   pairs.map(([bus1, bus2], i) => entry(`Line_${firstNumber + i}`, 'Line', { bus1, bus2 }));

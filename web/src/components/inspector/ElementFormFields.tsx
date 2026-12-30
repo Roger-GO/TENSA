@@ -22,7 +22,15 @@ import type { SelectedElement } from '@/store/case';
 import { findTopologyEntry, isUndrawnGroup } from '@/lib/topology';
 import { announceEdit } from '@/lib/announceEdit';
 import { cn } from '@/lib/cn';
+import {
+  CONSTANTS_PARAM,
+  CONSTANTS_TEXT,
+  enginesInFull,
+  kindInfoOf,
+  type KindInfo,
+} from '@/lib/kindEngines';
 import { useDepsChanged } from '@/lib/useDepsChanged';
+import { useEngineLacks } from '@/lib/useEngineLacks';
 import { entryBaseKv, formatDisplayed, unratedBusIdx, voltageDisplay } from '@/lib/units';
 import { branchBaseEquivalent, systemBaseEquivalent } from '@/components/elements/elementHelp';
 import { busRatedVoltage } from '@/components/elements/elementValues';
@@ -283,6 +291,8 @@ interface PropertiesBodyProps {
   streamingLock: boolean;
   /** Per-field metadata from the topology schema; falls back to read-only when missing. */
   paramMetas: Map<string, TopologyParamMeta>;
+  /** What the schema says of the model, or `null` for one it does not list. */
+  kindInfo: KindInfo | null;
   /** Per-param clone-vs-original diff pairs (Unit 23), keyed by param name. */
   diffByParam: Map<string, CloneDiffPair>;
   /** A bus's solved voltage and where it stands against its limits, after a power flow. */
@@ -302,6 +312,7 @@ function PropertiesBody({
   cloneEditable,
   streamingLock,
   paramMetas,
+  kindInfo,
   diffByParam,
   busReading,
   branchReading,
@@ -370,6 +381,14 @@ function PropertiesBody({
       <dd className="text-foreground truncate text-xs">{entry.name}</dd>
       <dt className="text-muted-foreground font-mono text-xs">kind</dt>
       <dd className="text-foreground font-mono text-xs">{entry.kind}</dd>
+      {kindInfo === null ? null : (
+        <>
+          <dt className="text-muted-foreground font-mono text-xs">engines</dt>
+          <dd data-testid="inspector-engines" className="text-foreground text-xs leading-snug">
+            {enginesInFull(kindInfo)}
+          </dd>
+        </>
+      )}
       {busReading !== null ? (
         <>
           <dt className="text-muted-foreground font-mono text-xs">voltage</dt>
@@ -412,11 +431,32 @@ function PropertiesBody({
       ) : null}
       {entries.length === 0 ? (
         <p className="text-muted-foreground col-span-2 mt-2 text-xs">
-          No additional parameters reported by ANDES.
+          The case holds no other parameters of it.
         </p>
       ) : (
         entries.map(([key, value]) => {
           const meta = paramMetas.get(key);
+          if (key === CONSTANTS_PARAM && meta === undefined) {
+            return (
+              <div key={key} className="contents">
+                <dt className="text-muted-foreground font-mono text-xs">{key}</dt>
+                <dd className="flex flex-col gap-1 text-xs">
+                  <span
+                    data-testid="inspector-constants"
+                    className="text-foreground font-mono break-words"
+                  >
+                    {String(value)}
+                  </span>
+                  <span
+                    data-testid="inspector-constants-note"
+                    className="text-muted-foreground leading-snug"
+                  >
+                    {CONSTANTS_TEXT}
+                  </span>
+                </dd>
+              </div>
+            );
+          }
           const isIdentifierField = isIdentifierParam(key, meta);
           // Clone-edit path (Unit 22): whitelisted controller params become
           // editable inputs that commit via the clone-on-write endpoint. The
@@ -604,8 +644,13 @@ export function ElementFormFields({ className }: ElementFormFieldsProps) {
   // non-empty (model, idx). For controllers the model is the ANDES class; for
   // static elements there is no clone editing, so we pass nulls (disabled).
   // A device the diagram does not draw (a motor) is selected as a controller is,
-  // and changed as a bus is: Edit mode's copy of the case is not for it.
-  const isController = selectedElement?.kind === 'controller' && !isUndrawnGroup(entry?.group);
+  // and changed as a bus is: Edit mode's copy of the case is not for it. Neither
+  // is it for a model the engine has none of, which the server refuses there.
+  const engineLacks = useEngineLacks();
+  const isController =
+    selectedElement?.kind === 'controller' &&
+    !isUndrawnGroup(entry?.group) &&
+    !(entry !== null && engineLacks(entry.kind));
   const diffModel = isController && entry ? entry.kind : null;
   const diffIdx = isController && entry ? String(entry.idx) : null;
   const cloneDiff = useCloneDiff(diffModel, diffIdx);
@@ -705,6 +750,7 @@ export function ElementFormFields({ className }: ElementFormFieldsProps) {
         cloneEditable={cloneEditable}
         streamingLock={tdsStreaming}
         paramMetas={paramMetas}
+        kindInfo={entry === null ? null : kindInfoOf(entry.kind, schema.data)}
         diffByParam={diffByParam}
         busReading={busReading}
         branchReading={branchReading}

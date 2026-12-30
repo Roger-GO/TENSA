@@ -2004,11 +2004,15 @@ function SldCanvasInner({
       }
       // Controllers carry a sub-kind on the `'controller'` SelectedElement
       // variant (Unit 18). Prefer the sub-kind already stamped on the node
-      // by buildGraph; fall back to re-deriving from the model class.
+      // by buildGraph; fall back to the group of the model.
       if (rawKind === 'controller') {
-        const cd = node.data as { kind?: string; subKind?: ControllerSubKind };
+        const cd = node.data as {
+          kind?: string;
+          group?: string | null;
+          subKind?: ControllerSubKind;
+        };
         const modelClass = cd.kind ?? '';
-        const subKind = cd.subKind ?? subKindForControllerClass(modelClass);
+        const subKind = cd.subKind ?? subKindForControllerClass(modelClass, cd.group);
         setSelectedElement({ kind: 'controller', subKind, modelClass, idx: String(idx) });
         setSelectedNodeId(node.id, from);
         return;

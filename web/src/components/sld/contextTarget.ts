@@ -53,6 +53,7 @@ interface NodeData {
   idx?: string;
   name?: string;
   kind?: string;
+  group?: string | null;
   subKind?: ControllerSubKind;
   unit?: { expanded?: boolean };
 }
@@ -99,7 +100,7 @@ export function contextTargetFromNode(node: Pick<Node, 'id' | 'type' | 'data'>):
       return { kind: 'device', element: { kind: node.type, idx }, name, nodeId: node.id };
     case 'controller': {
       const modelClass = data.kind ?? '';
-      const subKind = data.subKind ?? subKindForControllerClass(modelClass);
+      const subKind = data.subKind ?? subKindForControllerClass(modelClass, data.group);
       return {
         kind: 'device',
         element: { kind: 'controller', subKind, modelClass, idx },

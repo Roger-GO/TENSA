@@ -6,6 +6,7 @@
  * layout, the router and the overlap checker are held to it as to the 118-bus case.
  */
 import type { TopologyEntry, TopologySummary } from '@/api/types';
+import { modelGroup } from './modelGroup';
 
 /** The name of each bus, in the order of their numbers (1 to 179). Several buses share a name. */
 // prettier-ignore
@@ -156,7 +157,7 @@ const entry = (
   kind: string,
   params: TopologyEntry['params'],
   name = String(idx),
-): TopologyEntry => ({ idx, name, kind, params });
+): TopologyEntry => ({ idx, name, kind, group: modelGroup(kind), params });
 
 const branchEntries = (from: number, to: number): TopologyEntry[] => {
   const out: TopologyEntry[] = [];

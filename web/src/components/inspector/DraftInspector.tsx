@@ -11,6 +11,7 @@ import {
   addedNodeId,
   draftDefaults,
   draftKind,
+  draftModelGroup,
   draftName,
   draftReservedIdxs,
   draftStatus,
@@ -115,7 +116,11 @@ export function DraftInspector({ draft, caseKey, className }: DraftInspectorProp
       className="border-border bg-background flex items-center gap-2 border-b px-3 py-2.5"
     >
       <span className="text-primary flex shrink-0">
-        <ElementKindGlyph kind={draft.kind} className="h-4 w-4" />
+        <ElementKindGlyph
+          kind={draft.kind}
+          modelGroup={draftModelGroup(draft, schema.data)}
+          className="h-4 w-4"
+        />
       </span>
       <span
         className={cn(
@@ -161,6 +166,7 @@ export function DraftInspector({ draft, caseKey, className }: DraftInspectorProp
   }
 
   const model = kind.submitModel;
+  const group = draftModelGroup(draft, schema.data);
   // What the form opens with besides the next free idx, as the Add element
   // panel has it: sent with the add where the form left the field empty.
   const defaults = draftDefaults(kind, topology?.base_mva ?? null);
@@ -177,20 +183,20 @@ export function DraftInspector({ draft, caseKey, className }: DraftInspectorProp
       {
         onSuccess: () => {
           const idx = String(finalParams.idx ?? '');
-          const nodeId = addedNodeId(model, idx);
+          const nodeId = addedNodeId(group, idx);
           const drafts = useDraftsStore.getState();
           // The element takes the place its draft stood in, and the draft goes.
           if (nodeId !== null) drafts.place(nodeId, middle);
           drafts.remove(caseKey, draft.id);
           deselectDraft(draft.id);
-          const element = addedElement(model, finalParams);
+          const element = addedElement(model, group, finalParams);
           if (element !== null) {
             useCaseStore.getState().setSelectedElement(element);
             if (nodeId !== null) useSldStore.getState().setSelectedNodeId(nodeId, 'diagram');
           }
           toast.success(`Added to the system: ${name}`, {
             description: `It is an element of the system now, selected in the Properties tab. ${
-              isUndrawnGroup(schema.data?.kinds?.[model]?.group) ? `${UNDRAWN_TEXT} ` : ''
+              isUndrawnGroup(group) ? `${UNDRAWN_TEXT} ` : ''
             }${UNDO} takes the add back.`,
           });
         },

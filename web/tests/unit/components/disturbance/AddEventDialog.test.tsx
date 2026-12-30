@@ -19,6 +19,7 @@ vi.mock('@/api/queries', async () => {
   return {
     ...actual,
     useCurrentTopology: () => MOCK_TOPOLOGY,
+    useTopologySchema: () => ({ data: undefined }),
     useAlterableParams: () => ({ data: { model: '', params: [] }, isLoading: false }),
   };
 });

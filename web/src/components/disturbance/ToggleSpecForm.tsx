@@ -2,17 +2,20 @@ import { useEffect, useMemo } from 'react';
 import type { ToggleSpec } from '@/api/types';
 import { useCurrentTopology } from '@/api/queries';
 import { cn } from '@/lib/cn';
+import { lackedText } from '@/lib/kindEngines';
+import { isMachine, isStaticGenerator } from '@/lib/modelGroups';
 import { devicesOfModel } from '@/lib/topology';
-import { withModelsOfCase } from './caseModels';
+import { useEngineLacks } from '@/lib/useEngineLacks';
+import { useSessionStore } from '@/store/session';
+import { withModelsOfCase, type ModelOption } from './caseModels';
 import { useNumberText } from './useNumberText';
 
 /**
  * ToggleSpecForm — fields for the substrate's ``ToggleSpec`` shape (see
  * ``server/src/tensa/core/disturbance.py``):
  *
- * - ``model``: ANDES model class name (Line, GENROU, GENCLS, PV, Slack,
- *   PQ, ZIP, Shunt). The picker lists the usual ones and every other model
- *   the open case has a device of.
+ * - ``model``: the name of the model. The picker lists the parts of the network
+ *   and every other model the open case has a device of.
  * - ``dev_idx``: ANDES idx of the device. Filtered from the active
  *   topology by the chosen ``model``.
  * - ``t``: time the toggle fires (seconds, must be ≥ 0).
@@ -21,24 +24,14 @@ import { useNumberText } from './useNumberText';
  * uses ``dev_idx``. This form follows the substrate.
  */
 
-const TOGGLEABLE_MODELS: ReadonlyArray<{ value: string; label: string }> = [
+/** The parts of the network, which are offered whatever the case holds. */
+const NETWORK_MODELS: ReadonlyArray<{ value: string; label: string }> = [
   { value: 'Line', label: 'Line' },
   { value: 'PV', label: 'PV generator' },
   { value: 'Slack', label: 'Slack generator' },
-  { value: 'GENROU', label: 'GENROU (synchronous)' },
-  { value: 'GENCLS', label: 'GENCLS (classic)' },
   { value: 'PQ', label: 'PQ load' },
   { value: 'ZIP', label: 'ZIP load' },
   { value: 'Shunt', label: 'Shunt' },
-  // The dynamic models a study changes most. The others of the case follow.
-  { value: 'IEEEX1', label: 'IEEEX1 (DC type-1 exciter)' },
-  { value: 'ESDC2A', label: 'ESDC2A (PSS/E exciter)' },
-  { value: 'SEXS', label: 'SEXS (simplified exciter)' },
-  { value: 'IEEEG1', label: 'IEEEG1 (steam governor)' },
-  { value: 'TGOV1', label: 'TGOV1 (single-lag governor)' },
-  { value: 'IEEEST', label: 'IEEEST (PSS)' },
-  { value: 'REGCA1', label: 'REGCA1 (renewable converter)' },
-  { value: 'ESD1', label: 'ESD1 (battery)' },
 ];
 
 export interface ToggleSpecFormProps {
@@ -66,18 +59,22 @@ function devicesForModel(
   return devicesOfModel(topology, model).map((e) => ({ idx: String(e.idx), name: e.name }));
 }
 
-const GENERATOR_MODELS: ReadonlySet<string> = new Set(['PV', 'Slack', 'GENROU', 'GENCLS']);
-
-/** The models of `TOGGLEABLE_MODELS` the allowed targets keep, in list order. */
+/** The models a toggle can name: all of them, or the ones the engine's targets keep. */
 function modelsForTargets(
   targets: ReadonlySet<'branch' | 'generator'> | undefined,
   topology: ReturnType<typeof useCurrentTopology>,
-): ReadonlyArray<{ value: string; label: string }> {
-  if (targets === undefined) return withModelsOfCase(TOGGLEABLE_MODELS, topology);
-  return TOGGLEABLE_MODELS.filter((m) =>
-    m.value === 'Line'
-      ? targets.has('branch')
-      : GENERATOR_MODELS.has(m.value) && targets.has('generator'),
+  current: string,
+): ReadonlyArray<ModelOption> {
+  if (targets === undefined) return withModelsOfCase(NETWORK_MODELS, topology, { current });
+  const branches = targets.has('branch');
+  const generators = targets.has('generator');
+  return withModelsOfCase(
+    NETWORK_MODELS.filter((m) => {
+      if (m.value === 'Line') return branches;
+      return isStaticGenerator({ kind: m.value }) && generators;
+    }),
+    topology,
+    { keep: (entry) => generators && (isMachine(entry) || isStaticGenerator(entry)), current },
   );
 }
 
@@ -89,11 +86,20 @@ export function ToggleSpecForm({
   className,
 }: ToggleSpecFormProps) {
   const topology = useCurrentTopology();
+  const engine = useSessionStore((s) => s.engine);
+  const engineLacks = useEngineLacks();
   const devices = useMemo(() => devicesForModel(topology, spec.model), [topology, spec.model]);
   const [tText, setTText] = useNumberText(spec.t);
   const models = useMemo(
-    () => modelsForTargets(allowedTargets, topology),
-    [allowedTargets, topology],
+    () => modelsForTargets(allowedTargets, topology, spec.model),
+    [allowedTargets, topology, spec.model],
+  );
+  // Said of the models the case has a device of: of the others there is nothing to pick.
+  const lacked = lackedText(
+    engine,
+    models
+      .map((m) => m.value)
+      .filter((model) => engineLacks(model) && devicesForModel(topology, model).length > 0),
   );
 
   const errors = useMemo(() => {
@@ -135,11 +141,16 @@ export function ToggleSpecForm({
           className="bg-background border-border h-7 rounded border px-2 text-xs"
         >
           {models.map((m) => (
-            <option key={m.value} value={m.value}>
+            <option key={m.value} value={m.value} disabled={engineLacks(m.value)}>
               {m.label}
             </option>
           ))}
         </select>
+        {lacked !== null ? (
+          <p data-testid="toggle-model-lacked" className="text-muted-foreground text-[10px]">
+            {lacked}
+          </p>
+        ) : null}
       </div>
 
       <div className="flex flex-col gap-1">

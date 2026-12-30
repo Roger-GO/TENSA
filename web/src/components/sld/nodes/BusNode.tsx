@@ -40,6 +40,8 @@ export interface SldNodeData extends Record<string, unknown> {
   idx: string;
   name: string;
   kind: string;
+  /** The group of the model, which says what the element is. Stamped by `buildGraph`. */
+  group?: string | null;
   voltage?: number;
   angle?: number;
   /**
@@ -53,8 +55,7 @@ export interface SldNodeData extends Record<string, unknown> {
   /**
    * Generator / load nodes: the key of this device's row in the PF
    * result maps, or `null` when another node prints that row. A generating
-   * unit reads the row of its static generator. A dynamic machine (GENROU /
-   * GENCLS) that is drawn on its own reads the row of the static generator
+   * unit reads the row of its static generator. A machine that is drawn on its own reads the row of the static generator
    * it names in `gen`, since it has none of its own, unless the node of
    * that generator prints it. Absent: read the row under the node's own
    * idx. Stamped by `buildGraph`.
@@ -133,6 +134,8 @@ export interface SldNodeData extends Record<string, unknown> {
    * Stamped by `buildGraph`.
    */
   symbolKind?: string;
+  /** The group of `symbolKind`. */
+  symbolGroup?: string | null;
 }
 
 const SIDES: Array<{ side: Side; position: Position }> = [

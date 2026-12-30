@@ -163,7 +163,9 @@ describe('every model the server lists', () => {
     for (const kind of all) {
       expect(values(searchElementKinds(kind.value, all)), kind.value).toContain(kind.value);
     }
-    expect(values(searchElementKinds('pss', all))).toEqual(['IEEEST', 'ST2CUT']);
+    const stabilisers = searchElementKinds('pss', all);
+    expect(values(stabilisers)).toEqual(expect.arrayContaining(['IEEEST', 'ST2CUT', 'PSS2A']));
+    expect(new Set(stabilisers.map((k) => k.group)).size).toBe(1);
     expect(values(searchElementKinds('pitch', all))).toContain('WTPTA1');
   });
 

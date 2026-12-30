@@ -207,7 +207,7 @@ export function GeneratorsGrid({ className }: GeneratorsGridProps) {
       const idx = String(gen.idx);
       const kind = gen.kind;
       // The PF result has a row per static generator (PV, Slack) only. A
-      // dynamic machine (GENROU, GENCLS) reads the row of the static
+      // synchronous machine reads the row of the static
       // generator it names, so both of the pair show the same output.
       const output = outputs?.[generatorRowKey(gen)];
       const p = finiteOrNull(output?.p);

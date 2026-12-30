@@ -21,6 +21,7 @@ import { useSessionStore } from '@/store/session';
 import { useSldStore } from '@/store/sld';
 import { captureDownloads, exportAs, type DownloadCapture } from '../../helpers/downloads';
 import { makeGridQueryClient, renderWithQuery as render } from '../../helpers/gridQuery';
+import { OTHER_MODELS } from '../../helpers/otherModels';
 import { TOPOLOGY_SCHEMA } from '../../helpers/topologySchema';
 
 const client = vi.hoisted(() => ({
@@ -104,7 +105,7 @@ const TOPOLOGY: TopologySummary = {
     { idx: 'T1', name: 'T1', kind: 'TGOV1', params: { syn: 'G1', R: 0.05, T1: 0.5 } },
     { idx: 'T2', name: 'T2', kind: 'IEEEG1', params: { syn: 'G2', K: 20, T1: 0.1 } },
     // A stabiliser belongs to no table here.
-    { idx: 'P1', name: 'P1', kind: 'IEEEST', params: { avr: 'E1', KS: 1 } },
+    { idx: 'P1', name: 'P1', kind: 'IEEEST', group: 'PSS', params: { avr: 'E1', KS: 1 } },
   ],
 };
 
@@ -614,6 +615,46 @@ describe('<OtherModelsGrid />', () => {
     expect(chips.map((c) => c.textContent)).toEqual(['IEEEST 1', 'Motor5 1', 'Area 1']);
     await user.click(screen.getByTestId('other-models-grid-model-Motor5'));
     expect(cell('other-models', 'Motor5-M1', 'Sn')).toHaveTextContent('5');
+  });
+
+  it('holds the models no list of common ones has, each in the table of what it is', async () => {
+    const user = userEvent.setup();
+    mockTopology = OTHER_MODELS;
+    const models = (group: string) =>
+      within(screen.getByRole('group', { name: group }))
+        .getAllByRole('button')
+        .map((c) => c.textContent);
+    render(<MachinesGrid />);
+    expect(models('Model')).toEqual(['GENSAL 1', 'CGEN1 1']);
+    expect(cell('machines', 'GENSAL-Hydro 1', 'H')).toHaveTextContent('4');
+    cleanup();
+    render(<OtherModelsGrid />);
+    // The motor stands for a load, and is here as well for the constants it has.
+    expect([...models('Model')].sort()).toEqual([
+      'CIM5BL 1',
+      'MAXEX1 1',
+      'PSS2A 1',
+      'WT3G1 1',
+      'WT3T1 1',
+    ]);
+    await user.click(screen.getByTestId('other-models-grid-model-CIM5BL'));
+    await user.click(screen.getByTestId('other-models-grid-row-CIM5BL-M1'));
+    expect(useCaseStore.getState().selectedElement).toEqual({
+      kind: 'load',
+      idx: 'M1',
+      modelClass: 'CIM5BL',
+    });
+  });
+
+  it('writes a model the engine lacks to the case itself, whatever the mode', async () => {
+    const user = userEvent.setup();
+    mockTopology = OTHER_MODELS;
+    useSessionStore.setState({ engine: 'andes' });
+    useCaseStore.setState({ editMode: 'edit' });
+    render(<ExcitersGrid />);
+    await typeInto(user, cell('exciters', 'ESAC6A-E1', 'Ka'), '400');
+    expect(puts()).toEqual([['/sessions/s1/elements/ESAC6A/E1', { params: { Ka: 400 } }]]);
+    useSessionStore.setState({ engine: null });
   });
 
   it('selects a motor by its model, and writes to the case itself', async () => {

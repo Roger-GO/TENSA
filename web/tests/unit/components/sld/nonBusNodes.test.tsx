@@ -8,6 +8,7 @@
  * that pass through its row. Transformers stay as edges (TransformerEdge) —
  * these tests cover that they don't accidentally emit a node.
  */
+import { modelGroup } from '../../helpers/modelGroup';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   branchColumns,
@@ -608,7 +609,13 @@ describe('buildGraph — minimap size hints', () => {
       // and a PMU on the bus, so a controller badge node is emitted.
       controllers: [
         { idx: 'AVR1', name: 'avr-1', kind: 'EXST1', params: { syn: 'GEN_1' } },
-        { idx: 'PMU_1', name: 'pmu-1', kind: 'PMU', params: { bus: 1 } },
+        {
+          idx: 'PMU_1',
+          name: 'pmu-1',
+          kind: 'PMU',
+          group: 'PhasorMeasurement',
+          params: { bus: 1 },
+        },
       ],
     });
     const { nodes } = buildGraph(topology, { '1': { x: 0, y: 100 } });
@@ -651,7 +658,15 @@ describe('buildGraph — minimap size hints', () => {
     const topology = makeTopology({
       buses: [bus(1)],
       generators: [gen('GEN_1', 1)],
-      controllers: [{ idx: 'PMU_1', name: 'pmu-1', kind: 'PMU', params: { bus: 1 } }],
+      controllers: [
+        {
+          idx: 'PMU_1',
+          name: 'pmu-1',
+          kind: 'PMU',
+          group: 'PhasorMeasurement',
+          params: { bus: 1 },
+        },
+      ],
     });
     const { nodes } = buildGraph(topology, { '1': { x: 0, y: 100 } });
     const ctrl = nodes.find((n) => n.type === 'controller') as SizedNode | undefined;
@@ -673,6 +688,7 @@ describe('deviceBoxSize', () => {
 describe('unitBoxSize', () => {
   const member = (kind: string, role: UnitMemberInfo['role']): UnitMemberInfo => ({
     kind,
+    group: modelGroup(kind),
     idx: `${kind}_1`,
     name: `${kind}_1`,
     role,
@@ -717,6 +733,7 @@ describe('unitChips', () => {
   const members = (n: number): UnitMemberInfo[] =>
     Array.from({ length: n + 1 }, (_, i) => ({
       kind: i === 0 ? 'PV' : `M${i}`,
+      group: i === 0 ? 'StaticGen' : null,
       idx: String(i),
       name: String(i),
       role: i === 0 ? ('generator' as const) : ('other' as const),
@@ -744,7 +761,15 @@ describe('the place of a control chain that is drawn out', () => {
     idx: string,
     role: UnitMemberInfo['role'],
     depth: number,
-  ): UnitMemberInfo => ({ kind, idx, name: idx, role, nodeId: `${kind}-${idx}`, depth });
+  ): UnitMemberInfo => ({
+    kind,
+    group: modelGroup(kind),
+    idx,
+    name: idx,
+    role,
+    nodeId: `${kind}-${idx}`,
+    depth,
+  });
   const members = [
     member('PV', '2', 'generator', 0),
     member('GENROU', 'GENROU_2', 'machine', 1),

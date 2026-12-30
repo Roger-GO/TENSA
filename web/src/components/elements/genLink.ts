@@ -1,9 +1,10 @@
 import type { TopologyEntry, TopologySummary } from '@/api/types';
+import { isStaticGenerator } from '@/lib/modelGroups';
 
 /**
  * The `bus` and `gen` of a device that takes over a static generator.
  *
- * A machine (GENROU, GENCLS) and a battery (ESD1) each name the PV or Slack
+ * A synchronous machine, a converter and a battery each name the PV or Slack
  * generator they replace when a time-domain run starts (`gen`) and the bus they
  * are on (`bus`), which has to be that generator's bus. The schema lists the two
  * as unrelated dropdowns, so the form showed fourteen buses with nothing to say
@@ -22,8 +23,6 @@ export interface StaticGenerator {
   /** Each dynamic device that already takes it over, as `deviceLabel` names it. */
   takenBy: readonly string[];
 }
-
-const STATIC_KINDS: ReadonlySet<string> = new Set(['PV', 'Slack']);
 
 function paramText(entry: TopologyEntry, name: string): string | null {
   const value = entry.params?.[name];
@@ -47,21 +46,19 @@ export function staticGenerators(topology: TopologySummary | null): StaticGenera
   // A machine is listed with the generators and a battery or a converter with
   // the controllers; each names its static generator as `gen`.
   const dynamic = [
-    ...generators.filter((g) => !STATIC_KINDS.has(g.kind)),
+    ...generators.filter((g) => !isStaticGenerator(g)),
     ...(topology.controllers ?? []),
   ];
-  return generators
-    .filter((g) => STATIC_KINDS.has(g.kind))
-    .map((g) => {
-      const idx = String(g.idx);
-      return {
-        idx,
-        kind: g.kind,
-        name: g.name,
-        bus: paramText(g, 'bus'),
-        takenBy: dynamic.filter((d) => paramText(d, 'gen') === idx).map(deviceLabel),
-      };
-    });
+  return generators.filter(isStaticGenerator).map((g) => {
+    const idx = String(g.idx);
+    return {
+      idx,
+      kind: g.kind,
+      name: g.name,
+      bus: paramText(g, 'bus'),
+      takenBy: dynamic.filter((d) => paramText(d, 'gen') === idx).map(deviceLabel),
+    };
+  });
 }
 
 /** "PV 2", "PV_B": how a static generator is named in a sentence. */

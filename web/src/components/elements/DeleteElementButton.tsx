@@ -11,7 +11,6 @@ import { useDeleteElement } from '@/api/queries';
 import { ProblemDetailsError } from '@/api/client';
 import { useSessionStore } from '@/store/session';
 import { useCaseStore } from '@/store/case';
-import type { StaticElementKind } from '@/store/case';
 import {
   deletedElementKey,
   disturbanceSummary,
@@ -25,10 +24,12 @@ import type {
   DeletedDisturbance,
   DeleteElementResponse,
   TopologyEntry,
+  TopologySummary,
 } from '@/api/types';
 import { cn } from '@/lib/cn';
 import { describeError } from '@/lib/describeError';
 import { toast } from '@/lib/toast';
+import { selectionOf } from '@/lib/topology';
 import { UNDO } from '@/lib/undoWording';
 
 /**
@@ -72,25 +73,6 @@ function isDeleteBlockedResponse(body: unknown): body is DeleteBlockedResponse {
   if (body === null || typeof body !== 'object') return false;
   const obj = body as Record<string, unknown>;
   return Array.isArray(obj.dependents) && typeof obj.total === 'number';
-}
-
-/**
- * Map an ANDES model class name onto the inspector's kind taxonomy. Returns
- * only the static kinds: a dependent of another model (a controller, an
- * area) is listed without a link.
- */
-function modelToInspectorKind(model: string): StaticElementKind | null {
-  const m = model.toLowerCase();
-  if (m === 'bus') return 'bus';
-  if (m === 'line') return 'line';
-  if (m === 'transformer' || m.startsWith('xfmr') || m.startsWith('trans')) return 'transformer';
-  // PV / Slack / GENROU / GENCLS all map to "generator" in the SLD.
-  if (m === 'generator' || m === 'pv' || m === 'slack' || m.startsWith('gen')) {
-    return 'generator';
-  }
-  if (m === 'load' || m === 'pq' || m === 'zip') return 'load';
-  if (m === 'shunt' || m.startsWith('shunt')) return 'shunt';
-  return null;
 }
 
 /** "1 element", "3 elements". */
@@ -140,6 +122,17 @@ function timelineOnly(
   );
 }
 
+/**
+ * What the dialog calls the element: "bus 1", "generator 2 (GENCLS)". A static
+ * generator and the machine on it are both a generator and often share an idx,
+ * so the model is named too, unless the word for the element says it (a
+ * transformer is a `Line` to ANDES, which would only confuse).
+ */
+function elementTitle(kind: string, idx: string, model: string): string {
+  const plain = model === 'Line' || model.toLowerCase() === kind.toLowerCase();
+  return plain ? `${kind} ${idx}` : `${kind} ${idx} (${model})`;
+}
+
 export interface DeleteElementButtonProps {
   /** ANDES model class name (e.g., "Bus", "Line", "PV"). */
   model: string;
@@ -169,6 +162,7 @@ export function DeleteElementButton({
   className,
 }: DeleteElementButtonProps) {
   const sessionId = useSessionStore((s) => s.sessionId);
+  const topology = useCaseStore((s) => s.topology);
   const setSelectedElement = useCaseStore((s) => s.setSelectedElement);
   const setPendingDependents = useCaseStore((s) => s.setPendingDependents);
   const clearPendingDependents = useCaseStore((s) => s.clearPendingDependents);
@@ -256,12 +250,10 @@ export function DeleteElementButton({
 
   const onDependentClick = useCallback(
     (entry: TopologyEntry) => {
-      // Map the ANDES model on the entry back into the inspector taxonomy.
-      // If the mapping fails (an exotic model class we don't know about),
-      // skip the navigation — falling back to the empty inspector with no
-      // hint would confuse the user worse than leaving the dialog open.
-      const targetKind = modelToInspectorKind(entry.kind);
-      if (targetKind === null) return;
+      // One the topology does not list has nothing to show in the Inspector:
+      // its row is no button (below).
+      const target = selectionOf(entry, topology);
+      if (target === null) return;
       // Push the *remaining* dependents (everything except the one the
       // user just navigated to) into ``case.pendingDependents`` so the
       // SLD canvas can highlight them with a warning ring. The clicked
@@ -277,11 +269,11 @@ export function DeleteElementButton({
           clearPendingDependents();
         }
       }
-      setSelectedElement({ kind: targetKind, idx: String(entry.idx), modelClass: entry.kind });
+      setSelectedElement(target);
       setOpen(false);
       reset();
     },
-    [mode, setSelectedElement, setPendingDependents, clearPendingDependents, reset],
+    [mode, topology, setSelectedElement, setPendingDependents, clearPendingDependents, reset],
   );
 
   return (
@@ -291,7 +283,7 @@ export function DeleteElementButton({
         onClick={() => {
           if (disabledReason === undefined) setOpen(true);
         }}
-        aria-label={`Delete ${kind} ${idx}`}
+        aria-label={`Delete ${elementTitle(kind, idx, model)}`}
         // aria-disabled, not disabled: the button stays reachable, so the reason
         // can be read by hovering it or tabbing to it.
         aria-disabled={disabledReason === undefined ? undefined : true}
@@ -334,6 +326,7 @@ export function DeleteElementButton({
             kind={kind}
             idx={idx}
             timeline={timeline}
+            topology={topology}
             isPending={deleteMutation.isPending}
             onSubmit={submit}
             onCancel={() => handleOpenChange(false)}
@@ -370,6 +363,7 @@ interface DialogBodyProps {
   kind: string;
   idx: string;
   timeline: readonly DisturbanceLocal[];
+  topology: TopologySummary | null;
   isPending: boolean;
   onSubmit: (cascade: boolean) => void;
   onCancel: () => void;
@@ -387,6 +381,7 @@ function DeleteDialogBody({
   kind,
   idx,
   timeline,
+  topology,
   isPending,
   onSubmit,
   onCancel,
@@ -417,9 +412,7 @@ function DeleteDialogBody({
     const disturbanceCount = listedTotal + local.length;
     return (
       <>
-        <DialogTitle>
-          Delete {kind} {idx} with what depends on it?
-        </DialogTitle>
+        <DialogTitle>Delete {elementTitle(kind, idx, model)} with what depends on it?</DialogTitle>
         <DialogDescription className="mt-2">
           It cannot be deleted alone.{' '}
           {total > 0
@@ -442,7 +435,7 @@ function DeleteDialogBody({
               );
               return (
                 <li key={`${entry.kind}-${String(entry.idx)}`}>
-                  {modelToInspectorKind(entry.kind) === null ? (
+                  {selectionOf(entry, topology) === null ? (
                     <div
                       data-testid={`delete-dependent-${entry.kind}-${String(entry.idx)}`}
                       className={LIST_ROW}
@@ -538,9 +531,7 @@ function DeleteDialogBody({
   const local = disturbancesActingOn(timeline, [{ model, idx }]);
   return (
     <>
-      <DialogTitle>
-        Delete {kind} {idx}?
-      </DialogTitle>
+      <DialogTitle>Delete {elementTitle(kind, idx, model)}?</DialogTitle>
       <DialogDescription className="mt-2">{UNDO} brings it back.</DialogDescription>
       {local.length > 0 ? (
         <div className="mt-3" data-testid="delete-timeline-warning">

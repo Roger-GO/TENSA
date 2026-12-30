@@ -8,8 +8,8 @@ import { DevicePorts } from './DevicePorts';
 import { DeviceValueLabel } from './DeviceValueLabel';
 
 /**
- * Load node. Renders the IEC 60617 load glyph; covers PQ and ZIP load
- * models per the icon manifest. Placed south of its bus by default; the
+ * Load node. Renders the IEC 60617 load glyph; covers every
+ * load, a motor that stands for one included. Placed south of its bus by default; the
  * stub edge leaves from the port on the face that points at the bus
  * (`DevicePorts`) and lands on a tap of the bar. After a converged PF it
  * carries its P / Q readout (`DeviceValueLabel`).
@@ -35,7 +35,7 @@ export const LoadNode = memo(function LoadNode({ data, selected }: NodeProps) {
     >
       <DevicePorts />
       <img
-        src={iconForModel(d.kind)}
+        src={iconForModel(d.kind, d.group ?? 'StaticLoad')}
         alt=""
         aria-hidden="true"
         className="h-6 w-6 object-contain"

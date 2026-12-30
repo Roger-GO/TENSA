@@ -802,7 +802,15 @@ describe('a generating unit and a controller on a figure', () => {
   it('draws the badge of a controller that stands on its own, with its tether, unless they are left off', async () => {
     const diagram = await opened({
       ...WSCC9,
-      controllers: [{ idx: 'PMU_1', name: 'PMU_1', kind: 'PMU', params: { bus: 5 } }],
+      controllers: [
+        {
+          idx: 'PMU_1',
+          name: 'PMU_1',
+          kind: 'PMU',
+          group: 'PhasorMeasurement',
+          params: { bus: 5 },
+        },
+      ],
     });
     const badge = diagram.nodes.find((n) => n.type === 'controller')!;
     expect(badge).toBeDefined();

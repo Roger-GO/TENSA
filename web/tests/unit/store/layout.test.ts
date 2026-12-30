@@ -27,6 +27,7 @@ describe('layout defaults and tab lists', () => {
       'machines',
       'exciters',
       'governors',
+      'others',
     ]);
     expect(RESULTS_TABS).toEqual([
       'plot',

@@ -201,6 +201,8 @@ function titleCase(kind: SelectedElement['kind']): string {
  */
 function headerKindLabel(selected: SelectedElement, group?: string | null): string {
   if (selected.kind === 'controller') return deviceLabel(selected.subKind, group);
+  // A motor the case lists with its loads is drawn as a load, and is a motor.
+  if (selected.kind === 'load' && group === 'Motor') return deviceLabel('other', group);
   return titleCase(selected.kind);
 }
 

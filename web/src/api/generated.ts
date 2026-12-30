@@ -10547,6 +10547,16 @@ export interface components {
              * @description One or two lines on the model, from ANDES.
              */
             info?: string | null;
+            /**
+             * Engines
+             * @description The engines that have this model. ``null`` for an element of the network, which every engine has.
+             */
+            engines?: string[] | null;
+            /**
+             * Andes Runs It As
+             * @description The model ANDES runs in its place, with its usual values, where ANDES has none of this name. ``null`` where it has the model, or leaves the element out.
+             */
+            andes_runs_it_as?: string | null;
         };
         /**
          * TopologyParamMeta

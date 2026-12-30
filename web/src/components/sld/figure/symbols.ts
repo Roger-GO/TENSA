@@ -128,9 +128,9 @@ const FILE_BY_URL = new Map<string, string>([
 
 const parsed = new Map<string, FigureSymbol>();
 
-/** The symbol the diagram draws for the ANDES model `model` (`iconForModel`). */
-export function symbolForModel(model: string): FigureSymbol {
-  const url = iconForModel(model);
+/** The symbol the diagram draws for the model `model` of `group` (`iconForModel`). */
+export function symbolForModel(model: string, group?: string | null): FigureSymbol {
+  const url = iconForModel(model, group);
   let symbol = parsed.get(url);
   if (symbol === undefined) {
     symbol = parseSymbol(FILE_BY_URL.get(url) ?? busSvg);

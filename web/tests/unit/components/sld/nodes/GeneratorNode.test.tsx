@@ -17,6 +17,7 @@ vi.mock('@xyflow/react', () => ({
     selector({ transform: [0, 0, 1] }),
 }));
 
+import { modelGroup } from '../../../helpers/modelGroup';
 import { GeneratorNode } from '@/components/sld/nodes/GeneratorNode';
 import { iconForModel } from '@/icons/iec60617/manifest';
 import type { ChainSide } from '@/components/sld/graph';
@@ -33,7 +34,7 @@ function member(
 ): UnitMemberInfo {
   const nodeId =
     role === 'generator' || role === 'machine' ? `generator-${idx}` : `controller-${kind}-${idx}`;
-  return { kind, idx, name: idx, role, nodeId, depth };
+  return { kind, group: modelGroup(kind), idx, name: idx, role, nodeId, depth };
 }
 
 /** kundur_full's shape: Slack 1 and GENROU 1 numbered alike, a governor, an exciter and its PSS. */

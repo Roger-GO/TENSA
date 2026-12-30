@@ -27,6 +27,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/cn';
+import { lackedText } from '@/lib/kindEngines';
+import { useEngineLacks } from '@/lib/useEngineLacks';
 import { Input } from '@/components/ui/Input';
 import { ExportMenu } from '@/components/export/ExportMenu';
 import { useExportCaseName } from '@/components/export/useExportCaseName';
@@ -139,6 +141,8 @@ export function EigSweepSetup({ className }: EigSweepProps) {
   const sessionId = useSessionStore((s) => s.sessionId);
   const sweepRun = useEigSweepRun();
   const topology = useCurrentTopology();
+  const engine = useSessionStore((s) => s.engine);
+  const engineLacks = useEngineLacks();
 
   const [model, setModel] = useState<string | null>(null);
   const [idx, setIdx] = useState<string | null>(null);
@@ -152,6 +156,7 @@ export function EigSweepSetup({ className }: EigSweepProps) {
 
   const modelDevices = useMemo(() => modelDevicesOf(topology), [topology]);
   const models = useMemo(() => [...modelDevices.keys()].sort(), [modelDevices]);
+  const lacked = lackedText(engine, models.filter(engineLacks));
   const devices = model !== null ? (modelDevices.get(model) ?? []) : [];
   const alterable = useAlterableParams(model);
   const params = alterable.data?.params ?? [];
@@ -212,6 +217,14 @@ export function EigSweepSetup({ className }: EigSweepProps) {
         The eigenvalues at each of a range of values of one parameter of one device, each value
         solved on a system of its own. The case itself is not changed.
       </p>
+      {lacked !== null ? (
+        <p
+          data-testid="eig-sweep-model-lacked"
+          className="text-muted-foreground mt-1 text-[10px] leading-snug"
+        >
+          {lacked}
+        </p>
+      ) : null}
 
       <div className="mt-2 grid grid-cols-3 gap-2">
         <Field id="eig-sweep-model" label="model" error={modelError}>
@@ -226,7 +239,7 @@ export function EigSweepSetup({ className }: EigSweepProps) {
           >
             <option value="">Choose a model</option>
             {models.map((m) => (
-              <option key={m} value={m}>
+              <option key={m} value={m} disabled={engineLacks(m)}>
                 {m}
               </option>
             ))}
