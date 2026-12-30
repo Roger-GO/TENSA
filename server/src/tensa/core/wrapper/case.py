@@ -513,6 +513,19 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
                     f"a .{format} file has no place for them. Save as .m to keep them"
                 )
 
+            if format != "raw" and self._file_units:
+                # Only a MATPOWER file has these, and ANDES has no place for them.
+                from tensa.engines.andes.case_doc import build_case_document
+                from tensa.engines.angle_limits import limited_branches
+
+                limited = limited_branches(build_case_document(cast("Wrapper", self)))
+                if limited:
+                    named = "1 branch" if len(limited) == 1 else f"{len(limited)} branches"
+                    notes.append(
+                        f"the limits of the angle across {named} of the case are "
+                        "not in it. Export the case as MATPOWER to keep them"
+                    )
+
             # Validate the artifact BEFORE exposing it. A 0-byte or truncated
             # write must never become a "saved case".
             if not tmp_path.exists() or tmp_path.stat().st_size == 0:

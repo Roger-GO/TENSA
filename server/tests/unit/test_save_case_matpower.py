@@ -167,3 +167,21 @@ def test_an_unknown_format_is_still_refused(tmp_path: Path) -> None:
     with pytest.raises(ElementValidationError, match="xlsx, json, raw, m"):
         w.save_case("matpower", str(tmp_path / "x.m"))  # type: ignore[arg-type]
     assert not (tmp_path / "x.m").exists()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("format", ["m", "xlsx", "json"])
+def test_a_save_says_that_the_angle_limits_are_left_out(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, format: str
+) -> None:
+    source = Path(__file__).parents[1] / "published" / "cases" / "angle2.m"
+    text = source.read_text(encoding="utf-8")
+    for name, content, said in (("limited", text, True), ("free", text.replace("-30\t30;", "-360\t360;"), False)):
+        case = tmp_path / f"{name}.m"
+        case.write_text(content, encoding="utf-8")
+        w = Wrapper()
+        w.load_case(case)
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="tensa.notice"):
+            w.save_case(format, str(tmp_path / f"{name}_out.{format}"))
+        assert any("limits of the angle across 1 branch of" in r.getMessage() for r in caplog.records) is said
