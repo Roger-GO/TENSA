@@ -1,0 +1,373 @@
+"""The dynamic data of a case document as PSS/E ``.dyr`` records, and records read into it.
+
+PSS/E's dynamic file is what Sienna, VeraGrid and ANDES can all read, so it is how a case
+reaches them and how one saved by another program comes in. The layout of each record is in the
+catalogue (``psse`` of a kind), so nothing here names a model and no engine is imported.
+
+A record begins with the number of a bus and the id of a unit on it, which stand for the
+machine, the exciter or the converter of that unit. It has no place for whether the element is
+in service, and none for the base of a machine, its resistance or the voltages of its
+transformer: those go in the ``.raw`` file beside it (``tensa.engines.doc_raw``).
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from tensa.engines.case_doc import CaseDocument, DeviceRecord, LineRecord, TransformerRecord
+from tensa.engines.file_numbers import numbered_for_files
+from tensa.engines.language import kinds, references
+
+#: How a saturation is switched off by the ANDES names of its params. In a record the same
+#: numbers are a saturation; there it is switched off with zeros.
+_SATURATION_OFF: tuple[tuple[tuple[str, ...], tuple[float, ...]], ...] = (
+    (("S10", "S12"), (0.0, 1.0)),
+    (("E1", "SE1", "E2", "SE2"), (0.0, 0.0, 1.0, 1.0)),
+)
+#: A kind PSS/E does not have, written as one with the same parameters, and what differs.
+_WRITTEN_AS = {
+    "TGOV1N": ("TGOV1", "its reference is summed before the droop there and after it here"),
+}
+#: The params a record leaves to the ``.raw`` file, or takes from the unit it is on.
+_IN_THE_RAW = frozenset({"Sn", "Vn", "ra", "xs", "fn", "Tn"})
+
+
+@dataclass
+class WrittenRecords:
+    """A dynamic file and what could not be put in it."""
+
+    text: str
+    written: list[str] = field(default_factory=list)
+    left_out: dict[str, str] = field(default_factory=dict)
+    notes: list[str] = field(default_factory=list)
+
+
+@dataclass
+class ReadRecords:
+    """The elements of a dynamic file, and the records that could not be read."""
+
+    devices: list[DeviceRecord] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
+
+
+def _token(value: Any) -> str:
+    """One value, so that reading it gives the same number."""
+    if isinstance(value, str):
+        return f"'{value.replace(chr(39), ' ')}'"
+    number = float(value)
+    if not math.isfinite(number):
+        return "0"
+    return str(int(number)) if number == int(number) and abs(number) < 1e15 else repr(number)
+
+
+def _lines(tokens: list[str]) -> str:
+    """A record on lines under a hundred characters, the last with its slash."""
+    lines = [""]
+    for token in tokens:
+        if len(lines[-1]) + len(token) > 90:
+            lines.append("")
+        lines[-1] = f"{lines[-1]} {token}" if lines[-1] else token
+    return "\n".join(lines) + " /\n"
+
+
+def _is_reference_to_bus(kind: str, param: str) -> bool:
+    return references(kind).get(param, {}).get("to") in ("Bus", "ACNode", "ACTopology")
+
+
+def _branches(document: CaseDocument) -> dict[tuple[int, int, str], str]:
+    """The key of each branch by its two buses and its circuit."""
+    branches: list[LineRecord | TransformerRecord] = [*document.lines, *document.transformers]
+    return {(item.from_bus, item.to_bus, item.ckt.strip()): item.key for item in branches}
+
+
+def write_records(document: CaseDocument, taken: Callable[[str], bool] | None = None) -> WrittenRecords:
+    """The dynamic elements of ``document`` as the text of a ``.dyr`` file.
+
+    ``taken`` says which kinds the program the file is for can read; the others are left out
+    and named, as is an element PSS/E has no record for, and one that acts on an element left
+    out: the record would name a unit on which there is nothing for it.
+    """
+    document = numbered_for_files(document)
+    devices = {record.key: record for record in document.devices}
+    units = {unit.key: (unit.bus, unit.id) for unit in document.generators}
+    buses = {bus.key: bus.number for bus in document.buses}
+    branches = {key: ends for ends, key in _branches(document).items()}
+    done = WrittenRecords("")
+
+    def place_of(key: str, seen: frozenset[str] = frozenset()) -> tuple[int, str] | None:
+        """The bus and the unit a device is on, along what it is connected to."""
+        if key in units:
+            return units[key]
+        if key not in devices or key in seen:
+            return None
+        named = devices[key].refs
+        own = references(devices[key].kind)
+        # The unit first: a remote bus is also a reference, and says nothing of where it is.
+        for param in own:
+            if (
+                isinstance(named.get(param), str)
+                and not _is_reference_to_bus(devices[key].kind, param)
+                and (found := place_of(str(named[param]), seen | {key})) is not None
+            ):
+                return found
+        bus = named.get("bus")
+        if isinstance(bus, str) and bus in buses:
+            return buses[bus], str(devices[key].params.get("id", "1"))
+        return None
+
+    def lacking(key: str, seen: frozenset[str] = frozenset()) -> str:
+        """Why a device cannot be written, or an empty text."""
+        record = devices[key]
+        name = _WRITTEN_AS.get(record.kind, (record.kind, ""))[0]
+        if "psse" not in kinds().get(name, {}):
+            return f"PSS/E has no record for {record.kind}"
+        if taken is not None and not taken(name):
+            return f"{name} is not read"
+        for param, item in references(record.kind).items():
+            other = record.refs.get(param)
+            if (
+                item.get("required")
+                and isinstance(other, str)
+                and other in devices.keys() - seen
+                and lacking(other, seen | {key})
+            ):
+                return f"it acts on {other}, which is left out"
+        return ""
+
+    parts: list[str] = []
+    for record in document.devices:
+        name, difference = _WRITTEN_AS.get(record.kind, (record.kind, ""))
+        layout = kinds().get(name, {}).get("psse")
+        if reason := lacking(record.key):
+            done.left_out[record.key] = reason
+            continue
+        place = place_of(record.key)
+        if place is None:
+            done.left_out[record.key] = "it is on no unit and no bus of the case"
+            continue
+        if layout is None and record.values is None:
+            done.left_out[record.key] = "its constants are not given"
+            continue
+        off = {
+            param
+            for names, values in _SATURATION_OFF
+            if tuple(record.params.get(item) for item in names) == values
+            for param in names
+        }
+        values: list[Any] = []
+        missing: list[str] = []
+        for item in layout or ():
+            if isinstance(item, str):
+                value: Any = record.params.get(item, kinds()[name]["params"][item]["default"])
+                if value is None:
+                    missing.append(item)
+                    value = 0
+                if item in off or (item == "VCL" and float(value) < 0):
+                    # A lower voltage threshold no voltage is under is none, which is a zero there.
+                    value = 0
+            elif "param" in item:
+                value = record.params.get(item["param"], kinds()[name]["params"][item["param"]]["default"])
+                value = float(value or 0) * item["times"]
+            elif "bus" in item:
+                value = buses.get(str(record.refs.get(item["bus"])), 0)
+            elif "unit" in item:
+                other = place_of(str(record.refs.get(item["unit"])))
+                value = 0 if other is None else _id(other[1]) if item["take"] == "id" else other[0]
+            else:
+                ends = branches.get(str(record.refs.get(item["branch"])))
+                value = ("0" if item["end"] == "circuit" else 0) if ends is None else (
+                    ends[("from", "to", "circuit").index(item["end"])]
+                )
+            values.append(value)
+        if missing:
+            done.notes.append(f"{record.key}: {', '.join(missing)} of {name} is not given and is written as 0")
+        if difference:
+            done.notes.append(f"{record.key}: {record.kind} is written as {name}; {difference}")
+        if not record.in_service and name not in _MACHINES:
+            done.notes.append(f"{record.key} is out of service, which the record cannot say")
+        parts.append(
+            _lines([_token(place[0]), f"'{name}'", _token(_id(place[1])), *map(_token, values or record.values or [])])
+        )
+        done.written.append(record.key)
+    done.text = "".join(parts)
+    return done
+
+
+def _id(value: str) -> int | str:
+    """The id of a unit as a record has it: a number where it is one, its text otherwise."""
+    return int(value) if value.isdigit() and str(int(value)) == value else value
+
+
+_MACHINES = frozenset(
+    name for name, kind in kinds().items() if kind["group"] in ("SynGen", "RenGen", "DG")
+)
+
+
+def split_records(text: str) -> list[list[str]]:
+    """The tokens of each record of a ``.dyr`` file, quotes taken off.
+
+    A record goes on to its slash, over as many lines as it takes. What is on the line after
+    the slash is a remark, and so is a line that begins with ``//`` or ``@!``.
+    """
+    records: list[list[str]] = []
+    pending: list[str] = []
+    for line in text.splitlines():
+        if line.lstrip().startswith(("//", "@!")):
+            continue
+        token, quote, ended = "", "", False
+        started = False
+        for char in line:
+            if quote:
+                if char == quote:
+                    quote = ""
+                else:
+                    token += char
+                continue
+            if char in "'\"":
+                quote, started = char, True
+            elif char == "/":
+                ended = True
+                break
+            elif char.isspace() or char == ",":
+                if token or started:
+                    pending.append(token.strip())
+                token, started = "", False
+            else:
+                token += char
+        if token or started:
+            pending.append(token.strip())
+        if ended:
+            if pending:
+                records.append(pending)
+            pending = []
+    if pending:
+        records.append(pending)
+    return records
+
+
+def _value(token: str) -> float | int | str:
+    try:
+        return int(token)
+    except ValueError:
+        pass
+    try:
+        return float(token.upper().replace("D", "E"))
+    except ValueError:
+        return token
+
+
+def read_records(text: str, document: CaseDocument, key_for: Callable[[str, str], str]) -> ReadRecords:
+    """The elements of the ``.dyr`` file ``text`` on the units of ``document``.
+
+    ``key_for`` gives a new key for a kind on the unit (or bus) with a key. Every record is
+    accounted for: read, or named among the problems with the reason.
+    """
+    found = ReadRecords()
+    units = {(unit.bus, unit.id.strip()): unit for unit in document.generators}
+    buses = {bus.number: bus.key for bus in document.buses}
+    branches = _branches(document)
+    on_unit: dict[tuple[int, str], dict[str, str]] = {}
+    waiting: list[tuple[str, tuple[int, str], DeviceRecord, list[tuple[str, tuple[int, str]]]]] = []
+    for tokens in split_records(text):
+        label = " ".join(tokens[:3])
+        if len(tokens) < 3 or not tokens[0].lstrip("-").isdigit():
+            found.problems.append(f"{label}: this is not a record of a dynamic file")
+            continue
+        number, name, unit_id = int(tokens[0]), tokens[1].upper(), tokens[2].strip()
+        place = (number, unit_id)
+        kind = kinds().get(name)
+        if kind is None or "psse" not in kind:
+            found.problems.append(f"{label}: TENSA does not know this record")
+            continue
+        if number not in buses:
+            found.problems.append(f"{label}: the case has no bus {number}")
+            continue
+        given = [_value(token) for token in tokens[3:]]
+        record = DeviceRecord(key="", kind=name)
+        later: list[tuple[str, tuple[int, str]]] = []
+        layout = kind["psse"]
+        if layout is None:
+            record.values = list(given)
+        else:
+            if len(given) != len(layout):
+                found.problems.append(
+                    f"{label}: the record has {len(given)} values and {name} has {len(layout)}"
+                )
+            other_unit: dict[str, Any] = {}
+            ends: dict[str, Any] = {}
+            for item, value in zip(layout, given, strict=False):
+                if isinstance(item, str):
+                    record.params[item] = value
+                elif "param" in item:
+                    if isinstance(value, str):
+                        found.problems.append(f"{label}: {value!r} is not a number")
+                    else:
+                        record.params[item["param"]] = value / item["times"]
+                elif "bus" in item:
+                    if value and value in buses:
+                        record.refs[item["bus"]] = buses[int(value)]
+                    elif value:
+                        found.problems.append(f"{label}: the case has no bus {value}")
+                elif "unit" in item:
+                    other_unit[item["take"]] = value
+                else:
+                    ends[item["end"]] = value
+            if other_unit.get("bus"):
+                later.append(("syn2", (int(other_unit["bus"]), str(other_unit.get("id", "1")))))
+            if ends.get("from"):
+                asked = (int(ends["from"]), int(ends["to"]), str(ends.get("circuit", "1")).strip())
+                branch = branches.get(asked) or branches.get((asked[1], asked[0], asked[2]))
+                if branch is None:
+                    found.problems.append(f"{label}: the case has no branch {asked[0]}-{asked[1]}, circuit {asked[2]}")
+                else:
+                    record.refs["line"] = branch
+        unit = units.get(place)
+        if unit is not None and kind["group"] in ("SynGen", "RenGen"):
+            record.in_service = unit.in_service
+            if "Sn" in kind["params"]:
+                record.params |= {
+                    own: value
+                    for own, value in (("Sn", unit.mbase_mva), ("ra", unit.r_source_pu))
+                    if value is not None and own in kind["params"]
+                }
+        elif unit is None and "bus" in references(name):
+            record.params["id"] = unit_id
+        record.key = key_for(name, unit.key if unit is not None else buses[number])
+        on_unit.setdefault(place, {}).setdefault(str(kind["group"]), record.key)
+        waiting.append((label, place, record, later))
+    # What a record is connected to can come after it in the file.
+    for label, place, record, later in waiting:
+        own = references(record.kind)
+        for param, item in own.items():
+            if param in record.refs or not item.get("required"):
+                continue
+            target = item.get("to")
+            if _is_reference_to_bus(record.kind, param):
+                record.refs[param] = buses[place[0]]
+            elif target == "StaticGen" and place in units:
+                record.refs[param] = units[place].key
+            elif target in on_unit.get(place, {}):
+                record.refs[param] = on_unit[place][str(target)]
+            else:
+                found.problems.append(f"{label}: there is no {_IN_WORDS.get(str(target), target)} for it at {place[0]}")
+        for param, other in later:
+            key = on_unit.get(other, {}).get("SynGen")
+            if key is None:
+                found.problems.append(f"{label}: there is no machine {other[1]} at bus {other[0]}")
+            else:
+                record.refs[param] = key
+        found.devices.append(record)
+    return found
+
+
+_IN_WORDS: Mapping[str, str] = {
+    "StaticGen": "generator", "SynGen": "machine", "Exciter": "exciter", "RenGen": "converter",
+    "RenExciter": "electrical control", "RenGovernor": "drive train",
+    "RenAerodynamics": "aerodynamic model", "RenPitch": "pitch control",
+}  # fmt: skip
+
+
+__all__ = ["ReadRecords", "WrittenRecords", "read_records", "split_records", "write_records"]

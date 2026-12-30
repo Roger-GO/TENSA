@@ -1,7 +1,7 @@
 """The columns of PSS/E ``.dyr`` records that ANDES reads in an order of its own.
 
 ANDES 2.0.0's PSS/E reader names the columns of each ``.dyr`` model by the
-``inputs`` list of its ``andes/io/psse-dyr.yaml``. For two exciters that list is
+``inputs`` list of its ``andes/io/psse-dyr.yaml``. For four exciters that list is
 not the order PSS/E writes the record in, so every value after the first few
 lands on another parameter:
 
@@ -15,8 +15,19 @@ lands on another parameter:
   TB TC1 TB1 KA TA VAMAX VAMIN VRMAX VRMIN KC KF TF KLR ILR``; ANDES reads
   ``TB TC TB1 TC1 VAMAX VAMIN KA TA ILR KLR VRMAX VRMIN KF TF KC`` after
   ``VIMIN``.
+- ``IEEET3``: PSS/E writes ``TE KF TF KP KI VBMAX KE`` after ``VRMIN``; ANDES
+  reads ``VBMAX KE TE KF TF KP KI``.
+- ``AC8B``: after ``TR``, the gains and the limits of the PID, PSS/E writes ``KA
+  TA VRMAX VRMIN KC KD KE TE VFEMAX VEMIN`` and the saturation; ANDES reads
+  ``VRMAX VRMIN VFEMAX VEMIN TA KA TE KC KD KE``.
 
-The PSS/E order is the one PowerSystems.jl reads (``psse_dynamic_mapping.yaml``),
+The last two are not in PowerSystems. Their order is VeraGrid's. For ``IEEET3`` it is
+also the order of PowerWorld's table of the model and of the ranges in NEPLAN's, though
+NEPLAN's own table lists the parameters as ANDES does. For ``AC8B`` the end of the record
+agrees with PowerWorld's table and the regulator with NEPLAN's ranges; no source seen has
+the whole record.
+
+The order of the first two is the one PowerSystems.jl reads (``psse_dynamic_mapping.yaml``),
 whose benchmarks reproduce PSS/E's own results. Decision 25 of
 ``design/multiengine/decisions.md`` holds the case file as the reference for
 what a system is: where an engine's reader departs from the file, its adapter
@@ -61,6 +72,13 @@ logger = logging.getLogger(NOTICE_LOGGER)
 # after the bus number and the machine id. ``UELc`` and ``VOSc`` are where
 # ANDES keeps ESST1A's two flags (its yaml maps ``UEL`` and ``VOS`` to them).
 PSSE_COLUMNS: Final[dict[str, tuple[str, ...]]] = {
+    "IEEET3": (
+        "TR", "KA", "TA", "VRMAX", "VRMIN", "TE", "KF", "TF", "KP", "KI", "VBMAX", "KE",
+    ),
+    "AC8B": (
+        "TR", "kP", "kI", "kD", "Td", "VPMAX", "VPMIN", "KA", "TA", "VRMAX", "VRMIN",
+        "KC", "KD", "KE", "TE", "VFEMAX", "VEMIN", "E1", "SE1", "E2", "SE2",
+    ),
     "ESAC1A": (
         "TR", "TB", "TC", "KA", "TA", "VAMAX", "VAMIN", "TE", "KF", "TF",
         "KC", "KD", "KE", "E1", "SE1", "E2", "SE2", "VRMAX", "VRMIN",

@@ -41,6 +41,12 @@ def _bus_type(bus: BusRecord) -> int:
     return {"pq": 1, "pv": 2, "ref": 3, "isolated": 4}[bus.type]
 
 
+def _ratings(branch: LineRecord | TransformerRecord) -> list[str]:
+    """The normal and the two emergency ratings. One that is not given is the normal one."""
+    a = branch.rate_a_mva
+    return [_number(rate if rate is not None else a) for rate in (a, branch.rate_b_mva, branch.rate_c_mva)]
+
+
 def _transformer_lines(
     transformer: TransformerRecord,
     buses: dict[int, BusRecord],
@@ -62,7 +68,6 @@ def _transformer_lines(
     vn_from = (transformer.vn_from_kv or from_bus.vn_kv) if from_bus.vn_kv else 1.0
     vn_to = (transformer.vn_to_kv or to_bus.vn_kv) if to_bus.vn_kv else 1.0
     tap = 1.0 if transformer.tap is None else transformer.tap
-    rating = _number(transformer.rate_a_mva)
     on_bus_voltage = (vn_from / (from_bus.vn_kv or vn_from)) ** 2
     return [
         ", ".join(
@@ -95,9 +100,7 @@ def _transformer_lines(
                 repr(tap * vn_from),
                 "0.0",
                 _number(transformer.shift_deg),
-                rating,
-                rating,
-                rating,
+                *_ratings(transformer),
             ]
         ),
         ", ".join([repr(vn_to), "0.0"]),
@@ -177,11 +180,10 @@ def _branch_line(
     r_pu: float | None,
     x_pu: float,
     b_pu: float | None,
-    rate_a_mva: float | None,
+    ratings: list[str],
     in_service: bool,
 ) -> str:
     """One branch record, per unit on the system base."""
-    rating = _number(rate_a_mva)
     return ", ".join(
         [
             str(ends[0]),
@@ -190,9 +192,7 @@ def _branch_line(
             _number(r_pu),
             repr(x_pu),
             _number(b_pu),
-            rating,
-            rating,
-            rating,
+            *ratings,
             "0.0",
             "0.0",
             "0.0",
@@ -218,7 +218,7 @@ def _generator_line(generator: GeneratorRecord, base_mva: float) -> str:
             _number(generator.q_max_mvar, 9999.0),
             _number(generator.q_min_mvar, -9999.0),
             _number(generator.v_set_pu, 1.0),
-            "0",
+            str(generator.regulated_bus or 0),
             repr(generator.mbase_mva if generator.mbase_mva is not None else base_mva),
             _number(generator.r_source_pu),
             _number(generator.x_source_pu, 1.0),
@@ -399,7 +399,7 @@ def write_raw_document(
                 line.r_pu,
                 line.x_pu,
                 line.b_pu,
-                line.rate_a_mva,
+                _ratings(line),
                 line.in_service,
             )
         )
@@ -414,7 +414,7 @@ def write_raw_document(
                     (transformer.r_pu or 0.0) * scale,
                     transformer.x_pu * scale,
                     (transformer.b_pu or 0.0) / scale,
-                    transformer.rate_a_mva,
+                    _ratings(transformer),
                     transformer.in_service,
                 )
             )

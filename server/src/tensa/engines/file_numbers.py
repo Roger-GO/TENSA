@@ -41,7 +41,10 @@ def numbered_for_files(document: CaseDocument) -> CaseDocument:
 
     def on_bus(record: Any) -> Any:
         ident = device_id(record.key, record.bus, record.id)
-        return record.model_copy(update={"bus": numbers[record.bus], "id": ident})
+        update: dict[str, Any] = {"bus": numbers[record.bus], "id": ident}
+        if getattr(record, "regulated_bus", None) is not None:
+            update["regulated_bus"] = numbers[record.regulated_bus]
+        return record.model_copy(update=update)
 
     def between(record: Any) -> Any:
         ends = {"from_bus": numbers[record.from_bus], "to_bus": numbers[record.to_bus]}

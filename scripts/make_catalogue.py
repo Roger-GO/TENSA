@@ -83,7 +83,10 @@ def andes_kinds() -> dict[str, dict[str, Any]]:
 
 
 def psse_records() -> dict[str, list[str]]:
-    """The constants of each PSS/E record in their order, as VeraGrid's two tables name them."""
+    """The values of each PSS/E record in their order, as VeraGrid's two tables name them.
+
+    Its integers (the flags and the buses it names, ICONs to PSS/E) come before its constants.
+    """
     import VeraGridEngine
 
     folder = Path(VeraGridEngine.__file__).parent / "IO/raw/versioned/base"
@@ -104,7 +107,74 @@ def psse_records() -> dict[str, list[str]]:
                 if isinstance(name, str) and isinstance(node.args[1], ast.Tuple):
                     names = [getattr(item, "value", None) for item in node.args[1].elts]
                     if all(isinstance(item, str) for item in names):
-                        records[name] = names  # type: ignore[assignment]
+                        head = [item.value for item in node.args[2].elts] if len(node.args) > 2 else []
+                        records[name] = head + names  # type: ignore[assignment,operator]
+    return records
+
+
+#: What a kind only a PSS/E record describes is connected to, by its group: the record names a bus
+#: and the id of a unit on it, which stand for the element of this group there.
+CONNECTED = {
+    "SynGen": {"bus": "ACNode", "gen": "StaticGen"}, "RenGen": {"bus": "ACNode", "gen": "StaticGen"},
+    "Exciter": {"syn": "SynGen"}, "TurbineGov": {"syn": "SynGen"},
+    "PSS": {"avr": "Exciter"}, "VoltComp": {"avr": "Exciter"},
+    "OverexcitationLimiter": {"avr": "Exciter"}, "UnderexcitationLimiter": {"avr": "Exciter"},
+    "TurbineLoadController": {"syn": "SynGen"}, "RenExciter": {"reg": "RenGen"},
+    "RenMechanical": {"ree": "RenExciter"}, "RenPlant": {"ree": "RenExciter"},
+}  # fmt: skip
+
+
+def andes_records(kinds: dict[str, dict[str, Any]]) -> dict[str, list[Any]]:
+    """What each value of a PSS/E record is in ANDES's own words, for the records it reads.
+
+    A value is the name of a param, or says how it is made: ``times`` of a param (H is half of
+    M), a ``bus`` a param names, one ``end`` of a ``branch``, or the ``bus`` and the ``id`` of the
+    unit a machine is. A value ANDES reads and drops gets a param of its own, so that it is kept.
+    """
+    import andes
+    import yaml
+
+    from tensa.core.dyr_columns import PSSE_COLUMNS
+
+    spec = yaml.safe_load((Path(andes.__file__).parent / "io/psse-dyr.yaml").read_text(encoding="utf-8"))
+    whole = {
+        ("IEEEG1", "BUS2"): {"unit": "syn2", "take": "bus"},
+        ("IEEEG1", "ID2"): {"unit": "syn2", "take": "id"},
+        ("REPCA1", "BUS1"): {"branch": "line", "end": "from"},
+        ("REPCA1", "BUS2"): {"branch": "line", "end": "to"},
+        ("REPCA1", "CKTID"): {"branch": "line", "end": "circuit"},
+    }
+    records: dict[str, list[Any]] = {}
+    for name, entry in spec.items():
+        if entry.get("destination") != name or entry["inputs"][:2] != ["BUS", "ID"]:
+            continue
+        param_of: dict[str, Any] = {}
+        for param, source in entry["outputs"].items():
+            column, _, rule = str(source).partition(";")
+            column = column.split(".")[-1].strip()
+            if "2 * x" in rule:
+                param_of[column] = {"param": param, "times": 0.5}
+            elif "None" in rule:
+                param_of[column] = {"bus": param}
+            else:
+                param_of.setdefault(column, param)
+        order = PSSE_COLUMNS.get(name)
+        record: list[Any] = []
+        for column in order or entry["inputs"][2:]:
+            here = whole.get((name, column)) or (column if order else param_of.get(column))
+            if here is None:
+                kinds[name]["params"][column] = {
+                    "type": "number", "default": 0, "help": "a value of the PSS/E record ANDES does not use",
+                }  # fmt: skip
+                here = column
+            params = kinds[name]["params"]
+            if isinstance(here, str) and here not in params:
+                # ANDES's reader names the speeds of WTTQA1's curve spd1 where its model has sp1.
+                here = {item.replace("sp", "spd"): item for item in params}[here]
+            if isinstance(here, str) and params[here]["type"] == "reference":
+                here = {"bus": here}
+            record.append(here)
+        records[name] = record
     return records
 
 
@@ -160,6 +230,11 @@ def sienna_constants(mapping: str, structs: Path, record: str) -> list[str] | No
     return [names.get(place, f"c{place}") for place in range(1, max(names) + 1)] if names else None
 
 
+def andes_dyr_only(kinds: dict[str, dict[str, Any]]) -> list[str]:
+    """The records only ANDES's reader takes."""
+    return list(andes_records(kinds))
+
+
 def main(mapping: Path) -> None:
     kinds = andes_kinds()
     records = psse_records()
@@ -168,22 +243,34 @@ def main(mapping: Path) -> None:
     groups = psse_groups()
     whole = mapping.read_text(encoding="utf-8")
     structs = mapping.parents[1] / "descriptors/power_system_structs.json"
+    for name in andes_dyr_only(kinds):
+        records.setdefault(name, [])
     for name in sorted(sienna - records.keys()):
         if (constants := sienna_constants(whole, structs, name)) is not None:
             records[name] = constants
     # A record nothing names the constants of keeps them by position, in ``values``.
     for name in groups:
         records.setdefault(name, [])
+    own = andes_records(kinds)
     for name, constants in records.items():
+        connected = CONNECTED.get(groups.get(name) or "", {"bus": "ACNode"})
         kind = kinds.setdefault(
             name,
             {
                 "group": groups.get(name),
-                "params": {item: {"type": "number", "default": None} for item in constants},
+                "params": {
+                    **{
+                        item: {"type": "reference", "to": to, "default": None, "required": True}
+                        for item, to in connected.items()
+                    },
+                    **{item: {"type": "number", "default": None} for item in constants},
+                },
                 "engines": {},
             },
         )
-        kind["psse"] = constants or None
+        kind["psse"] = own.get(name) or constants or None
+        if name in own and constants and len(constants) != len(own[name]):
+            print(f"{name}: ANDES reads {len(own[name])} values, VeraGrid {len(constants)}")
         if name in groups:
             kind["engines"]["veragrid"] = name
     unnamed = sorted(sienna - kinds.keys())

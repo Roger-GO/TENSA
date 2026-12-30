@@ -140,6 +140,8 @@ def device_records(
             refs: dict[str, str | list[str]] = {}
             params: dict[str, Any] = {}
             for own, entry in kinds()[name]["params"].items():
+                if own not in model.params:
+                    continue  # a value of the PSS/E record ANDES has no use for
                 value = _held(model.params[own], position)
                 if own in ("u", "name") or value is None:
                     continue
@@ -391,7 +393,8 @@ def build_system(
             own: built.handles[ref][1] if isinstance(ref, str) else [built.handles[key][1] for key in ref]
             for own, ref in record.refs.items()
         }
-        params = {own: _for_andes(value) for own, value in record.params.items()}
+        has = ss.models[model].params
+        params = {own: _for_andes(value) for own, value in record.params.items() if own in has}
         add(model, built.handles[record.key][1], record.name, record.in_service, params | refs)
     return built
 

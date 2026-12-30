@@ -38,6 +38,15 @@ def _number(value: float | int) -> str:
     return repr(float(value))
 
 
+def _ratings(branch: LineRecord | TransformerRecord) -> list[float]:
+    """The normal and the two emergency ratings. One that is not given is the normal one."""
+    a = branch.rate_a_mva
+    return [
+        (rate if rate is not None else a) or 0.0
+        for rate in (a, branch.rate_b_mva, branch.rate_c_mva)
+    ]
+
+
 def _angle_limits(branch: LineRecord | TransformerRecord) -> tuple[float, float]:
     """``ANGMIN`` and ``ANGMAX`` of a branch row; -360 and 360 are MATPOWER's no limit."""
     return (
@@ -194,9 +203,7 @@ def write_matpower_document(
                 line.r_pu or 0.0,
                 line.x_pu,
                 line.b_pu or 0.0,
-                line.rate_a_mva or 0.0,
-                line.rate_a_mva or 0.0,
-                line.rate_a_mva or 0.0,
+                *_ratings(line),
                 0.0,
                 0.0,
                 int(line.in_service),
@@ -212,9 +219,7 @@ def write_matpower_document(
                 resistance,
                 reactance,
                 charging,
-                transformer.rate_a_mva or 0.0,
-                transformer.rate_a_mva or 0.0,
-                transformer.rate_a_mva or 0.0,
+                *_ratings(transformer),
                 ratio,
                 transformer.shift_deg or 0.0,
                 int(transformer.in_service),

@@ -3,7 +3,14 @@
  "kinds": {
   "AC11C": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "AC11C"
    },
@@ -11,7 +18,14 @@
   },
   "AC1C": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "AC1C"
    },
@@ -19,7 +33,14 @@
   },
   "AC2C": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "AC2C"
    },
@@ -27,7 +48,14 @@
   },
   "AC4C": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "AC4C"
    },
@@ -35,7 +63,14 @@
   },
   "AC5C": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "AC5C"
    },
@@ -43,7 +78,14 @@
   },
   "AC6A": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "AC6A"
    },
@@ -51,7 +93,14 @@
   },
   "AC6C": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "AC6C"
    },
@@ -59,7 +108,14 @@
   },
   "AC6C2": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "AC6C2"
    },
@@ -68,6 +124,12 @@
   "AC7B": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -212,7 +274,14 @@
   },
   "AC7C": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "AC7C"
    },
@@ -365,12 +434,12 @@
    },
    "psse": [
     "TR",
-    "KPR",
-    "KIR",
-    "KDR",
-    "TDR",
-    "VPIDMAX",
-    "VPIDMIN",
+    "kP",
+    "kI",
+    "kD",
+    "Td",
+    "VPMAX",
+    "VPMIN",
     "KA",
     "TA",
     "VRMAX",
@@ -389,7 +458,14 @@
   },
   "AC8C": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "AC8C"
    },
@@ -397,7 +473,14 @@
   },
   "AC9C": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "AC9C"
    },
@@ -574,7 +657,14 @@
   },
   "BBGOV1": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "BBGOV1"
    },
@@ -583,6 +673,12 @@
   "BBSEX1": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TF": {
      "type": "number",
      "default": null
@@ -647,7 +743,14 @@
   },
   "BEPSST": {
    "group": "PSS",
-   "params": {},
+   "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "BEPSST"
    },
@@ -655,7 +758,14 @@
   },
   "BUDCZT": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "BUDCZT"
    },
@@ -885,7 +995,14 @@
   },
   "CCOMP4A": {
    "group": "VoltComp",
-   "params": {},
+   "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CCOMP4A"
    },
@@ -893,7 +1010,14 @@
   },
   "CCOMP4U1": {
    "group": "VoltComp",
-   "params": {},
+   "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CCOMP4U1"
    },
@@ -901,7 +1025,14 @@
   },
   "CIM5AL": {
    "group": "Motor",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CIM5AL"
    },
@@ -909,7 +1040,14 @@
   },
   "CIM5AR": {
    "group": "Motor",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CIM5AR"
    },
@@ -917,7 +1055,14 @@
   },
   "CIM5BL": {
    "group": "Motor",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CIM5BL"
    },
@@ -925,7 +1070,14 @@
   },
   "CIM5OW": {
    "group": "Motor",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CIM5OW"
    },
@@ -933,7 +1085,14 @@
   },
   "CIM5ZN": {
    "group": "Motor",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CIM5ZN"
    },
@@ -941,7 +1100,14 @@
   },
   "CIM6AL": {
    "group": "Motor",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CIM6AL"
    },
@@ -949,7 +1115,14 @@
   },
   "CIM6AR": {
    "group": "Motor",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CIM6AR"
    },
@@ -957,7 +1130,14 @@
   },
   "CIM6BL": {
    "group": "Motor",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CIM6BL"
    },
@@ -965,7 +1145,14 @@
   },
   "CIM6OW": {
    "group": "Motor",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CIM6OW"
    },
@@ -973,7 +1160,14 @@
   },
   "CIM6ZN": {
    "group": "Motor",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CIM6ZN"
    },
@@ -981,7 +1175,20 @@
   },
   "CIMTR1": {
    "group": "SynGen",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    },
+    "gen": {
+     "type": "reference",
+     "to": "StaticGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CIMTR1"
    },
@@ -989,7 +1196,20 @@
   },
   "CIMTR2": {
    "group": "SynGen",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    },
+    "gen": {
+     "type": "reference",
+     "to": "StaticGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CIMTR2"
    },
@@ -997,7 +1217,20 @@
   },
   "CIMTR3": {
    "group": "SynGen",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    },
+    "gen": {
+     "type": "reference",
+     "to": "StaticGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CIMTR3"
    },
@@ -1005,7 +1238,20 @@
   },
   "CIMTR4": {
    "group": "SynGen",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    },
+    "gen": {
+     "type": "reference",
+     "to": "StaticGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CIMTR4"
    },
@@ -1013,7 +1259,14 @@
   },
   "CIMWAL": {
    "group": "Motor",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CIMWAL"
    },
@@ -1021,7 +1274,14 @@
   },
   "CIMWAR": {
    "group": "Motor",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CIMWAR"
    },
@@ -1029,7 +1289,14 @@
   },
   "CIMWBL": {
    "group": "Motor",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CIMWBL"
    },
@@ -1037,7 +1304,14 @@
   },
   "CIMWOW": {
    "group": "Motor",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CIMWOW"
    },
@@ -1045,7 +1319,14 @@
   },
   "CIMWZN": {
    "group": "Motor",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CIMWZN"
    },
@@ -1053,7 +1334,14 @@
   },
   "CMLDALU2": {
    "group": "Motor",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CMLDALU2"
    },
@@ -1061,7 +1349,14 @@
   },
   "CMLDARU2": {
    "group": "Motor",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CMLDARU2"
    },
@@ -1069,7 +1364,14 @@
   },
   "CMLDBLU2": {
    "group": "Motor",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CMLDBLU2"
    },
@@ -1077,7 +1379,14 @@
   },
   "CMLDOWU2": {
    "group": "Motor",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CMLDOWU2"
    },
@@ -1085,7 +1394,14 @@
   },
   "CMLDZNU2": {
    "group": "Motor",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "CMLDZNU2"
    },
@@ -1112,6 +1428,12 @@
   "COMP": {
    "group": "VoltComp",
    "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    },
     "Xe": {
      "type": "number",
      "default": null
@@ -1126,7 +1448,14 @@
   },
   "COMPCC": {
    "group": "VoltComp",
-   "params": {},
+   "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "COMPCC"
    },
@@ -1135,6 +1464,18 @@
   "CSVGN1": {
    "group": "SynGen",
    "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    },
+    "gen": {
+     "type": "reference",
+     "to": "StaticGen",
+     "default": null,
+     "required": true
+    },
     "K": {
      "type": "number",
      "default": null
@@ -1194,7 +1535,14 @@
   },
   "DC1C": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "DC1C"
    },
@@ -1202,7 +1550,14 @@
   },
   "DC2C": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "DC2C"
    },
@@ -1211,6 +1566,12 @@
   "DC3A": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -1281,6 +1642,20 @@
   "DC4B": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
+    "OEL": {
+     "type": "number",
+     "default": null
+    },
+    "UEL": {
+     "type": "number",
+     "default": null
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -1358,6 +1733,8 @@
     "veragrid": "DC4B"
    },
    "psse": [
+    "OEL",
+    "UEL",
     "TR",
     "KP",
     "KI",
@@ -1380,7 +1757,14 @@
   },
   "DC4C": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "DC4C"
    },
@@ -1389,6 +1773,12 @@
   "DEGOV": {
    "group": "TurbineGov",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "T1": {
      "type": "number",
      "default": null
@@ -1449,6 +1839,16 @@
   "DEGOV1": {
    "group": "TurbineGov",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
+    "DROOP_CONTROL": {
+     "type": "number",
+     "default": null
+    },
     "T1": {
      "type": "number",
      "default": null
@@ -1503,6 +1903,7 @@
     "sienna": "DEGOV1"
    },
    "psse": [
+    "DROOP_CONTROL",
     "T1",
     "T2",
     "T3",
@@ -1519,7 +1920,14 @@
   },
   "DEGOV1D": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "DEGOV1D"
    },
@@ -1527,7 +1935,14 @@
   },
   "DEGOV1DU": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "DEGOV1DU"
    },
@@ -1536,6 +1951,12 @@
   "DERA1": {
    "group": "DG",
    "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    },
     "Pf_Flag": {
      "type": "number",
      "default": null
@@ -2282,6 +2703,12 @@
   "ESAC2A": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -2402,6 +2829,12 @@
   "ESAC3A": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -2522,6 +2955,12 @@
   "ESAC4A": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -2712,6 +3151,12 @@
   "ESAC6A": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "Tr": {
      "type": "number",
      "default": null
@@ -2838,6 +3283,12 @@
   "ESAC8B": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -3576,6 +4027,8 @@
     "sienna": "ESST1A"
    },
    "psse": [
+    "UELc",
+    "VOSc",
     "TR",
     "VIMAX",
     "VIMIN",
@@ -3599,6 +4052,12 @@
   "ESST2A": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -3977,7 +4436,7 @@
     "KI",
     "VBMAX",
     "KC",
-    "Xl",
+    "XL",
     "THETAP"
    ]
   },
@@ -4642,6 +5101,12 @@
   "EXAC1A": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -4923,6 +5388,12 @@
   "EXAC3": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -5137,6 +5608,12 @@
   "EXBAS": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -5358,6 +5835,11 @@
      "unit": "p.u.",
      "default": 1.0,
      "help": "Value at second saturation point"
+    },
+    "Switch": {
+     "type": "number",
+     "default": 0,
+     "help": "a value of the PSS/E record ANDES does not use"
     }
    },
    "engines": {
@@ -5374,7 +5856,7 @@
     "VRMIN",
     "KE",
     "TE",
-    "KF",
+    "KF1",
     "TF1",
     "Switch",
     "E1",
@@ -5386,6 +5868,12 @@
   "EXNI": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -5446,6 +5934,12 @@
   "EXPIC1": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -5678,6 +6172,12 @@
   "EXST2": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -5753,6 +6253,12 @@
   "EXST2A": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -6149,12 +6655,19 @@
     "KT",
     "VMAX",
     "VMIN",
-    "Dturb"
+    "Dt"
    ]
   },
   "GAST2A": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "GAST2A"
    },
@@ -6162,7 +6675,14 @@
   },
   "GASTD": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "GASTD"
    },
@@ -6170,7 +6690,14 @@
   },
   "GASTDU": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "GASTDU"
    },
@@ -6297,13 +6824,28 @@
     "sienna": "GENCLS"
    },
    "psse": [
-    "H",
+    {
+     "param": "M",
+     "times": 0.5
+    },
     "D"
    ]
   },
   "GENROE": {
    "group": "SynGen",
    "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    },
+    "gen": {
+     "type": "reference",
+     "to": "StaticGen",
+     "default": null,
+     "required": true
+    },
     "Tdo1": {
      "type": "number",
      "default": null
@@ -6553,18 +7095,21 @@
     "sienna": "GENROU"
    },
    "psse": [
-    "Tdo1",
-    "Tdo2",
-    "Tqo1",
-    "Tqo2",
-    "H",
+    "Td10",
+    "Td20",
+    "Tq10",
+    "Tq20",
+    {
+     "param": "M",
+     "times": 0.5
+    },
     "D",
-    "Xd",
-    "Xq",
-    "Xd1",
-    "Xq1",
-    "Xd2",
-    "Xl",
+    "xd",
+    "xq",
+    "xd1",
+    "xq1",
+    "xd2",
+    "xl",
     "S10",
     "S12"
    ]
@@ -6572,6 +7117,18 @@
   "GENSAE": {
    "group": "SynGen",
    "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    },
+    "gen": {
+     "type": "reference",
+     "to": "StaticGen",
+     "default": null,
+     "required": true
+    },
     "Tdo1": {
      "type": "number",
      "default": null
@@ -6643,6 +7200,18 @@
   "GENSAL": {
    "group": "SynGen",
    "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    },
+    "gen": {
+     "type": "reference",
+     "to": "StaticGen",
+     "default": null,
+     "required": true
+    },
     "Tdo1": {
      "type": "number",
      "default": null
@@ -6714,6 +7283,18 @@
   "GENTRA": {
    "group": "SynGen",
    "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    },
+    "gen": {
+     "type": "reference",
+     "to": "StaticGen",
+     "default": null,
+     "required": true
+    },
     "Tdo1": {
      "type": "number",
      "default": null
@@ -6769,6 +7350,20 @@
   "GGOV1": {
    "group": "TurbineGov",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
+    "RSELECT": {
+     "type": "number",
+     "default": null
+    },
+    "FLAG": {
+     "type": "number",
+     "default": null
+    },
     "R": {
      "type": "number",
      "default": null
@@ -6907,6 +7502,8 @@
     "sienna": "GGOV1"
    },
    "psse": [
+    "RSELECT",
+    "FLAG",
     "R",
     "TPELEC",
     "MAXERR",
@@ -6944,7 +7541,14 @@
   },
   "GGOV1D": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "GGOV1D"
    },
@@ -6952,7 +7556,14 @@
   },
   "GGOV1DU": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "GGOV1DU"
    },
@@ -7110,13 +7721,19 @@
     "GMIN",
     "Tw",
     "At",
-    "Dturb",
+    "Dt",
     "qNL"
    ]
   },
   "HYGOV2": {
    "group": "TurbineGov",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "KP": {
      "type": "number",
      "default": null
@@ -7206,7 +7823,14 @@
   },
   "HYGOV2D": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "HYGOV2D"
    },
@@ -7214,7 +7838,14 @@
   },
   "HYGOV2DU": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "HYGOV2DU"
    },
@@ -7344,7 +7975,14 @@
   },
   "HYGOVD": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "HYGOVD"
    },
@@ -7473,7 +8111,14 @@
   },
   "HYGOVDU": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "HYGOVDU"
    },
@@ -7481,7 +8126,14 @@
   },
   "HYGOVR1": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "HYGOVR1"
    },
@@ -7490,6 +8142,28 @@
   "IEE2ST": {
    "group": "PSS",
    "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    },
+    "IC1": {
+     "type": "number",
+     "default": null
+    },
+    "IB1": {
+     "type": "number",
+     "default": null
+    },
+    "IC2": {
+     "type": "number",
+     "default": null
+    },
+    "IB2": {
+     "type": "number",
+     "default": null
+    },
     "K1": {
      "type": "number",
      "default": null
@@ -7559,6 +8233,10 @@
     "veragrid": "IEE2ST"
    },
    "psse": [
+    "IC1",
+    "IB1",
+    "IC2",
+    "IB2",
     "K1",
     "K2",
     "T1",
@@ -7728,6 +8406,14 @@
     "sienna": "IEEEG1"
    },
    "psse": [
+    {
+     "unit": "syn2",
+     "take": "bus"
+    },
+    {
+     "unit": "syn2",
+     "take": "id"
+    },
     "K",
     "T1",
     "T2",
@@ -7752,7 +8438,14 @@
   },
   "IEEEG1D": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "IEEEG1D"
    },
@@ -7760,7 +8453,14 @@
   },
   "IEEEG1SDU": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "IEEEG1SDU"
    },
@@ -7769,6 +8469,12 @@
   "IEEEG2": {
    "group": "TurbineGov",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "K": {
      "type": "number",
      "default": null
@@ -7814,6 +8520,12 @@
   "IEEEG3": {
    "group": "TurbineGov",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TG": {
      "type": "number",
      "default": null
@@ -7893,7 +8605,14 @@
   },
   "IEEEG3D": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "IEEEG3D"
    },
@@ -7901,7 +8620,14 @@
   },
   "IEEEG3DU": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "IEEEG3DU"
    },
@@ -8039,6 +8765,10 @@
     "sienna": "IEEEST"
    },
    "psse": [
+    "MODE",
+    {
+     "bus": "busr"
+    },
     "A1",
     "A2",
     "A3",
@@ -8185,6 +8915,12 @@
   "IEEET2": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -8373,6 +9109,12 @@
   "IEEET4": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "KR": {
      "type": "number",
      "default": null
@@ -8438,6 +9180,12 @@
   "IEEET5": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TRH": {
      "type": "number",
      "default": null
@@ -8533,8 +9281,8 @@
     "veragrid": "IEEEVC"
    },
    "psse": [
-    "RC",
-    "XC"
+    "rc",
+    "xc"
    ]
   },
   "IEEEX1": {
@@ -8646,6 +9394,11 @@
      "unit": "p.u.",
      "default": 1.0,
      "help": "Value at second saturation point"
+    },
+    "Switch": {
+     "type": "number",
+     "default": 0,
+     "help": "a value of the PSS/E record ANDES does not use"
     }
    },
    "engines": {
@@ -8674,6 +9427,12 @@
   "IEEEX2": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -8764,6 +9523,12 @@
   "IEEEX3": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -8834,6 +9599,12 @@
   "IEEEX4": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -9006,7 +9777,14 @@
   },
   "IEESGOD": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "IEESGOD"
    },
@@ -9014,7 +9792,14 @@
   },
   "IEESGODU": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "IEESGODU"
    },
@@ -9023,6 +9808,12 @@
   "IEET1A": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "KA": {
      "type": "number",
      "default": null
@@ -9098,6 +9889,12 @@
   "IEET1B": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -9198,6 +9995,12 @@
   "IEET5A": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "KA": {
      "type": "number",
      "default": null
@@ -9273,6 +10076,12 @@
   "IEEX2A": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -9358,6 +10167,12 @@
   "IVOGO": {
    "group": "TurbineGov",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "K1": {
      "type": "number",
      "default": null
@@ -9473,6 +10288,12 @@
   "IVOST": {
    "group": "PSS",
    "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    },
     "K1": {
      "type": "number",
      "default": null
@@ -9675,6 +10496,20 @@
   "LCFB1": {
    "group": "TurbineLoadController",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
+    "FREQUENCY_BIAS_FLAG": {
+     "type": "number",
+     "default": null
+    },
+    "POWER_CONTROL_FLAG": {
+     "type": "number",
+     "default": null
+    },
     "FB": {
      "type": "number",
      "default": null
@@ -9708,6 +10543,8 @@
     "veragrid": "LCFB1"
    },
    "psse": [
+    "FREQUENCY_BIAS_FLAG",
+    "POWER_CONTROL_FLAG",
     "FB",
     "TPELEC",
     "DB",
@@ -9879,7 +10716,14 @@
   },
   "MAXEX1": {
    "group": "OverexcitationLimiter",
-   "params": {},
+   "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "MAXEX1"
    },
@@ -9887,7 +10731,14 @@
   },
   "MAXEX2": {
    "group": "OverexcitationLimiter",
-   "params": {},
+   "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "MAXEX2"
    },
@@ -9896,6 +10747,12 @@
   "MNLEX1": {
    "group": "UnderexcitationLimiter",
    "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    },
     "KF2": {
      "type": "number",
      "default": null
@@ -9936,6 +10793,12 @@
   "MNLEX2": {
    "group": "UnderexcitationLimiter",
    "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    },
     "KF2": {
      "type": "number",
      "default": null
@@ -9981,6 +10844,12 @@
   "MNLEX3": {
    "group": "UnderexcitationLimiter",
    "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    },
     "KF2": {
      "type": "number",
      "default": null
@@ -10305,7 +11174,14 @@
   },
   "OEL2C": {
    "group": "OverexcitationLimiter",
-   "params": {},
+   "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "OEL2C"
    },
@@ -10313,7 +11189,14 @@
   },
   "OSTB2T": {
    "group": "PSS",
-   "params": {},
+   "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "OSTB2T"
    },
@@ -10321,7 +11204,14 @@
   },
   "OSTB5T": {
    "group": "PSS",
-   "params": {},
+   "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "OSTB5T"
    },
@@ -10364,6 +11254,16 @@
   "PIDGOV": {
    "group": "TurbineGov",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
+    "FEEDBACK": {
+     "type": "number",
+     "default": null
+    },
     "RPERM": {
      "type": "number",
      "default": null
@@ -10450,6 +11350,7 @@
     "sienna": "PIDGOV"
    },
    "psse": [
+    "FEEDBACK",
     "RPERM",
     "TREG",
     "KP",
@@ -10474,7 +11375,14 @@
   },
   "PIDGOVD": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "PIDGOVD"
    },
@@ -10482,7 +11390,14 @@
   },
   "PIDGOVDU": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "PIDGOVDU"
    },
@@ -10778,6 +11693,36 @@
   "PSS2A": {
    "group": "PSS",
    "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    },
+    "IC1": {
+     "type": "number",
+     "default": null
+    },
+    "IB1": {
+     "type": "number",
+     "default": null
+    },
+    "IC2": {
+     "type": "number",
+     "default": null
+    },
+    "IB2": {
+     "type": "number",
+     "default": null
+    },
+    "M": {
+     "type": "number",
+     "default": null
+    },
+    "N": {
+     "type": "number",
+     "default": null
+    },
     "TW1": {
      "type": "number",
      "default": null
@@ -10851,6 +11796,12 @@
     "veragrid": "PSS2A"
    },
    "psse": [
+    "IC1",
+    "IB1",
+    "IC2",
+    "IB2",
+    "M",
+    "N",
     "TW1",
     "TW2",
     "T6",
@@ -10873,6 +11824,36 @@
   "PSS2B": {
    "group": "PSS",
    "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    },
+    "IC1": {
+     "type": "number",
+     "default": null
+    },
+    "IB1": {
+     "type": "number",
+     "default": null
+    },
+    "IC2": {
+     "type": "number",
+     "default": null
+    },
+    "IB2": {
+     "type": "number",
+     "default": null
+    },
+    "M": {
+     "type": "number",
+     "default": null
+    },
+    "N": {
+     "type": "number",
+     "default": null
+    },
     "TW1": {
      "type": "number",
      "default": null
@@ -10970,6 +11951,12 @@
     "veragrid": "PSS2B"
    },
    "psse": [
+    "IC1",
+    "IB1",
+    "IC2",
+    "IB2",
+    "M",
+    "N",
     "TW1",
     "TW2",
     "T6",
@@ -10997,7 +11984,14 @@
   },
   "PSS2C": {
    "group": "PSS",
-   "params": {},
+   "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "PSS2C"
    },
@@ -11006,6 +12000,28 @@
   "PSS3B": {
    "group": "PSS",
    "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    },
+    "ICS1": {
+     "type": "number",
+     "default": null
+    },
+    "REMBUS1": {
+     "type": "number",
+     "default": null
+    },
+    "ICS2": {
+     "type": "number",
+     "default": null
+    },
+    "REMBUS2": {
+     "type": "number",
+     "default": null
+    },
     "KS1": {
      "type": "number",
      "default": null
@@ -11079,6 +12095,10 @@
     "veragrid": "PSS3B"
    },
    "psse": [
+    "ICS1",
+    "REMBUS1",
+    "ICS2",
+    "REMBUS2",
     "KS1",
     "T1",
     "TW1",
@@ -11100,7 +12120,14 @@
   },
   "PSS4B": {
    "group": "PSS",
-   "params": {},
+   "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "PSS4B"
    },
@@ -11108,7 +12135,14 @@
   },
   "PSS6C": {
    "group": "PSS",
-   "params": {},
+   "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "PSS6C"
    },
@@ -11116,7 +12150,14 @@
   },
   "PSS7C": {
    "group": "PSS",
-   "params": {},
+   "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "PSS7C"
    },
@@ -11938,7 +12979,61 @@
     "andes": "REECA1",
     "veragrid": "REECA1"
    },
-   "psse": null
+   "psse": [
+    {
+     "bus": "busr"
+    },
+    "PFFLAG",
+    "VFLAG",
+    "QFLAG",
+    "PFLAG",
+    "PQFLAG",
+    "Vdip",
+    "Vup",
+    "Trv",
+    "dbd1",
+    "dbd2",
+    "Kqv",
+    "Iqh1",
+    "Iql1",
+    "Vref0",
+    "Iqfrz",
+    "Thld",
+    "Thld2",
+    "Tp",
+    "QMax",
+    "QMin",
+    "VMAX",
+    "VMIN",
+    "Kqp",
+    "Kqi",
+    "Kvp",
+    "Kvi",
+    "Vref1",
+    "Tiq",
+    "dPmax",
+    "dPmin",
+    "PMAX",
+    "PMIN",
+    "Imax",
+    "Tpord",
+    "Vq1",
+    "Iq1",
+    "Vq2",
+    "Iq2",
+    "Vq3",
+    "Iq3",
+    "Vq4",
+    "Iq4",
+    "Vp1",
+    "Ip1",
+    "Vp2",
+    "Ip2",
+    "Vp3",
+    "Ip3",
+    "Vp4",
+    "Ip4"
+   ]
   },
   "REECA1E": {
    "group": "RenExciter",
@@ -12582,7 +13677,14 @@
   },
   "REECAU1": {
    "group": "RenExciter",
-   "params": {},
+   "params": {
+    "reg": {
+     "type": "reference",
+     "to": "RenGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "REECAU1"
    },
@@ -12780,36 +13882,50 @@
     "sienna": "REECB1"
    },
    "psse": [
-    "VDIP",
-    "VUP",
-    "TRV",
-    "DBD1",
-    "DBD2",
-    "KQV",
-    "IQH1",
-    "IQL1",
-    "VREF0",
-    "TP",
-    "QMAX",
-    "QMIN",
+    {
+     "bus": "busr"
+    },
+    "PFFLAG",
+    "VFLAG",
+    "QFLAG",
+    "PQFLAG",
+    "Vdip",
+    "Vup",
+    "Trv",
+    "dbd1",
+    "dbd2",
+    "Kqv",
+    "Iqh1",
+    "Iql1",
+    "Vref0",
+    "Tp",
+    "QMax",
+    "QMin",
     "VMAX",
     "VMIN",
-    "KQP",
-    "KQI",
-    "KVP",
-    "KVI",
-    "TIQ",
-    "DPMAX",
-    "DPMIN",
+    "Kqp",
+    "Kqi",
+    "Kvp",
+    "Kvi",
+    "Tiq",
+    "dPmax",
+    "dPmin",
     "PMAX",
     "PMIN",
-    "IMAX",
-    "TPORD"
+    "Imax",
+    "Tpord"
    ]
   },
   "REECBU1": {
    "group": "RenExciter",
-   "params": {},
+   "params": {
+    "reg": {
+     "type": "reference",
+     "to": "RenGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "REECBU1"
    },
@@ -12817,7 +13933,14 @@
   },
   "REECC1": {
    "group": "RenExciter",
-   "params": {},
+   "params": {
+    "reg": {
+     "type": "reference",
+     "to": "RenGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "REECC1"
    },
@@ -12825,7 +13948,14 @@
   },
   "REECCU1": {
    "group": "RenExciter",
-   "params": {},
+   "params": {
+    "reg": {
+     "type": "reference",
+     "to": "RenGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "REECCU1"
    },
@@ -12971,26 +14101,39 @@
     "sienna": "REGCA1"
    },
    "psse": [
-    "Lvpl_sw",
-    "T_g",
+    "Lvplsw",
+    "Tg",
     "Rrpwr",
     "Brkpt",
     "Zerox",
     "Lvpl1",
-    "Vo_lim",
-    "Lv_pnts_2",
-    "Lv_pnts_1",
-    "Io_lim",
-    "T_fltr",
-    "K_hv",
-    "Iqr_lims_2",
-    "Iqr_lims_1",
+    "Volim",
+    "Lvpnt1",
+    "Lvpnt0",
+    "Iolim",
+    "Tfltr",
+    "Khv",
+    "Iqrmax",
+    "Iqrmin",
     "Accel"
    ]
   },
   "REGCAU1": {
    "group": "RenGen",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    },
+    "gen": {
+     "type": "reference",
+     "to": "StaticGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "REGCAU1"
    },
@@ -14005,6 +15148,12 @@
   "REMCMP": {
    "group": "VoltComp",
    "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    },
     "JBUS": {
      "type": "number",
      "default": null
@@ -14226,45 +15375,63 @@
     "sienna": "REPCA1"
    },
    "psse": [
-    "bus_control",
-    "from_branch_control",
-    "to_branch_control",
-    "branch_id_control",
-    "c5",
-    "c6",
-    "VC_Flag",
-    "c8",
-    "c9",
-    "c10",
-    "c11",
-    "c12",
-    "c13",
-    "c14",
-    "c15",
-    "c16",
-    "c17",
-    "c18",
-    "c19",
-    "c20",
-    "c21",
-    "c22",
-    "Ref_Flag",
-    "PF_Flag",
-    "V_Flag",
-    "T_fltr_1",
-    "T_fltr_2",
-    "K_p_2",
-    "K_p_1",
-    "K_i_2",
-    "K_i_1",
-    "T_ft",
-    "T_fv",
-    "V_frz"
+    {
+     "bus": "busr"
+    },
+    {
+     "branch": "line",
+     "end": "from"
+    },
+    {
+     "branch": "line",
+     "end": "to"
+    },
+    {
+     "branch": "line",
+     "end": "circuit"
+    },
+    "VCFlag",
+    "RefFlag",
+    "Fflag",
+    "Tfltr",
+    "Kp",
+    "Ki",
+    "Tft",
+    "Tfv",
+    "Vfrz",
+    "Rc",
+    "Xc",
+    "Kc",
+    "emax",
+    "emin",
+    "dbd1",
+    "dbd2",
+    "Qmax",
+    "Qmin",
+    "Kpg",
+    "Kig",
+    "Tp",
+    "fdbd1",
+    "fdbd2",
+    "femax",
+    "femin",
+    "Pmax",
+    "Pmin",
+    "Tg",
+    "Ddn",
+    "Dup"
    ]
   },
   "REPCAU1": {
    "group": "RenPlant",
-   "params": {},
+   "params": {
+    "ree": {
+     "type": "reference",
+     "to": "RenExciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "REPCAU1"
    },
@@ -14272,7 +15439,14 @@
   },
   "REPCTA1": {
    "group": "RenPlant",
-   "params": {},
+   "params": {
+    "ree": {
+     "type": "reference",
+     "to": "RenExciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "REPCTA1"
    },
@@ -14280,7 +15454,14 @@
   },
   "REPCTAU1": {
    "group": "RenPlant",
-   "params": {},
+   "params": {
+    "ree": {
+     "type": "reference",
+     "to": "RenExciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "REPCTAU1"
    },
@@ -14495,6 +15676,12 @@
   "SCRX": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TATB": {
      "type": "number",
      "default": null
@@ -14747,7 +15934,14 @@
   },
   "ST10C": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "ST10C"
    },
@@ -14755,7 +15949,14 @@
   },
   "ST1C": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "ST1C"
    },
@@ -14904,6 +16105,14 @@
     "veragrid": "ST2CUT"
    },
    "psse": [
+    "MODE",
+    {
+     "bus": "busr"
+    },
+    "MODE2",
+    {
+     "bus": "busr2"
+    },
     "K1",
     "K2",
     "T1",
@@ -14924,7 +16133,14 @@
   },
   "ST4C": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "ST4C"
    },
@@ -14933,6 +16149,12 @@
   "ST5B": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -15032,7 +16254,14 @@
   },
   "ST5C": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "ST5C"
    },
@@ -15041,6 +16270,12 @@
   "ST6B": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "OEL_Flag": {
      "type": "number",
      "default": null
@@ -15136,7 +16371,14 @@
   },
   "ST6C": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "ST6C"
    },
@@ -15145,6 +16387,20 @@
   "ST7B": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
+    "OEL": {
+     "type": "number",
+     "default": null
+    },
+    "UEL": {
+     "type": "number",
+     "default": null
+    },
     "TR": {
      "type": "number",
      "default": null
@@ -15206,6 +16462,8 @@
     "veragrid": "ST7B"
    },
    "psse": [
+    "OEL",
+    "UEL",
     "TR",
     "TG",
     "TF",
@@ -15224,7 +16482,14 @@
   },
   "ST7C": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "ST7C"
    },
@@ -15233,6 +16498,12 @@
   "ST8C": {
    "group": "Exciter",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "OEL_Flag": {
      "type": "number",
      "default": null
@@ -15383,7 +16654,14 @@
   },
   "ST9C": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "ST9C"
    },
@@ -15392,6 +16670,12 @@
   "STAB1": {
    "group": "PSS",
    "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    },
     "KoverT": {
      "type": "number",
      "default": null
@@ -15438,6 +16722,12 @@
   "STAB2A": {
    "group": "PSS",
    "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    },
     "K2": {
      "type": "number",
      "default": null
@@ -15488,6 +16778,12 @@
   "STAB3": {
    "group": "PSS",
    "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    },
     "Tt": {
      "type": "number",
      "default": null
@@ -15523,6 +16819,12 @@
   "STAB4": {
    "group": "PSS",
    "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    },
     "KX": {
      "type": "number",
      "default": null
@@ -15588,6 +16890,12 @@
   "STABNI": {
    "group": "PSS",
    "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    },
     "K": {
      "type": "number",
      "default": null
@@ -15622,7 +16930,14 @@
   },
   "STBSVC": {
    "group": "PSS",
-   "params": {},
+   "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "STBSVC"
    },
@@ -16158,7 +17473,14 @@
   },
   "TGOV1D": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "TGOV1D"
    },
@@ -16257,7 +17579,14 @@
   },
   "TGOV1DU": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "TGOV1DU",
     "sienna": "TGOV1DU"
@@ -16436,7 +17765,14 @@
   },
   "TGOV2": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "TGOV2"
    },
@@ -16444,7 +17780,14 @@
   },
   "TGOV3": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "TGOV3"
    },
@@ -16452,7 +17795,14 @@
   },
   "TGOV3D": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "TGOV3D"
    },
@@ -16460,7 +17810,14 @@
   },
   "TGOV3DU": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "TGOV3DU"
    },
@@ -16570,7 +17927,14 @@
   },
   "UEL1": {
    "group": "UnderexcitationLimiter",
-   "params": {},
+   "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "UEL1"
    },
@@ -16578,7 +17942,14 @@
   },
   "UEL2C": {
    "group": "UnderexcitationLimiter",
-   "params": {},
+   "params": {
+    "avr": {
+     "type": "reference",
+     "to": "Exciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "UEL2C"
    },
@@ -16586,7 +17957,14 @@
   },
   "URST5T": {
    "group": "Exciter",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "URST5T"
    },
@@ -16755,7 +18133,14 @@
   },
   "WESGOV": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "WESGOV"
    },
@@ -16763,7 +18148,14 @@
   },
   "WESGOVD": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "WESGOVD"
    },
@@ -16771,7 +18163,14 @@
   },
   "WESGOVDU": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "WESGOVDU"
    },
@@ -16780,6 +18179,12 @@
   "WPIDHY": {
    "group": "TurbineGov",
    "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    },
     "T_reg": {
      "type": "number",
      "default": null
@@ -16895,7 +18300,14 @@
   },
   "WSIEG1": {
    "group": "TurbineGov",
-   "params": {},
+   "params": {
+    "syn": {
+     "type": "reference",
+     "to": "SynGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "WSIEG1"
    },
@@ -16903,7 +18315,14 @@
   },
   "WT3E1": {
    "group": "RenExciter",
-   "params": {},
+   "params": {
+    "reg": {
+     "type": "reference",
+     "to": "RenGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "WT3E1"
    },
@@ -16911,7 +18330,20 @@
   },
   "WT3G1": {
    "group": "RenGen",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    },
+    "gen": {
+     "type": "reference",
+     "to": "StaticGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "WT3G1"
    },
@@ -16919,7 +18351,14 @@
   },
   "WT3P1": {
    "group": "RenExciter",
-   "params": {},
+   "params": {
+    "reg": {
+     "type": "reference",
+     "to": "RenGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "WT3P1"
    },
@@ -16927,7 +18366,14 @@
   },
   "WT3T1": {
    "group": "RenExciter",
-   "params": {},
+   "params": {
+    "reg": {
+     "type": "reference",
+     "to": "RenGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "WT3T1"
    },
@@ -16935,7 +18381,14 @@
   },
   "WT4E1": {
    "group": "RenExciter",
-   "params": {},
+   "params": {
+    "reg": {
+     "type": "reference",
+     "to": "RenGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "WT4E1"
    },
@@ -16943,7 +18396,20 @@
   },
   "WT4G1": {
    "group": "RenGen",
-   "params": {},
+   "params": {
+    "bus": {
+     "type": "reference",
+     "to": "ACNode",
+     "default": null,
+     "required": true
+    },
+    "gen": {
+     "type": "reference",
+     "to": "StaticGen",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "WT4G1"
    },
@@ -16986,11 +18452,21 @@
     "andes": "WTARA1",
     "veragrid": "WTARA1"
    },
-   "psse": null
+   "psse": [
+    "Ka",
+    "theta0"
+   ]
   },
   "WTARAU1": {
    "group": "RenMechanical",
-   "params": {},
+   "params": {
+    "ree": {
+     "type": "reference",
+     "to": "RenExciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "WTARAU1"
    },
@@ -17161,11 +18637,24 @@
     "andes": "WTDTA1",
     "veragrid": "WTDTA1"
    },
-   "psse": null
+   "psse": [
+    "H",
+    "DAMP",
+    "Htfrac",
+    "Freq1",
+    "Dshaft"
+   ]
   },
   "WTDTAU1": {
    "group": "RenMechanical",
-   "params": {},
+   "params": {
+    "ree": {
+     "type": "reference",
+     "to": "RenExciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "WTDTAU1"
    },
@@ -17256,11 +18745,29 @@
     "andes": "WTPTA1",
     "veragrid": "WTPTA1"
    },
-   "psse": null
+   "psse": [
+    "Kiw",
+    "Kpw",
+    "Kic",
+    "Kpc",
+    "Kcc",
+    "Tp",
+    "thmax",
+    "thmin",
+    "dthmax",
+    "dthmin"
+   ]
   },
   "WTPTAU1": {
    "group": "RenMechanical",
-   "params": {},
+   "params": {
+    "ree": {
+     "type": "reference",
+     "to": "RenExciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "WTPTAU1"
    },
@@ -17387,17 +18894,46 @@
      "unit": "MVA",
      "default": null,
      "help": "Turbine rating. Use Sn from gov if none."
+    },
+    "TRATE": {
+     "type": "number",
+     "default": 0,
+     "help": "a value of the PSS/E record ANDES does not use"
     }
    },
    "engines": {
     "andes": "WTTQA1",
     "veragrid": "WTTQA1"
    },
-   "psse": null
+   "psse": [
+    "Tflag",
+    "Kpp",
+    "Kip",
+    "Tp",
+    "Twref",
+    "Temax",
+    "Temin",
+    "p1",
+    "sp1",
+    "p2",
+    "sp2",
+    "p3",
+    "sp3",
+    "p4",
+    "sp4",
+    "TRATE"
+   ]
   },
   "WTTQAU1": {
    "group": "RenMechanical",
-   "params": {},
+   "params": {
+    "ree": {
+     "type": "reference",
+     "to": "RenExciter",
+     "default": null,
+     "required": true
+    }
+   },
    "engines": {
     "veragrid": "WTTQAU1"
    },
