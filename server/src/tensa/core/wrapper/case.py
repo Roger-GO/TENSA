@@ -24,6 +24,7 @@ from tensa.core.errors import (
     NoCaseLoadedError,
     SystemAlreadyLoadedError,
 )
+from tensa.core.line_base import put_back_line_base
 from tensa.core.rated_voltage import buses_without_rated_voltage
 from tensa.core.wrapper.base import _sanitize_message
 from tensa.core.wrapper.disturbances import DisturbanceMixin
@@ -170,7 +171,8 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
 
         The values of the ``.dyr`` records ANDES reads in an order other than
         PSS/E's are put back (``tensa.core.dyr_columns``); with ``notify``
-        each correction is said on ``tensa.notice``.
+        each correction is said on ``tensa.notice``. So is the base of the lines
+        of a file that is not on 100 MVA (``tensa.core.line_base``).
         """
         import andes  # heavy import — kept lazy
 
@@ -212,6 +214,7 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
 
         if ss is None:
             raise CaseLoadError(str(case_path), "andes.load returned None")
+        put_back_line_base(ss, case_path, notify=notify)
         put_back_dyr_columns(ss, addfiles, notify=notify)
         return ss
 
