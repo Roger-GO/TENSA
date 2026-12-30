@@ -107,9 +107,12 @@ def write_records(document: CaseDocument, taken: Callable[[str], bool] | None = 
 
     ``taken`` says which kinds the program the file is for can read; the others are left out
     and named, as is an element PSS/E has no record for, and one that acts on an element left
-    out: the record would name a unit on which there is nothing for it.
+    out: the record would name a unit on which there is nothing for it. A unit goes by the id it
+    has in the ``.raw`` file beside this one, which is not always the one of the case.
     """
-    document = numbered_for_files(document)
+    from tensa.engines.doc_raw import with_raw_ids
+
+    document = with_raw_ids(numbered_for_files(document))
     devices = {record.key: record for record in document.devices}
     units = {unit.key: (unit.bus, unit.id) for unit in document.generators}
     running = {unit.key: unit.in_service for unit in document.generators}

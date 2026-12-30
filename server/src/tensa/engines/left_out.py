@@ -17,6 +17,7 @@ from tensa.engines.case_doc import (
     LineRecord,
     TransformerRecord,
 )
+from tensa.engines.keys import named
 from tensa.engines.language import kinds
 from tensa.engines.roles import role_of_model
 from tensa.engines.to_earth import TO_EARTH, has_more_than_charging
@@ -34,13 +35,6 @@ _MODEL_OF: Final = {
     "loads": "PQ",
     "shunts": "Shunt",
 }
-
-
-def named(keys: Iterable[str], most: int = 3) -> str:
-    """Up to ``most`` of the keys, and how many more there are."""
-    listed = list(dict.fromkeys(keys))
-    more = f" and {len(listed) - most} more" if len(listed) > most else ""
-    return ", ".join(listed[:most]) + more
 
 
 def _keys(records: Iterable[Any], has: Callable[[Any], bool]) -> list[str]:
@@ -188,8 +182,15 @@ def _parameters(document: CaseDocument, holds: Collection[str]) -> str:
 
 
 def dynamic_kinds(document: CaseDocument) -> Counter[str]:
-    """How many models of each kind the units of the case have."""
-    return Counter(record.model for record in document.dynamics)
+    """How many models of each kind the units of the case have.
+
+    The view an engine gets lists them in ``dynamics``. The case itself has them as devices.
+    """
+    if document.dynamics:
+        return Counter(record.model for record in document.dynamics)
+    return Counter(
+        device.kind for device in document.devices if role_of_model(device.kind) != "other"
+    )
 
 
 def other_kinds(document: CaseDocument) -> Counter[str]:
@@ -200,6 +201,19 @@ def other_kinds(document: CaseDocument) -> Counter[str]:
         for device in document.devices
         if device.key not in of_units and role_of_model(device.kind) == "other"
     )
+
+
+def left_out_of_statics(document: CaseDocument, form: str) -> list[str]:
+    """What a file of the network alone lacks: the dynamic models, the events and the series."""
+    found: list[str] = []
+    if models := dynamic_kinds(document):
+        listed = ", ".join(f"{model} ({count})" for model, count in models.items())
+        found.append(f"{form} has no dynamic models; those of the case are not in the file: {listed}.")
+    if document.events:
+        found.append(f"{form} has no events; those of the case are not in the file: {len(document.events)}.")
+    if document.series is not None:
+        found.append(f"{form} has no time series; those of the case are not in the file.")
+    return found
 
 
 def left_out(
@@ -261,6 +275,6 @@ __all__ = [
     "absent_as_zero",
     "dynamic_kinds",
     "left_out",
-    "named",
+    "left_out_of_statics",
     "other_kinds",
 ]
