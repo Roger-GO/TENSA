@@ -4,7 +4,7 @@
  * ``lib/htmlReport.ts`` turns data into the document; this module finds the
  * data: the stores hold the results the UI shows (the last power flow, the two
  * kept power flows being compared, the time-domain runs and what the plot has
- * picked of them, the eigenvalues), and the server gives its version and ANDES's
+ * picked of them, the eigenvalues, the analyses run on chosen engines), and the server gives its version and ANDES's
  * own plain-text reports for the appendix. What the server cannot give (there is
  * no session, or it has no result for a routine) is left out and the rest is
  * still written.
@@ -18,6 +18,7 @@ import type { VersionInfo } from '@/api/types';
 import { downloadBlob } from '@/components/export/downloadBlob';
 import { buildFilename, makeTimestamp } from '@/components/export/exportFilename';
 import { plotRunId, resolveOverlayRuns } from '@/components/plots/overlayRuns';
+import { reportAnalyses } from '@/lib/analysisReport';
 import { elementNamesOf } from '@/lib/elementNames';
 import {
   buildHtmlReport,
@@ -202,6 +203,7 @@ export function collectReportData(
     comparison,
     runs,
     eig: useAnalyzeStore.getState().eigResult,
+    analyses: reportAnalyses(),
   };
 }
 

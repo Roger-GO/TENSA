@@ -15,7 +15,7 @@ export async function saveHtmlReport(): Promise<void> {
     const filename = await exportHtmlReport();
     if (filename === null) {
       toast.warning('Nothing to report yet', {
-        description: 'Run a power flow or a time-domain simulation first.',
+        description: 'Run an analysis first.',
       });
       return;
     }

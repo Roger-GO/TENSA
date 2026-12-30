@@ -3,7 +3,7 @@
  * Missing values stay missing: table cells are empty and plot gaps are NaN.
  */
 import type uPlot from 'uplot';
-import type { AnalysisDocument } from '@/api/analysisTypes';
+import type { AnalysisDocument, AnalysisRoutine } from '@/api/analysisTypes';
 import { quantityLabel } from '@/lib/quantityLabels';
 
 export type Cell = string | number | null;
@@ -185,4 +185,134 @@ export function buildTdsPlot(
     labels: [...elements],
     unit: quantityUnit(quantity),
   };
+}
+
+export interface ResultColumn {
+  key: string;
+  label: string;
+  numeric: boolean;
+  minWidth: number;
+}
+
+export interface ResultTable {
+  id: string;
+  label: string;
+  columns: ResultColumn[];
+  rows: TableRow[];
+}
+
+const KEY: ResultColumn = { key: 'key', label: 'Key', numeric: false, minWidth: 120 };
+
+const number = (key: string, label: string, minWidth = 88): ResultColumn => ({
+  key,
+  label,
+  numeric: true,
+  minWidth,
+});
+
+const POWER = [KEY, number('p_mw', 'P (MW)'), number('q_mvar', 'Q (MVAr)')];
+const VOLTAGE = [KEY, number('v_pu', 'Voltage (pu)'), number('angle_deg', 'Angle (degrees)', 112)];
+
+const keyed = <T extends { key: string }>(rows: readonly T[] | null | undefined) =>
+  (rows ?? []).map((row) => ({ ...row, id: row.key }));
+
+const atBuses = <T extends { key: string; angle_rad?: number | null }>(
+  rows: readonly T[] | null | undefined,
+) => keyed(rows).map((row) => ({ ...row, angle_deg: degrees(row.angle_rad) }));
+
+/**
+ * The tables of a built-in analysis, or null when the document has none for it. A matrix
+ * and a time-domain run have none: `readMatrix` and `buildTdsPlot` read those.
+ */
+export function resultTables(
+  routine: AnalysisRoutine,
+  document: AnalysisDocument,
+): ResultTable[] | null {
+  const { pflow, eig, opf, short_circuit } = document.tables ?? {};
+  if ((routine === 'pflow' || routine === 'dcpf') && pflow != null) {
+    return [
+      { id: 'buses', label: 'Buses', rows: atBuses(pflow.buses), columns: VOLTAGE },
+      {
+        id: 'branches',
+        label: 'Branches',
+        rows: keyed(pflow.branches),
+        columns: [
+          KEY,
+          number('p_from_mw', 'P from (MW)'),
+          number('q_from_mvar', 'Q from (MVAr)'),
+          number('p_to_mw', 'P to (MW)'),
+          number('q_to_mvar', 'Q to (MVAr)'),
+        ],
+      },
+      { id: 'generators', label: 'Generators', rows: keyed(pflow.generators), columns: POWER },
+      { id: 'loads', label: 'Loads', rows: keyed(pflow.loads), columns: POWER },
+    ];
+  }
+  if (routine === 'eig' && eig != null) {
+    return [
+      {
+        id: 'modes',
+        label: 'Modes',
+        rows: (eig.eigenvalues ?? []).map((mode, index) => ({
+          id: String(index),
+          key: String(index),
+          re: mode.re,
+          im: mode.im,
+          frequency_hz: mode.frequency_hz,
+          damping_pct: mode.damping_ratio * 100,
+          stability: mode.re > 0 ? 'Positive real part' : '',
+        })),
+        columns: [
+          { ...KEY, label: 'Mode', minWidth: 64 },
+          number('re', 'Real (1/s)'),
+          number('im', 'Imaginary (1/s)'),
+          number('frequency_hz', 'Frequency (Hz)', 112),
+          number('damping_pct', 'Damping (%)'),
+          { key: 'stability', label: 'Stability', numeric: false, minWidth: 136 },
+        ],
+      },
+    ];
+  }
+  if (routine === 'opf' && opf != null) {
+    return [
+      { id: 'generators', label: 'Generators', rows: keyed(opf.generators), columns: POWER },
+      {
+        id: 'buses',
+        label: 'Buses',
+        rows: atBuses(opf.buses),
+        columns: [...VOLTAGE, number('price_usd_mwh', 'Price (USD/MWh)', 128)],
+      },
+      {
+        id: 'branches',
+        label: 'Branches',
+        rows: keyed(opf.branches),
+        columns: [KEY, number('p_from_mw', 'P from (MW)'), number('loading_pct', 'Loading (%)')],
+      },
+    ];
+  }
+  if (routine === 'short_circuit' && short_circuit != null) {
+    return [
+      {
+        id: 'buses',
+        label: 'Short-circuit current and power by bus',
+        rows: keyed(short_circuit.buses),
+        columns: [KEY, number('ik_ka', 'Current (kA)'), number('sk_mva', 'Power (MVA)')],
+      },
+    ];
+  }
+  return null;
+}
+
+/** What a built-in analysis says of itself beside its tables. */
+export function resultLines(document: AnalysisDocument): string[] {
+  const { opf, short_circuit } = document.tables ?? {};
+  if (opf != null) {
+    const cost = opf.objective_usd_h;
+    return [
+      `Status: ${opf.status}. Objective: ${cost == null ? 'not reported' : `${cellText(cost)} USD/h`}.`,
+    ];
+  }
+  return short_circuit == null
+    ? []
+    : [`Method: ${short_circuit.method}.`, `Prefault: ${short_circuit.prefault}.`];
 }

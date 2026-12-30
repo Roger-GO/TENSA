@@ -16,8 +16,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/cn';
 import { engineLabel } from '@/lib/engines';
 import { openAnalysis } from '@/lib/selectRoutine';
-import { unsupportedModels } from '@/lib/unsupportedModels';
 import { DifferencesSection } from './DifferencesSection';
+import { reasonOf } from './outcomeText';
 import { ResultsTables } from './ResultsTables';
 import { RESULTS_VIEW } from './plotStyle';
 import { ResultsTds } from './ResultsTds';
@@ -47,17 +47,6 @@ function EngineStatus({ outcome }: { outcome: AnalysisOutcome }) {
   if (!outcome.ran || outcome.problem !== null) return <span>failed</span>;
   if (didNotConverge(outcome)) return <span>did not converge</span>;
   return null;
-}
-
-function reasonOf(outcome: AnalysisOutcome, analysis: AnalysisReadiness | null): string {
-  const models = unsupportedModels(outcome.problem);
-  if (models !== null) {
-    const engine = engineLabel(outcome.engine);
-    return `${engine} does not have these dynamic models of the case: ${models}. Tick "Leave out models ${engine} lacks" in the ${engine} options of the Analysis tab to run without them, or run the analysis on another engine.`;
-  }
-  return outcome.problem === null
-    ? `${engineLabel(outcome.engine)} did not return a result.`
-    : inFormWords(outcome.problem.detail, analysis);
 }
 
 function installCommand(recovery: unknown): string | null {

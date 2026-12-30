@@ -337,7 +337,7 @@ describe('<ReportDialog /> Save as HTML', () => {
     open();
     expect(screen.getByTestId('report-save-html')).toBeDisabled();
     expect(screen.getByTestId('report-save-html-hint')).toHaveTextContent(
-      'Run a power flow or a time-domain simulation to have something to save.',
+      'Run an analysis to have something to save.',
     );
   });
 

@@ -165,9 +165,7 @@ describe('<ExportMenu />', () => {
     await user.click(screen.getByTestId('topbar-menu-export-trigger'));
     const item = await screen.findByTestId('topbar-menu-export-html-report');
     expect(item).toHaveAttribute('aria-disabled', 'true');
-    expect(item).toHaveTextContent(
-      'Nothing to report yet. Run a power flow or a time-domain simulation first.',
-    );
+    expect(item).toHaveTextContent('Nothing to report yet. Run an analysis first.');
 
     await user.click(item);
     expect(saveHtmlReport).not.toHaveBeenCalled();

@@ -8,6 +8,8 @@
  * - the comparison of two kept power flows, when two are being compared;
  * - the time-domain runs: the ones kept, and a chart of each quantity plotted;
  * - the eigenvalues, when an eigenvalue analysis has run;
+ * - every analysis run on chosen engines, with how the engines differ
+ *   (``lib/analysisReport.ts``);
  * - ANDES's plain-text reports, as an appendix.
  *
  * This module is pure: ``buildHtmlReport`` turns data into a string, and
@@ -78,6 +80,8 @@ export interface ReportChart {
   /** The unit of the y axis; ``''`` for an ANDES variable, which has none here. */
   unit: string;
   series: readonly ReportSeries[];
+  /** What the horizontal axis is, for a chart that is not over time. */
+  xLabel?: string;
 }
 
 export interface ReportRun {
@@ -100,6 +104,27 @@ export interface ReportAndesText {
   text: string;
 }
 
+/** A part of what an analysis came to, in the order it is read. */
+export type ReportBlock =
+  | { kind: 'heading' | 'text'; text: string }
+  | { kind: 'list'; items: readonly string[] }
+  | {
+      kind: 'table';
+      label: string;
+      columns: readonly { label: string; numeric?: boolean }[];
+      rows: ReadonlyArray<readonly string[]>;
+    }
+  | { kind: 'chart'; chart: ReportChart };
+
+/** One analysis run on chosen engines. */
+export interface ReportAnalysis {
+  title: string;
+  ranAt: string;
+  /** How each engine ended, and whether the case was edited since. */
+  remarks: readonly string[];
+  blocks: readonly ReportBlock[];
+}
+
 export interface HtmlReportData {
   /** The case the report is of: a file name without extension, or ``New system``. */
   caseName: string;
@@ -111,15 +136,20 @@ export interface HtmlReportData {
   comparison: ReportComparison | null;
   runs: readonly ReportRun[];
   eig: EigResult | null;
+  analyses: readonly ReportAnalysis[];
   andesReports: readonly ReportAndesText[];
 }
 
 /** True when there is anything to put in a report. */
 export function hasReportContent(
-  data: Pick<HtmlReportData, 'pflow' | 'comparison' | 'runs' | 'eig'>,
+  data: Pick<HtmlReportData, 'pflow' | 'comparison' | 'runs' | 'eig' | 'analyses'>,
 ): boolean {
   return (
-    data.pflow !== null || data.comparison !== null || data.runs.length > 0 || data.eig !== null
+    data.pflow !== null ||
+    data.comparison !== null ||
+    data.runs.length > 0 ||
+    data.eig !== null ||
+    data.analyses.length > 0
   );
 }
 
@@ -356,7 +386,9 @@ export function svgLineChart(chart: ReportChart): string {
       `<text x="${x}" y="${top + plotH + 16}" text-anchor="middle">${escapeHtml(tickText(tick))}</text>`,
     );
   }
-  parts.push(`<text x="${left + plotW}" y="${height - 2}" text-anchor="end">time (s)</text>`);
+  parts.push(
+    `<text x="${left + plotW}" y="${height - 2}" text-anchor="end">${escapeHtml(chart.xLabel ?? 'time (s)')}</text>`,
+  );
   lines.forEach((points, i) => {
     if (points.length === 0) return;
     const color = SERIES_COLORS[i % SERIES_COLORS.length]!;
@@ -383,7 +415,7 @@ export function svgLineChart(chart: ReportChart): string {
   return [
     '<figure>',
     `<figcaption>${escapeHtml(title)}</figcaption>`,
-    `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${escapeHtml(title)} over time" xmlns="http://www.w3.org/2000/svg">`,
+    `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${escapeHtml(title)} over ${escapeHtml(chart.xLabel ?? 'time')}" xmlns="http://www.w3.org/2000/svg">`,
     parts.join('\n'),
     '</svg>',
     `<div class="legend">${legend}</div>`,
@@ -737,6 +769,35 @@ function eigSection(eig: EigResult): Section {
   return { id: 'eigenvalues', title: 'Eigenvalues', html };
 }
 
+function blockHtml(block: ReportBlock): string {
+  switch (block.kind) {
+    case 'heading':
+      return `<h3>${escapeHtml(block.text)}</h3>`;
+    case 'text':
+      return `<p>${escapeHtml(block.text)}</p>`;
+    case 'list':
+      return `<ul>${block.items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`;
+    case 'table': {
+      const title = `<h4>${escapeHtml(block.label)} (${block.rows.length})</h4>`;
+      return block.rows.length === 0 ? title : `${title}\n${table(block.columns, block.rows)}`;
+    }
+    case 'chart':
+      return svgLineChart(block.chart);
+  }
+}
+
+function analysisSection(analysis: ReportAnalysis, index: number): Section {
+  const { title, ranAt, remarks, blocks } = analysis;
+  return {
+    id: `analysis-${index + 1}`,
+    title,
+    html: [
+      `<p class="meta">Ran ${escapeHtml(ranAt)}. ${remarks.map((r) => `${escapeHtml(r)}.`).join(' ')}</p>`,
+      ...blocks.map(blockHtml),
+    ].join('\n'),
+  };
+}
+
 function andesSection(reports: readonly ReportAndesText[]): Section {
   const html = reports
     .map((r) => `<h3>${escapeHtml(r.title)}</h3>\n<pre>${escapeHtml(r.text)}</pre>`)
@@ -753,6 +814,7 @@ main { max-width: 1120px; margin: 0 auto; padding: 32px 24px 64px; }
 h1 { font-size: 24px; margin: 0 0 4px; }
 h2 { font-size: 18px; margin: 40px 0 10px; padding-bottom: 4px; border-bottom: 1px solid #d0d7de; }
 h3 { font-size: 14px; margin: 22px 0 6px; }
+h4 { font-size: 12px; margin: 14px 0 4px; }
 p { margin: 6px 0; }
 ul { margin: 6px 0; padding-left: 20px; }
 .meta { color: #57606a; font-size: 12px; }
@@ -774,7 +836,7 @@ footer { margin-top: 48px; padding-top: 10px; border-top: 1px solid #d0d7de; }
 @media print {
   main { max-width: none; padding: 0; }
   nav { display: none; }
-  h2, h3, figcaption { break-after: avoid; }
+  h2, h3, h4, figcaption { break-after: avoid; }
   tr, figure { break-inside: avoid; }
   .scroll { overflow: visible; }
   th, td { white-space: normal; }
@@ -792,6 +854,7 @@ export function buildHtmlReport(data: HtmlReportData): string {
   if (data.comparison !== null) sections.push(comparisonSection(data.comparison));
   if (data.runs.length > 0) sections.push(runsSection(data.runs));
   if (data.eig !== null) sections.push(eigSection(data.eig));
+  sections.push(...data.analyses.map(analysisSection));
   if (data.andesReports.length > 0) sections.push(andesSection(data.andesReports));
 
   const made = formatReportTime(data.generatedAt);
@@ -805,7 +868,7 @@ export function buildHtmlReport(data: HtmlReportData): string {
   const nav = sections.map((s) => `<a href="#${s.id}">${escapeHtml(s.title)}</a>`).join('');
   const body =
     sections.length === 0
-      ? '<p>There are no results to report yet. Run a power flow or a time-domain simulation first.</p>'
+      ? '<p>There are no results to report yet. Run an analysis first.</p>'
       : sections
           .map(
             (s) => `<section id="${s.id}">\n<h2>${escapeHtml(s.title)}</h2>\n${s.html}\n</section>`,

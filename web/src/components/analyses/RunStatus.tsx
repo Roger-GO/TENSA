@@ -9,7 +9,8 @@ import type { AnalysisOutcome, AnalysisRoutine } from '@/api/analysisTypes';
 import { useStopAnalysis } from '@/api/queries';
 import { Button } from '@/components/ui/button';
 import { engineLabel } from '@/lib/engines';
-import { STOPPED, useAnalysesStore, type RunningAnalysis } from '@/store/analyses';
+import { useAnalysesStore, type RunningAnalysis } from '@/store/analyses';
+import { endOf, endText } from './outcomeText';
 
 function duration(seconds: number): string {
   return seconds < 60
@@ -29,21 +30,10 @@ function Elapsed({ since }: { since: number }) {
   );
 }
 
-/** How one engine ended. A run that was stopped, or failed partway, can still have an answer. */
-function endOf(outcome: AnalysisOutcome): 'done' | 'stopped' | 'failed' {
-  if (!outcome.ran) return outcome.problem?.category === STOPPED ? 'stopped' : 'failed';
-  const status = outcome.document?.status;
-  return status === 'aborted' ? 'stopped' : status === 'failed' ? 'failed' : 'done';
-}
-
+/** How one engine ended. */
 function EngineEnd({ outcome }: { outcome: AnalysisOutcome }) {
-  const end = endOf(outcome);
-  const time = `${outcome.seconds.toFixed(1)} s`;
-  const partway = outcome.ran ? ` after ${time}, with what it had` : '';
   return (
-    <li className={end === 'failed' ? 'text-danger' : undefined}>
-      {engineLabel(outcome.engine)}: {end === 'done' ? `done in ${time}` : `${end}${partway}`}
-    </li>
+    <li className={endOf(outcome) === 'failed' ? 'text-danger' : undefined}>{endText(outcome)}</li>
   );
 }
 

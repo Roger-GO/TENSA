@@ -976,9 +976,7 @@ describe('useCommandRegistry: Export HTML report command', () => {
       selection: { primaryPath: parseWorkspacePath('ieee14.raw'), addfiles: [] },
     });
     const { result } = renderHook(() => useMenuCommands(), { wrapper });
-    expect(find(result.current)?.unavailable).toBe(
-      'Nothing to report yet. Run a power flow or a time-domain simulation first.',
-    );
+    expect(find(result.current)?.unavailable).toBe('Nothing to report yet. Run an analysis first.');
   });
 
   it('is not listed at all with no case open and nothing to report', () => {

@@ -134,79 +134,78 @@ export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) 
             submit(false);
           }}
         >
-          <fieldset
-            data-testid="export-formats"
-            className="mt-4 flex min-h-24 flex-col gap-3 overflow-y-auto"
-          >
-            <legend className="text-muted-foreground text-xs font-medium">Format</legend>
-            {formatsQuery.isLoading ? (
-              <p className="text-muted-foreground text-sm">Reading the export formats…</p>
-            ) : null}
-            {formatsQuery.isError ? (
-              <p role="alert" className="text-sm">
-                {refusalMessage(formatsQuery.error)}
-              </p>
-            ) : null}
-            {!formatsQuery.isLoading && !formatsQuery.isError && formats.length === 0 ? (
-              <p className="text-muted-foreground text-sm">No export format is available.</p>
-            ) : null}
-            {formats.map((format) => (
-              <div key={format.format}>
-                <label className="flex items-start gap-2 text-sm">
-                  <input
-                    type="radio"
-                    name="export-format"
-                    className="mt-1"
-                    data-testid={`export-format-${format.format}`}
-                    aria-label={format.label}
-                    checked={selected?.format === format.format}
-                    disabled={!format.available || exportMutation.isPending}
-                    onChange={() => {
-                      setChosen(format.format);
-                      setConflict(null);
-                      setError(null);
-                      setResult(null);
-                    }}
-                    aria-describedby={selected?.format === format.format ? detailsId : undefined}
-                  />
-                  <span className="flex flex-col gap-0.5">
-                    <strong>{format.label}</strong>
-                    <span className="text-muted-foreground text-xs">
-                      {format.extensions.join(', ')}
+          <div className="mt-4 min-h-24 overflow-y-auto" data-testid="export-formats-scroll">
+            <fieldset data-testid="export-formats" className="flex flex-col gap-3">
+              <legend className="text-muted-foreground text-xs font-medium">Format</legend>
+              {formatsQuery.isLoading ? (
+                <p className="text-muted-foreground text-sm">Reading the export formats…</p>
+              ) : null}
+              {formatsQuery.isError ? (
+                <p role="alert" className="text-sm">
+                  {refusalMessage(formatsQuery.error)}
+                </p>
+              ) : null}
+              {!formatsQuery.isLoading && !formatsQuery.isError && formats.length === 0 ? (
+                <p className="text-muted-foreground text-sm">No export format is available.</p>
+              ) : null}
+              {formats.map((format) => (
+                <div key={format.format}>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="radio"
+                      name="export-format"
+                      className="mt-1"
+                      data-testid={`export-format-${format.format}`}
+                      aria-label={format.label}
+                      checked={selected?.format === format.format}
+                      disabled={!format.available || exportMutation.isPending}
+                      onChange={() => {
+                        setChosen(format.format);
+                        setConflict(null);
+                        setError(null);
+                        setResult(null);
+                      }}
+                      aria-describedby={selected?.format === format.format ? detailsId : undefined}
+                    />
+                    <span className="flex flex-col gap-0.5">
+                      <strong>{format.label}</strong>
+                      <span className="text-muted-foreground text-xs">
+                        {format.extensions.join(', ')}
+                      </span>
+                      <span className="text-muted-foreground text-xs">{readersOf(format)}</span>
+                      {!format.available && format.reason !== null ? (
+                        <span className="text-muted-foreground text-xs">{format.reason}</span>
+                      ) : null}
                     </span>
-                    <span className="text-muted-foreground text-xs">{readersOf(format)}</span>
-                    {!format.available && format.reason !== null ? (
-                      <span className="text-muted-foreground text-xs">{format.reason}</span>
-                    ) : null}
-                  </span>
-                </label>
-                {selected?.format === format.format ? (
-                  <div
-                    id={detailsId}
-                    data-testid="export-format-details"
-                    className="text-muted-foreground ml-6 flex flex-col gap-1 text-xs"
-                  >
-                    <div>
-                      <span className="font-medium">What it keeps</span>
-                      <ul className="list-disc pl-5">
-                        {format.keeps.map((kept) => (
-                          <li key={kept}>{kept}</li>
-                        ))}
-                      </ul>
+                  </label>
+                  {selected?.format === format.format ? (
+                    <div
+                      id={detailsId}
+                      data-testid="export-format-details"
+                      className="text-muted-foreground ml-6 flex flex-col gap-1 text-xs"
+                    >
+                      <div>
+                        <span className="font-medium">What it keeps</span>
+                        <ul className="list-disc pl-5">
+                          {format.keeps.map((kept) => (
+                            <li key={kept}>{kept}</li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div>
+                        <span className="font-medium">What it leaves out</span>
+                        <ul className="list-disc pl-5">
+                          {format.leaves_out.map((leftOut) => (
+                            <li key={leftOut}>{leftOut}</li>
+                          ))}
+                        </ul>
+                      </div>
                     </div>
-                    <div>
-                      <span className="font-medium">What it leaves out</span>
-                      <ul className="list-disc pl-5">
-                        {format.leaves_out.map((leftOut) => (
-                          <li key={leftOut}>{leftOut}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-            ))}
-          </fieldset>
+                  ) : null}
+                </div>
+              ))}
+            </fieldset>
+          </div>
 
           <label className="mt-4 flex shrink-0 flex-col gap-1">
             <span className="text-muted-foreground text-xs font-medium">

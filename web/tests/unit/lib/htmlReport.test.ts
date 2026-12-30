@@ -75,6 +75,7 @@ function data(overrides: Partial<HtmlReportData> = {}): HtmlReportData {
     comparison: null,
     runs: [],
     eig: null,
+    analyses: [],
     andesReports: [],
     ...overrides,
   };
@@ -740,7 +741,7 @@ describe('buildHtmlReport: the eigenvalues and the ANDES reports', () => {
 });
 
 describe('hasReportContent', () => {
-  const nothing = { pflow: null, comparison: null, runs: [], eig: null };
+  const nothing = { pflow: null, comparison: null, runs: [], eig: null, analyses: [] };
 
   it('is false with no result of any kind, and true with any one', () => {
     expect(hasReportContent(nothing)).toBe(false);

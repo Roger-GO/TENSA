@@ -62,10 +62,10 @@ describe('<DynamicContentBadge />', () => {
     const badge = screen.getByTestId('dynamic-content-badge');
     expect(badge).toHaveAttribute('data-state', 'dynamic');
     expect(badge).toHaveTextContent(/dynamic/i);
-    // Breakdown is in the accessible name: "2 exciter, 1 governor, 1 pss".
+    // Breakdown is in the accessible name: "2 exciter, 1 governor, 1 PSS".
     expect(badge.getAttribute('aria-label')).toMatch(/2 exciter/);
     expect(badge.getAttribute('aria-label')).toMatch(/1 governor/);
-    expect(badge.getAttribute('aria-label')).toMatch(/1 pss/);
+    expect(badge.getAttribute('aria-label')).toMatch(/1 PSS/);
   });
 
   it('shows the static-only state nudging toward a .dyr addfile', () => {
@@ -74,7 +74,7 @@ describe('<DynamicContentBadge />', () => {
     const badge = screen.getByTestId('dynamic-content-badge');
     expect(badge).toHaveAttribute('data-state', 'static-only');
     expect(badge).toHaveTextContent(/static-only/i);
-    expect(badge.getAttribute('aria-label')).toMatch(/load a \.dyr addfile/i);
+    expect(badge.getAttribute('aria-label')).toMatch(/open the case with a \.dyr file/i);
   });
 
   it('reads as dynamic when a GENROU/GENCLS machine is present even with no controllers', () => {

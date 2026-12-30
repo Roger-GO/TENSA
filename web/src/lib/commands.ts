@@ -239,7 +239,8 @@ function useCommandSets(): CommandSets {
   );
   const analysisRunCount = useAnalysesStore((s) => Object.keys(s.runs).length);
   const hasEigResult = useAnalyzeStore((s) => s.eigResult !== null);
-  const hasReportContent = lastPfRun !== null || hasPflowHistory || hasRuns || hasEigResult;
+  const hasReportContent =
+    lastPfRun !== null || hasPflowHistory || hasRuns || hasEigResult || analysisRunCount > 0;
   const activeRoutine = useRunModeStore((s) => s.activeRoutine);
   // Whether the routine the Run menu has ticked has been run in this session, which is what
   // "again" repeats. Booleans, like the ones above.
@@ -861,15 +862,13 @@ function useCommandSets(): CommandSets {
         id: 'export.html-report',
         label: 'Export HTML report',
         description:
-          "One file with the power flow tables, the comparison of two power flows, the charts of the plotted runs and ANDES's own reports. It opens in any browser and prints.",
+          "One file with the power flow tables, the comparison of two power flows, the charts of the plotted runs, the analyses run on chosen engines and ANDES's own reports. It opens in any browser and prints.",
         group: 'export',
         keywords: ['report', 'html', 'print', 'pdf', 'document', 'results', 'tables', 'charts'],
         action: () => void saveHtmlReport(),
         when: () => hasReportContent,
         unavailableReason: () =>
-          sessionScopeDisabled
-            ? null
-            : 'Nothing to report yet. Run a power flow or a time-domain simulation first.',
+          sessionScopeDisabled ? null : 'Nothing to report yet. Run an analysis first.',
       },
       // The diagram drawn for a paper. The canvas holds what it is drawn from
       // (the arrangement, the routes, the measured symbols), so the command

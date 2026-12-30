@@ -43,6 +43,7 @@ import { usePflowStore } from '@/store/pflow';
 import { useRunsStore } from '@/store/runs';
 import { useReportDialogStore } from '@/store/reportDialog';
 import { LatexCopyButton, type LatexReportTable } from '@/components/reports/LatexCopyButton';
+import { useAnalysesStore } from '@/store/analyses';
 import { useAnalyzeStore } from '@/store/analyze';
 import { usePflowHistoryStore } from '@/store/pflowHistory';
 import { saveHtmlReport } from '@/lib/saveHtmlReport';
@@ -118,7 +119,8 @@ function ReportDialogInner() {
   const hasKeptPflow = usePflowHistoryStore((s) => s.snapshots.length > 0);
   const hasRuns = Object.keys(runs).length > 0;
   const hasEig = useAnalyzeStore((s) => s.eigResult !== null);
-  const reportable = hasPflow || hasKeptPflow || hasRuns || hasEig;
+  const hasAnalyses = useAnalysesStore((st) => Object.keys(st.runs).length > 0);
+  const reportable = hasPflow || hasKeptPflow || hasRuns || hasEig || hasAnalyses;
   const [saving, setSaving] = useState(false);
   const onSaveHtml = () => {
     setSaving(true);
@@ -154,8 +156,8 @@ function ReportDialogInner() {
         </Button>
         <span data-testid="report-save-html-hint" className="text-muted-foreground text-xs">
           {reportable
-            ? 'One file to read, print or send: the power flow tables, the comparison of two power flows, a chart of each plotted quantity of the time-domain runs, and the text below.'
-            : 'Run a power flow or a time-domain simulation to have something to save.'}
+            ? 'One file to read, print or send: the power flow tables, the comparison of two power flows, a chart of each plotted quantity of the time-domain runs, the analyses run on chosen engines, and the text below.'
+            : 'Run an analysis to have something to save.'}
         </span>
       </div>
 
