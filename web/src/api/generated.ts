@@ -10318,7 +10318,7 @@ export interface components {
             required: boolean;
             /**
              * Unit
-             * @description Display unit suffix (``kV``, ``pu``, ``MVA``, ``MWs/MVA``, ``rad``). Rendered inline next to numerical inputs.
+             * @description Display unit suffix (``kV``, ``pu``, ``MVA``, ``s, machine base``, ``rad``). Rendered inline next to numerical inputs.
              */
             unit?: string | null;
             /**

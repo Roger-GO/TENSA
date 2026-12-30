@@ -122,7 +122,7 @@ class TopologyParamMeta(BaseModel):
     unit: str | None = Field(
         None,
         description=(
-            "Display unit suffix (``kV``, ``pu``, ``MVA``, ``MWs/MVA``, "
+            "Display unit suffix (``kV``, ``pu``, ``MVA``, ``s, machine base``, "
             "``rad``). Rendered inline next to numerical inputs."
         ),
     )

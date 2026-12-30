@@ -117,7 +117,7 @@ def test_what_andes_says_of_a_parameter_reaches_the_table() -> None:
     saturation = next(m for m in _PARAMS_BY_MODEL["GENROU"] if m.name == "S12")
     assert saturation.more
     assert saturation.default == 1
-    assert saturation.info == "second saturation factor"
+    assert saturation.info == "Saturation factor at 1.2 p.u. flux."
     status = next(m for m in _PARAMS_BY_MODEL["GENROU"] if m.name == "u")
     assert (status.default, status.more) == (1, False)
     assert group_of("HYGOV4") == "TurbineGov"

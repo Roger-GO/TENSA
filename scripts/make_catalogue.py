@@ -3,8 +3,9 @@
 ``server/src/tensa/engines/language/catalogue.json`` is what the case document and the TENSA
 workbook are written in: every kind of element, its parameters with unit, base, default and
 meaning, what each reference points at, and how each engine calls them. It is made from the
-whole of what the engines define, never from what a case happens to hold. Run it again when an
-engine is upgraded and read the difference:
+whole of what the engines define, never from what a case happens to hold. The units and the
+meanings come from ``catalogue_units.py``, and the base of a value ANDES converts from how
+ANDES converts it. Run it again when an engine is upgraded and read the difference:
 
     python scripts/make_catalogue.py <psse_dynamic_mapping.yaml of PowerSystems>
 """
@@ -19,19 +20,58 @@ import sys
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).parent))
+
+import catalogue_units
+
 OUT = Path(__file__).parents[1] / "server/src/tensa/engines/language/catalogue.json"
 
 #: Targets ANDES declares under a name it has no model or group of.
 RENAMED = {"Synchronous": "SynGen"}
 #: Values ANDES declares as references to a model it does not have: they are labels.
 LABELS = {"Region", "Owner", "COI2"}
-#: What a parameter is per unit of, by the property ANDES gives it.
-BASES = {
-    "power": "machine power", "ipower": "1 / machine power", "z": "machine impedance",
-    "y": "machine admittance", "r": "machine impedance", "g": "machine admittance",
-    "current": "machine current", "voltage": "rated voltage",
-    "dc_voltage": "rated DC voltage", "dc_current": "rated DC current",
+#: What a value ANDES converts is per unit of, by the property ANDES gives it.
+QUANTITIES = {
+    "power": "{} power", "ipower": "1 / {} power", "z": "{} impedance", "y": "{} admittance",
+    "r": "{} DC impedance", "g": "{} DC admittance", "current": "{} current",
+    "dc_current": "{} DC current",
 }  # fmt: skip
+#: Groups whose elements are electrical machines or stand for one.
+MACHINES = {"SynGen", "RenGen", "Motor", "StaticGen"}
+#: Values ANDES multiplies by a ratio of powers although they are per unit of no such power: a
+#: head, a bias in MW, and gains whose ratio is the inverse. Their text says what ANDES does.
+SCALED_OTHERWISE = {
+    ("HYGOV4", "Hdam"), ("ACE", "bias"), ("ACEc", "bias"),
+    *((kind, "kv") for kind in ("REGCV1", "REGCV2")),
+    *(("REGCV1", name) for name in ("KpId", "KiId", "KpIq", "KiIq")),
+}  # fmt: skip
+
+
+def andes_base(model: Any, name: str) -> str | None:
+    """What a value is per unit of, by how ANDES converts it (``System.calc_pu_coeff``).
+
+    ANDES multiplies a marked value by a ratio of the model's own ``Sn`` and the system base.
+    ``Sn`` is the model's own number, or that of the machine it belongs to, or the rating
+    of the turbine where one is given (``NumSelect``). A model without ``Sn`` takes the system
+    base, whatever its text says, and a DC element its own DC voltage and current.
+    """
+    from andes.core.param import ExtParam
+    from andes.core.service import NumSelect
+
+    param = model.params[name]
+    quantity = next((text for key, text in QUANTITIES.items() if param.get_property(key)), None)
+    if quantity is None or (model.class_name, name) in SCALED_OTHERWISE:
+        return None
+    if " DC " in quantity:
+        return quantity.format("device")
+    rating = model.__dict__.get("Sn")
+    if rating is None:
+        return quantity.format("system")
+    if isinstance(rating, NumSelect):
+        return quantity.format("turbine")
+    if isinstance(rating, ExtParam) or model.group in MACHINES:
+        return quantity.format("machine")
+    return quantity.format("device")
 
 
 def default_of(value: Any) -> Any:
@@ -68,9 +108,7 @@ def andes_kinds() -> dict[str, dict[str, Any]]:
                 entry = {"type": "list"}
             elif isinstance(param, NumParam):
                 entry = {"type": "flag" if param.unit == "bool" else "number"}
-                if param.unit and param.unit != "bool":
-                    entry["unit"] = param.unit
-                if base := next((text for key, text in BASES.items() if param.get_property(key)), None):
+                if base := andes_base(model, own):
                     entry["per_unit_of"] = base
             entry["default"] = default_of(param.default)
             if param.get_property("mandatory"):
@@ -164,7 +202,7 @@ def andes_records(kinds: dict[str, dict[str, Any]]) -> dict[str, list[Any]]:
             here = whole.get((name, column)) or (column if order else param_of.get(column))
             if here is None:
                 kinds[name]["params"][column] = {
-                    "type": "number", "default": 0, "help": "a value of the PSS/E record ANDES does not use",
+                    "type": "number", "default": 0, "help": "A value of the PSS/E record that ANDES does not use.",
                 }  # fmt: skip
                 here = column
             params = kinds[name]["params"]
@@ -235,7 +273,59 @@ def andes_dyr_only(kinds: dict[str, dict[str, Any]]) -> list[str]:
     return list(andes_records(kinds))
 
 
-def main(mapping: Path) -> None:
+def describe(kinds: dict[str, dict[str, Any]]) -> list[str]:
+    """Give every parameter its unit, its base and its text, and name those without a unit.
+
+    ``"unit": ""`` is a value without a unit, which a flag, a text and a reference to a file or a
+    model by name also are. No ``unit`` at all is one that is not known. A reference has none.
+    """
+    used, unknown = set(), []
+    for kind, item in kinds.items():
+        for name, param in item["params"].items():
+            told = catalogue_units.entry_of(kind, item["group"], name)
+            if told is not None:
+                used.add((told.section, told.name))
+            if param["type"] == "reference":
+                if not param.get("help") and told is not None:
+                    param["help"] = told.help
+                continue
+            if told is None or not told.number:
+                if param["type"] == "number":
+                    unknown.append(f"{kind}.{name}")
+                else:
+                    param["unit"] = ""
+                continue
+            if told.unit is None:
+                unknown.append(f"{kind}.{name}")
+            else:
+                param["unit"] = told.unit
+            if told.as_written:
+                if param.get("per_unit_of", "system").removeprefix("1 / ").split()[0] != "system":
+                    raise SystemExit(f"{kind}.{name} is converted by ANDES and the tables say it is not")
+                param.pop("per_unit_of", None)
+            elif told.base:
+                if param.get("per_unit_of", told.base) != told.base:
+                    raise SystemExit(f"{kind}.{name} is per unit of {param['per_unit_of']}, not of {told.base}")
+                param["per_unit_of"] = told.base
+            if told.help:
+                param["help"] = told.help
+            if "per_unit_of" in param and not param.get("unit", "p.u.").startswith(("p.u.", "s")):
+                raise SystemExit(f"{kind}.{name} is in {param['unit']} and has a base")
+    if stale := sorted(catalogue_units.tables().keys() - used):
+        raise SystemExit(f"the tables speak of parameters no kind has: {stale}")
+    return unknown
+
+
+def put_in_order(kinds: dict[str, dict[str, Any]]) -> None:
+    """The entries of every parameter in one order, whatever engine they came from."""
+    order = ("type", "to", "kind_in", "unit", "per_unit_of", "default", "required", "help")
+    for item in kinds.values():
+        for name, param in item["params"].items():
+            item["params"][name] = {key: param[key] for key in order if key in param}
+
+
+def build(mapping: Path) -> tuple[dict[str, dict[str, Any]], list[str], list[str]]:
+    """The kinds, the parameters whose unit is not known, and the records nothing names."""
     kinds = andes_kinds()
     records = psse_records()
     text = mapping.read_text(encoding="utf-8").split("parameter_mapping:")[0]
@@ -276,9 +366,22 @@ def main(mapping: Path) -> None:
     unnamed = sorted(sienna - kinds.keys())
     for name in sienna & kinds.keys():
         kinds[name]["engines"]["sienna"] = name
-    OUT.write_text(json.dumps({"form": 1, "kinds": dict(sorted(kinds.items()))}, indent=1) + "\n", encoding="utf-8")
+    unknown = describe(kinds)
+    put_in_order(kinds)
+    return dict(sorted(kinds.items())), unknown, unnamed
+
+
+def dump(kinds: dict[str, dict[str, Any]]) -> str:
+    """The text of the file."""
+    return json.dumps({"form": 1, "kinds": kinds}, indent=1) + "\n"
+
+
+def main(mapping: Path) -> None:
+    kinds, unknown, unnamed = build(mapping)
+    OUT.write_text(dump(kinds), encoding="utf-8", newline="\n")
     count = {engine: sum(engine in kind["engines"] for kind in kinds.values()) for engine in ("andes", "sienna", "veragrid")}
     print(len(kinds), "kinds,", sum(len(kind["params"]) for kind in kinds.values()), "parameters; engines", count)
+    print("no unit is known of:", unknown)
     print("records of Sienna nothing names the constants of:", unnamed)
     print("kinds with no group:", [name for name, kind in kinds.items() if kind["group"] is None])
     print("records kept by position:", [name for name, kind in kinds.items() if "psse" in kind and not kind["psse"]])

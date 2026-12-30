@@ -82,7 +82,7 @@ describe('<ElementForm /> on any model', () => {
     expect(more()).toContainElement(field('Hm'));
     const hm = TOPOLOGY_SCHEMA.models.Motor5!.find((m) => m.name === 'Hm')!;
     expect(box('Hm')).toHaveAccessibleDescription(
-      `Inertia constant. Left empty: ${String(hm.default)}.`,
+      `Inertia constant of the motor and its load. Left empty: ${String(hm.default)}.`,
     );
   });
 

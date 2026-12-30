@@ -199,8 +199,8 @@ describe('<MachinesGrid />', () => {
     await user.click(screen.getByTestId('machines-grid-more'));
     expect(headings()).toEqual(['idx', 'name', ...expected(schema)]);
     expect(headings()).toContain('gammap');
-    expect(headings()).toContain('H (MWs/MVA)');
-    expect(headings()).toContain('xd1 (pu)');
+    expect(headings()).toContain('H (s, machine base)');
+    expect(headings()).toContain('xd1 (pu, machine base)');
     expect(headings()).toContain('Td10 (s)');
   });
 
@@ -225,8 +225,8 @@ describe('<MachinesGrid />', () => {
     await user.click(screen.getByTestId('machines-grid-model-GENCLS'));
     expect(rowIds('machines')).toEqual(['GENCLS-C1']);
     // A GENCLS has M and no H.
-    expect(headings()).not.toContain('H (MWs/MVA)');
-    expect(headings()).toContain('M (MWs/MVA)');
+    expect(headings()).not.toContain('H (s, machine base)');
+    expect(headings()).toContain('M (s, machine base)');
     expect(screen.getByTestId('machines-grid-model-GENCLS')).toHaveAttribute(
       'aria-pressed',
       'true',

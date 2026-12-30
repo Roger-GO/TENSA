@@ -34,4 +34,21 @@ def kinds_in(target: str) -> list[str]:
     return [name for name, item in kinds().items() if item["group"] == target]
 
 
-__all__ = ["kinds", "kinds_in", "references"]
+def base_in_words(item: Mapping[str, Any]) -> str | None:
+    """Whose base a per-unit value is on, in two words: ``machine base``, ``system base``."""
+    base = str(item.get("per_unit_of") or "").removeprefix("1 / ")
+    return f"{base.split()[0]} base" if base else None
+
+
+def unit_text(item: Mapping[str, Any], pu: str = "p.u.") -> str | None:
+    """The unit of a parameter as a person reads it, with its base: ``p.u., machine base``.
+
+    ``None`` is for a value that has no unit and for one whose unit is not known, which the
+    catalogue tells apart (``"unit": ""`` and no ``unit``). ``pu`` is how the reader spells a
+    per-unit value: the page writes ``pu``.
+    """
+    unit = str(item.get("unit") or "").replace("p.u.", pu)
+    return ", ".join(part for part in (unit, base_in_words(item)) if part) or None
+
+
+__all__ = ["base_in_words", "kinds", "kinds_in", "references", "unit_text"]
