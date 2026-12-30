@@ -21,10 +21,12 @@ from tensa.engines.andes.elements import (
     Record,
     network_of,
     params_of,
+    parts_at_one_pu,
     record_of,
     shares_of,
 )
 from tensa.engines.andes.events import EVENT_KINDS, SECOND, EventDevice, event_devices
+from tensa.engines.andes.loads import hold_voltage_loads
 from tensa.engines.andes.stand_ins import STAND_INS, notes_of, runs_as, stand_ins
 from tensa.engines.case_doc import CaseDocument, DeviceRecord, system_base
 from tensa.engines.keys import named
@@ -162,6 +164,33 @@ def device_records(
     return records, loose
 
 
+class _Ratings:
+    """What a device is rated for where the case does not say, which is what it is connected to.
+
+    ANDES has a default of its own instead, 100 MVA and 110 kV, whatever the network is.
+    """
+
+    def __init__(self, document: CaseDocument) -> None:
+        self._volts = {bus.key: bus.vn_kv for bus in document.buses}
+        numbers = {bus.number: bus.vn_kv for bus in document.buses}
+        self._units = {
+            unit.key: {"Sn": unit.mbase_mva, "ra": unit.r_source_pu, "Vn": numbers.get(unit.bus)}
+            for unit in document.generators
+        }
+        self._nodes = {
+            device.key: device.params.get("Vdcn") for device in document.devices if device.kind == "Node"
+        }
+        self._base = system_base(document)
+
+    def of(self, record: DeviceRecord) -> dict[str, Any]:
+        found: dict[str, Any] = {"Sn": self._base, "Vn": self._volts.get(str(record.refs.get("bus")))}
+        for end in ("1", "2"):
+            found[f"Vdcn{end}"] = self._nodes.get(str(record.refs.get(f"node{end}")))
+        unit = self._units.get(str(record.refs.get("gen")), {})
+        found |= {name: value for name, value in unit.items() if value}
+        return {name: value for name, value in found.items() if value is not None}
+
+
 def build_system(
     document: CaseDocument,
     handles: Mapping[str, tuple[str, int | str]] | None = None,
@@ -239,20 +268,19 @@ def build_system(
         if voltage is not None and voltage != generator.v_set_pu:
             generator = generator.model_copy(update={"v_set_pu": voltage})
         add_record(generator)
+    varying = []
     for load in document.loads:
         idx = add_record(load)
         if load.zip is not None:
-            split = f"{load.key}/zip"
-            add("ZIP", handle(split, "ZIP"), None, True, {"pq": idx, **shares_of(load, net)})
+            split = handle(f"{load.key}/zip", "ZIP")
+            add("ZIP", split, None, load.in_service, {"pq": idx, **shares_of(load, net)})
+            if load.in_service and any((*load.zip.p[:2], *load.zip.q[:2])):
+                varying.append((bus_idx[load.bus], idx, split, *parts_at_one_pu(load, net)))
+    hold_voltage_loads(ss, varying)
     for shunt in document.shunts:
         add_record(shunt)
 
-    # A record of PSS/E leaves the base of a machine to the generator it is on.
-    volts = {bus.number: bus.vn_kv for bus in document.buses}
-    rating = {
-        unit.key: {"Sn": unit.mbase_mva, "ra": unit.r_source_pu, "Vn": volts.get(unit.bus)}
-        for unit in document.generators
-    }
+    ratings = _Ratings(document)
     here = {record.key: runs_as(record.kind) for record in document.devices}
     known |= stand_ins(document, known)
     unknown: dict[str, list[str]] = {}
@@ -275,9 +303,9 @@ def build_system(
             for own, ref in record.refs.items()
         }
         has = ss.models[model].params
-        given: Mapping[str, Any] = record.params
+        given: Mapping[str, Any] = {**ratings.of(record), **record.params}
         if model != record.kind:
-            given = STAND_INS[record.kind].params_of({**rating.get(str(record.refs.get("gen")), {}), **given})
+            given = STAND_INS[record.kind].params_of(given)
         params = {own: _for_andes(value) for own, value in given.items() if own in has}
         add(model, built.handles[record.key][1], record.name, record.in_service, params | refs)
 

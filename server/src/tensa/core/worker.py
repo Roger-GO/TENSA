@@ -121,6 +121,7 @@ from tensa.core.tds_controllers import ControllerBank, parse_controllers
 from tensa.core.tds_controllers import log_notices as log_controller_notices
 from tensa.core.tds_steps import StepClock, stored_step
 from tensa.core.wrapper import Wrapper, tds_fixed_step, validate_step_size
+from tensa.core.wrapper.pflow import solve_pflow
 from tensa.core.wrapper.tds import validate_integrator
 from tensa.engines import frames
 from tensa.engines.base import EngineRuntime, TdsStreamPlan
@@ -1764,7 +1765,7 @@ def _andes_tds_stream_prep(wrapper: Wrapper, args: dict[str, Any]) -> _AndesStre
     # run_tds runs PF first.
     wrapper._ensure_setup()  # noqa: SLF001
     if not bool(getattr(ss.PFlow, "converged", False)):
-        ss.PFlow.run()
+        solve_pflow(ss)
 
     # Whether the run steps at a fixed size, so the algorithm label can be
     # honest: boxcar mean over adaptive-step samples is best-effort. Read

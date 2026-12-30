@@ -83,6 +83,33 @@ def _controls(draw: random.Random, key: str) -> list[dict[str, Any]]:
     return made
 
 
+def _share_the_load(made: dict[str, Any]) -> None:
+    """Give the units of each network apart its load, so that no turbine starts by taking power."""
+    off = {bus["number"] for bus in made["buses"] if not bus.get("in_service", True)}
+    near: dict[int, set[int]] = {bus["number"]: set() for bus in made["buses"]}
+    for branch in (*made["lines"], *made["transformers"]):
+        if branch.get("in_service", True) and not {branch["from"], branch["to"]} & off:
+            near[branch["from"]].add(branch["to"])
+            near[branch["to"]].add(branch["from"])
+    left = set(near) - off
+    while left:
+        part, reach = set(), [min(left)]
+        while reach:
+            if (number := reach.pop()) not in part:
+                part.add(number)
+                reach += near[number]
+        left -= part
+        wanted = sum(
+            load["p_mw"] or 0.0
+            for load in made["loads"]
+            if load["bus"] in part and load.get("in_service", True)
+        )
+        units = [u for u in made["generators"] if u["bus"] in part and u.get("in_service", True)]
+        given = sum(unit["p_mw"] or 0.0 for unit in units)
+        for unit in units:
+            unit["p_mw"] = (unit["p_mw"] or 0.0) * wanted / given if given else wanted / len(units)
+
+
 def whole_system(seed: int) -> CaseDocument:
     """A system with the data of every analysis; the same for the same ``seed``."""
     draw = random.Random(10_000 + seed)
@@ -100,6 +127,7 @@ def whole_system(seed: int) -> CaseDocument:
         bus |= {"v_min_pu": 0.9, "v_max_pu": 1.1, "area": 1 + place % 2}
     for branch in (*made["lines"], *made["transformers"]):
         branch["rate_a_mva"] = branch["rate_a_mva"] or 2.0 * base
+    _share_the_load(made)
     devices: list[dict[str, Any]] = []
     for unit in made["generators"]:
         holds = unit.get("v_set_pu") is not None

@@ -12,7 +12,7 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
-from tensa.engines.andes.elements import network_of, on_unit_base, params_of, shares_of, with_power
+from tensa.engines.andes.elements import network_of, on_unit_base
 from tensa.engines.case_doc import (
     DYNAMICS_NOTE,
     BusRecord,
@@ -85,13 +85,10 @@ def idle_devices(document: CaseDocument) -> set[str]:
 def plain_document(
     document: CaseDocument,
     *,
-    solved: Mapping[int, float] | None = None,
     blocks: Mapping[str, tuple[float, float]] | None = None,
 ) -> CaseDocument:
     """``document`` with everything in the records that can be.
 
-    ``solved`` is the voltage of each bus in the power flow, where one has converged: a load
-    that varies with the voltage is then the one that draws at it what the case gives.
     ``blocks`` is what each switched shunt has in by then, in MW and MVAr at 1 pu.
     """
     notes = list(document.notes)
@@ -112,30 +109,11 @@ def plain_document(
 
     net = network_of(document)
     loads: list[LoadRecord] = []
-    voltage = solved or {}
-    at_flow = network_of(
-        document.model_copy(
-            update={
-                "buses": [
-                    bus.model_copy(update={"v_pu": voltage.get(bus.number, bus.v_pu)})
-                    for bus in document.buses
-                ]
-            }
-        )
-    )
     for load in document.loads:
         if load.zip is None:
             constant = [0.0, 0.0, 1.0]
             load = load.model_copy(update={"zip": ZipFractions(p=constant, q=constant)})
-        elif solved:
-            drawn = params_of(load, net)[1]
-            load = with_power(load, drawn["p0"], drawn["q0"], at_flow, shares_of(load, net))
         loads.append(load)
-    if not solved and any(load.zip is not None for load in document.loads):
-        notes.append(
-            "ANDES holds a load that depends on the voltage at its power for the voltage of the "
-            "power flow; with none solved yet, the voltages the case gives are taken for it."
-        )
 
     shunts = [*document.shunts]
     switched: list[str] = []

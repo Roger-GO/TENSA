@@ -780,22 +780,20 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
     """The open case as the clients and the other engines are told it.
 
     The case itself is the document the wrapper holds. A power flow that has converged settles
-    what the case leaves to it: which blocks of a switched shunt are in, and at which voltage a
-    load draws what it is given. Raises :class:`NoCaseLoadedError` when no case is open.
+    what the case leaves to it: which blocks of a switched shunt are in. Raises :class:`NoCaseLoadedError` when no case is open.
     """
     ss = wrapper._require_loaded()  # noqa: SLF001 - the adapter owns the wrapper
     held = wrapper.held
     if not at_power_flow(ss):
         return plain_document(held.document)
     base = system_base(held.document)
-    voltages = {held.numbers[idx]: v for idx, v in _model_column(ss, "Bus", "v").items()}
     g, b = _model_column(ss, "ShuntSw", "geff"), _model_column(ss, "ShuntSw", "beff")
     blocks = {
         key: (g[str(idx)] * base, b[str(idx)] * base)
         for key, (kind, idx) in held.handles.items()
         if kind == "ShuntSw" and str(idx) in g and str(idx) in b
     }
-    return plain_document(held.document, solved=voltages, blocks=blocks)
+    return plain_document(held.document, blocks=blocks)
 
 
 __all__ = ["LoadedSystem", "at_power_flow", "build_case_document", "cost_of", "network_document"]

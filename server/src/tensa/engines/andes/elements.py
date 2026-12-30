@@ -260,6 +260,15 @@ def _power_at_voltage(record: LoadRecord, net: Network) -> tuple[float, float]:
     return (record.p_mw or 0.0) * sum(p), (record.q_mvar or 0.0) * sum(q)
 
 
+def parts_at_one_pu(record: LoadRecord, net: Network) -> tuple[list[float], list[float]]:
+    """The constant impedance, current and power parts of a load at 1 pu, per unit of the system."""
+    p, q = _parts(record, 1.0)
+    return (
+        [part * (record.p_mw or 0.0) / net.base_mva for part in p],
+        [part * (record.q_mvar or 0.0) / net.base_mva for part in q],
+    )
+
+
 def shares_of(record: LoadRecord, net: Network) -> Params:
     """A load's parts as ANDES's ``ZIP`` has them: percent of what it draws at the voltage of
     its bus."""
@@ -642,5 +651,6 @@ __all__ = [
     "source_of",
     "split_at_one_pu",
     "with_operation",
+    "parts_at_one_pu",
     "with_power",
 ]
