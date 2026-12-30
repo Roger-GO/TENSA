@@ -19,6 +19,7 @@ import httpx
 import pytest
 
 from tensa.api.app import make_app
+from tensa.core.eig_reduction import use_exact_reduction
 from tensa.core.session import SessionManager
 
 
@@ -101,6 +102,7 @@ def _fresh_eigenvalues(edits: dict[tuple[str, str, str], float]) -> list[complex
     assert ss.setup()
     ss.PFlow.run()
     assert ss.PFlow.converged
+    use_exact_reduction(ss.EIG)
     ss.EIG.run()
     return [complex(z) for z in ss.EIG.mu]
 

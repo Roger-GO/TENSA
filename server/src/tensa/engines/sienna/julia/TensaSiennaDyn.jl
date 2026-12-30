@@ -433,12 +433,53 @@ function _set_load_power!(l, p, q)
     return nothing
 end
 
+# The lag, in seconds, a second-order block with no lag of its own is given.
+const LEAST_LAG = 1.0e-4
+
+# The second-order blocks of PSID's models, each by the coefficients of s and s^2 in its
+# denominator, the first of which is the lag `set!` writes.
+_second_order_blocks(c::PSY.IEEEST) = (
+    (PSY.get_A3(c), PSY.get_A4(c), "A3, A4", x -> PSY.set_A3!(c, x)),
+    (PSY.get_A1(c), PSY.get_A2(c), "A1, A2", x -> PSY.set_A1!(c, x)),
+)
+_second_order_blocks(c::Union{PSY.DEGOV, PSY.DEGOV1}) = (
+    (PSY.get_T1(c), PSY.get_T1(c) * PSY.get_T2(c), "T1, T1 T2", x -> PSY.set_T1!(c, x)),
+    (PSY.get_T5(c) + PSY.get_T6(c), PSY.get_T5(c) * PSY.get_T6(c), "T5, T6", x -> PSY.set_T6!(c, x)),
+)
+_second_order_blocks(_) = ()
+
+# A record switches a second-order block off with zeros. PSID writes the block as
+# 0 = u - a1 x1 - x2, dx2/dt = x1, which with a1 = 0 and no s^2 term leaves nothing to find
+# x1 from: the eigenvalue analysis meets a singular matrix and a run has an equation the
+# solver cannot take. Such a block gets a lag of LEAST_LAG, far under what a run or a mode
+# of a machine sees. Answers what was changed, a sentence for each device.
+function _give_blocks_a_lag!(sys)
+    said = String[]
+    for (g, d) in _generators(sys)
+        d isa PSY.DynamicGenerator || continue
+        for c in (PSY.get_pss(d), PSY.get_prime_mover(d))
+            switched_off = [b for b in _second_order_blocks(c) if b[1] == 0.0 && b[2] == 0.0]
+            isempty(switched_off) && continue
+            foreach(b -> b[4](LEAST_LAG), switched_off)
+            zeros = join((b[3] for b in switched_off), ", ", " and ")
+            push!(
+                said,
+                "$(nameof(typeof(c))) at bus $(_bus_number(g)), id $(_gen_id(g)): $(zeros) are zero, " *
+                "which Sienna's equations have no solution for. Each block they switch off has a lag of " *
+                "0.1 ms in its place, which adds a mode near $(-round(Int, 1 / LEAST_LAG)) 1/s.",
+            )
+        end
+    end
+    return said
+end
+
 # The copy of the session's System a call works on, with the load model
-# applied.
+# applied, what became of the loads, and what else was changed in the models.
 function _prepared_copy(s::TS.Session, load_model)
     sys = deepcopy(s.sys)
+    changed = _give_blocks_a_lag!(sys)
     loads = _apply_load_model!(sys, load_model)
-    return sys, loads
+    return sys, loads, changed
 end
 
 # ---------------------------------------------------------------------------
@@ -742,7 +783,7 @@ function eig_json(s::TS.Session; load_model = "impedance", matrix_file = nothing
 
         logger = TS._NoteLogger()
         _quietly(logger) do
-            sys, loads = _prepared_copy(s, String(load_model))
+            sys, loads, changed = _prepared_copy(s, String(load_model))
             sim_dir = _sim_dir(s)
             sim, err, build_s = _build(s, sys, sim_dir, (0.0, 1.0), PSID.Perturbation[])
             _take_notes!(notes, logger, s)
@@ -787,6 +828,7 @@ function eig_json(s::TS.Session; load_model = "impedance", matrix_file = nothing
                 matrix = matrix,
                 load_model = String(load_model),
                 loads = loads,
+                changed = changed,
                 notes = notes,
                 timings = (build_s = build_s, eig_s = eig_s),
             ))
@@ -816,7 +858,7 @@ function tds_init_json(s::TS.Session; load_model = "impedance")::String
         reason === nothing || return _fail(s, "not_ready", reason, notes)
         logger = TS._NoteLogger()
         _quietly(logger) do
-            sys, loads = _prepared_copy(s, String(load_model))
+            sys, loads, changed = _prepared_copy(s, String(load_model))
             sim_dir = _sim_dir(s)
             sim, err, build_s = _build(s, sys, sim_dir, (0.0, 1.0), PSID.Perturbation[])
             _take_notes!(notes, logger, s)
@@ -824,7 +866,7 @@ function tds_init_json(s::TS.Session; load_model = "impedance")::String
             if err !== nothing
                 return _to_json((
                     ok = true, initialized = false, error = err, n_states = 0,
-                    states = Any[], buses = Any[], loads = loads, notes = notes,
+                    states = Any[], buses = Any[], loads = loads, changed = changed, notes = notes,
                 ))
             end
             x0 = PSID.read_initial_conditions(sim)
@@ -848,6 +890,7 @@ function tds_init_json(s::TS.Session; load_model = "impedance")::String
                 states = [(device = x.device, bus = x.bus, id = x.id, state = x.state, value = x.value) for x in states],
                 buses = buses,
                 loads = loads,
+                changed = changed,
                 notes = notes,
                 timings = (build_s = build_s,),
             ))
@@ -1582,7 +1625,7 @@ function tds_run_json(
 
         logger = TS._NoteLogger()
         _quietly(logger) do
-            sys, loads = _prepared_copy(s, String(load_model))
+            sys, loads, changed = _prepared_copy(s, String(load_model))
             ext_state = nothing
             if ext_doc !== nothing
                 ext_state, ext_notes, ext_err = _apply_ext!(sys, ext_doc)
@@ -1759,6 +1802,7 @@ function tds_run_json(
                 t_end = isempty(ts) ? 0.0 : ts[end],
                 load_model = String(load_model),
                 loads = loads,
+                changed = changed,
                 notes = notes,
                 timings = (build_s = build_s, run_s = run_s),
             ))

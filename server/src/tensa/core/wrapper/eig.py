@@ -24,6 +24,7 @@ from tensa.core.eig_math import (
 from tensa.core.eig_math import (
     _settle_zero as _settle_zero,
 )
+from tensa.core.eig_reduction import use_exact_reduction
 from tensa.core.eig_result import ComplexNumber, EigResult, EigSweepPoint, EigSweepResult
 from tensa.core.errors import EigComputationError, EigPrerequisiteError, ElementNotFoundError
 from tensa.core.pflow_options import pflow_options_applied
@@ -68,6 +69,7 @@ class EigMixin(CaseMixin):
                 "Run the power flow first; EIG requires a converged operating point."
             )
 
+        use_exact_reduction(ss.EIG)
         try:
             ss.EIG.run()
         except EigPrerequisiteError:
@@ -293,6 +295,7 @@ class EigMixin(CaseMixin):
             solve_pflow(fresh, applied.method)
         if not bool(getattr(fresh.PFlow, "converged", False)):
             raise EigComputationError("the power flow did not converge")
+        use_exact_reduction(fresh.EIG)
         if fresh.EIG.run() is False:
             raise EigComputationError("the eigenvalue routine did not run")
         return fresh.EIG.mu
@@ -362,15 +365,13 @@ def _eig_state_names(ss: System, mode_count: int) -> list[str]:
     """Best-effort labels for the reduced state vector EIG operates on.
 
     ANDES's ``EIG.run()`` reduces the state set via ``_fold_zstates``
-    + ``_apply_state_constraints`` (see Unit 1a spike, lines 50-54).
-    Our preferred source of names is ``ss.dae.x_name``; when the
-    lengths match we use it directly. When they don't (folded
-    states), fall back to generic ``state_<i>`` labels so the
-    participation table always has stable labels.
+    + ``_apply_state_constraints`` (see Unit 1a spike, lines 50-54), and
+    ``EIG.x_name`` holds the names of the states it keeps. Where it does
+    not match, ``ss.dae.x_name`` is taken, and with neither the generic
+    ``state_<i>`` labels, so the participation table always has some.
     """
-    dae = getattr(ss, "dae", None)
-    if dae is not None:
-        x_name = getattr(dae, "x_name", None)
+    for source in (getattr(ss, "EIG", None), getattr(ss, "dae", None)):
+        x_name = getattr(source, "x_name", None)
         if x_name is not None:
             try:
                 names = [str(n) for n in x_name]

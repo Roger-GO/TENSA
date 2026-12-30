@@ -67,13 +67,20 @@ def test_a_zero_eigenvalue_is_not_poorly_damped() -> None:
     assert _compute_damping_ratio(complex(float("nan"), 1.0)) == 0.0
 
 
+class _Routine(SimpleNamespace):
+    """ANDES's eigenvalue routine as far as the wrapper calls it."""
+
+    def calc_As(self, dense: bool = True) -> None:
+        """Not asked for: ``run`` answers what the test gives it."""
+
+
 def _system(mu: list[complex], **eig: Any) -> SimpleNamespace:
     """What ``run_eig`` reads of a System whose routine has returned ``mu``."""
     return SimpleNamespace(
         is_setup=True,
         PFlow=SimpleNamespace(converged=True),
         TDS=SimpleNamespace(initialized=True),
-        EIG=SimpleNamespace(run=lambda: True, mu=mu, **eig),
+        EIG=_Routine(run=lambda: True, mu=mu, **eig),
         dae=SimpleNamespace(x_name=[f"x{i}" for i in range(len(mu))]),
     )
 

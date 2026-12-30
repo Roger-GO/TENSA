@@ -188,6 +188,8 @@ The known differences live in `server/src/tensa/engines/known_differences.json`,
 
 ANDES 2.0.0 reads the columns of an `ESAC1A` or `ESST1A` record of a `.dyr` file in an order other than PSS/E's. TENSA puts the file's values back when it loads the case and says so in the Messages log, so an ANDES session runs those exciters as PSS/E and Sienna do.
 
+A stabiliser record can switch its filter off with zeros, as ANDES's IEEE 14 and IEEE 39 cases do. ANDES 2.0.0 then gives the filter a mode of its own near +1 1/s that moves the others, so TENSA reduces such a case exactly instead. PowerSimulationsDynamics has no solution for the block, so a Sienna run gives it a lag of 0.1 ms and says so in the notes of its result, which adds two modes near -10000 1/s and leaves the others where they are.
+
 An eigenvalue analysis in an ANDES session linearises the System as it stands: after a time-domain run, that is the state the run ended in, with its line trips. A Sienna session linearises at the power flow point every time. Compare eigenvalues from ANDES and Sienna on an analysis run before any time-domain run, as `POST /studies` does (each study runs in a session of its own).
 
 An entry needs a test that reproduces its evidence. A model only Sienna has stays `unverified` until it is checked against a published result.

@@ -30,6 +30,13 @@ from tensa.core.wrapper import Wrapper
 from tensa.core.wrapper.eig import _SWEEP_MAX_POINTS
 
 
+class _Routine(SimpleNamespace):
+    """ANDES's eigenvalue routine as far as the sweep calls it."""
+
+    def calc_As(self, dense: bool = True) -> None:
+        """Not asked for: ``run`` answers what the test gives it."""
+
+
 class _Model:
     """A model with two devices, ``1`` and ``2``: a ``NumParam`` ``M``, an
     ``ExtParam`` ``Sn`` and a service ``Mt`` that is not among its params."""
@@ -71,7 +78,7 @@ class _Built:
             converged=False,
             run=self._pflow,
         )
-        self.EIG = SimpleNamespace(run=self._eig, mu=None)
+        self.EIG = _Routine(run=self._eig, mu=None)
         self.mu = mu
         self.converge = converge
         self.m_at_setup: float | None = None

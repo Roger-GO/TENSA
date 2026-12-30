@@ -1,8 +1,8 @@
 # ANDES_VERSIONS.md
 
-Phase A pins ANDES to `>=2.0,<3.0`. The substrate depends on **eighteen API contracts** that ANDES does not formally declare as public API — they are documented here so that an ANDES upgrade can be reviewed against this matrix before it lands.
+Phase A pins ANDES to `>=2.0,<3.0`. The substrate depends on **nineteen API contracts** that ANDES does not formally declare as public API — they are documented here so that an ANDES upgrade can be reviewed against this matrix before it lands.
 
-## The eighteen API contracts
+## The nineteen API contracts
 
 | # | Contract | Where the substrate uses it | Failure mode if it changes |
 |---|---|---|---|
@@ -24,6 +24,7 @@ Phase A pins ANDES to `>=2.0,<3.0`. The substrate depends on **eighteen API cont
 | 16 | **A load's behaviour in a run is six weights of `PQ.config`, and its power is a service.** From `dae.t >= 0` a `PQ` draws `p2p * Ppf + p2i * Ipeq * v + p2z * Req * v**2` (and the same with `q2q`, `q2i`, `q2z`, `Qpf`, `Iqeq`, `Xeq`), read from copies of `config` that `Model.refresh_inputs` and `refresh_inputs_arg` make, so a change after `TDS.init()` needs both and a new Jacobian; the defaults are constant impedance. `p0` and `q0` act in the power flow only, so a load step is an `Alter` of `Req` and `Xeq`, or of `Ppf` and `Qpf` with constant power. | `core/wrapper/load_model.py` writes the weights before a run; `_andes_load_step` in `api/analysis_runs.py` names the services | A `load_model` or a load step acts on nothing, and the run goes on as if it had not been asked for |
 | 17 | **A model names its references in `_setpoints`, its group finds the controller that has one (`GroupBase._resolve_setpoint`), and not every reference named is read.** `IEEEG1`, `HYGOV`, `HYGOVDB` and `HYGOV4` have a `pref0` that none of their equations holds, and `REGF1`, `REGF2` and `REGF3` a `Pref` and a `Qref` used only at the start. `IEEEG1` reads `tm012` and the first two hydro governors `q0`. | `setpoint_target` in `core/wrapper/disturbances.py` looks through the equations (`e_str`, and `v_str` of the services evaluated in a run) before it answers | A step of a reference passes without effect, or lands on another model |
 | 18 | **A line's series admittance is worked out once, with the status it has then.** `Line.yhk` is the `ConstService` `u/((r+1e-8) + 1j*(x+1e-8))`, and `ghk` and `bhk` are its parts; they are evaluated before the power flow and not in a run. The equations carry the status by themselves (`ue`), so a line that starts out of service and is closed by a `Toggle` or an `Alter` gets its charging back and no series admittance. | `core/open_lines.py`, called from the hook of `core/wrapper/tds.py` at the first step of a run, writes the admittance of each line that has none | Were it left out, closing an open line would connect nothing and the run would not say so. `tests/integration/test_open_line_closes.py` holds the power balance of a bus after the closing |
+| 19 | **The eigenvalue routine cannot reduce a constraint between states, and gives wrong modes for it.** A block with zero time constants, such as the filter of an `IEEEST` with `A1 = A2 = 0`, leaves the folded `gy` with an empty column (`0 = u - y`, `dy/dt = x`). `EIG._regularize_dead_columns` writes a 1 on its diagonal, which makes the equation `0 = u - y + x`, a mode near +1 1/s; `_apply_state_constraints` drops the unknown of an empty row. TENSA replaces `calc_As` on the instance for such a System only and reads `find_zero_states`, `_fold_zstates`, `solver.linsolve`, `config.gy_tol`, `x_name` and `x_tex_name` | `core/eig_reduction.py` (`use_exact_reduction`), called by `core/wrapper/eig.py` before each `EIG.run()` | The swing mode of the IEEE 14-bus case is 1.024 Hz with 21.3 % damping, not 1.027 Hz with 21.1 %, and a stable system can be told unstable; `tests/integration/test_eig_constrained_states.py` fails |
 
 ## Verification matrix
 
@@ -37,5 +38,5 @@ Update this table as the CI matrix expands.
 
 1. Bump the version range in `pyproject.toml` deliberately (never automatic).
 2. Re-run the curl walkthrough (`pytest -m acceptance`) on a fresh venv with the new ANDES.
-3. For each row in "The eighteen API contracts," verify the contract still holds. Add a row to the verification matrix.
+3. For each row in "The nineteen API contracts," verify the contract still holds. Add a row to the verification matrix.
 4. If any contract changes, update the wrapper before bumping the production pin and add a regression test in `tests/integration/`.

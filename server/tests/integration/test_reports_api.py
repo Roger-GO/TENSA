@@ -259,7 +259,7 @@ async def test_report_pflow_without_run_returns_409(
     )
     assert resp.status_code == 409, resp.text
     body = resp.json()
-    assert "PFlow" in (body.get("detail") or "")
+    assert "power flow" in (body.get("detail") or "")
 
 
 @pytest.mark.integration

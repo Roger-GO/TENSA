@@ -95,13 +95,11 @@ def _handle_run_pflow(state: SiennaState, args: dict[str, Any]) -> Any:
 
 
 def _handle_run_eig(state: SiennaState, args: dict[str, Any]) -> Any:
-    from tensa.engines.sienna.state import SIENNA_EIG_NOTE
-
     load_model = args.get("load_model")
     result = state.run_eig(load_model=load_model if load_model is not None else "impedance")
     payload = _serialize_dataclass(result)
     payload["load_model"] = load_model if load_model is not None else "impedance"
-    payload["notes"] = [SIENNA_EIG_NOTE]
+    payload["notes"] = list(state.eig_notes)
     return payload
 
 

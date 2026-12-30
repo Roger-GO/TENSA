@@ -141,9 +141,10 @@ async def test_eig_reports_the_zero_eigenvalue_as_zero_and_not_as_a_growing_mode
     body = resp.json()
 
     modes = [complex(z["real"], z["imag"]) for z in body["eigenvalues"]]
-    # The two ANDES counts as zeros: one it computes as zero and one as noise.
+    # ANDES's own reduction has a second one, of the stabiliser's filter that the case switches
+    # off (tensa.core.eig_reduction), which no mode of the system stands behind.
     zeros = [i for i, z in enumerate(modes) if z == 0]
-    assert len(zeros) == 2, sorted(modes, key=abs)[:4]
+    assert len(zeros) == 1, sorted(modes, key=abs)[:4]
     for i in zeros:
         assert body["damping_ratios"][i] == 1.0
         assert body["frequencies_hz"][i] == 0.0
@@ -207,7 +208,7 @@ async def test_eig_without_pflow_returns_409(
     assert resp.status_code == 409, resp.text
     body = resp.json()
     detail = body.get("detail") or ""
-    assert "PFlow" in detail
+    assert "power flow" in detail
 
 
 # ---- per-mode participation -----------------------------------------------

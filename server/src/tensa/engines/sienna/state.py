@@ -372,6 +372,7 @@ class SiennaState:
         self._versions: dict[str, str] | None = None
         self._eig_result: EigResult | None = None
         self._eig_participation: list[list[float]] | None = None
+        self.eig_notes: list[str] = []
         self._pending_disturbances: list[PendingDisturbance] = []
         self._edit_log: list[NeutralOp] = []
         self._redo_log: list[NeutralOp] = []
@@ -990,7 +991,10 @@ class SiennaState:
         )
         for note in answer.get("notes", []):
             log.info("%s", note)
-        log.info("%s", SIENNA_EIG_NOTE)
+        #: What the last eigenvalue analysis says of its own result.
+        self.eig_notes = [SIENNA_EIG_NOTE, *(str(text) for text in answer.get("changed") or [])]
+        for text in self.eig_notes:
+            log.info("%s", text)
 
         result = EigResult(
             eigenvalues=[ComplexNumber.from_complex(z) for z in settled],
@@ -1866,6 +1870,7 @@ class SiennaState:
                 ]
                 variables.append({"name": build_name("angle_rel", key), "values": values})
         notes.append(_ROTOR_REL_NOTE)
+        notes.extend(str(text) for text in answer.get("changed") or [])
 
         post_payload: dict[str, Any] | None = None
         post = answer.get("post")
