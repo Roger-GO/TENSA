@@ -84,6 +84,10 @@ def _value(value: float | None, default: float = 0.0) -> float:
     return default if value is None else float(value)
 
 
+def _some(keys: list[str]) -> str:
+    return ", ".join(keys[:3]) + (f" and {len(keys) - 3} more" if len(keys) > 3 else "")
+
+
 def _say_shared_loads(built: BuiltNetwork) -> None:
     """Say where pandapower's voltage dependent loads are not those of the case.
 
@@ -351,18 +355,34 @@ def build_network(
 ) -> BuiltNetwork:
     """Build a pandapower net from ``document``.
 
-    A null or zero bus base voltage is refused because ohmic line parameters,
-    machine resistances and short-circuit currents all depend on it. In the
-    short-circuit form, generators without a subtransient reactance are omitted
-    and named rather than being assigned an invented impedance.
+    A bus without a base voltage gets 1 kV, which is what a file written for the other
+    engines says too: per unit nothing depends on it. The short-circuit form refuses it,
+    because its currents are in kA. In that form, generators without a subtransient
+    reactance are omitted and named rather than being assigned an invented impedance.
     """
     import pandapower as pp
 
     base_mva = system_base(document)
     frequency = document.freq_hz or 60.0
     net = pp.create_empty_network(sn_mva=base_mva, f_hz=frequency)
-    buses = {bus.number: bus for bus in document.buses}
+    given = {bus.number: bus for bus in document.buses}
+    unknown = [bus.key for bus in document.buses if not bus.vn_kv or bus.vn_kv < 0.0]
+    if unknown and short_circuit:
+        raise ElementValidationError(
+            "a fault current in kA needs the base voltage of every bus, and the case gives "
+            f"none at {_some(unknown)}"
+        )
+    without = set(unknown)
+    buses = {
+        number: bus.model_copy(update={"vn_kv": 1.0}) if bus.key in without else bus
+        for number, bus in given.items()
+    }
     built = BuiltNetwork(net=net, document=document, buses=buses)
+    if unknown:
+        built.notes.append(
+            f"The case gives no base voltage at {_some(unknown)}; pandapower needs one and got "
+            "1 kV. Nothing per unit or in MW depends on it."
+        )
     if short_circuit:
         if rated_power_factor is not None and not 0.0 < rated_power_factor <= 1.0:
             raise ElementValidationError("rated_power_factor must be greater than 0 and at most 1")
@@ -394,12 +414,7 @@ def build_network(
         built.notes.append("The case has no system MVA base; 100 MVA is used.")
     # The reference buses first: the backward and forward sweep takes the first bus of the
     # network for the one it starts from.
-    for bus in sorted(document.buses, key=lambda bus: bus.type != "ref"):
-        if bus.vn_kv is None or bus.vn_kv <= 0.0:
-            raise ElementValidationError(
-                f"bus {bus.key!r} has base voltage {bus.vn_kv!r}; "
-                "pandapower needs a positive vn_kv in kV"
-            )
+    for bus in sorted(buses.values(), key=lambda bus: bus.type != "ref"):
         pp.create_bus(
             net,
             vn_kv=bus.vn_kv,
@@ -476,10 +491,10 @@ def build_network(
 
     for transformer in document.transformers:
         rate_mva = transformer.rate_mva or base_mva
-        scale, ratio = on_system_base(transformer, buses, base_mva)
-        from_vn = buses[transformer.from_bus].vn_kv or transformer.vn_from_kv or 1.0
-        to_vn = buses[transformer.to_bus].vn_kv or transformer.vn_to_kv or 1.0
-        rated_from = transformer.vn_from_kv or from_vn
+        scale, ratio = on_system_base(transformer, given, base_mva)
+        # The rated voltage of the first winding, per unit of its bus.
+        bus_vn = given[transformer.from_bus].vn_kv
+        step = (transformer.vn_from_kv or bus_vn) / bus_vn if bus_vn else 1.0
         rating = transformer.rate_a_mva if transformer.rate_a_mva else None
         index = _transformer_parameters(
             built,
@@ -492,8 +507,8 @@ def build_network(
             # pandapower has the impedance on the rated voltage of the second winding and the
             # document on that of the first, so the second winding takes the same step off its
             # bus, and the first one the rest of the ratio.
-            vn_from_kv=rated_from,
-            vn_to_kv=to_vn * rated_from / from_vn,
+            vn_from_kv=_value(buses[transformer.from_bus].vn_kv) * step,
+            vn_to_kv=_value(buses[transformer.to_bus].vn_kv) * step,
             tap=ratio,
             shift_deg=_value(transformer.shift_deg),
             in_service=runs(transformer),
