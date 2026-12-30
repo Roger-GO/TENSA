@@ -7,6 +7,8 @@ none of the engines.
 
 from __future__ import annotations
 
+import copy
+import itertools
 import re
 from collections import Counter
 from collections.abc import Sequence
@@ -81,7 +83,7 @@ def read(path: Path) -> Case:
         first, second = int(row[0]), int(row[1])
         pair = (min(first, second), max(first, second))
         seen[pair] += 1
-        case.branches.append(f"branch:{pair[0]}-{pair[1]}-{seen[pair]}")
+        case.branches.append(f"branch:{first}-{second}-{seen[pair]}")
     return case
 
 
@@ -281,11 +283,15 @@ def commitment(
     min_down: Sequence[int] | None = None,
     reserve: float = 0.0,
     first_step_ramp: bool = False,
+    start_ramp: bool = False,
+    stop_cost: bool = True,
 ) -> Commitment:
     """The cheapest commitment, as a mixed-integer program over states, starts and outputs.
 
     ``on_before`` says whether the units run before the first step. Costs are linear. The
-    minimum times are in steps and count inside the horizon only.
+    minimum times are in steps and count inside the horizon only. With ``start_ramp`` a unit
+    that starts may reach its least output and one step of its ramp above it, and may stop from
+    as much; without it the ramp counts from and to zero. Without ``stop_cost`` stopping is free.
     """
     steps, units, buses = len(profile), len(case.gen), len(case.bus)
     net = Network.of(case)
@@ -308,7 +314,7 @@ def commitment(
             assert c2 == 0.0
             works = float(case.gen[u, 7] > 0)
             on, up, down, p = (at + part * units + u for part in range(4))
-            aim[[on, up, down, p]] = c0 * step_h, start_cost[u], case.cost[u, 2], c1 * step_h
+            aim[[on, up, down, p]] = c0 * step_h, start_cost[u], case.cost[u, 2] * stop_cost, c1 * step_h
             high[[on, up, down, p]] = works, 1.0, 1.0, case.gen[u, 8] * works
             whole[[on, up, down]] = 1.0
             row = np.zeros(size)
@@ -317,6 +323,9 @@ def commitment(
                 row[on - width] = -1.0
             before = 0.0 if t else float(on_before) * works
             hold(row, before, before)
+            row = np.zeros(size)
+            row[[up, down]] = 1.0
+            hold(row, 0.0, 1.0)
             for limit, lower, upper in ((case.gen[u, 9], 0.0, np.inf), (case.gen[u, 8], -np.inf, 0.0)):
                 row = np.zeros(size)
                 row[p], row[on] = 1.0, -limit
@@ -327,13 +336,16 @@ def commitment(
                     row[later * width + u], row[change] = 1.0, 1.0 if other else -1.0
                     hold(row, -np.inf if other else 0.0, 1.0 if other else np.inf)
             rate = case.gen[u, 16] * 60.0 * step_h if case.gen.shape[1] > 16 else 0.0
-            if rate and (t or first_step_ramp):
+            for sign, change in ((1.0, up), (-1.0, down)):
+                if not rate or not (t or first_step_ramp):
+                    continue
                 row = np.zeros(size)
-                row[p] = 1.0
+                row[p] = sign
                 if t:
-                    row[p - width] = -1.0
-                past = 0.0 if t else case.gen[u, 1]
-                hold(row, past - rate, past + rate)
+                    row[p - width] = -sign
+                if start_ramp:
+                    row[change] = -case.gen[u, 9]
+                hold(row, -np.inf, rate + (0.0 if t else sign * case.gen[u, 1]))
         low[at + 4 * units : at + width], high[at + 4 * units : at + width] = -np.inf, np.inf
         balance = np.zeros((buses, size))
         balance[case.at, at + 3 * units + np.arange(units)] = 1.0
@@ -361,3 +373,84 @@ def commitment(
     return Commitment(
         float(found.fun), values[:, :units] > 0.5, values[:, 3 * units : 4 * units]
     )
+
+
+def switching(case: Case) -> tuple[float, list[bool]]:
+    """The least cost with any set of branches open, by a dispatch for every set, and its set."""
+    best: tuple[float, list[bool]] = (np.inf, [])
+    for closed in itertools.product((True, False), repeat=len(case.branch)):
+        tried = copy.deepcopy(case)
+        tried.branch[:, 10] = closed
+        try:
+            cost = dispatch(tried).cost
+        except AssertionError:
+            continue
+        # The first of several that cost the same is the one with the fewest open.
+        if cost < best[0] - 1e-6:
+            best = cost, list(closed)
+    return best
+
+
+def expansion(
+    case: Case, candidates: Sequence[tuple[int, int, float, float, float]], angle_deg: float = 60.0
+) -> float:
+    """The least cost of the lines to build so that some dispatch serves the load.
+
+    A candidate is its two bus numbers, its reactance, its rating and its cost. The angle
+    across every branch in service and across every line that is built is at most ``angle_deg``.
+    """
+    place = {int(number): i for i, number in enumerate(case.bus[:, 0])}
+    net, widest = Network.of(case), np.radians(angle_deg)
+    units, buses, count = len(case.gen), len(case.bus), len(candidates)
+    # Outputs, angles, flows of the candidates, and whether each is built.
+    size = units + buses + 2 * count
+    aim, whole = np.zeros(size), np.zeros(size)
+    aim[units + buses + count :] = [row[4] for row in candidates]
+    whole[units + buses + count :] = 1.0
+    low, high = np.full(size, -np.inf), np.full(size, np.inf)
+    low[:units], high[:units] = case.gen[:, 9], case.gen[:, 8]
+    low[units + buses + count :], high[units + buses + count :] = 0.0, 1.0
+    rows, least, most = [], [], []
+    balance = np.zeros((buses, size))
+    balance[case.at, np.arange(units)] = 1.0
+    balance[:, units : units + buses] = -net.incidence.T @ (net.slope[:, None] * net.incidence)
+    for i, rate in enumerate(case.rate):
+        row = np.zeros(size)
+        row[units : units + buses] = net.incidence[i]
+        rows.append(row)
+        limit = min(widest, rate / net.slope[i])
+        least.append(-limit)
+        most.append(limit)
+    # The angle across a line that is not built is free: no two buses are further apart than
+    # every branch at its widest.
+    apart = widest * buses
+    for i, (first, second, x, rate, _cost) in enumerate(candidates):
+        flow, built = units + buses + i, units + buses + count + i
+        a, b = place[first], place[second]
+        balance[[a, b], flow] = -1.0, 1.0
+        across = np.zeros(size)
+        across[[units + a, units + b]] = 1.0, -1.0
+        for sign in (1.0, -1.0):
+            row = np.zeros(size)
+            row[flow], row[built] = sign, -rate
+            rows.append(row)
+            least.append(-np.inf)
+            most.append(0.0)
+            row = -sign * across * case.base / x
+            row[flow], row[built] = sign, apart * case.base / x
+            rows.append(row)
+            least.append(-np.inf)
+            most.append(apart * case.base / x)
+            row = sign * across
+            row[built] = apart - widest
+            rows.append(row)
+            least.append(-np.inf)
+            most.append(apart)
+    found = milp(
+        aim, integrality=whole, bounds=Bounds(low, high),
+        constraints=LinearConstraint(
+            np.vstack([rows, balance]), [*least, *case.load], [*most, *case.load]
+        ),
+    )
+    assert found.status == 0, found.message
+    return float(found.fun)
