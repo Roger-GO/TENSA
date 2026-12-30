@@ -3730,6 +3730,11 @@ export interface components {
             short_circuit?: components["schemas"]["ShortCircuitComparisonOut"] | null;
             /** @description The matrix comparison, when both sides have one. */
             matrix?: components["schemas"]["MatrixComparisonOut"] | null;
+            /**
+             * Events
+             * @description When something is switched in the runs, in seconds, as the ``study`` of the documents says. The series are compared without the step each falls in, because what an engine has between two samples around a jump is not known.
+             */
+            events?: number[];
         };
         /**
          * ComplexNumberModel
@@ -5437,7 +5442,7 @@ export interface components {
         EigenvalueTable: {
             /**
              * Eigenvalues
-             * @description One row per mode, index-aligned with the source result.
+             * @description One row per mode: the growing ones first, then the least damped.
              */
             eigenvalues?: components["schemas"]["EigenvalueRow"][];
         };

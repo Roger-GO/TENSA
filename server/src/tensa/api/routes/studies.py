@@ -395,6 +395,7 @@ def _comparison_entry(
         unmatched_eigenvalues_reference=result.unmatched_eigenvalues_reference,
         unmatched_eigenvalues_comparison=result.unmatched_eigenvalues_comparison,
         errors=result.errors,
+        events=result.events,
     )
     return {"engine": outcome.engine, **response.model_dump(mode="json")}
 

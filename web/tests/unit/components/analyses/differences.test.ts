@@ -204,6 +204,7 @@ describe('analysis differences', () => {
       tolerance: 0.01,
     });
     const answer = comparison({
+      events: [1, 1.1],
       series: [
         series('bus:4', 0.6634, 0.0171),
         series('bus:9', 0.2, 0.01),
@@ -213,7 +214,7 @@ describe('analysis differences', () => {
     expect(differenceSentences([answer, { ...answer, engine: 'pandapower' }], 'andes')).toEqual([
       'VeraGrid follows ANDES to within 2.4 % RMS of how far a quantity moves. The furthest apart is the bus voltage of bus:4, which moves over 0.7 pu and is 0.0171 pu RMS apart, 0.663 pu at most, at 1.0001 s. 2 of 3 series go past the tolerance at some instant.',
       'pandapower follows ANDES to within 2.4 % RMS of how far a quantity moves. The furthest apart is the bus voltage of bus:4, which moves over 0.7 pu and is 0.0171 pu RMS apart, 0.663 pu at most, at 1.0001 s. 2 of 3 series go past the tolerance at some instant.',
-      'At the instant of a switching event the samples of two engines can lie on either side of it.',
+      'The step in which something is switched is left out: the engines record the jump a step apart.',
     ]);
     // Nothing to explain where the series agree.
     const same = comparison({

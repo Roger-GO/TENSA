@@ -40,6 +40,11 @@ quantity and key:
   length (a single common instant) the RMS is the absolute difference there.
 - ``max_diff`` is the largest ``|d|`` on that union, with the time it occurs at
   (the first occurrence if tied).
+- The step in which a switching event falls is left out of both, on either side of it. A
+  voltage jumps there, one engine has its samples 0.1 ms around the jump and another a
+  whole step apart, and the line drawn between two samples says nothing of when it jumped.
+  A series that has the instant twice, before and after the event, has no such step. The
+  instants are those of the disturbances in the two documents' ``study``.
 - ``swing_ref`` is the reference series' max minus min over the compared stretch,
   so a difference can be read against how far the quantity actually moved.
 - The tolerance is an absolute number in the series' unit. Relative tolerances
@@ -273,6 +278,26 @@ def _spanned(segments: list[tuple[_Array, _Array]], a: _Array, b: _Array) -> NDA
     return held
 
 
+#: Two instants this close, in seconds, are one.
+_SAME_INSTANT = 1e-9
+
+
+def _in_a_jump(
+    segments: list[tuple[_Array, _Array]], events: Sequence[float], a: _Array, b: _Array
+) -> NDArray[np.bool_]:
+    """Whether each interval ``[a, b]`` lies in the step of the series that an event falls in."""
+    held = np.zeros(a.shape, dtype=np.bool_)
+    for event in events:
+        for seg_t, _seg_y in segments:
+            before = np.flatnonzero(seg_t < event - _SAME_INSTANT)
+            after = np.flatnonzero(seg_t > event + _SAME_INSTANT)
+            twice = seg_t.size - before.size - after.size > 1
+            if twice or not before.size or not after.size:
+                continue
+            held |= (a >= seg_t[before[-1]]) & (b <= seg_t[after[0]])
+    return held
+
+
 @dataclass(frozen=True)
 class SeriesDifference:
     """The difference of one pair of series; see the module docstring."""
@@ -301,8 +326,10 @@ def compare_series(
     y_new: Sequence[float | None],
     *,
     tolerance: float | None,
+    events: Sequence[float] = (),
 ) -> SeriesDifference:
-    """Compare two series of one quantity and key; see the module docstring.
+    """Compare two series of one quantity and key; see the module docstring. ``events`` are
+    the instants something is switched at.
 
     Raises :class:`CompareError` when a side has fewer than
     :data:`MIN_SAMPLES` usable samples or the series do not overlap in time.
@@ -350,6 +377,9 @@ def compare_series(
         # An interval inside either side's gap is left out.
         kept = _spanned(seg_ref, a, b) & _spanned(seg_new, a, b)
         a, b = a[kept], b[kept]
+        smooth = ~(_in_a_jump(seg_ref, events, a, b) | _in_a_jump(seg_new, events, a, b))
+        if smooth.any():
+            a, b = a[smooth], b[smooth]
         span = float((b - a).sum())
         if span <= 0.0:
             raise CompareError(
@@ -629,6 +659,19 @@ def match_eigenvalues(
     return pairs, unmatched_ref, unmatched_new
 
 
+def _events_of(study: Mapping[str, object] | None) -> tuple[float, ...]:
+    """When the disturbances of a study act, each instant once."""
+    acting = (study or {}).get("disturbances")
+    found = {
+        float(at)
+        for item in (acting if isinstance(acting, list) else [])
+        if isinstance(item, Mapping)
+        for at in (item.get("t"), item.get("t_on"), item.get("t_clear"))
+        if isinstance(at, int | float) and math.isfinite(at)
+    }
+    return tuple(sorted(found))
+
+
 @dataclass(frozen=True)
 class ComparisonInput:
     """The part of a results document comparison reads."""
@@ -640,6 +683,8 @@ class ComparisonInput:
     opf: OpfTable | None = None
     short_circuit: ShortCircuitTable | None = None
     matrix: MatrixTable | None = None
+    #: When something is switched in the run, in seconds.
+    events: tuple[float, ...] = ()
 
     @classmethod
     def from_document(cls, doc: ResultsDocument) -> ComparisonInput:
@@ -656,6 +701,7 @@ class ComparisonInput:
             opf=doc.tables.opf,
             short_circuit=doc.tables.short_circuit,
             matrix=doc.tables.matrix,
+            events=_events_of(doc.study),
         )
 
 
@@ -757,6 +803,8 @@ class ComparisonResult:
     opf: OpfComparison | None = None
     short_circuit: ShortCircuitComparison | None = None
     matrix: MatrixComparison | None = None
+    #: The switching instants whose step the series were compared without.
+    events: list[float] = field(default_factory=list)
 
 
 def _pflow_mappings(
@@ -1167,6 +1215,7 @@ def compare_documents(
 
     ref_series = {(s.quantity, s.of): s for s in reference.series}
     new_series = {(s.quantity, s.of): s for s in comparison.series}
+    events = sorted({*reference.events, *comparison.events})
     series_rows: list[SeriesDifference] = []
     not_comparable: list[NotComparable] = []
     shared = ref_series.keys() & new_series.keys()
@@ -1206,6 +1255,7 @@ def compare_documents(
                     new_s.t,
                     new_angles.get(pair_key, new_s.y),
                     tolerance=tolerance,
+                    events=events,
                 )
             )
         except CompareError as exc:
@@ -1266,4 +1316,5 @@ def compare_documents(
         opf=opf,
         short_circuit=short_circuit,
         matrix=matrix,
+        events=events if series_rows else [],
     )

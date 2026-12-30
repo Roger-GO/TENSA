@@ -486,6 +486,7 @@ def _comparison(
         unmatched_eigenvalues_reference=result.unmatched_eigenvalues_reference,
         unmatched_eigenvalues_comparison=result.unmatched_eigenvalues_comparison,
         errors=result.errors,
+        events=result.events,
         opf=opf,
         short_circuit=short_circuit,
         matrix=matrix,

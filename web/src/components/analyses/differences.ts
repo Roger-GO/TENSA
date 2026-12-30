@@ -140,9 +140,9 @@ function percent(part: number): string {
   return `${Number((part * 100).toPrecision(2))} %`;
 }
 
-/** Why the largest difference of two series can be far above their RMS difference. */
+/** What of a run is not in the figures of its comparison. */
 const AT_AN_EVENT =
-  'At the instant of a switching event the samples of two engines can lie on either side of it.';
+  'The step in which something is switched is left out: the engines record the jump a step apart.';
 
 function modeSentence(comparison: DocumentComparison, base: string): string {
   const outside = comparison.eigenvalues.filter((row) => !row.within_tolerance);
@@ -249,7 +249,10 @@ export function differenceSentences(
       .map(({ comparison, verdict }) => sentenceOf(comparison, verdict, base)),
     ...agreement(false, ''),
     ...agreement(true, ' in what both have, and some of the results are in one of them only'),
-    ...(comparisons.some((comparison) => outsideRows(comparison).series.length > 0)
+    ...(comparisons.some(
+      (comparison) =>
+        (comparison.events ?? []).length > 0 && outsideRows(comparison).series.length > 0,
+    )
       ? [AT_AN_EVENT]
       : []),
   ];

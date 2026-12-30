@@ -821,3 +821,63 @@ def test_a_gap_and_a_turn_of_the_circle_leave_the_frame_alone() -> None:
     wrapped["bus:2"][10] = None
     rows = _angle_rows(_angles(buses, t), _angles(wrapped, t))
     assert max(row.max_diff for row in rows.values()) < 1e-9
+
+
+# --- the step a switching event falls in --------------------------------------
+
+
+def _fault(step: float, after: float, at: float = 1.0, end: float = 2.0) -> tuple[list[float], list[float]]:
+    """A voltage that falls from 1 to 0 at ``at``, with a sample then and the next ``after`` later."""
+    t = [step * i for i in range(round(at / step) + 1)]
+    while t[-1] < end:
+        t.append(t[-1] + (after if abs(t[-1] - at) < 1e-9 else step))
+    return t, [1.0 if v <= at + 1e-9 else 0.0 for v in t]
+
+
+def test_the_step_of_a_switching_event_is_left_out() -> None:
+    """Both engines switch at 1 s; one records it 0.1 ms later and the other a step of 10 ms."""
+    fine, coarse = _fault(0.01, 1e-4), _fault(0.01, 0.01)
+    drawn = compare_series("voltage", "bus:7", "pu", *fine, *coarse, tolerance=1e-4)
+    assert drawn.max_diff == pytest.approx(0.99)  # what the line between two samples makes of it
+    told = compare_series("voltage", "bus:7", "pu", *fine, *coarse, tolerance=1e-4, events=[1.0])
+    assert told.max_diff == told.rms_diff == 0.0
+    assert told.within_tolerance and told.swing_ref == 1.0
+
+
+def test_an_engine_that_switches_late_is_still_found_out() -> None:
+    on_time, late = _fault(0.01, 1e-4), _fault(0.01, 1e-4, at=1.03)
+    told = compare_series("voltage", "bus:7", "pu", *on_time, *late, tolerance=1e-4, events=[1.0])
+    assert told.max_diff == pytest.approx(1.0) and not told.within_tolerance
+
+
+def test_a_series_with_the_instant_twice_is_compared_right_up_to_it() -> None:
+    t = [0.0, 0.5, 1.0, 1.0, 1.5, 2.0]
+    told = compare_series(
+        "voltage", "bus:7", "pu", t, [1, 1, 1, 0, 0, 0], t, [1, 1, 1, 0.2, 0, 0],
+        tolerance=0.1, events=[1.0],
+    )
+    assert (told.max_diff, told.max_diff_t) == (pytest.approx(0.2), 1.0)
+
+
+def test_the_events_are_those_of_the_study() -> None:
+    fine, coarse = _fault(0.01, 1e-4), _fault(0.01, 0.01)
+
+    def document(engine: str, of: tuple[list[float], list[float]]) -> ResultsDocument:
+        acting = [
+            {"kind": "bus_fault", "bus": "bus:7", "t_on": 1.0, "t_clear": 1.5},
+            {"kind": "branch_trip", "target": "branch:5-7-1", "t": 1.5},
+        ]
+        return ResultsDocument(
+            tensa_results=1, engine=EngineBlock(name=engine, versions={}), status="completed", tables=ResultsTables(),
+            study={"routine": "tds", "disturbances": acting},
+            series=[Series(quantity="voltage", of="bus:7", unit="pu", t=of[0], y=of[1])],
+        )
+
+    result = compare_documents(
+        ComparisonInput.from_document(document("andes", fine)),
+        ComparisonInput.from_document(document("veragrid", coarse)), tolerances={},
+    )
+    assert result.events == [1.0, 1.5]
+    assert result.series[0].max_diff == 0.0
+    plain = ComparisonInput.from_document(document("andes", fine).model_copy(update={"study": None}))
+    assert compare_documents(plain, plain, tolerances={}).events == []

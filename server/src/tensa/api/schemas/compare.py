@@ -388,3 +388,11 @@ class CompareResponse(BaseModel):
     matrix: MatrixComparisonOut | None = Field(
         default=None, description="The matrix comparison, when both sides have one."
     )
+    events: list[float] = Field(
+        default_factory=list,
+        description=(
+            "When something is switched in the runs, in seconds, as the ``study`` of the documents "
+            "says. The series are compared without the step each falls in, because what an engine "
+            "has between two samples around a jump is not known."
+        ),
+    )
