@@ -31,6 +31,11 @@ const NO_COST_DATA = "the case has no generator cost data; economic dispatch nee
 
 const NETWORK_MODELS = ("copper_plate", "dc", "ptdf", "ac")
 
+# The two dc networks of PowerModels. DCPPowerModel takes x / (r^2 + x^2) for a branch and has
+# no ratio and no shift; DCMPPowerModel has MATPOWER's branch, 1 / (x * ratio) and the shift.
+const ShiftedDC = PSI.PM.DCMPPowerModel
+const DCNetwork = Union{PSI.DCPPowerModel, ShiftedDC}
+
 # The network model type of a name.
 function _network_model(name::AbstractString)
     name == "copper_plate" && return PSI.CopperPlatePowerModel
@@ -53,7 +58,7 @@ end
 
 # The constraint whose dual is the price of energy: the balance of each bus, or
 # of the whole network where the model has one balance.
-_balance_constraints(::Type{PSI.DCPPowerModel}) = [PSI.NodalBalanceActiveConstraint]
+_balance_constraints(::Type{<:DCNetwork}) = [PSI.NodalBalanceActiveConstraint]
 _balance_constraints(::Type{PSI.ACPPowerModel}) = [PSI.NodalBalanceActiveConstraint]
 _balance_constraints(::Type) = [PSI.CopperPlateBalanceConstraint]
 
@@ -245,6 +250,19 @@ function _read_variable_or_nothing(res, name::AbstractString)
     return PSI.read_variable(res, name)
 end
 
+# What `_network_as_modelled!` put into a copy: `far` has the name of the second part of a
+# split circuit by the name of the circuit, `stubs` the branches that stand for the shunts,
+# each with the name of the branch whose charging the shunt is (empty for a shunt of the
+# case), `buses` the numbers of the buses added for both.
+struct Added
+    far::Dict{String, String}
+    stubs::Dict{String, String}
+    buses::Set{Int}
+end
+
+_out_of_service(sys) =
+    [br for br in PSY.get_components(PARALLEL_KINDS, sys) if !PSY.get_available(br)]
+
 # The AC quantities of the solved model: bus voltages and angles, generator
 # reactive power, branch flows at both ends and the losses. The variables are
 # read from the optimization results, not from a power flow solved again. The
@@ -253,8 +271,10 @@ end
 # VoltageMagnitude__ACBus for the buses, ReactivePowerVariable__ThermalStandard
 # for the generators, and FlowActivePowerFromToVariable__Line and its three
 # counterparts (ToFrom, ReactivePowerFromTo, ReactivePowerToFrom) per branch
-# type, the same four for __Transformer2W and __TapTransformer.
-function _ac_quantities(res, sys, generators)
+# type, the same four for __Transformer2W and __TapTransformer. A circuit that was split
+# (`_split_parallel!`) is one row again, and what the shunts draw is the last value of the
+# answer, in MW.
+function _ac_quantities(res, sys, added::Added)
     names = Set(String(n) for n in PSI.list_variable_names(res))
 
     buses = Any[]
@@ -265,7 +285,7 @@ function _ac_quantities(res, sys, generators)
         for row in eachrow(magnitudes)
             name = String(row[:name])
             bus = PSY.get_component(PSY.ACBus, sys, name)
-            bus === nothing && continue
+            (bus === nothing || PSY.get_number(bus) in added.buses) && continue
             push!(buses, (
                 name = name,
                 bus = PSY.get_number(bus),
@@ -302,66 +322,238 @@ function _ac_quantities(res, sys, generators)
     end
     sort!(branch_types; by = last)
 
-    branches = Any[]
-    total_losses_mw = 0.0
+    # What enters each end of each branch, by name: P and Q at `from`, P and Q at `to`.
+    ends = Dict{String, NTuple{4, Float64}}()
+    component = Dict{String, Any}()
     for (T, tag) in branch_types
         keys = (
             "FlowActivePowerFromToVariable__$(tag)",
-            "FlowActivePowerToFromVariable__$(tag)",
             "FlowReactivePowerFromToVariable__$(tag)",
+            "FlowActivePowerToFromVariable__$(tag)",
             "FlowReactivePowerToFromVariable__$(tag)",
         )
         all(k -> k in names, keys) || continue
-        p_from = PSI.read_variable(res, keys[1])
-        p_to = PSI.read_variable(res, keys[2])
-        q_from = PSI.read_variable(res, keys[3])
-        q_to = PSI.read_variable(res, keys[4])
-        p_to_of = Dict(String(row[:name]) => Float64(row[:value]) for row in eachrow(p_to))
-        q_from_of = Dict(String(row[:name]) => Float64(row[:value]) for row in eachrow(q_from))
-        q_to_of = Dict(String(row[:name]) => Float64(row[:value]) for row in eachrow(q_to))
-        for row in eachrow(p_from)
-            name = String(row[:name])
+        of = [
+            Dict(String(row[:name]) => Float64(row[:value]) for row in eachrow(PSI.read_variable(res, k)))
+            for k in keys
+        ]
+        for name in Base.keys(of[1])
             br = PSY.get_component(T, sys, name)
             br === nothing && continue
-            f, t = TS._arc_numbers(br)
-            pf = Float64(row[:value])
-            pt = get(p_to_of, name, 0.0)
-            qf = get(q_from_of, name, 0.0)
-            qt = get(q_to_of, name, 0.0)
-            losses_mw = pf + pt
-            total_losses_mw += losses_mw
-            push!(branches, (
-                name = name,
-                from = f,
-                to = t,
-                ckt = TS._branch_ckt(name),
-                p_from_mw = pf,
-                q_from_mvar = qf,
-                p_to_mw = pt,
-                q_to_mvar = qt,
-                losses_mw = losses_mw,
-                losses_mvar = qf + qt,
-            ))
+            component[name] = br
+            ends[name] = ntuple(k -> get(of[k], name, 0.0), 4)
         end
+    end
+
+    branches = Any[]
+    total_losses_mw = 0.0
+    total_shunt_mw = 0.0
+    second_parts = Set(values(added.far))
+    # The charging the adapter put on the `to` bus of a transformer is the branch's own.
+    charging = Dict(name => ends[stub][2] for (stub, name) in added.stubs if !isempty(name))
+    for (name, (pf, qf, pt, qt)) in ends
+        if haskey(added.stubs, name)
+            total_shunt_mw += pf + pt
+            continue
+        end
+        name in second_parts && continue
+        f, t = TS._arc_numbers(component[name])
+        if haskey(added.far, name)
+            _, _, pt, qt = ends[added.far[name]]
+            _, t = TS._arc_numbers(component[added.far[name]])
+        end
+        qt += get(charging, name, 0.0)
+        total_losses_mw += pf + pt
+        push!(branches, (
+            name = name,
+            from = f,
+            to = t,
+            ckt = TS._branch_ckt(name),
+            p_from_mw = pf,
+            q_from_mvar = qf,
+            p_to_mw = pt,
+            q_to_mvar = qt,
+            losses_mw = pf + pt,
+            losses_mvar = qf + qt,
+        ))
+    end
+    # A branch out of service is no part of the model and carries nothing.
+    for br in _out_of_service(sys)
+        f, t = TS._arc_numbers(br)
+        name = PSY.get_name(br)
+        push!(branches, (
+            name = name, from = f, to = t, ckt = TS._branch_ckt(name), p_from_mw = 0.0,
+            q_from_mvar = 0.0, p_to_mw = 0.0, q_to_mvar = 0.0, losses_mw = 0.0, losses_mvar = 0.0,
+        ))
     end
     sort!(branches; by = x -> (x.from, x.to, x.ckt, x.name))
-    return buses, branches, q_of, total_losses_mw
+    return buses, branches, q_of, total_losses_mw, total_shunt_mw
 end
 
-# The bus shunts of a system (FixedAdmittance and SwitchedAdmittance that are
-# available), as "<name> at bus <number>". PowerSimulations' AC model hands
-# PowerModels an empty shunt table (`"shunt" => Dict()` in its
-# pm_translator.jl) and has no device model for either type, so an AC
-# dispatch leaves them out; the answer says which.
-function _bus_shunts(sys)
-    out = String[]
-    for T in (PSY.FixedAdmittance, PSY.SwitchedAdmittance)
-        for c in PSY.get_components(T, sys)
-            PSY.get_available(c) || continue
-            push!(out, "$(PSY.get_name(c)) at bus $(PSY.get_number(PSY.get_bus(c)))")
+# The branches PowerSimulations' network models take two of for one: it holds circuits
+# between the same two buses as one branch, whose rating is that of a single circuit and
+# whose flow has no circuit's name.
+const PARALLEL_KINDS = Union{
+    PSY.Line, PSY.MonitoredLine, PSY.Transformer2W, PSY.TapTransformer, PSY.PhaseShiftingTransformer,
+}
+
+# The angle in rad across a part of a split circuit, whose own limit the first circuit holds.
+const OPEN_ANGLE = 2 * pi
+
+function _add_bus!(sys, added::Added, name::AbstractString, base_voltage)
+    number = 1 + maximum(PSY.get_number(b) for b in PSY.get_components(PSY.ACBus, sys))
+    bus = PSY.ACBus(;
+        number = number, name = "$(name)-$(number)", available = true,
+        bustype = PSY.ACBusTypes.PQ, angle = 0.0, magnitude = 1.0,
+        # An unloaded end follows its neighbour, so its own limits must never hold.
+        voltage_limits = (min = 0.0, max = 5.0), base_voltage = base_voltage,
+    )
+    PSY.add_component!(sys, bus)
+    push!(added.buses, number)
+    return bus
+end
+
+function _add_arc!(sys, from, to)
+    arc = PSY.Arc(; from = from, to = to)
+    PSY.add_component!(sys, arc)
+    return arc
+end
+
+# A second component like `br`, with the fields given in place of its own.
+function _like(br::T; changed...) where {T}
+    kept = Dict{Symbol, Any}(
+        f => getfield(br, f) for f in fieldnames(T) if f ∉ (:internal, :services, :ext)
+    )
+    return T(; merge(kept, Dict{Symbol, Any}(changed))...)
+end
+
+# Every circuit but the first between two buses is made two halves with a bus between them:
+# the same admittance between the same two buses, and a branch of its own to
+# PowerSimulations, with its own flow and its own rating.
+function _split_parallel!(sys, added::Added)
+    pairs = Dict{Tuple{Int, Int}, Vector{Any}}()
+    for br in PSY.get_components(PARALLEL_KINDS, sys)
+        PSY.get_available(br) && push!(get!(pairs, minmax(TS._arc_numbers(br)...), Any[]), br)
+    end
+    for group in values(pairs)
+        length(group) > 1 || continue
+        # A line first, since only a line has limits of its angle.
+        sort!(group; by = br -> (!TS._is_line(br), PSY.get_name(br)))
+        first_one = group[1]
+        for br in group[2:end]
+            if TS._is_line(br) && TS._is_line(first_one)
+                own = br.angle_limits
+                same_way = TS._arc_numbers(br) == TS._arc_numbers(first_one)
+                same_way || (own = (min = -own.max, max = -own.min))
+                held = first_one.angle_limits
+                first_one.angle_limits = (min = max(held.min, own.min), max = min(held.max, own.max))
+            end
+            name = PSY.get_name(br)
+            arc = PSY.get_arc(br)
+            middle = _add_bus!(sys, added, "between-$(name)", PSY.get_base_voltage(PSY.get_to(arc)))
+            changed = Dict{Symbol, Any}(
+                :name => "$(name)-far", :arc => _add_arc!(sys, middle, PSY.get_to(arc)),
+                :r => br.r / 2, :x => br.x / 2,
+            )
+            if TS._is_line(br)
+                merge!(changed, Dict{Symbol, Any}(
+                    :b => (from = 0.0, to = br.b.to), :g => (from = 0.0, to = br.g.to),
+                    :angle_limits => (min = -OPEN_ANGLE, max = OPEN_ANGLE),
+                ))
+            else
+                changed[:primary_shunt] = 0.0im
+                hasproperty(br, :tap) && (changed[:tap] = 1.0)
+                hasproperty(br, :α) && (changed[:α] = 0.0)
+            end
+            far = _like(br; changed...)
+            br.arc = _add_arc!(sys, PSY.get_from(arc), middle)
+            br.r, br.x = br.r / 2, br.x / 2
+            if TS._is_line(br)
+                br.b = (from = br.b.from, to = 0.0)
+                br.g = (from = br.g.from, to = 0.0)
+                br.angle_limits = (min = -OPEN_ANGLE, max = OPEN_ANGLE)
+            end
+            PSY.add_component!(sys, far)
+            added.far[name] = PSY.get_name(far)
         end
     end
-    return sort!(out)
+    return nothing
+end
+
+# PowerSimulations' AC model hands PowerModels an empty shunt table and has no device model
+# for a shunt, and what a transformer draws at its first side it does hand over. Each shunt
+# is therefore put on a transformer that leads to an unloaded bus, which draws the shunt's
+# power at the shunt's bus and carries nothing.
+function _shunts_as_branches!(sys, added::Added)
+    base_mva = PSY.get_base_power(sys)
+    for T in (PSY.FixedAdmittance, PSY.SwitchedAdmittance), c in collect(PSY.get_components(T, sys))
+        PSY.get_available(c) || continue
+        y = ComplexF64(PSY.get_Y(c))
+        iszero(y) && continue
+        bus = PSY.get_bus(c)
+        stub = _add_bus!(sys, added, "shunt-$(PSY.get_name(c))", PSY.get_base_voltage(bus))
+        name = PSY.get_name(stub)
+        PSY.add_component!(sys, PSY.Transformer2W(;
+            name = name, available = true, active_power_flow = 0.0, reactive_power_flow = 0.0,
+            arc = _add_arc!(sys, bus, stub), r = 0.0, x = 0.1, primary_shunt = y,
+            rating = TS.UNRATED_PU, base_power = base_mva,
+        ))
+        charged = TS._charged_branch(sys, c)
+        added.stubs[name] = charged === nothing ? "" : PSY.get_name(charged)
+    end
+    return nothing
+end
+
+# Make the copy `sys` a network PowerSimulations models as it is: circuits in parallel apart
+# from one another and, for the AC equations, the bus shunts on branches.
+function _network_as_modelled!(sys, network)
+    added = Added(Dict{String, String}(), Dict{String, String}(), Set{Int}())
+    network == PSI.CopperPlatePowerModel && return added
+    _split_parallel!(sys, added)
+    network == PSI.ACPPowerModel && _shunts_as_branches!(sys, added)
+    return added
+end
+
+# In a linear network, which has every voltage at 1 pu, a shunt is a load of its conductance.
+# The names of the loads added.
+function _shunts_as_loads!(sys)
+    base_mva = PSY.get_base_power(sys)
+    names = Set{String}()
+    for T in (PSY.FixedAdmittance, PSY.SwitchedAdmittance), c in collect(PSY.get_components(T, sys))
+        g = PSY.get_available(c) ? Float64(real(PSY.get_Y(c))) : 0.0
+        g == 0.0 && continue
+        name = "shunt-$(PSY.get_name(c))"
+        PSY.add_component!(sys, PSY.PowerLoad(;
+            name = name, available = true, bus = PSY.get_bus(c), active_power = g,
+            reactive_power = 0.0, base_power = base_mva, max_active_power = g,
+            max_reactive_power = 0.0,
+        ))
+        push!(names, name)
+    end
+    return names
+end
+
+# Whether the dc model's admittance of a branch, x / (r^2 + x^2) with no ratio, is another
+# than that of a DC power flow, 1 / (x * ratio), for any branch in service.
+_own_susceptance(sys) = any(
+    PSY.get_available(br) && (br.r != 0.0 || TS._tap(br) != 1.0) for
+    br in PSY.get_components(PARALLEL_KINDS, sys)
+)
+
+# The network model for the phase shifters in service: the dc one that has their angle in
+# place of the one that has not, and none for the shift factors, which are refused.
+function _with_shifters(sys, network)
+    shifters = sort!([
+        PSY.get_name(br) for br in PSY.get_components(PSY.PhaseShiftingTransformer, sys) if
+        PSY.get_available(br) && PSY.get_α(br) != 0.0
+    ])
+    isempty(shifters) && return network
+    network == PSI.DCPPowerModel && return ShiftedDC
+    network == PSI.PTDFPowerModel || return network
+    throw(ErrorException(
+        "the ptdf network model has no angle of a phase shifter, which the case has in service: " *
+        join(shifters, ", ") * "; the dc model has",
+    ))
 end
 
 # PowerSimulations 0.34 looks at the range of a model's numbers before it solves it,
@@ -370,14 +562,6 @@ end
 # solve fails. A branch without a rating (5e5 pu, squared in an AC network) is such a
 # range, and so is a large case with small coefficients, so the look is left out.
 const CHECK_NUMERICAL_BOUNDS = false
-
-# What an AC dispatch that found no solution was short of, where it was: the bus shunts
-# the model leaves out, without which the voltages may have no place within their limits.
-function _without_shunts(network, sys)
-    shunts = network == PSI.ACPPowerModel ? _bus_shunts(sys) : String[]
-    isempty(shunts) && return ""
-    return "; PowerSimulations' AC model leaves bus shunts out ($(join(shunts, ", "))), so the voltage limits may be too narrow without them"
-end
 
 """
     dispatch_json(s::TS.Session; network_model, duals = false, voltage_limits_json = nothing) -> String
@@ -406,9 +590,9 @@ lists every dispatched generator with its bus, id and MW. With
 angle in radians per bus), `branches` (P and Q at both ends and the losses,
 in MW and MVAr), each generator's `q_mvar`, and `total_losses_mw`; the load
 balance is dispatch against load plus losses, since the AC model is not
-lossless. The AC model leaves bus shunts out (PowerSimulations hands
-PowerModels no shunt table), so an AC dispatch of a case with fixed or
-switched shunts carries a warning note naming them. `slacks` lists every
+lossless, and what the bus shunts draw (`total_shunt_mw`). Circuits in parallel and bus
+shunts are put into the copy in the form PowerSimulations models
+(`_network_as_modelled!`), and the answer names none of that. `slacks` lists every
 slack variable whose value is past 1e-6 MW (spec section 13: slack variables
 always read back and reported when non-zero). `duals` and `prices` are empty
 unless `duals` is true: the duals of the balance, of every bus for dc and ac
@@ -462,6 +646,9 @@ function _dispatch_json(
 )::String
     sys = deepcopy(s.sys)
     voltage_limits_json === nothing || _set_voltage_limits!(sys, voltage_limits_json)
+    network = _with_shifters(sys, network)
+    added = _network_as_modelled!(sys, network)
+    shunt_loads = network == PSI.ACPPowerModel ? Set{String}() : _shunts_as_loads!(sys)
     base_mva = PSY.get_base_power(sys)
     costs = _costs_by_name(sys)
 
@@ -516,6 +703,8 @@ function _dispatch_json(
         # The template models PowerLoad alone; a case read from PSS/E holds
         # StandardLoad, which would otherwise be left out of the balance.
         PSI.set_device_model!(template, PSY.StandardLoad, PSI.StaticPowerLoad)
+        # Nor has it a phase shifter, which it would leave out of the network.
+        PSI.set_device_model!(template, PSY.PhaseShiftingTransformer, PSI.StaticBranch)
         model = PSI.DecisionModel(
             template,
             sys;
@@ -532,7 +721,7 @@ function _dispatch_json(
         )
         solved = PSI.solve!(model)
         solved == PSI.RunStatus.SUCCESSFULLY_FINALIZED || throw(
-            ErrorException("economic dispatch did not solve: $(solved)" * _without_shunts(network, sys)),
+            ErrorException("economic dispatch did not solve: $(solved)"),
         )
         PSI.OptimizationProblemResults(model)
     end
@@ -540,13 +729,13 @@ function _dispatch_json(
         Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (s.raw, s.dyr))) for
         (l, t) in logger.records
     ]
-    shunts = network == PSI.ACPPowerModel ? _bus_shunts(sys) : String[]
-    if !isempty(shunts)
+
+    if network == PSI.DCPPowerModel && _own_susceptance(sys)
         push!(notes, Dict{String, Any}(
-            "level" => "warning",
-            "text" => "PowerSimulations' AC model leaves bus shunts out of the " *
-                      "optimization; the dispatch is solved without " *
-                      join(shunts, ", "),
+            "level" => "info",
+            "text" => "The dc network of PowerSimulations takes x / (r^2 + x^2) for a branch and " *
+                      "leaves its ratio out, where a DC power flow has 1 / (x * ratio), so a line " *
+                      "at its limit and the cost can come out a little apart from it.",
         ))
     end
 
@@ -579,8 +768,9 @@ function _dispatch_json(
     buses = Any[]
     branches = Any[]
     total_losses_mw = 0.0
+    total_shunt_mw = 0.0
     if is_ac
-        buses, branches, q_of, total_losses_mw = _ac_quantities(res, sys, generators)
+        buses, branches, q_of, total_losses_mw, total_shunt_mw = _ac_quantities(res, sys, added)
         generators = [
             merge(row, (q_mvar = get(q_of, row.name, 0.0),)) for row in generators
         ]
@@ -614,9 +804,10 @@ function _dispatch_json(
     # PowerSimulations writes in per unit as what goes in less what goes out,
     # is worth. The ptdf model has no balance of each bus and so gives none.
     prices = Any[]
-    if duals && network in (PSI.DCPPowerModel, PSI.ACPPowerModel)
+    if duals && network <: Union{DCNetwork, PSI.ACPPowerModel}
         for row in eachrow(PSI.read_dual(res, "NodalBalanceActiveConstraint__ACBus"))
             bus = PSY.get_component(PSY.ACBus, sys, String(row[:name]))
+            PSY.get_number(bus) in added.buses && continue
             push!(prices, (bus = PSY.get_number(bus), price = -Float64(row[:value]) / base_mva))
         end
     elseif duals && network == PSI.CopperPlatePowerModel
@@ -631,14 +822,17 @@ function _dispatch_json(
     # The flows of the dc model as its own equations have them, in MW. A power
     # flow solved again with the same dispatch gives others: this model takes
     # x / (r^2 + x^2) for a branch and leaves its ratio out.
+    second_parts = Set(values(added.far))
     flows = Any[]
-    if network == PSI.DCPPowerModel
+    if network <: DCNetwork
         for name in PSI.list_variable_names(res)
             startswith(String(name), "FlowActivePowerVariable__") || continue
             for row in eachrow(PSI.read_variable(res, String(name)))
+                String(row[:name]) in second_parts && continue
                 push!(flows, (name = String(row[:name]), p_mw = Float64(row[:value])))
             end
         end
+        append!(flows, [(name = PSY.get_name(br), p_mw = 0.0) for br in _out_of_service(sys)])
     end
 
     # Slack variables past 1e-6 MW. PowerSimulations names slack variables
@@ -665,7 +859,12 @@ function _dispatch_json(
     PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
         for T in (PSY.PowerLoad, PSY.StandardLoad)
             for l in PSY.get_components(T, sys)
-                total_load_mw += PSY.get_max_active_power(l) * base_mva
+                p_mw = PSY.get_max_active_power(l) * base_mva
+                if PSY.get_name(l) in shunt_loads
+                    total_shunt_mw += p_mw
+                else
+                    total_load_mw += p_mw
+                end
             end
         end
     end
@@ -673,20 +872,21 @@ function _dispatch_json(
     # Copper plate, DC and PTDF are lossless: what is dispatched is the load,
     # unless a slack variable made up the difference (reported in slacks). The
     # AC model is not lossless: what is dispatched is the load plus the
-    # losses. A load the model left out would be dispatched as nothing, so a
+    # losses and what the shunts draw. A load the model left out would be dispatched as nothing, so a
     # balance that does not hold is an error, not an answer.
     slack_mw = sum((abs(row.value) for row in slacks); init = 0.0)
     if is_ac
-        if abs(total_dispatch_mw - total_load_mw - total_losses_mw) > 1e-6 * max(1.0, total_load_mw) && slack_mw == 0.0
+        if abs(total_dispatch_mw - total_load_mw - total_losses_mw - total_shunt_mw) > 1e-6 * max(1.0, total_load_mw) && slack_mw == 0.0
             throw(ErrorException(
                 "economic dispatch did not meet the load: $(total_dispatch_mw) MW dispatched " *
-                "for $(total_load_mw) MW of load and $(total_losses_mw) MW of losses",
+                "for $(total_load_mw) MW of load, $(total_losses_mw) MW of losses and " *
+                "$(total_shunt_mw) MW drawn by the shunts",
             ))
         end
-    elseif abs(total_dispatch_mw - total_load_mw) > 1e-6 * max(1.0, total_load_mw) && slack_mw == 0.0
+    elseif abs(total_dispatch_mw - total_load_mw - total_shunt_mw) > 1e-6 * max(1.0, total_load_mw) && slack_mw == 0.0
         throw(ErrorException(
             "economic dispatch did not meet the load: $(total_dispatch_mw) MW dispatched " *
-            "for $(total_load_mw) MW of load",
+            "for $(total_load_mw) MW of load and $(total_shunt_mw) MW drawn by the shunts",
         ))
     end
 
@@ -699,6 +899,7 @@ function _dispatch_json(
         base_mva = base_mva,
         total_load_mw = total_load_mw,
         total_dispatch_mw = total_dispatch_mw,
+        total_shunt_mw = total_shunt_mw,
         generators = generators,
         duals = duals_list,
         prices = prices,
@@ -844,6 +1045,7 @@ function _uc_json(
     ops_json::AbstractString,
 )::String
     sys = deepcopy(s.sys)
+    _network_as_modelled!(sys, network)
     base_mva = PSY.get_base_power(sys)
     costs = _costs_by_name(sys)
     step_h = resolution_min / 60
@@ -1196,6 +1398,7 @@ function _sim_json(
     ops_json::AbstractString,
 )::String
     sys = deepcopy(s.sys)
+    _network_as_modelled!(sys, network)
     base_mva = PSY.get_base_power(sys)
     costs = _costs_by_name(sys)
 
