@@ -49,6 +49,8 @@ NO_LEAST_POWER: Final = (
 _NEW_CASE_HZ: Final = 60.0
 #: When a series that gives no start begins, as the other engines have it.
 _SERIES_START: Final = "2026-01-01T00:00:00"
+#: How the note on a missing frequency begins, for a study that reads none.
+NO_FREQUENCY: Final = "The case has no frequency"
 #: The voltage limits VeraGrid gives a new bus. A study that reads limits takes them from the
 #: case or the request, never from these.
 _NEW_BUS_LIMITS: Final = (0.9, 1.1)
@@ -95,7 +97,7 @@ class GridBuilder:
         self.bus: dict[int, Any] = {}
         self.said: dict[str, list[str]] = {}
         if not document.freq_hz:
-            self.say(f"The case has no frequency, and {frequency:g} Hz is taken")
+            self.say(f"{NO_FREQUENCY}, and {frequency:g} Hz is taken")
         self.devices: dict[str, list[DeviceRecord]] = {}
         for device in document.devices:
             self.devices.setdefault(device.kind, []).append(device)
@@ -810,4 +812,4 @@ def restore_choice(device: Any, name: str, value: Any) -> None:
             return
 
 
-__all__ = ["NO_LEAST_POWER", "NO_LIMIT", "GridBuilder", "named", "quadratic_curve"]
+__all__ = ["NO_FREQUENCY", "NO_LEAST_POWER", "NO_LIMIT", "GridBuilder", "named", "quadratic_curve"]

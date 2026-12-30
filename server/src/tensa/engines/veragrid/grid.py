@@ -10,7 +10,7 @@ from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import DYNAMICS_NOTE, CaseDocument, validate_case_document
 from tensa.engines.file_numbers import numbered_for_files
 from tensa.engines.language.plain import BRANCH_SHUNTS_LEFT_OUT, SWITCHED_SHUNT_FIXED
-from tensa.engines.veragrid.build import GridBuilder
+from tensa.engines.veragrid.build import NO_FREQUENCY, GridBuilder
 from tensa.engines.veragrid.keymap import KeyMap
 
 
@@ -200,6 +200,7 @@ def build_grid(
         notes.extend(_attach_dynamics(document, grid, keys, str(dyr)))
     notes.extend(said)
     if for_opf:
+        notes = [note for note in notes if not note.startswith(NO_FREQUENCY)]
         notes.extend(_loads_at_nominal(keys))
     elif not for_file:
         # An optimal power flow takes only the angle from its reference bus.

@@ -349,6 +349,8 @@ def test_a_missing_frequency_is_told() -> None:
     grid, _keys, notes = _build(_case(freq_hz=None))
     assert grid.fBase == 60.0
     assert _about(notes, "no frequency")
+    # An optimal power flow reads none.
+    assert _build(_case(freq_hz=None), for_opf=True)[2] == []
 
 
 # Dynamic models
