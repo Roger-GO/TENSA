@@ -15,6 +15,8 @@ All notable changes to TENSA are documented here. The format follows [Keep a Cha
 
 ### Fixed
 - A machine out of service (`u` of 0) stays out in every engine and in a saved `.dyr`.
+- VeraGrid solves the case as TENSA holds it and no longer a PSS/E or MATPOWER copy of it. A unit without a voltage set-point gives its stated reactive power, where it used to hold its bus at 1 pu; each reference bus has its own angle; ids and names are whole; and the conductance of a branch and the emergency ratings are kept.
+- The `.veragrid` export has the costs, the ramps, the minimum times, the angle limits of lines, the rated windings, the batteries, the steps of switched shunts and the load profiles of the case. It says what it fills in and what it leaves out.
 - A session no longer crashes when a system with another sparsity pattern is solved after a first one (KVXOPT's KLU kept the pattern of the first).
 
 ## [0.7.0] - 2026-11-22
