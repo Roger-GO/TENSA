@@ -17,6 +17,7 @@ from tensa.engines.case_doc import (
     CaseDocument,
     CaseDocumentError,
     CostCurveRecord,
+    LineRecord,
     TransformerRecord,
     system_base,
 )
@@ -35,6 +36,14 @@ MATPOWER_HOLDS_NO = {
 def _number(value: float | int) -> str:
     """A number that Python and MATLAB read back as the same double."""
     return repr(float(value))
+
+
+def _angle_limits(branch: LineRecord | TransformerRecord) -> tuple[float, float]:
+    """``ANGMIN`` and ``ANGMAX`` of a branch row; -360 and 360 are MATPOWER's no limit."""
+    return (
+        branch.angle_min_deg if branch.angle_min_deg is not None else -360.0,
+        branch.angle_max_deg if branch.angle_max_deg is not None else 360.0,
+    )
 
 
 def _identifier(stem: str) -> str:
@@ -191,8 +200,7 @@ def write_matpower_document(
                 0.0,
                 0.0,
                 int(line.in_service),
-                -360.0,
-                360.0,
+                *_angle_limits(line),
             ]
         )
     for transformer in document.transformers:
@@ -210,8 +218,7 @@ def write_matpower_document(
                 ratio,
                 transformer.shift_deg or 0.0,
                 int(transformer.in_service),
-                -360.0,
-                360.0,
+                *_angle_limits(transformer),
             ]
         )
 

@@ -61,11 +61,16 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     built = state.require_built()
     candidates = _candidates(built, options["candidates"])
     problem = powermodels.build_problem(
-        built, dc=True, costs=False, candidates=list(candidates.values())
+        built, dc=True, costs=False, candidates=list(candidates.values()),
+        assumed_deg=options["max_angle_deg"],
     )
     problem.notes.append(
         "The DC equations take the reactance and the rating of a candidate; its resistance and "
         "charging do not change the choice."
+    )
+    problem.notes.append(
+        f"The angle across a candidate, and across a branch the case has no such limit for, is at "
+        f"most {options['max_angle_deg']:g} degrees."
     )
     found = powermodels.solve(
         {"study": "expansion", "data": problem.data, "time_limit_s": options["time_limit_s"]}
@@ -93,6 +98,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
                 "loading_pct": flow["loading_pct"] if built_it else None,
             }
         )
+    powermodels.note_angles(problem, solution)
     proven = bool(found["proven"])
     if not proven:
         notes.append("The time ran out before this was proven to be the best; a longer search may find better.")

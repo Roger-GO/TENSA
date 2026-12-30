@@ -6670,6 +6670,16 @@ export interface components {
              */
             rate_a_mva?: number | null;
             /**
+             * Angle Min Deg
+             * @description The least angle of the from bus over the to bus, in degrees; null for no limit.
+             */
+            angle_min_deg?: number | null;
+            /**
+             * Angle Max Deg
+             * @description The largest angle of the from bus over the to bus, in degrees; null for no limit.
+             */
+            angle_max_deg?: number | null;
+            /**
              * In Service
              * @description Whether the branch is in service.
              * @default true
@@ -10271,6 +10281,16 @@ export interface components {
              * @description The long-term flow limit, in MVA; 0 where the case gives none.
              */
             rate_a_mva?: number | null;
+            /**
+             * Angle Min Deg
+             * @description The least angle of the from bus over the to bus, in degrees; null for no limit.
+             */
+            angle_min_deg?: number | null;
+            /**
+             * Angle Max Deg
+             * @description The largest angle of the from bus over the to bus, in degrees; null for no limit.
+             */
+            angle_max_deg?: number | null;
             /**
              * In Service
              * @description Whether the transformer is in service.

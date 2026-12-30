@@ -60,6 +60,7 @@ from tensa.core.pflow_options import PflowSettings
 from tensa.core.session_dirs import SESSIONS_DIRNAME, write_owner_marker
 from tensa.core.wrapper.results import PflowResult, TopologySnapshot
 from tensa.core.wrapper.ybus import MAX_YBUS_ENTRIES
+from tensa.engines.angle_limits import angle_limit_notes
 from tensa.engines.case_facts import corrections_document, read_case_facts
 from tensa.engines.identity import _matpower_rows, read_identity
 from tensa.engines.keys import KeyBook, KeyEntry
@@ -277,9 +278,9 @@ def matpower_branch_rows(text: str) -> dict[tuple[int, int, str], int]:
 
 def julia_corrections(path: Path, document: Mapping[str, Any]) -> dict[str, Any]:
     """What the bridge's ``corrections`` argument takes for the case at ``path``:
-    the ``transformers`` and ``line_charging`` rows of its corrections document
-    and, as ``unrated``, the branches of its ``ratings`` the file gives no rating,
-    the only keys the Julia module knows. The ``transformer_charging`` rows (a
+    the ``transformers`` and ``line_charging`` rows of its corrections document, its
+    ``angle_limits`` and, as ``unrated``, the branches of its ``ratings`` the file
+    gives no rating, the only keys the Julia module knows. The ``transformer_charging`` rows (a
     MATPOWER transformer row with a ``b``) go with the ``line_charging`` ones:
     the Julia module puts back the charging of any branch it holds as a
     transformer the same way, half at each end of the file's pi.
@@ -295,14 +296,20 @@ def julia_corrections(path: Path, document: Mapping[str, Any]) -> dict[str, Any]
     line_charging = [list(row) for row in document.get("line_charging", [])]
     line_charging += [list(row) for row in document.get("transformer_charging", [])]
     unrated = [list(row[:3]) for row in document.get("ratings", []) if not row[3]]
+    angle_limits = [list(row) for row in document.get("angle_limits", [])]
     if path.suffix.lower() == ".m":
         numbers = matpower_branch_rows(_read_text(path))
-        for rows in (transformers, line_charging, unrated):
+        for rows in (transformers, line_charging, unrated, angle_limits):
             for row in rows:
                 number = numbers.get((int(row[0]), int(row[1]), str(row[2])))
                 if number is not None:
                     row[2] = str(number)
-    return {"transformers": transformers, "line_charging": line_charging, "unrated": unrated}
+    return {
+        "transformers": transformers,
+        "line_charging": line_charging,
+        "unrated": unrated,
+        "angle_limits": angle_limits,
+    }
 
 
 def _validated(workspace: Path, path: Path) -> Path:
@@ -1198,12 +1205,15 @@ class SiennaState:
             )
         limits: dict[int, tuple[float, float]] | None = None
         said: list[str] = []
+        document = build_case_document(*self.case_document_parts())
         if network_model == "ac":
-            document = build_case_document(*self.case_document_parts())
             limits, said = opf_voltage_limits(document, v_min_pu, v_max_pu)
         bridge = self._require_bridge()
         payload = bridge.dispatch(
             self._session, network_model, duals=duals, voltage_limits=limits
+        )
+        said.extend(
+            angle_limit_notes("sienna", "opf", {"network_model": network_model}, document)
         )
         payload["notes"] = [*said, *payload.get("notes", [])]
         for note in payload.get("notes", []):

@@ -496,6 +496,28 @@ end
         @test occursin("branch 1-3 circuit 1 has no rating in the file", TensaSienna.report_json(s))
     end
 
+    @testset "the angle across a line is held to the limits of the file and to no other" begin
+        # A line of x = 1 pu from the cheap generator to a load of 130 MW carries it at 1.3
+        # rad, 74 degrees. The reader takes 60 degrees where the file has no limit, which is
+        # 104.72 MW. With 30 degrees in the file the line carries pi/6 pu, whichever end the
+        # limit is told from.
+        path = two_bus_ac_case(dir; name = "angles")
+        text = replace(read(path, String), "0.02  0.1  0.0" => "0.0  1.0  0.0", "100.0  30.0  0" => "130.0  0.0  0")
+        write(path, text)
+        made_up = JSON3.read(TensaSiennaOps.dispatch_json(load_session(path); network_model = "dc"))
+        @test abs(dispatch_of(made_up)["gen-1"] - 104.72) <= 1e-2
+        for (rows, expected) in (
+            ("[]", 130.0),
+            ("""[[1, 2, "1", null, 30.0]]""", 100 * pi / 6),
+            ("""[[1, 2, "1", -30.0, null]]""", 130.0),
+            ("""[[2, 1, "1", -30.0, null]]""", 100 * pi / 6),
+        )
+            s = TensaSienna.load_case(path; scratch = mktempdir(), corrections = """{"unrated": [[1, 2, "1"]], "angle_limits": $(rows)}""")
+            answer = JSON3.read(TensaSiennaOps.dispatch_json(s; network_model = "dc"))
+            @test abs(dispatch_of(answer)["gen-1"] - expected) <= 1e-3
+        end
+    end
+
     @testset "ac: a Transformer2W branch is in the flows and the losses" begin
         # The two-bus case with the branch's ratio exactly 1.0: PowerSystems
         # reads it as a Transformer2W, which with b = 0 is the same series

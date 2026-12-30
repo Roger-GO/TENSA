@@ -13,6 +13,7 @@ _COSTS = "Generation costs"
 _LIMITS = "Voltage and power limits"
 _SERIES = "Time series"
 _LAYOUT = "Diagram layout"
+_ANGLES = "Angle limits of branches"
 
 #: The parts of a case ``doc_raw.beyond_the_network`` names, as the formats list them.
 EXPORT_PARTS = {
@@ -20,6 +21,7 @@ EXPORT_PARTS = {
     "events": _EVENTS,
     "series": _SERIES,
     "costs": _COSTS,
+    "angle_limits": _ANGLES,
 }
 
 
@@ -44,31 +46,31 @@ class ExportFormat:
 EXPORT_FORMATS: tuple[ExportFormat, ...] = (
     ExportFormat(
         "xlsx", "Excel workbook (ANDES)", (".xlsx",), ("andes",),
-        (_NETWORK, _LIMITS, _DYNAMICS, _EVENTS, _LAYOUT), (_SERIES, _COSTS), "andes",
+        (_NETWORK, _LIMITS, _DYNAMICS, _EVENTS, _LAYOUT), (_SERIES, _COSTS, _ANGLES), "andes",
     ),
     ExportFormat(
         "andes-json", "ANDES JSON", (".json",), ("andes",),
-        (_NETWORK, _LIMITS, _DYNAMICS, _EVENTS, _LAYOUT), (_SERIES, _COSTS), "andes",
+        (_NETWORK, _LIMITS, _DYNAMICS, _EVENTS, _LAYOUT), (_SERIES, _COSTS, _ANGLES), "andes",
     ),
     ExportFormat(
         "psse", "PSS/E RAW and DYR", (".raw", ".dyr"), ("andes", "sienna", "veragrid"),
-        (_NETWORK, _LIMITS, _DYNAMICS, _LAYOUT), (_EVENTS, _COSTS, _SERIES),
+        (_NETWORK, _LIMITS, _DYNAMICS, _LAYOUT), (_EVENTS, _COSTS, _ANGLES, _SERIES),
     ),
     ExportFormat(
         "matpower", "MATPOWER", (".m",), ("andes", "sienna", "pandapower", "veragrid"),
-        (_NETWORK, _LIMITS, _COSTS), (_DYNAMICS, _EVENTS, _SERIES, _LAYOUT),
+        (_NETWORK, _LIMITS, _ANGLES, _COSTS), (_DYNAMICS, _EVENTS, _SERIES, _LAYOUT),
     ),
     ExportFormat(
         "pandapower", "pandapower network", (".json",), ("pandapower",),
-        (_NETWORK, _LIMITS), (_DYNAMICS, _EVENTS, _COSTS, _SERIES, _LAYOUT), "pandapower",
+        (_NETWORK, _LIMITS), (_DYNAMICS, _EVENTS, _COSTS, _ANGLES, _SERIES, _LAYOUT), "pandapower",
     ),
     ExportFormat(
         "veragrid", "VeraGrid grid", (".veragrid",), ("veragrid",),
-        (_NETWORK, _LIMITS), (_DYNAMICS, _EVENTS, _COSTS, _SERIES, _LAYOUT), "veragrid",
+        (_NETWORK, _LIMITS), (_DYNAMICS, _EVENTS, _COSTS, _ANGLES, _SERIES, _LAYOUT), "veragrid",
     ),
     ExportFormat(
         "tensa-case", "TENSA case document", (".tensa.json",), (),
-        (_NETWORK, _LIMITS, _COSTS, _DYNAMICS, _EVENTS, _SERIES), (_LAYOUT,),
+        (_NETWORK, _LIMITS, _ANGLES, _COSTS, _DYNAMICS, _EVENTS, _SERIES), (_LAYOUT,),
     ),
 )
 

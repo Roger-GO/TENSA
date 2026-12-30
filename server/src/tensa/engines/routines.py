@@ -1109,6 +1109,9 @@ ROUTINES: tuple[Routine, ...] = (
         options=(
             Option("candidates", "Candidate lines", "rows", required=True,
                    from_case=_SECOND_CIRCUITS, columns=_candidate_lines("rate_mva")),
+            Option("max_angle_deg", "Largest angle across a branch", "number", "deg", default=60.0,
+                   minimum=1.0, maximum=90.0,
+                   help="For the candidates and for the branches the case has no such limit for."),
             Option("time_limit_s", "Longest search", "number", "s", default=60.0, minimum=1.0),
         ),
         summary=(Column("capex", "Cost", unit="M$"), Column("built", "Lines built", unit="1"),

@@ -38,13 +38,16 @@ def _bound_flows(problem: powermodels.Problem) -> None:
     branch without a rating.
     """
     for branch in problem.data["branch"].values():
-        window = branch["angmax"] - branch["shift"]
-        per_angle = abs(branch["br_x"]) * branch["tap"]
+        shift, per_angle = branch["shift"], abs(branch["br_x"]) * branch["tap"]
         if "rate_a" in branch:
-            window = min(window, branch["rate_a"] * per_angle)
-            branch["angmin"], branch["angmax"] = branch["shift"] - window, branch["shift"] + window
+            window = branch["rate_a"] * per_angle
+            low, high = max(branch["angmin"], shift - window), min(branch["angmax"], shift + window)
+            # Where the two leave no angle at all, the solver is the one to say so.
+            if low <= high:
+                branch["angmin"], branch["angmax"] = low, high
         else:
-            branch["rate_a"] = window / per_angle
+            reach = max(abs(branch["angmin"] - shift), abs(branch["angmax"] - shift))
+            branch["rate_a"] = reach / per_angle
 
 
 def run(state: Any, options: dict[str, Any]) -> Answer:
@@ -74,6 +77,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             {row["key"]: row["p_mw"] for row in problem.generator_rows(of)}
         )
 
+    powermodels.note_angles(problem, solution)
     opened = {
         key
         for key, index in switchable.items()

@@ -447,7 +447,8 @@ put back what PowerSystems read differently from the file:
   `to` half on the arc's `to` bus as a `PSY.FixedAdmittance` named
   `charging-<from>-<to>-<ckt>`; and `unrated` `[from, to, ckt]` takes the
   rating PowerSystems makes up for a branch whose file gives none, out of the
-  voltage limits of its buses, off again (`UNRATED_PU`);
+  voltage limits of its buses, off again (`UNRATED_PU`); and `angle_limits` `[from, to,
+  ckt, min_deg, max_deg]` are the only limits of the angle across a line (`_put_angle_limits!`);
 - a MATPOWER row with a ratio of 0 and a phase shift is read as the phase
   shifter of ratio 1 it is (`_matpower_system`);
 - a PV bus with no generator in service is made a PQ bus
@@ -672,6 +673,31 @@ end
 # rating worked out of the line's impedance in its place.
 const UNRATED_PU = PSY.INFINITE_BOUND / 2
 
+# The angle in rad across a line the case has no such limit for. PowerSystems reads 60
+# degrees there, which the network models of PowerSimulations hold.
+const FREE_ANGLE = 2 * pi
+
+# Every line is given the limits of its angle the file has, and no others. `rows` are
+# `[from, to, ckt, min_deg, max_deg]`, null for a side without a limit. A transformer has no
+# such field: PowerSimulations holds 90 degrees across it, whatever the case says.
+function _put_angle_limits!(sys, rows)
+    for line in Iterators.flatten((PSY.get_components(T, sys) for T in (PSY.Line, PSY.MonitoredLine)))
+        PSY.set_angle_limits!(line, (min = -FREE_ANGLE, max = FREE_ANGLE))
+    end
+    for (from_bus, to_bus, ckt, low, high) in rows
+        br = _find_branch(sys, Int(from_bus), Int(to_bus), String(string(ckt)))
+        (br isa PSY.Line || br isa PSY.MonitoredLine) || continue
+        limits = (
+            min = low === nothing ? -FREE_ANGLE : deg2rad(Float64(low)),
+            max = high === nothing ? FREE_ANGLE : deg2rad(Float64(high)),
+        )
+        # The limits are of the angle of `from` over `to` in the file.
+        turned = _arc_numbers(br) != (Int(from_bus), Int(to_bus))
+        PSY.set_angle_limits!(br, turned ? (min = -limits.max, max = -limits.min) : limits)
+    end
+    return nothing
+end
+
 # The file's ratios and line charging put back (decision 25), and the ratings it
 # does not give taken off.
 function _apply_corrections!(sys, corrections, applied, notes)
@@ -713,6 +739,7 @@ function _apply_corrections!(sys, corrections, applied, notes)
             end
             PSY.set_rating!(br, UNRATED_PU)
         end
+        haskey(obj, :angle_limits) && _put_angle_limits!(sys, obj[:angle_limits])
         for entry in get(obj, :line_charging, [])
             from_bus, to_bus, ckt = Int(entry[1]), Int(entry[2]), String(string(entry[3]))
             b_total = Float64(entry[4])

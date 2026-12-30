@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from tensa.engines.angle_limits import limited_branches
 from tensa.engines.case_doc import (
     BusRecord,
     CaseDocument,
@@ -268,6 +269,7 @@ RAW_HOLDS_NO = {
     "events": "A RAW file holds no time-domain events; the case events are not written.",
     "series": "A RAW file holds no time series profiles; the series are not written.",
     "costs": "A RAW file holds no generator cost curves; the costs are not written.",
+    "angle_limits": "A RAW file holds no limit of the angle across a branch; those of the case are not written.",
 }
 
 #: How the note on the charging of transformers begins. An engine that puts the charging
@@ -287,6 +289,7 @@ def beyond_the_network(document: CaseDocument) -> list[str]:
         "costs": any(
             unit.op is not None and unit.op.cost is not None for unit in document.generators
         ),
+        "angle_limits": bool(limited_branches(document)),
     }
     return [part for part in RAW_HOLDS_NO if held[part]]
 

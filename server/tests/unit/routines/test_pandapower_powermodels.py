@@ -107,6 +107,60 @@ def test_equations_that_take_no_right_angle_get_none() -> None:
         study(open_case(document), "opf_aims", formulation="soc", **_LIMITS)
 
 
+def test_the_cases_own_angle_limits_hold_and_the_assumed_one_fills_in() -> None:
+    document = two_units(None)
+    (given,) = document["lines"]
+    document["lines"] = [
+        {**given, "key": f"branch:1-2-{at}", "ckt": str(at), "angle_min_deg": low, "angle_max_deg": high}
+        for at, (low, high) in enumerate(((-20.0, 30.0), (None, 10.0), (75.0, None), (-120.0, 95.0)), 1)
+    ]
+
+    def windows(**more: Any) -> list[tuple[float, float]]:
+        problem = powermodels.build_problem(open_case(document).built, costs=False, **more)
+        branches = [problem.data["branch"][str(index)] for index in problem.branches.values()]
+        return [(math.degrees(b["angmin"]), math.degrees(b["angmax"])) for b in branches]
+
+    assert windows(dc=True) == [
+        pytest.approx(pair) for pair in ((-20.0, 30.0), (-60.0, 10.0), (75.0, 75.0), (-120.0, 95.0))
+    ]
+    # An angle of 90 degrees or more is none in these equations, so the assumed one is taken.
+    assert windows(dc=False, short_angles=True, assumed_deg=50.0, **_LIMITS) == [
+        pytest.approx(pair) for pair in ((-20.0, 30.0), (-50.0, 10.0), (75.0, 75.0), (-50.0, 50.0))
+    ]
+    document["lines"][0]["angle_min_deg"] = 31.0
+    with pytest.raises(ElementValidationError, match="least angle across branch:1-2-1 is 31 degrees"):
+        windows(dc=True)
+
+
+def test_a_note_names_the_branches_an_angle_limit_holds() -> None:
+    document = two_units(None)
+    (given,) = document["lines"]
+    document["lines"] = [
+        {**given, "key": f"branch:1-2-{at}", "ckt": str(at), "angle_max_deg": high}
+        for at, high in enumerate((30.0, None, 45.0), 1)
+    ]
+    problem = powermodels.build_problem(
+        open_case(document).built, dc=True, costs=False, assumed_deg=30.0
+    )
+
+    def told(across_deg: float, *, open_first: bool = False) -> list[str]:
+        problem.notes.clear()
+        solution = {
+            "bus": {str(problem.buses["bus:1"]): {"va": math.radians(across_deg)},
+                    str(problem.buses["bus:2"]): {"va": 0.0}},
+            "branch": {str(index): {"br_status": 0.0 if open_first and key.endswith("-1") else 1.0}
+                       for key, index in problem.branches.items()},
+        }
+        powermodels.note_angles(problem, solution)
+        return list(problem.notes)
+
+    assert told(29.0) == []
+    of_the_case, assumed = told(30.0)
+    assert of_the_case.startswith("The case's limit") and "branch:1-2-1." in of_the_case
+    assert "30 degrees or less was taken" in assumed and "branch:1-2-2." in assumed
+    assert len(told(30.0, open_first=True)) == 1
+
+
 def test_every_island_with_a_generator_has_one_reference() -> None:
     document = case(
         [bus(1, "ref"), bus(2), bus(5, "pv"), bus(6, "pv"), bus(8), bus(9, "pv")],

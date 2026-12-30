@@ -871,7 +871,7 @@ def test_matpower_row_numbers_on_case14() -> None:
     position in the facts' or the identity's lists (lines first) would be wrong."""
     case = _andes_cases_dir() / "matpower" / "case14.m"
     sent = julia_corrections(case, _document(case))
-    assert set(sent) == {"transformers", "line_charging", "unrated"}
+    assert set(sent) == {"transformers", "line_charging", "unrated", "angle_limits"}
     assert [row[:3] for row in sent["transformers"]] == [
         [4, 7, "8"],
         [4, 9, "9"],
@@ -953,7 +953,7 @@ def test_transformer_charging_goes_with_the_line_charging(tmp_path: Path) -> Non
     document = _document(case)
     assert document["transformer_charging"] == [[1, 2, "1", 0.05]]
     sent = julia_corrections(case, document)
-    assert set(sent) == {"transformers", "line_charging", "unrated"}
+    assert set(sent) == {"transformers", "line_charging", "unrated", "angle_limits"}
     assert sent["line_charging"] == [[2, 3, "2", 0.02], [3, 2, "3", 0.04], [1, 2, "1", 0.05]]
 
 
