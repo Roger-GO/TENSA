@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from tensa.core.case_events import CaseEvent
-from tensa.core.disturbance import DisturbanceSpec
+from tensa.core.disturbance import BOLTED_FAULT_PU, DisturbanceSpec
 from tensa.core.edit_log import AddOp, DeviceRef, Op
 from tensa.core.errors import NoCaseLoadedError, SetupFailedError
 from tensa.core.tds_controllers import ControllerBank
@@ -215,6 +215,11 @@ class WrapperBase:
             raise SetupFailedError(
                 "previous setup() failed; the System is in an inconsistent state"
             )
+        # ANDES divides by the impedance of a fault, and a run with none ends in NaN.
+        fault = ss.Fault
+        for place, (rf, xf) in enumerate(zip(fault.rf.v, fault.xf.v, strict=True)):
+            if rf == 0.0 and xf == 0.0:
+                fault.xf.v[place] = BOLTED_FAULT_PU
         try:
             ok = ss.setup()
         except Exception as exc:  # noqa: BLE001

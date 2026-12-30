@@ -25,7 +25,7 @@ from typing import Any, Literal
 
 from pydantic import ValidationError
 
-from tensa.core.disturbance import AlterSpec, FaultSpec, ToggleSpec
+from tensa.core.disturbance import BOLTED_FAULT_PU, AlterSpec, FaultSpec, ToggleSpec
 from tensa.core.errors import DisturbanceValidationError
 from tensa.engines.keys import KeyBook, KeyEntry
 from tensa.engines.study_doc import Disturbance, StudyDocError
@@ -98,7 +98,7 @@ def to_pending(
             "t_on": spec.tf,
             "t_clear": spec.tc,
             "r_pu": spec.rf,
-            "x_pu": spec.xf,
+            "x_pu": BOLTED_FAULT_PU if spec.rf == 0.0 and spec.xf == 0.0 else spec.xf,
         }
         return PendingDisturbance(spec=spec, neutral=neutral)
     if isinstance(spec, ToggleSpec):

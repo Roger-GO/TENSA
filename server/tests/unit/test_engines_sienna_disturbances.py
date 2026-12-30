@@ -357,3 +357,13 @@ def test_what_the_walk_found_is_what_the_run_is_told() -> None:
     toggle = to_pending(ToggleSpec(model="Line", dev_idx="line-7-8-1", t=1.0), _book())
     entries = run_json_entries([toggle, toggle], _book(), ["trip", "close"])
     assert [entry["kind"] for entry in entries] == ["branch_trip", "branch_close"]
+
+
+def test_a_bolted_fault_gets_the_impedance_julia_can_divide_by() -> None:
+    from tensa.core.disturbance import BOLTED_FAULT_PU
+
+    book = _book()
+    bolted = to_pending(FaultSpec(bus_idx=7, tf=0.1, tc=0.2, rf=0.0, xf=0.0), book)
+    assert (bolted.neutral["r_pu"], bolted.neutral["x_pu"]) == (0.0, BOLTED_FAULT_PU)
+    resistive = to_pending(FaultSpec(bus_idx=7, tf=0.1, tc=0.2, rf=0.01, xf=0.0), book)
+    assert (resistive.neutral["r_pu"], resistive.neutral["x_pu"]) == (0.01, 0.0)
