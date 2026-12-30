@@ -141,7 +141,7 @@ export function SldDraftsIndicator({
                     row.ready ? 'border-success' : 'border-warning',
                   )}
                 >
-                  <ElementKindGlyph kind={row.kind} />
+                  <ElementKindGlyph kind={row.kind} modelGroup={row.modelGroup} />
                 </span>
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="text-foreground truncate text-xs leading-tight font-medium">

@@ -524,7 +524,7 @@ describe('useMenuCommands: Run eigenvalue analysis is always listed', () => {
   it('says a static-only case needs dynamic-model data, power flow or not', () => {
     MOCK_TOPOLOGY = emptyTopology();
     expect(eig().unavailable).toBe(EIG_NEEDS_DYNAMIC_DATA);
-    expect(EIG_NEEDS_DYNAMIC_DATA).toMatch(/dynamic-model data.*\.dyr.*GENROU or GENCLS/);
+    expect(EIG_NEEDS_DYNAMIC_DATA).toMatch(/dynamic-model data.*\.dyr.*synchronous machine/);
     converge(true);
     const cmd = eig();
     expect(cmd.unavailable).toBe(EIG_NEEDS_DYNAMIC_DATA);
@@ -541,7 +541,14 @@ describe('useMenuCommands: Run eigenvalue analysis is always listed', () => {
     MOCK_TOPOLOGY = {
       ...emptyTopology(),
       controllers: [
-        { idx: 'ESST3A_1', name: 'ESST3A_1', kind: 'ESST3A', params: {}, sub_kind: 'exciter' },
+        {
+          idx: 'ESST3A_1',
+          name: 'ESST3A_1',
+          kind: 'ESST3A',
+          group: 'Exciter',
+          params: {},
+          sub_kind: 'exciter',
+        },
       ] as unknown as TopologySummary['controllers'],
     };
     expect(eig().unavailable).toBeNull();

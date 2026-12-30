@@ -12,8 +12,8 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { DYNAMIC_GENERATOR_KINDS } from '@/lib/topology';
 import { midSentence } from '@/lib/midSentence';
+import { isMachine, motorsOf } from '@/lib/modelGroups';
 import { cn } from '@/lib/cn';
 
 /**
@@ -79,19 +79,14 @@ export function DynamicContentBadge({ compact = false, className }: DynamicConte
     [topology?.controllers],
   );
 
-  // A synchronous-machine generator (GENROU/GENCLS) carries rotor DAE states,
-  // so a system with one IS dynamic even with zero controllers (matches the
-  // TDS/EIG readiness gate). Without this, a from-scratch GENCLS system read
-  // as "static-only".
+  // A synchronous machine has states of its own, so a system with one is
+  // dynamic with no controller at all (the rule of the TDS / EIG readiness).
   const dynamicGenCount = useMemo(
-    () => (topology?.generators ?? []).filter((g) => DYNAMIC_GENERATOR_KINDS.has(g.kind)).length,
+    () => (topology?.generators ?? []).filter(isMachine).length,
     [topology?.generators],
   );
 
-  const motorCount = useMemo(
-    () => (topology?.others ?? []).filter((e) => e.group === 'Motor').length,
-    [topology?.others],
-  );
+  const motorCount = useMemo(() => motorsOf(topology).length, [topology]);
 
   if (selection === null) return null;
 

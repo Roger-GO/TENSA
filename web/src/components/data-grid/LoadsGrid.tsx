@@ -32,6 +32,7 @@ import { DataGrid, type ColumnConfig } from './DataGrid';
 import { formatParamValue } from './gridCells';
 import { useGridEditing, type GridEditTarget } from './useGridEditing';
 import { useCurrentTopology } from '@/api/queries';
+import { groupOf } from '@/lib/modelGroups';
 import { loadBusIdx } from '@/lib/topology';
 import { usePflowStore } from '@/store/pflow';
 import { useSldStore } from '@/store/sld';
@@ -43,7 +44,7 @@ interface LoadRow {
   rowId: string;
   idx: string;
   name: string;
-  /** The ANDES model of the load (`PQ` or `ZIP`). */
+  /** The model of the load (`PQ`, `ZIP`, a motor that stands for one). */
   kind: string;
   bus: string | null;
   p0: number | null;
@@ -121,7 +122,8 @@ export function LoadsGrid({ className }: LoadsGridProps) {
     const consumption = pflow?.converged ? pflow.load_consumption : undefined;
     return topology.loads.map((load) => {
       const idx = String(load.idx);
-      const row = consumption?.[idx];
+      // The power flow has no row for a motor: one under its idx is a load's.
+      const row = groupOf(load) === 'Motor' ? undefined : consumption?.[idx];
       return {
         rowId: `load-${idx}`,
         idx,

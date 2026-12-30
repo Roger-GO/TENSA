@@ -19,6 +19,7 @@ import { useSessionStore } from '@/store/session';
 import { useCaseStore } from '@/store/case';
 import { useDisturbanceStore } from '@/store/disturbance';
 import { parseSessionId } from '@/api/types';
+import { OTHER_MODELS } from '../../helpers/otherModels';
 import type {
   DeleteBlockedResponse,
   DeleteElementResponse,
@@ -165,6 +166,16 @@ describe('DeleteElementButton', () => {
     expect(btn).toHaveAttribute('aria-label', 'Delete bus 1');
   });
 
+  it.each([
+    ['PV', 'generator', 'Delete generator 2 (PV)'],
+    ['GENSAL', 'generator', 'Delete generator 2 (GENSAL)'],
+    ['Line', 'transformer', 'Delete transformer 2'],
+    ['Shunt', 'shunt', 'Delete shunt 2'],
+  ])('names the model where the word for it could be another element: %s', (model, kind, name) => {
+    render(withQueryClient(<DeleteElementButton model={model} idx="2" kind={kind} />));
+    expect(screen.getByRole('button', { name })).toBeInTheDocument();
+  });
+
   it('given a reason it cannot delete, stays in place greyed out and opens nothing', async () => {
     const user = userEvent.setup();
     render(
@@ -267,6 +278,30 @@ describe('DeleteElementButton', () => {
     expect(screen.queryByTestId('delete-disturbances-list')).toBeNull();
     // Cap footer not shown when total <= dependents.length.
     expect(screen.queryByTestId('delete-dependents-cap-footer')).toBeNull();
+  });
+
+  it('opens a dependent of any model in the Inspector, by what the case lists it as', async () => {
+    const user = userEvent.setup();
+    useCaseStore.setState({ topology: OTHER_MODELS });
+    nextResult = {
+      kind: 'blocked-dependents',
+      body: blocked([
+        { idx: 'Hydro 1', name: 'Hydro', kind: 'GENSAL', params: {} },
+        { idx: 'S1', name: 'Stabiliser', kind: 'PSS2A', params: {} },
+      ]),
+    };
+    render(withQueryClient(<DeleteElementButton model="PV" idx="North" kind="generator" />));
+    await user.click(screen.getByTestId('delete-element-button'));
+    await user.click(screen.getByTestId('delete-confirm'));
+    expect((await screen.findByTestId('delete-dependent-GENSAL-Hydro 1')).tagName).toBe('BUTTON');
+    await user.click(screen.getByTestId('delete-dependent-PSS2A-S1'));
+    expect(useCaseStore.getState().selectedElement).toEqual({
+      kind: 'controller',
+      subKind: 'pss',
+      modelClass: 'PSS2A',
+      idx: 'S1',
+    });
+    useCaseStore.setState({ topology: null });
   });
 
   it('"Delete all" sends the delete again with cascade and says what went', async () => {

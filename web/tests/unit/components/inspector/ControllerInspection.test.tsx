@@ -15,6 +15,7 @@
  *   - the pure ``subKindForControllerClass`` / ``controllerSubKindLabel``
  *     classification.
  */
+import { modelGroup } from '../../helpers/modelGroup';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -102,22 +103,22 @@ function resetStores() {
 
 describe('controller classification', () => {
   it('maps exciter / governor / pss / renewable / measurement / profile classes', () => {
-    expect(subKindForControllerClass('EXST1')).toBe('exciter');
-    expect(subKindForControllerClass('IEEEX1')).toBe('exciter');
-    expect(subKindForControllerClass('IEEEG1')).toBe('governor');
-    expect(subKindForControllerClass('GAST')).toBe('governor');
+    expect(subKindForControllerClass('EXST1', modelGroup('EXST1'))).toBe('exciter');
+    expect(subKindForControllerClass('IEEEX1', modelGroup('IEEEX1'))).toBe('exciter');
+    expect(subKindForControllerClass('IEEEG1', modelGroup('IEEEG1'))).toBe('governor');
+    expect(subKindForControllerClass('GAST', modelGroup('GAST'))).toBe('governor');
     // The governors and exciters the example cases use (IEEE 39 and PJM 5-bus; Kundur and IEEE 14).
-    expect(subKindForControllerClass('TGOV1N')).toBe('governor');
-    expect(subKindForControllerClass('TG2')).toBe('governor');
-    expect(subKindForControllerClass('EXDC2')).toBe('exciter');
-    expect(subKindForControllerClass('ESST3A')).toBe('exciter');
-    expect(subKindForControllerClass('IEEEST')).toBe('pss');
-    expect(subKindForControllerClass('ST2CUT')).toBe('pss');
-    expect(subKindForControllerClass('REGCP1')).toBe('renewable');
-    expect(subKindForControllerClass('REECA1')).toBe('renewable');
-    expect(subKindForControllerClass('WTDTA1')).toBe('renewable');
-    expect(subKindForControllerClass('PMU')).toBe('measurement');
-    expect(subKindForControllerClass('TimeSeries')).toBe('profile');
+    expect(subKindForControllerClass('TGOV1N', modelGroup('TGOV1N'))).toBe('governor');
+    expect(subKindForControllerClass('TG2', modelGroup('TG2'))).toBe('governor');
+    expect(subKindForControllerClass('EXDC2', modelGroup('EXDC2'))).toBe('exciter');
+    expect(subKindForControllerClass('ESST3A', modelGroup('ESST3A'))).toBe('exciter');
+    expect(subKindForControllerClass('IEEEST', modelGroup('IEEEST'))).toBe('pss');
+    expect(subKindForControllerClass('ST2CUT', modelGroup('ST2CUT'))).toBe('pss');
+    expect(subKindForControllerClass('REGCP1', modelGroup('REGCP1'))).toBe('renewable');
+    expect(subKindForControllerClass('REECA1', modelGroup('REECA1'))).toBe('renewable');
+    expect(subKindForControllerClass('WTDTA1', modelGroup('WTDTA1'))).toBe('renewable');
+    expect(subKindForControllerClass('PMU', modelGroup('PMU'))).toBe('measurement');
+    expect(subKindForControllerClass('TimeSeries', modelGroup('TimeSeries'))).toBe('profile');
   });
 
   it('falls back to "other" for an unknown class', () => {
@@ -183,7 +184,7 @@ describe('controller inspection — Properties body', () => {
     });
     render(withQueryClient(<PropertiesAccordion />));
     expect(screen.getByText('ZZUNKNOWN')).toBeInTheDocument();
-    expect(screen.getByText(/no additional parameters reported by andes/i)).toBeInTheDocument();
+    expect(screen.getByText(/the case holds no other parameters of it/i)).toBeInTheDocument();
   });
 
   it('disambiguates two controllers that share a numeric idx by (modelClass, idx)', () => {

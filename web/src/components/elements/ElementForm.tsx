@@ -4,6 +4,7 @@ import { ModelDocButton } from '@/components/models/ModelDocButton';
 import { useCurrentTopology, useTopologyRefetching, useTopologySchema } from '@/api/queries';
 import type { ParamValue, TopologyParamMeta, TopologySummary } from '@/api/types';
 import { cn } from '@/lib/cn';
+import { andesHas, enginesInFull, kindInfoOf } from '@/lib/kindEngines';
 import { useDepsChanged } from '@/lib/useDepsChanged';
 import { BusIdxSelect } from './BusIdxSelect';
 import { DeviceIdxSelect } from './DeviceIdxSelect';
@@ -224,6 +225,7 @@ export function ElementForm({
   // What the lists offer: a value that was kept can name something that has gone.
   const targets = useMemo(() => pickTargets(topology), [topology]);
   const baseMva = topology?.base_mva ?? null;
+  const info = kindInfoOf(model, schema.data);
   const help = useMemo(() => elementHelp(model, { baseMva }), [model, baseMva]);
   // Only a form with both fields ties them: a PV has a bus and no `gen`.
   const linksGen =
@@ -757,8 +759,16 @@ export function ElementForm({
     >
       <div className="flex items-center gap-1">
         <span className="text-foreground font-mono text-xs font-semibold">{model}</span>
-        <ModelDocButton model={model} />
+        {info === null || andesHas(info) ? <ModelDocButton model={model} /> : null}
       </div>
+      {info === null ? null : (
+        <p
+          data-testid="element-form-engines"
+          className="text-muted-foreground -mt-2 text-[11px] leading-snug"
+        >
+          {enginesInFull(info)}
+        </p>
+      )}
       {help && help.note.length > 0 ? (
         <div
           role="note"
@@ -777,6 +787,17 @@ export function ElementForm({
       {required.length > 0 ? (
         <fieldset className="flex flex-col gap-2">
           <legend className="text-foreground text-xs font-semibold">Required</legend>
+          {required.some(
+            (m) =>
+              m.kind === 'number' && !(m.name in opening.values && opening.values[m.name] !== ''),
+          ) ? (
+            <p
+              data-testid="element-form-no-usual-value"
+              className="text-muted-foreground text-[11px] leading-snug"
+            >
+              The empty ones have no usual value: take them from the data of the device.
+            </p>
+          ) : null}
           {required.map(renderField)}
         </fieldset>
       ) : null}

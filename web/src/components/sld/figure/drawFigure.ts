@@ -185,11 +185,20 @@ export function figureScope(nodes: readonly LabelNode[], picked: ReadonlySet<str
   return out;
 }
 
+/** What a device is by the type of its node, for one drawn without the group of its model. */
+const GROUP_OF_NODE_TYPE: Readonly<Record<string, string>> = {
+  generator: 'StaticGen',
+  load: 'StaticLoad',
+  shunt: 'StaticShunt',
+};
+
 interface NodeData {
   idx?: string;
   name?: string;
   kind?: string;
+  group?: string | null;
   symbolKind?: string;
+  symbolGroup?: string | null;
   unit?: UnitNodeData;
   voltageLimits?: VoltageLimits;
   baseKv?: number;
@@ -604,7 +613,12 @@ export function drawFigure(
     drawSymbol(
       blocks,
       n.id,
-      symbolForModel(String(data.symbolKind ?? data.kind ?? '')),
+      symbolForModel(
+        String(data.symbolKind ?? data.kind ?? ''),
+        data.symbolKind === undefined
+          ? (data.group ?? GROUP_OF_NODE_TYPE[n.type ?? ''])
+          : data.symbolGroup,
+      ),
       cx - 12,
       y + 3,
       24,

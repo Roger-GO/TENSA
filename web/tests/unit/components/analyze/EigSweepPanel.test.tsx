@@ -25,6 +25,7 @@ import { useSweepStore } from '@/store/sweep';
 import { useJobsStore } from '@/store/jobs';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
 import type { EigSweepResponse, PflowResult, TopologySummary } from '@/api/types';
+import { TOPOLOGY_SCHEMA } from '../../helpers/topologySchema';
 
 const SESSION_ID = parseSessionId('sess-1');
 
@@ -52,14 +53,15 @@ const TOPOLOGY = {
   ],
   loads: [{ idx: 'PQ_1', name: 'L1', kind: 'PQ', params: {} }],
   shunts: [{ idx: 'SH_1', name: 'S1', kind: 'Shunt', params: {} }],
-  controllers: [{ idx: 'EX_1', name: 'E1', kind: 'EXDC2', params: {} }],
+  controllers: [{ idx: 'EX_1', name: 'E1', kind: 'EXDC2', group: 'Exciter', params: {} }],
 } as unknown as TopologySummary;
 
-function withQueryClient(ui: ReactNode) {
+function withQueryClient(ui: ReactNode, topology: TopologySummary = TOPOLOGY) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   // The topology and the alterable params come from the query cache: seed both
   // so the pickers are fed without a fetch.
-  client.setQueryData(queryKeys.topology(SESSION_ID), TOPOLOGY);
+  client.setQueryData(queryKeys.topology(SESSION_ID), topology);
+  client.setQueryData(queryKeys.topologySchema, TOPOLOGY_SCHEMA);
   client.setQueryData(queryKeys.alterableParams(SESSION_ID, 'GENROU'), {
     model: 'GENROU',
     params: ['M', 'D', 'ra'],
@@ -246,6 +248,23 @@ describe('<Sweep />', () => {
   afterEach(() => {
     fetchSpy.mockRestore();
     resetStores();
+  });
+
+  it('does not sweep a model the engine of the session lacks, and says so', () => {
+    useSessionStore.setState({ engine: 'andes' });
+    const topology: TopologySummary = {
+      ...TOPOLOGY,
+      controllers: [
+        ...(TOPOLOGY.controllers ?? []),
+        { idx: 'PSS_1', name: 'S1', kind: 'PSS2A', group: 'PSS', params: {} },
+      ],
+    };
+    render(withQueryClient(<Sweep />, topology));
+    expect(screen.getByRole('option', { name: 'PSS2A' })).toBeDisabled();
+    expect(screen.getByRole('option', { name: 'EXDC2' })).toBeEnabled();
+    expect(screen.getByTestId('eig-sweep-model-lacked')).toHaveTextContent(
+      'ANDES has no model named PSS2A, so its runs cannot act on it.',
+    );
   });
 
   it('renders the disclosure, the labelled fields and no result, says no error yet and sends nothing', () => {

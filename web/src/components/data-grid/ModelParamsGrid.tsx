@@ -1,5 +1,5 @@
 /**
- * Tables of the dynamic models: the machines (GENROU, GENCLS), the exciters and
+ * Tables of the dynamic models: the machines, the exciters and
  * the governors, one table to a model, and of every other model no table of the
  * drawer lists (a stabilizer, a converter, a motor, a DC node).
  *
@@ -34,7 +34,9 @@ import type { ParamValue, TopologyEntry, TopologyParamMeta, TopologySummary } fr
 import { cn } from '@/lib/cn';
 import { finiteOrNull, isFiniteNumber } from '@/lib/finite';
 import { subKindForControllerClass } from '@/lib/controllers';
-import { DYNAMIC_GENERATOR_KINDS, isUndrawnGroup } from '@/lib/topology';
+import { groupOf, isMachine } from '@/lib/modelGroups';
+import { isUndrawnGroup } from '@/lib/topology';
+import { useEngineLacks } from '@/lib/useEngineLacks';
 import { useCaseStore } from '@/store/case';
 import { useSldStore } from '@/store/sld';
 
@@ -44,12 +46,14 @@ interface ModelRow {
   rowId: string;
   idx: string;
   name: string;
-  /** The ANDES model class (`GENROU`, `IEEEX1`). */
+  /** The model (`GENROU`, `IEEEX1`). */
   kind: string;
-  /** The ANDES group of the class. */
+  /** The group of the model. */
   group: string | null;
   /** Whether the diagram has no symbol for it (`others` of the topology). */
   undrawn: boolean;
+  /** A motor the case lists with its loads, which the diagram draws as one. */
+  load: boolean;
   params: Readonly<Record<string, ParamValue>>;
 }
 
@@ -72,7 +76,7 @@ const FAMILIES: Record<ModelFamily, FamilySpec> = {
     noun: 'machines',
     emptyHint: 'Open the case with its .dyr file, or an .xlsx that has them.',
     controllers: false,
-    entries: (t) => t.generators.filter((g) => DYNAMIC_GENERATOR_KINDS.has(g.kind)),
+    entries: (t) => t.generators.filter(isMachine),
   },
   exciters: {
     label: 'Exciters',
@@ -105,6 +109,7 @@ const FAMILIES: Record<ModelFamily, FamilySpec> = {
         const subKind = subKindForControllerClass(c.kind, c.group);
         return subKind !== 'exciter' && subKind !== 'governor';
       }),
+      ...t.loads.filter((l) => groupOf(l) === 'Motor'),
       ...(t.others ?? []),
     ],
   },
@@ -248,6 +253,7 @@ export function ModelParamsGrid({ family, className }: ModelParamsGridProps) {
   const rowsByKind = useMemo(() => {
     const byKind = new Map<string, ModelRow[]>();
     if (!topology) return byKind;
+    const loads = new Set(topology.loads);
     for (const entry of spec.entries(topology)) {
       const idx = String(entry.idx);
       const row: ModelRow = {
@@ -257,6 +263,7 @@ export function ModelParamsGrid({ family, className }: ModelParamsGridProps) {
         kind: entry.kind,
         group: entry.group ?? null,
         undrawn: isUndrawnGroup(entry.group),
+        load: loads.has(entry),
         params: entry.params ?? {},
       };
       byKind.set(entry.kind, [...(byKind.get(entry.kind) ?? []), row]);
@@ -283,14 +290,20 @@ export function ModelParamsGrid({ family, className }: ModelParamsGridProps) {
   );
 
   // A device the diagram does not draw is changed like a bus: before a run, or
-  // after Reset run. Edit mode's copy of the case is for the controllers.
-  const controllers = spec.controllers && rows[0]?.undrawn !== true;
+  // after Reset run, and so is a model the engine has none of. Edit mode's copy
+  // of the case is for the controllers the engine runs.
+  const engineLacks = useEngineLacks();
+  const controllers =
+    spec.controllers && rows[0]?.undrawn !== true && !(kind !== null && engineLacks(kind));
   const editing = useGridEditing(controllers ? CONTROLLER_TARGET : MACHINE_TARGET);
 
   const onRowClick = (id: string) => {
     const row = rows.find((r) => r.rowId === id);
     if (row === undefined) return;
-    if (spec.controllers) {
+    if (row.load) {
+      setSelectedElement({ kind: 'load', idx: row.idx, modelClass: row.kind });
+      setSelectedNodeId(`load-${row.idx}`);
+    } else if (spec.controllers) {
       setSelectedElement({
         kind: 'controller',
         subKind: subKindForControllerClass(row.kind, row.group),
@@ -309,6 +322,9 @@ export function ModelParamsGrid({ family, className }: ModelParamsGridProps) {
   if (spec.controllers) {
     if (selectedNodeId?.startsWith('controller-')) {
       selectedRowId = selectedNodeId.replace(/^controller-/, '');
+    } else if (selectedNodeId?.startsWith('load-')) {
+      const selectedIdx = selectedNodeId.replace(/^load-/, '');
+      selectedRowId = rows.find((r) => r.load && r.idx === selectedIdx)?.rowId ?? null;
     }
   } else if (selectedNodeId?.startsWith('generator-')) {
     const selectedIdx = selectedNodeId.replace(/^generator-/, '');

@@ -2,7 +2,10 @@ import { useEffect, useMemo } from 'react';
 import type { AlterSpec } from '@/api/types';
 import { useAlterableParams, useCurrentTopology } from '@/api/queries';
 import { cn } from '@/lib/cn';
+import { lackedText } from '@/lib/kindEngines';
 import { devicesOfModel } from '@/lib/topology';
+import { useEngineLacks } from '@/lib/useEngineLacks';
+import { useSessionStore } from '@/store/session';
 import { withModelsOfCase } from './caseModels';
 import { useNumberText } from './useNumberText';
 
@@ -10,7 +13,8 @@ import { useNumberText } from './useNumberText';
  * AlterSpecForm — fields for the substrate's ``AlterSpec`` shape (see
  * ``server/src/tensa/core/disturbance.py``):
  *
- * - ``model``: ANDES model class name.
+ * - ``model``: the name of the model. The picker lists the parts of the network
+ *   and every other model the open case has a device of.
  * - ``dev_idx``: device idx, filtered from topology.
  * - ``src``: parameter name, populated from
  *   ``GET /sessions/{id}/topology/models/{model}/alterable_params``
@@ -27,25 +31,15 @@ import { useNumberText } from './useNumberText';
  * uses ``dev_idx``.
  */
 
-const ALTERABLE_MODELS: ReadonlyArray<{ value: string; label: string }> = [
+/** The parts of the network, which are offered whatever the case holds. */
+const NETWORK_MODELS: ReadonlyArray<{ value: string; label: string }> = [
   { value: 'Bus', label: 'Bus' },
   { value: 'Line', label: 'Line' },
   { value: 'PQ', label: 'PQ load' },
   { value: 'ZIP', label: 'ZIP load' },
   { value: 'PV', label: 'PV generator' },
   { value: 'Slack', label: 'Slack generator' },
-  { value: 'GENROU', label: 'GENROU (synchronous)' },
-  { value: 'GENCLS', label: 'GENCLS (classic)' },
   { value: 'Shunt', label: 'Shunt' },
-  // The dynamic models a study changes most. The others of the case follow.
-  { value: 'IEEEX1', label: 'IEEEX1 (DC type-1 exciter)' },
-  { value: 'ESDC2A', label: 'ESDC2A (PSS/E exciter)' },
-  { value: 'SEXS', label: 'SEXS (simplified exciter)' },
-  { value: 'IEEEG1', label: 'IEEEG1 (steam governor)' },
-  { value: 'TGOV1', label: 'TGOV1 (single-lag governor)' },
-  { value: 'IEEEST', label: 'IEEEST (PSS)' },
-  { value: 'REGCA1', label: 'REGCA1 (renewable converter)' },
-  { value: 'ESD1', label: 'ESD1 (battery)' },
 ];
 
 /**
@@ -77,9 +71,24 @@ export interface AlterSpecFormProps {
 
 export function AlterSpecForm({ spec, onChange, onValidityChange, className }: AlterSpecFormProps) {
   const topology = useCurrentTopology();
+  const engine = useSessionStore((s) => s.engine);
+  const engineLacks = useEngineLacks();
   const devices = useMemo(() => devicesForModel(topology, spec.model), [topology, spec.model]);
-  const models = useMemo(() => withModelsOfCase(ALTERABLE_MODELS, topology), [topology]);
-  const paramsQuery = useAlterableParams(spec.model || null);
+  const models = useMemo(
+    () => withModelsOfCase(NETWORK_MODELS, topology, { current: spec.model }),
+    [topology, spec.model],
+  );
+  // Said of the models the case has a device of: of the others there is nothing to pick.
+  const lacked = lackedText(
+    engine,
+    models
+      .map((m) => m.value)
+      .filter((model) => engineLacks(model) && devicesForModel(topology, model).length > 0),
+  );
+  // A model the engine has none of has no params to ask it for.
+  const paramsQuery = useAlterableParams(
+    spec.model && !engineLacks(spec.model) ? spec.model : null,
+  );
   const params = paramsQuery.data?.params ?? [];
 
   const [tText, setTText] = useNumberText(spec.t);
@@ -131,11 +140,16 @@ export function AlterSpecForm({ spec, onChange, onValidityChange, className }: A
           className="bg-background border-border h-7 rounded border px-2 text-xs"
         >
           {models.map((m) => (
-            <option key={m.value} value={m.value}>
+            <option key={m.value} value={m.value} disabled={engineLacks(m.value)}>
               {m.label}
             </option>
           ))}
         </select>
+        {lacked !== null ? (
+          <p data-testid="alter-model-lacked" className="text-muted-foreground text-[10px]">
+            {lacked}
+          </p>
+        ) : null}
       </div>
 
       <div className="flex flex-col gap-1">
@@ -242,7 +256,7 @@ export function AlterSpecForm({ spec, onChange, onValidityChange, className }: A
           className="bg-background border-border h-7 rounded border px-2 text-xs"
         >
           {ALTER_METHODS.map((m) => (
-            <option key={m.value} value={m.value}>
+            <option key={m.value} value={m.value} disabled={engineLacks(m.value)}>
               {m.label}
             </option>
           ))}

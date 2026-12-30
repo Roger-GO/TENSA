@@ -2,7 +2,7 @@
  * ToggleSpecForm — model picker drives the dev_idx dropdown options.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -11,6 +11,8 @@ import type { ReactNode } from 'react';
 import { ToggleSpecForm } from '@/components/disturbance/ToggleSpecForm';
 import { blankToggleSpec } from '@/store/disturbance';
 import type { ToggleSpec, TopologySummary } from '@/api/types';
+import { useSessionStore } from '@/store/session';
+import { TOPOLOGY_SCHEMA } from '../../helpers/topologySchema';
 
 let MOCK_TOPOLOGY: TopologySummary | null = null;
 
@@ -19,6 +21,7 @@ vi.mock('@/api/queries', async () => {
   return {
     ...actual,
     useCurrentTopology: () => MOCK_TOPOLOGY,
+    useTopologySchema: () => ({ data: TOPOLOGY_SCHEMA }),
   };
 });
 
@@ -30,6 +33,7 @@ function withQueryClient(ui: ReactNode) {
 }
 
 beforeEach(() => {
+  useSessionStore.setState({ engine: null });
   MOCK_TOPOLOGY = {
     state: 'pre-setup',
     buses: [],
@@ -158,7 +162,28 @@ describe('<ToggleSpecForm /> with restricted targets', () => {
     expect(options).toEqual(['7', '8']);
   });
 
-  it('a generators-only target list offers the generator models and no load', () => {
+  /** A case whose machine is one the page has no name for, with what acts on it. */
+  const withGensal = () => {
+    MOCK_TOPOLOGY = {
+      ...(MOCK_TOPOLOGY as TopologySummary),
+      generators: [
+        { idx: '2', name: 'North', kind: 'PV', group: 'StaticGen', params: {} },
+        { idx: 'GENSAL_1', name: 'Hydro', kind: 'GENSAL', group: 'SynGen', params: { gen: '2' } },
+      ],
+      controllers: [
+        {
+          idx: 'ESAC6A_1',
+          name: 'AVR',
+          kind: 'ESAC6A',
+          group: 'Exciter',
+          params: { syn: 'GENSAL_1' },
+        },
+      ],
+    };
+  };
+
+  it('a generators-only target list offers the machines of the case and no load or exciter', () => {
+    withGensal();
     render(
       withQueryClient(
         <ToggleSpecForm
@@ -171,12 +196,72 @@ describe('<ToggleSpecForm /> with restricted targets', () => {
     const models = Array.from(
       (screen.getByTestId('toggle-model') as HTMLSelectElement).querySelectorAll('option'),
     ).map((o) => o.value);
-    expect(models).toEqual(['PV', 'Slack', 'GENROU', 'GENCLS']);
+    // GENROU is the one the disturbance names already; the case has none.
+    expect(models).toEqual(['PV', 'Slack', 'GENROU', 'GENSAL']);
     expect(models).not.toContain('PQ');
     expect(models).not.toContain('Line');
   });
 
+  it('says what each model of the case is, whatever it is called', () => {
+    withGensal();
+    render(
+      withQueryClient(
+        <ToggleSpecForm
+          spec={{ ...blankToggleSpec(), model: 'GENSAL', dev_idx: 'GENSAL_1' }}
+          onChange={() => {}}
+        />,
+      ),
+    );
+    const labels = within(screen.getByTestId('toggle-model'))
+      .getAllByRole('option')
+      .map((o) => o.textContent);
+    expect(labels).toEqual([
+      'Line',
+      'PV generator',
+      'Slack generator',
+      'PQ load',
+      'ZIP load',
+      'Shunt',
+      'ESAC6A (exciter)',
+      'GENSAL (synchronous machine)',
+    ]);
+    expect(screen.getByTestId('toggle-model')).toHaveValue('GENSAL');
+    expect(screen.getByTestId('toggle-dev-idx')).toHaveValue('GENSAL_1');
+  });
+
+  it('offers no bus, which a run cannot trip', () => {
+    MOCK_TOPOLOGY = {
+      ...(MOCK_TOPOLOGY as TopologySummary),
+      buses: [{ idx: 1, name: 'B1', kind: 'Bus', group: 'ACNode', params: {} }],
+    };
+    render(withQueryClient(<ToggleSpecForm spec={blankToggleSpec()} onChange={() => {}} />));
+    expect(screen.queryByRole('option', { name: /^Bus/ })).not.toBeInTheDocument();
+  });
+
+  it('takes no model the engine of the session lacks, and says which and why', () => {
+    withGensal();
+    const offered = () =>
+      within(screen.getByTestId('toggle-model'))
+        .getAllByRole<HTMLOptionElement>('option')
+        .filter((o) => !o.disabled)
+        .map((o) => o.value);
+    const form = () =>
+      withQueryClient(<ToggleSpecForm spec={blankToggleSpec()} onChange={() => {}} />);
+    useSessionStore.setState({ engine: 'andes' });
+    const { rerender } = render(form());
+    expect(offered()).toEqual(['Line', 'PV', 'Slack', 'PQ', 'ZIP', 'Shunt']);
+    expect(screen.getByTestId('toggle-model-lacked')).toHaveTextContent(
+      'ANDES has no model named ESAC6A or GENSAL, so its runs cannot act on them.',
+    );
+    // Sienna has both, so a Sienna session takes them.
+    act(() => useSessionStore.setState({ engine: 'sienna' }));
+    rerender(form());
+    expect(offered()).toContain('GENSAL');
+    expect(screen.queryByTestId('toggle-model-lacked')).not.toBeInTheDocument();
+  });
+
   it('both targets offer lines and the generator models, and nothing else', () => {
+    withGensal();
     render(
       withQueryClient(
         <ToggleSpecForm
@@ -189,7 +274,7 @@ describe('<ToggleSpecForm /> with restricted targets', () => {
     const models = Array.from(
       (screen.getByTestId('toggle-model') as HTMLSelectElement).querySelectorAll('option'),
     ).map((o) => o.value);
-    expect(models).toEqual(['Line', 'PV', 'Slack', 'GENROU', 'GENCLS']);
+    expect(models).toEqual(['Line', 'PV', 'Slack', 'GENSAL']);
   });
 });
 

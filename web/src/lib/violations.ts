@@ -15,7 +15,7 @@ import { assessLoading, loadingStatusText, LOADING_LIMIT_PCT } from '@/component
 import { assessQLimit, qLimitText } from '@/components/sld/qLimit';
 import { assessVoltage, busVoltageLimits, voltageStatusText } from '@/components/sld/voltage';
 import type { StaticElementKind } from '@/store/case';
-import { DYNAMIC_GENERATOR_KINDS } from '@/lib/topology';
+import { isMachine } from '@/lib/modelGroups';
 import { isFiniteNumber } from '@/lib/finite';
 
 export type ViolationKind = 'bus-voltage' | 'line-loading' | 'generator-q';
@@ -145,7 +145,7 @@ export function collectViolations(
 
   const statics = new Map<string, TopologyEntry>();
   for (const entry of topology.generators) {
-    if (!DYNAMIC_GENERATOR_KINDS.has(entry.kind)) statics.set(String(entry.idx), entry);
+    if (!isMachine(entry)) statics.set(String(entry.idx), entry);
   }
   for (const [key, out] of Object.entries(pflow.generator_outputs ?? {})) {
     // A DC power flow computes no reactive power: there is no limit to check.

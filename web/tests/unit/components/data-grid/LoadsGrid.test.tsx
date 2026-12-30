@@ -144,3 +144,16 @@ describe('<LoadsGrid />', () => {
     }
   });
 });
+
+describe('<LoadsGrid /> with a motor among the loads', () => {
+  it('lists it with a dash for its power, though a load of the same idx was solved', () => {
+    mockTopology = {
+      ...KUNDUR_TOPOLOGY,
+      loads: [{ idx: 'PQ_2', name: 'Pump', kind: 'CIM5BL', group: 'Motor', params: { bus: 7 } }],
+    };
+    usePflowStore.setState({ lastRun: pfWithLoads(), isRunning: false, error: null });
+    render(<LoadsGrid />);
+    expect(screen.getByTestId('loads-grid-row-load-PQ_2')).toHaveTextContent('Pump');
+    expect(screen.getByTestId('loads-grid-cell-load-PQ_2-p')).toHaveTextContent('—');
+  });
+});

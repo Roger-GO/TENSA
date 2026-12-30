@@ -36,7 +36,7 @@ export const ShuntNode = memo(function ShuntNode({ data, selected }: NodeProps) 
     >
       <DevicePorts />
       <img
-        src={iconForModel(d.kind)}
+        src={iconForModel(d.kind, d.group ?? 'StaticShunt')}
         alt=""
         aria-hidden="true"
         className="h-6 w-6 object-contain"

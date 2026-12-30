@@ -6,6 +6,7 @@ import { useCaseStore } from '@/store/case';
 import { usePflowStore } from '@/store/pflow';
 import { usePflowOptionsStore } from '@/store/pflowOptions';
 import { usePflowRunAction } from '@/lib/usePflowRunAction';
+import { isStaticGenerator } from '@/lib/modelGroups';
 import { shownSwitch } from '@/lib/pflowOptions';
 import { assessQLimit } from '@/components/sld/qLimit';
 import type { PflowResult, TopologySummary } from '@/api/types';
@@ -72,7 +73,7 @@ export function generatorsPastLimits(pflow: PflowResult | null): string[] {
 export function namedGenerators(idx: readonly string[], topology: TopologySummary | null): string {
   const name = (id: string): string => {
     const entry = (topology?.generators ?? []).find(
-      (g) => String(g.idx) === id && (g.kind === 'PV' || g.kind === 'Slack'),
+      (g) => String(g.idx) === id && isStaticGenerator(g),
     );
     if (entry === undefined) return id;
     const bus = entry.params?.bus;

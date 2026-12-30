@@ -40,7 +40,7 @@ function inspectMember(member: UnitMemberInfo): void {
 
 /** `Governor: TGOV1 TGOV1_3`, the words a chip or a row stands for. */
 function memberTitle(member: UnitMemberInfo): string {
-  return `${unitRoleLabel(member.role)}: ${member.kind} ${member.idx}`;
+  return `${unitRoleLabel(member)}: ${member.kind} ${member.idx}`;
 }
 
 const CHIP_CLASS = cn(

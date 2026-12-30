@@ -5,7 +5,7 @@ import { staticGenerators, usedBy } from './genLink';
 /**
  * GenIdxSelect — dropdown of existing STATIC generators (PV/Slack), used by
  * ElementForm for any param marked `kind: 'gen_idx'`: the mandatory `gen` link
- * of a dynamic machine (GENROU/GENCLS) or a battery (ESD1), which references
+ * of a synchronous machine, a converter or a battery, which references
  * the static generator the dynamic model replaces when a time-domain run
  * starts. Each option is `"<kind>-<idx> — <name>"` so the user can pick by
  * either handle, followed by the bus the generator is on and the device that

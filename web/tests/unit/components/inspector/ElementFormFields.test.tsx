@@ -66,6 +66,14 @@ vi.mock('@/api/queries', async () => {
     useCurrentTopology: () => mockTopology,
     useTopologySchema: () => ({
       data: {
+        kinds: {
+          ESAC6A: {
+            group: 'Exciter',
+            info: null,
+            engines: ['sienna', 'veragrid'],
+            andes_runs_it_as: 'SEXS',
+          },
+        },
         models: {
           Bus: [
             { name: 'Vn', kind: 'number', required: true, unit: 'kV' },
@@ -76,6 +84,7 @@ vi.mock('@/api/queries', async () => {
             { name: 'r', kind: 'number', required: true },
             { name: 'rate_a', kind: 'number', required: false, unit: 'MVA' },
           ],
+          ESAC6A: [{ name: 'Ka', kind: 'number', required: true }],
           PQ: [{ name: 'p0', kind: 'number', required: false, unit: 'pu' }],
           Motor5: [
             { name: 'Sn', kind: 'number', required: false, unit: 'MVA', default: 100 },
@@ -107,6 +116,9 @@ vi.mock('@/api/queries', async () => {
   };
 });
 
+import { CONSTANTS_TEXT } from '@/lib/kindEngines';
+import { selectionOf } from '@/lib/topology';
+import { OTHER_MODELS } from '../../helpers/otherModels';
 import { ElementFormFields } from '@/components/inspector/ElementFormFields';
 
 function withQueryClient(ui: ReactNode) {
@@ -647,5 +659,55 @@ describe('<ElementFormFields /> on a device the diagram does not draw', () => {
         params: { Sn: 7 },
       }),
     );
+  });
+});
+
+describe('<ElementFormFields /> on a model not every engine has', () => {
+  const select = (modelClass: string, idx: string, editMode: 'run' | 'edit' = 'run') => {
+    mockTopology = OTHER_MODELS;
+    useSessionStore.setState({ sessionId: parseSessionId('test-session-id') });
+    useCaseStore.setState({
+      selection: { primaryPath: parseWorkspacePath('case.raw'), addfiles: [] },
+      selectedElement: selectionOf({ kind: modelClass, idx }, OTHER_MODELS),
+      editMode,
+    });
+    render(withQueryClient(<ElementFormFields />));
+  };
+
+  it('says which engines run it, in the words of the Add element form', () => {
+    select('ESAC6A', 'E1');
+    expect(screen.getByTestId('inspector-engines')).toHaveTextContent(
+      'Runs in Sienna and VeraGrid. ANDES runs it as SEXS.',
+    );
+  });
+
+  it('shows constants without names as the file has them, read only, and says why', () => {
+    select('CGEN1', 'C1');
+    // The schema has no word of this model, so nothing is claimed of its engines.
+    expect(screen.queryByTestId('inspector-engines')).toBeNull();
+    expect(screen.getByTestId('inspector-constants')).toHaveTextContent('6.5; 0.06; 0.2');
+    expect(screen.getByTestId('inspector-constants-note')).toHaveTextContent(CONSTANTS_TEXT);
+    expect(screen.queryByTestId('edit-constants')).toBeNull();
+  });
+
+  it('keeps them read only in Edit mode, where the values of a controller are inputs', () => {
+    useCaseStore.setState({ cloneInitialized: true });
+    select('MAXEX1', 'O1', 'edit');
+    const constants = screen.getByTestId('inspector-constants');
+    expect(constants).toHaveTextContent('1.05; 60');
+    expect(constants.querySelector('input')).toBeNull();
+  });
+
+  it('has no Edit mode for a model the engine lacks, which the server refuses there', () => {
+    useSessionStore.setState({ engine: 'andes' });
+    select('ESAC6A', 'E1', 'edit');
+    expect(screen.queryByTestId(/^clone-edit-input-/)).toBeNull();
+    // Before a run it is changed as anything else is, with the pencil.
+    expect(screen.getByTestId('edit-Ka')).toBeInTheDocument();
+    cleanup();
+    useSessionStore.setState({ engine: 'sienna' });
+    select('ESAC6A', 'E1', 'edit');
+    expect(screen.getByTestId('clone-edit-input-Ka')).toBeInTheDocument();
+    useSessionStore.setState({ engine: null });
   });
 });

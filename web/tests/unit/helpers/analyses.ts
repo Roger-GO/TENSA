@@ -12,6 +12,7 @@ import type {
   StudyColumn,
 } from '@/api/analysisTypes';
 import type { TopologyEntry, TopologySummary } from '@/api/types';
+import { modelGroup } from './modelGroup';
 
 export function option(
   name: string,
@@ -293,7 +294,7 @@ function entry(
   params: Record<string, unknown> = {},
   name = idx,
 ): TopologyEntry {
-  return { idx, name, kind, key, params } as unknown as TopologyEntry;
+  return { idx, name, kind, group: modelGroup(kind), key, params } as unknown as TopologyEntry;
 }
 
 /** Two generators on a ring of three buses, as ANDES names it. */

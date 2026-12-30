@@ -538,7 +538,15 @@ describe('SldCanvas', () => {
     const user = userEvent.setup();
     const topology: TopologySummary = {
       ...makeTopology([bus(1)]),
-      controllers: [{ idx: 'PMU_1', name: 'PMU 1', kind: 'PMU', params: { bus: 1 } }],
+      controllers: [
+        {
+          idx: 'PMU_1',
+          name: 'PMU 1',
+          kind: 'PMU',
+          group: 'PhasorMeasurement',
+          params: { bus: 1 },
+        },
+      ],
     };
     mockTopology = topology;
     act(() => {

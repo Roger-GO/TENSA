@@ -5,11 +5,11 @@ import type { TopologySchema } from '@/api/types';
  * Kind picker and for the Components palette of the left sidebar, so the two
  * never offer different things.
  *
- * ``ELEMENT_KINDS`` are the common ones, which both show at once. ANDES has
- * some eighty more models. ``allElementKinds`` adds those, from what the server
- * says of each (``kinds`` of the topology schema: its group and a line on it),
- * so none of it is in the page's own code; both keep them out of sight until
- * they are asked for or searched. A model's own name is its ``value``, and
+ * ``ELEMENT_KINDS`` are the common ones, which both show at once. The catalogue
+ * has some 140 more that can be added. ``allElementKinds`` adds those, from what
+ * the server says of each (``kinds`` of the topology schema: its group and a
+ * line on it), so none of it is in the page's own code; both keep them out of
+ * sight until their group is opened or they are searched. A model's own name is its ``value``, and
  * ``elementKindOf`` gives the entry of any of them without the schema.
  *
  * ``value`` is the UI handle (e.g., "Transformer2W"); ``submitModel`` is what
@@ -23,7 +23,7 @@ import type { TopologySchema } from '@/api/types';
  *
  * ``description`` is the one line the palette shows under the name: what the
  * element is, and what it needs first when it cannot stand alone. Each says
- * what ANDES 2.0 says of the model it names. ``keywords`` are the other words
+ * what the model it names is. ``keywords`` are the other words
  * a user looks for it under, which the palette's search matches beside the
  * name and the group.
  */
@@ -56,6 +56,8 @@ export interface ElementKind {
   defaultParams?: Record<string, string | number | boolean>;
   description: string;
   keywords: readonly string[];
+  /** What the server says of a model that is not a common one, which a search reads as well. */
+  info?: string;
 }
 
 export const ELEMENT_KINDS: readonly ElementKind[] = [
@@ -118,10 +120,10 @@ export const ELEMENT_KINDS: readonly ElementKind[] = [
       'Classical machine for time-domain runs. Needs a PV or Slack generator on its bus.',
     keywords: ['machine', 'dynamic', 'classical', 'synchronous', 'syngen', 'tds'],
   },
-  // Dynamic controllers attach to a synchronous machine (GENROU/GENCLS) via
+  // Dynamic controllers attach to a synchronous machine of any model via
   // the ``syn`` link. They make the machine's voltage (exciters) and speed
-  // (governors) regulated, so a from-scratch dynamic system is no longer
-  // GENROU-only. The machine link renders as a SynIdxSelect dropdown.
+  // (governors) regulated, so a system built from scratch is
+  // not machines alone. The machine link renders as a SynIdxSelect dropdown.
   {
     value: 'IEEEX1',
     label: 'IEEEX1 exciter',
@@ -215,83 +217,203 @@ export const ELEMENT_KINDS: readonly ElementKind[] = [
   },
 ];
 
-/** Where the models of an ANDES group are listed, and the words a user looks for them under. */
-const GROUPS: Readonly<Record<string, { group: ElementKindGroup; keywords: readonly string[] }>> = {
-  ACNode: { group: 'Network', keywords: ['node'] },
-  ACLine: { group: 'Network', keywords: ['branch'] },
-  ACShort: { group: 'Network', keywords: ['switch', 'breaker', 'coupler', 'branch'] },
-  Interface: { group: 'Network', keywords: ['three-phase', 'unbalanced', 'sequence'] },
-  StaticGen: { group: 'Generators', keywords: ['static', 'source'] },
-  SynGen: { group: 'Generators', keywords: ['machine', 'dynamic', 'synchronous', 'tds'] },
+interface GroupInfo {
+  /** Where the models of the group are listed. */
+  group: ElementKindGroup;
+  /** The words a user looks for them under. */
+  keywords: readonly string[];
+  /** What one of them is, for a model the server has no line on. */
+  what: string;
+}
+
+/** The groups of models (`kinds` of the topology schema), as the list has them. */
+const GROUPS: Readonly<Record<string, GroupInfo>> = {
+  ACNode: { group: 'Network', keywords: ['node'], what: 'A node of the AC network.' },
+  ACLine: { group: 'Network', keywords: ['branch'], what: 'A branch of the AC network.' },
+  ACShort: {
+    group: 'Network',
+    keywords: ['switch', 'breaker', 'coupler', 'branch'],
+    what: 'A switch between two buses.',
+  },
+  Interface: {
+    group: 'Network',
+    keywords: ['three-phase', 'unbalanced', 'sequence'],
+    what: 'An interface between two parts of the network.',
+  },
+  StaticGen: {
+    group: 'Generators',
+    keywords: ['static', 'source'],
+    what: 'A generator of the power flow.',
+  },
+  SynGen: {
+    group: 'Generators',
+    keywords: ['machine', 'dynamic', 'synchronous', 'tds'],
+    what: 'A synchronous machine for time-domain runs. Needs a PV or Slack generator on its bus.',
+  },
   Exciter: {
     group: 'Exciters',
     keywords: ['avr', 'excitation', 'voltage regulator', 'controller', 'dynamic', 'tds'],
+    what: 'An exciter. Regulates the voltage of a machine.',
   },
   TurbineGov: {
     group: 'Governors',
     keywords: ['turbine', 'speed', 'droop', 'frequency', 'controller', 'dynamic', 'tds'],
+    what: 'A turbine and its governor. Regulates the speed of a machine.',
   },
   PSS: {
     group: 'Stabilizers',
     keywords: ['pss', 'stabiliser', 'damping', 'controller', 'dynamic', 'tds'],
+    what: 'A stabilizer. Acts on the exciter of a machine.',
   },
   VoltComp: {
     group: 'Machine parts',
     keywords: ['compensator', 'controller', 'dynamic', 'tds'],
+    what: 'A voltage compensator. Acts on the exciter of a machine.',
   },
-  DynShaft: { group: 'Machine parts', keywords: ['shaft', 'torsional', 'dynamic', 'tds'] },
+  OverexcitationLimiter: {
+    group: 'Machine parts',
+    keywords: ['limiter', 'oel', 'excitation', 'controller', 'dynamic', 'tds'],
+    what: 'Keeps the field current of a machine under its limit.',
+  },
+  UnderexcitationLimiter: {
+    group: 'Machine parts',
+    keywords: ['limiter', 'uel', 'excitation', 'controller', 'dynamic', 'tds'],
+    what: 'Keeps a machine from absorbing too much reactive power.',
+  },
+  TurbineLoadController: {
+    group: 'Machine parts',
+    keywords: ['turbine', 'load controller', 'controller', 'dynamic', 'tds'],
+    what: 'Holds the power a turbine is set to.',
+  },
+  DynShaft: {
+    group: 'Machine parts',
+    keywords: ['shaft', 'torsional', 'dynamic', 'tds'],
+    what: 'The shaft of a machine in several masses.',
+  },
   RenGen: {
     group: 'Converters and plant controls',
     keywords: ['renewable', 'inverter', 'solar', 'wind', 'ibr', 'regc', 'dynamic', 'tds'],
+    what: 'The converter of a wind, solar or storage plant. Needs a PV or Slack generator on its bus.',
   },
   RenExciter: {
     group: 'Converters and plant controls',
     keywords: ['renewable', 'inverter', 'solar', 'wind', 'reec', 'controller', 'dynamic', 'tds'],
+    what: 'The electrical control of a converter.',
   },
   RenPlant: {
     group: 'Converters and plant controls',
     keywords: ['renewable', 'solar', 'wind', 'repc', 'controller', 'dynamic', 'tds'],
+    what: 'The controller of a plant of converters.',
   },
-  RenGovernor: { group: 'Wind turbines', keywords: ['renewable', 'drive train', 'dynamic', 'tds'] },
-  RenAerodynamics: { group: 'Wind turbines', keywords: ['renewable', 'dynamic', 'tds'] },
-  RenPitch: { group: 'Wind turbines', keywords: ['renewable', 'dynamic', 'tds'] },
-  RenTorque: { group: 'Wind turbines', keywords: ['renewable', 'dynamic', 'tds'] },
+  RenGovernor: {
+    group: 'Wind turbines',
+    keywords: ['renewable', 'drive train', 'dynamic', 'tds'],
+    what: 'The drive train of a wind turbine.',
+  },
+  RenAerodynamics: {
+    group: 'Wind turbines',
+    keywords: ['renewable', 'dynamic', 'tds'],
+    what: 'The aerodynamics of a wind turbine.',
+  },
+  RenPitch: {
+    group: 'Wind turbines',
+    keywords: ['renewable', 'dynamic', 'tds'],
+    what: 'The pitch control of a wind turbine.',
+  },
+  RenTorque: {
+    group: 'Wind turbines',
+    keywords: ['renewable', 'dynamic', 'tds'],
+    what: 'The torque control of a wind turbine.',
+  },
+  RenMechanical: {
+    group: 'Wind turbines',
+    keywords: ['renewable', 'dynamic', 'tds'],
+    what: 'A mechanical part of a wind turbine.',
+  },
   DG: {
     group: 'Distributed resources',
     keywords: ['der', 'inverter', 'solar', 'pv', 'battery', 'storage', 'ev', 'dynamic', 'tds'],
+    what: 'A distributed resource. Needs a PV or Slack generator on its bus.',
   },
   DGProtection: {
     group: 'Distributed resources',
     keywords: ['der', 'relay', 'trip', 'dynamic', 'tds'],
+    what: 'The protection of a distributed resource.',
   },
-  Motor: { group: 'Motors', keywords: ['induction', 'load', 'machine', 'dynamic', 'tds'] },
-  StaticLoad: { group: 'Loads', keywords: ['demand', 'static'] },
-  DynLoad: { group: 'Loads', keywords: ['demand', 'dynamic', 'tds'] },
-  StaticShunt: { group: 'Shunts', keywords: ['capacitor', 'reactor', 'compensation', 'var'] },
-  FreqMeasurement: { group: 'Measurements', keywords: ['frequency', 'dynamic', 'tds'] },
-  PhasorMeasurement: { group: 'Measurements', keywords: ['pmu', 'phasor', 'dynamic', 'tds'] },
-  PLL: { group: 'Measurements', keywords: ['phase-locked loop', 'dynamic', 'tds'] },
-  DCTopology: { group: 'DC network', keywords: ['hvdc', 'node', 'bus'] },
-  DCLink: { group: 'DC network', keywords: ['hvdc', 'line', 'branch', 'cable'] },
-  StaticACDC: { group: 'DC network', keywords: ['hvdc', 'converter', 'vsc'] },
-  Collection: { group: 'Areas and system quantities', keywords: ['zone', 'region'] },
+  Motor: {
+    group: 'Motors',
+    keywords: ['induction', 'load', 'machine', 'dynamic', 'tds'],
+    what: 'An induction motor.',
+  },
+  StaticLoad: { group: 'Loads', keywords: ['demand', 'static'], what: 'A load of the power flow.' },
+  DynLoad: {
+    group: 'Loads',
+    keywords: ['demand', 'dynamic', 'tds'],
+    what: 'Makes a load of the power flow follow the voltage or the frequency.',
+  },
+  StaticShunt: {
+    group: 'Shunts',
+    keywords: ['capacitor', 'reactor', 'compensation', 'var'],
+    what: 'A capacitor or a reactor between a bus and ground.',
+  },
+  FreqMeasurement: {
+    group: 'Measurements',
+    keywords: ['frequency', 'dynamic', 'tds'],
+    what: 'Measures the frequency at a bus.',
+  },
+  PhasorMeasurement: {
+    group: 'Measurements',
+    keywords: ['pmu', 'phasor', 'dynamic', 'tds'],
+    what: 'Measures the voltage phasor at a bus.',
+  },
+  PLL: {
+    group: 'Measurements',
+    keywords: ['phase-locked loop', 'dynamic', 'tds'],
+    what: 'Follows the angle of the voltage at a bus.',
+  },
+  DCTopology: {
+    group: 'DC network',
+    keywords: ['hvdc', 'node', 'bus'],
+    what: 'A node of the DC network.',
+  },
+  DCLink: {
+    group: 'DC network',
+    keywords: ['hvdc', 'line', 'branch', 'cable'],
+    what: 'An element between two DC nodes.',
+  },
+  StaticACDC: {
+    group: 'DC network',
+    keywords: ['hvdc', 'converter', 'vsc'],
+    what: 'A converter between a bus and the DC network.',
+  },
+  Collection: {
+    group: 'Areas and system quantities',
+    keywords: ['zone', 'region'],
+    what: 'A group of buses.',
+  },
   Calculation: {
     group: 'Areas and system quantities',
     keywords: ['control error', 'center of inertia', 'coi', 'tds'],
+    what: 'A quantity worked out from the whole system.',
   },
-  DataSeries: { group: 'Profiles', keywords: ['time series', 'csv', 'playback', 'tds'] },
+  DataSeries: {
+    group: 'Profiles',
+    keywords: ['time series', 'csv', 'playback', 'tds'],
+    what: 'A series of values played into a device during a run.',
+  },
 };
 
 /** The entry of a model the common list does not have. */
-function furtherKind(model: string, andesGroup?: string, info?: string | null): ElementKind {
-  const listed = andesGroup === undefined ? undefined : GROUPS[andesGroup];
+function furtherKind(model: string, modelGroup?: string, info?: string | null): ElementKind {
+  const listed = modelGroup === undefined ? undefined : GROUPS[modelGroup];
   return {
     value: model,
     label: model,
     group: listed?.group ?? 'Other models',
     submitModel: model,
-    description: info ?? '',
+    description: info ?? listed?.what ?? '',
     keywords: listed?.keywords ?? [],
+    ...(info ? { info } : {}),
   };
 }
 
@@ -306,12 +428,13 @@ export function elementKindOf(value: string): ElementKind {
 
 /**
  * Every kind that can be added: the common ones, then the other models the
- * server lists, in its order. The common ones alone while the schema is not in.
+ * server has the parameters of, in its order. A model it lists in `kinds`
+ * alone is one a case can hold and nobody can fill in here. The common ones alone while the schema is not in.
  */
 export function allElementKinds(schema: TopologySchema | null | undefined): readonly ElementKind[] {
   const common = new Set(ELEMENT_KINDS.map((kind) => kind.submitModel));
   const further = Object.entries(schema?.kinds ?? {})
-    .filter(([model]) => !common.has(model))
+    .filter(([model]) => !common.has(model) && schema?.models[model] !== undefined)
     .map(([model, { group, info }]) => furtherKind(model, group, info));
   return further.length === 0 ? ELEMENT_KINDS : [...ELEMENT_KINDS, ...further];
 }
@@ -351,8 +474,7 @@ export function searchElementKinds(
     .filter((word) => word !== '');
   if (words.length === 0) return kinds;
   return kinds.filter((kind) => {
-    const said = ELEMENT_KINDS.includes(kind) ? [] : [kind.description];
-    const haystack = [kind.label, kind.value, kind.group, ...kind.keywords, ...said]
+    const haystack = [kind.label, kind.value, kind.group, ...kind.keywords, kind.info ?? '']
       .join('\n')
       .toLowerCase();
     return words.every((word) => haystack.includes(word));

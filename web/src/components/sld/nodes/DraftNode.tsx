@@ -49,7 +49,7 @@ export const DraftNode = memo(function DraftNode({ data, selected }: NodeProps) 
     >
       <DevicePorts />
       <span className="text-muted-foreground flex h-5 items-center">
-        <ElementKindGlyph kind={d.kind} className="h-5 w-5" />
+        <ElementKindGlyph kind={d.kind} modelGroup={d.modelGroup} className="h-5 w-5" />
       </span>
       <span className="text-foreground max-w-full truncate font-mono text-[9px] leading-tight">
         {d.caption}

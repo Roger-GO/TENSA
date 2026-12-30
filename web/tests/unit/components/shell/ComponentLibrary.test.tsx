@@ -680,25 +680,82 @@ describe('<ComponentLibrary /> when nothing can be added', () => {
   });
 });
 
-describe('<ComponentLibrary /> with every model of ANDES', () => {
+describe('<ComponentLibrary /> with every model of the catalogue', () => {
   beforeEach(() => {
     openCase();
     mockSchema = TOPOLOGY_SCHEMA;
   });
 
-  it('opens on the common kinds, and shows every model the server lists on All models', async () => {
+  it('opens on the common kinds, and lists every model under groups that are closed', async () => {
     const user = userEvent.setup();
     render(<ComponentLibrary />);
     expect(shownKinds()).toEqual(ELEMENT_KINDS.map((k) => k.value));
     await user.click(screen.getByTestId('component-library-all'));
+    // Some 150 rows are not put in front of anybody: the groups are, with how many each has.
+    expect(shownKinds()).toEqual([]);
+    const headings = screen.getAllByTestId(/^component-library-toggle-/);
+    expect(headings.map((h) => h.getAttribute('aria-expanded'))).toEqual(
+      headings.map(() => 'false'),
+    );
+    const generators = screen.getByTestId('component-library-toggle-Generators');
+    expect(generators).toHaveTextContent(/^Generators10$/);
+
+    await user.click(generators);
+    expect(generators).toHaveAttribute('aria-expanded', 'true');
+    // The common ones first, then the rest.
+    expect(shownKinds().slice(0, 4)).toEqual(['PV', 'Slack', 'GENROU', 'GENCLS']);
+    expect(shownKinds()).toContain('GENSAL');
+    expect(shownKinds()).not.toContain('ESAC6A');
+    await user.click(generators);
+    expect(shownKinds()).toEqual([]);
+
+    await user.click(screen.getByTestId('component-library-common'));
+    expect(shownKinds()).toHaveLength(ELEMENT_KINDS.length);
+  });
+
+  it('has every model the server has the parameters of under one of the groups', async () => {
+    const user = userEvent.setup();
+    render(<ComponentLibrary />);
+    await user.click(screen.getByTestId('component-library-all'));
+    for (const heading of screen.getAllByTestId(/^component-library-toggle-/)) {
+      await user.click(heading);
+    }
     const shown = new Set(shownKinds());
     const common = new Map(ELEMENT_KINDS.map((k) => [k.submitModel, k.value]));
     for (const model of Object.keys(TOPOLOGY_SCHEMA.models)) {
       expect(shown, model).toContain(common.get(model) ?? model);
     }
     expect(screen.getByRole('region', { name: 'DC network' })).toBeInTheDocument();
-    await user.click(screen.getByTestId('component-library-common'));
-    expect(shownKinds()).toHaveLength(ELEMENT_KINDS.length);
+    // Every group of the catalogue has a place of its own.
+    expect(screen.queryByRole('region', { name: 'Other models' })).toBeNull();
+  }, 20_000);
+
+  it('walks the headings and the rows with the arrow keys, as one stop for Tab', async () => {
+    const user = userEvent.setup();
+    render(<ComponentLibrary />);
+    await user.click(screen.getByTestId('component-library-all'));
+    search().focus();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByTestId('component-library-toggle-Network')).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await user.keyboard('{ArrowDown}');
+    expect(row('Bus')).toHaveFocus();
+    const list = screen.getByTestId('component-library-list');
+    expect(list.querySelectorAll('[tabindex="0"]')).toHaveLength(1);
+  });
+
+  it('says on each row which engines run the kind, and what ANDES does without it', async () => {
+    const user = userEvent.setup();
+    render(<ComponentLibrary />);
+    const engines = (kind: string) =>
+      screen.getByTestId(`component-library-engines-${kind}`).textContent;
+    expect(engines('GENROU')).toBe('Runs in ANDES, Sienna, VeraGrid');
+    expect(engines('Bus')).toBe('Runs in every engine');
+    await user.type(search(), 'esac6a');
+    expect(engines('ESAC6A')).toBe('Runs in Sienna, VeraGrid; ANDES runs it as SEXS');
+    await user.clear(search());
+    await user.type(search(), 'pss2a');
+    expect(engines('PSS2A')).toBe('Runs in VeraGrid; ANDES leaves it out');
   });
 
   it('searches all of them, by name, by group and by what the server says of a model', async () => {
@@ -708,10 +765,13 @@ describe('<ComponentLibrary /> with every model of ANDES', () => {
     expect(shownKinds()).toEqual(['Motor3', 'Motor5']);
     await user.clear(search());
     await user.type(search(), 'hydro');
-    expect(shownKinds()).toEqual(['HYGOV', 'HYGOVDB', 'HYGOV4']);
+    expect(shownKinds()).toEqual(['HYGOV', 'HYGOV4', 'HYGOVDB']);
     await user.clear(search());
     await user.type(search(), 'hvdc converter');
     expect(shownKinds()).toEqual(['VSCShunt']);
+    await user.clear(search());
+    await user.type(search(), 'uel');
+    expect(shownKinds()).toEqual(['MNLEX1', 'MNLEX2', 'MNLEX3']);
   });
 
   it('opens the form on a model that is not a common one', async () => {

@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/Input';
 import { useAddElement, useCurrentTopology, useTopologySchema } from '@/api/queries';
 import { useSessionStore } from '@/store/session';
 import { useCaseStore } from '@/store/case';
@@ -10,7 +11,13 @@ import { isUndrawnGroup, UNDRAWN_TEXT } from '@/lib/topology';
 import { ElementForm } from './ElementForm';
 import { CancelConfirmDialog } from './CancelConfirmDialog';
 import { elementDefaults } from './elementHelp';
-import { allElementKinds, ELEMENT_KINDS, elementKindOf, groupElementKinds } from './elementKinds';
+import {
+  allElementKinds,
+  ELEMENT_KINDS,
+  elementKindOf,
+  groupElementKinds,
+  searchElementKinds,
+} from './elementKinds';
 
 /**
  * AddElementPanel — compact slide-over from the right edge of the dock
@@ -67,6 +74,9 @@ function describeAdded(label: string, params: Readonly<Record<string, ParamValue
   return `${label}${idx === null ? '' : ` ${idx}`}${bus === null ? '' : ` on bus ${bus}`}`;
 }
 
+/** The entry of the Group list for the kinds listed first. */
+const COMMON = '';
+
 /** Whether the picker lists the requested kind without being asked for every model. */
 function isCommonKind(requested: string): boolean {
   const kind = pickerKindFor(requested);
@@ -104,16 +114,18 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
   const [lastAdded, setLastAdded] = useState<string | null>(null);
   const panelRef = useRef<HTMLElement>(null);
 
-  // The picker lists the common kinds, and every model once that is asked for
-  // or the panel was opened on one of the others (a row of the palette).
+  // The picker lists the common kinds. Once every model is asked for, or the
+  // panel was opened on one of the others (a row of the palette), a group is
+  // chosen or a word searched, and it lists the kinds of that: all of them in
+  // one list are some 150.
   const [showAll, setShowAll] = useState(false);
+  const [chosenGroup, setChosenGroup] = useState<string | null>(null);
+  const [kindQuery, setKindQuery] = useState('');
   const everyKind = useMemo(() => allElementKinds(schema.data), [schema.data]);
+  const everyGroup = useMemo(() => groupElementKinds(everyKind), [everyKind]);
   const common = requestedKind === null || isCommonKind(requestedKind);
   const allShown = showAll || !common;
-  const sections = useMemo(
-    () => groupElementKinds(allShown ? everyKind : ELEMENT_KINDS),
-    [allShown, everyKind],
-  );
+  const searching = allShown && kindQuery.trim() !== '';
 
   // The confirmation is about this visit to the panel: the next time it opens,
   // the element it names was added a while ago.
@@ -133,6 +145,20 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
   };
 
   const kindEntry = kind === null ? undefined : elementKindOf(kind);
+  // With no group chosen, the one of a kind the common list does not have.
+  const group =
+    chosenGroup ??
+    (common
+      ? COMMON
+      : (everyGroup.find((s) => s.kinds.some((k) => k.value === kind))?.group ?? COMMON));
+  const listed = searching
+    ? searchElementKinds(kindQuery, everyKind)
+    : allShown && group !== COMMON
+      ? (everyGroup.find((s) => s.group === group)?.kinds ?? [])
+      : ELEMENT_KINDS;
+  const sections = groupElementKinds(listed);
+  // The kind of the form below, when the list as it is narrowed leaves it out.
+  const kept = kindEntry !== undefined && !listed.some((k) => k.value === kind) ? kindEntry : null;
   const submitModel = kindEntry?.submitModel ?? '';
   const undrawn = isUndrawnGroup(schema.data?.kinds?.[submitModel]?.group);
   const formModel = submitModel; // ElementForm renders fields from this model's schema.
@@ -220,6 +246,49 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
         </header>
 
         <div className="flex flex-col gap-1">
+          {allShown && everyKind.length > ELEMENT_KINDS.length ? (
+            <div className="mb-1 flex flex-col gap-1">
+              <label
+                htmlFor="add-element-group"
+                className="text-muted-foreground text-xs font-medium"
+              >
+                Group
+              </label>
+              <select
+                id="add-element-group"
+                data-testid="add-element-group"
+                value={group}
+                disabled={searching}
+                onChange={(e) => setChosenGroup(e.target.value)}
+                className="bg-background border-border h-8 rounded border px-2 text-sm"
+              >
+                <option value={COMMON}>Common kinds ({ELEMENT_KINDS.length})</option>
+                {everyGroup.map((section) => (
+                  <option key={section.group} value={section.group}>
+                    {section.group} ({section.kinds.length})
+                  </option>
+                ))}
+              </select>
+              <Input
+                type="text"
+                value={kindQuery}
+                onChange={setKindQuery}
+                placeholder={`Search all ${everyKind.length} kinds`}
+                aria-label="Search all kinds"
+                data-testid="add-element-kind-search"
+                className="h-7 w-full py-0 text-xs"
+              />
+              <p
+                role="status"
+                data-testid="add-element-kind-count"
+                className={searching ? 'text-muted-foreground text-[11px] leading-none' : 'sr-only'}
+              >
+                {searching
+                  ? `${listed.length} of ${everyKind.length} kinds, in the list below`
+                  : ''}
+              </p>
+            </div>
+          ) : null}
           <label htmlFor="add-element-kind" className="text-muted-foreground text-xs font-medium">
             Kind
           </label>
@@ -237,8 +306,9 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
             <option value="" disabled>
               Pick a kind…
             </option>
-            {sections.map(({ group, kinds }) => (
-              <optgroup key={group} label={group}>
+            {kept === null ? null : <option value={kept.value}>{kept.label}</option>}
+            {sections.map(({ group: name, kinds }) => (
+              <optgroup key={name} label={name}>
                 {kinds.map((k) => (
                   <option key={k.value} value={k.value}>
                     {k.label}
@@ -250,7 +320,11 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
           {common && everyKind.length > ELEMENT_KINDS.length ? (
             <button
               type="button"
-              onClick={() => setShowAll((shown) => !shown)}
+              onClick={() => {
+                setShowAll((shown) => !shown);
+                setChosenGroup(null);
+                setKindQuery('');
+              }}
               aria-expanded={showAll}
               data-testid="add-element-all-kinds"
               className={cn(
@@ -260,7 +334,7 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
             >
               {showAll
                 ? 'List only the common kinds'
-                : `List all ${everyKind.length} kinds, with every other model of ANDES`}
+                : `List all ${everyKind.length} kinds, by group`}
             </button>
           ) : null}
           {undrawn ? (

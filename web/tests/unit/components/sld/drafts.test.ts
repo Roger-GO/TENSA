@@ -28,6 +28,7 @@ import { GRID_STEP } from '@/components/sld/tidy';
 import type { TopologySummary } from '@/api/types';
 import type { DraftElement } from '@/store/drafts';
 import { IEEE14 } from '../../helpers/exampleCases';
+import { modelGroup } from '../../helpers/modelGroup';
 import { TOPOLOGY_SCHEMA } from '../../helpers/topologySchema';
 
 const draft = (
@@ -203,14 +204,35 @@ describe('the rows of the list of drafts', () => {
       IEEE14,
     );
     expect(rows).toEqual([
-      { id: 'draft-1', kind: 'PV', name: 'PV generator 6', ready: true, summary: 'Ready to add' },
-      { id: 'draft-2', kind: 'Bus', name: 'Bus 15', ready: false, summary: 'Missing Vn' },
+      {
+        id: 'draft-1',
+        kind: 'PV',
+        modelGroup: 'StaticGen',
+        name: 'PV generator 6',
+        ready: true,
+        summary: 'Ready to add',
+      },
+      {
+        id: 'draft-2',
+        kind: 'Bus',
+        modelGroup: 'ACNode',
+        name: 'Bus 15',
+        ready: false,
+        summary: 'Missing Vn',
+      },
     ]);
   });
 
   it('are not known to be ready while the schema is not in', () => {
     expect(draftRows([draft('PV')], undefined, IEEE14)).toEqual([
-      { id: 'draft-1', kind: 'PV', name: 'PV generator', ready: false, summary: 'Checking' },
+      {
+        id: 'draft-1',
+        kind: 'PV',
+        modelGroup: 'StaticGen',
+        name: 'PV generator',
+        ready: false,
+        summary: 'Checking',
+      },
     ]);
   });
 });
@@ -395,47 +417,59 @@ describe('what the diagram draws for a draft', () => {
 
 describe('what a draft becomes once it is added', () => {
   it('is drawn on a node of its own for a bus, a static generator, a load and a shunt', () => {
-    expect(addedNodeId('Bus', '15')).toBe('15');
-    expect(addedNodeId('PV', '6')).toBe('generator-6');
-    expect(addedNodeId('Slack', '1')).toBe('generator-1');
-    expect(addedNodeId('PQ', 'PQ_12')).toBe('load-PQ_12');
-    expect(addedNodeId('Shunt', 'SH3')).toBe('shunt-SH3');
+    expect(addedNodeId(modelGroup('Bus'), '15')).toBe('15');
+    expect(addedNodeId(modelGroup('PV'), '6')).toBe('generator-6');
+    expect(addedNodeId(modelGroup('Slack'), '1')).toBe('generator-1');
+    expect(addedNodeId(modelGroup('PQ'), 'PQ_12')).toBe('load-PQ_12');
+    expect(addedNodeId(modelGroup('Shunt'), 'SH3')).toBe('shunt-SH3');
     // A line is an edge, a machine joins its generator, a controller is named on it.
     for (const model of ['Line', 'GENROU', 'ESD1', 'TGOV1', 'ZIP']) {
-      expect(addedNodeId(model, '1')).toBeNull();
+      expect(addedNodeId(modelGroup(model), '1')).toBeNull();
     }
   });
 
   it('is selected as the element the Inspector shows for its model', () => {
-    expect(addedElement('Bus', { idx: '15' })).toEqual({ kind: 'bus', idx: '15' });
-    expect(addedElement('PV', { idx: 6 })).toEqual({
+    expect(addedElement('Bus', modelGroup('Bus'), { idx: '15' })).toEqual({
+      kind: 'bus',
+      idx: '15',
+    });
+    expect(addedElement('PV', modelGroup('PV'), { idx: 6 })).toEqual({
       kind: 'generator',
       idx: '6',
       modelClass: 'PV',
     });
-    expect(addedElement('PQ', { idx: 'PQ_12' })).toMatchObject({ kind: 'load', idx: 'PQ_12' });
-    expect(addedElement('Shunt', { idx: 'SH3' })).toEqual({
+    expect(addedElement('PQ', modelGroup('PQ'), { idx: 'PQ_12' })).toMatchObject({
+      kind: 'load',
+      idx: 'PQ_12',
+    });
+    expect(addedElement('Shunt', modelGroup('Shunt'), { idx: 'SH3' })).toEqual({
       kind: 'shunt',
       idx: 'SH3',
       modelClass: 'Shunt',
     });
-    expect(addedElement('TGOV1', { idx: 'TGOV1_3' })).toEqual({
+    expect(addedElement('TGOV1', modelGroup('TGOV1'), { idx: 'TGOV1_3' })).toEqual({
       kind: 'controller',
       subKind: 'governor',
       modelClass: 'TGOV1',
       idx: 'TGOV1_3',
     });
-    expect(addedElement('Bus', {})).toBeNull();
+    expect(addedElement('Bus', modelGroup('Bus'), {})).toBeNull();
   });
 
   it('is listed with the transformers for a line with a tap or a phase shift', () => {
-    expect(addedElement('Line', { idx: 'L1' })).toEqual({ kind: 'line', idx: 'L1' });
-    expect(addedElement('Line', { idx: 'L1', tap: 1 })).toEqual({ kind: 'line', idx: 'L1' });
-    expect(addedElement('Line', { idx: 'T1', tap: 1.05 })).toEqual({
+    expect(addedElement('Line', modelGroup('Line'), { idx: 'L1' })).toEqual({
+      kind: 'line',
+      idx: 'L1',
+    });
+    expect(addedElement('Line', modelGroup('Line'), { idx: 'L1', tap: 1 })).toEqual({
+      kind: 'line',
+      idx: 'L1',
+    });
+    expect(addedElement('Line', modelGroup('Line'), { idx: 'T1', tap: 1.05 })).toEqual({
       kind: 'transformer',
       idx: 'T1',
     });
-    expect(addedElement('Line', { idx: 'T1', phi: 0.1 })).toEqual({
+    expect(addedElement('Line', modelGroup('Line'), { idx: 'T1', phi: 0.1 })).toEqual({
       kind: 'transformer',
       idx: 'T1',
     });

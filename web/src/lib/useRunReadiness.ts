@@ -40,7 +40,7 @@
 import type { ReactNode } from 'react';
 import type { RecoveryDescriptor } from '@/lib/recovery';
 import { engineLabel, engineRoutines } from '@/lib/engines';
-import { DYNAMIC_GENERATOR_KINDS } from '@/lib/topology';
+import { isMachine, motorsOf } from '@/lib/modelGroups';
 import { useAnalyzeStore } from '@/store/analyze';
 import { useCaseStore } from '@/store/case';
 import { usePflowStore } from '@/store/pflow';
@@ -133,19 +133,19 @@ const PF_DEPENDENT: ReadonlySet<RunRoutine> = new Set(['eig', 'cpf', 'se']);
 const DYNAMIC_REQUIRED: ReadonlySet<RunRoutine> = new Set(['tds', 'eig']);
 
 /**
- * Whether a system has dynamic-model data: a synchronous-machine generator
- * (GENROU / GENCLS), which carries the rotor DAE states, or a controller
- * (exciter, governor, PSS) on top. A GENCLS-only system is dynamic, and so is
- * one whose only dynamic model is a motor.
+ * Whether a system has dynamic-model data: a synchronous machine of any model,
+ * which has states of its own, a controller (exciter, governor, PSS, converter)
+ * or a motor. A system whose only dynamic model is a machine or a motor is
+ * dynamic too.
  */
 export function hasDynamicModels(
   topology: NonNullable<ReturnType<typeof useCaseStore.getState>['topology']>,
 ): boolean {
-  const hasDynamicGenerator = (topology.generators ?? []).some((g) =>
-    DYNAMIC_GENERATOR_KINDS.has(g.kind),
+  return (
+    (topology.generators ?? []).some(isMachine) ||
+    (topology.controllers ?? []).length > 0 ||
+    motorsOf(topology).length > 0
   );
-  const hasMotor = (topology.others ?? []).some((e) => e.group === 'Motor');
-  return hasDynamicGenerator || hasMotor || (topology.controllers ?? []).length > 0;
 }
 
 /** How a routine is named for the user in the engine-availability reason. */
@@ -336,7 +336,7 @@ function readinessFrom(routine: RunRoutine, inputs: ReadinessInputs): RunReadine
   if (DYNAMIC_REQUIRED.has(routine) && topology !== null && !hasDynamicModels(topology)) {
     return ready(
       false,
-      `${routineLabel(routine)} requires dynamic-model data. Load a .dyr addfile (or add a GENROU/GENCLS generator) to enable.`,
+      `${routineLabel(routine)} requires dynamic-model data. Load a .dyr addfile (or add a synchronous machine) to enable.`,
       null,
     );
   }

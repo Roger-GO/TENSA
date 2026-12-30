@@ -1,13 +1,15 @@
-// IEC 60617-style icon manifest: maps ANDES model class names → SVG asset URL.
+// IEC 60617-style icon manifest: maps a model to its SVG asset URL.
 //
-// Coverage scope: IEEE 14 / 39 / 118 / 300 + Kundur stock cases (per the v0.1
-// plan, Unit 3). Model classes outside this scope fall back to `bus.svg` so the
-// SLD canvas always renders something rather than crashing on an unknown kind.
+// A model with a symbol of its own is in `iconManifest`. Any other is drawn by
+// what it is, which its group says (`iconOfGroup`): every synchronous machine has
+// the machine's symbol, whatever it is called. A model that is neither falls back
+// to `bus.svg`, so the diagram always draws something.
 //
 // Vite resolves these `?url` imports to the final hashed asset URL at build
 // time (and to a dev-server URL in `pnpm dev`). Consumers receive a string and
 // can drop it into an <img src> or fetch it for inline-SVG injection.
 
+import { groupOf } from '@/lib/modelGroups';
 import busUrl from './bus.svg?url';
 import lineUrl from './line.svg?url';
 import transformer2wUrl from './transformer-2w.svg?url';
@@ -20,10 +22,10 @@ import shuntReactorUrl from './shunt-reactor.svg?url';
 import groundUrl from './ground.svg?url';
 
 /**
- * Raw map from ANDES model class name → resolved SVG URL.
+ * Raw map from model name → resolved SVG URL.
  *
  * Keys mirror the `kind` strings the substrate's topology endpoint emits.
- * Multiple ANDES classes can map to the same icon when they share a one-line
+ * Multiple models can map to the same icon when they share a one-line
  * diagram convention (e.g., PV / Slack both render as a generator symbol).
  */
 export const iconManifest: Readonly<Record<string, string>> = Object.freeze({
@@ -46,14 +48,6 @@ export const iconManifest: Readonly<Record<string, string>> = Object.freeze({
   Slack: generatorUrl,
   SW: generatorUrl,
 
-  // Dynamic synchronous generators (TDS-modeled)
-  GENROU: generatorSyngenUrl,
-  GENCLS: generatorSyngenUrl,
-
-  // Loads
-  PQ: loadUrl,
-  ZIP: loadUrl,
-
   // Shunts — capacitive
   Shunt: shuntCapUrl,
   ShuntCap: shuntCapUrl,
@@ -69,18 +63,37 @@ export const iconManifest: Readonly<Record<string, string>> = Object.freeze({
 });
 
 /**
- * The URL used when a model class is not found in the manifest. Renders a bus
+ * The symbol of a model by its group: a machine takes part in a time-domain run
+ * and has the synchronous machine's, a load and a motor that stands for one the
+ * load's.
+ */
+export const iconOfGroup: Readonly<Record<string, string>> = Object.freeze({
+  ACNode: busUrl,
+  ACLine: lineUrl,
+  StaticGen: generatorUrl,
+  SynGen: generatorSyngenUrl,
+  StaticLoad: loadUrl,
+  DynLoad: loadUrl,
+  Motor: loadUrl,
+  StaticShunt: shuntCapUrl,
+});
+
+/**
+ * The URL used when neither the model nor its group has a symbol. Renders a bus
  * symbol so the canvas stays visually coherent.
  */
 export const fallbackIconUrl: string = busUrl;
 
 /**
- * Resolve an ANDES model class name to its icon URL.
+ * The icon URL of a model, by its name and then by its group. `group` is the
+ * one the server gives with the element.
  *
- * Matching is exact and case-sensitive: ANDES emits canonical class names
- * (e.g., `GENROU`, not `genrou`), and silently coercing case would mask
- * substrate bugs. Unknown kinds fall back to `bus.svg`.
+ * Matching is exact and case-sensitive: the server sends canonical names, and
+ * silently coercing case would mask a bug of its own.
  */
-export function iconForModel(model: string): string {
-  return iconManifest[model] ?? fallbackIconUrl;
+export function iconForModel(model: string, group?: string | null): string {
+  const known = groupOf({ kind: model, group });
+  return (
+    iconManifest[model] ?? (known === null ? undefined : iconOfGroup[known]) ?? fallbackIconUrl
+  );
 }

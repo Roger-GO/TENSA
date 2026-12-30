@@ -9,7 +9,9 @@
  * elements match on `idx` alone within their bucket (review(phase5)).
  */
 import type { TopologyEntry, TopologySummary } from '@/api/types';
-import type { SelectedElement } from '@/store/case';
+import { subKindForControllerClass } from '@/lib/controllers';
+import { groupOf, isMachine } from '@/lib/modelGroups';
+import type { SelectedElement, StaticElementKind } from '@/store/case';
 
 /** The topology bucket backing a given selected-element kind, or null. */
 export function bucketFor(
@@ -35,6 +37,54 @@ export function bucketFor(
       return null;
   }
 }
+
+/**
+ * What selects an element the server names by its model and idx (what depends
+ * on an element that is to be deleted). The list of the topology that holds it
+ * says what it is; for one the topology does not hold, its group does, and
+ * `null` is one of neither.
+ */
+export function selectionOf(
+  entry: Pick<TopologyEntry, 'kind' | 'idx' | 'group'>,
+  topology: TopologySummary | null,
+): SelectedElement | null {
+  const idx = String(entry.idx);
+  const isIt = (other: TopologyEntry): boolean =>
+    other.kind === entry.kind && String(other.idx) === idx;
+  const held = topology === null ? undefined : entriesOf(topology).find(isIt);
+  if (topology !== null && held !== undefined) {
+    const kind = STATIC_BUCKETS.find((one) => bucketFor(topology, one)?.includes(held) === true);
+    if (kind !== undefined) return { kind, idx, modelClass: entry.kind };
+    return {
+      kind: 'controller',
+      subKind: subKindForControllerClass(held.kind, held.group),
+      modelClass: held.kind,
+      idx,
+    };
+  }
+  const kind = STATIC_KIND_OF_GROUP[groupOf(entry) ?? ''];
+  return kind === undefined ? null : { kind, idx, modelClass: entry.kind };
+}
+
+/** The kinds of element with a list of their own in a topology. */
+const STATIC_BUCKETS: readonly StaticElementKind[] = [
+  'bus',
+  'line',
+  'transformer',
+  'generator',
+  'load',
+  'shunt',
+];
+
+const STATIC_KIND_OF_GROUP: Readonly<Record<string, StaticElementKind>> = {
+  ACNode: 'bus',
+  ACLine: 'line',
+  StaticGen: 'generator',
+  SynGen: 'generator',
+  StaticLoad: 'load',
+  DynLoad: 'load',
+  StaticShunt: 'shunt',
+};
 
 /** Resolve the selected element to its `TopologyEntry`, or null if absent. */
 export function findTopologyEntry(
@@ -91,12 +141,12 @@ export function entriesOf(topology: TopologySummary): TopologyEntry[] {
   ];
 }
 
-/** The devices of one ANDES model, in the order the case lists them. */
+/** The devices of one model, in the order the case lists them. */
 export function devicesOfModel(topology: TopologySummary | null, model: string): TopologyEntry[] {
   return topology === null ? [] : entriesOf(topology).filter((entry) => entry.kind === model);
 }
 
-/** The ANDES groups of the devices the diagram has no symbol for (`others` of a topology). */
+/** The groups of the devices the diagram has no symbol for (`others` of a topology). */
 const UNDRAWN_GROUPS: ReadonlySet<string> = new Set([
   'ACShort',
   'Calculation',
@@ -118,19 +168,8 @@ export function isUndrawnGroup(group: string | null | undefined): boolean {
 export const UNDRAWN_TEXT =
   'The diagram does not draw it: it is in the Other models table of the System bar.';
 
-/** The group of a model, for an entry that comes without one. */
-const GROUP_OF_MODEL: Readonly<Record<string, string>> = {
-  Bus: 'ACNode',
-  Line: 'ACLine',
-  PV: 'StaticGen',
-  Slack: 'StaticGen',
-  GENROU: 'SynGen',
-  GENCLS: 'SynGen',
-  PQ: 'StaticLoad',
-};
-
 /**
- * The devices a param that `refers_to` a group or a model of ANDES can name:
+ * The devices a param that `refers_to` a group or a model can name:
  * every exciter for `Exciter`, every DC node for `Node`.
  */
 export function devicesReferredTo(
@@ -138,10 +177,7 @@ export function devicesReferredTo(
   target: string,
 ): TopologyEntry[] {
   if (topology === null) return [];
-  return entriesOf(topology).filter(
-    (entry) =>
-      entry.kind === target || (entry.group ?? GROUP_OF_MODEL[entry.kind] ?? null) === target,
-  );
+  return entriesOf(topology).filter((entry) => entry.kind === target || groupOf(entry) === target);
 }
 
 /**
@@ -159,9 +195,6 @@ export function elementsGone(
     .map((entry) => ({ model: entry.kind, idx: entry.idx }));
 }
 
-/** ANDES SynGen (rotor) model classes: the dynamic half of a machine. */
-export const DYNAMIC_GENERATOR_KINDS: ReadonlySet<string> = new Set(['GENROU', 'GENCLS']);
-
 /**
  * Key of a generator's row in the PF result's `generator_outputs`. The power
  * flow solves the static generators (PV, Slack) only, so a dynamic machine
@@ -170,7 +203,7 @@ export const DYNAMIC_GENERATOR_KINDS: ReadonlySet<string> = new Set(['GENROU', '
  * machine that names none.
  */
 export function generatorRowKey(entry: TopologyEntry): string {
-  if (DYNAMIC_GENERATOR_KINDS.has(entry.kind)) {
+  if (isMachine(entry)) {
     const gen = entry.params?.gen;
     if (gen !== undefined && typeof gen !== 'boolean') return String(gen);
   }

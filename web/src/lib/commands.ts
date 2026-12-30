@@ -1670,7 +1670,7 @@ export const EIG_NEEDS_A_CASE =
 export const EIG_NEEDS_A_POWER_FLOW =
   'Run a power flow first: eigenvalues are of the solved operating point.';
 export const EIG_NEEDS_DYNAMIC_DATA =
-  'Needs dynamic-model data, and this case has none. Open it with a .dyr file, or add a GENROU or GENCLS generator.';
+  'Needs dynamic-model data, and this case has none. Open it with a .dyr file, or add a synchronous machine.';
 
 /**
  * Why Reset EIG zoom and Toggle EIG log scale are greyed out until the eigenvalue analysis has

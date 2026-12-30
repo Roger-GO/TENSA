@@ -25,6 +25,7 @@ import {
   searchTokens,
   type SearchCategory,
 } from '@/components/sld/searchCategories';
+import { modelGroup } from '../../helpers/modelGroup';
 
 describe('categoryOfNode', () => {
   it('classes a node by its type', () => {
@@ -45,13 +46,30 @@ describe('categoryOfNode', () => {
     expect(categoryOfNode('generator', 'GENCLS')).toBe('machine');
   });
 
-  it('classes a controller badge by its model class', () => {
-    expect(categoryOfNode('controller', 'EXST1')).toBe('exciter');
-    expect(categoryOfNode('controller', 'TGOV1')).toBe('governor');
-    expect(categoryOfNode('controller', 'IEEEST')).toBe('pss');
-    expect(categoryOfNode('controller', 'REGCA1')).toBe('renewable');
-    expect(categoryOfNode('controller', 'PMU')).toBe('measurement');
-    expect(categoryOfNode('controller', 'TimeSeries')).toBe('profile');
+  it('tells a motor that stands for a load from a load', () => {
+    expect(categoryOfNode('load', 'CIM5BL', 'Motor')).toBe('motor');
+    expect(categoryOfNode('load', 'ZIP', 'StaticLoad')).toBe('load');
+  });
+
+  it.each([
+    ['EXST1', 'exciter'],
+    ['ESAC6A', 'exciter'],
+    ['TGOV1', 'governor'],
+    ['HYGOV2', 'governor'],
+    ['IEEEST', 'pss'],
+    ['PSS2A', 'pss'],
+    ['REGCA1', 'renewable'],
+    ['PMU', 'measurement'],
+    ['TimeSeries', 'profile'],
+  ])('classes a controller badge by the group of its model: %s', (kind, category) => {
+    expect(categoryOfNode('controller', kind, modelGroup(kind))).toBe(category);
+  });
+
+  it('classes a machine of any name as one', () => {
+    expect(categoryOfNode('generator', 'GENSAL', modelGroup('GENSAL'))).toBe('machine');
+  });
+
+  it('leaves a controller of no known group among the others', () => {
     expect(categoryOfNode('controller', 'SomethingNew')).toBe('controller');
     expect(categoryOfNode('controller', undefined)).toBe('controller');
   });
@@ -91,6 +109,7 @@ describe('the table of categories', () => {
     const dynamic = SEARCH_CATEGORY_ORDER.filter((c) => SEARCH_CATEGORIES[c].dynamic);
     expect(dynamic).toEqual([
       'machine',
+      'motor',
       'exciter',
       'governor',
       'pss',
@@ -148,7 +167,7 @@ describe('categoriesAsked', () => {
   it('names none for a word that is no kind, and takes any word of several', () => {
     expect(categoriesAsked(['tgov1_2'])).toEqual([]);
     expect(categoriesAsked([])).toEqual([]);
-    expect(categoriesAsked(['zzz', 'load'])).toEqual(['load']);
+    expect(categoriesAsked(['zzz', 'load'])).toEqual(['load', 'motor']);
   });
 });
 

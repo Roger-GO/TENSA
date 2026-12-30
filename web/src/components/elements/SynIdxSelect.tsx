@@ -1,14 +1,15 @@
 import { useCurrentTopology } from '@/api/queries';
 import { cn } from '@/lib/cn';
+import { isMachine } from '@/lib/modelGroups';
 
 /**
- * SynIdxSelect — dropdown of existing SYNCHRONOUS MACHINES (GENROU/GENCLS),
- * used by ElementForm for any param marked `kind: 'syn_idx'`. The such params
+ * SynIdxSelect: dropdown of the synchronous machines of the case, of any model
+ * (`isMachine`), used by ElementForm for any param marked `kind: 'syn_idx'`. Such params
  * are the exciter/governor `syn` link, which attaches a controller to the
- * dynamic machine it regulates. Each option is `"<kind>-<idx> — <name>"`.
+ * dynamic machine it regulates. Each option is `"<kind>-<idx>: <name>"`.
  *
  * Empty state: when the system has no synchronous machines yet, renders a
- * disabled select + an "Add a GENROU/GENCLS machine first" hint (an
+ * disabled select + an "Add a synchronous machine first" hint (an
  * exciter/governor cannot exist without a machine to attach to). Mirrors
  * GenIdxSelect / BusIdxSelect.
  */
@@ -34,9 +35,7 @@ export function SynIdxSelect({
   'aria-invalid': ariaInvalid,
 }: SynIdxSelectProps) {
   const topology = useCurrentTopology();
-  const machines = (topology?.generators ?? []).filter(
-    (g) => g.kind === 'GENROU' || g.kind === 'GENCLS',
-  );
+  const machines = (topology?.generators ?? []).filter(isMachine);
   if (machines.length === 0) {
     return (
       <div className="flex flex-col gap-1">
@@ -53,7 +52,7 @@ export function SynIdxSelect({
         >
           <option>—</option>
         </select>
-        <p className="text-muted-foreground text-[10px]">Add a GENROU/GENCLS machine first.</p>
+        <p className="text-muted-foreground text-[10px]">Add a synchronous machine first.</p>
       </div>
     );
   }
@@ -79,7 +78,7 @@ export function SynIdxSelect({
       {machines.map((g) => {
         const idx = String(g.idx);
         return (
-          <option key={idx} value={idx}>
+          <option key={`${g.kind}-${idx}`} value={idx}>
             {g.kind}-{idx}: {g.name}
           </option>
         );

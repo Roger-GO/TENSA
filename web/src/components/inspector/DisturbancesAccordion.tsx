@@ -4,9 +4,16 @@ import { BoltIcon, EmptyState } from '@/components/ui/EmptyState';
 import { useCaseStore } from '@/store/case';
 import { disturbanceSummary, sortedDisturbances, useDisturbanceStore } from '@/store/disturbance';
 import type { DisturbanceLocal } from '@/store/disturbance';
-import type { AlterSpec, DisturbanceSpec, FaultSpec, ToggleSpec } from '@/api/types';
+import type {
+  AlterSpec,
+  DisturbanceSpec,
+  FaultSpec,
+  ToggleSpec,
+  TopologySummary,
+} from '@/api/types';
 import type { SelectedElement } from '@/store/case';
 import { unitGenerators } from '@/lib/generatingUnits';
+import { selectionOf } from '@/lib/topology';
 import { AddEventDialog } from '@/components/disturbance/AddEventDialog';
 import { cn } from '@/lib/cn';
 
@@ -21,14 +28,11 @@ import { cn } from '@/lib/cn';
  *
  * Filter logic:
  *   - Bus selected: ``FaultSpec.bus_idx === idx``.
- *   - Generator/Load/Shunt/Line: ``ToggleSpec.dev_idx`` and
- *     ``AlterSpec.dev_idx`` match the selected idx, with ``model``
- *     matching the substrate model name for the kind.
- *
- * Note: the substrate's ``ToggleSpec.model`` and ``AlterSpec.model``
- * are stringly-typed (e.g., ``"Line"``, ``"PQ"``, ``"PV"``). The match
- * here uses ``includes()`` semantics on a per-kind shortlist so a
- * generator selection matches both ``PV`` and ``Slack`` toggles.
+ *   - Any other element: ``ToggleSpec`` and ``AlterSpec`` name a model and
+ *     an idx, which are the ones of the selected element. A selection that
+ *     says its model (a controller, a row of a table) is matched on it, and
+ *     one that has an idx alone on the list the topology has the target in,
+ *     so a model of any name is found (``selectionOf``).
  *
  * A generator is one with the machine that takes its place in a run (the
  * diagram draws them as one symbol), so a generator or a machine also
@@ -36,24 +40,18 @@ import { cn } from '@/lib/cn';
  * ``PV 2``.
  */
 
-const KIND_TO_MODELS: Record<SelectedElement['kind'], readonly string[]> = {
-  bus: ['Bus'],
-  line: ['Line'],
-  transformer: ['Line'],
-  generator: ['PV', 'Slack', 'GENROU', 'GENCLS', 'REGCP1'],
-  load: ['PQ', 'PQzip'],
-  shunt: ['Shunt'],
-  // Controllers aren't direct disturbance targets — a user disturbs the
-  // parent device (generator/bus), so a controller selection matches no
-  // toggle/alter spec. Empty shortlist keeps `matchesElement` total.
-  controller: [],
-};
+/** A line and a transformer are both a `Line` to a disturbance, and one idx is one of them. */
+function sameList(a: SelectedElement['kind'], b: SelectedElement['kind']): boolean {
+  const branch = (kind: SelectedElement['kind']) => (kind === 'transformer' ? 'line' : kind);
+  return branch(a) === branch(b);
+}
 
 function matchesElement(
   spec: DisturbanceSpec,
   selected: SelectedElement,
   /** The generator and the machines of the unit a selected generator is one of. */
   unit: ReadonlyArray<{ kind: string; idx: string }>,
+  topology: TopologySummary | null,
 ): boolean {
   if (spec.kind === 'fault') {
     if (selected.kind !== 'bus') return false;
@@ -63,8 +61,9 @@ function matchesElement(
   const model = (spec as ToggleSpec | AlterSpec).model;
   if (unit.some((member) => member.kind === model && member.idx === dev)) return true;
   if (dev !== selected.idx) return false;
-  const allowed = KIND_TO_MODELS[selected.kind];
-  return allowed.includes(model);
+  if (selected.modelClass !== undefined) return selected.modelClass === model;
+  const target = selectionOf({ kind: model, idx: dev }, topology);
+  return target !== null && sameList(target.kind, selected.kind);
 }
 
 export interface DisturbancesAccordionProps {
@@ -86,7 +85,9 @@ export function DisturbancesAccordion({ className }: DisturbancesAccordionProps)
   const filtered = useMemo<DisturbanceLocal[]>(() => {
     if (!selectedElement) return [];
     const unit = unitGenerators(topology, selectedElement);
-    const matching = disturbances.filter((d) => matchesElement(d.spec, selectedElement, unit));
+    const matching = disturbances.filter((d) =>
+      matchesElement(d.spec, selectedElement, unit, topology),
+    );
     return sortedDisturbances(matching);
   }, [disturbances, selectedElement, topology]);
 

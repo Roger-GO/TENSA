@@ -312,7 +312,7 @@ describe('<RunMenu /> — the eigenvalue entry before it can run', () => {
     await openMenu();
     expect(screen.getByTestId('topbar-menu-run-eig')).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByTestId('topbar-menu-run-eig-reason')).toHaveTextContent(
-      'Needs dynamic-model data, and this case has none. Open it with a .dyr file, or add a GENROU or GENCLS generator.',
+      'Needs dynamic-model data, and this case has none. Open it with a .dyr file, or add a synchronous machine.',
     );
   });
 

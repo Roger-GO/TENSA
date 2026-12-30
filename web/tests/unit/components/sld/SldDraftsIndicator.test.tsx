@@ -10,9 +10,30 @@ import { SldDraftsIndicator } from '@/components/sld/SldDraftsIndicator';
 import type { DraftRow } from '@/components/sld/drafts';
 
 const ROWS: DraftRow[] = [
-  { id: 'draft-1', kind: 'PV', name: 'PV generator 6', ready: true, summary: 'Ready to add' },
-  { id: 'draft-2', kind: 'Bus', name: 'Bus 15', ready: false, summary: 'Missing name and Vn' },
-  { id: 'draft-3', kind: 'Line', name: 'Line Line_21', ready: false, summary: 'Missing r and x' },
+  {
+    id: 'draft-1',
+    kind: 'PV',
+    modelGroup: 'StaticGen',
+    name: 'PV generator 6',
+    ready: true,
+    summary: 'Ready to add',
+  },
+  {
+    id: 'draft-2',
+    kind: 'Bus',
+    modelGroup: 'ACNode',
+    name: 'Bus 15',
+    ready: false,
+    summary: 'Missing name and Vn',
+  },
+  {
+    id: 'draft-3',
+    kind: 'Line',
+    modelGroup: 'ACLine',
+    name: 'Line Line_21',
+    ready: false,
+    summary: 'Missing r and x',
+  },
 ];
 
 function renderIndicator(rows: readonly DraftRow[] = ROWS, selectedId: string | null = null) {
