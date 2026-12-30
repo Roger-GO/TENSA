@@ -439,6 +439,23 @@ function _matpower_system(raw, shifted)
     return PSY.System(pm; runchecks = false)
 end
 
+# The base frequency of a `.raw` file, the sixth value of its first record, or 60 Hz where the
+# record has none, which is what PSS/E takes. PowerSystems reads the value and makes every
+# System one of 60 Hz all the same, which moves the modes of a 50 Hz case by a tenth.
+function _raw_frequency(raw)
+    record = open(raw) do io
+        line = readline(io)
+        while startswith(line, "@!")
+            line = readline(io)
+        end
+        return line
+    end
+    fields = split(first(split(record, '/')), ',')
+    length(fields) >= 6 || return 60.0
+    frequency = tryparse(Float64, strip(fields[6]))
+    return frequency === nothing || frequency <= 0.0 ? 60.0 : frequency
+end
+
 function _build_system(raw, sanitized, ext, shifted)
     if ext == ".m"
         return _matpower_system(raw, shifted)
@@ -448,7 +465,10 @@ function _build_system(raw, sanitized, ext, shifted)
     # not the record's circuit id: in kundur.raw the branch it calls
     # 13-112-i_1 is circuit 2. Its own formatter for every other source
     # (`_get_pm_branch_name`) uses the circuit id, so it is passed here.
-    kw = (runchecks = false, branch_name_formatter = PSY._get_pm_branch_name)
+    kw = (
+        runchecks = false, branch_name_formatter = PSY._get_pm_branch_name,
+        frequency = _raw_frequency(raw),
+    )
     if sanitized === nothing
         # try_reimport = false: no `<name>_export_metadata.json` beside the
         # file may rename or renumber what the file holds.
@@ -466,6 +486,7 @@ given) or a MATPOWER `.m` file, with `PSY.System(...; runchecks = false)`, and
 put back what PowerSystems read differently from the file:
 
 - the `.dyr` is read into a copy in `scratch` without its event records;
+- the frequency is the one the `.raw` file states (`_raw_frequency`);
 - bus type `SLACK` is read as `PV`, or `REF` when the System has no `REF` bus
   (`PSY.get_bustype`, `PSY.set_bustype!`);
 - `v_setpoints` (JSON object, bus number to per unit) sets the magnitude of
