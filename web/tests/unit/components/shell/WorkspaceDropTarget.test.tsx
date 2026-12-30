@@ -59,7 +59,7 @@ describe('<WorkspaceDropTarget />', () => {
     drag('dragEnter', screen.getByTestId('somewhere'), dataTransfer(['Files']));
     expect(overlay()).toBeInTheDocument();
     expect(overlay()).toHaveTextContent('Drop to add to the workspace');
-    expect(overlay()).toHaveTextContent('.raw, .dyr, .m, .xlsx, .json');
+    expect(overlay()).toHaveTextContent('.xlsx, .raw, .dyr, .m, .json, .veragrid, .gridcal');
     expect(overlay()).toHaveTextContent('32 MiB');
   });
 

@@ -148,6 +148,9 @@ class SnapshotMetadata:
     #: The diagram's layout at the save, as the plain dict of a validated
     #: ``SidecarLayout``; ``None`` when the snapshot was saved without one.
     layout: dict[str, Any] | None = None
+    #: The case at the save, edits included, as ``tensa.engines.language.held.as_dict`` writes
+    #: it; ``None`` in a snapshot from before the case was kept in it.
+    case: dict[str, Any] | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> SnapshotMetadata:
@@ -194,6 +197,7 @@ class SnapshotMetadata:
             has_pflow=bool(data.get("has_pflow", False)),
             has_tds=bool(data.get("has_tds", False)),
             layout=_layout if isinstance(_layout := data.get("layout"), dict) else None,
+            case=_case if isinstance(_case := data.get("case"), dict) else None,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -202,6 +206,8 @@ class SnapshotMetadata:
         del payload["has_layout"]
         if self.layout is not None:
             payload["layout"] = self.layout
+        if self.case is not None:
+            payload["case"] = self.case
         return payload
 
     def summary(self) -> dict[str, Any]:

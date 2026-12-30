@@ -71,18 +71,29 @@ export interface SaveSystemDialogProps {
 }
 
 const EXT_BY_FORMAT: Record<SaveFormat, string> = {
+  tensa: '.xlsx',
   xlsx: '.xlsx',
   json: '.json',
   raw: '.raw',
   m: '.m',
 };
 
+/** What each format's radio is called. */
+const FORMAT_LABEL: Record<SaveFormat, string> = {
+  tensa: 'TENSA workbook (.xlsx)',
+  xlsx: 'ANDES workbook (.xlsx)',
+  raw: 'PSS/E (.raw)',
+  m: 'MATPOWER (.m)',
+  json: 'ANDES JSON (.json)',
+};
+
 /** What each format's radio says after its name. */
 const FORMAT_DESCRIPTION: Record<SaveFormat, string> = {
-  xlsx: 'ANDES native, opens in Excel',
-  raw: 'PSS/E (.raw, with .dyr when the case has dynamics)',
-  m: 'MATPOWER case, the power-flow data only (no dynamic models)',
-  json: 'cleanest round-trip',
+  tensa: 'keeps everything, for every engine, and reads clearly in Excel',
+  xlsx: 'what ANDES has a place for, in its own sheets',
+  raw: 'the network, with a .dyr beside it when the case has dynamic models',
+  m: 'the power flow data and the costs, no dynamic models',
+  json: 'what ANDES has a place for, as text',
 };
 
 /** Over the notes of a save. */
@@ -117,7 +128,7 @@ export function SaveSystemDialog({
   const { openCase } = useOpenCase();
   const [filename, setFilename] = useState(() => suggestedCopyName(selection));
   const filenameInput = useRef<HTMLInputElement>(null);
-  const [format, setFormat] = useState<SaveFormat>('xlsx');
+  const [format, setFormat] = useState<SaveFormat>('tensa');
   const [overwrite, setOverwrite] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -346,7 +357,8 @@ export function SaveSystemDialog({
                         }
                       />
                       <span>
-                        <strong>{offeredFormat}</strong>: {FORMAT_DESCRIPTION[offeredFormat]}
+                        <strong>{FORMAT_LABEL[offeredFormat]}</strong>:{' '}
+                        {FORMAT_DESCRIPTION[offeredFormat]}
                       </span>
                     </label>
                   ))

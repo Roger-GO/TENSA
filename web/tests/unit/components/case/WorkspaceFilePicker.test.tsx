@@ -108,7 +108,9 @@ describe('<WorkspaceFilePicker />', () => {
     render(<WorkspaceFilePicker />, { wrapper: Wrapper });
 
     expect(await screen.findByText('No supported case files')).toBeInTheDocument();
-    expect(screen.getByText(/Place a \.raw \/ \.xlsx \/ \.json \/ \.m file/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Place a \.xlsx \/ \.raw \/ \.m \/ \.json \/ \.veragrid file/i),
+    ).toBeInTheDocument();
   });
 
   it('lists primary cases and shows .dyr selector after a .raw is picked', async () => {
@@ -234,7 +236,9 @@ describe('<WorkspaceFilePicker />', () => {
     render(<WorkspaceFilePicker />, { wrapper: Wrapper });
 
     expect(
-      await screen.findByText(/No primary case files \(\.raw, \.xlsx, \.json, \.m\)\./i),
+      await screen.findByText(
+        /No primary case files \(\.xlsx, \.raw, \.m, \.json, \.veragrid\)\./i,
+      ),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Load$/ })).toBeDisabled();
   });

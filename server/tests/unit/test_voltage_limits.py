@@ -113,8 +113,7 @@ def test_edited_vmax_wins_and_writers_return_limits(tmp_path: Path) -> None:
     )
     wrapper = Wrapper(workspace=tmp_path)
     wrapper.load_case(case)
-    system = wrapper._require_loaded()  # noqa: SLF001
-    system.Bus.vmax.v[0] = 1.08
+    wrapper.edit_element("Bus", 1, {"vmax": 1.08})
     document = build_case_document(wrapper)
     assert document.buses[0].v_max_pu == 1.08
     assert document.buses[0].v_min_pu == 0.94

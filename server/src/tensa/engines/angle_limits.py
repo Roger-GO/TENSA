@@ -58,19 +58,20 @@ def read_angle_limits(path: Path) -> dict[str, AngleLimit]:
     }
 
 
-def _branches(document: CaseDocument) -> list[LineRecord | TransformerRecord]:
+def branches_of(document: CaseDocument) -> list[LineRecord | TransformerRecord]:
+    """Every branch of the case, the lines first."""
     return [*document.lines, *document.transformers]
 
 
 def angle_limits(document: CaseDocument) -> dict[str, tuple[float | None, float | None]]:
     """The least and the largest angle across every branch by key, in degrees; None for no limit."""
-    return {branch.key: (branch.angle_min_deg, branch.angle_max_deg) for branch in _branches(document)}
+    return {branch.key: (branch.angle_min_deg, branch.angle_max_deg) for branch in branches_of(document)}
 
 
 def _limited(document: CaseDocument) -> list[LineRecord | TransformerRecord]:
     return [
         branch
-        for branch in _branches(document)
+        for branch in branches_of(document)
         if branch.in_service
         and (branch.angle_min_deg is not None or branch.angle_max_deg is not None)
     ]
@@ -115,6 +116,7 @@ __all__ = [
     "AngleLimit",
     "angle_limit_notes",
     "angle_limits",
+    "branches_of",
     "limited_branches",
     "read_angle_limits",
     "write_angle_limits",

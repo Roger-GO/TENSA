@@ -34,6 +34,7 @@ from tensa.engines.keys import (
     engine_key,
     generator_key,
     load_key,
+    other_key,
     shunt_key,
     unit_model_key,
 )
@@ -204,9 +205,8 @@ def _assign_buses(
     """Step 1: key every bus and map each ANDES bus idx to its bus number.
 
     When an identity is given, a bus whose number is not in ``identity.buses``
-    is one the engine added (the star bus of a three-winding transformer): it
-    gets an engine key, bucket ``"other"``, not a ``bus:`` key. The returned
-    set holds the bus numbers of those buses.
+    is one the file does not have: the star bus of a three-winding transformer, or
+    one added since. The returned set holds the numbers of those buses.
     """
     model = getattr(ss, "Bus", None)
     idx_values = _values(model, "idx") if model is not None else []
@@ -231,13 +231,6 @@ def _assign_buses(
         if number is not None:
             if identity is not None and number not in identity.buses:
                 added.add(number)
-                numbers[str(idx)] = number
-                book.assign(
-                    KeyEntry(
-                        engine_key("andes", "Bus", idx), "other", "Bus", idx, "engine"
-                    )
-                )
-                continue
             source = "engine"
         elif str(idx) in given:
             number = given[str(idx)]
@@ -270,8 +263,7 @@ def _assign_lines(
     next one, whatever its kind: a plain record between two rated voltages is a
     transformer to ANDES. After an edit, when the counts differ, each line takes the
     next record of its pair and kind (of the other kind when its own is out),
-    keeping the record's circuit, bus order and kind as its bucket. A line
-    with an end on a bus the engine added gets an engine key. A line with no
+    keeping the record's circuit, bus order and kind as its bucket. A line with no
     record left (or whose record's key another line already holds) gets a
     circuit by ordinal: the first one, counted over all branches of its bus
     pair (lines and transformers together), that the file does not give the
@@ -373,16 +365,10 @@ def _assign_lines(
 
     for i in range(n):
         idx = idx_values[i] if i < len(idx_values) else i
-        if identity is not None and raw_end(i) is not None:
-            # A line to a bus the engine added (a three-winding transformer's
-            # star bus): the file does not name it.
-            added_bus_lines += 1
-            book.assign(
-                KeyEntry(
-                    engine_key("andes", "Line", idx), "other", "Line", idx, "engine"
-                )
-            )
-            continue
+        # A line to a bus the file does not have (a three-winding transformer's star
+        # bus): the file does not name it either.
+        beyond_the_file = identity is not None and raw_end(i) is not None
+        added_bus_lines += beyond_the_file
         line_pair = pair(i)
         record_position: int | None = None
         if identity is not None and line_pair is not None:
@@ -426,7 +412,7 @@ def _assign_lines(
                 KeyEntry(engine_key("andes", "Line", idx), "other", "Line", idx, "engine")
             )
             continue
-        if identity is not None and first_keying and record_position is None:
+        if identity is not None and first_keying and record_position is None and not beyond_the_file:
             unmatched_lines += 1
         # A circuit by ordinal: the first one of the pair that the file does not
         # give and no branch of the book holds, in either orientation, written
@@ -461,9 +447,8 @@ def _assign_lines(
         if added_buses or added_bus_lines:
             book.problems.append(
                 f"{len(added_buses)} bus(es) and {added_bus_lines} line(s) "
-                "come from three-winding transformers or other elements the "
-                "engine added; they get engine keys and are left out of "
-                "comparison"
+                "stand for three-winding transformers: each is a star of three "
+                "branches around a bus of its own"
             )
 
 
@@ -695,6 +680,11 @@ def _assign_dynamic_and_other(
         bus_values = _values(model, "bus")
         for position in range(n):
             idx = idx_values[position] if position < len(idx_values) else position
+            if model_name == "ZIP":
+                load = book.key_of("PQ", _values(model, "pq")[position])
+                if load is not None:
+                    book.assign(KeyEntry(f"{load}/zip", "other", model_name, idx, "engine"))
+                    continue
             unit = _unit_of_device(ss, model_name, position, index)
             if unit is not None:
                 unit_model_name, unit_idx = unit
@@ -730,13 +720,7 @@ def _assign_dynamic_and_other(
                 book.assign(KeyEntry(key, "other", model_name, idx, "ordinal"))
                 continue
             book.assign(
-                KeyEntry(
-                    engine_key("andes", model_name, idx),
-                    "other",
-                    model_name,
-                    idx,
-                    "engine",
-                )
+                KeyEntry(other_key(model_name, idx), "other", model_name, idx, "engine")
             )
 
 

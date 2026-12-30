@@ -51,8 +51,9 @@ HELD_BY_FIELD: dict[str, frozenset[str]] = {
 #: ANDES's active power limits of a unit that was given none, per unit of the system base.
 NO_PMAX_PU = 999.0
 NO_PMIN_PU = -1.0
+#: The frequency of a system that says none, which is also ANDES's.
+DEFAULT_FREQ_HZ = 60.0
 _MACHINE_VALUES = ("ra", "xd1", "xd2", "Sn", "Vn")
-_CONSTANT_POWER = [0.0, 0.0, 1.0]
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,7 @@ class Network:
     #: The machine of each unit by the unit's key.
     machines: Mapping[str, DeviceRecord]
     references: frozenset[int]
+    freq_hz: float
 
 
 def network_of(document: CaseDocument) -> Network:
@@ -82,6 +84,7 @@ def network_of(document: CaseDocument) -> Network:
         angle={bus.number: bus.angle_deg for bus in document.buses},
         machines=machines,
         references=frozenset(bus.number for bus in document.buses if bus.type == "ref"),
+        freq_hz=document.freq_hz or DEFAULT_FREQ_HZ,
     )
 
 
@@ -139,6 +142,7 @@ def params_of(record: Record, net: Network, model: str | None = None) -> tuple[s
             "Sn": net.base_mva,
             "Vn1": net.vn.get(record.from_bus),
             "Vn2": net.vn.get(record.to_bus),
+            "fn": net.freq_hz,
             "trans": 0,
         } | record.more
         own = _own_base(params, net, record.from_bus, "Vn1")
@@ -158,7 +162,12 @@ def params_of(record: Record, net: Network, model: str | None = None) -> tuple[s
             }
             | record.more
         )
-    params = {"bus": record.bus, "Sn": net.base_mva, "Vn": net.vn.get(record.bus)} | record.more
+    params = {
+        "bus": record.bus,
+        "Sn": net.base_mva,
+        "Vn": net.vn.get(record.bus),
+        "fn": net.freq_hz,
+    } | record.more
     own = _own_base(params, net, record.bus, "Vn")
     return "Shunt", _given(
         params
@@ -187,6 +196,7 @@ def _transformer_params(record: TransformerRecord, net: Network) -> Params:
         "Sn": record.rate_mva or net.base_mva,
         "Vn1": vn_from,
         "Vn2": vn_to,
+        "fn": net.freq_hz,
         "tap": (record.tap if record.tap is not None else 1.0) / _ratio(record, vn_from, vn_to, net),
         "phi": None if record.shift_deg is None else math.radians(record.shift_deg),
         "trans": 1,
@@ -248,13 +258,6 @@ def _power_at_voltage(record: LoadRecord, net: Network) -> tuple[float, float]:
     """What a load draws at the voltage the case gives its bus."""
     p, q = _parts(record, net.v.get(record.bus) or 1.0)
     return (record.p_mw or 0.0) * sum(p), (record.q_mvar or 0.0) * sum(q)
-
-
-def varies_with_voltage(record: LoadRecord) -> bool:
-    """Whether a load is anything but constant power."""
-    return record.zip is not None and (
-        record.zip.p != _CONSTANT_POWER or record.zip.q != _CONSTANT_POWER
-    )
 
 
 def shares_of(record: LoadRecord, net: Network) -> Params:
@@ -320,9 +323,7 @@ def record_of(
             bus=params["bus"],
             id=ident,
             name=name,
-            zip=before.zip
-            if isinstance(before, LoadRecord)
-            else ZipFractions(p=[0.0, 0.0, 1.0], q=[0.0, 0.0, 1.0]),
+            zip=before.zip if isinstance(before, LoadRecord) else None,
             more=more | _apart(params, {"Vn": net.vn.get(params["bus"])}),
             in_service=in_service,
         )
@@ -335,7 +336,9 @@ def record_of(
         name=name,
         g_mw=_times(params.get("g"), net.base_mva / own),
         b_mvar=_times(params.get("b"), net.base_mva / own),
-        more=more | _apart(params, {"Sn": net.base_mva, "Vn": net.vn.get(params["bus"])}),
+        more=more | _apart(
+            params, {"Sn": net.base_mva, "Vn": net.vn.get(params["bus"]), "fn": net.freq_hz}
+        ),
         in_service=in_service,
     )
 
@@ -403,6 +406,7 @@ def _branch_record(
             "Sn": net.base_mva,
             "Vn1": net.vn.get(params["bus1"]),
             "Vn2": net.vn.get(params["bus2"]),
+            "fn": net.freq_hz,
         }
         return LineRecord(
             **common,
@@ -420,7 +424,9 @@ def _branch_record(
         vn_from_kv=params.get("Vn1"),
         vn_to_kv=params.get("Vn2"),
         shift_deg=math.degrees(params.get("phi") or 0.0),
-        more=more | ({} if params.get("trans") else {"trans": 0}),
+        more=more
+        | _apart(params, {"fn": net.freq_hz})
+        | ({} if params.get("trans") else {"trans": 0}),
     )
     tap = params.get("tap")
     ratio = _ratio(record, record.vn_from_kv, record.vn_to_kv, net)
@@ -516,8 +522,13 @@ def with_power(
 ) -> LoadRecord:
     """``load`` drawing ``p0`` and ``q0``, per unit of the system, at the voltage of its bus.
 
-    ``shares`` are the parts of a ``ZIP`` device, in percent; without them the load keeps its.
+    ``shares`` are the parts of a ``ZIP`` device, in percent; without them the load keeps its,
+    or stays one the case does not say that of.
     """
+    if shares is None and load.zip is None:
+        return load.model_copy(
+            update={"p_mw": _times(p0, net.base_mva), "q_mvar": _times(q0, net.base_mva)}
+        )
     voltage = net.v.get(load.bus) or 1.0
     shares = shares if shares is not None else shares_of(load, net)
     power: list[float | None] = []
@@ -597,6 +608,23 @@ def with_operation(record: GeneratorRecord, given: Mapping[str, float | None]) -
     return record.model_copy(update={"op": op if said else None})
 
 
+def operation_of(record: GeneratorRecord) -> dict[str, float]:
+    """The cost and the ramps of a unit by the API's names, those it has.
+
+    A cost in pieces, or of a higher degree, has no three coefficients to show.
+    """
+    op = record.op
+    if op is None:
+        return {}
+    held: dict[str, float | None] = {name: getattr(op, field) for name, field in _OP_FIELDS.items()}
+    if (cost := op.cost) is not None:
+        held |= {name: getattr(cost, field) for name, field in _COST_FIELDS.items()}
+        terms = cost.coefficients or []
+        if cost.kind == "polynomial" and 0 < len(terms) <= len(_COSTS):
+            held |= dict(zip(_COSTS[-len(terms) :], terms, strict=True))
+    return {name: value for name, value in held.items() if value is not None}
+
+
 #: A bus of the params as its number, from what the caller knows it by.
 NumberOf = Callable[[Any], int]
 
@@ -607,12 +635,12 @@ __all__ = [
     "Record",
     "network_of",
     "on_unit_base",
+    "operation_of",
     "params_of",
     "record_of",
     "shares_of",
     "source_of",
     "split_at_one_pu",
-    "varies_with_voltage",
     "with_operation",
     "with_power",
 ]

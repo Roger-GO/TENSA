@@ -1,24 +1,15 @@
-"""The edits a session makes to its System before setup, kept so they can be replayed.
+"""The edits a session makes to its case, kept so they can be replayed.
 
-ANDES has no call that takes a device off a System and none that takes a change
-back, so ``Wrapper`` keeps what it did instead: every element added, every
-parameter changed and every element deleted since the case was loaded, in order.
-The System a session holds before ``setup()`` is the case file (or an empty
-System) with that log applied. That one rule is what the rest follows from:
+``Wrapper`` keeps every element added, every parameter changed and every element deleted since
+the case was loaded, in order. The open case is the document the file gave (or an empty one)
+with that log applied, which ``tensa.engines.language.held`` does, and the System of ANDES is
+built from it. That one rule is what the rest follows from:
 
-- taking the last edit back is building the System again from the log without it,
-  whatever kind of edit it was, and putting it back is building it with it;
-- deleting an element the case file brought is one more entry, replayed like the
-  others, so the file is never written and the delete can be taken back;
-- a blank session's reload replays the whole log, edits and deletes included.
-
-**Removing a device** (:func:`remove_device`) is the one step ANDES has nothing
-for. Before ``setup()`` a device is one entry in each of its model's parameter
-lists, one position in the model's ``uid`` map and one line in its group's
-registry, so removing it is taking those out and numbering what is left again.
-Contract 14 in ``server/ANDES_VERSIONS.md`` says what that rests on, and
-``tests/integration/test_edit_log.py`` compares the result, on the bundled
-cases, with a System that was read from a file that never had the device.
+- taking the last edit back is the case with the log up to it, whatever kind of edit it was,
+  and putting it back is the case with it;
+- deleting an element the case file brought is one more entry, replayed like the others, so
+  the file is never written and the delete can be taken back. ANDES has no call that takes a
+  device off a System, and none is needed.
 
 **What depends on a device** (:func:`referrers`, :func:`dependents`) is read from
 the models' own declarations, the way ``Wrapper._native_references`` reads them:
@@ -37,19 +28,11 @@ is warned about them rather than asked to delete them one by one.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from tensa.core.disturbance import DisturbanceSpec, FaultSpec
-from tensa.core.unit_data import (
-    UNIT_MODELS,
-    UnitKey,
-    checked_unit_params,
-    with_unit_params,
-    without_unit_params,
-)
-from tensa.engines.case_facts import GeneratorOpFact
 
 # A device, as the model that holds it and its idx.
 DeviceRef = tuple[str, int | str]
@@ -95,10 +78,16 @@ _NOT_REFERENCES: frozenset[tuple[str, str]] = frozenset(
 
 @dataclass(frozen=True)
 class AddOp:
-    """One device added: the params ``System.add`` was given, idx included."""
+    """One device added: the params ``System.add`` was given, idx included.
+
+    ``key`` is the key the element was given, and ``number`` the number of a bus, so that the
+    log applied again gives every element the name it had.
+    """
 
     model: str
     params: dict[str, Any]
+    key: str | None = None
+    number: int | None = None
 
 
 @dataclass(frozen=True)
@@ -187,103 +176,6 @@ def write_value(param: Any, position: int, value: Any) -> None:
     param.v[position] = convert(value) if callable(convert) else value
 
 
-def apply_op(ss: Any, op: Op) -> None:
-    """Do to ``ss`` what ``op`` records. ``ss`` must not be set up."""
-    if isinstance(op, AddOp):
-        # A copy: ANDES takes ``idx`` out of the dict it is given.
-        ss.add(op.model, without_unit_params(op.model, op.params))
-    elif isinstance(op, EditOp):
-        model_obj = ss.models[op.model]
-        position = device_position(model_obj, op.idx)
-        if position is None:
-            raise KeyError(f"no {op.model} with idx={op.idx!r}")
-        for name, value in without_unit_params(op.model, op.params).items():
-            write_value(getattr(model_obj, name), position, value)
-    else:
-        for model, idx in op.devices:
-            remove_device(ss, model, idx)
-
-
-def units_after(
-    file: Mapping[UnitKey, GeneratorOpFact], ops: Iterable[Op]
-) -> dict[UnitKey, GeneratorOpFact]:
-    """The costs and ramp rates of the case's units (``tensa.core.unit_data``) with the log
-    applied, which :func:`apply_op` leaves out of the System.
-
-    A unit added under the idx of one that was deleted is another unit, and starts with what
-    the add gave it.
-    """
-    units = dict(file)
-    for op in ops:
-        if isinstance(op, DeleteOp):
-            for model, idx in op.devices:
-                units.pop((model, str(idx)), None)
-            continue
-        if op.model not in UNIT_MODELS:
-            continue
-        given = checked_unit_params(op.model, op.params)
-        if isinstance(op, AddOp):
-            key, before = (op.model, str(op.params.get("idx"))), None
-        else:
-            key = (op.model, str(op.idx))
-            before = units.get(key)
-        after = with_unit_params(before, given)
-        units.pop(key, None)
-        if after is not None:
-            units[key] = after
-    return units
-
-
-def ops_to_dicts(ops: Iterable[Op]) -> list[dict[str, Any]]:
-    """The log as plain dicts, for another process to replay.
-
-    The pending disturbances a delete dropped are left out: they are not part
-    of what a replay builds.
-    """
-    out: list[dict[str, Any]] = []
-    for op in ops:
-        if isinstance(op, AddOp):
-            out.append({"op": "add", "model": op.model, "params": dict(op.params)})
-        elif isinstance(op, EditOp):
-            out.append(
-                {"op": "edit", "model": op.model, "idx": op.idx, "params": dict(op.params)}
-            )
-        else:
-            out.append(
-                {
-                    "op": "delete",
-                    "model": op.model,
-                    "idx": op.idx,
-                    "devices": [[model, idx] for model, idx in op.devices],
-                }
-            )
-    return out
-
-
-def ops_from_dicts(rows: Iterable[Mapping[str, Any]]) -> list[Op]:
-    """The log :func:`ops_to_dicts` wrote."""
-    ops: list[Op] = []
-    for row in rows:
-        kind = row.get("op")
-        if kind == "add":
-            ops.append(AddOp(model=str(row["model"]), params=dict(row["params"])))
-        elif kind == "edit":
-            ops.append(
-                EditOp(model=str(row["model"]), idx=row["idx"], params=dict(row["params"]))
-            )
-        elif kind == "delete":
-            ops.append(
-                DeleteOp(
-                    model=str(row["model"]),
-                    idx=row["idx"],
-                    devices=tuple((str(model), idx) for model, idx in row["devices"]),
-                )
-            )
-        else:
-            raise ValueError(f"unknown edit {kind!r}")
-    return ops
-
-
 # ----- devices -----
 
 
@@ -317,59 +209,6 @@ def held_idx(model_obj: Any, idx: int | str) -> int | str | None:
 def is_event(ss: Any, model: str) -> bool:
     """Whether ``model`` is one of the disturbances of a run (``Fault``, ``Toggle``, ``Alter``)."""
     return getattr(ss.models.get(model), "group", None) == EVENT_GROUP
-
-
-def remove_device(ss: Any, model: str, idx: int | str) -> None:
-    """Take one device off a System that has not been set up.
-
-    Every param of the model loses the device's entry, the model and its group
-    number what is left again, and a correction ANDES had noted for the device
-    is forgotten with it. Params that copy another model's values (``ExtParam``)
-    hold nothing before ``setup()`` unless a parser linked them early, as the
-    PSS/E dynamic file's does; whatever they hold is cut the same way, and
-    ``setup()`` fills them afresh.
-
-    Raises ``KeyError`` when the model holds no such device, and
-    ``RuntimeError`` on a System that is set up: its arrays have addresses by
-    then, and nothing here moves those.
-    """
-    if getattr(ss, "is_setup", False):
-        raise RuntimeError("a device cannot be removed once the System is set up")
-    model_obj = ss.models[model]
-    position = device_position(model_obj, idx)
-    if position is None:
-        raise KeyError(f"no {model} with idx={idx!r}")
-    held = model_obj.idx.v[position]
-    count = model_obj.n
-
-    for param in model_obj.params.values():
-        for attr in ("v", "vin", "pu_coeff"):
-            values: Any = getattr(param, attr, None)
-            if isinstance(values, list):
-                if len(values) == count:
-                    del values[position]
-            elif getattr(values, "ndim", 0) >= 1 and len(values) == count:
-                import numpy as np
-
-                setattr(param, attr, np.delete(values, position, axis=0))
-
-    model_obj.n = count - 1
-    _renumber(model_obj.uid, model_obj.idx.v)
-    for noted in model_obj._param_corrections.values():  # noqa: SLF001 - contract 14
-        while held in noted:
-            noted.remove(held)
-
-    group = ss.groups[model_obj.group]
-    registry = group._idx2model  # noqa: SLF001 - contract 14
-    del registry[held]
-    _renumber(group.uid, registry)
-
-
-def _renumber(uid: dict[Any, int], order: Iterable[Any]) -> None:
-    """Make ``uid`` map each idx in ``order`` to its position, in place."""
-    uid.clear()
-    for position, idx in enumerate(order):
-        uid[idx] = position
 
 
 # ----- references -----

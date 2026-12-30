@@ -121,6 +121,8 @@ PUBLIC_METHODS: tuple[str, ...] = (
     "list_snapshots",
     "list_timeseries",
     "load_case",
+    # Added with the case document as the open case (design/multiengine/hub.md).
+    "load_document",
     "model_doc",
     "operating_point",
     "redo_clone_edit",
@@ -164,7 +166,8 @@ REACHED_BY_OTHERS: tuple[str, ...] = (
     "_build_system",
     "_clone_mgr",
     "_ensure_setup",
-    "_load_system",
+    "_held_after",
+    "_system_of",
     "_require_loaded",
 )
 

@@ -520,13 +520,15 @@ function useCommandSets(): CommandSets {
         id: 'workspace.save-system',
         label: 'Save system as…',
         description:
-          'Writes the whole system to a new file in the workspace, in a format the engine writes (xlsx, raw, MATPOWER m or json), and leaves the case you opened as it is. To keep controller parameter edits in the format of the case, use Save parameter edits as case.',
+          'Writes the whole system to a new file in the workspace, as a TENSA workbook (Excel) or in another format, and leaves the case you opened as it is. To keep controller parameter edits in the format of the case, use Save parameter edits as case.',
         group: 'workspace',
         keywords: [
           'save',
           'save as',
           'export',
           'xlsx',
+          'excel',
+          'workbook',
           'raw',
           'matpower',
           'json',

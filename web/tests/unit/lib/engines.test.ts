@@ -295,12 +295,12 @@ describe('engineDisturbanceKinds', () => {
 });
 
 describe('engineSaveFormats', () => {
-  it('answers all four in SAVE_FORMATS order, whatever order the capability lists them in', () => {
+  it('answers all of them in SAVE_FORMATS order, whatever order the capability lists them in', () => {
     const engines: EngineList = {
-      engines: [makeEngineWriting('andes', ['json', 'matpower', 'psse-raw', 'xlsx'])],
+      engines: [makeEngineWriting('andes', ['json', 'matpower', 'psse-raw', 'xlsx', 'tensa'])],
     };
     expect(engineSaveFormats(engines, 'andes')).toEqual(SAVE_FORMATS);
-    expect(engineSaveFormats(engines, 'andes')).toEqual(['xlsx', 'raw', 'm', 'json']);
+    expect(engineSaveFormats(engines, 'andes')).toEqual(['tensa', 'xlsx', 'raw', 'm', 'json']);
   });
 
   it('answers no m for an engine that does not write matpower', () => {
@@ -325,15 +325,15 @@ describe('engineSaveFormats', () => {
   });
 
   it('answers the three every server has when the list is null or undefined', () => {
-    expect(engineSaveFormats(null, 'andes')).toEqual(['xlsx', 'raw', 'json']);
-    expect(engineSaveFormats(undefined, 'andes')).toEqual(['xlsx', 'raw', 'json']);
+    expect(engineSaveFormats(null, 'andes')).toEqual(['tensa', 'xlsx', 'raw', 'json']);
+    expect(engineSaveFormats(undefined, 'andes')).toEqual(['tensa', 'xlsx', 'raw', 'json']);
   });
 
   it('answers the three when the list has no entry for the engine', () => {
     const engines: EngineList = {
       engines: [makeEngineWriting('sienna', ['matpower'])],
     };
-    expect(engineSaveFormats(engines, 'andes')).toEqual(['xlsx', 'raw', 'json']);
+    expect(engineSaveFormats(engines, 'andes')).toEqual(['tensa', 'xlsx', 'raw', 'json']);
   });
 
   it("answers the default engine's formats for a null engine", () => {
@@ -351,6 +351,6 @@ describe('engineSaveFormats', () => {
     const entry = makeEngineWriting('andes', ['matpower']) as unknown as Record<string, unknown>;
     delete entry.formats;
     const engines = { engines: [entry] } as unknown as EngineList;
-    expect(engineSaveFormats(engines, 'andes')).toEqual(['xlsx', 'raw', 'json']);
+    expect(engineSaveFormats(engines, 'andes')).toEqual(['tensa', 'xlsx', 'raw', 'json']);
   });
 });

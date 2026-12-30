@@ -76,8 +76,7 @@ def test_matpower_costs_limits_and_setup_invariance(tmp_path: Path) -> None:
 
 def test_an_edited_limit_wins_over_the_matpower_file(tmp_path: Path) -> None:
     wrapper = _wrapper(tmp_path, "matpower/case14.m")
-    system = wrapper._require_loaded()  # noqa: SLF001
-    system.PV.pmin.v[0] = -0.37
+    wrapper.edit_element("PV", wrapper.held.handles["gen:2-1"][1], {"pmin": -0.37})
     record = next(
         item for item in build_case_document(wrapper).generators if item.key == "gen:2-1"
     )

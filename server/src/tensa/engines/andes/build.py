@@ -22,8 +22,8 @@ from tensa.engines.andes.elements import (
     params_of,
     record_of,
     shares_of,
-    varies_with_voltage,
 )
+from tensa.engines.andes.events import EVENT_KINDS, SECOND, EventDevice, event_devices
 from tensa.engines.case_doc import CaseDocument, DeviceRecord, system_base
 from tensa.engines.language import kinds, kinds_in
 
@@ -120,7 +120,7 @@ def device_records(
     records: list[DeviceRecord] = []
     loose: list[str] = []
     for name, model in ss.models.items():
-        if not model.n or name in NETWORK_KINDS or name in _ABOUT_THE_FILE:
+        if not model.n or name in NETWORK_KINDS or name in _ABOUT_THE_FILE or name in EVENT_KINDS:
             continue
         for position, idx in enumerate(model.idx.v):
             refs: dict[str, str | list[str]] = {}
@@ -193,6 +193,9 @@ def build_system(
         built.handles[key] = (model, idx)
         return idx
 
+    # What is rated at a frequency and says none is rated at the system's.
+    rated = {"fn": float(ss.config.freq)}
+
     def add(model: str, idx: int | str, name: str | None, on: bool, params: dict[str, Any]) -> None:
         ss.add(
             model,
@@ -200,6 +203,7 @@ def build_system(
                 "idx": idx,
                 "name": name if name is not None else str(idx),
                 "u": int(on),
+                **(rated if "fn" in kinds()[model]["params"] else {}),
                 **{own: value for own, value in params.items() if value is not None},
             },
         )
@@ -227,7 +231,7 @@ def build_system(
         add_record(generator)
     for load in document.loads:
         idx = add_record(load)
-        if varies_with_voltage(load):
+        if load.zip is not None:
             split = f"{load.key}/zip"
             add("ZIP", handle(split, "ZIP"), None, True, {"pq": idx, **shares_of(load, net)})
     for shunt in document.shunts:
@@ -255,7 +259,49 @@ def build_system(
         has = ss.models[model].params
         params = {own: _for_andes(value) for own, value in record.params.items() if own in has}
         add(model, built.handles[record.key][1], record.name, record.in_service, params | refs)
+
+    for number, (event, acting) in enumerate(
+        zip(document.events, event_devices(document, built.handles), strict=True), start=1
+    ):
+        key = str(event.get("key") or f"event:{number}")
+        if acting.problem is not None:
+            built.left_out.append(f"{key}: {acting.problem}")
+        for at, (model, params) in enumerate(acting.devices):
+            idx = handle(key + SECOND * at, model)
+            add(model, idx, event.get("name"), event.get("in_service", True), params)
     return built
 
 
-__all__ = ["NETWORK_KINDS", "BuiltSystem", "build_system", "device_records", "with_the_rest"]
+def event_devices_of(ss: Any) -> list[EventDevice]:
+    """The ``Fault``, ``Toggle`` and ``Alter`` devices of a System, whether they act or not."""
+    found: list[EventDevice] = []
+    for kind in EVENT_KINDS:
+        model = ss.models[kind]
+        for position, idx in enumerate(model.idx.v[: model.n]):
+            params = {
+                own: value
+                for own in kinds()[kind]["params"]
+                if own in model.params and own not in ("u", "name")
+                and (value := _held(model.params[own], position)) is not None
+            }
+            name = str(_held(model.params["name"], position) or "")
+            found.append(
+                EventDevice(
+                    kind=kind,
+                    idx=idx,
+                    params=params,
+                    name=name if name and name != str(idx) else None,
+                    in_service=_held(model.params["u"], position) != 0,
+                )
+            )
+    return found
+
+
+__all__ = [
+    "NETWORK_KINDS",
+    "BuiltSystem",
+    "build_system",
+    "device_records",
+    "event_devices_of",
+    "with_the_rest",
+]

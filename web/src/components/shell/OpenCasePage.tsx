@@ -91,8 +91,8 @@ export function OpenCasePage() {
             className="text-muted-foreground flex flex-col items-center gap-2 px-3 py-6 text-center text-sm"
           >
             <p>
-              No case files in the workspace. Drop a .raw, .xlsx, .json or .m file on the window,
-              put one in the workspace folder, or add an example case.
+              No case files in the workspace. Drop a .xlsx, .raw, .m, .json or .veragrid file on the
+              window, put one in the workspace folder, or add an example case.
             </p>
             <button
               type="button"

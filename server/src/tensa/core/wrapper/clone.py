@@ -12,6 +12,7 @@ if TYPE_CHECKING:
 
     from tensa.core.clone_manager import CloneManager
     from tensa.core.wrapper import Wrapper
+    from tensa.engines.language.held import HeldCase
 
 
 class CloneMixin(WrapperBase):
@@ -97,8 +98,10 @@ class CloneMixin(WrapperBase):
             "redo_depth": result.redo_depth,
         }
 
-    def _bind_clone_system(self, ss: System) -> None:
+    def _bind_clone_system(self, ss: System, held: HeldCase) -> None:
         """Bind a clone-loaded ``System`` to this wrapper and commit ``setup()``.
+
+        ``held`` is the case as the clone's files have it.
 
         Used only by the clone manager's reload path. Mirrors the state reset
         ``load_case`` performs (clears disturbance / SE / replay caches keyed
@@ -110,6 +113,8 @@ class CloneMixin(WrapperBase):
         """
         self._ss = ss
         self._setup_failed = False
+        self._held = held
+        self._held_before.clear()
         self._edit_log = []
         self._redo_log = []
         self._disturbance_log = []

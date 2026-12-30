@@ -18,19 +18,14 @@ from tensa.core.disturbance import AlterSpec, FaultSpec, ToggleSpec
 from tensa.core.edit_log import (
     AddOp,
     DeleteOp,
-    DroppedDisturbance,
     EditOp,
     EditStep,
-    apply_op,
     dependents,
     device_position,
     held_idx,
     is_event,
-    ops_from_dicts,
-    ops_to_dicts,
     plain_idx,
     referrers,
-    remove_device,
     spec_targets,
     step_of,
 )
@@ -154,64 +149,6 @@ def test_plain_idx_turns_a_numpy_scalar_into_what_json_takes() -> None:
     assert plain_idx(2.0) == "2.0"
 
 
-def test_remove_device_takes_the_entry_out_of_every_list_and_numbers_the_rest() -> None:
-    ss = _system()
-    line = ss.models["Line"]
-    line._param_corrections[("r", "zero")].extend(["L1", "L2"])
-
-    remove_device(ss, "Line", "L1")
-
-    assert line.n == 1 and line.uid == {"L2": 0}
-    assert {name: param.v for name, param in line.params.items()} == {
-        "idx": ["L2"], "bus1": [2], "bus2": [3], "r": [0.02],
-    }
-    assert line._param_corrections[("r", "zero")] == ["L2"]
-    group = ss.groups["ACLine"]
-    assert list(group._idx2model) == ["L2"] and group.uid == {"L2": 0}
-    # The other models are as they were.
-    assert ss.models["Bus"].n == 3 and list(ss.groups["ACNode"]._idx2model) == [1, 2, 3]
-
-
-def test_remove_device_cuts_arrays_too_and_leaves_what_is_not_per_device() -> None:
-    """A param a parser linked early holds arrays, and one that holds nothing
-    yet (or a scalar) is not the device's to lose."""
-    ss = _system()
-    bus = ss.models["Bus"]
-    bus.params["ue"] = _Param(np.array([1.0, 0.0, 1.0]))
-    bus.params["ue"].vin = np.array([1.0, 0.0, 1.0])  # type: ignore[attr-defined]
-    bus.params["ue"].pu_coeff = np.array(1.0)  # type: ignore[attr-defined]
-    bus.params["late"] = _Param([])
-
-    remove_device(ss, "Bus", "2")
-
-    assert list(bus.params["ue"].v) == [1.0, 1.0]
-    assert list(bus.params["ue"].vin) == [1.0, 1.0]  # type: ignore[attr-defined]
-    assert bus.params["ue"].pu_coeff.ndim == 0  # type: ignore[attr-defined]
-    assert bus.params["late"].v == []
-    assert bus.Vn.v == [110.0, 20.0] and bus.uid == {1: 0, 3: 1}  # type: ignore[attr-defined]
-
-
-def test_remove_device_keeps_the_group_order_of_the_other_models() -> None:
-    ss = _System(
-        PV=_Model("StaticGen", idx=[2, 3]),
-        Slack=_Model("StaticGen", idx=[1]),
-    )
-    remove_device(ss, "PV", 2)
-    group = ss.groups["StaticGen"]
-    assert list(group._idx2model) == [3, 1] and group.uid == {3: 0, 1: 1}
-    assert group._idx2model[1] is ss.models["Slack"]
-
-
-def test_remove_device_refuses_a_missing_device_and_a_system_that_is_set_up() -> None:
-    ss = _system()
-    with pytest.raises(KeyError, match="no Bus with idx=9"):
-        remove_device(ss, "Bus", 9)
-    ss.is_setup = True
-    with pytest.raises(RuntimeError, match="set up"):
-        remove_device(ss, "Bus", 1)
-    assert ss.models["Bus"].n == 3
-
-
 # ---- references -------------------------------------------------------------
 
 
@@ -270,31 +207,6 @@ def test_a_pending_disturbance_targets_a_device_by_model_or_group_and_text() -> 
 # ---- the log ----------------------------------------------------------------
 
 
-def test_replaying_the_log_does_each_edit_in_turn() -> None:
-    ss = _system()
-    params = {"idx": "L3", "bus1": 1, "bus2": 3, "r": 0.03}
-    ops = [
-        AddOp("Line", params),
-        EditOp("Line", "L3", {"r": 0.5, "bus2": 2}),
-        DeleteOp("Line", "L1", devices=(("Toggle", "Toggle_1"), ("Line", "L1"))),
-    ]
-
-    for op in ops:
-        apply_op(ss, op)
-
-    line = ss.models["Line"]
-    assert line.idx.v == ["L2", "L3"] and line.r.v == [0.02, 0.5]  # type: ignore[attr-defined]
-    assert line.bus2.v == [3, 2]  # type: ignore[attr-defined]
-    assert ss.models["Toggle"].n == 0
-    # The log's own copy of the params is not the dict ANDES emptied.
-    assert params == {"idx": "L3", "bus1": 1, "bus2": 3, "r": 0.03}
-
-
-def test_replaying_an_edit_of_a_device_that_is_not_there_says_so() -> None:
-    with pytest.raises(KeyError, match="no Line with idx='L9'"):
-        apply_op(_system(), EditOp("Line", "L9", {"r": 0.5}))
-
-
 def test_each_entry_names_what_it_did() -> None:
     assert step_of(AddOp("Bus", {"idx": np.int64(4), "Vn": 110})) == EditStep(
         op="add", model="Bus", idx=4
@@ -305,29 +217,3 @@ def test_each_entry_names_what_it_did() -> None:
     assert step_of(
         DeleteOp("Bus", 2, devices=(("Line", "L1"), ("Line", "L2"), ("Bus", 2)))
     ) == EditStep(op="delete", model="Bus", idx=2, also=2)
-
-
-def test_the_log_crosses_a_pipe_as_plain_dicts_without_what_is_not_replayed() -> None:
-    dropped = DroppedDisturbance(position=0, spec=FaultSpec(bus_idx=2, tf=1.0, tc=1.1))
-    ops = [
-        AddOp("Bus", {"idx": 4, "Vn": 110.0}),
-        EditOp("Bus", 4, {"Vn": 230.0}),
-        DeleteOp("Bus", 2, devices=(("Line", "L1"), ("Bus", 2)), dropped=(dropped,)),
-    ]
-
-    rows = ops_to_dicts(ops)
-
-    assert rows == [
-        {"op": "add", "model": "Bus", "params": {"idx": 4, "Vn": 110.0}},
-        {"op": "edit", "model": "Bus", "idx": 4, "params": {"Vn": 230.0}},
-        {"op": "delete", "model": "Bus", "idx": 2, "devices": [["Line", "L1"], ["Bus", 2]]},
-    ]
-    back = ops_from_dicts(rows)
-    assert back[:2] == ops[:2]
-    assert back[2] == DeleteOp("Bus", 2, devices=(("Line", "L1"), ("Bus", 2)))
-    # Copies: a row edited afterwards does not reach the log it came from.
-    rows[0]["params"]["Vn"] = 0.0
-    assert ops[0].params["Vn"] == 110.0
-
-    with pytest.raises(ValueError, match="unknown edit 'rename'"):
-        ops_from_dicts([{"op": "rename"}])

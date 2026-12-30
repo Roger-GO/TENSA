@@ -228,7 +228,7 @@ def test_line_past_identity_branches_gets_ordinal_circuit() -> None:
 
 
 @pytest.mark.unit
-def test_bus_and_line_the_engine_added_get_engine_keys() -> None:
+def test_a_bus_and_lines_the_file_does_not_have_are_keyed_like_any_other() -> None:
     # ANDES turns a three-winding transformer into a star bus the file does
     # not number (9) and three lines to it.
     ss = _system(
@@ -244,15 +244,12 @@ def test_bus_and_line_the_engine_added_get_engine_keys() -> None:
     )
     identity = _identity(buses=(1, 2, 3))
     book = assign_andes_keys(ss, identity)
-    bus_entry = book.entry_of("engine:andes:Bus:9")
-    assert bus_entry is not None
-    assert bus_entry.bucket == "other"
-    assert bus_entry.source == "engine"
-    for idx in (101, 102, 103):
-        entry = book.entry_of(f"engine:andes:Line:{idx}")
-        assert entry is not None
-        assert entry.bucket == "other"
-        assert entry.source == "engine"
+    assert book.key_of("Bus", 9) == "bus:9"
+    assert [book.key_of("Line", idx) for idx in (101, 102, 103)] == [
+        "branch:1-9-1",
+        "branch:2-9-1",
+        "branch:3-9-1",
+    ]
     assert len(book.problems) == 1
     assert "three-winding" in book.problems[0]
     assert "1 bus(es) and 3 line(s)" in book.problems[0]
@@ -684,7 +681,7 @@ def test_device_with_nothing() -> None:
         COI=_model([1], group="Other"),
     )
     book = assign_andes_keys(ss, None)
-    entry = book.entry_of("engine:andes:COI:1")
+    entry = book.entry_of("coi:1")
     assert entry is not None
     assert entry.bucket == "other"
     assert entry.source == "engine"

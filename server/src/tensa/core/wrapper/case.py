@@ -7,38 +7,45 @@ import logging
 import os
 import tempfile
 import zipfile
-from collections.abc import Sequence
+from collections import deque
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
 
 from tensa.core.case_events import CaseEvent, events_in_case
 from tensa.core.codegen_cache import wait_for_background_warm
 from tensa.core.disturbance import DisturbanceSpec
-from tensa.core.dyr_columns import put_back_dyr_columns
 from tensa.core.dyr_writer import write_dyr
-from tensa.core.edit_log import Op, apply_op, step_of
+from tensa.core.edit_log import Op, step_of
 from tensa.core.errors import (
-    CaseLoadError,
     CaseSaveError,
     ElementValidationError,
     NoCaseLoadedError,
     SystemAlreadyLoadedError,
 )
-from tensa.core.line_base import put_back_line_base
-from tensa.core.rated_voltage import buses_without_rated_voltage
-from tensa.core.unit_data import UnitKey, read_units, write_units
-from tensa.core.wrapper.base import _sanitize_message
+from tensa.core.unit_data import write_units
+from tensa.core.wrapper.base import FileStamp, _sanitize_message
 from tensa.core.wrapper.disturbances import DisturbanceMixin
 from tensa.core.wrapper.results import TopologySnapshot
 from tensa.core.wrapper.topology import TopologyMixin
-from tensa.engines.angle_limits import AngleLimit, read_angle_limits, write_angle_limits
+from tensa.engines.angle_limits import write_angle_limits
+from tensa.engines.case_doc import CaseDocument
 
 if TYPE_CHECKING:
     from andes.system import System
 
     from tensa.core.wrapper import Wrapper
-    from tensa.engines.case_facts import GeneratorOpFact
-    from tensa.engines.identity import CaseIdentity
+    from tensa.engines.language.held import Handle, HeldCase
+
+#: The system a session starts from when it opens no file.
+EMPTY_CASE = CaseDocument(name="untitled", base_mva=100.0, freq_hz=60.0)
+
+
+def _without_vn(held: HeldCase) -> frozenset[int | str]:
+    """The buses the case gives no rated voltage, for which ANDES fills in its own."""
+    return frozenset(
+        held.handles[bus.key][1] for bus in held.document.buses if bus.vn_kv is None
+    )
 
 
 class CaseMixin(TopologyMixin, DisturbanceMixin):
@@ -59,312 +66,253 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         resolved_addfiles: list[Path] | None = (
             [Path(a) for a in addfiles] if addfiles else None
         )
-        ss = self._load_system(case_path, resolved_addfiles)
+        # A reload calls this with the paths the session already holds. While the files are
+        # as they were read, the case they gave is at hand, and so are the keys: they do not
+        # change within a session. Files that changed are read again, with fresh keys, since
+        # those read from the old content would be given to the new one's elements.
+        stamp = tuple(self._file_stamp(file) for file in (case_path, *(resolved_addfiles or [])))
+        if self._base is not None and self._read_from == stamp:
+            from tensa.engines.language.held import follow_keys
 
-        self._ss = ss
-        self._case_path = case_path
-        # The identity the keys are assigned from (``tensa.engines.identity``):
-        # read for the formats the reader knows, and never a reason to fail the
-        # load. A reload calls this with the path the session already holds and
-        # keeps the identity and the book, so the keys of a session do not
-        # change; another file, or this one changed on disk since, starts a
-        # fresh book (identifiers read from the old content would be assigned
-        # to the new one's elements).
-        stamp = self._case_stamp(case_path)
-        if self._keyed_case != stamp:
-            self._identity = self._read_identity(case_path)
-            from tensa.engines.keys import KeyBook
+            base = self._base
+            ss = self._system_of(base, case_path.parent)
+            follow_keys(self._key_book, base)
+        else:
+            from tensa.engines.open_file import read_case_file
 
-            self._key_book = KeyBook()
+            read = read_case_file(case_path, resolved_addfiles)
+            base = read.held
+            ss = self._system_of(base, case_path.parent, notify=True)
+            self._identity = read.identity
+            self._key_book = read.book
             self._key_notes_logged = 0
-            self._keyed_case = stamp
+            self._read_from = stamp
+        self._case_path = case_path
         self._addfiles = resolved_addfiles
-        self._buses_without_vn = buses_without_rated_voltage(ss, case_path)
+        self._start_from(ss, base)
+        # Every note of the keys is said once, here where the case is read.
+        self.keys()
+        return self._topology_snapshot_locked()
+
+    def load_document(
+        self,
+        document: CaseDocument,
+        handles: Mapping[str, Handle] | None = None,
+        folder: Path | None = None,
+    ) -> TopologySnapshot:
+        """Open a case that is a document already. ``folder`` has the data files it names."""
+        from tensa.engines.language.held import book_of, open_case
+
+        base = open_case(document, handles)
+        ss = self._system_of(base, folder, notify=True)
+        self._identity = None
+        self._key_book = book_of(base)
+        self._key_notes_logged = 0
+        self._read_from = None
+        self._case_path = None
+        self._addfiles = None
+        self._start_from(ss, base)
+        return self._topology_snapshot_locked()
+
+    def _start_from(self, ss: System, base: HeldCase) -> None:
+        """Make ``base``, and ``ss`` which was built from it, the open case with no edits.
+
+        What was made on the System before is gone with it: the edits, the disturbances (a
+        caller that keeps them over a reload reads ``list_disturbances()`` before it and calls
+        ``replay_disturbances()`` after) and the measurements of a state estimation, which go
+        by the devices of that System.
+        """
+        self._ss = ss
+        self._base = base
+        self._held = base
+        self._held_before.clear()
+        self._buses_without_vn = _without_vn(base)
         self._case_events = events_in_case(ss)
         self._setup_failed = False
-        # Loading from a real case file makes that file the base again: the
-        # edits recorded against the prior System are gone with it.
         self._edit_log = []
         self._redo_log = []
-        self._file_units = self._read_file_units(case_path)
-        self._file_angles = self._read_file_angles(case_path)
-        # Disturbances added against the prior System reference are gone —
-        # the new System has none. Callers that need to keep them across a
-        # reload must capture them via ``list_disturbances()`` BEFORE
-        # ``reload_case`` and then ``replay_disturbances()`` AFTER.
         self._disturbance_log = []
         self._client_events = []
         self._restored_events = []
-        # SE measurements (Unit 13) are scoped to the previous System's
-        # device idxes; load/reload invalidates them. The user must
-        # call /se/measurements/generate again on the new System.
         self._se_measurements = None
-        return self._topology_snapshot_locked()
 
     @staticmethod
-    def _case_stamp(case_path: Path) -> tuple[Path, int, int]:
-        """What tells one content of a case file from another: its path, its
-        modification time in nanoseconds and its size. A file that cannot be
-        read for them (it is about to fail the load anyway) stamps as -1, -1."""
+    def _file_stamp(path: Path) -> FileStamp:
+        """What tells one content of a file from another: its path, its modification time in
+        nanoseconds and its size. A file that cannot be read for them (it is about to fail
+        the load anyway) stamps as -1, -1."""
         try:
-            stat = case_path.stat()
+            stat = path.stat()
         except OSError:
-            return (case_path, -1, -1)
-        return (case_path, stat.st_mtime_ns, stat.st_size)
+            return (path, -1, -1)
+        return (path, stat.st_mtime_ns, stat.st_size)
 
-    @staticmethod
-    def _read_identity(case_path: Path) -> CaseIdentity | None:
-        """The identity of ``case_path``, or ``None`` when it cannot be read.
-
-        Only ``.raw`` and ``.m`` files have an identity reader; anything else
-        (xlsx, json, dyr) keys its elements by order. A failure of the reader
-        is a warning, never a failed load.
-        """
-        import logging
-
-        from tensa.engines.identity import read_identity
-
-        if case_path.suffix.lower() not in (".raw", ".m"):
-            return None
-        try:
-            return read_identity(case_path)
-        except Exception as exc:  # noqa: BLE001 - never fail a load over keys
-            logging.getLogger("tensa.notice").warning(
-                "keys: the identity of %s could not be read (%s); "
-                "keys are assigned by order",
-                case_path.name,
-                exc,
-            )
-            return None
-
-    def _read_file_units(self, case_path: Path) -> dict[UnitKey, GeneratorOpFact]:
-        """What the file says of its generators' costs and ramps, by the element of each.
-
-        A ``.m`` file has it in its own columns, and an ``.xlsx`` or ``.json`` that TENSA
-        saved on a sheet of its own (``tensa.core.unit_data``).
-
-        Read while the System is the file and nothing else, when the keys of its
-        generators are those of the file's rows. A file whose data cannot be read is a
-        warning, never a failed load.
-        """
-        from tensa.engines.case_facts import CaseFactsError, read_case_facts
-        from tensa.engines.keys import generator_key
-
-        try:
-            if case_path.suffix.lower() != ".m":
-                return read_units(case_path)
-            facts = read_case_facts(case_path)
-        except (OSError, ValueError, CaseFactsError) as exc:
-            logging.getLogger("tensa.notice").warning(
-                "the generation costs in %s could not be read: %s", case_path.name, exc
-            )
-            return {}
-        book = self.keys()
-        entries = (
-            (book.entry_of(generator_key(fact.bus, fact.gen_id)), fact)
-            for fact in facts.generator_ops
-        )
-        return {(entry.model, str(entry.idx)): fact for entry, fact in entries if entry}
-
-    def _read_file_angles(self, case_path: Path) -> dict[str, AngleLimit]:
-        """The limits the file has of the angle across its branches, by the idx of each."""
-        from tensa.engines.case_facts import CaseFactsError, read_case_facts
-        from tensa.engines.keys import branch_key
-
-        try:
-            if case_path.suffix.lower() != ".m":
-                return read_angle_limits(case_path)
-            facts = read_case_facts(case_path)
-        except (OSError, ValueError, CaseFactsError) as exc:
-            logging.getLogger("tensa.notice").warning(
-                "the angle limits in %s could not be read: %s", case_path.name, exc
-            )
-            return {}
-        if not facts.angle_limits:
-            return {}
-        book = self.keys()
-        entries = (
-            (book.entry_of(branch_key(*branch)), limit)
-            for branch, limit in facts.angle_limits.items()
-        )
-        return {str(entry.idx): limit for entry, limit in entries if entry}
-
-    @staticmethod
-    def _load_system(
-        case_path: Path, addfiles: list[Path] | None, *, notify: bool = True
+    def _system_of(
+        self, held: HeldCase, folder: Path | None = None, *, notify: bool = False
     ) -> System:
-        """Read a case into a new System, before ``setup()``.
+        """A new System, before ``setup()``, with what ANDES has a model for in ``held``.
 
-        Touches nothing on the wrapper, so a caller can build a System and
-        decide afterwards whether to keep it. Raises ``CaseLoadError``.
-
-        The values of the ``.dyr`` records ANDES reads in an order other than
-        PSS/E's are put back (``tensa.core.dyr_columns``); with ``notify``
-        each correction is said on ``tensa.notice``. So is the base of the lines
-        of a file that is not on 100 MVA (``tensa.core.line_base``).
+        ``folder`` is where the data files the case names are: that of the case file, or the
+        workspace. Touches nothing on the wrapper, so a caller can build a System and decide
+        afterwards whether to keep it.
         """
-        import andes  # heavy import — kept lazy
-
-        if not case_path.exists():
-            raise CaseLoadError(str(case_path), "file does not exist")
-
-        # A 0-byte file (e.g. a save that was interrupted before the atomic
-        # write landed) is not a valid case; ANDES would raise a cryptic
-        # "File is not a zip file". Catch it early with an actionable message.
-        with contextlib.suppress(OSError):
-            if case_path.stat().st_size == 0:
-                raise CaseLoadError(
-                    str(case_path),
-                    "the file is empty or corrupt — re-save the case "
-                    "(an interrupted save can leave a 0-byte file)",
-                )
+        from tensa.engines.andes.build import build_system
 
         # Building the System is what makes ANDES generate code it lacks, so wait for
         # the server's background generation instead of running a second one.
         wait_for_background_warm()
-        try:
-            ss = andes.load(
-                str(case_path),
-                addfile=[str(a) for a in addfiles] if addfiles else None,
-                setup=False,
-                no_output=True,
-                default_config=True,
-            )
-        except CaseLoadError:
-            raise
-        except Exception as exc:  # noqa: BLE001 — wrap and re-raise
-            detail = str(exc)
-            if "not a zip" in detail.lower() or "badzipfile" in detail.lower():
-                detail = (
-                    "the file is empty or corrupt — re-save the case "
-                    "(an interrupted save can leave a 0-byte/invalid file)"
-                )
-            raise CaseLoadError(str(case_path), detail) from exc
-
-        if ss is None:
-            raise CaseLoadError(str(case_path), "andes.load returned None")
-        put_back_line_base(ss, case_path, notify=notify)
-        put_back_dyr_columns(ss, addfiles, notify=notify)
-        return ss
+        if folder is None:
+            folder = self._case_path.parent if self._case_path is not None else self._workspace
+        built = build_system(held.document, held.handles, None if folder is None else str(folder))
+        if notify:
+            log = logging.getLogger("tensa.notice")
+            for text in built.left_out:
+                log.warning("not in the runs of ANDES: %s", text)
+        return built.system
 
     def reload_case(self) -> TopologySnapshot:
-        """Re-load the current case to return to pre-setup state.
+        """The current case again, in its state before ``setup()``.
 
-        Honest about cost: this calls ``andes.load(setup=False)`` again — full
-        re-parse. ANDES has no public mechanism to skip the parse and only
-        revert ``is_setup``; ``System.reset()`` always re-calls setup, and
-        ``System.reload()`` always re-parses.
+        A case file's reload is the file again: the edits made since it was loaded
+        (``self._edit_log``) are gone with the System they were made on. A session that was
+        started blank has no file, so its reload is what was built in it.
 
-        A case file's reload is the file again: the edits made since it was
-        loaded (``self._edit_log``) are gone with the System they were made on.
-
-        Blank-session reload (no underlying case file): re-create
-        ``andes.System()`` and replay every entry recorded in
-        ``self._edit_log``, since the log is all a blank session has. Failed
-        replays leave the wrapper in a partial state and raise
-        ``ElementValidationError`` — caller can retry ``create_blank()`` to
-        start over.
-
-        Either way the committed disturbances are gone: the new System has
-        none, so the log of them is emptied with it.
-        """
-        if self._case_path is None:
-            if not self._edit_log:
-                raise NoCaseLoadedError(
-                    "no case has been loaded; call load_case() or create_blank() first"
-                )
-            return self._reload_blank_locked()
-        return self.load_case(
-            self._case_path,
-            addfiles=[str(a) for a in self._addfiles] if self._addfiles else None,
-        )
-
-    def _reload_blank_locked(self) -> TopologySnapshot:
-        """Re-create the blank System and replay every recorded edit."""
-        log = logging.getLogger("tensa.wrapper.replay")
-        wait_for_background_warm()
-        ss = self._empty_system()
-        replay = list(self._edit_log)  # snapshot — replays may mutate
-        self._ss = ss
-        self._setup_failed = False
-        self._edit_log = []
-        # As ``load_case`` does for a case file: the disturbances committed on
-        # the prior System are not on this one. Left in the log, the next
-        # delete, undo or redo would add them to the System it builds.
-        self._disturbance_log = []
-        self._client_events = []
-        self._restored_events = []
-        self._se_measurements = None
-        for op in replay:
-            try:
-                apply_op(ss, op)
-            except Exception as exc:  # noqa: BLE001
-                log.warning(
-                    "replay rejected by ANDES on model=%r: %s",
-                    op.model,
-                    _sanitize_message(str(exc)),
-                )
-                raise ElementValidationError(
-                    f"replay failed at model {op.model!r}: "
-                    f"{_sanitize_message(str(exc))}"
-                ) from exc
-            self._edit_log.append(op)
-        return self._topology_snapshot_locked()
-
-    def _build_system(self, ops: Sequence[Op]) -> System:
-        """A new pre-setup System: the case file, or an empty one, with ``ops`` applied.
-
-        Touches nothing on the wrapper. A caller builds the System it wants
-        and swaps it in with ``_adopt_system`` once that worked, so a failure
-        here leaves the session as it was. Raises ``ElementValidationError``
-        naming the entry that could not be replayed.
+        Either way the committed disturbances are gone: the new System has none, so the log
+        of them is emptied with it.
         """
         if self._case_path is not None:
-            # The load said what it put back of the file when it was first read.
-            ss = self._load_system(self._case_path, self._addfiles, notify=False)
+            return self.load_case(
+                self._case_path,
+                addfiles=[str(a) for a in self._addfiles] if self._addfiles else None,
+            )
+        if self._base is None or self._held is None:
+            raise NoCaseLoadedError(
+                "no case has been loaded; call load_case() or create_blank() first"
+            )
+        self._adopt_system(
+            self._system_of(self._held),
+            held=self._held,
+            edit_log=self._edit_log,
+            redo_log=[],
+            disturbances=[],
+            restored_events=[],
+        )
+        return self._topology_snapshot_locked()
+
+    def _held_after(self, ops: Sequence[Op]) -> HeldCase:
+        """The case with ``ops`` made on it: the session's own log, that log and one more, or
+        a part of it.
+
+        Raises ``ElementValidationError`` naming the entry that could not be made.
+        """
+        from tensa.engines.language.held import apply_op
+
+        if self._base is None or self._held is None:
+            raise NoCaseLoadedError("no case has been loaded")
+        ops = list(ops)
+        shared = 0
+        for ours, theirs in zip(self._edit_log, ops, strict=False):
+            if ours is not theirs:
+                break
+            shared += 1
+        back = len(self._edit_log) - shared
+        if back == 0:
+            held = self._held
+        elif back <= len(self._held_before):
+            held = self._held_before[-back]
         else:
-            wait_for_background_warm()
-            ss = self._empty_system()
-        for op in ops:
+            held, shared = self._base, 0
+        for op in ops[shared:]:
             try:
-                apply_op(ss, op)
+                held = apply_op(held, op)
             except Exception as exc:  # noqa: BLE001
                 step = step_of(op)
                 raise ElementValidationError(
                     f"could not replay the {step.op} of {step.model} "
                     f"{step.idx!r}: {_sanitize_message(str(exc))}"
                 ) from exc
-        return ss
+        return held
+
+    def _build_system(self, ops: Sequence[Op]) -> System:
+        """A new System, before ``setup()``, of the case with ``ops`` made on it.
+
+        Touches nothing on the wrapper. A caller builds the System it wants
+        and swaps it in with ``_adopt_system`` once that worked, so a failure
+        here leaves the session as it was.
+        """
+        return self._system_of(self._held_after(ops))
+
+    def _follow(self, op: Op) -> None:
+        """Make on the case the edit the System has just taken, and note it in the log.
+
+        Where the case cannot take it the System is put back as it was, and the error raised.
+        """
+        try:
+            held = self._held_after([*self._edit_log, op])
+        except Exception:
+            self._rebuild()
+            raise
+        self._held_before.append(self.held)
+        self._held = held
+        self._edit_log.append(op)
+        self._redo_log = []
+
+    def _rebuild(self) -> None:
+        """Put a new System in the place of the session's, from the case as it is."""
+        self._adopt_system(
+            self._system_of(self.held),
+            held=self.held,
+            edit_log=self._edit_log,
+            redo_log=self._redo_log,
+            disturbances=self._disturbance_log,
+            restored_events=self._restored_events,
+        )
 
     def _adopt_system(
         self,
         ss: System,
         *,
+        held: HeldCase,
         edit_log: Sequence[Op],
         redo_log: Sequence[Op],
         disturbances: Sequence[DisturbanceSpec],
         restored_events: Sequence[CaseEvent],
     ) -> None:
-        """Make ``ss`` (from ``_build_system``) the session's System.
+        """Make ``ss``, which was built from ``held``, the session's System.
 
         ``disturbances`` are the pending ones the session keeps: each is added
         to ``ss`` again, since a System that was built afresh has none. If
         ANDES refuses one, the session is put back as it was and the error
         raised.
         """
-        before = (
-            self._ss,
-            self._setup_failed,
-            self._edit_log,
-            self._redo_log,
-            self._case_events,
-            self._disturbance_log,
-            self._client_events,
-            self._restored_events,
-            self._se_measurements,
+        from tensa.engines.language.held import follow_keys
+
+        names = (
+            "_ss",
+            "_setup_failed",
+            "_held",
+            "_held_before",
+            "_buses_without_vn",
+            "_edit_log",
+            "_redo_log",
+            "_case_events",
+            "_disturbance_log",
+            "_client_events",
+            "_restored_events",
+            "_se_measurements",
         )
+        before = {name: getattr(self, name) for name in names}
+        back = len(self._edit_log) - len(edit_log)
+        states = list(self._held_before)
+        if back > 0:
+            states = states[:-back]
+        elif back < 0:
+            states.append(self.held)
         self._ss = ss
         self._setup_failed = False
+        self._held = held
+        self._held_before = deque(states, maxlen=self._held_before.maxlen)
+        self._buses_without_vn = _without_vn(held)
         self._edit_log = list(edit_log)
         self._redo_log = list(redo_log)
         # Read before a pending disturbance is added back: what ``ss`` holds
@@ -378,26 +326,21 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
             for spec in disturbances:
                 self.add_disturbance(spec)
         except Exception:
-            (
-                self._ss,
-                self._setup_failed,
-                self._edit_log,
-                self._redo_log,
-                self._case_events,
-                self._disturbance_log,
-                self._client_events,
-                self._restored_events,
-                self._se_measurements,
-            ) = before
+            for name, value in before.items():
+                setattr(self, name, value)
             raise
+        follow_keys(self._key_book, held)
 
     def save_case(
-        self, format: Literal["xlsx", "json", "raw", "m"], filename: str
+        self, format: Literal["tensa", "xlsx", "json", "raw", "m"], filename: str
     ) -> Path:
-        """Write the current System to a workspace file.
+        """Write the open case to a workspace file.
 
-        Four formats:
+        Five formats:
 
+        - ``tensa``: TENSA's own workbook (``tensa.engines.language.saved``), an
+          ``.xlsx`` with everything the case document holds, whether an engine has a
+          use for it or not. The one format nothing is left out of.
         - ``xlsx`` — ANDES native, via ``andes.io.xlsx.write``.
         - ``json`` — ANDES JSON, via ``andes.io.json.write``.
         - ``raw``: PSS/E v33, written from the case document
@@ -428,7 +371,10 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         base of the session: it now holds the edits made since the load, so
         ``_edit_log`` and ``_redo_log`` are emptied (an undo or a delete would
         otherwise reload the file and apply those edits a second time). That
-        write is refused for a ``.raw`` and a ``.m`` file, which number their
+        write keeps the kind of file it was (``xlsx`` over a TENSA workbook writes
+        a TENSA workbook). It is refused for a file of another program that TENSA does
+        not write in place, and for an ANDES file when ANDES has no model for a
+        part of the case. It is refused for a ``.raw`` and a ``.m`` file, which number their
         elements by their order: after a delete the file would hold other
         numbers than the System, and the next rebuild from it would act on
         other elements. It is refused as well
@@ -441,12 +387,39 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         """
         ss = self._require_loaded()
         target = Path(filename)
-        if format not in ("xlsx", "json", "raw", "m"):  # pragma: no cover — Literal
+        if format not in ("tensa", "xlsx", "json", "raw", "m"):  # pragma: no cover — Literal
             raise ElementValidationError(
-                f"unsupported save format {format!r}; supported: xlsx, json, raw, m"
+                f"unsupported save format {format!r}; supported: tensa, xlsx, json, raw, m"
             )
         overwrites_open_case = self._is_open_case_file(target)
-        if overwrites_open_case and (self._disturbance_log or self._restored_events):
+        if overwrites_open_case and format in ("xlsx", "json"):
+            from tensa.engines.open_file import program_of
+
+            program = program_of(target)
+            if program == "TENSA" and format == "xlsx":
+                format = "tensa"
+            elif program != "ANDES":
+                raise CaseSaveError(
+                    f"{target.name} is a file of {program}, and TENSA would write one of ANDES "
+                    "in its place. Save the system under a new name"
+                )
+        left_out: list[str] = []
+        if format in ("xlsx", "json"):
+            from tensa.engines.andes.build import build_system
+
+            left_out = build_system(self.held.document, self.held.handles).left_out
+            if left_out and overwrites_open_case:
+                raise CaseSaveError(
+                    f"a file of ANDES cannot hold all of the case ({'; '.join(left_out[:3])}"
+                    f"{'; and more' if len(left_out) > 3 else ''}). Save it as a TENSA workbook"
+                )
+        # A TENSA workbook and a file of another program hold the case. ANDES's own
+        # formats are written from the System, with the disturbances it holds.
+        if (
+            format in ("xlsx", "json")
+            and overwrites_open_case
+            and (self._disturbance_log or self._restored_events)
+        ):
             raise CaseSaveError(
                 "the system holds disturbances for a run, and saving over "
                 f"{target.name} would make them part of that case. Save it under "
@@ -476,12 +449,14 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         # up in the case picker even during the sub-millisecond write window.
         target.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp_name = tempfile.mkstemp(
-            prefix=f".{target.stem}.save-", suffix=f".{format}", dir=str(target.parent)
+            prefix=f".{target.stem}.save-",
+            suffix=".xlsx" if format == "tensa" else f".{format}",
+            dir=str(target.parent),
         )
         os.close(fd)
         tmp_path = Path(tmp_name)
         # What the written file does not hold of the case, said once it is in place.
-        notes: list[str] = []
+        notes: list[str] = [f"ANDES's formats have no place for {text}" for text in left_out]
         dyr_path: Path | None = None
         dyr_notes: list[str] = []
         dyr_skipped: list[str] = []
@@ -489,7 +464,11 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
             # ANDES's writers call ``confirm_overwrite`` → ``input()`` when the
             # file exists; the temp always exists (mkstemp created it), so force
             # ``overwrite=True`` to avoid the TTY-less worker raising EOFError.
-            if format == "xlsx":
+            if format == "tensa":
+                from tensa.engines.language.saved import save_workbook
+
+                save_workbook(self.held, tmp_path)
+            elif format == "xlsx":
                 from andes.io import xlsx
 
                 xlsx.write(ss, str(tmp_path), overwrite=True)
@@ -551,7 +530,7 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
                     "(the System may be incomplete — add buses/lines/generators "
                     "and ensure power flow can solve before saving)"
                 )
-            if format == "xlsx" and not zipfile.is_zipfile(str(tmp_path)):
+            if format in ("tensa", "xlsx") and not zipfile.is_zipfile(str(tmp_path)):
                 raise CaseSaveError(
                     "the xlsx writer produced a corrupt (non-zip) file"
                 )
@@ -602,8 +581,11 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         for note in self.save_notes:
             notice.warning("%s: %s", target.name, note)
         if overwrites_open_case:
-            self._file_units = self.units()
-            self._file_angles = self.angle_limits()
+            self._base = self._held
+            self._held_before.clear()
+            self._read_from = tuple(
+                self._file_stamp(file) for file in (target, *(self._addfiles or []))
+            )
             self._edit_log = []
             self._redo_log = []
         return target
@@ -616,16 +598,6 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
             return os.path.samefile(target, self._case_path)
         except OSError:  # one of the two does not exist
             return False
-
-    def _empty_system(self) -> System:
-        """A new System with nothing in it, which reads the files its devices name (the
-        profile of a ``TimeSeries``) from the workspace, where a save puts the case."""
-        import andes  # heavy import, kept lazy
-
-        ss = andes.System()
-        if self._workspace is not None:
-            ss.files.case_path = str(self._workspace)
-        return ss
 
     def create_blank(self, *, replace: bool = False) -> TopologySnapshot:
         """Create a brand-new empty ``andes.System()`` for this session.
@@ -640,26 +612,16 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
                 "place, or open a fresh session"
             )
 
-        wait_for_background_warm()
-        self._ss = self._empty_system()
+        from tensa.engines.keys import KeyBook
+        from tensa.engines.language.held import HeldCase
+
+        base = HeldCase(EMPTY_CASE)
         self._case_path = None
         self._addfiles = None
-        self._setup_failed = False
-        self._edit_log = []
-        self._redo_log = []
-        self._client_events = []
-        self._restored_events = []
-        self._disturbance_log = []
-        self._case_events = events_in_case(self._ss)
-        self._buses_without_vn = frozenset()
-        self._se_measurements = None
         # A blank system has no file, so no identity, and a fresh book.
-        from tensa.engines.keys import KeyBook
-
         self._identity = None
-        self._file_units = {}
-        self._file_angles = {}
         self._key_book = KeyBook()
         self._key_notes_logged = 0
-        self._keyed_case = None
+        self._read_from = None
+        self._start_from(self._system_of(base), base)
         return self._topology_snapshot_locked()

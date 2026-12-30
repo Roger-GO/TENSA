@@ -210,7 +210,7 @@ describe('<SaveSystemDialog /> — the name, Enter, and which file is edited aft
     await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
     expect(postSpy.mock.calls[0]).toEqual([
       '/sessions/test-session-id/save',
-      { filename: 'wscc9-ux-walk.xlsx', format: 'xlsx', overwrite: false },
+      { filename: 'wscc9-ux-walk.xlsx', format: 'tensa', overwrite: false },
     ]);
     await screen.findByText(/Wrote 1024 bytes/);
     // And says so beside the name, since nothing else on a form does.
@@ -351,7 +351,9 @@ describe('<SaveSystemDialog />', () => {
     render(withQueryClient(<Owner />));
     await user.click(screen.getByTestId('save-system-button'));
     expect(
-      screen.getByRole('radio', { name: /raw.*with \.dyr when the case has dynamics/i }),
+      screen.getByRole('radio', {
+        name: /raw.*a \.dyr beside it when the case has dynamic models/i,
+      }),
     ).toBeInTheDocument();
   });
 
@@ -367,7 +369,7 @@ describe('<SaveSystemDialog />', () => {
     expect(path).toContain('/sessions/test-session-id/save');
     expect(body).toEqual({
       filename: 'my-system.xlsx',
-      format: 'xlsx',
+      format: 'tensa',
       overwrite: false,
     });
   });
@@ -603,14 +605,17 @@ describe('<SaveSystemDialog /> the formats the engine writes', () => {
     expect(screen.getByTestId('save-format-json')).toBeInTheDocument();
   });
 
-  it('lists the radios in the order xlsx, raw, m, json', async () => {
+  it('lists TENSA first, then xlsx, raw, m, json', async () => {
     const user = userEvent.setup();
-    useSessionStore.getState().setEngines(enginesWriting(['json', 'matpower', 'psse-raw', 'xlsx']));
+    useSessionStore
+      .getState()
+      .setEngines(enginesWriting(['json', 'matpower', 'psse-raw', 'xlsx', 'tensa']));
     useSessionStore.getState().setEngine('andes');
     render(withQueryClient(<Owner />));
     await user.click(screen.getByTestId('save-system-button'));
     const radios = screen.getAllByRole('radio', { name: /xlsx|raw|m|json/i });
     expect(radios.map((radio) => radio.getAttribute('data-testid'))).toEqual([
+      'save-format-tensa',
       'save-format-xlsx',
       'save-format-raw',
       'save-format-m',

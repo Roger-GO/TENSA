@@ -1,30 +1,30 @@
-"""Build the neutral case document of the ANDES engine's loaded case.
+"""The network and the operations data of a System of ANDES, as records of a case document.
 
-Reads the ANDES ``System`` the wrapper holds, through the wrapper's own
-surfaces (the topology snapshot, the key book, the identity and the case
-events); the file is never re-read here. What the case does not give is null,
-never an engine default (section 13 of ``design/multiengine/spec.md``).
+This is how a file only ANDES's readers take becomes TENSA's own: ``tensa.engines.andes.read``
+loads it into a System and :func:`network_document` writes that down, once. From then on the
+document is the case and a System is made from it (``tensa.engines.andes.build``). What the case
+does not give is null, never an engine default (section 13 of ``design/multiengine/spec.md``).
+
+:func:`build_case_document` is the open case as the other engines and the clients are told it.
 """
 
 from __future__ import annotations
 
 import hashlib
 import math
-from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from tensa.core.andes_models import group_of
-from tensa.core.case_events import CaseEvent
-from tensa.core.wrapper.params import _SHUNT_MODEL_NAMES
+from tensa.core.unit_data import UnitKey
 from tensa.core.wrapper.topology import _system_base_mva, _system_frequency_hz
+from tensa.engines.andes.elements import split_at_one_pu
 from tensa.engines.case_doc import (
-    DYNAMICS_NOTE,
     BusRecord,
     CaseDocument,
     CaseSource,
     CostCurveRecord,
-    DynamicRecord,
     GeneratorOp,
     GeneratorRecord,
     LineRecord,
@@ -32,31 +32,23 @@ from tensa.engines.case_doc import (
     ShuntRecord,
     TransformerRecord,
     ZipFractions,
+    system_base,
 )
 from tensa.engines.case_facts import CaseFactsError, read_case_facts
 from tensa.engines.keys import branch_key, bus_key, generator_key, load_key, shunt_key
-from tensa.engines.language import kinds, kinds_in, references
-from tensa.engines.roles import role_of_model
+from tensa.engines.language.plain import plain_document
 
 if TYPE_CHECKING:
     from tensa.core.wrapper import Wrapper
-    from tensa.core.wrapper.results import TopologyEntry
+    from tensa.core.wrapper.results import TopologyEntry, TopologySnapshot
+    from tensa.engines.angle_limits import AngleLimit
     from tensa.engines.case_facts import GeneratorOpFact
     from tensa.engines.identity import CaseIdentity, DeviceId
+    from tensa.engines.keys import KeyBook
 
 # The dynamic kinds the snapshot's ``generators`` bucket can hold beside the
 # static ones; they are machines, listed under ``dynamics``.
 _MACHINE_KINDS = frozenset({"GENROU", "GENCLS", "GENSAL", "GENSAE", "GENROE"})
-
-#: The models that feed a unit's current into the network where it has no machine.
-CONVERTER_MODELS = frozenset(
-    {"REGCA1", "REGCP1", "REGCV1", "REGCV2", "REGF1", "REGF2", "REGF3", "PVD1", "ESD1", "EV1", "EV2"}
-)
-
-#: Groups of ANDES whose devices act on the network and have no record in the document.
-_NO_RECORD_GROUPS = frozenset(
-    {"Motor", "ACShort", "Interface", "StaticACDC", "DCTopology", "DCLink"}
-)
 
 #: The references by which a dynamic model hangs on the one it works for, with the group
 #: that one is of: an idx is unique in a group only.
@@ -173,128 +165,6 @@ def _ids_by_key(
     return answer
 
 
-def neutral_events(
-    events: list[CaseEvent], wrapper: Wrapper, ss: Any, notes: list[str]
-) -> list[tuple[CaseEvent, dict[str, Any]]]:
-    """Each timed event with its neutral form of spec section 6.4, in time order.
-
-    A ``Toggle`` on a line opens or closes the branch, one on a machine, a plant
-    or a static generator trips the unit, and one on a load is a load step to
-    nothing or back; on anything else, and for a unit that comes back, it is a
-    ``set`` of the device's status ``u``. A ``Fault`` is a ``bus_fault``. An
-    ``Alter`` of the power a load draws is a ``load_step``, with the load's other
-    power as it stands by then, and any other ``Alter`` a ``set`` with its
-    method. What cannot be told that way is named in ``notes``.
-    """
-    ordered = sorted(events, key=lambda event: event.t)
-    actions = _toggle_actions(ordered, ss)
-    base = _system_base_mva(ss)
-    if base is None:
-        notes.append("the case has no MVA base, so the events it holds are left out")
-        return []
-    loads: dict[str, tuple[float, float]] = {}
-    answer: list[tuple[CaseEvent, dict[str, Any]]] = []
-
-    def drawn(idx: Any) -> tuple[float, float]:
-        name = str(idx)
-        if name not in loads:
-            loads[name] = (
-                (_model_column(ss, "PQ", "p0").get(name) or 0.0) * base,
-                (_model_column(ss, "PQ", "q0").get(name) or 0.0) * base,
-            )
-        return loads[name]
-
-    for event in ordered:
-        if not _event_in_service(ss, event):
-            continue
-        told: dict[str, Any] = {"t": event.t, "source": event.source}
-        model = "Bus" if event.kind == "fault" else event.model or ""
-        key = wrapper.keys().key_of(model, event.dev_idx) if event.dev_idx is not None else None
-        if key is None:
-            notes.append(
-                f"the event at {event.t:g} s acts on {model} {event.dev_idx}, which the case "
-                "has no key for, and is left out"
-            )
-            continue
-        if event.kind == "fault":
-            del told["t"]
-            told.update(kind="bus_fault", bus=key, t_on=event.t)
-            if event.tc is not None:
-                told["t_clear"] = event.tc
-            told["r_pu"] = _model_column(ss, "Fault", "rf").get(str(event.name))
-            told["x_pu"] = _model_column(ss, "Fault", "xf").get(str(event.name))
-        elif event.kind == "toggle":
-            opens = actions[id(event)] == "open"
-            if model == "Line":
-                told.update(kind="branch_trip" if opens else "branch_close", target=key)
-            elif opens and (
-                model in ("PV", "Slack")
-                or role_of_model(model) == "machine"
-                or model in CONVERTER_MODELS
-            ):
-                told.update(kind="gen_trip", target=key.split("/", 1)[0])
-            elif model == "PQ":
-                p_mw, q_mvar = (0.0, 0.0) if opens else drawn(event.dev_idx)
-                told.update(kind="load_step", target=key, p_mw=p_mw, q_mvar=q_mvar)
-            else:
-                told.update(kind="set", target=key, param="u", value=0.0 if opens else 1.0)
-        elif model == "PQ" and event.src in ("Ppf", "Qpf") and event.amount is not None:
-            p_mw, q_mvar = drawn(event.dev_idx)
-            method = event.method or "="
-            if event.src == "Ppf":
-                p_mw = altered(p_mw, method, event.amount, base)
-            else:
-                q_mvar = altered(q_mvar, method, event.amount, base)
-            loads[str(event.dev_idx)] = (p_mw, q_mvar)
-            told.update(kind="load_step", target=key, p_mw=p_mw, q_mvar=q_mvar)
-        else:
-            told.update(kind="set", target=key, param=event.src, value=event.amount)
-            if event.method not in (None, "="):
-                told["method"] = event.method
-        answer.append((event, told))
-    return answer
-
-
-def altered(value: float, method: str, amount: float, base: float) -> float:
-    """A power in MW after ANDES's ``Alter``, whose operand is per unit of ``base``
-    when it is added and a plain number when it scales."""
-    if method == "=":
-        return amount * base
-    if method == "+":
-        return value + amount * base
-    if method == "-":
-        return value - amount * base
-    return value * amount if method == "*" else value / amount
-
-
-def _event_in_service(ss: Any, event: CaseEvent) -> bool:
-    """Whether the disturbance device itself is enabled in the case."""
-    model_name = {"fault": "Fault", "toggle": "Toggle", "alter": "Alter"}.get(event.kind)
-    if model_name is None:
-        return True
-    status = _model_column(ss, model_name, "u").get(str(event.name))
-    return status is None or status != 0.0
-
-
-def _toggle_actions(events: list[CaseEvent], ss: Any) -> dict[int, str]:
-    """The opening or closing action of each Toggle, keyed by object identity.
-
-    Toggles of one device are ordered by time and alternate from its initial
-    status, so a second toggle of an in-service branch closes it again.
-    """
-    grouped: dict[tuple[str, str], list[CaseEvent]] = {}
-    for event in events:
-        if event.kind == "toggle":
-            grouped.setdefault((event.model or "", str(event.dev_idx)), []).append(event)
-    actions: dict[int, str] = {}
-    for (model_name, dev_idx), toggles in grouped.items():
-        status = _model_column(ss, model_name, "u").get(dev_idx, 1.0)
-        for toggle in sorted(toggles, key=lambda item: item.t):
-            actions[id(toggle)] = "close" if status == 0.0 else "open"
-            status = 1.0 if status == 0.0 else 0.0
-    return actions
-
-
 def cost_of(fact: GeneratorOpFact) -> CostCurveRecord | None:
     """The cost curve of a MATPOWER generator fact, when it has one."""
     if fact.cost_kind == "polynomial" and fact.cost_coefficients:
@@ -317,52 +187,6 @@ def cost_of(fact: GeneratorOpFact) -> CostCurveRecord | None:
 def _ends(from_bus: int, to_bus: int) -> dict[str, Any]:
     """The two ends of a branch by the names of the document, one of which Python reserves."""
     return {"from": from_bus, "to": to_bus}
-
-
-#: The groups a model of a generating unit names another model of the same unit in.
-_UNIT_GROUPS = frozenset(
-    {"SynGen", "Exciter", "TurbineGov", "RenGen", "RenExciter", "RenGovernor"}
-    | {"RenAerodynamics", "RenPitch", "RenPlant", "DG", "Motor"}
-)
-
-
-def _unit_key_of(wrapper: Wrapper, gen_idx: Any) -> str | None:
-    """The key of the static generator an ANDES idx names, or ``None``."""
-    for model in ("PV", "Slack"):
-        key = wrapper.keys().key_of(model, gen_idx)
-        if key is not None:
-            return key
-    return None
-
-
-def _dynamic_unit(
-    entry: TopologyEntry,
-    by_idx: dict[tuple[str, str], TopologyEntry],
-    wrapper: Wrapper,
-) -> str | None:
-    """The key of the unit a machine or a controller belongs to, or ``None``.
-
-    An idx is unique in its model only: an exciter and a stabiliser can both be ``1``. The
-    reference is therefore followed among the kinds it can name, never by the idx alone.
-    """
-    seen: set[tuple[str, str]] = set()
-    here: TopologyEntry | None = entry
-    while here is not None and (here.kind, str(here.idx)) not in seen:
-        seen.add((here.kind, str(here.idx)))
-        if (gen := here.params.get("gen")) is not None:
-            return _unit_key_of(wrapper, gen)
-        targets = references(here.kind) if here.kind in kinds() else {}
-        here = next(
-            (
-                by_idx[(kind, str(value))]
-                for name, item in targets.items()
-                if item.get("to") in _UNIT_GROUPS and (value := here.params.get(name)) is not None
-                for kind in kinds_in(item["to"])
-                if (kind, str(value)) in by_idx
-            ),
-            None,
-        )
-    return None
 
 
 def _model_column(ss: Any, model_name: str, param: str) -> dict[str, float]:
@@ -512,81 +336,27 @@ def at_power_flow(ss: Any) -> bool:
     return bool(getattr(ss.PFlow, "converged", False)) and not float(ss.dae.t) > 0.0
 
 
-def out_of_use(ss: Any, entries: Sequence[TopologyEntry]) -> set[tuple[str, str]]:
-    """The ``(model, idx)`` of the dynamic devices that take no part in a run: those whose
-    status is 0, and those that work for one of them (the exciter of such a machine)."""
-    status: dict[str, dict[str, float]] = {}
-    off: set[tuple[str, str]] = set()
-    for entry in entries:
-        if entry.kind not in status:
-            status[entry.kind] = _input_column(ss, entry.kind, "u")
-        if status[entry.kind].get(str(entry.idx), 1.0) == 0.0:
-            off.add((entry.kind, str(entry.idx)))
-    if not off:
-        return off
-    grew = True
-    while grew:
-        idle = {(group_of(kind), idx) for kind, idx in off}
-        more = {
-            (entry.kind, str(entry.idx))
-            for entry in entries
-            if any(
-                (group, str(entry.params.get(name))) in idle for name, group in _WORKS_FOR.items()
-            )
-        }
-        grew = not more <= off
-        off |= more
-    return off
+@dataclass
+class LoadedSystem:
+    """A System just read from a file, with what the file says that ANDES has no place for."""
+
+    ss: Any
+    snapshot: TopologySnapshot
+    book: KeyBook
+    path: Path | None = None
+    addfiles: Sequence[Path] = ()
+    identity: CaseIdentity | None = None
+    units: Mapping[UnitKey, GeneratorOpFact] = field(default_factory=dict)
+    angles: Mapping[str, AngleLimit] = field(default_factory=dict)
 
 
-def _line_shunts(ss: Any) -> tuple[dict[str, float], list[str]]:
-    """What a branch has at its ends beside ``b``: by idx the susceptance to add to ``b``,
-    and the branches whose shunts one ``b`` in two equal halves cannot hold.
+def network_document(loaded: LoadedSystem) -> CaseDocument:
+    """The network elements of ``loaded``, with the costs and limits the file gives of them.
 
-    ANDES puts ``b / 2 + b1`` at the from end and ``b / 2 + b2`` at the to end, so equal
-    ends are ``b + 2 b1``.
+    What else is in the System (the dynamic models, a switched shunt, what happens in time) is
+    not here: ``tensa.engines.andes.read`` adds it.
     """
-    columns = {name: _input_column(ss, "Line", name) for name in ("g", "g1", "g2", "b1", "b2")}
-    extra: dict[str, float] = {}
-    beyond: list[str] = []
-    for idx, b1 in columns["b1"].items():
-        b2 = columns["b2"].get(idx, 0.0)
-        if b1 == b2:
-            if b1 != 0.0:
-                extra[idx] = 2.0 * b1
-        else:
-            beyond.append(idx)
-            continue
-        if any(columns[name].get(idx, 0.0) != 0.0 for name in ("g", "g1", "g2")):
-            beyond.append(idx)
-    return extra, beyond
-
-
-def split_at_one_pu(
-    power: float | None, parts: list[float], voltage: float
-) -> tuple[float | None, list[float]]:
-    """A load given as its power at ``voltage`` and how much of that is constant impedance,
-    current and power, as its power at 1 pu and the parts of that. Parts that do not add up
-    to the whole are taken as shares of it."""
-    given = sum(parts)
-    shares = [parts[0] / voltage**2, parts[1] / voltage, parts[2]]
-    whole = sum(shares)
-    if given == 0.0 or whole == 0.0:
-        return power, [0.0, 0.0, 1.0]
-    at_one_pu = None if power is None else power * whole / given
-    return at_one_pu, [share / whole for share in shares]
-
-
-def build_case_document(wrapper: Wrapper) -> CaseDocument:
-    """The neutral case document of the ANDES engine's loaded case.
-
-    Raises :class:`NoCaseLoadedError` when the wrapper holds none, as
-    ``topology_snapshot`` does.
-    """
-    snapshot = wrapper.topology_snapshot()
-    ss = wrapper._require_loaded()  # noqa: SLF001 - the builder reads the System
-    book = wrapper.keys()
-    identity = wrapper._identity  # noqa: SLF001 - the identity the wrapper read
+    ss, snapshot, book, identity = loaded.ss, loaded.snapshot, loaded.book, loaded.identity
 
     def number_of(idx: Any) -> int | None:
         """The number of a bus, which a bus with a name was given with its key."""
@@ -599,7 +369,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
     # every static generator a machine takes over.
     status = {
         model: _input_column(ss, model, "u")
-        for model in ("Bus", "Line", "PQ", "PV", "Slack", *_SHUNT_MODEL_NAMES)
+        for model in ("Bus", "Line", "PQ", "PV", "Slack", "Shunt")
     }
 
     def in_service(entry: TopologyEntry) -> bool:
@@ -629,18 +399,9 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
     line_r = _input_column(ss, "Line", "r")
     line_x = _input_column(ss, "Line", "x")
     line_b = _input_column(ss, "Line", "b")
-    end_shunts, beyond_b = _line_shunts(ss)
-    for line_idx, more in end_shunts.items():
-        line_b[line_idx] = line_b.get(line_idx, 0.0) + more
     line_ratio = _impedance_ratios(ss, "Line", "bus1", "Vn1", base_mva)
-    shunt_values = {
-        model: (
-            _input_column(ss, model, "g"),
-            _input_column(ss, model, "b"),
-            _impedance_ratios(ss, model, "bus", "Vn", base_mva),
-        )
-        for model in _SHUNT_MODEL_NAMES
-    }
+    shunt_g, shunt_b = _input_column(ss, "Shunt", "g"), _input_column(ss, "Shunt", "b")
+    shunt_ratio = _impedance_ratios(ss, "Shunt", "bus", "Vn", base_mva)
     gen_q0: dict[str, float] = {}
     gen_pmin: dict[str, float] = {}
     gen_pmax: dict[str, float] = {}
@@ -669,9 +430,9 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
         elif entry.kind == "PV":
             pv_buses.add(bus)
 
-    case_path = wrapper._case_path  # noqa: SLF001
+    case_path = loaded.path
     file_limits: dict[int, tuple[float, float]] = {}
-    file_angles = wrapper.angle_limits()
+    file_angles = loaded.angles
     unread_limits: str | None = None
     file_backed = case_path is not None and case_path.suffix.lower() in (".raw", ".m")
     if case_path is not None and file_backed:
@@ -819,11 +580,10 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
     # The document lists the units in bus order, as the file does; ANDES lists
     # the PV entries before the Slack wherever their buses fall.
     static_entries.sort(key=lambda entry: number_of(entry.params.get("bus")) or 0)
-    idle = out_of_use(ss, [*machine_entries, *snapshot.controllers])
     machine_by_gen = {
         str(entry.params.get("gen")): entry
         for entry in machine_entries
-        if entry.params.get("gen") is not None and (entry.kind, str(entry.idx)) not in idle
+        if entry.params.get("gen") is not None
     }
     machine_values: dict[str, dict[str, float]] = {}
     for kind in {entry.kind for entry in machine_entries}:
@@ -831,7 +591,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
             for idx, value in _input_column(ss, kind, param).items():
                 machine_values.setdefault(idx, {})[param] = value
     generator_ids = ids_of(static_entries, "gen", "bus")
-    units = wrapper.units()
+    units = loaded.units
     for entry in static_entries:
         bus = number_of(entry.params.get("bus"))
         if bus is None:
@@ -927,13 +687,6 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
         zip_by_load[str(pq_ref)] = (p_parts, q_parts)
 
     voltages = {bus.number: bus.v_pu for bus in buses}
-    solved = at_power_flow(ss)
-    if solved:
-        voltages |= {
-            number: _number(v)
-            for idx, v in _model_column(ss, "Bus", "v").items()
-            if (number := number_of(idx)) is not None
-        }
     load_entries = [entry for entry in snapshot.loads if entry.kind == "PQ"]
     load_ids = ids_of(load_entries, "load", "bus")
     loads: list[LoadRecord] = []
@@ -944,12 +697,10 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
         device_id = load_ids[str(entry.idx)]
         p0 = _number(entry.params.get("p0"))
         q0 = _number(entry.params.get("q0"))
-        # An ANDES PQ is constant power in the file: [0, 0, 1] for both, and a
-        # ZIP device that names the load overrides with its own split. ANDES splits the
-        # power the load has at the voltage of the power flow, the document the power at
-        # 1 pu, so the split is carried over at the voltage of the bus: the solved one, or
-        # the one the case gives while there is no power flow.
-        zip_split = ZipFractions(p=[0.0, 0.0, 1.0], q=[0.0, 0.0, 1.0])
+        # A plain PQ says nothing of how the load varies with the voltage. A ZIP device that
+        # names it does, as shares of the power at the voltage of the power flow, where the
+        # document has the power at 1 pu: they are carried over at the voltage the case gives.
+        zip_split: ZipFractions | None = None
         if (split := zip_by_load.get(str(entry.idx))) is not None:
             voltage = voltages.get(bus) or 1.0
             p0, p_parts = split_at_one_pu(p0, split[0], voltage)
@@ -967,26 +718,19 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
             )
         )
 
-    shunt_ids = ids_of(snapshot.shunts, "shunt", "bus")
+    shunt_ids = ids_of([entry for entry in snapshot.shunts if entry.kind == "Shunt"], "shunt", "bus")
     shunts: list[ShuntRecord] = []
-    switched: list[str] = []
     for entry in snapshot.shunts:
         bus = number_of(entry.params.get("bus"))
-        if bus is None:
+        if entry.kind != "Shunt" or bus is None:
             continue
-        device_id = shunt_ids[str(entry.idx)]
+        idx = str(entry.idx)
+        device_id = shunt_ids[idx]
         # On the system base, whatever the shunt's own Sn and Vn.
-        own_g, own_b, ratios = shunt_values[entry.kind]
-        ratio = ratios.get(str(entry.idx))
+        ratio = shunt_ratio.get(idx)
         divisor = 1.0 / ratio if ratio else None
-        g = _scaled(own_g.get(str(entry.idx)), divisor)
-        b = _scaled(own_b.get(str(entry.idx)), divisor)
-        if entry.kind == "ShuntSw":
-            switched.append(str(entry.idx))
-            if solved:
-                # The blocks the power flow left in, on the system base already.
-                g = _model_column(ss, "ShuntSw", "geff").get(str(entry.idx), g)
-                b = _model_column(ss, "ShuntSw", "beff").get(str(entry.idx), b)
+        g = _scaled(shunt_g.get(idx), divisor)
+        b = _scaled(shunt_b.get(idx), divisor)
         shunts.append(
             ShuntRecord(
                 key=book.key_of(entry.kind, entry.idx) or shunt_key(bus, device_id),
@@ -998,82 +742,19 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
             )
         )
 
-    by_idx = {
-        (entry.kind, str(entry.idx)): entry
-        for entry in (*machine_entries, *snapshot.controllers)
-    }
-
-    dynamics: list[DynamicRecord] = []
-    unused: list[str] = []
-    for entry in (*machine_entries, *snapshot.controllers):
-        unit = _dynamic_unit(entry, by_idx, wrapper)
-        if unit is None:
-            continue
-        if (entry.kind, str(entry.idx)) in idle:
-            unused.append(f"{entry.kind} {entry.idx}")
-            continue
-        key = book.key_of(entry.kind, entry.idx)
-        if key is None:
-            continue
-        dynamics.append(
-            DynamicRecord(
-                key=key,
-                unit=unit,
-                role=role_of_model(entry.kind),
-                model=entry.kind,
-                values=None,
-                names=None,
-            )
-        )
-
     notes: list[str] = []
-    events: list[dict[str, Any]] = []
-    if zip_by_load and not solved:
-        notes.append(
-            "ANDES holds a load that depends on the voltage at its power for the voltage of the "
-            "power flow; with none solved yet, the voltages the case gives are taken for it."
-        )
     if uneven:
         notes.append(
             "the constant impedance, current and power parts of these loads do not add up to "
             "100 % in the case and are taken as shares of the whole: " + ", ".join(uneven)
         )
-    if switched:
-        held = "at the blocks the power flow left in" if solved else "at its fixed part (g and b)"
-        notes.append(
-            f"a switched shunt (ShuntSw) is a fixed one here, {held}, and its blocks and its "
-            "voltage control are left out: " + ", ".join(switched)
-        )
-    if beyond_b:
-        notes.append(
-            "these branches have a conductance to ground (g, g1, g2) or unequal ends (b1, b2), "
-            "which are left out: " + ", ".join(beyond_b)
-        )
-    if unused:
-        notes.append(
-            "these dynamic models are out of service (u = 0), or work for one that is, and are "
-            "left out: " + ", ".join(unused)
-        )
-    no_record = Counter(
-        entry.kind for entry in snapshot.others if group_of(entry.kind) in _NO_RECORD_GROUPS
-    )
-    if no_record:
-        notes.append(
-            "these devices of ANDES have no counterpart here and are left out: "
-            + ", ".join(f"{kind} ({count})" for kind, count in no_record.items())
-        )
     if unread_limits is not None:
         notes.append(unread_limits)
-    case_events = [event for event in snapshot.events if event.source == "case"]
-    events.extend(neutral for _, neutral in neutral_events(case_events, wrapper, ss, notes))
-    if dynamics:
-        notes.append(DYNAMICS_NOTE)
 
-    addfiles = wrapper._addfiles or []  # noqa: SLF001
     name = case_path.stem if case_path is not None else "case"
     source: CaseSource | None = None
     if case_path is not None:
-        paths = [case_path, *addfiles]
+        paths = [case_path, *loaded.addfiles]
         source = CaseSource(
             format=identity.format if identity is not None else "unknown",
             files=[path.name for path in paths],
@@ -1091,11 +772,30 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
         generators=generators,
         loads=loads,
         shunts=shunts,
-        dynamics=dynamics,
-        events=events,
         notes=notes,
-        ext={},
     )
 
 
-__all__ = ["CONVERTER_MODELS", "at_power_flow", "build_case_document", "neutral_events"]
+def build_case_document(wrapper: Wrapper) -> CaseDocument:
+    """The open case as the clients and the other engines are told it.
+
+    The case itself is the document the wrapper holds. A power flow that has converged settles
+    what the case leaves to it: which blocks of a switched shunt are in, and at which voltage a
+    load draws what it is given. Raises :class:`NoCaseLoadedError` when no case is open.
+    """
+    ss = wrapper._require_loaded()  # noqa: SLF001 - the adapter owns the wrapper
+    held = wrapper.held
+    if not at_power_flow(ss):
+        return plain_document(held.document)
+    base = system_base(held.document)
+    voltages = {held.numbers[idx]: v for idx, v in _model_column(ss, "Bus", "v").items()}
+    g, b = _model_column(ss, "ShuntSw", "geff"), _model_column(ss, "ShuntSw", "beff")
+    blocks = {
+        key: (g[str(idx)] * base, b[str(idx)] * base)
+        for key, (kind, idx) in held.handles.items()
+        if kind == "ShuntSw" and str(idx) in g and str(idx) in b
+    }
+    return plain_document(held.document, solved=voltages, blocks=blocks)
+
+
+__all__ = ["LoadedSystem", "at_power_flow", "build_case_document", "cost_of", "network_document"]

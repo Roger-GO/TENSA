@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -47,29 +47,10 @@ class TopologyMixin(WrapperBase):
         marks move to ``transformers``.
         """
         assert self._ss is not None
-        ss = self._ss
-        state: Literal["pre-setup", "committed"] = (
-            "committed" if ss.is_setup else "pre-setup"
-        )
-        all_lines = _collect_models(ss, ["Line"])
-        lines, transformers = _split_lines_transformers(all_lines, _marked_as_transformers(ss))
-        snapshot = TopologySnapshot(
-            state=state,
-            buses=_collect_models(ss, ["Bus"]),
-            lines=lines,
-            transformers=transformers,
-            generators=_collect_models(ss, _GENERATOR_MODEL_NAMES),
-            loads=_collect_models(ss, _LOAD_MODEL_NAMES),
-            shunts=_collect_models(ss, _SHUNT_MODEL_NAMES),
-            controllers=_collect_models(ss, _CONTROLLER_MODEL_NAMES),
-            others=_collect_models(ss, _OTHER_MODEL_NAMES),
-            freq_hz=_system_frequency_hz(ss),
-            base_mva=_system_base_mva(ss),
-            buses_without_vn=still_without_rated_voltage(ss, self._buses_without_vn),
-            events=[*self._case_events, *self._restored_events],
-            undo=step_of(self._edit_log[-1]) if self._edit_log else None,
-            redo=step_of(self._redo_log[-1]) if self._redo_log else None,
-        )
+        snapshot = snapshot_of(self._ss, self._buses_without_vn)
+        snapshot.events = [*self._case_events, *self._restored_events]
+        snapshot.undo = step_of(self._edit_log[-1]) if self._edit_log else None
+        snapshot.redo = step_of(self._redo_log[-1]) if self._redo_log else None
         units = self.units()
         for entry in snapshot.generators:
             unit = units.get((entry.kind, str(entry.idx)))
@@ -137,6 +118,26 @@ class TopologyMixin(WrapperBase):
             params=params,
             key=self.keys().key_of(model, idx_values[i]),
         )
+
+
+def snapshot_of(ss: System, without_vn: frozenset[int | str]) -> TopologySnapshot:
+    """The elements of a System. ``without_vn`` are the buses the case gives no rated voltage."""
+    all_lines = _collect_models(ss, ["Line"])
+    lines, transformers = _split_lines_transformers(all_lines, _marked_as_transformers(ss))
+    return TopologySnapshot(
+        state="committed" if ss.is_setup else "pre-setup",
+        buses=_collect_models(ss, ["Bus"]),
+        lines=lines,
+        transformers=transformers,
+        generators=_collect_models(ss, _GENERATOR_MODEL_NAMES),
+        loads=_collect_models(ss, _LOAD_MODEL_NAMES),
+        shunts=_collect_models(ss, _SHUNT_MODEL_NAMES),
+        controllers=_collect_models(ss, _CONTROLLER_MODEL_NAMES),
+        others=_collect_models(ss, _OTHER_MODEL_NAMES),
+        freq_hz=_system_frequency_hz(ss),
+        base_mva=_system_base_mva(ss),
+        buses_without_vn=still_without_rated_voltage(ss, without_vn),
+    )
 
 
 def _coerce_scalar(value: Any) -> ParamValue | None:

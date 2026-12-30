@@ -20,6 +20,7 @@ from tensa.core.wrapper.case import CaseMixin
 
 if TYPE_CHECKING:
     from tensa.core.snapshot import SnapshotMetadata
+    from tensa.engines.language.held import HeldCase
 
 
 class SnapshotMixin(CaseMixin):
@@ -65,6 +66,7 @@ class SnapshotMixin(CaseMixin):
             validate_snapshot_name,
             write_snapshot_files,
         )
+        from tensa.engines.language.held import as_dict
 
         ss = self._require_loaded()
         if self._workspace is None:
@@ -138,6 +140,7 @@ class SnapshotMixin(CaseMixin):
                 has_pflow=has_pflow,
                 has_tds=has_tds,
                 layout=snapshot_layout,
+                case=as_dict(self.held),
             )
 
             dill_bytes, json_bytes = write_snapshot_files(
@@ -420,9 +423,8 @@ class SnapshotMixin(CaseMixin):
                 # already holds them, so re-adding them would double them up.
                 self._setup_failed = False
                 self._se_measurements = None
-                if self._case_path is not None:
-                    self._edit_log = []
-                    self._redo_log = []
+                if metadata.case is not None:
+                    self._open_snapshot_case(metadata.case)
                 self._disturbance_log = list(specs)
                 self._client_events = []
                 self._restored_events = [event_from_spec(spec) for spec in specs]
@@ -434,7 +436,18 @@ class SnapshotMixin(CaseMixin):
             # System, then setup + PF. PF is idempotent; if the user only
             # wanted the disturbance list back (snapshot was saved pre-PF) the
             # meta's has_pflow=False tells us to stop before setup.
-            self.reload_case()
+            held = None if metadata.case is None else self._open_snapshot_case(metadata.case)
+            if held is None:
+                self.reload_case()
+            else:
+                self._adopt_system(
+                    self._system_of(held),
+                    held=held,
+                    edit_log=self._edit_log,
+                    redo_log=self._redo_log,
+                    disturbances=[],
+                    restored_events=[],
+                )
             self._restored_events = []
             for spec in specs:
                 self.add_disturbance(spec)
@@ -453,6 +466,24 @@ class SnapshotMixin(CaseMixin):
             "metadata": metadata.summary(),
             "layout": self._restore_snapshot_layout(metadata),
         }
+
+    def _open_snapshot_case(self, case: dict[str, Any]) -> HeldCase:
+        """Make the case a snapshot holds the open one, with no edits to take back.
+
+        Where it is the open case as it stands, the session keeps its edits. The file is as it
+        was, so the next reload reads it again.
+        """
+        from tensa.engines.language.held import from_dict
+
+        held = from_dict(case)
+        if self._held is not None and held.document == self._held.document:
+            return self._held
+        self._base = self._held = held
+        self._held_before.clear()
+        self._edit_log = []
+        self._redo_log = []
+        self._read_from = None
+        return held
 
     def list_snapshots(self) -> list[dict[str, Any]]:
         """Return the listing of snapshots for the current case.

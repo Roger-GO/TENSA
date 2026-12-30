@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-import hashlib
+import json
 import math
-import os
-import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from tensa.core.case_events import event_from_spec
-from tensa.core.disturbance import FaultSpec
+from pydantic import ValidationError
+
+from tensa.core.disturbance import DisturbanceSpec, FaultSpec, ToggleSpec
 from tensa.core.dyr_writer import write_dyr
 from tensa.core.errors import AndesAppError
-from tensa.engines.andes.case_doc import at_power_flow, build_case_document, neutral_events
+from tensa.engines.andes.case_doc import at_power_flow, build_case_document
+from tensa.engines.andes.events import EVENT_EXTRAS, EventDevice, event_devices, events_of
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.doc_raw import RAW_HOLDS_NO
 from tensa.engines.exchange import (
@@ -24,39 +24,11 @@ from tensa.engines.exchange import (
     write_common,
 )
 from tensa.engines.file_numbers import numbered_for_files
+from tensa.engines.language.held import as_dict
+from tensa.engines.study_doc import Disturbance
 
 if TYPE_CHECKING:
     from tensa.core.wrapper import Wrapper
-
-
-def _files_match_source(wrapper: Wrapper) -> bool:
-    """Whether the case's files still have the bytes the document recorded."""
-    document = build_case_document(wrapper)
-    source = document.source
-    case_path = wrapper._case_path  # noqa: SLF001 - the adapter owns the wrapper
-    if source is None or source.sha256 is None or case_path is None:
-        return False
-    paths = [case_path, *(wrapper._addfiles or [])]  # noqa: SLF001
-    try:
-        return [hashlib.sha256(path.read_bytes()).hexdigest() for path in paths] == source.sha256
-    except OSError:
-        return False
-
-
-def _normalise_xlsx(path: Path) -> None:
-    """Fix ZIP timestamps so repeated exports of one case are byte-identical."""
-    temporary = path.with_suffix(".normalising.xlsx")
-    with zipfile.ZipFile(path) as source, zipfile.ZipFile(temporary, "w") as target:
-        for old in source.infolist():
-            info = zipfile.ZipInfo(old.filename, date_time=(1980, 1, 1, 0, 0, 0))
-            info.compress_type = old.compress_type
-            info.comment = old.comment
-            info.extra = old.extra
-            info.internal_attr = old.internal_attr
-            info.external_attr = old.external_attr
-            info.create_system = old.create_system
-            target.writestr(info, source.read(old.filename))
-    os.replace(temporary, path)
 
 
 def names_for_dyr(wrapper: Wrapper, document: CaseDocument) -> dict[str, dict[Any, Any]]:
@@ -122,9 +94,8 @@ def export_exchange(wrapper: Wrapper, directory: str) -> dict[str, Any]:
     document = build_case_document(wrapper)
     raw, matpower, notes, matpower_notes = write_common(document, target)
 
-    # Rebuilding from the file and edit log leaves session disturbances out;
-    # case events remain part of the case, as they should.
-    system = wrapper._build_system(wrapper._edit_log)  # noqa: SLF001
+    # The case itself, without the disturbances of the session. Its own events are part of it.
+    system = wrapper._system_of(wrapper.held)  # noqa: SLF001
     dyr_path = target / "exchange.dyr"
     report = write_dyr(system, dyr_path, **names_for_dyr(wrapper, document))
     dynamics_notes = [
@@ -140,33 +111,11 @@ def export_exchange(wrapper: Wrapper, directory: str) -> dict[str, Any]:
     else:
         notes = [note for note in notes if note != RAW_HOLDS_NO["dynamics"]]
 
-    snapshot = wrapper.topology_snapshot()
-    has_events = bool(document.events) or any(event.source == "case" for event in snapshot.events)
-    native: dict[str, Any] | None = None
+    native_path = target / "exchange.json"
+    native_path.write_text(json.dumps(as_dict(wrapper.held), allow_nan=False), encoding="utf-8")
+    native = {"path": str(native_path), "addfiles": [], "has_events": bool(document.events)}
     case_path = wrapper._case_path  # noqa: SLF001
-    if not wrapper._edit_log and case_path is not None and _files_match_source(wrapper):  # noqa: SLF001
-        native = {
-            "path": str(case_path),
-            "addfiles": [str(path) for path in (wrapper._addfiles or [])],  # noqa: SLF001
-            "has_events": has_events,
-        }
-    elif not report.skipped and not report.notes and not any(
-        "left out" in note for note in document.notes
-    ):
-        native = {
-            "path": str(raw),
-            "addfiles": [str(dyr)] if dyr is not None else [],
-            "has_events": has_events,
-        }
-    else:
-        from andes.io import xlsx
-
-        xlsx_path = target / "exchange.xlsx"
-        xlsx.write(system, str(xlsx_path), overwrite=True)
-        _normalise_xlsx(xlsx_path)
-        native = {"path": str(xlsx_path), "addfiles": [], "has_events": has_events}
-
-    acting, acting_notes = _acting(wrapper, snapshot)
+    acting, acting_notes = _acting(wrapper)
     answer = Exchange(
         document=document.model_dump(mode="json", by_alias=True),
         raw=str(raw),
@@ -184,20 +133,58 @@ def export_exchange(wrapper: Wrapper, directory: str) -> dict[str, Any]:
     return answer.as_dict()
 
 
-def _acting(wrapper: Wrapper, snapshot: Any) -> tuple[list[dict[str, Any]], list[str]]:
+def _acting(wrapper: Wrapper) -> tuple[list[dict[str, Any]], list[str]]:
     """The case's events and the session's disturbances, as study disturbances."""
-    ss = wrapper._ss  # noqa: SLF001
-    session = [(event_from_spec(spec), spec) for spec in wrapper.list_disturbances()]
-    impedances = {id(event): (spec.rf, spec.xf) for event, spec in session if isinstance(spec, FaultSpec)}
-    events = [event for event in snapshot.events if event.source == "case"]
+    held = wrapper.held
     notes: list[str] = []
+    devices: list[EventDevice] = []
     told: list[dict[str, Any]] = []
+    needed = event_devices(held.document, held.handles)
+    for event, acting in zip(held.document.events, needed, strict=True):
+        if not event.get("in_service", True):
+            continue
+        if acting.problem is not None:
+            told.append(event)
+        devices += [EventDevice(kind, "", params) for kind, params in acting.devices]
     # One list, because a second toggle of a device undoes the first whoever added it.
-    for event, neutral in neutral_events([*events, *(event for event, _ in session)], wrapper, ss, notes):
-        if id(event) in impedances:
-            neutral["r_pu"], neutral["x_pu"] = impedances[id(event)]
-        told.append(as_disturbance(neutral))
-    return told, notes
+    devices += [_device_of(spec) for spec in wrapper.list_disturbances()]
+    told += [event for _, event in events_of(devices, held.document, held.keys, notes)]
+    answer: list[dict[str, Any]] = []
+    for event in told:
+        one = as_disturbance(event)
+        try:
+            Disturbance.model_validate(one)
+            if of_andes := sorted(EVENT_EXTRAS & event.keys()):
+                raise ValueError(f"only ANDES knows its {', '.join(of_andes)}")
+        except ValueError as exc:
+            when = event.get("t_on", event.get("t"))
+            what = str(event.get("name") or event.get("key") or event["kind"])
+            notes.append(
+                f"the event {what} at {when} s is left out of the runs of other engines: "
+                f"{_reason(exc)}"
+            )
+            continue
+        answer.append(one)
+    return answer, notes
+
+
+def _reason(exc: ValueError) -> str:
+    if isinstance(exc, ValidationError):
+        return "; ".join(str(error["msg"]).removeprefix("Value error, ") for error in exc.errors())
+    return str(exc)
+
+
+def _device_of(spec: DisturbanceSpec) -> EventDevice:
+    """A disturbance of the session as the device it is in the System."""
+    if isinstance(spec, FaultSpec):
+        fault = {"bus": spec.bus_idx, "tf": spec.tf, "tc": spec.tc, "rf": spec.rf, "xf": spec.xf}
+        return EventDevice("Fault", "", fault)
+    params: dict[str, Any] = {"model": spec.model, "dev": spec.dev_idx, "t": spec.t}
+    if isinstance(spec, ToggleSpec):
+        return EventDevice("Toggle", "", params)
+    return EventDevice(
+        "Alter", "", params | {"src": spec.src, "method": spec.method, "amount": spec.amount}
+    )
 
 
 __all__ = ["at_operating_point", "export_exchange", "names_for_dyr"]

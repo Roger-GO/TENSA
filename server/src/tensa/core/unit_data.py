@@ -4,12 +4,10 @@ An optimal power flow, a unit commitment and the planning studies need the cost 
 unit, and some use its ramp rates and minimum times. ANDES's ``PV`` and ``Slack`` hold none
 of them. To a client they are parameters of the static generator like any other
 (:data:`UNIT_PARAMS`): an add and an edit take them, they are in the topology, and an undo
-takes them back, because they are written to the session's edit log with the rest
-(``tensa.core.edit_log``) and only left out where the log is applied to the System
-(:func:`without_unit_params`).
+takes them back, because they are fields of the unit in the case document, and only left out
+where a value is written to the System (:func:`without_unit_params`).
 
-They come from three places, and ``tensa.core.edit_log.units_after`` joins the first two with
-the third:
+They come from three places:
 
 - a MATPOWER ``.m`` file, whose ``gencost`` and ramp columns ``tensa.engines.case_facts`` reads;
 - a case file TENSA saved, which keeps them on a sheet of its own (``.xlsx``) or under a key of
@@ -24,11 +22,14 @@ import math
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from tensa.core.errors import ElementValidationError
 from tensa.core.own_sheets import read_sheet, write_sheet
 from tensa.engines.case_facts import GeneratorOpFact
+
+if TYPE_CHECKING:
+    from tensa.engines.case_doc import GeneratorRecord
 
 UNIT_MODELS = ("PV", "Slack")
 SHEET = "TENSA_units"
@@ -100,6 +101,32 @@ def params_of(fact: GeneratorOpFact) -> dict[str, float]:
     """What a unit has, by parameter. A cost given in pieces has no coefficients to show."""
     held = {**_quadratic(fact), **{name: getattr(fact, field) for name, field in _FIELDS.items()}}
     return {name: float(value) for name, value in held.items() if value is not None}
+
+
+def unit_fact(record: GeneratorRecord) -> GeneratorOpFact | None:
+    """What a unit of the case document costs and how it may move, ``None`` where it says nothing
+    of it."""
+    op = record.op
+    if op is None:
+        return None
+    cost = op.cost
+    fact = replace(
+        _NOTHING,
+        bus=record.bus,
+        gen_id=record.id,
+        p_min_mw=op.p_min_mw,
+        p_max_mw=op.p_max_mw,
+        ramp_up_mw_per_min=op.ramp_up_mw_per_min,
+        ramp_down_mw_per_min=op.ramp_down_mw_per_min,
+        min_up_h=op.min_up_h,
+        min_down_h=op.min_down_h,
+        cost_kind=None if cost is None else cost.kind,
+        cost_coefficients=None if cost is None or cost.coefficients is None else tuple(cost.coefficients),
+        cost_points=None if cost is None or cost.points is None else tuple((p[0], p[1]) for p in cost.points),
+        startup_usd=None if cost is None else cost.startup_usd,
+        shutdown_usd=None if cost is None else cost.shutdown_usd,
+    )
+    return None if not params_of(fact) and fact.cost_kind is None else fact
 
 
 def with_unit_params(
@@ -179,6 +206,7 @@ __all__ = [
     "checked_unit_params",
     "params_of",
     "read_units",
+    "unit_fact",
     "with_unit_params",
     "without_unit_params",
     "write_units",

@@ -156,8 +156,8 @@ def engine_capabilities(name: str) -> dict[str, Any]:
         "unavailable_reason": None,
         "versions": {"andes": importlib.metadata.version("andes")},
         "formats": {
-            "read": ["xlsx", "json", "psse-raw", "psse-dyr", "matpower"],
-            "write": ["xlsx", "json", "psse-raw", "matpower"],
+            "read": ["tensa", "xlsx", "json", "psse-raw", "psse-dyr", "matpower"],
+            "write": ["tensa", "xlsx", "json", "psse-raw", "matpower"],
         },
         "routines": ["pflow", "tds", "eig", "cpf", "se"],
         "routine_options": {

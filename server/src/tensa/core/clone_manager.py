@@ -694,7 +694,11 @@ class CloneManager:
         # setup so runs are ready. ``_bind_clone_system`` mirrors the state
         # reset ``load_case`` performs (without re-pointing ``_case_path`` at
         # the clone — the original path must survive for reset_clone()).
-        self._wrapper._bind_clone_system(ss)  # noqa: SLF001 — internal by design
+        from tensa.engines.andes.read import case_of_system
+
+        addfiles = [Path(file) for file in clone_addfiles or []]
+        read = case_of_system(ss, clone_case, addfiles, self._wrapper._key_book)  # noqa: SLF001
+        self._wrapper._bind_clone_system(ss, read.held)  # noqa: SLF001 — internal by design
 
 
 def _values_of(model_obj: Any, attr: str) -> list[Any]:

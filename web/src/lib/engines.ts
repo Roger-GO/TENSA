@@ -229,13 +229,13 @@ export function engineVersionsLine(versions: Record<string, string> | undefined)
 }
 
 /** A format `POST /sessions/{id}/save` can write a case file in. */
-export type SaveFormat = 'xlsx' | 'json' | 'raw' | 'm';
+export type SaveFormat = 'tensa' | 'xlsx' | 'json' | 'raw' | 'm';
 
 /**
- * The order the Save system dialog lists the formats in: the native format
- * first, then the two exchange formats, then json.
+ * The order the Save system dialog lists the formats in: TENSA's
+ * own workbook first, which keeps everything, then the two exchange formats, then json.
  */
-export const SAVE_FORMATS: readonly SaveFormat[] = ['xlsx', 'raw', 'm', 'json'];
+export const SAVE_FORMATS: readonly SaveFormat[] = ['tensa', 'xlsx', 'raw', 'm', 'json'];
 
 /**
  * The formats every server has always written, answered whenever what the
@@ -243,10 +243,11 @@ export const SAVE_FORMATS: readonly SaveFormat[] = ['xlsx', 'raw', 'm', 'json'];
  * a list has not arrived, and must not offer `m` to a server that may not
  * have it.
  */
-const SAVE_FORMATS_ALWAYS: readonly SaveFormat[] = ['xlsx', 'raw', 'json'];
+const SAVE_FORMATS_ALWAYS: readonly SaveFormat[] = ['tensa', 'xlsx', 'raw', 'json'];
 
 /** The save format a capability of `formats.write` names, where it names one. */
 const SAVE_FORMAT_BY_CAPABILITY: Record<string, SaveFormat> = {
+  tensa: 'tensa',
   xlsx: 'xlsx',
   json: 'json',
   'psse-raw': 'raw',
@@ -258,7 +259,7 @@ const SAVE_FORMAT_BY_CAPABILITY: Record<string, SaveFormat> = {
  * under `formats.write`. A capability name with no mapping is ignored. When
  * the list is not known yet, has no entry for the engine (which defaults to
  * `DEFAULT_ENGINE`), or the entry has no `formats.write` array, the answer
- * is the three formats every server has had. An engine that is listed and
+ * is the formats every server writes. An engine that is listed and
  * writes nothing gives `[]`.
  */
 export function engineSaveFormats(

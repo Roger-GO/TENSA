@@ -1,17 +1,15 @@
-"""The edit log against real ANDES: removing a device, finding what depends on it,
-and what ``Wrapper`` builds on the two (delete, undo, redo).
+"""The edit log against real ANDES: what ``Wrapper`` makes of a delete, an undo and a redo.
 
-ANDES has no call that removes a device, so ``tensa.core.edit_log.remove_device``
-takes one out of the lists a pre-setup System keeps (contract 14 in
-``server/ANDES_VERSIONS.md``). The first tests here are what that contract is held
-to: a System with a device removed is compared, list by list, with one ANDES read
-from a file that never had the device, and then set up and solved beside it.
+ANDES has no call that removes a device, so a delete is made on the case document and the
+System is built from that. The first tests here hold the built System to one ANDES read from
+a file that never had the device, and then set both up and solve them.
 """
 
 from __future__ import annotations
 
 import io
 import json
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +29,6 @@ from tensa.core.edit_log import (
     is_event,
     reference_params,
     referrers,
-    remove_device,
 )
 from tensa.core.errors import (
     DisturbanceCommitError,
@@ -67,17 +64,18 @@ def _load(case: str, *addfiles: str) -> Any:
     )
 
 
-def _without(ss: Any, model: str, idx: int | str, tmp_path: Path) -> Any:
-    """The System ANDES reads from ``ss`` written out with one device left out."""
+def _without(ss: Any, devices: Iterable[tuple[str, int | str]], tmp_path: Path) -> Any:
+    """The System ANDES reads from ``ss`` written out with ``devices`` left out."""
     import andes
     from andes.io import json as andes_json
 
     buffer = io.StringIO()
     andes_json.write(ss, buffer, overwrite=True)
     data = json.loads(buffer.getvalue())
-    rows = [row for row in data[model] if row["idx"] != idx]
-    assert len(rows) == len(data[model]) - 1
-    data[model] = rows
+    for model, idx in devices:
+        rows = [row for row in data[model] if row["idx"] != idx]
+        assert len(rows) == len(data[model]) - 1
+        data[model] = rows
     path = tmp_path / "without.json"
     path.write_text(json.dumps(data), encoding="utf-8")
     return andes.load(str(path), setup=False, no_output=True, default_config=True)
@@ -94,59 +92,32 @@ def _same(a: Any, b: Any) -> bool:
         return bool(a == b)
 
 
-def _registries_without(ss: Any, model: str, idx: int | str) -> dict[str, list[Any]]:
-    """Each group's devices, in the order the group holds them, less one device.
+def _assert_same_devices(got: Any, want: Any) -> None:
+    """Every model of ``got`` holds the devices of ``want`` with their params, and every group
+    the same devices.
 
-    Under every name the group goes by: ANDES lists ``ACNode`` as ``ACTopology``
-    too, one object under two names.
-    """
-    own = ss.groups[ss.models[model].group]
-    return {
-        name: [held for held in group._idx2model if not (group is own and held == idx)]
-        for name, group in ss.groups.items()
-    }
-
-
-def _assert_same_devices(got: Any, want: Any, registries: dict[str, list[Any]]) -> None:
-    """Every model of ``got`` holds what ``want`` holds, in the same order, and
-    every group holds ``registries`` (what it held before, less what was removed).
-
-    The params a file does not carry are left out: the ones ANDES does not
-    export, and the ones that copy another model's values (``ExtParam``), which a
-    parser may link early and ``setup()`` fills in either System. A group is not
-    compared with ``want`` for order, because a group that spans models keeps the
-    order its devices were added in, and each file format adds them in its own.
+    The params a file does not carry are left out: the ones ANDES does not export, and the ones
+    that copy another model's values (``ExtParam``), which ``setup()`` fills in either System.
+    So is a load's name, which a file without one gives by the order of the loads.
     """
     from andes.core.param import ExtParam
 
     for name, model in want.models.items():
+        if name in ("Summary", "Output"):  # what an engine wrote about a case, not the case
+            continue
         other = got.models[name]
-        assert other.n == model.n, name
-        assert dict(other.uid) == dict(model.uid), name
+        assert set(other.idx.v) == set(model.idx.v), name
         for param_name, param in model.params.items():
-            if not param.export or isinstance(param, ExtParam):
+            if not param.export or isinstance(param, ExtParam) or param_name == "name":
                 continue
-            mine = list(other.params[param_name].v)
-            theirs = list(param.v)
-            assert len(mine) == len(theirs), (name, param_name)
-            assert all(_same(x, y) for x, y in zip(mine, theirs, strict=True)), (name, param_name)
-        # No list of the model is left longer than the model.
-        for param_name, param in other.params.items():
-            for attr in ("v", "vin", "pu_coeff"):
-                values = getattr(param, attr, None)
-                if isinstance(values, list) or getattr(values, "ndim", 0) >= 1:
-                    assert len(values) in (0, other.n), (name, param_name, attr)
+            for position, idx in enumerate(model.idx.v):
+                mine = other.params[param_name].v[other.uid[idx]]
+                assert _same(mine, param.v[position]), (name, param_name, idx)
     for name, group in want.groups.items():
-        other = got.groups[name]
-        assert list(other._idx2model) == registries[name], name
-        assert dict(other.uid) == {idx: i for i, idx in enumerate(registries[name])}, name
-        assert other.n == group.n, name
-        assert {
-            idx: model.class_name for idx, model in other._idx2model.items()
-        } == {idx: model.class_name for idx, model in group._idx2model.items()}, name
+        assert set(got.groups[name]._idx2model) == set(group._idx2model), name
 
 
-# ---- remove_device (contract 14) --------------------------------------------
+# ---- a deleted device --------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -170,20 +141,12 @@ def _assert_same_devices(got: Any, want: Any, registries: dict[str, list[Any]]) 
 def test_a_system_with_a_device_removed_is_the_one_a_file_without_it_gives(
     case: str, addfiles: tuple[str, ...], model: str, idx: int | str, tmp_path: Path
 ) -> None:
-    ss = _load(case, *addfiles)
-    assert idx in ss.models[model].idx.v, (model, list(ss.models[model].idx.v))
-    want = _without(ss, model, idx, tmp_path)
-    registries = _registries_without(ss, model, idx)
+    w = _wrapper(case, *addfiles)
+    w.delete_element(model, idx, cascade=True)
+    deleted = w._edit_log[-1]  # noqa: SLF001
+    assert isinstance(deleted, DeleteOp) and (model, idx) in deleted.devices
 
-    remove_device(ss, model, idx)
-
-    assert idx not in ss.models[model].idx.v
-    _assert_same_devices(ss, want, registries)
-    # ANDES's own export still works on every model, which it does not when a
-    # param list is left longer than the others.
-    for instance in ss.models.values():
-        if instance.n:
-            assert len(instance.as_df()) == instance.n
+    _assert_same_devices(w._ss, _without(_load(case, *addfiles), deleted.devices, tmp_path))  # noqa: SLF001
 
 
 @pytest.mark.parametrize(
@@ -197,12 +160,12 @@ def test_a_system_with_a_device_removed_is_the_one_a_file_without_it_gives(
 def test_a_system_with_a_device_removed_solves_like_one_read_without_it(
     case: str, addfiles: tuple[str, ...], model: str, idx: int | str, tmp_path: Path
 ) -> None:
-    ss = _load(case, *addfiles)
-    want = _without(ss, model, idx, tmp_path)
-    remove_device(ss, model, idx)
+    w = _wrapper(case, *addfiles)
+    w.delete_element(model, idx, cascade=True)
+    want = _without(_load(case, *addfiles), w._edit_log[-1].devices, tmp_path)  # noqa: SLF001
 
     solved = []
-    for system in (ss, want):
+    for system in (w._ss, want):  # noqa: SLF001
         assert system.setup()
         system.PFlow.run()
         assert system.PFlow.converged
@@ -210,32 +173,10 @@ def test_a_system_with_a_device_removed_solves_like_one_read_without_it(
         system.TDS.config.no_tqdm = 1
         system.TDS.run()
         assert not system.TDS.busted and system.dae.t == pytest.approx(1.5)
-        solved.append((np.array(system.Bus.v.v), np.array(system.dae.x)))
+        states = dict(zip(system.dae.x_name, system.dae.x, strict=True))
+        solved.append((np.array(system.Bus.v.v), np.array([states[name] for name in sorted(states)])))
     np.testing.assert_allclose(solved[0][0], solved[1][0], rtol=0, atol=1e-10)
     np.testing.assert_allclose(solved[0][1], solved[1][1], rtol=0, atol=1e-8)
-
-
-def test_remove_device_refuses_what_it_cannot_do() -> None:
-    ss = _load("ieee14/ieee14.raw")
-    with pytest.raises(KeyError, match="no Line with idx='Line_99'"):
-        remove_device(ss, "Line", "Line_99")
-    assert ss.Line.n == 20
-
-    assert ss.setup()
-    with pytest.raises(RuntimeError, match="set up"):
-        remove_device(ss, "Line", "Line_3")
-    assert ss.Line.n == 20
-
-
-def test_a_correction_andes_noted_for_a_device_goes_with_it() -> None:
-    """ANDES reports the params it corrected at ``setup()``, by device. One that
-    is gone by then must not be named."""
-    ss = _load("ieee14/ieee14.raw")
-    ss.Line._param_corrections[("x", "zero")].extend(["Line_3", "Line_4"])
-
-    remove_device(ss, "Line", "Line_3")
-
-    assert ss.Line._param_corrections[("x", "zero")] == ["Line_4"]
 
 
 # ---- what depends on a device -----------------------------------------------

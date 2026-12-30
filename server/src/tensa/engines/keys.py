@@ -73,6 +73,11 @@ def engine_key(engine: str, model: str, idx: object) -> str:
     return f"engine:{engine}:{model}:{idx}"
 
 
+def other_key(kind: str, idx: object) -> str:
+    """The key of an element that stands on no bus and works for no unit: ``area:1``, ``coi:2``."""
+    return f"{kind.lower()}:{_clean_id(str(idx))}"
+
+
 _KEY_PATTERN = re.compile(r"^[a-z][a-z0-9]*:.+$")
 
 

@@ -9,7 +9,6 @@ from threading import Event
 from typing import Any
 
 from tensa.core.disturbance import DisturbanceSpec
-from tensa.core.edit_log import ops_from_dicts, ops_to_dicts
 from tensa.core.errors import NoCaseLoadedError
 from tensa.core.wrapper.base import _sanitize_message
 from tensa.core.wrapper.snapshot import SnapshotMixin
@@ -301,50 +300,50 @@ class SweepMixin(SnapshotMixin, TdsMixin):
     def sweep_source(self) -> dict[str, Any]:
         """What :meth:`reload_case` reloads, in a form another wrapper can adopt.
 
-        A case file session is its path and add-on files. A blank session has no
-        file, so it is the recorded additions that rebuild it. Raises
-        :class:`NoCaseLoadedError` when neither exists, as ``reload_case`` does.
+        That is the case as it was read from its file, or for a session that was started
+        blank as it is now. Raises :class:`NoCaseLoadedError` when there is none, as
+        ``reload_case`` does.
         """
-        if self._case_path is not None:
-            return {
-                "case_path": str(self._case_path),
-                "addfiles": [str(a) for a in self._addfiles] if self._addfiles else None,
-                "replay": [],
-            }
-        if not self._edit_log:
+        from tensa.engines.language.held import as_dict
+
+        case = self._base if self._case_path is not None else self._held
+        if case is None:
             raise NoCaseLoadedError(
                 "no case has been loaded; call load_case() or create_blank() first"
             )
         return {
-            "case_path": None,
-            "addfiles": None,
-            "replay": ops_to_dicts(self._edit_log),
+            "case_path": str(self._case_path) if self._case_path is not None else None,
+            "addfiles": [str(a) for a in self._addfiles] if self._addfiles else None,
+            "case": as_dict(case),
         }
 
     def adopt_sweep_source(self, source: dict[str, Any]) -> None:
         """Make :meth:`reload_case` reload what another wrapper's does.
 
-        ``source`` is that wrapper's :meth:`sweep_source`. Nothing is parsed
-        here: the first ``reload_case`` loads the case, so a sub-worker that
-        adopts a source costs nothing until its first iteration. Resets the
+        ``source`` is that wrapper's :meth:`sweep_source`, which has the case itself, so no
+        file is read here or later. The first ``reload_case`` builds the System. Resets the
         wrapper's System, as a load would.
         """
+        from tensa.engines.language.held import book_of, from_dict
+
         self._ss = None
         self._setup_failed = False
         self._disturbance_log = []
         self._client_events = []
         self._se_measurements = None
         self._redo_log = []
-        case_path = source.get("case_path")
-        if case_path is not None:
-            addfiles = source.get("addfiles")
-            self._case_path = Path(case_path)
-            self._addfiles = [Path(a) for a in addfiles] if addfiles else None
-            self._edit_log = []
-        else:
-            self._case_path = None
-            self._addfiles = None
-            self._edit_log = ops_from_dicts(source.get("replay") or [])
+        self._edit_log = []
+        self._held_before.clear()
+        case_path, addfiles = source.get("case_path"), source.get("addfiles")
+        self._case_path = Path(case_path) if case_path is not None else None
+        self._addfiles = [Path(a) for a in addfiles] if addfiles else None
+        self._held = self._base = from_dict(source["case"])
+        self._key_book = book_of(self._base)
+        self._read_from = (
+            tuple(self._file_stamp(file) for file in (self._case_path, *(self._addfiles or [])))
+            if self._case_path is not None
+            else None
+        )
 
     def run_sweep_iteration(
         self,

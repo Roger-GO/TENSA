@@ -91,17 +91,19 @@ class SaveCaseRequest(BaseModel):
         ...,
         description=(
             "Workspace-relative output filename. Extension must match "
-            "``format`` (``.xlsx`` for xlsx, ``.json`` for json, "
+            "``format`` (``.xlsx`` for tensa and xlsx, ``.json`` for json, "
             "``.raw`` for raw, ``.m`` for m). The file name must be portable to "
             "Windows: no ``:``, trailing dot or space, or device names "
             "such as ``CON`` or ``nul.xlsx``."
         ),
         min_length=1,
     )
-    format: Literal["xlsx", "json", "raw", "m"] = Field(
+    format: Literal["tensa", "xlsx", "json", "raw", "m"] = Field(
         ...,
         description=(
-            "Output format. ``xlsx`` is the ANDES-native Excel layout. "
+            "Output format. ``tensa`` is TENSA's own workbook, an ``.xlsx`` with "
+            "everything the case holds for every engine and the one format that leaves "
+            "nothing out: use it to keep a system. ``xlsx`` is the ANDES-native Excel layout. "
             "``json`` is the ANDES JSON serialization. ``raw`` is "
             "PSS/E v33 emitted by the substrate's hand-rolled writer; "
             "it covers the power-flow data: Bus, PQ loads, Shunt, PV "

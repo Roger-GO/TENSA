@@ -132,6 +132,18 @@ EVENTS: Final = "Events"
 ANALYSES: Final = "Analyses"
 NOTES: Final = "Notes"
 
+#: The columns that say what the app calls a row (``tensa.engines.language.saved``).
+ID_HEADER: Final = "TENSA ID"
+KIND_HEADER: Final = "TENSA model"
+SPLIT_HEADER: Final = "TENSA ID of the split"
+_OURS: Final = {
+    ID_HEADER: "What the tables of the app, a saved diagram and a script call this row. A row you "
+    "add needs none.",
+    KIND_HEADER: "PV for a unit that holds its power and its voltage, Slack for one that "
+    "balances the system. Only the units that differ from the type of their bus say so.",
+    SPLIT_HEADER: "What a script calls the split of the load by how it varies with the voltage.",
+}
+
 _NETWORK: Final = (BUSES, LINES, TRANSFORMERS, GENERATORS, LOADS, SHUNTS)
 _LISTS: Final = {
     BUSES: "buses",
@@ -1759,6 +1771,16 @@ class _Writer:
                 if item.label not in labels:
                     labels.append(item.label)
 
+    def _own_names(self) -> dict[str, Any]:
+        """What a person added, without the columns that are TENSA's."""
+        names = self.own.names()
+        columns = {
+            sheet: left
+            for sheet, headers in names["columns"].items()
+            if (left := [header for header in headers if header not in _OURS])
+        }
+        return names | {"columns": columns}
+
     def _rows_of(self, sheet: str) -> tuple[set[str], Callable[[str], bool]] | None:
         """The keys of a sheet's rows and what it does not know, for the columns of a person."""
         rows = self.found.rows.get(sheet, [])
@@ -1858,7 +1880,9 @@ class _Writer:
             cell = sheet.cell(row=1, column=index)
             _set_cell(cell, header)
             self.paint.put(cell, "own header")
-            self._comment(cell, "A column of your own. TENSA keeps it and makes no use of it.")
+            self._comment(
+                cell, _OURS.get(header, "A column of your own. TENSA keeps it and makes no use of it.")
+            )
             for line, (key, _) in enumerate(rows, 2):
                 if key in cells:
                     _set_cell(sheet.cell(row=line, column=index), _own_cell(cells[key]))
@@ -2120,8 +2144,8 @@ class _Writer:
             keep("More engine data", "", long_names)
         for left in self.own_left:
             keep("Engine data", "workbook", left)
-        if any(self.own.names().values()):
-            keep("Your own additions", "", self.own.names())
+        if any(own := self._own_names()):
+            keep("Your own additions", "", own)
         order = [device.key for device in self.document.devices]
         if order != [r.values["key"] for k in dict.fromkeys(d.kind for d in self.document.devices)
                      for r in self.found.rows[k]]:
@@ -2886,7 +2910,7 @@ class _Reader:
                 self.notes.append(f"The sheet {title} is not one TENSA knows. Its cells are kept and written back; its charts and formatting are not.")
         for sheet, columns in self.own.columns.items():
             for header in columns:
-                if header not in said["columns"].get(sheet, []):
+                if header not in _OURS and header not in said["columns"].get(sheet, []):
                     self.notes.append(f"The column {header} of the sheet {sheet} is not one TENSA knows. It is kept and written back, and no analysis uses it.")
         for name in self.own.properties:
             if name not in said["properties"]:

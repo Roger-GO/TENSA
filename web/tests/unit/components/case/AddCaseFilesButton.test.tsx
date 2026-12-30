@@ -32,9 +32,11 @@ describe('<AddCaseFilesButton />', () => {
     expect(input).toHaveAttribute('multiple');
     expect(input.getAttribute('accept')?.split(',').sort()).toEqual([
       '.dyr',
+      '.gridcal',
       '.json',
       '.m',
       '.raw',
+      '.veragrid',
       '.xlsx',
     ]);
   });

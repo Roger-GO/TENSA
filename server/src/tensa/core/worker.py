@@ -1203,7 +1203,7 @@ def _handle_export_bundle(wrapper: Wrapper, args: dict[str, Any]) -> Any:
 
     - The case file(s), read verbatim from the workspace when the
       wrapper's ``_edit_log`` is empty (no edits since load), or
-      written via ``Wrapper.save_case('xlsx', ...)`` when the case is
+      written via ``Wrapper.save_case('tensa', ...)`` when the case is
       dirty. ``case_canonical_export`` in the manifest reflects which
       path was taken.
     - The ANDES + ``tensa`` version strings.
@@ -1254,7 +1254,7 @@ def _handle_export_bundle(wrapper: Wrapper, args: dict[str, Any]) -> Any:
         case_canonical_export = True
         with tempfile.TemporaryDirectory() as td:
             target = Path(td) / "blank-system.xlsx"
-            wrapper.save_case("xlsx", str(target))
+            wrapper.save_case("tensa", str(target))
             case_files = ((target.name, target.read_bytes()),)
     elif edit_log:
         # Edited session: canonicalize via xlsx export. The original case
@@ -1265,7 +1265,7 @@ def _handle_export_bundle(wrapper: Wrapper, args: dict[str, Any]) -> Any:
         with tempfile.TemporaryDirectory() as td:
             stem = case_path.stem
             target = Path(td) / f"{stem}.xlsx"
-            wrapper.save_case("xlsx", str(target))
+            wrapper.save_case("tensa", str(target))
             case_files = ((target.name, target.read_bytes()),)
     else:
         # Pristine session: ship the original case file (and any addfiles)

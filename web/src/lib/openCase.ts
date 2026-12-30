@@ -17,8 +17,14 @@ import { baseName, extensionOf } from '@/lib/paths';
 import { sessionReady } from '@/lib/sessionReady';
 import { toast } from '@/lib/toast';
 
-type PrimaryFormat = 'xlsx' | 'raw' | 'json' | 'm';
-const PRIMARY_FORMATS: ReadonlySet<PrimaryFormat> = new Set(['xlsx', 'raw', 'json', 'm']);
+type PrimaryFormat = 'xlsx' | 'raw' | 'json' | 'm' | 'veragrid';
+const PRIMARY_FORMATS: ReadonlySet<PrimaryFormat> = new Set([
+  'xlsx',
+  'raw',
+  'json',
+  'm',
+  'veragrid',
+]);
 
 /** True for a workspace file that is a case a session can load. */
 export function isPrimaryCase(file: WorkspaceFile): file is WorkspaceFile & {

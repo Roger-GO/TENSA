@@ -236,7 +236,7 @@ export function SavedCasesList({ className }: SavedCasesListProps) {
             <EmptyState
               icon={<FolderIcon />}
               title="No case files"
-              description="Drop a .raw / .xlsx / .json / .m file anywhere in this window, use Add files, or add an example case."
+              description="Drop a .xlsx / .raw / .m / .json / .veragrid file anywhere in this window, use Add files, or add an example case."
               action={{ label: 'Browse example cases', onClick: openExampleCases }}
               emptyStateKey="saved-cases-files-empty"
             />

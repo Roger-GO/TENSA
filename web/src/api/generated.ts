@@ -532,7 +532,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Write the current System to the workspace as xlsx, json, raw or m. */
+        /** Write the open case to the workspace as a TENSA workbook, or as xlsx, json, raw or m. */
         post: operations["saveCase"];
         delete?: never;
         options?: never;
@@ -3197,10 +3197,22 @@ export interface components {
              */
             zone?: number | null;
             /**
+             * Owner
+             * @description The owner, when the case has one.
+             */
+            owner?: number | string | null;
+            /**
              * Area Slack
              * @description True for a bus the case names as its area's interchange slack; null when not known.
              */
             area_slack?: boolean | null;
+            /**
+             * More
+             * @description Parameters given for the element that have no field here, by the catalogue's names.
+             */
+            more?: {
+                [key: string]: number | string | number[] | number[] | string[];
+            };
             /**
              * In Service
              * @description Whether the bus is in service.
@@ -3288,6 +3300,11 @@ export interface components {
              * @description The dynamic models of the generating units.
              */
             dynamics?: components["schemas"]["DynamicRecord"][];
+            /**
+             * Devices
+             * @description Every other element, dynamic models with their parameters among them.
+             */
+            devices?: components["schemas"]["DeviceRecord"][];
             /** @description The time series the case carries; null when it carries none. */
             series?: components["schemas"]["CaseSeries"] | null;
             /**
@@ -4562,6 +4579,56 @@ export interface components {
              * @description The device's name in the case file, for a ``case`` one.
              */
             name?: string | null;
+        };
+        /**
+         * DeviceRecord
+         * @description One element of any kind of TENSA's catalogue that has no record of its own above.
+         *
+         *     The kind says which parameters it has (``tensa.engines.language``). What it is
+         *     connected to is a key, never the idx of an engine. A parameter that is not given is
+         *     left out: it is not the same as one given at its default.
+         */
+        DeviceRecord: {
+            /**
+             * Key
+             * @description The element's TENSA key.
+             */
+            key: string;
+            /**
+             * Kind
+             * @description The kind of the element, a name of TENSA's catalogue.
+             */
+            kind: string;
+            /**
+             * Name
+             * @description The element's name, when it has one.
+             */
+            name?: string | null;
+            /**
+             * Refs
+             * @description What the element is connected to: parameter name to the key of the other element.
+             */
+            refs?: {
+                [key: string]: string | string[];
+            };
+            /**
+             * Params
+             * @description The parameters that are given, by the catalogue's names, units and bases.
+             */
+            params?: {
+                [key: string]: number | string | number[] | number[] | string[];
+            };
+            /**
+             * Values
+             * @description The constants by position, for a kind whose record nothing names the constants of.
+             */
+            values?: (number | string)[] | null;
+            /**
+             * In Service
+             * @description Whether the element is in service.
+             * @default true
+             */
+            in_service: boolean;
         };
         /**
          * DispatchBranchSchema
@@ -6186,6 +6253,11 @@ export interface components {
              */
             id: string;
             /**
+             * Name
+             * @description The generator's name, when it has one.
+             */
+            name?: string | null;
+            /**
              * P Mw
              * @description The scheduled active power, in MW.
              */
@@ -6200,6 +6272,16 @@ export interface components {
              * @description The voltage setpoint, per unit of the bus's base voltage.
              */
             v_set_pu?: number | null;
+            /**
+             * Angle Set Deg
+             * @description The angle it holds, for the generator of a reference bus; null for the bus's.
+             */
+            angle_set_deg?: number | null;
+            /**
+             * Regulated Bus
+             * @description The number of the bus whose voltage it holds; null for the bus it is on.
+             */
+            regulated_bus?: number | null;
             /**
              * Q Min Mvar
              * @description The lower reactive limit, in MVAr.
@@ -6232,6 +6314,13 @@ export interface components {
             x_subtransient_pu?: number | null;
             /** @description The operations data (limits, ramps, cost, initial state); null for a case that has none, which is every PSS/E .raw case. */
             op?: components["schemas"]["GeneratorOp"] | null;
+            /**
+             * More
+             * @description Parameters given for the element that have no field here, by the catalogue's names.
+             */
+            more?: {
+                [key: string]: number | string | number[] | number[] | string[];
+            };
             /**
              * In Service
              * @description Whether the generator is in service.
@@ -6690,6 +6779,11 @@ export interface components {
              */
             ckt: string;
             /**
+             * Name
+             * @description The line's name, when it has one.
+             */
+            name?: string | null;
+            /**
              * R Pu
              * @description The series resistance, per unit on base_mva and the bus voltage.
              */
@@ -6710,6 +6804,16 @@ export interface components {
              */
             rate_a_mva?: number | null;
             /**
+             * Rate B Mva
+             * @description The short-time (emergency) rating, in MVA; null when not given.
+             */
+            rate_b_mva?: number | null;
+            /**
+             * Rate C Mva
+             * @description The second emergency rating, in MVA; null when not given.
+             */
+            rate_c_mva?: number | null;
+            /**
              * Angle Min Deg
              * @description The least angle of the from bus over the to bus, in degrees; null for no limit.
              */
@@ -6719,6 +6823,13 @@ export interface components {
              * @description The largest angle of the from bus over the to bus, in degrees; null for no limit.
              */
             angle_max_deg?: number | null;
+            /**
+             * More
+             * @description Parameters given for the element that have no field here, by the catalogue's names.
+             */
+            more?: {
+                [key: string]: number | string | number[] | number[] | string[];
+            };
             /**
              * In Service
              * @description Whether the branch is in service.
@@ -6863,6 +6974,11 @@ export interface components {
              */
             id: string;
             /**
+             * Name
+             * @description The load's name, when it has one.
+             */
+            name?: string | null;
+            /**
              * P Mw
              * @description The active power at 1.0 pu voltage, in MW.
              */
@@ -6874,6 +6990,13 @@ export interface components {
             q_mvar?: number | null;
             /** @description How the power varies with the voltage; null when the engine does not hold it. */
             zip?: components["schemas"]["ZipFractions"] | null;
+            /**
+             * More
+             * @description Parameters given for the element that have no field here, by the catalogue's names.
+             */
+            more?: {
+                [key: string]: number | string | number[] | number[] | string[];
+            };
             /**
              * In Service
              * @description Whether the load is in service.
@@ -8229,15 +8352,15 @@ export interface components {
         SaveCaseRequest: {
             /**
              * Filename
-             * @description Workspace-relative output filename. Extension must match ``format`` (``.xlsx`` for xlsx, ``.json`` for json, ``.raw`` for raw, ``.m`` for m). The file name must be portable to Windows: no ``:``, trailing dot or space, or device names such as ``CON`` or ``nul.xlsx``.
+             * @description Workspace-relative output filename. Extension must match ``format`` (``.xlsx`` for tensa and xlsx, ``.json`` for json, ``.raw`` for raw, ``.m`` for m). The file name must be portable to Windows: no ``:``, trailing dot or space, or device names such as ``CON`` or ``nul.xlsx``.
              */
             filename: string;
             /**
              * Format
-             * @description Output format. ``xlsx`` is the ANDES-native Excel layout. ``json`` is the ANDES JSON serialization. ``raw`` is PSS/E v33 emitted by the substrate's hand-rolled writer; it covers the power-flow data: Bus, PQ loads, Shunt, PV and Slack generators, Line, and 2W transformers. 3W transformers and other PSS/E sections are emitted as empty terminators. A ``.raw`` holds no dynamic data, so the dynamic models of the case (machines, exciters, a ZIP load) are left out: save as ``xlsx`` or ``json`` to keep them. ``m`` is MATPOWER v2 emitted by the substrate's writer around ANDES's ``system2mpc``; it covers the power-flow data (Bus, PQ, Shunt, PV and Slack generators, Line) and holds no dynamic data, so save as ``xlsx`` or ``json`` to keep machines and controllers; string bus idxes come back as integers on a round-trip; bus area and zone are written as zero; the loads and shunts of a bus are added up into one. What the file leaves out of the system is logged as a warning in ``GET /sessions/{id}/messages``.
+             * @description Output format. ``tensa`` is TENSA's own workbook, an ``.xlsx`` with everything the case holds for every engine and the one format that leaves nothing out: use it to keep a system. ``xlsx`` is the ANDES-native Excel layout. ``json`` is the ANDES JSON serialization. ``raw`` is PSS/E v33 emitted by the substrate's hand-rolled writer; it covers the power-flow data: Bus, PQ loads, Shunt, PV and Slack generators, Line, and 2W transformers. 3W transformers and other PSS/E sections are emitted as empty terminators. A ``.raw`` holds no dynamic data, so the dynamic models of the case (machines, exciters, a ZIP load) are left out: save as ``xlsx`` or ``json`` to keep them. ``m`` is MATPOWER v2 emitted by the substrate's writer around ANDES's ``system2mpc``; it covers the power-flow data (Bus, PQ, Shunt, PV and Slack generators, Line) and holds no dynamic data, so save as ``xlsx`` or ``json`` to keep machines and controllers; string bus idxes come back as integers on a round-trip; bus area and zone are written as zero; the loads and shunts of a bus are added up into one. What the file leaves out of the system is logged as a warning in ``GET /sessions/{id}/messages``.
              * @enum {string}
              */
-            format: "xlsx" | "json" | "raw" | "m";
+            format: "tensa" | "xlsx" | "json" | "raw" | "m";
             /**
              * Overwrite
              * @description When ``true``, overwrites an existing file at the same path. Default ``false`` returns 409 if the file exists.
@@ -8839,6 +8962,11 @@ export interface components {
              */
             id: string;
             /**
+             * Name
+             * @description The shunt's name, when it has one.
+             */
+            name?: string | null;
+            /**
              * G Mw
              * @description The active power it draws at 1.0 pu voltage, in MW.
              */
@@ -8848,6 +8976,13 @@ export interface components {
              * @description The reactive power it supplies at 1.0 pu voltage, in MVAr (positive for a capacitor).
              */
             b_mvar?: number | null;
+            /**
+             * More
+             * @description Parameters given for the element that have no field here, by the catalogue's names.
+             */
+            more?: {
+                [key: string]: number | string | number[] | number[] | string[];
+            };
             /**
              * In Service
              * @description Whether the shunt is in service.
@@ -10362,6 +10497,11 @@ export interface components {
              */
             ckt: string;
             /**
+             * Name
+             * @description The transformer's name, when it has one.
+             */
+            name?: string | null;
+            /**
              * R Pu
              * @description The series resistance, per unit on rate_mva and vn_from_kv.
              */
@@ -10407,6 +10547,16 @@ export interface components {
              */
             rate_a_mva?: number | null;
             /**
+             * Rate B Mva
+             * @description The short-time (emergency) rating, in MVA; null when not given.
+             */
+            rate_b_mva?: number | null;
+            /**
+             * Rate C Mva
+             * @description The second emergency rating, in MVA; null when not given.
+             */
+            rate_c_mva?: number | null;
+            /**
              * Angle Min Deg
              * @description The least angle of the from bus over the to bus, in degrees; null for no limit.
              */
@@ -10416,6 +10566,13 @@ export interface components {
              * @description The largest angle of the from bus over the to bus, in degrees; null for no limit.
              */
             angle_max_deg?: number | null;
+            /**
+             * More
+             * @description Parameters given for the element that have no field here, by the catalogue's names.
+             */
+            more?: {
+                [key: string]: number | string | number[] | number[] | string[];
+            };
             /**
              * In Service
              * @description Whether the transformer is in service.
@@ -10758,7 +10915,7 @@ export interface components {
              * @description Detected file format from the extension. Matches one of the ANDES-supported formats; non-matching files are excluded by the lister.
              * @enum {string}
              */
-            format: "xlsx" | "raw" | "dyr" | "json" | "m";
+            format: "xlsx" | "raw" | "dyr" | "json" | "m" | "veragrid";
             /**
              * Replaced
              * @description ``true`` when the upload replaced a file of the same name (``overwrite=true``), ``false`` when it created a new one.
@@ -10866,7 +11023,7 @@ export interface components {
              * @description Detected file format from the extension. Matches one of the ANDES-supported formats; non-matching files are excluded by the lister.
              * @enum {string}
              */
-            format: "xlsx" | "raw" | "dyr" | "json" | "m";
+            format: "xlsx" | "raw" | "dyr" | "json" | "m" | "veragrid";
         };
         /**
          * WorkspaceFileList

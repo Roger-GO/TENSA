@@ -66,6 +66,9 @@ _LIST_EXAMPLE = {
 #: The lists that describe the blocks of a switched shunt.
 _BLOCKS = ("gs", "bs", "ns")
 
+# The model that splits a load into its constant impedance, current and power shares.
+_SPLIT = "ZIP"
+
 
 class ElementsMixin(CaseMixin):
     """Add, change and delete topology elements, and undo or redo any of them.
@@ -241,6 +244,10 @@ class ElementsMixin(CaseMixin):
             self._inject_line_voltage_base(ss, params)
         elif model in _SHUNT_MODEL_NAMES:
             self._inject_power_base(ss, params)
+        # ANDES takes a device that says no rated frequency for one of 60 Hz, whatever the
+        # system runs at, and works out a machine's speed from it.
+        if params.get("fn") is None and "fn" in getattr(getattr(ss, model, None), "params", {}):
+            params["fn"] = float(ss.config.freq)
 
         # ANDES GENROU has no ``H`` parameter — it carries inertia as ``M`` (=2H).
         # The form exposes the more intuitive inertia constant ``H``; convert it
@@ -284,6 +291,9 @@ class ElementsMixin(CaseMixin):
             )
 
         self._check_add(ss, model, params)
+        if model == _SPLIT:
+            self._require_unsplit(params["pq"])
+            _require_whole(params)
 
         # Snapshot the params for replay BEFORE ANDES gets a chance to
         # mutate the dict in-place — ``ss.add`` pops ``idx`` (and possibly
@@ -298,18 +308,13 @@ class ElementsMixin(CaseMixin):
         except Exception as exc:  # noqa: BLE001
             # The device is half on the System by now (its idx is counted, its params are
             # not all there), and every later run would fail on that.
-            self._adopt_system(
-                self._build_system(self._edit_log),
-                edit_log=self._edit_log,
-                redo_log=self._redo_log,
-                disturbances=self._disturbance_log,
-                restored_events=self._restored_events,
-            )
+            self._rebuild()
             raise ElementValidationError(
                 f"ANDES rejected add({model!r}, ...): {_sanitize_message(str(exc))}"
             ) from exc
         self._record_add(model, replay_snapshot, idx)
 
+        self._rate_unit(model, idx)
         if model == ESD1_MODEL:
             log_esd1_base_notice(idx, replay_snapshot.get("Sn"), _system_base_mva(ss))
 
@@ -366,14 +371,53 @@ class ElementsMixin(CaseMixin):
                 "delete that one first"
             )
 
+    def _rate_unit(self, model: str, idx: int | str) -> None:
+        """Give the static generator of a machine that was added or changed the rating and the
+        source impedance the case now has for the unit, which are the machine's."""
+        from tensa.engines.case_doc import DeviceRecord
+        from tensa.engines.language import kinds
+        from tensa.engines.language.held import params_with_idx
+
+        if kinds()[model]["group"] != "SynGen":
+            return
+        held = self.held
+        record = held.records.get(held.key_of(model, idx) or "")
+        unit = record.refs.get("gen") if isinstance(record, DeviceRecord) else None
+        if not isinstance(unit, str) or unit not in held.records:
+            return
+        kind, params = params_with_idx(held, unit)
+        static = getattr(self._ss, kind)
+        at = [str(one) for one in static.idx.v].index(str(held.handles[unit][1]))
+        for name in ("Sn", "ra", "xs"):
+            param = getattr(static, name)
+            write_value(param, at, params.get(name, param.default))
+
+    def _require_unsplit(self, load: Any) -> None:
+        """Refuse a second split of a load, which ANDES would draw on top of the first."""
+        held = self.held
+        record = held.records.get(held.key_of("PQ", load) or "")
+        if record is not None and getattr(record, "zip", None) is not None:
+            raise ElementValidationError(
+                f"load {load!r} is split into its ZIP shares already: change those, or delete "
+                "them first"
+            )
+
     @staticmethod
     def _checked_value(model: str, name: str, param: Any, value: Any) -> Any:
         """``value`` as ``param`` takes it: a number for a numeric one, and for one that
         holds a list the text of it, which has to be one ANDES can read."""
         from andes.core.param import NumParam
 
+        from tensa.engines.language import kinds
+
         if not isinstance(param, NumParam):
             return value
+        known = kinds().get(model, {}).get("params", {}).get(name, {})
+        if known.get("type") == "flag":
+            number = _edit_number(model, name, value)
+            if number not in (0, 1):
+                raise ElementValidationError(f"{model} param {name!r} is 0 or 1; got {value!r}")
+            return number
         convert = getattr(param, "iconvert", None)
         if not callable(convert):
             return _edit_number(model, name, value)
@@ -463,6 +507,14 @@ class ElementsMixin(CaseMixin):
         params = dict(params)
         self._native_references(ss, model, params)
 
+        if model == _SPLIT and (fixed := sorted({"pq", "u"} & params.keys())):
+            raise ElementValidationError(
+                f"the {' and '.join(fixed)} of a ZIP cannot be changed: it is the split of one "
+                "load. Delete it to have the load draw a constant power again, and add one to "
+                "the other load"
+            )
+        if model == _SPLIT:
+            params = _with_the_rest_of_the_split(model_obj, i, params)
         if model == "GENROU":
             params = self._genrou_edit_params(model_obj, i, params)
 
@@ -514,8 +566,11 @@ class ElementsMixin(CaseMixin):
             # Recorded even when a later value was refused: the System holds
             # the ones before it, and the log has to say what the System holds.
             if written:
-                self._edit_log.append(EditOp(model=model, idx=idx_values[i], params=written))
-                self._redo_log = []
+                self._follow(EditOp(model=model, idx=idx_values[i], params=written))
+        self._rate_unit(model, idx_values[i])
+        if "u" in written and self.held.document.events:
+            # What an event does to an element depends on the state it finds it in.
+            self._rebuild()
 
         if model == ESD1_MODEL and "Sn" in params:
             log_esd1_base_notice(idx_values[i], params["Sn"], _system_base_mva(ss))
@@ -623,10 +678,18 @@ class ElementsMixin(CaseMixin):
         """Note a device ``ss.add`` just took, with the idx ANDES gave it.
 
         The idx is recorded also when the caller left it to ANDES, so a replay
-        gives the device the same one whatever the System holds by then.
+        gives the device the same one whatever the System holds by then, and
+        with the key of the element, which names it in every engine.
         """
-        self._edit_log.append(AddOp(model=model, params={**params, "idx": idx}))
-        self._redo_log = []
+        book = self.keys()
+        self._follow(
+            AddOp(
+                model=model,
+                params={**params, "idx": idx},
+                key=book.key_of(model, idx),
+                number=book.bus_number(idx) if model == "Bus" else None,
+            )
+        )
 
     def undo_last_edit(self) -> TopologySnapshot:
         """Take back the last edit: an element added, changed or deleted.
@@ -675,8 +738,10 @@ class ElementsMixin(CaseMixin):
                     min(dropped.restored_position, len(restored_events)),
                     event_from_spec(dropped.spec),
                 )
+        held = self._held_after(kept)
         self._adopt_system(
-            self._build_system(kept),
+            self._system_of(held),
+            held=held,
             edit_log=kept,
             redo_log=[*self._redo_log, op],
             disturbances=disturbances,
@@ -704,8 +769,10 @@ class ElementsMixin(CaseMixin):
             self._redo_log = remaining
         else:
             ops = [*self._edit_log, op]
+            held = self._held_after(ops)
             self._adopt_system(
-                self._build_system(ops),
+                self._system_of(held),
+                held=held,
                 edit_log=ops,
                 redo_log=remaining,
                 disturbances=self._disturbance_log,
@@ -864,8 +931,10 @@ class ElementsMixin(CaseMixin):
         )
         ops = [*self._edit_log, op]
         gone = {d.position for d in dropped}
+        held = self._held_after(ops)
         self._adopt_system(
-            self._build_system(ops),
+            self._system_of(held),
+            held=held,
             edit_log=ops,
             redo_log=self._redo_log,
             disturbances=[
@@ -1104,6 +1173,51 @@ def _require_even_blocks(params: Mapping[str, Any]) -> None:
         raise ElementValidationError(
             f"gs, bs and ns of a ShuntSw describe the same blocks and must be equally long: {told}"
         )
+
+
+def _split_names(letter: str) -> list[str]:
+    """The shares of one power of a load, the one that takes up the rest first."""
+    return [f"k{letter}{part}" for part in "piz"]
+
+
+def _require_whole(params: Mapping[str, Any]) -> None:
+    """Refuse shares of a load that do not add up to all of it."""
+    for letter, power in (("p", "active"), ("q", "reactive")):
+        names = _split_names(letter)
+        whole = sum(float(_edit_number(_SPLIT, name, params.get(name) or 0.0)) for name in names)
+        if not math.isclose(whole, 100.0, abs_tol=0.01):
+            raise ElementValidationError(
+                f"the shares of the {power} power ({', '.join(names)}) add up to {whole:g} %; "
+                "they have to add up to 100"
+            )
+
+
+def _with_the_rest_of_the_split(model_obj: Any, i: int, params: dict[str, Any]) -> dict[str, Any]:
+    """An edit of some shares of a load with the others, so that they add up to 100.
+
+    The constant power share takes up what the given ones leave, or, where it is one of them,
+    the constant impedance share.
+    """
+    whole = dict(params)
+    for letter in "pq":
+        names = _split_names(letter)
+        given = [name for name in names if name in params]
+        if not given or len(given) == len(names):
+            continue
+        rest = next(name for name in (names[0], names[2]) if name not in given)
+        others = [name for name in names if name != rest]
+        held = {name: getattr(model_obj, name).v[i] for name in others}
+        shares = {n: float(_edit_number(_SPLIT, n, params.get(n, held[n]))) for n in others}
+        left = 100.0 - sum(shares.values())
+        if left < -0.01:
+            raise ElementValidationError(
+                f"{', '.join(f'{name} {share:g} %' for name, share in shares.items())} are more "
+                f"than the whole load: give {', '.join(names)} together, adding up to 100"
+            )
+        whole |= {**shares, rest: max(left, 0.0)}
+    _require_whole({name: whole.get(name, getattr(model_obj, name).v[i])
+                    for letter in "pq" for name in _split_names(letter)})
+    return whole
 
 
 def _edit_number(model: str, name: str, value: Any) -> Any:

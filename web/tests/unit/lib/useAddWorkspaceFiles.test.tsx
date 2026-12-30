@@ -297,7 +297,7 @@ describe('useAddWorkspaceFiles', () => {
       const { result } = renderHook(() => useAddWorkspaceFiles());
       await act(() => result.current.addFiles([file('notes.txt'), file('empty.raw', '')]));
       expect(notice()).toEqual([
-        'notes.txt is not a case file. The workspace holds .raw, .dyr, .m, .xlsx, .json files.',
+        'notes.txt is not a case file. The workspace holds .xlsx, .raw, .dyr, .m, .json, .veragrid, .gridcal files.',
         'empty.raw is empty.',
       ]);
     });
@@ -307,7 +307,7 @@ describe('useAddWorkspaceFiles', () => {
       const { result } = renderHook(() => useAddWorkspaceFiles());
       await act(() => result.current.addFiles([file('notes.txt'), file('CON.raw'), file('a.dyr')]));
       expect(notice()).toEqual([
-        'notes.txt is not a case file. The workspace holds .raw, .dyr, .m, .xlsx, .json files.',
+        'notes.txt is not a case file. The workspace holds .xlsx, .raw, .dyr, .m, .json, .veragrid, .gridcal files.',
         'Could not add CON.raw: unsafe file name',
       ]);
     });

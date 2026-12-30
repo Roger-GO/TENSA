@@ -26,6 +26,8 @@ from tensa.core.snapshot import (
     write_snapshot_files,
 )
 from tensa.core.wrapper import TdsBatchResult, Wrapper
+from tensa.engines.case_doc import BusRecord, CaseDocument
+from tensa.engines.language.held import HeldCase, as_dict, open_case
 
 pytestmark = pytest.mark.unit
 
@@ -63,6 +65,11 @@ def _save_snapshot(
     )
 
 
+def _case(vn_kv: float = 110.0) -> HeldCase:
+    bus = BusRecord(key="bus:1", number=1, type="pq", vn_kv=vn_kv)
+    return open_case(CaseDocument(name="case", base_mva=100.0, freq_hz=60.0, buses=[bus]))
+
+
 def _stubbed_wrapper(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[Wrapper, _Recorder]:
@@ -71,6 +78,7 @@ def _stubbed_wrapper(
     w = Wrapper(workspace=ws)
     w._ss = MagicMock()  # noqa: SLF001
     w._case_path = ws / "case.raw"  # noqa: SLF001
+    w._base = w._held = _case()  # noqa: SLF001
     rec = _Recorder()
 
     def _reload_case() -> None:
@@ -291,7 +299,7 @@ def test_the_plan_is_the_checked_snapshot_log_and_the_case_to_reload(
         "source": {
             "case_path": str(ws / "case.raw"),
             "addfiles": [str(ws / "case.dyr")],
-            "replay": [],
+            "case": as_dict(w._base),  # noqa: SLF001
         },
         "specs": [keep.model_dump(), target.model_dump()],
     }
@@ -341,50 +349,31 @@ def test_the_plan_needs_a_workspace() -> None:
         Wrapper().sweep_plan(snapshot_name="base", parameter_kind=FAULT_TC, parameter_target=0)
 
 
-def test_a_case_file_session_is_its_path_and_add_on_files(tmp_path: Path) -> None:
+def test_a_case_file_session_is_the_case_as_it_was_read(tmp_path: Path) -> None:
     w = Wrapper(workspace=tmp_path)
     w._case_path = tmp_path / "case.raw"  # noqa: SLF001
     w._addfiles = [tmp_path / "a.dyr", tmp_path / "b.dyr"]  # noqa: SLF001
+    w._base, w._held = _case(), _case(vn_kv=138.0)  # noqa: SLF001
 
     assert w.sweep_source() == {
         "case_path": str(tmp_path / "case.raw"),
         "addfiles": [str(tmp_path / "a.dyr"), str(tmp_path / "b.dyr")],
-        "replay": [],
+        "case": as_dict(_case()),
     }
 
 
-def test_a_blank_session_is_the_edits_that_rebuild_it(tmp_path: Path) -> None:
-    from tensa.core.edit_log import AddOp, DeleteOp, EditOp
-
+def test_a_blank_session_is_the_case_as_it_is_now(tmp_path: Path) -> None:
     w = Wrapper(workspace=tmp_path)
-    w._edit_log = [  # noqa: SLF001
-        AddOp("Bus", {"idx": "1", "Vn": 110}),
-        AddOp("PQ", {"idx": "PQ_1", "bus": "1", "p0": 0.5}),
-        EditOp("Bus", "1", {"Vn": 138}),
-        DeleteOp("PQ", "PQ_1", devices=(("PQ", "PQ_1"),)),
-    ]
+    w._base, w._held = _case(), _case(vn_kv=138.0)  # noqa: SLF001
 
     source = w.sweep_source()
+    assert source["case_path"] is None and source["addfiles"] is None
 
-    assert source == {
-        "case_path": None,
-        "addfiles": None,
-        "replay": [
-            {"op": "add", "model": "Bus", "params": {"idx": "1", "Vn": 110}},
-            {"op": "add", "model": "PQ", "params": {"idx": "PQ_1", "bus": "1", "p0": 0.5}},
-            {"op": "edit", "model": "Bus", "idx": "1", "params": {"Vn": 138}},
-            {"op": "delete", "model": "PQ", "idx": "PQ_1", "devices": [["PQ", "PQ_1"]]},
-        ],
-    }
-    # A copy: editing the session afterwards cannot reach a source already handed out.
-    w._edit_log[0].params["Vn"] = 220  # noqa: SLF001
-    assert source["replay"][0]["params"]["Vn"] == 110
-
-    # What another wrapper adopts is the same log.
+    # What crosses the pipe is plain data, and another wrapper has the same case from it.
     other = Wrapper(workspace=tmp_path)
-    other.adopt_sweep_source(source)
-    assert other._edit_log[1:] == w._edit_log[1:]  # noqa: SLF001
-    assert other._edit_log[0].params == {"idx": "1", "Vn": 110}  # noqa: SLF001
+    other.adopt_sweep_source(json.loads(json.dumps(source)))
+    assert other.held == w.held
+    assert other._key_book.key_of("Bus", 1) == "bus:1"  # noqa: SLF001
 
 
 def test_a_session_with_no_case_has_no_source(tmp_path: Path) -> None:
@@ -394,26 +383,29 @@ def test_a_session_with_no_case_has_no_source(tmp_path: Path) -> None:
         Wrapper(workspace=tmp_path).sweep_source()
 
 
-def test_adopting_a_case_file_source_makes_reload_load_that_case(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    loads: list[tuple[Path, list[str] | None]] = []
+def test_adopting_a_source_reads_no_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The case is in the source. The file can be on its way to being another one by then."""
 
-    def _load_case(self: Wrapper, path: Any, addfiles: Any = None) -> None:
-        loads.append((Path(path), addfiles))
+    def _read(*_args: Any) -> None:
+        raise AssertionError("a sub-worker must not read the case file")
 
-    monkeypatch.setattr(Wrapper, "load_case", _load_case)
+    monkeypatch.setattr("tensa.engines.open_file.read_case_file", _read)
+    built: list[HeldCase] = []
+    monkeypatch.setattr(Wrapper, "_system_of", lambda self, held, *_a, **_k: built.append(held))
+    monkeypatch.setattr(Wrapper, "_start_from", lambda self, ss, base: None)
+    monkeypatch.setattr(Wrapper, "keys", lambda self: None)
+    monkeypatch.setattr(Wrapper, "_topology_snapshot_locked", lambda self: None)
+    file = tmp_path / "case.raw"
+    file.write_text("a case", encoding="utf-8")
     original = Wrapper(workspace=tmp_path)
-    original._case_path = tmp_path / "case.raw"  # noqa: SLF001
-    original._addfiles = [tmp_path / "case.dyr"]  # noqa: SLF001
-    original.reload_case()
+    original._case_path = file  # noqa: SLF001
+    original._base = original._held = _case()  # noqa: SLF001
 
     sub = Wrapper(workspace=tmp_path)
     sub.adopt_sweep_source(original.sweep_source())
     sub.reload_case()
 
-    assert len(loads) == 2
-    assert loads[0] == loads[1] == (tmp_path / "case.raw", [str(tmp_path / "case.dyr")])
+    assert built == [_case()]
 
 
 def test_adopting_a_source_forgets_the_wrapper_s_previous_system(tmp_path: Path) -> None:
@@ -422,7 +414,7 @@ def test_adopting_a_source_forgets_the_wrapper_s_previous_system(tmp_path: Path)
     sub._setup_failed = True  # noqa: SLF001
     sub._disturbance_log = [FaultSpec(bus_idx=1, tf=1.0, tc=1.1)]  # noqa: SLF001
 
-    sub.adopt_sweep_source({"case_path": str(tmp_path / "case.raw"), "addfiles": None, "replay": []})
+    sub.adopt_sweep_source({"case_path": str(tmp_path / "case.raw"), "addfiles": None, "case": as_dict(_case())})
 
     assert sub._ss is None  # noqa: SLF001
     assert sub._setup_failed is False  # noqa: SLF001

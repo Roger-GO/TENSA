@@ -4,17 +4,19 @@ from __future__ import annotations
 
 import re
 import weakref
+from collections import deque
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from tensa.core.case_events import CaseEvent
 from tensa.core.disturbance import BOLTED_FAULT_PU, DisturbanceSpec
-from tensa.core.edit_log import DeleteOp, DeviceRef, Op, units_after
+from tensa.core.edit_log import DeviceRef, Op
 from tensa.core.errors import NoCaseLoadedError, SetupFailedError
 from tensa.core.klu_pattern import factorise_new_patterns
 from tensa.core.tds_controllers import ControllerBank
-from tensa.core.unit_data import UnitKey
+from tensa.core.unit_data import UnitKey, unit_fact
+from tensa.engines.angle_limits import angle_limits
 from tensa.engines.keys import KeyBook
 
 if TYPE_CHECKING:
@@ -25,6 +27,12 @@ if TYPE_CHECKING:
     from tensa.engines.angle_limits import AngleLimit
     from tensa.engines.case_facts import GeneratorOpFact
     from tensa.engines.identity import CaseIdentity
+    from tensa.engines.language.held import HeldCase
+
+#: A file as it was when it was read: its path, its modification time and its size.
+FileStamp = tuple[Path, int, int]
+#: How many edits can be taken back without applying the ones before them again.
+_STATES_KEPT = 100
 
 
 class WrapperBase:
@@ -72,6 +80,13 @@ class WrapperBase:
         # ``EDIT_LOG_MAX`` entries; an edit past that is refused, since a
         # dropped entry would change what the next rebuild gives.
         self._edit_log: list[Op] = []
+        # The open case itself, as TENSA's own document (``tensa.engines.language.held``): what
+        # the file gave, and that with the log applied. The System is built from the second.
+        # ``_held_before`` has it as it was before each of the last edits, newest last, so
+        # that taking one back does not apply the whole log again.
+        self._base: HeldCase | None = None
+        self._held: HeldCase | None = None
+        self._held_before: deque[HeldCase] = deque(maxlen=_STATES_KEPT)
         # The edits ``undo_last_edit`` took back, newest last, for ``redo_edit``.
         # A new edit empties it.
         self._redo_log: list[Op] = []
@@ -123,26 +138,16 @@ class WrapperBase:
         # starts a fresh book.
         self._identity: CaseIdentity | None = None
         self._key_book: KeyBook = KeyBook()
-        # What the case file says of its generators beside the power flow (cost, ramp
-        # rates), by the ``(model, idx)`` it was read as; ``units`` adds the edits. ANDES
-        # keeps none of it (``tensa.core.unit_data``). It is tied
-        # to the element when the file is read, since an edit changes the order and the
-        # buses it could be looked up by.
-        self._file_units: dict[UnitKey, GeneratorOpFact] = {}
-        # The limits the file has of the angle across a branch, by the idx of the ``Line``,
-        # which ANDES has no place for either (``tensa.engines.angle_limits``).
-        self._file_angles: dict[str, AngleLimit] = {}
         # What the file of the last ``save_case`` does not hold of the case, for the answer
         # to the save.
         self.save_notes: list[str] = []
         # How many of the book's problem notes have been logged already, so a
         # note is logged once however often ``keys`` is called.
         self._key_notes_logged: int = 0
-        # The case file the identity and the book belong to, as its path, its
-        # modification time and its size: a ``load_case`` of another file, or of
-        # the same path after the file changed on disk, starts them afresh; a
-        # reload of the unchanged file keeps them.
-        self._keyed_case: tuple[Path, int, int] | None = None
+        # The files ``_base``, the identity and the book were read from, each as its path,
+        # its modification time and its size: a load of others, or of these after one changed
+        # on disk, reads them afresh; a reload of the unchanged files does not.
+        self._read_from: tuple[FileStamp, ...] | None = None
         # The settings of the last power flow ``run_pflow`` ran, with the System it
         # ran on (held weakly, so a System that was replaced is not kept alive). An
         # eigenvalue sweep solves the power flow of each System it builds with them,
@@ -153,6 +158,13 @@ class WrapperBase:
         if self._ss is None:
             raise NoCaseLoadedError("no case has been loaded")
         return self._ss
+
+    @property
+    def held(self) -> HeldCase:
+        """The open case as TENSA's own document, with the edits of the session."""
+        if self._held is None:
+            raise NoCaseLoadedError("no case has been loaded")
+        return self._held
 
     def keys(self) -> KeyBook:
         """The keys of the loaded case's elements, assigning any not yet keyed.
@@ -194,19 +206,25 @@ class WrapperBase:
 
     def units(self) -> dict[UnitKey, GeneratorOpFact]:
         """What each static generator costs and how it may move, by its model and its idx as
-        text: what the case file says of it, with the edits of the session."""
-        return units_after(self._file_units, self._edit_log)
+        text."""
+        if self._held is None:
+            return {}
+        handles = self._held.handles
+        return {
+            (handles[unit.key][0], str(handles[unit.key][1])): fact
+            for unit in self._held.document.generators
+            if (fact := unit_fact(unit)) is not None
+        }
 
     def angle_limits(self) -> dict[str, AngleLimit]:
         """The limits of the angle across a branch, by the idx of the ``Line`` as text."""
-        gone = {
-            str(idx)
-            for op in self._edit_log
-            if isinstance(op, DeleteOp)
-            for model, idx in op.devices
-            if model == "Line"
+        if self._held is None:
+            return {}
+        return {
+            str(self._held.handles[key][1]): limit
+            for key, limit in angle_limits(self._held.document).items()
+            if limit != (None, None)
         }
-        return {idx: limit for idx, limit in self._file_angles.items() if idx not in gone}
 
     def _ensure_setup(self) -> None:
         """Call ``ss.setup()`` if not yet committed.

@@ -30,7 +30,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -61,6 +61,8 @@ _FULL_TURN_RAD: Final = 6.28
 #: The rating VeraGrid gives a transformer whose rating nobody stated, in MVA.
 _NO_RATING_MVA: Final = 0.001
 #: Two parts of a load that cancel to less than this share of their size have no fractions.
+#: What a load of VeraGrid is that says nothing of how it varies: the case leaves it open.
+_CONSTANT_POWER = ZipFractions(p=[0.0, 0.0, 1.0], q=[0.0, 0.0, 1.0])
 _CANCELS: Final = 1e-6
 
 _IDENTITY: Final = frozenset({"idtag", "name", "code"})
@@ -137,6 +139,11 @@ def _spellings() -> Iterator[str]:
     yield from (str(number) for number in range(1, 100))
     signs = "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     yield from (first + second for first in signs[9:] for second in signs)
+
+
+def _between(numbers: Sequence[int]) -> dict[str, Any]:
+    """The two ends of a branch, by the names its record has them under."""
+    return {"from": numbers[0], "to": numbers[1]}
 
 
 @dataclass
@@ -659,7 +666,7 @@ class _Reader:
             )
         if pi.plain and not _is_transformer(elm):
             self.document.lines.append(LineRecord(
-                key=key, ckt=ckt, **{"from": numbers[0], "to": numbers[1]},
+                key=key, ckt=ckt, name=elm.name or None, **_between(numbers),
                 r_pu=_given(pi.r), x_pu=pi.x, b_pu=_given(pi.b), rate_a_mva=rate,
                 angle_min_deg=low, angle_max_deg=high, in_service=in_service,
             ))
@@ -671,7 +678,7 @@ class _Reader:
             rate_mva = own if own > _NO_RATING_MVA and own < _NO_LIMIT else self.base
             onto = rate_mva / self.base / pi.vf**2
             self.document.transformers.append(TransformerRecord(
-                key=key, ckt=ckt, **{"from": numbers[0], "to": numbers[1]},
+                key=key, ckt=ckt, name=elm.name or None, **_between(numbers),
                 r_pu=_given(pi.r * onto), x_pu=pi.x * onto, b_pu=_given(pi.b / onto),
                 rate_mva=rate_mva, vn_from_kv=pi.vf * vn[0], vn_to_kv=pi.vt * vn[1],
                 tap=pi.tap, shift_deg=math.degrees(pi.shift_rad), rate_a_mva=rate,
@@ -774,7 +781,7 @@ class _Reader:
         ident = self.id_of("shunt", (number,), elm)
         key = shunt_key(number, ident)
         self.document.shunts.append(ShuntRecord(
-            key=key, bus=number, id=ident, g_mw=_given(g_mw), b_mvar=_given(b_mvar),
+            key=key, bus=number, id=ident, name=elm.name or None, g_mw=_given(g_mw), b_mvar=_given(b_mvar),
             in_service=in_service,
         ))
         return key
@@ -791,7 +798,10 @@ class _Reader:
             values |= {"q_min_mvar": values["q_mvar"], "q_max_mvar": values["q_mvar"]}
         in_service = bool(values.pop("in_service", elm.active))
         self.units.append(_Unit(
-            GeneratorRecord(key=key, bus=node.number, id=ident, in_service=in_service, **values), holds
+            GeneratorRecord(
+                key=key, bus=node.number, id=ident, name=elm.name or None,
+                in_service=in_service, **values,
+            ), holds
         ))
         if in_service and weighs:
             node.p_mw += values.get("p_mw") or 0.0
@@ -938,8 +948,10 @@ class _Reader:
             ident = self.id_of("load", (node.number,), elm)
             keys.append(load_key(node.number, ident))
             self.document.loads.append(LoadRecord(
-                key=keys[-1], bus=node.number, id=ident, p_mw=p_mw, q_mvar=q_mvar,
-                zip=fractions, in_service=bool(elm.active),
+                key=keys[-1], bus=node.number, id=ident, name=elm.name or None,
+                p_mw=p_mw, q_mvar=q_mvar,
+                zip=None if fractions == _CONSTANT_POWER else fractions,
+                in_service=bool(elm.active),
             ))
         if len(keys) > 1:
             self.say(
@@ -1064,7 +1076,7 @@ class _Reader:
         numbers = (node.number, number)
         ckt = self.id_of("branch", numbers, elm)
         self.document.lines.append(LineRecord(
-            key=branch_key(*numbers, ckt), ckt=ckt, **{"from": numbers[0], "to": numbers[1]},
+            key=branch_key(*numbers, ckt), ckt=ckt, **_between(numbers),
             r_pu=_given(elm.r), x_pu=float(elm.x), rate_a_mva=0.0, in_service=bool(elm.active),
         ))
         if elm.active and node.active:

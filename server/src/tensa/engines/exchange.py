@@ -16,6 +16,7 @@ from typing import Any
 
 from tensa.core.session_dirs import SESSIONS_DIRNAME
 from tensa.engines.case_doc import CaseDocument
+from tensa.engines.study_doc import Disturbance
 
 
 @dataclass(frozen=True)
@@ -72,8 +73,13 @@ NEVER_CLEARS_S = 1.0e6
 
 
 def as_disturbance(event: dict[str, Any]) -> dict[str, Any]:
-    """A neutral event as a study disturbance: no ``source``, no field left empty."""
-    told = {name: value for name, value in event.items() if name != "source" and value is not None}
+    """A neutral event as a study disturbance: what it does, without what the case says of the
+    event itself (its key, its name, where it came from), and no field left empty."""
+    told = {
+        name: value
+        for name, value in event.items()
+        if name in Disturbance.model_fields and value is not None
+    }
     if told["kind"] == "bus_fault":
         told.setdefault("t_clear", told["t_on"] + NEVER_CLEARS_S)
         told.setdefault("r_pu", 0.0)

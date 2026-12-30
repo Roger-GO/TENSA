@@ -45,8 +45,14 @@ import { cn } from '@/lib/cn';
  *   show a banner with "Reload page" copy + the underlying detail.
  */
 
-type PrimaryFormat = 'xlsx' | 'raw' | 'json' | 'm';
-const PRIMARY_FORMATS: ReadonlySet<PrimaryFormat> = new Set(['xlsx', 'raw', 'json', 'm']);
+type PrimaryFormat = 'xlsx' | 'raw' | 'json' | 'm' | 'veragrid';
+const PRIMARY_FORMATS: ReadonlySet<PrimaryFormat> = new Set([
+  'xlsx',
+  'raw',
+  'json',
+  'm',
+  'veragrid',
+]);
 
 function isPrimaryCase(file: WorkspaceFile): file is WorkspaceFile & { format: PrimaryFormat } {
   if (!PRIMARY_FORMATS.has(file.format as PrimaryFormat)) return false;
@@ -298,7 +304,7 @@ export function WorkspaceFilePicker({ className }: WorkspaceFilePickerProps) {
         <EmptyState
           icon={<FolderIcon />}
           title="No supported case files"
-          description="Place a .raw / .xlsx / .json / .m file in the workspace dir."
+          description="Place a .xlsx / .raw / .m / .json / .veragrid file in the workspace dir."
           emptyStateKey="workspace-files-empty"
         />
       ) : (
@@ -308,7 +314,7 @@ export function WorkspaceFilePicker({ className }: WorkspaceFilePickerProps) {
             <ul className="flex flex-col gap-0.5" role="listbox" aria-label="Workspace cases">
               {primaryFiles.length === 0 ? (
                 <li className="text-muted-foreground px-2 py-1 text-xs">
-                  No primary case files (.raw, .xlsx, .json, .m).
+                  No primary case files (.xlsx, .raw, .m, .json, .veragrid).
                 </li>
               ) : (
                 primaryFiles.map((file) => {

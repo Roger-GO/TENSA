@@ -10,7 +10,15 @@
  */
 
 /** The extensions the workspace holds, lower case with the dot. */
-export const CASE_FILE_EXTENSIONS = ['.raw', '.dyr', '.m', '.xlsx', '.json'] as const;
+export const CASE_FILE_EXTENSIONS = [
+  '.xlsx',
+  '.raw',
+  '.dyr',
+  '.m',
+  '.json',
+  '.veragrid',
+  '.gridcal',
+] as const;
 
 /** The same list as an `<input type="file" accept>` value. */
 export const CASE_FILE_ACCEPT = CASE_FILE_EXTENSIONS.join(',');
@@ -65,7 +73,8 @@ export function planOpen(names: readonly string[]): OpenPlan | null {
   const cases = names.filter((name) => {
     const ext = fileExtension(name);
     return (
-      (ext === '.raw' || ext === '.xlsx' || ext === '.m' || ext === '.json') &&
+      ext !== '.dyr' &&
+      (CASE_FILE_EXTENSIONS as readonly string[]).includes(ext) &&
       !name.endsWith('.layout.json')
     );
   });

@@ -30,7 +30,7 @@ from tensa.core.session.side import SideSessionsFullError
 from tensa.core.stream import decode_batch
 from tensa.engines import routine_unavailable
 from tensa.engines.analyses import analysis
-from tensa.engines.andes.case_doc import CONVERTER_MODELS
+from tensa.engines.andes.events import CONVERTER_MODELS
 from tensa.engines.angle_limits import angle_limit_notes
 from tensa.engines.capabilities import engine_capabilities
 from tensa.engines.case_doc import CaseDocument

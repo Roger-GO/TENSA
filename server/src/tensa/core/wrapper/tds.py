@@ -15,6 +15,7 @@ from tensa.core.open_lines import give_open_lines_their_admittance
 from tensa.core.tds_controllers import ControllerBank, ControllerSpec, controller_catalogue
 from tensa.core.tds_steps import land_on_time
 from tensa.core.wrapper.base import WrapperBase
+from tensa.core.wrapper.load_model import aim_load_steps
 from tensa.core.wrapper.results import (
     TdsBatchResult,
     TdsInitClamp,
@@ -482,6 +483,8 @@ class TdsMixin(WrapperBase):
         # ``init()`` again, so the failed initialisation test that adds 1 to the code
         # of a run from scratch is carried over from that call.
         ss.exit_code = 1 if _starts_from_failed_init(ss) else 0
+        if float(ss.dae.t) <= 0.0:
+            aim_load_steps(ss)
         try:
             ss.TDS.run()
         except Exception as exc:  # noqa: BLE001
