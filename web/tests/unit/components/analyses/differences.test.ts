@@ -57,6 +57,19 @@ describe('analysis differences', () => {
     ]);
   });
 
+  it('does not call a comparison settled whose modes are mostly in one engine only', () => {
+    const same = comparison({ power_flow: pflow() });
+    const partly = {
+      ...same,
+      engine: 'sienna',
+      unmatched_eigenvalues_reference: [3, 4],
+    } as unknown as DocumentComparison;
+    expect(differenceSentences([same, partly], 'andes')).toEqual([
+      'VeraGrid agrees with ANDES within the tolerances.',
+      'Sienna agrees with ANDES within the tolerances in what both have, and some of the results are in one of them only.',
+    ]);
+  });
+
   it('says once for a quantity what could not be compared, however many elements it has', () => {
     const reason = 'only one of the two results has a value';
     const rows = Array.from({ length: 245 }, (_, i) => ({

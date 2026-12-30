@@ -1,6 +1,6 @@
 # Example case verification
 
-TENSA 0.6.0 with ANDES 2.0.0, Python 3.12.3, Linux-6.8.0-107-generic-x86_64-with-glibc2.39, 2026-11-18T20:44:20+00:00.
+TENSA 0.7.0 with ANDES 2.0.0, Python 3.12.10, Windows-11-10.0.26200-SP0, 2026-12-30T14:55:10+00:00.
 
 Each case below was added from the catalog, opened and run through the HTTP API of a real server, and each check says what it was compared with and how close it had to be. The page is written by `python scripts/verify_example_cases.py --markdown docs/examples-verification.md`, which runs every case of the catalog that has a file.
 
@@ -8,27 +8,27 @@ Each case below was added from the catalog, opened and run through the HTTP API 
 
 | Case | Result | Checks | Seconds |
 | --- | --- | --- | --- |
-| ieee14 | pass | 19 (0 failed) | 7.83 |
-| kundur | pass | 21 (0 failed) | 5.67 |
-| wscc9 | pass | 25 (0 failed) | 6.14 |
-| ieee39 | pass | 22 (0 failed) | 8.63 |
-| npcc | pass | 25 (0 failed) | 11.12 |
-| wecc | pass | 25 (0 failed) | 13.86 |
-| kundur_pss | pass | 24 (0 failed) | 9.66 |
-| ieee14_fault | pass | 19 (0 failed) | 8.32 |
-| pjm5bus | pass | 24 (0 failed) | 5.11 |
-| ieee14_solar | pass | 20 (0 failed) | 14.77 |
-| ieee14_wt3 | pass | 22 (0 failed) | 16.89 |
-| rts24 | pass | 7 (0 failed) | 1.27 |
-| ieee30 | pass | 7 (0 failed) | 1.26 |
-| ieee57 | pass | 7 (0 failed) | 1.28 |
-| rts_gmlc | pass | 14 (0 failed) | 2.62 |
-| pegase89 | pass | 10 (0 failed) | 1.3 |
-| ieee118 | pass | 10 (0 failed) | 1.34 |
-| activsg200 | pass | 14 (0 failed) | 2.66 |
-| ieee300 | pass | 9 (0 failed) | 1.39 |
-| pegase1354 | pass | 7 (0 failed) | 2.02 |
-| activsg2000 | pass | 14 (0 failed) | 4.7 |
+| ieee14 | pass | 19 (0 failed) | 9.36 |
+| kundur | pass | 21 (0 failed) | 8.5 |
+| wscc9 | pass | 25 (0 failed) | 8.02 |
+| ieee39 | pass | 22 (0 failed) | 10.75 |
+| npcc | pass | 25 (0 failed) | 12.69 |
+| wecc | pass | 25 (0 failed) | 14.23 |
+| kundur_pss | pass | 24 (0 failed) | 14.95 |
+| ieee14_fault | pass | 19 (0 failed) | 10.3 |
+| pjm5bus | pass | 24 (0 failed) | 8.11 |
+| ieee14_solar | pass | 20 (0 failed) | 15.44 |
+| ieee14_wt3 | pass | 22 (0 failed) | 16.73 |
+| rts24 | pass | 7 (0 failed) | 3.62 |
+| ieee30 | pass | 7 (0 failed) | 3.5 |
+| ieee57 | pass | 7 (0 failed) | 3.91 |
+| rts_gmlc | pass | 14 (0 failed) | 7.17 |
+| pegase89 | pass | 10 (0 failed) | 3.62 |
+| ieee118 | pass | 10 (0 failed) | 3.58 |
+| activsg200 | pass | 14 (0 failed) | 7.34 |
+| ieee300 | pass | 9 (0 failed) | 3.88 |
+| pegase1354 | pass | 7 (0 failed) | 5.27 |
+| activsg2000 | pass | 14 (0 failed) | 15.09 |
 
 ## ieee14: IEEE 14-bus, with machines and controls
 
@@ -127,9 +127,9 @@ File ieee39_full.xlsx; analyses: pf, tds, eig; reference file references/ieee39.
 | Power flow converges | sanity | TENSA's power flow (ANDES) | converged within the iteration limit | converged True in 4 iterations, mismatch 4.2e-09 | pass |
 | Undisturbed 10 s run completes | sanity | TENSA's time-domain run at its default step | ends at 10 s | converged True, ended at 10 s of 10 s | pass |
 | Undisturbed run stays at its power flow solution | sanity | an equilibrium does not move: the power flow solution is the initial state | 0.0001 (largest change of any recorded state or bus voltage) | largest change 1.53e-09 (F1_x IEEEST 3) | pass |
-| Eigenvalue analysis returns the modes | sanity | TENSA's eigenvalue analysis (ANDES) | at least one mode | 160 modes, 62 of them oscillatory, largest real part 1.03 | pass |
+| Eigenvalue analysis returns the modes | sanity | TENSA's eigenvalue analysis (ANDES) | at least one mode | 150 modes, 60 of them oscillatory, largest real part 0 | pass |
 | The small disturbance does not grow | sanity | the largest swing of the machines' speeds relative to their mean (a case with no governor drifts together, which is no mode) in the first 2 s after the disturbance and in the last 2 s of the 20 s run: a growing mode makes the second larger | the last swing at most 2 times the first | first 4.2e-05 pu, last 5.21e-08 pu | pass |
-| Ring-down of a small disturbance has the frequency and damping of eigenvalues | ring-down | matrix pencil poles of the machines' speeds in a time-domain run, against the eigenvalues of the same case at the same operating point; step of load PQ_9, run to 20 s | 0.05 Hz and 0.05 in damping ratio | 0.641 Hz, damping 0.185 is eigenvalue 0.639 Hz, 0.188 (0.002 Hz and 0.004 apart); 0.962 Hz, damping 0.177 is eigenvalue 0.962 Hz, 0.183 (0.000 Hz and 0.006 apart); 1.109 Hz, damping 0.199 is eigenvalue 1.114 Hz, 0.206 (0.005 Hz and 0.007 apart) | pass |
+| Ring-down of a small disturbance has the frequency and damping of eigenvalues | ring-down | matrix pencil poles of the machines' speeds in a time-domain run, against the eigenvalues of the same case at the same operating point; step of load PQ_9, run to 20 s | 0.05 Hz and 0.05 in damping ratio | 0.641 Hz, damping 0.185 is eigenvalue 0.641 Hz, 0.185 (0.001 Hz and 0.001 apart); 0.962 Hz, damping 0.177 is eigenvalue 0.965 Hz, 0.178 (0.003 Hz and 0.001 apart); 1.109 Hz, damping 0.199 is eigenvalue 1.115 Hz, 0.204 (0.006 Hz and 0.005 apart) | pass |
 | Disturbance run completes | sanity | TENSA's time-domain run: Three-phase fault at bus 16 from 1.0 s to 1.1 s | ends at 10 s | converged True, ended at 10 s of 10 s | pass |
 | Disturbance run stays stable | sanity | rotor angles end together (no loss of synchronism) | final angle spread under 180 deg | final spread 60.5 deg, largest 101 deg, lowest voltage 0.00778 pu, lowest machine frequency 59.85 Hz | pass |
 | Disturbance run ends where it began | sanity | a disturbance that is cleared and leaves the network as it was: the rotor angles come back to the spread they had before it | final angle spread within 2 deg of the initial one | initial spread 59.93 deg, final 60.5 deg (difference 0.566 deg) | pass |
@@ -140,10 +140,10 @@ File ieee39_full.xlsx; analyses: pf, tds, eig; reference file references/ieee39.
 | Largest rotor angle spread in the disturbance run (fault at bus 16) | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.05 deg | measured 100.907, expected 100.907, difference 3.4e-06 deg | pass |
 | Lowest bus voltage in the disturbance run (fault at bus 16) | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.0001 pu | measured 0.00777993, expected 0.00777993, difference 1.47e-11 pu | pass |
 | Lowest machine frequency in the disturbance run (fault at bus 16) | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 Hz | measured 59.8481, expected 59.8481, difference 1.24e-07 Hz | pass |
-| Least damped mode between 0.4 and 0.8 Hz: frequency | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 Hz | measured 0.638821, expected 0.638821, difference 2.54e-09 Hz | pass |
-| Least damped mode between 0.4 and 0.8 Hz: damping ratio | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 | measured 0.188313, expected 0.188313, difference 3.42e-09 | pass |
-| Least damped mode between 0.8 and 1.2 Hz: frequency | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 Hz | measured 0.962418, expected 0.962418, difference 4.45e-09 Hz | pass |
-| Least damped mode between 0.8 and 1.2 Hz: damping ratio | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 | measured 0.182904, expected 0.182904, difference 2.02e-09 | pass |
+| Least damped mode between 0.4 and 0.8 Hz: frequency | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 Hz | measured 0.641414, expected 0.641414, difference 1.46e-09 Hz | pass |
+| Least damped mode between 0.4 and 0.8 Hz: damping ratio | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 | measured 0.185242, expected 0.185242, difference 2.33e-10 | pass |
+| Least damped mode between 0.8 and 1.2 Hz: frequency | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 Hz | measured 0.964928, expected 0.964928, difference 3.84e-09 Hz | pass |
+| Least damped mode between 0.8 and 1.2 Hz: damping ratio | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 | measured 0.178259, expected 0.178259, difference 1.81e-09 | pass |
 
 ## npcc: NPCC 140-bus, 48-machine system
 
@@ -190,9 +190,9 @@ Note: The undisturbed run records the first 1000 states and bus values only.
 | Power flow converges | sanity | TENSA's power flow (ANDES) | converged within the iteration limit | converged True in 1 iterations, mismatch 9.9e-08 | pass |
 | Undisturbed 10 s run completes | sanity | TENSA's time-domain run at its default step | ends at 10 s | converged True, ended at 10 s of 10 s | pass |
 | Undisturbed run stays at its power flow solution | sanity | an equilibrium does not move: the power flow solution is the initial state | 0.0001 (largest change of any recorded state or bus voltage) | largest change 2.66e-08 (LR_y EXST1 14) | pass |
-| Eigenvalue analysis returns the modes | sanity | TENSA's eigenvalue analysis (ANDES) | at least one mode | 569 modes, 278 of them oscillatory, largest real part 1 | pass |
+| Eigenvalue analysis returns the modes | sanity | TENSA's eigenvalue analysis (ANDES) | at least one mode | 565 modes, 282 of them oscillatory, largest real part 0 | pass |
 | The small disturbance does not grow | sanity | the largest swing of the machines' speeds relative to their mean (a case with no governor drifts together, which is no mode) in the first 2 s after the disturbance and in the last 2 s of the 20 s run: a growing mode makes the second larger | the last swing at most 2 times the first | first 0.000131 pu, last 1.49e-05 pu | pass |
-| Ring-down of a small disturbance has the frequency and damping of eigenvalues | ring-down | matrix pencil poles of the machines' speeds in a time-domain run, against the eigenvalues of the same case at the same operating point; step of load PQ_76, run to 20 s; poles damped over 0.2 are not compared | 0.05 Hz and 0.05 in damping ratio | 0.967 Hz, damping 0.024 is eigenvalue 0.961 Hz, 0.025 (0.006 Hz and 0.001 apart); 0.684 Hz, damping 0.040 is eigenvalue 0.684 Hz, 0.047 (0.000 Hz and 0.008 apart); 0.798 Hz, damping 0.021 is eigenvalue 0.790 Hz, 0.021 (0.008 Hz and 0.000 apart) | pass |
+| Ring-down of a small disturbance has the frequency and damping of eigenvalues | ring-down | matrix pencil poles of the machines' speeds in a time-domain run, against the eigenvalues of the same case at the same operating point; step of load PQ_76, run to 20 s; poles damped over 0.2 are not compared | 0.05 Hz and 0.05 in damping ratio | 0.967 Hz, damping 0.024 is eigenvalue 0.971 Hz, 0.023 (0.004 Hz and 0.000 apart); 0.684 Hz, damping 0.040 is eigenvalue 0.690 Hz, 0.050 (0.006 Hz and 0.010 apart); 0.798 Hz, damping 0.021 is eigenvalue 0.797 Hz, 0.026 (0.000 Hz and 0.004 apart) | pass |
 | Disturbance run completes | sanity | TENSA's time-domain run: Line_2 (bus 4 to bus 16) trips at 1.0 s and recloses at 1.1 s | ends at 10 s | converged True, ended at 10 s of 10 s | pass |
 | Disturbance run stays stable | sanity | rotor angles end together (no loss of synchronism) | final angle spread under 180 deg | final spread 128 deg, largest 129 deg, lowest voltage 0.9462 pu, lowest machine frequency 59.94 Hz | pass |
 | Disturbance run ends where it began | sanity | a disturbance that is cleared and leaves the network as it was: the rotor angles come back to the spread they had before it | final angle spread within 1 deg of the initial one | initial spread 127.6 deg, final 127.6 deg (difference 0.00585 deg) | pass |
@@ -206,10 +206,10 @@ Note: The undisturbed run records the first 1000 states and bus values only.
 | Largest rotor angle spread in the disturbance run (Line_2 trip) | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.05 deg | measured 128.86, expected 128.86, difference 2.68e-06 deg | pass |
 | Lowest bus voltage in the disturbance run (Line_2 trip) | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.0001 pu | measured 0.946224, expected 0.946224, difference 4.25e-10 pu | pass |
 | Lowest machine frequency in the disturbance run (Line_2 trip) | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 Hz | measured 59.942, expected 59.942, difference 1.85e-07 Hz | pass |
-| Least damped mode between 0.4 and 0.8 Hz: frequency | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 Hz | measured 0.789756, expected 0.789756, difference 3.41e-09 Hz | pass |
-| Least damped mode between 0.4 and 0.8 Hz: damping ratio | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 | measured 0.0212344, expected 0.0212344, difference 4.6e-11 | pass |
-| Least damped mode between 0.8 and 1.2 Hz: frequency | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 Hz | measured 0.960922, expected 0.960922, difference 3e-09 Hz | pass |
-| Least damped mode between 0.8 and 1.2 Hz: damping ratio | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 | measured 0.0249476, expected 0.0249476, difference 3.53e-10 | pass |
+| Least damped mode between 0.4 and 0.8 Hz: frequency | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 Hz | measured 0.797448, expected 0.797448, difference 6.16e-10 Hz | pass |
+| Least damped mode between 0.4 and 0.8 Hz: damping ratio | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 | measured 0.0255816, expected 0.0255816, difference 2.17e-10 | pass |
+| Least damped mode between 0.8 and 1.2 Hz: frequency | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 Hz | measured 0.970573, expected 0.970573, difference 2.46e-10 Hz | pass |
+| Least damped mode between 0.8 and 1.2 Hz: damping ratio | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 | measured 0.0234419, expected 0.0234419, difference 2.15e-10 | pass |
 
 ## kundur_pss: Kundur two-area system with a stabiliser on one generator
 
@@ -242,7 +242,7 @@ Note: kundur was added to the workspace as kundur_full.xlsx, for the comparison 
 | Least damped local mode between 0.9 and 1.5 Hz: frequency | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 Hz | measured 1.10779, expected 1.10779, difference 1.91e-08 Hz | pass |
 | Least damped local mode between 0.9 and 1.5 Hz: damping ratio | regression-baseline | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 | measured 0.086558, expected 0.086558, difference 3.15e-10 | pass |
 | Pole of the stabiliser's second filter: frequency | independent-solver | the roots of 1 + A3 s + A4 s^2, the denominator of the stabiliser's second input filter, with A3 = A4 = 1 from the case file: s = -1/2 +- j sqrt(3)/2 per second (numpy.roots, nothing of TENSA or ANDES); the filter's numerator is the same polynomial (A5 = A3, A6 = A4), so no signal passes through these states and the loop does not move them | 0.0001 Hz | measured 0.137832, expected 0.137832, difference 2.24e-07 Hz | pass |
-| Pole of the stabiliser's second filter: damping ratio | independent-solver | the roots of 1 + A3 s + A4 s^2, the denominator of the stabiliser's second input filter, with A3 = A4 = 1 from the case file: s = -1/2 +- j sqrt(3)/2 per second (numpy.roots, nothing of TENSA or ANDES); the filter's numerator is the same polynomial (A5 = A3, A6 = A4), so no signal passes through these states and the loop does not move them | 0.0001 | measured 0.5, expected 0.5, difference 5.55e-16 | pass |
+| Pole of the stabiliser's second filter: damping ratio | independent-solver | the roots of 1 + A3 s + A4 s^2, the denominator of the stabiliser's second input filter, with A3 = A4 = 1 from the case file: s = -1/2 +- j sqrt(3)/2 per second (numpy.roots, nothing of TENSA or ANDES); the filter's numerator is the same polynomial (A5 = A3, A6 = A4), so no signal passes through these states and the loop does not move them | 0.0001 | measured 0.5, expected 0.5, difference 1.67e-15 | pass |
 
 ## ieee14_fault: IEEE 14-bus with a fault built in
 
@@ -499,7 +499,7 @@ File case1354pegase.m; analyses: pf; reference file references/pegase1354.json.
 | --- | --- | --- | --- | --- | --- |
 | Case adds from the catalog | sanity | the example catalog | the file is added | case1354pegase.m added to the workspace | pass |
 | Opens with the size the catalog states | sanity | the example catalog (size.buses) | equal | 1354 buses, the catalog says 1354 | pass |
-| Power flow converges | sanity | TENSA's power flow (ANDES) | converged within the iteration limit | converged True in 4 iterations, mismatch 3e-12 | pass |
+| Power flow converges | sanity | TENSA's power flow (ANDES) | converged within the iteration limit | converged True in 4 iterations, mismatch 3.5e-12 | pass |
 | Bus voltage magnitudes against pandapower | independent-solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case1354pegase.m, read by matpowercaseframes, with the phase shift of 6 branches that have a ratio of 0 left out, as ANDES's MATPOWER reader holds them (MATPOWER applies them, and the solution with them differs from this one by at most 6e-05 pu in a bus voltage and 0.087 degrees in a bus angle); written by scripts/crosscheck_pf.py | 0.0001 pu | largest difference 4.26e-07 pu (bus 747) over 1354 buses | pass |
 | Bus voltage angles against pandapower | independent-solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case1354pegase.m, read by matpowercaseframes, with the phase shift of 6 branches that have a ratio of 0 left out, as ANDES's MATPOWER reader holds them (MATPOWER applies them, and the solution with them differs from this one by at most 6e-05 pu in a bus voltage and 0.087 degrees in a bus angle); written by scripts/crosscheck_pf.py | 0.01 deg | largest difference 0.000133 deg (bus 8748) over 1354 buses | pass |
 | Network losses against pandapower | independent-solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case1354pegase.m, read by matpowercaseframes, with the phase shift of 6 branches that have a ratio of 0 left out, as ANDES's MATPOWER reader holds them (MATPOWER applies them, and the solution with them differs from this one by at most 6e-05 pu in a bus voltage and 0.087 degrees in a bus angle); written by scripts/crosscheck_pf.py | 0.01 + 0.001 of the value MW | measured 1663.61, expected 1663.6, difference 0.0187 MW | pass |

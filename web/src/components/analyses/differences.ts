@@ -167,11 +167,8 @@ export function verdictOf(comparison: DocumentComparison): Verdict {
   return (comparison.matrix?.compared_entries ?? 0) > 0 ? 'agrees' : 'nothing-compared';
 }
 
-/**
- * Whether the sentence that the engines agree is all there is to say of a comparison:
- * nothing is in one of them only, was left out, or is modelled in two ways.
- */
-export function isSettled(comparison: DocumentComparison): boolean {
+/** What only one of the two results has: elements, series and modes. */
+function inOneOnly(comparison: DocumentComparison): unknown[] {
   const sides = [
     comparison.power_flow?.unmatched,
     comparison.opf?.unmatched,
@@ -179,17 +176,27 @@ export function isSettled(comparison: DocumentComparison): boolean {
     comparison.matrix?.unmatched_rows,
     comparison.matrix?.unmatched_cols,
   ];
+  return [
+    ...sides.flatMap((side) => [
+      ...(side?.missing_in_comparison ?? []),
+      ...(side?.missing_in_reference ?? []),
+    ]),
+    ...comparison.unmatched_series_reference,
+    ...comparison.unmatched_series_comparison,
+    ...comparison.unmatched_eigenvalues_reference,
+    ...comparison.unmatched_eigenvalues_comparison,
+  ];
+}
+
+/**
+ * Whether the sentence that the engines agree is all there is to say of a comparison:
+ * nothing is in one of them only, was left out, or is modelled in two ways.
+ */
+export function isSettled(comparison: DocumentComparison): boolean {
   return (
     verdictOf(comparison) === 'agrees' &&
     [
-      ...sides.flatMap((side) => [
-        ...(side?.missing_in_comparison ?? []),
-        ...(side?.missing_in_reference ?? []),
-      ]),
-      ...comparison.unmatched_series_reference,
-      ...comparison.unmatched_series_comparison,
-      ...comparison.unmatched_eigenvalues_reference,
-      ...comparison.unmatched_eigenvalues_comparison,
+      ...inOneOnly(comparison),
       ...comparison.errors,
       ...(comparison.model_notes ?? []),
       ...notComparedLines(comparison),
@@ -223,18 +230,25 @@ export function differenceSentences(
 ): string[] {
   const base = engineLabel(baseEngine);
   const judged = comparisons.map((comparison) => ({ comparison, verdict: verdictOf(comparison) }));
-  const agreeing = judged
-    .filter(({ verdict }) => verdict === 'agrees')
-    .map(({ comparison }) => engineLabel(comparison.engine));
+  // Two engines can agree in every mode they share and share a third of them.
+  const agreement = (partly: boolean, where: string): string[] => {
+    const agreeing = judged
+      .filter(
+        ({ comparison, verdict }) =>
+          verdict === 'agrees' && inOneOnly(comparison).length > 0 === partly,
+      )
+      .map(({ comparison }) => engineLabel(comparison.engine));
+    if (agreeing.length === 0) return [];
+    return [
+      `${names(agreeing)} ${agreeing.length === 1 ? 'agrees' : 'agree'} with ${base} within the tolerances${where}.`,
+    ];
+  };
   return [
     ...judged
       .filter(({ verdict }) => verdict !== 'agrees')
       .map(({ comparison, verdict }) => sentenceOf(comparison, verdict, base)),
-    ...(agreeing.length > 0
-      ? [
-          `${names(agreeing)} ${agreeing.length === 1 ? 'agrees' : 'agree'} with ${base} within the tolerances.`,
-        ]
-      : []),
+    ...agreement(false, ''),
+    ...agreement(true, ' in what both have, and some of the results are in one of them only'),
     ...(comparisons.some((comparison) => outsideRows(comparison).series.length > 0)
       ? [AT_AN_EVENT]
       : []),
