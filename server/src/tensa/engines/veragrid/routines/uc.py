@@ -62,6 +62,10 @@ def _notes(
             "The engine holds the step from nothing to the least output to the ramp limit too, and "
             f"back, so these units cannot start or stop within a step of {step_h:g} h: {named}."
         )
+    elif any(any(ramps(record)) for record in units.values()):
+        notes.append(
+            "A unit that starts can reach one step of its ramp within the step, counted from zero."
+        )
     if any(op(record).cost.coefficients and len(op(record).cost.coefficients) == 3
            and op(record).cost.coefficients[0] for record in units.values()):
         notes.append(pieces_note(pieces))

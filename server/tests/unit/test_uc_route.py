@@ -34,7 +34,7 @@ def _payload() -> dict[str, Any]:
         "base_mva": 100.0,
         "objective": 5600.0,
         "objective_check": 5600.0,
-        "cost": {"energy": 5100.0, "startup": 500.0, "fixed": 0.0, "total": 5600.0},
+        "cost": {"energy": 5100.0, "startup": 500.0, "shutdown": 0.0, "fixed": 0.0, "total": 5600.0},
         "total_load_mw": [40.0, 120.0, 150.0, 40.0],
         "generators": {
             "gen-1": {
@@ -44,6 +44,7 @@ def _payload() -> dict[str, Any]:
                 "p_mw": [0.0, 120.0, 150.0, 0.0],
                 "energy": 2700.0,
                 "startup": 500.0,
+                "shutdown": 0.0,
                 "fixed": 0.0,
             },
             "gen-2": {
@@ -53,6 +54,7 @@ def _payload() -> dict[str, Any]:
                 "p_mw": [40.0, 0.0, 0.0, 40.0],
                 "energy": 2400.0,
                 "startup": 0.0,
+                "shutdown": 0.0,
                 "fixed": 0.0,
             },
         },
@@ -116,6 +118,7 @@ def test_ok(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert body["cost"] == {
         "energy": 5100.0,
         "startup": 500.0,
+        "shutdown": 0.0,
         "fixed": 0.0,
         "total": 5600.0,
     }

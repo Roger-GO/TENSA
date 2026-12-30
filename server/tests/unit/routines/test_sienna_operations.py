@@ -210,7 +210,9 @@ def test_a_day_is_read_by_stage(monkeypatch: pytest.MonkeyPatch) -> None:
         "slacks": [], "notes": [],
     }
     answer = _study(monkeypatch, "sim", [payload], load_profile=[1.0] * 96)
-    assert answer["summary"] == {"day_ahead_cost_usd": 29600.0, "real_time_cost_usd": 29100.0}
+    assert answer["summary"] == {
+        "day_ahead_cost_usd": 29600.0, "real_time_cost_usd": 29100.0, "unserved_mwh": 0.0
+    }
     rows_of = {(row["key"], row["hour"]): row for row in answer["tables"]["commitment"]}
     assert len(rows_of) == 3 * 24
     assert rows_of["gen:1-1", 1] == {"key": "gen:1-1", "hour": 1, "on": True, "p_mw": 120.0}
@@ -229,7 +231,7 @@ def test_load_that_is_not_served_is_counted(monkeypatch: pytest.MonkeyPatch) -> 
             {"name": "gen-1", "bus": 1, "id": "1", "on": [True, True], "p_mw": [70.0, 60.0]},
             {"name": "gen-2", "bus": 2, "id": "2", "on": [False, True], "p_mw": [0.0, 40.0]},
         ],
-        "cost": {"energy": 1.0, "startup": 2.0, "fixed": 3.0, "total": 6.0}, "notes": [],
+        "cost": {"energy": 1.0, "startup": 2.0, "shutdown": 0.0, "fixed": 3.0, "total": 6.0}, "notes": [],
     }
     answer = _study(monkeypatch, "uc", [payload], load_profile=[1.0, 1.0], step_min=30.0)
     assert answer["summary"] == {"cost_usd": 6.0, "unserved_mwh": 15.0}
@@ -239,7 +241,7 @@ def test_load_that_is_not_served_is_counted(monkeypatch: pytest.MonkeyPatch) -> 
     ]
     assert answer["notes"] == [
         "The case gives gen:1-1, gen:2-1 no ramp rate up and no ramp rate down and no minimum "
-        "time on and no minimum time off, so none holds there."
+        "time on and no minimum time off, so none holds there.",
     ]
     failed = _study(monkeypatch, "uc", ["unit commitment did not build: FAILED"], load_profile=[9.0])
     assert failed["converged"] is False

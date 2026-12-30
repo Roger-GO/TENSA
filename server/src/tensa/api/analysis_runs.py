@@ -30,6 +30,7 @@ from tensa.core.stream import decode_batch
 from tensa.engines import routine_unavailable
 from tensa.engines.analyses import analysis
 from tensa.engines.andes.case_doc import CONVERTER_MODELS
+from tensa.engines.angle_limits import angle_limit_notes
 from tensa.engines.capabilities import engine_capabilities
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.doc_matpower import MATPOWER_HOLDS_NO
@@ -911,7 +912,18 @@ async def _document_for_run(
         return short_circuit_document(payload, engine=block, study=study), notes
     if request.routine == "matrices":
         return matrix_document(payload, engine=block, study=study), notes
+    # A study keeps its notes in its table too.
+    payload = {**payload, "notes": notes_of_a_run(payload.get("notes") or [])}
     return study_document(payload, engine=block, study=study), notes
+
+
+def _limits_not_held(
+    engine: str, request: AnalysisRequestLike, exchange: Mapping[str, Any]
+) -> list[str]:
+    """The angle limits of the case this run leaves out, by the names the case has."""
+    document = CaseDocument.model_validate(exchange["document"])
+    asked = {**request.options, **request.engine_options.get(engine, {})}
+    return angle_limit_notes(engine, request.routine, asked, document)
 
 
 async def _model_notes(
@@ -1022,6 +1034,7 @@ async def run_on_engine(
                 notes.extend(await load_side_case(manager, home_id, engine, request, exchange, side))
                 document, said = await _document_for_run(manager, engine, request, exchange, side)
                 document, said = _as_the_case_names_it(document, said, side.names)
+                said.extend(_limits_not_held(engine, request, exchange))
                 models = await _model_notes(manager, engine, request, side)
                 notes.extend([*said, *models])
             finally:

@@ -569,6 +569,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
 
     case_path = wrapper._case_path  # noqa: SLF001
     file_limits: dict[int, tuple[float, float]] = {}
+    file_angles = wrapper.angle_limits()
     unread_limits: str | None = None
     file_backed = case_path is not None and case_path.suffix.lower() in (".raw", ".m")
     if case_path is not None and file_backed:
@@ -646,6 +647,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
         ckt = ckts[str(entry.idx)]
         idx = str(entry.idx)
         ratio = line_ratio.get(idx)
+        angle_min, angle_max = file_angles.get(str(entry.idx), (None, None))
         lines.append(
             LineRecord(
                 key=book.key_of("Line", entry.idx) or branch_key(from_bus, to_bus, ckt),
@@ -655,6 +657,8 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
                 x_pu=_scaled(line_x.get(idx), ratio),
                 b_pu=_scaled(line_b.get(idx), 1.0 / ratio if ratio else None),
                 rate_a_mva=_number(entry.params.get("rate_a")),
+                angle_min_deg=angle_min,
+                angle_max_deg=angle_max,
                 in_service=in_service(entry),
             )
         )
@@ -667,6 +671,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
         if from_bus is None or to_bus is None:
             continue
         ckt = ckts[str(entry.idx)]
+        angle_min, angle_max = file_angles.get(str(entry.idx), (None, None))
         phi = _number(entry.params.get("phi"))
         tap = _number(entry.params.get("tap"))
         vn_from, vn_to = line_vn1.get(str(entry.idx)), line_vn2.get(str(entry.idx))
@@ -690,6 +695,8 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
                 tap=tap,
                 shift_deg=math.degrees(phi) if phi is not None else None,
                 rate_a_mva=_number(entry.params.get("rate_a")),
+                angle_min_deg=angle_min,
+                angle_max_deg=angle_max,
                 in_service=in_service(entry),
             )
         )

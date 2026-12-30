@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from tensa.core.case_events import CaseEvent
 from tensa.core.disturbance import DisturbanceSpec
-from tensa.core.edit_log import DeviceRef, Op, units_after
+from tensa.core.edit_log import DeleteOp, DeviceRef, Op, units_after
 from tensa.core.errors import NoCaseLoadedError, SetupFailedError
 from tensa.core.tds_controllers import ControllerBank
 from tensa.core.unit_data import UnitKey
@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
     from tensa.core.clone_manager import CloneManager
     from tensa.core.pflow_options import PflowSettings
+    from tensa.engines.angle_limits import AngleLimit
     from tensa.engines.case_facts import GeneratorOpFact
     from tensa.engines.identity import CaseIdentity
 
@@ -127,6 +128,9 @@ class WrapperBase:
         # to the element when the file is read, since an edit changes the order and the
         # buses it could be looked up by.
         self._file_units: dict[UnitKey, GeneratorOpFact] = {}
+        # The limits the file has of the angle across a branch, by the idx of the ``Line``,
+        # which ANDES has no place for either (``tensa.engines.angle_limits``).
+        self._file_angles: dict[str, AngleLimit] = {}
         # What the file of the last ``save_case`` does not hold of the case, for the answer
         # to the save.
         self.save_notes: list[str] = []
@@ -191,6 +195,17 @@ class WrapperBase:
         """What each static generator costs and how it may move, by its model and its idx as
         text: what the case file says of it, with the edits of the session."""
         return units_after(self._file_units, self._edit_log)
+
+    def angle_limits(self) -> dict[str, AngleLimit]:
+        """The limits of the angle across a branch, by the idx of the ``Line`` as text."""
+        gone = {
+            str(idx)
+            for op in self._edit_log
+            if isinstance(op, DeleteOp)
+            for model, idx in op.devices
+            if model == "Line"
+        }
+        return {idx: limit for idx, limit in self._file_angles.items() if idx not in gone}
 
     def _ensure_setup(self) -> None:
         """Call ``ss.setup()`` if not yet committed.

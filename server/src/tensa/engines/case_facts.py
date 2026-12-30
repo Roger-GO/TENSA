@@ -162,7 +162,9 @@ class CaseFacts:
 
     ``notes`` says what the facts cannot carry: one line per two-winding
     transformer whose winding-2 ratio, in per unit of its bus base, is not 1.0
-    (see ``_winding_ratios``). A MATPOWER case has a single ratio per branch
+    (see ``_winding_ratios``). ``angle_limits`` holds, by from bus, to bus and circuit id,
+    the least and the largest angle in degrees between the two ends of the MATPOWER branches
+    that have such a limit (``_angle_limits``); a PSS/E file has none. A MATPOWER case has a single ratio per branch
     and gives none.
     """
 
@@ -173,6 +175,9 @@ class CaseFacts:
     generator_ops: tuple[GeneratorOpFact, ...] = ()
     source_impedances: tuple[SourceImpedanceFact, ...] = ()
     voltage_limits: dict[int, tuple[float, float]] = field(default_factory=dict)
+    angle_limits: dict[tuple[int, int, str], tuple[float | None, float | None]] = field(
+        default_factory=dict
+    )
     notes: tuple[str, ...] = ()
 
 
@@ -183,6 +188,20 @@ def _voltage_limit(maximum: float, minimum: float) -> tuple[float, float] | None
     if maximum <= 0.0 or maximum < minimum:
         return None
     return minimum, maximum
+
+
+def _angle_limits(row: list[float]) -> tuple[float | None, float | None] | None:
+    """``ANGMIN`` and ``ANGMAX`` (columns 12 and 13) of a MATPOWER branch row, in degrees.
+
+    By the MATPOWER manual (table B-3) there is no lower limit at -360 or below and no upper
+    one at 360 or above, and neither where both are 0. None for a row without any limit.
+    """
+    if len(row) < 13 or (row[11] == 0.0 and row[12] == 0.0):
+        return None
+    low, high = row[11], row[12]
+    least = low if math.isfinite(low) and low > -360.0 else None
+    most = high if math.isfinite(high) and high < 360.0 else None
+    return None if least is None and most is None else (least, most)
 
 
 def _record_setpoint(v_setpoints: dict[int, float], bus: int, vs: float) -> None:
@@ -492,12 +511,16 @@ def read_matpower_facts(text: str) -> CaseFacts:
     line_ratings: list[RatingFact] = []
     transformer_ratings: list[RatingFact] = []
     pair_ordinals: dict[tuple[int, int], int] = {}
+    angle_limits: dict[tuple[int, int, str], tuple[float | None, float | None]] = {}
     for row in branch_rows:
         from_bus = int(row[0])
         to_bus = int(row[1])
         pair = (min(from_bus, to_bus), max(from_bus, to_bus))
         pair_ordinals[pair] = pair_ordinals.get(pair, 0) + 1
         ckt = str(pair_ordinals[pair])
+        angles = _angle_limits(row)
+        if angles is not None:
+            angle_limits[(from_bus, to_bus, ckt)] = angles
         ratio = row[8] if len(row) > 8 else 0.0
         rate_a = row[5] if len(row) > 5 else 0.0
         if not math.isfinite(rate_a) or rate_a < 0.0:
@@ -584,6 +607,7 @@ def read_matpower_facts(text: str) -> CaseFacts:
         ratings=tuple(line_ratings + transformer_ratings),
         generator_ops=tuple(generator_ops),
         voltage_limits=voltage_limits,
+        angle_limits=angle_limits,
     )
 
 
@@ -623,7 +647,9 @@ def corrections_document(facts: CaseFacts) -> dict[str, object]:
     ``ratings`` holds ``[from_bus, to_bus, ckt, rate_mva]`` per two-terminal
     branch, the rows of
     ``line_charging`` first and those of ``transformers`` after, in the same
-    order and with the same ``[from_bus, to_bus, ckt]``; ``generator_ops``
+    order and with the same ``[from_bus, to_bus, ckt]``; ``angle_limits`` holds
+    ``[from_bus, to_bus, ckt, min_deg, max_deg]`` per branch with a limit of the angle
+    between its ends, null for the side without one; ``generator_ops``
     holds the operations data of each generator; ``notes`` is the
     list of ``facts.notes``.
     """
@@ -654,6 +680,10 @@ def corrections_document(facts: CaseFacts) -> dict[str, object]:
             str(bus): [limits[0], limits[1]]
             for bus, limits in facts.voltage_limits.items()
         },
+        "angle_limits": [
+            [from_bus, to_bus, ckt, low, high]
+            for (from_bus, to_bus, ckt), (low, high) in facts.angle_limits.items()
+        ],
         "generator_ops": [
             {
                 "bus": op.bus,

@@ -121,6 +121,17 @@ def _neutral_events(
     return events
 
 
+def _angle_limits(
+    document: Mapping[str, Any],
+) -> dict[tuple[int, int, str], tuple[float | None, float | None]]:
+    """The ``angle_limits`` rows of ``case_facts.corrections_document``, by branch."""
+    limits: dict[tuple[int, int, str], tuple[float | None, float | None]] = {}
+    for row in document.get("angle_limits") or []:
+        from_bus, to_bus, ckt, low, high = row
+        limits[(int(from_bus), int(to_bus), str(ckt))] = (_float(low), _float(high))
+    return limits
+
+
 def build_case_document(
     topology: Mapping[str, Any],
     report: Mapping[str, Any] | None,
@@ -158,6 +169,7 @@ def build_case_document(
                 maximum = _float(raw_pair[1])
                 if minimum is not None and maximum is not None:
                     voltage_limits[bus_number] = (minimum, maximum)
+    file_angles = _angle_limits(document or {})
     file_backed = case_path is not None and case_path.suffix.lower() in (".raw", ".m")
     file_buses = set(identity.buses) if identity is not None else set()
 
@@ -217,6 +229,7 @@ def build_case_document(
         else:
             rate_a = _float(row.get("rate_mva"))
         shift_rad = _float(row.get("shift_rad"))
+        angle_min, angle_max = file_angles.get((from_bus, to_bus, ckt), (None, None))
         if row.get("kind") == "transformer":
             transformers.append(
                 TransformerRecord(
@@ -235,6 +248,8 @@ def build_case_document(
                     tap=_float(row.get("tap")),
                     shift_deg=math.degrees(shift_rad) if shift_rad is not None else None,
                     rate_a_mva=rate_a,
+                    angle_min_deg=angle_min,
+                    angle_max_deg=angle_max,
                     in_service=bool(row.get("available", True)),
                 )
             )
@@ -248,6 +263,8 @@ def build_case_document(
                     x_pu=_float(row.get("x_pu")),
                     b_pu=_float(row.get("b_pu")),
                     rate_a_mva=rate_a,
+                    angle_min_deg=angle_min,
+                    angle_max_deg=angle_max,
                     in_service=bool(row.get("available", True)),
                 )
             )

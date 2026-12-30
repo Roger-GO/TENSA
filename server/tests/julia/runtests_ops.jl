@@ -496,6 +496,28 @@ end
         @test occursin("branch 1-3 circuit 1 has no rating in the file", TensaSienna.report_json(s))
     end
 
+    @testset "the angle across a line is held to the limits of the file and to no other" begin
+        # A line of x = 1 pu from the cheap generator to a load of 130 MW carries it at 1.3
+        # rad, 74 degrees. The reader takes 60 degrees where the file has no limit, which is
+        # 104.72 MW. With 30 degrees in the file the line carries pi/6 pu, whichever end the
+        # limit is told from.
+        path = two_bus_ac_case(dir; name = "angles")
+        text = replace(read(path, String), "0.02  0.1  0.0" => "0.0  1.0  0.0", "100.0  30.0  0" => "130.0  0.0  0")
+        write(path, text)
+        made_up = JSON3.read(TensaSiennaOps.dispatch_json(load_session(path); network_model = "dc"))
+        @test abs(dispatch_of(made_up)["gen-1"] - 104.72) <= 1e-2
+        for (rows, expected) in (
+            ("[]", 130.0),
+            ("""[[1, 2, "1", null, 30.0]]""", 100 * pi / 6),
+            ("""[[1, 2, "1", -30.0, null]]""", 130.0),
+            ("""[[2, 1, "1", -30.0, null]]""", 100 * pi / 6),
+        )
+            s = TensaSienna.load_case(path; scratch = mktempdir(), corrections = """{"unrated": [[1, 2, "1"]], "angle_limits": $(rows)}""")
+            answer = JSON3.read(TensaSiennaOps.dispatch_json(s; network_model = "dc"))
+            @test abs(dispatch_of(answer)["gen-1"] - expected) <= 1e-3
+        end
+    end
+
     @testset "ac: a Transformer2W branch is in the flows and the losses" begin
         # The two-bus case with the branch's ratio exactly 1.0: PowerSystems
         # reads it as a Transformer2W, which with b = 0 is the same series
@@ -592,7 +614,7 @@ end
     # The optimum is A on in hours 2 and 3 with one start-up: 5600 $, split
     # energy 10*270 + 30*80 = 5100 $, start-up 500 $, fixed 0 $. `c0_a` is
     # A's gencost constant term in $/h (0 in the hand case).
-    function uc_case(dir; startup_a = 500.0, c0_a = 0.0)
+    function uc_case(dir; startup_a = 500.0, c0_a = 0.0, shutdown_a = 0)
         lines = [
             "function mpc = uc_case",
             "mpc.version = '2';",
@@ -612,7 +634,7 @@ end
             "  2  3  0.0  0.1  0.0  0  0  0  0  0  1  -360  360;",
             "];",
             "mpc.gencost = [",
-            "  2  $(startup_a)  0  3  0.0  10.0  $(c0_a);",
+            "  2  $(startup_a)  $(shutdown_a)  3  0.0  10.0  $(c0_a);",
             "  2  0  0  3  0.0  30.0  0.0;",
             "];",
         ]
@@ -717,6 +739,20 @@ end
         @test abs(Float64(answer[:cost][:total]) - 5680.0) <= 1e-6 * 5680.0
         @test abs(Float64(answer[:objective_check]) - 5680.0) <= 1e-6 * 5680.0
         @test abs(Float64(answer[:objective]) - 5680.0) <= 1e-6 * 5680.0
+    end
+
+    @testset "uc: the gencost row's shut-down cost is in the cost" begin
+        # The hand case with 200 $ for a stop of A. A stops once in every pattern but the ones
+        # it runs to the end of, which gain nothing by it: A at its least 50 MW in hour 4 has
+        # more than the load of 40 MW. So the optimum stays, 5600 + 200 = 5800 $.
+        s = load_session(uc_case(dir; shutdown_a = 200))
+        answer = uc_run(s)
+        gens = uc_of(answer)
+        @test [Bool(v) for v in gens["gen-1"][:on]] == [false, true, true, false]
+        @test abs(Float64(answer[:cost][:shutdown]) - 200.0) <= 1e-6
+        @test abs(Float64(gens["gen-1"][:shutdown]) - 200.0) <= 1e-6
+        @test abs(Float64(answer[:cost][:total]) - 5800.0) <= 1e-6 * 5800.0
+        @test abs(Float64(answer[:objective]) - 5800.0) <= 1e-6 * 5800.0
     end
 
     @testset "uc: four 15-minute periods" begin

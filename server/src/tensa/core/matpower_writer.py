@@ -83,10 +83,11 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from andes.system import System
 
+    from tensa.engines.angle_limits import AngleLimit
     from tensa.engines.case_facts import GeneratorOpFact
 
 log = logging.getLogger("tensa.matpower_writer")
@@ -110,6 +111,8 @@ _GENCOST_COLUMNS = "model  startup  shutdown  n  c(n-1) ... c0, or p1  f1 ... pn
 _BUS_AREA, _BUS_ZONE = 6, 10
 # The column of ``gen`` with the ramp rate in MW per minute (``case_facts``).
 _RAMP_AGC = 16
+# The columns of ``branch`` with the least and the largest angle across it.
+_ANGLES = slice(11, 13)
 
 # The params ``system2mpc`` reads of each model it is given.
 _BUS_PARAMS = ("v0", "a0", "Vn", "vmax", "vmin")
@@ -381,6 +384,7 @@ def write_matpower(
     system: System,
     path: str | Path,
     unit_of: Callable[[str, Any], GeneratorOpFact | None] = lambda model, idx: None,
+    angle_limits: Mapping[str, AngleLimit] | None = None,
 ) -> list[str]:
     """Write the System to a MATPOWER v2 ``.m`` file at ``path``.
 
@@ -389,7 +393,8 @@ def write_matpower(
     ``KeyError`` for a device on a bus the System does not have, and
     whatever ``andes.io.matpower.system2mpc`` raises. The System is read,
     never changed. ``unit_of`` gives the operations data of a generator, which
-    ANDES has no place for (``tensa.core.unit_data``): its cost and its ramp rate.
+    ANDES has no place for (``tensa.core.unit_data``): its cost and its ramp rate. ``angle_limits`` gives the least and
+    the largest angle across a branch by its idx as text, and a branch without one has none.
     The caller (``save_case``) writes into a temporary file of the workspace,
     validates it and moves it onto the target.
     """
@@ -430,7 +435,13 @@ def write_matpower(
     gen[:, _RAMP_AGC] = [(unit.ramp_up_mw_per_min or 0.0) if unit else 0.0 for unit in units]
     output.extend(_section("gen", _GEN_COLUMNS, gen))
     output.append("")
-    output.extend(_section("branch", _BRANCH_COLUMNS, mpc["branch"]))
+    limits = angle_limits or {}
+    branch = mpc["branch"]
+    for row, idx in enumerate(system.Line.idx.v):
+        low, high = limits.get(str(idx), (None, None))
+        # MATPOWER's no limit is a whole turn.
+        branch[row, _ANGLES] = [-360.0 if low is None else low, 360.0 if high is None else high]
+    output.extend(_section("branch", _BRANCH_COLUMNS, branch))
 
     costs = [cost_of(unit) if unit else None for unit in units]
     without = [

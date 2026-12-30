@@ -110,3 +110,12 @@ date,way,system,analysis,engines,done,result
 2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",transfer_capacity_series,veragrid,yes,veragrid: solved
 2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",uc,veragrid,yes,veragrid: solved
 2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",unbalanced_fault,veragrid pandapower,partly,"veragrid: solved; pandapower: refused, the rated power factor is unknown for machines gen:1-1, gen:2-1, gen:3-1; rated_power_factor sets it for every"
+2026-12-30,mcp,RTS-24 (opened),opf,sienna veragrid,yes,sienna: completed; veragrid: completed
+2026-12-30,mcp,RTS-24 (opened),sim,sienna,yes,sienna: solved
+2026-12-30,mcp,RTS-24 (opened),uc,sienna veragrid,yes,sienna: solved; veragrid: solved
+2026-12-30,mcp,WSCC 9 (built from nothing),opf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-30,mcp,WSCC 9 (built from nothing),opf_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-30,mcp,WSCC 9 (built from nothing),pflow_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-30,mcp,WSCC 9 (built from nothing),sddp,veragrid,yes,veragrid: converged
+2026-12-30,mcp,WSCC 9 (built from nothing),sim,sienna,yes,sienna: solved
+2026-12-30,mcp,WSCC 9 (built from nothing),uc,sienna veragrid,yes,sienna: solved; veragrid: solved

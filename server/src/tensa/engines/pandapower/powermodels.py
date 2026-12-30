@@ -27,6 +27,7 @@ from typing import Any
 import numpy as np
 
 from tensa.core.errors import ElementValidationError
+from tensa.engines.angle_limits import angle_limits
 from tensa.engines.case_doc import GeneratorRecord
 from tensa.engines.costs import convex_polynomial, convex_segments, dispatch_cost
 from tensa.engines.loading import loading_pct
@@ -34,9 +35,9 @@ from tensa.engines.pandapower.network import BuiltNetwork
 from tensa.engines.sienna import environment
 from tensa.engines.sienna.bridge import JuliaHost
 
-# The angle across a branch PowerModels' data is given when the case has no limit for it,
-# which is what its own data check gives.
-_ANGLE_WINDOW = math.radians(60.0)
+#: The angle in degrees across a branch PowerModels' data is given when the case has no limit
+#: for it, which is what its own data check gives.
+ASSUMED_ANGLE_DEG = 60.0
 # The equations in rectangular or lifted voltages bound the tangent of the angle between
 # the two buses, so they take one short of a right angle only.
 _LARGEST_ANGLE = math.radians(89.0)
@@ -104,6 +105,16 @@ class CandidateLink:
     cost: float
 
 
+@dataclass(frozen=True)
+class AngleWindow:
+    """What the angle across a branch is held to, in radians, and which ends the case gives."""
+
+    low: float
+    high: float
+    low_given: bool = False
+    high_given: bool = False
+
+
 @dataclass
 class Problem:
     """PowerModels' data of a case, and where each element of the case is in it."""
@@ -116,6 +127,8 @@ class Problem:
     # What the angles of an island are measured from, by PowerModels' bus.
     angle_offset: dict[int, float]
     notes: list[str] = field(default_factory=list)
+    windows: dict[str, AngleWindow] = field(default_factory=dict)
+    assumed_deg: float = ASSUMED_ANGLE_DEG
 
     @property
     def base(self) -> float:
@@ -376,13 +389,15 @@ def build_problem(
     v_max_pu: float | None = None,
     short_angles: bool = False,
     candidates: list[CandidateLink] | None = None,
+    assumed_deg: float = ASSUMED_ANGLE_DEG,
 ) -> Problem:
     """PowerModels' data of the case on its own base, with the case's own limits.
 
     ``dc`` leaves the voltages out: every one is 1 pu. ``costs`` asks for a cost curve on
     every unit. ``short_angles`` is for equations that take no angle of 90 degrees or more
     between two buses. ``candidates`` are branches that could be built, which count for
-    whether a bus can be supplied. An island without a generator is left out, and named.
+    whether a bus can be supplied. ``assumed_deg`` is the largest angle across a branch the
+    case has no such limit for, and across a candidate. An island without a generator is left out, and named.
     """
     records = _checked_generators(built)
     net, converted, taken = _converted(built)
@@ -431,18 +446,19 @@ def build_problem(
         "switch": {},
         "dcline": {},
     }
-    problem = Problem(built, data, {}, {}, {}, {}, notes)
+    problem = Problem(built, data, {}, {}, {}, {}, notes, assumed_deg=assumed_deg)
 
     _put_buses(problem, buses, converted, dc, v_min_pu, v_max_pu)
     for key, index in generators.items():
         _put_generator(problem, key, index, converted["gen"][str(index)], records[key], costs)
     _put_references(problem, island)
+    limits = angle_limits(built.document)
     for row in built.branches:
         branch_at = branches.get(row.key)
         if branch_at is not None and buses.get(row.from_bus) in inside:
             _put_branch(
                 problem, row.key, branch_at, converted["branch"][str(branch_at)], row.rate_a_mva,
-                row.charging_mvar, dc=dc, short_angles=short_angles,
+                row.charging_mvar, limits[row.key], dc=dc, short_angles=short_angles,
             )
     for kind, bus_field, values in (("load", "load_bus", ("pd", "qd")), ("shunt", "shunt_bus", ("gs", "bs"))):
         for index, item in converted[kind].items():
@@ -461,7 +477,7 @@ def build_problem(
     if candidates is not None:
         data["ne_branch"] = {}
         for at, link in enumerate(candidates, start=1):
-            window = min(_ANGLE_WINDOW, link.rate_mva / base * abs(link.x_pu))
+            window = min(math.radians(assumed_deg), link.rate_mva / base * abs(link.x_pu))
             data["ne_branch"][str(at)] = {
                 "index": at,
                 "f_bus": buses[link.from_bus],
@@ -588,6 +604,35 @@ def _put_references(problem: Problem, island: dict[int, int]) -> None:
             problem.data["bus"][str(index)]["bus_type"] = 3
 
 
+def _angle_window(
+    key: str,
+    shift: float,
+    limits_deg: tuple[float | None, float | None],
+    assumed_deg: float,
+    short_angles: bool,
+) -> AngleWindow:
+    """The case's limits of the angle across a branch, and the assumed one where it has none."""
+    assumed = math.radians(assumed_deg)
+    if short_angles:
+        assumed = min(assumed, _LARGEST_ANGLE - abs(shift))
+    low, high = (None if limit is None else math.radians(limit) for limit in limits_deg)
+    if low is not None and high is not None and low > high:
+        raise ElementValidationError(
+            f"the least angle across {key} is {limits_deg[0]:g} degrees in the case and the largest "
+            f"{limits_deg[1]:g}; the least has to be the smaller"
+        )
+    if short_angles:
+        # A limit these equations cannot take is no limit in them: the one taken holds.
+        low = None if low is None or low < -_LARGEST_ANGLE else low
+        high = None if high is None or high > _LARGEST_ANGLE else high
+    return AngleWindow(
+        low if low is not None else min(shift - assumed, math.inf if high is None else high),
+        high if high is not None else max(shift + assumed, -math.inf if low is None else low),
+        low is not None,
+        high is not None,
+    )
+
+
 def _put_branch(
     problem: Problem,
     key: str,
@@ -595,6 +640,7 @@ def _put_branch(
     converted: dict[str, Any],
     rate_mva: float | None,
     charging_mvar: tuple[float, float],
+    limits_deg: tuple[float | None, float | None],
     *,
     dc: bool,
     short_angles: bool,
@@ -608,14 +654,13 @@ def _put_branch(
             + " no flow for such a branch"
         )
     tap, shift = float(converted["tap"]), float(converted["shift"])
-    window = _ANGLE_WINDOW
-    if short_angles:
-        window = min(window, _LARGEST_ANGLE - abs(shift))
-        if window <= 0.0:
-            raise ElementValidationError(
-                f"{key} shifts the angle by {math.degrees(shift):g} degrees, and these equations "
-                "take less than 90 between two buses; choose ac_polar or a DC formulation"
-            )
+    if short_angles and abs(shift) >= _LARGEST_ANGLE:
+        raise ElementValidationError(
+            f"{key} shifts the angle by {math.degrees(shift):g} degrees, and these equations "
+            "take less than 90 between two buses; choose ac_polar or a DC formulation"
+        )
+    window = _angle_window(key, shift, limits_deg, problem.assumed_deg, short_angles)
+    problem.windows[key] = window
     problem.branches[key] = index
     branch = {
         "index": index,
@@ -631,27 +676,41 @@ def _put_branch(
         "tap": tap,
         "shift": shift,
         "transformer": bool(converted["transformer"]),
-        "angmin": shift - window,
-        "angmax": shift + window,
+        "angmin": window.low,
+        "angmax": window.high,
     }
     if rate_mva:
         branch["rate_a"] = rate_mva / base
     problem.data["branch"][str(index)] = branch
 
 
-def note_angles(problem: Problem, solution: dict[str, Any]) -> None:
-    """Say which branches are at the angle limit the case did not give, if any is."""
-    at_limit = []
-    for key, index in problem.branches.items():
-        branch = problem.data["branch"][str(index)]
-        ends = [solution["bus"][str(branch[end])].get("va") for end in ("f_bus", "t_bus")]
-        if ends[0] is None or ends[1] is None:
-            continue
-        across = ends[0] - ends[1]
-        if not branch["angmin"] + 1e-6 < across < branch["angmax"] - 1e-6:
-            at_limit.append(key)
-    if at_limit:
+def note_angles(problem: Problem, *solutions: dict[str, Any]) -> None:
+    """Say which branches are held by the limit of the angle across them, if any is.
+
+    A limit of the case is told apart from the one taken where the case has none.
+    """
+    of_the_case: list[str] = []
+    assumed: list[str] = []
+    for key, window in problem.windows.items():
+        branch = problem.data["branch"][str(problem.branches[key])]
+        for solution in solutions:
+            if solution["branch"].get(str(branch["index"]), {}).get("br_status", 1.0) < 0.5:
+                continue  # an open branch ties its two ends no longer
+            ends = [solution["bus"][str(branch[end])].get("va") for end in ("f_bus", "t_bus")]
+            if ends[0] is None or ends[1] is None:
+                continue
+            across = ends[0] - ends[1]
+            low, high = across < window.low + 1e-6, across > window.high - 1e-6
+            if low or high:
+                given = (low and window.low_given) or (high and window.high_given)
+                (of_the_case if given else assumed).append(key)
+                break
+    if of_the_case:
         problem.notes.append(
-            "The case has no limit for the angle across a branch, and 60 degrees or less was "
-            f"taken, which holds these: {named(at_limit)}."
+            f"The case's limit of the angle across a branch holds these: {named(of_the_case)}."
+        )
+    if assumed:
+        problem.notes.append(
+            "The case has no limit for the angle across these branches, and "
+            f"{problem.assumed_deg:g} degrees or less was taken, which holds them: {named(assumed)}."
         )

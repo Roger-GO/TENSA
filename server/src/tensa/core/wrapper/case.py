@@ -30,6 +30,7 @@ from tensa.core.wrapper.base import _sanitize_message
 from tensa.core.wrapper.disturbances import DisturbanceMixin
 from tensa.core.wrapper.results import TopologySnapshot
 from tensa.core.wrapper.topology import TopologyMixin
+from tensa.engines.angle_limits import AngleLimit, read_angle_limits, write_angle_limits
 
 if TYPE_CHECKING:
     from andes.system import System
@@ -85,6 +86,7 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         self._edit_log = []
         self._redo_log = []
         self._file_units = self._read_file_units(case_path)
+        self._file_angles = self._read_file_angles(case_path)
         # Disturbances added against the prior System reference are gone —
         # the new System has none. Callers that need to keep them across a
         # reload must capture them via ``list_disturbances()`` BEFORE
@@ -162,6 +164,29 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
             for fact in facts.generator_ops
         )
         return {(entry.model, str(entry.idx)): fact for entry, fact in entries if entry}
+
+    def _read_file_angles(self, case_path: Path) -> dict[str, AngleLimit]:
+        """The limits the file has of the angle across its branches, by the idx of each."""
+        from tensa.engines.case_facts import CaseFactsError, read_case_facts
+        from tensa.engines.keys import branch_key
+
+        try:
+            if case_path.suffix.lower() != ".m":
+                return read_angle_limits(case_path)
+            facts = read_case_facts(case_path)
+        except (OSError, ValueError, CaseFactsError) as exc:
+            logging.getLogger("tensa.notice").warning(
+                "the angle limits in %s could not be read: %s", case_path.name, exc
+            )
+            return {}
+        if not facts.angle_limits:
+            return {}
+        book = self.keys()
+        entries = (
+            (book.entry_of(branch_key(*branch)), limit)
+            for branch, limit in facts.angle_limits.items()
+        )
+        return {str(entry.idx): limit for entry, limit in entries if entry}
 
     @staticmethod
     def _load_system(
@@ -509,11 +534,15 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
 
                 units = self.units()
                 notes = write_matpower(
-                    ss, str(tmp_path), lambda model, idx: units.get((model, str(idx)))
+                    ss,
+                    str(tmp_path),
+                    lambda model, idx: units.get((model, str(idx))),
+                    self.angle_limits(),
                 )
 
             if format in ("xlsx", "json"):
                 write_units(tmp_path, self.units())
+                write_angle_limits(tmp_path, self.angle_limits())
 
             # Validate the artifact BEFORE exposing it. A 0-byte or truncated
             # write must never become a "saved case".
@@ -575,6 +604,7 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
             notice.warning("%s: %s", target.name, note)
         if overwrites_open_case:
             self._file_units = self.units()
+            self._file_angles = self.angle_limits()
             self._edit_log = []
             self._redo_log = []
         return target
@@ -620,6 +650,7 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
 
         self._identity = None
         self._file_units = {}
+        self._file_angles = {}
         self._key_book = KeyBook()
         self._key_notes_logged = 0
         self._keyed_case = None

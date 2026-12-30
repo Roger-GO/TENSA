@@ -65,7 +65,7 @@ class SimStageSchema(BaseModel):
         description=(
             "The stage's cost over the day, in $, recomputed from its "
             "dispatch and the case file's own gencost coefficients (the "
-            "day-ahead stage's includes the start-up costs and the gencost "
+            "day-ahead stage's includes the start-up and shut-down costs and the gencost "
             "constant term per committed hour)."
         )
     )

@@ -270,3 +270,33 @@ def test_a_bus_without_limits_is_no_bus_held_to_zero_in_veragrid(tmp_path: Path)
     assert read_psse_raw_facts(Path(exchange["raw"]).read_text("utf-8")).voltage_limits == {}
     grid = loaded_state("veragrid", exchange).grid
     assert {(bus.Vmin, bus.Vmax) for bus in grid.buses} == {(0.9, 1.1)}
+
+
+def test_the_angle_limits_of_a_case_go_with_it(tmp_path: Path) -> None:
+    """ANDES has no such limit, so the document takes it from the file; a MATPOWER file keeps
+    it, on a line and on a transformer, and a RAW file says that it does not."""
+    source = tmp_path / "limits.m"
+    source.write_text(
+        "function mpc = limits\nmpc.version = '2';\nmpc.baseMVA = 100;\n"
+        "mpc.bus = [\n1 3 0 0 0 0 1 1 0 230 1 1.1 0.9;\n2 1 50 0 0 0 1 1 0 230 1 1.1 0.9;\n];\n"
+        "mpc.gen = [\n1 50 0 99 -99 1 100 1 200 0;\n];\n"
+        "mpc.branch = [\n1 2 0 0.1 0 0 0 0 0 0 1 -30 20;\n"
+        "2 1 0 0.2 0 0 0 0 1.02 5 1 -360 45;\n1 2 0 0.3 0 0 0 0 0 0 1 -360 360;\n];\n",
+        encoding="utf-8",
+    )
+    document = _document(source, tmp_path)
+    found = {
+        branch.key: (branch.angle_min_deg, branch.angle_max_deg)
+        for branch in (*document.lines, *document.transformers)
+    }
+    assert found == {
+        "branch:1-2-1": (-30.0, 20.0), "branch:2-1-2": (None, 45.0), "branch:1-2-3": (None, None),
+    }
+    written = tmp_path / "written.m"
+    write_matpower_document(document, written)
+    # The transformers are written after the lines, which numbers the circuits afresh.
+    assert sorted(read_matpower_facts(written.read_text()).angle_limits.values(), key=str) == [
+        (-30.0, 20.0), (None, 45.0),
+    ]
+    notes = write_raw_document(document, tmp_path / "written.raw")
+    assert any("angle across a branch" in note for note in notes)

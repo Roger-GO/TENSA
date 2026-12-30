@@ -117,6 +117,14 @@ class LineRecord(BaseModel):
     rate_a_mva: float | None = Field(
         default=None, description="The long-term flow limit, in MVA; 0 where the case gives none."
     )
+    angle_min_deg: float | None = Field(
+        default=None,
+        description="The least angle of the from bus over the to bus, in degrees; null for no limit.",
+    )
+    angle_max_deg: float | None = Field(
+        default=None,
+        description="The largest angle of the from bus over the to bus, in degrees; null for no limit.",
+    )
     in_service: bool = Field(default=True, description="Whether the branch is in service.")
 
 
@@ -157,6 +165,14 @@ class TransformerRecord(BaseModel):
     shift_deg: float | None = Field(default=None, description="The phase shift, in degrees.")
     rate_a_mva: float | None = Field(
         default=None, description="The long-term flow limit, in MVA; 0 where the case gives none."
+    )
+    angle_min_deg: float | None = Field(
+        default=None,
+        description="The least angle of the from bus over the to bus, in degrees; null for no limit.",
+    )
+    angle_max_deg: float | None = Field(
+        default=None,
+        description="The largest angle of the from bus over the to bus, in degrees; null for no limit.",
     )
     in_service: bool = Field(default=True, description="Whether the transformer is in service.")
 

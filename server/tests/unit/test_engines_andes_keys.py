@@ -7,6 +7,7 @@ A fake model has ``n``, ``idx.v``, ``group`` and its params as objects with
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -742,3 +743,28 @@ def test_timed_events_and_bookkeeping_models_are_skipped() -> None:
     )
     book = assign_andes_keys(ss, None)
     assert [entry.model for entry in book.entries()] == ["Bus"]
+
+
+@pytest.mark.unit
+def test_a_transformer_between_two_lines_of_a_matpower_pair_keeps_its_row() -> None:
+    # Rows 1-2, 2-1 with a ratio, 1-2: the identity lists the two lines first, and ANDES has
+    # them in the order of the rows, which is what numbers the circuits.
+    ss = _system(
+        Bus=_model([1, 2]),
+        Line=_model([101, 102, 103], bus1=[1, 2, 1], bus2=[2, 1, 2],
+                    tap=[1.0, 1.02, 1.0], phi=[0.0, 0.0, 0.0], trans=[0, 1, 0]),
+    )
+    identity = replace(
+        _identity(
+            buses=(1, 2),
+            branches=(
+                BranchId(1, 2, "1", transformer=False),
+                BranchId(1, 2, "3", transformer=False),
+                BranchId(2, 1, "2", transformer=True),
+            ),
+        ),
+        format="matpower",
+    )
+    book = assign_andes_keys(ss, identity)
+    keys = [book.key_of("Line", idx) for idx in (101, 102, 103)]
+    assert keys == ["branch:1-2-1", "branch:2-1-2", "branch:1-2-3"]

@@ -112,6 +112,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             problem.cost_per_hour(outputs(of, step)) * step_h for step in range(1, len(profile) + 1)
         )
 
+    powermodels.note_angles(problem, *solution["nw"].values())
     without = found["without"] if found["ending_without"] == "solved" else None
     if without is None:
         notes.append(
@@ -135,7 +136,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             p = -held["ps"] * problem.base
             lines[name].append(p)
             rows.append(
-                {"name": name, "step": step, "p_mw": p, "energy_mwh": held["se"] * problem.base}
+                {"name": name, "step": step - 1, "p_mw": p, "energy_mwh": held["se"] * problem.base}
             )
     return Answer(
         method=_METHOD,

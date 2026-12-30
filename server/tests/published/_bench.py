@@ -48,6 +48,8 @@ class Bench:
             bind_port=8000,
             extra_allowed_hosts=frozenset({"testserver"}),
             extra_allowed_origins=frozenset({"http://testserver"}),
+            # A test can work for minutes on its own, or in a session of one engine.
+            idle_timeout_seconds=6 * 3600.0,
         )
         with TestClient(app) as client:
             bench = cls(client, workspace)

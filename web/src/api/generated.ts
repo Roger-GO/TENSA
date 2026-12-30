@@ -6700,6 +6700,16 @@ export interface components {
              */
             rate_a_mva?: number | null;
             /**
+             * Angle Min Deg
+             * @description The least angle of the from bus over the to bus, in degrees; null for no limit.
+             */
+            angle_min_deg?: number | null;
+            /**
+             * Angle Max Deg
+             * @description The largest angle of the from bus over the to bus, in degrees; null for no limit.
+             */
+            angle_max_deg?: number | null;
+            /**
              * In Service
              * @description Whether the branch is in service.
              * @default true
@@ -9109,7 +9119,7 @@ export interface components {
             horizon_hours: number;
             /**
              * Objective
-             * @description The stage's cost over the day, in $, recomputed from its dispatch and the case file's own gencost coefficients (the day-ahead stage's includes the start-up costs and the gencost constant term per committed hour).
+             * @description The stage's cost over the day, in $, recomputed from its dispatch and the case file's own gencost coefficients (the day-ahead stage's includes the start-up and shut-down costs and the gencost constant term per committed hour).
              */
             objective: number;
             /**
@@ -10328,6 +10338,16 @@ export interface components {
              */
             rate_a_mva?: number | null;
             /**
+             * Angle Min Deg
+             * @description The least angle of the from bus over the to bus, in degrees; null for no limit.
+             */
+            angle_min_deg?: number | null;
+            /**
+             * Angle Max Deg
+             * @description The largest angle of the from bus over the to bus, in degrees; null for no limit.
+             */
+            angle_max_deg?: number | null;
+            /**
              * In Service
              * @description Whether the transformer is in service.
              * @default true
@@ -10408,7 +10428,7 @@ export interface components {
             startup: number;
             /**
              * Shutdown
-             * @description The generator's shut-down cost over the horizon, in $.
+             * @description The generator's shut-down cost over the horizon, in $: the gencost row's SHUTDOWN for each period it goes off in.
              * @default 0
              */
             shutdown: number;
@@ -10529,7 +10549,7 @@ export interface components {
              * @description The cost recomputed from the commitment and dispatch and the case file's own gencost coefficients, in $; equal to objective within solver tolerance.
              */
             objective_check: number;
-            /** @description The objective split: energy, start-up, fixed, total, in $. */
+            /** @description The objective split: energy, start-up, shut-down, fixed, total, in $. */
             cost: components["schemas"]["UcCostSchema"];
             /**
              * Total Load Mw

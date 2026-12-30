@@ -238,8 +238,9 @@ def test_ieee14_with_nothing_to_commit_is_the_optimal_power_flow(ieee14: Any) ->
     for unit in opf["generators"]:
         assert lines[unit["key"]][0] == pytest.approx(unit["p_mw"], abs=0.05), unit["key"]
         assert lines[unit["key"]][2] == pytest.approx(unit["p_mw"], abs=0.05), unit["key"]
-    assert any("in 10 straight pieces" in note for note in answer["notes"])
+    assert any("in 100 straight pieces" in note for note in answer["notes"])
     assert any("no minimum up time" in note for note in answer["notes"])
+    assert not any("one step of its ramp" in note for note in answer["notes"])
     # The session still has the case as it was loaded.
     assert veragrid_runtime().dispatch(
         ieee14, "run_opf", {"network_model": "dc"}, None, None, None
@@ -253,6 +254,12 @@ def test_a_bus_that_nothing_feeds_is_not_served(tmp_path: Path) -> None:
     answer = _run(tmp_path, document, load_profile=[1.0, 1.0], step_min=30.0)
     assert _lines(answer)["gen:1-1"] == pytest.approx([50.0, 50.0], abs=1e-6)
     assert answer["summary"]["unserved_mwh"] == pytest.approx(4.0, abs=1e-6)
+
+
+def test_how_far_a_start_can_go_is_said(tmp_path: Path) -> None:
+    unit = _unit("gen:1-1", (20.0, 100.0), [10.0, 0.0], p_mw=50.0, ramp_up_mw_per_min=0.5)
+    answer = _run(tmp_path, _document([unit], 50.0), load_profile=[1.0])
+    assert any("one step of its ramp within the step, counted from zero" in n for n in answer["notes"])
 
 
 def test_no_commitment_is_an_answer(tmp_path: Path) -> None:

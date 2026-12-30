@@ -13,15 +13,13 @@ the third:
 
 - a MATPOWER ``.m`` file, whose ``gencost`` and ramp columns ``tensa.engines.case_facts`` reads;
 - a case file TENSA saved, which keeps them on a sheet of its own (``.xlsx``) or under a key of
-  its own (``.json``), named :data:`SHEET`. ANDES skips a sheet it knows no model for, with a
-  warning a row, which :class:`_OwnSheet` keeps out of the messages here;
+  its own (``.json``), named :data:`SHEET` (``tensa.core.own_sheets``);
 - the edits of the session.
 """
 
 from __future__ import annotations
 
 import json
-import logging
 import math
 from collections.abc import Mapping
 from dataclasses import replace
@@ -29,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from tensa.core.errors import ElementValidationError
+from tensa.core.own_sheets import read_sheet, write_sheet
 from tensa.engines.case_facts import GeneratorOpFact
 
 UNIT_MODELS = ("PV", "Slack")
@@ -148,45 +147,13 @@ def _rows(units: Mapping[UnitKey, GeneratorOpFact]) -> list[dict[str, Any]]:
 
 def write_units(path: Path, units: Mapping[UnitKey, GeneratorOpFact]) -> None:
     """Put the units in a case file that ANDES wrote, ``.xlsx`` or ``.json``."""
-    if not units:
-        return
-    rows = _rows(units)
-    if path.suffix.lower() == ".json":
-        held = json.loads(path.read_text(encoding="utf-8"))
-        held[SHEET] = rows
-        path.write_text(json.dumps(held, indent=2), encoding="utf-8")
-        return
-    from openpyxl import load_workbook
-
-    book = load_workbook(path)
-    sheet = book.create_sheet(SHEET)
-    sheet.append(list(rows[0]))
-    for row in rows:
-        sheet.append(list(row.values()))
-    book.save(path)
+    write_sheet(path, SHEET, _rows(units))
 
 
 def read_units(path: Path) -> dict[UnitKey, GeneratorOpFact]:
     """The units a case file TENSA saved has; nothing for a file that has none."""
-    kind = path.suffix.lower()
-    rows: list[Mapping[str, Any]] = []
-    if kind == ".json":
-        text = path.read_text(encoding="utf-8")
-        if f'"{SHEET}"' in text:
-            rows = json.loads(text).get(SHEET) or []
-    elif kind == ".xlsx":
-        from openpyxl import load_workbook
-
-        book = load_workbook(path, read_only=True, data_only=True)
-        try:
-            if SHEET in book.sheetnames:
-                lines = list(book[SHEET].iter_rows(values_only=True))
-                names = [str(name) for name in lines[0]] if lines else []
-                rows = [dict(zip(names, line, strict=False)) for line in lines[1:]]
-        finally:
-            book.close()
     units: dict[UnitKey, GeneratorOpFact] = {}
-    for row in rows:
+    for row in read_sheet(path, SHEET):
         model, idx = str(row.get("model")), row.get("idx")
         if model not in UNIT_MODELS or idx is None:
             continue
@@ -202,16 +169,6 @@ def read_units(path: Path) -> dict[UnitKey, GeneratorOpFact]:
         if fact is not None:
             units[model, str(idx)] = fact
     return units
-
-
-class _OwnSheet(logging.Filter):
-    """Takes out ANDES's warning that TENSA's own sheet is no model of ANDES."""
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        return f"<{SHEET}>" not in record.getMessage()
-
-
-logging.getLogger("andes.system.facade").addFilter(_OwnSheet())
 
 
 __all__ = [

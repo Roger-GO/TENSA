@@ -321,6 +321,15 @@ def _assign_lines(
                 position
             )
 
+    def file_order(position: int) -> int:
+        """Where a record stands in the file among those of its pair. A PSS/E file has the
+        transformers after the lines, as the identity does; a MATPOWER one mixes them, and
+        numbers the circuits of a pair in the order of its rows."""
+        assert identity is not None
+        if identity.format == "matpower":
+            return int(identity.branches[position].ckt)
+        return position
+
     records_of_pair = {
         ends: sum(len(positions) for positions in by_kind.values())
         for ends, by_kind in queues.items()
@@ -379,7 +388,7 @@ def _assign_lines(
                 if lines_of_pair[line_pair] == records_of_pair[line_pair]:
                     want_transformer = min(
                         (kind for kind in (False, True) if by_kind[kind]),
-                        key=lambda kind: by_kind[kind][0],
+                        key=lambda kind: file_order(by_kind[kind][0]),
                         default=want_transformer,
                     )
                 same_kind = by_kind[want_transformer]

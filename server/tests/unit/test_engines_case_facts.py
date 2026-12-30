@@ -527,7 +527,26 @@ def test_corrections_document_shape() -> None:
         "generator_ops": [],
         "source_impedances": [[2, "1", 0.0, 1.0]],
         "voltage_limits": {},
+        "angle_limits": [],
     }
+
+
+@pytest.mark.unit
+def test_the_angle_limits_of_a_matpower_branch() -> None:
+    """The MATPOWER manual: none at -360 and 360 or beyond, and none where both are 0."""
+    rows = {
+        "-30 30": (-30.0, 30.0), "0 0": None, "-360 360": None, "-400 25": (None, 25.0),
+        "-15 360": (-15.0, None), "0 40": (0.0, 40.0), "-Inf Inf": None, "": None,
+    }
+    text = MATPOWER_SNIPPET[: MATPOWER_SNIPPET.index("mpc.branch = [")] + "mpc.branch = [\n"
+    text += "".join(f"    2 1 0 0.1 0 0 0 0 0 0 1 {limits};\n" for limits in rows) + "];\n"
+    facts = read_matpower_facts(text)
+    # The rows are circuits of one pair, numbered in file order, each from bus 2.
+    expected = {(2, 1, str(at)): pair for at, pair in enumerate(rows.values(), 1) if pair is not None}
+    assert facts.angle_limits == expected
+    assert corrections_document(facts)["angle_limits"] == [
+        [*branch, *pair] for branch, pair in expected.items()
+    ]
 
 
 @pytest.mark.unit
@@ -1024,6 +1043,7 @@ def test_corrections_document_keeps_the_committed_keys(name: str) -> None:
         "source_impedances",
         "transformer_charging",
         "voltage_limits",
+        "angle_limits",
     }, name
     assert document["transformer_charging"] == [], name
     for key, value in committed.items():

@@ -7,7 +7,7 @@ import json
 import logging
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -358,6 +358,9 @@ class _Document:
         SimpleNamespace(key="bus:2", number=2, v_min_pu=None, v_max_pu=None),
         SimpleNamespace(key="bus:3", number=3, v_min_pu=None, v_max_pu=1.08),
     ]
+    # And what the rule of the angle limits reads: no branch, so none is limited.
+    lines: ClassVar[list[SimpleNamespace]] = []
+    transformers: ClassVar[list[SimpleNamespace]] = []
 
 
 def _with_limits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bridge: FakeBridge) -> SiennaState:

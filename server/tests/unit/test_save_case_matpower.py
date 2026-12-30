@@ -17,7 +17,9 @@ from andes.io.matpower import m2mpc
 from tensa.core import matpower_writer
 from tensa.core.disturbance import FaultSpec
 from tensa.core.errors import CaseSaveError, ElementValidationError
+from tensa.core.own_sheets import PREFIX
 from tensa.core.wrapper import Wrapper
+from tensa.engines.andes.case_doc import build_case_document
 
 
 def _loaded(tmp_path: Path, case: str = "ieee14/ieee14_full.xlsx") -> Wrapper:
@@ -79,7 +81,7 @@ def test_a_bad_m_file_is_refused_and_leaves_the_target_as_it_was(
     w.save_case("m", str(target))
     good = target.read_bytes()
 
-    def bad_writer(system: Any, path: str, unit_of: Any) -> list[str]:
+    def bad_writer(system: Any, path: str, *_: Any) -> list[str]:
         Path(path).write_text(content, encoding="utf-8")
         return ["never said"]
 
@@ -167,3 +169,37 @@ def test_an_unknown_format_is_still_refused(tmp_path: Path) -> None:
     with pytest.raises(ElementValidationError, match="xlsx, json, raw, m"):
         w.save_case("matpower", str(tmp_path / "x.m"))  # type: ignore[arg-type]
     assert not (tmp_path / "x.m").exists()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("format", ["m", "xlsx", "json"])
+def test_a_save_keeps_the_angle_limits_of_the_branches(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, format: str
+) -> None:
+    """ANDES has no place for them, so TENSA puts them in the file and reads them back, with
+    an element added before the save and one that has a limit deleted."""
+    source = Path(__file__).parents[1] / "published" / "cases" / "angle2.m"
+    case = tmp_path / "limited.m"
+    # A second circuit limited on one side only, and a third without a limit.
+    row = "\t1\t2\t0\t1\t0\t900\t0\t0\t0\t0\t1\t{};\n"
+    text = source.read_text(encoding="utf-8")
+    first = row.format("-30\t30")
+    assert first in text
+    case.write_text(
+        text.replace(first, first + row.format("-360\t25") + row.format("-360\t360") + row.format("-7\t7")),
+        encoding="utf-8",
+    )
+    w = Wrapper()
+    w.load_case(case)
+    lines = [str(idx) for idx in w._ss.Line.idx.v]  # type: ignore[union-attr]
+    w.delete_element("Line", lines[3])
+    with caplog.at_level(logging.WARNING, logger="tensa.notice"):
+        saved = w.save_case(format, str(tmp_path / f"out.{format}"))  # type: ignore[arg-type]
+    notices = [r.getMessage() for r in caplog.records if r.name == "tensa.notice"]
+    assert not any("angle" in notice for notice in notices)
+
+    again = Wrapper()
+    again.load_case(saved)
+    limits = [(b.angle_min_deg, b.angle_max_deg) for b in build_case_document(again).lines]
+    assert limits == [(-30.0, 30.0), (None, 25.0), (None, None)]
+    assert not any(f"<{PREFIX}" in r.getMessage() for r in caplog.records)
