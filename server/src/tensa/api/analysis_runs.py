@@ -55,6 +55,7 @@ from tensa.engines.results_doc import (
     study_document,
     tds_document,
 )
+from tensa.engines.sienna.dyr_models import lacking_records, refusal
 from tensa.engines.study_doc import Disturbance, StudyDocError, StudyDocument
 
 #: A bound for a worker that never answers. A study of a large system is let run,
@@ -636,6 +637,28 @@ def case_files(
     return _CaseFiles("load_case", arguments, mark, native is None)
 
 
+def refuse_lacking_models(
+    engine: str, home_engine: str, request: AnalysisRequestLike, exchange: Mapping[str, Any]
+) -> None:
+    """Refuse a case with dynamic models Sienna does not have before Julia is started for it.
+
+    Its own refusal is the same one, a minute or more later. The files are read as the load
+    reads them, so this never refuses what the load would take.
+    """
+    if engine != "sienna":
+        return
+    options = request.engine_options.get(engine, {})
+    arguments = case_files(engine, home_engine, request.routine, options, exchange).arguments
+    if arguments["on_unsupported"] != "refuse":
+        return
+    for item in arguments["addfiles"] or []:
+        lacking = lacking_records(Path(item))
+        if lacking:
+            raise WorkerError(
+                "UnsupportedModelsError", refusal(lacking), extra={"unsupported": lacking}
+            )
+
+
 async def load_side_case(
     manager: SessionManager,
     home_id: str,
@@ -1025,6 +1048,9 @@ async def run_on_engine(
         unavailable = routine_unavailable(engine, request.routine)
         if unavailable is not None:
             raise unavailable
+        await asyncio.to_thread(
+            refuse_lacking_models, engine, manager.engine_of(home_id), request, exchange
+        )
         side = await manager.side_session(home_id, engine)
         async with side.lock:
             await manager.forget_stop(side.session_id)

@@ -101,11 +101,13 @@ function ComparisonPart({
     unmatched.push(`Only ${other} has ${comparison.unmatched_series_comparison.length} series.`);
   }
   if (comparison.unmatched_eigenvalues_reference.length > 0) {
-    unmatched.push(`Only ${base} has ${comparison.unmatched_eigenvalues_reference.length} modes.`);
+    unmatched.push(
+      `Only ${base} has ${counted(comparison.unmatched_eigenvalues_reference.length, 'mode')}.`,
+    );
   }
   if (comparison.unmatched_eigenvalues_comparison.length > 0) {
     unmatched.push(
-      `Only ${other} has ${comparison.unmatched_eigenvalues_comparison.length} modes.`,
+      `Only ${other} has ${counted(comparison.unmatched_eigenvalues_comparison.length, 'mode')}.`,
     );
   }
   return (

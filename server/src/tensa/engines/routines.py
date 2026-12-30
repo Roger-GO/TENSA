@@ -94,6 +94,9 @@ class Option:
     An option can be required some of the time: ``required_with`` names a choice option and
     the values of it that need this one, and ``required_for`` answers whether an open case
     does, being without what the engine would have taken from it. With both, both have to hold.
+
+    ``case_help`` says what the open case means for the option, in a sentence that comes before
+    ``help``, or nothing.
     """
 
     name: str
@@ -112,6 +115,7 @@ class Option:
     from_case: str = ""
     required_with: tuple[str, tuple[str, ...]] | None = None
     required_for: Callable[[CaseDocument], bool] | None = None
+    case_help: Callable[[CaseDocument], str] | None = None
 
 
 @dataclass(frozen=True)
@@ -1233,6 +1237,14 @@ def _check_rows(option: Option, value: Any) -> None:
             raise ElementValidationError(f"{where} has no {', '.join(absent)}; {_row_text(option)}")
 
 
+def _machines_without_power_factor(document: CaseDocument) -> str:
+    missing = without_power_factor(document)
+    if not missing:
+        return ""
+    more = f" and {len(missing) - 5} more" if len(missing) > 5 else ""
+    return f"The case gives none for {', '.join(missing[:5])}{more}."
+
+
 RATED_POWER_FACTOR = Option(
     "rated_power_factor",
     "Rated power factor of the machines",
@@ -1243,6 +1255,7 @@ RATED_POWER_FACTOR = Option(
     "active power over its rating, so it is needed where the case does not give both.",
     typical=0.85,
     required_for=lambda document: bool(without_power_factor(document)),
+    case_help=_machines_without_power_factor,
 )
 
 

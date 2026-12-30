@@ -91,6 +91,7 @@ from tensa.engines.sienna.disturbances import (
     unit_key_of,
     walk_switchings,
 )
+from tensa.engines.sienna.dyr_models import lacking_records, refusal
 from tensa.engines.sienna.edit_log import (
     AddElementOp,
     NeutralOp,
@@ -522,6 +523,13 @@ class SiennaState:
         if dyr is not None:
             dyr = _validated(workspace, dyr)
 
+        if dyr is not None and on_unsupported == "refuse":
+            # Known without Julia, which takes a minute or more to start.
+            lacking = lacking_records(dyr)
+            if lacking:
+                self._drop_case()
+                raise UnsupportedModelsError(path.name, refusal(lacking), lacking)
+
         # What the file says where PowerSystems' reader departs from it. A file
         # these readers cannot read goes to Julia without corrections, so that a
         # file that is not a case is refused with the Julia module's message.
@@ -563,16 +571,7 @@ class SiennaState:
                 {name: str(row.get(name)) for name in ("model", "bus", "id")}
                 for row in unsupported
             ]
-            records = "; ".join(
-                f"{row['model']} at bus {row['bus']}, id {row['id']}" for row in models
-            )
-            raise UnsupportedModelsError(
-                path.name,
-                f"the Sienna engine does not support these dynamic records: "
-                f'{records}. Load it with on_unsupported "drop" to leave these '
-                f"out, or use the ANDES engine.",
-                models,
-            )
+            raise UnsupportedModelsError(path.name, refusal(models), models)
 
         # Keys: keep the book when the same file content is loaded again,
         # start a new one when the file's path, size or modification time

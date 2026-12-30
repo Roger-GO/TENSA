@@ -15,6 +15,7 @@ from typing import Any
 
 import numpy
 import pytest
+import yaml
 
 from tensa.core.errors import SiennaError
 from tensa.core.examples import _andes_cases_dir
@@ -62,6 +63,25 @@ def test_versions_names_julia_and_the_sienna_packages(bridge: JuliaBridge) -> No
         "PowerSimulationsDynamics",
     ):
         assert versions[name], name
+
+
+def test_the_models_refused_without_julia_are_those_powersystems_has_not(
+    bridge: JuliaBridge,
+) -> None:
+    """``DYR_MODELS`` against the mapping file of the PowerSystems that is installed."""
+    from juliacall import Main  # type: ignore[import-untyped]
+
+    from tensa.engines.sienna.dyr_models import DYR_MODELS
+
+    bridge.versions()
+    path = str(Main.seval("Main.TensaSienna.PSY.PSSE_DYR_MAPPING_FILE"))
+    mapping = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    named = {
+        model
+        for part in ("generator_mapping", "inverter_mapping", "additional_mapping")
+        for model in mapping[part][0]
+    }
+    assert named == DYR_MODELS
 
 
 def test_report_topology_and_pflow_parse(bridge: JuliaBridge, session: object) -> None:

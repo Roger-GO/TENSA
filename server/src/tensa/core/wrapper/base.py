@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from tensa.core.case_events import CaseEvent
 from tensa.core.disturbance import BOLTED_FAULT_PU, DisturbanceSpec
-from tensa.core.edit_log import AddOp, DeleteOp, DeviceRef, Op, units_after
+from tensa.core.edit_log import DeleteOp, DeviceRef, Op, units_after
 from tensa.core.errors import NoCaseLoadedError, SetupFailedError
 from tensa.core.tds_controllers import ControllerBank
 from tensa.core.unit_data import UnitKey

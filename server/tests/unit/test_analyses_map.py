@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+from pathlib import Path
 from types import SimpleNamespace
 from typing import get_args
 
@@ -15,11 +16,14 @@ from tensa.api.analysis_runs import (
     finite_json,
     operation_args,
     operation_for,
+    refuse_lacking_models,
     run_on_engine,
 )
 from tensa.core.errors import ElementValidationError
 from tensa.core.pflow_options import METHODS
+from tensa.core.session import WorkerError
 from tensa.engines.analyses import ANALYSES, ENGINE_OPTIONS
+from tensa.engines.case_doc import CaseDocument, DynamicRecord
 from tensa.engines.routines import (
     ROUTINES,
     STUDY_ENGINE_OPTIONS,
@@ -158,6 +162,48 @@ def test_sienna_reads_dynamics_and_costs_only_where_they_count() -> None:
     assert files("opf")["path"] == "x/exchange.m"
     with pytest.raises(ElementValidationError, match="MATPOWER"):
         case_files("sienna", "andes", "opf", {}, {**_EXCHANGE, "matpower": None})
+
+
+def test_a_model_sienna_lacks_is_refused_before_a_worker_is_asked(tmp_path: Path) -> None:
+    dyr = tmp_path / "own.dyr"
+    dyr.write_text(
+        " 1 'GENROU' 1 8.0 /\n 1 'ESST3A' 1 0.02 /\nLine 'Toggle' Line_8 2.0 /\n"
+        " 2,'ST2CUT','2',1,\n 0 /\n 9 'EXDC2' 1 not a record\n",
+        encoding="utf-8",
+    )
+    exchange = {**_EXCHANGE, "dyr": str(dyr)}
+
+    def asked(routine: str = "tds", engine: str = "sienna", **options: bool) -> None:
+        request = SimpleNamespace(routine=routine, engine_options={engine: options})
+        refuse_lacking_models(engine, "andes", request, exchange)  # type: ignore[arg-type]
+
+    with pytest.raises(WorkerError) as caught:
+        asked()
+    assert caught.value.category == "UnsupportedModelsError"
+    assert caught.value.extra["unsupported"] == [
+        {"model": "ESST3A", "bus": "1", "id": "1"},
+        {"model": "ST2CUT", "bus": "2", "id": "2"},
+    ]
+    asked(leave_out_unsupported=True)
+    asked("pflow")  # it is given no dynamic file
+    asked(engine="veragrid")
+    dyr.write_text(" 1 'GENROU' 1 8.0 /\n", encoding="utf-8")
+    asked()
+
+
+def test_an_option_says_what_the_open_case_means_for_it() -> None:
+    option = ENGINE_OPTIONS[("sienna", "tds")][0]
+    assert option.case_help is not None
+
+    def says(*models: str) -> str:
+        records = [DynamicRecord(key=f"gen:{n}-1/x", unit=f"gen:{n}-1", role="exciter", model=m)
+                   for n, m in enumerate(models)]
+        return option.case_help(CaseDocument.model_construct(dynamics=records))  # type: ignore[misc]
+
+    assert says("GENROU", "TGOV1N") == ""
+    assert says("ST2CUT", "GENROU", "ESST3A", "ESST3A") == (
+        "Sienna does not have ESST3A, ST2CUT, which this case has."
+    )
 
 
 def test_an_analysis_engine_gets_the_case_and_not_what_acts_in_it() -> None:

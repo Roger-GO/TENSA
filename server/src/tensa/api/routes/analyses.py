@@ -164,6 +164,7 @@ def _case_choices(option: Option, document: CaseDocument) -> list[CaseChoice]:
 def _option_out(option: Option, routine: str, document: CaseDocument) -> AnalysisOption:
     needed = option.required_for is None or option.required_for(document)
     choice = option.required_with if needed else None
+    of_the_case = option.case_help(document) if option.case_help is not None else ""
     return AnalysisOption(
         name=option.name,
         label=option.label,
@@ -178,7 +179,7 @@ def _option_out(option: Option, routine: str, document: CaseDocument) -> Analysi
         minimum=option.minimum,
         maximum=option.maximum,
         choices=option.choices,
-        help=option.help,
+        help=f"{of_the_case} {option.help}".strip(),
         columns=tuple(_cell_out(column) for column in option.columns),
         elements=option.elements,
         typical=option.typical,

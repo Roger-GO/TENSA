@@ -23,6 +23,7 @@ from tensa.engines.routines import (
     cost_pieces_option,
     kinds_text,
 )
+from tensa.engines.sienna.dyr_models import lacking_models
 from tensa.engines.zero_sequence import has_reactance
 
 
@@ -191,6 +192,11 @@ ANALYSES: tuple[Analysis, ...] = _BUILT_IN + tuple(
 )
 
 #: What only one engine can be asked, beside the options every engine of a routine takes.
+def _models_sienna_lacks(document: CaseDocument) -> str:
+    named = lacking_models(record.model for record in document.dynamics)
+    return f"Sienna does not have {', '.join(named)}, which this case has." if named else ""
+
+
 ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
     (engine, "pflow"): (
         Option("method", "Solution method", "choice", default=methods[0], choices=methods),
@@ -260,6 +266,7 @@ ENGINE_OPTIONS.update(
                 "flag",
                 default=False,
                 help="Off, a case with a dynamic model Sienna does not have is refused by name.",
+                case_help=_models_sienna_lacks,
             ),
         )
         for routine in ("eig", "tds")
