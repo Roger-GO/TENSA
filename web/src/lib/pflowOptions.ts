@@ -318,7 +318,7 @@ export function iterationsPhrase(result: {
   ) {
     return 'by direct solve';
   }
-  return `in ${result.iterations} iterations`;
+  return `in ${result.iterations} iteration${result.iterations === 1 ? '' : 's'}`;
 }
 
 /** The toast for a converged run: the count, and what was not default. */

@@ -56,6 +56,8 @@ describe('<Toaster />', () => {
       return found;
     });
     expect(list.dataset.yPosition).toBe('top');
+    // Not at the right, over the search of the Analysis tab.
+    expect(list.dataset.xPosition).toBe('center');
     expect(list.style.getPropertyValue('--offset-top')).toBe(`${TOAST_TOP_OFFSET_PX}px`);
     expect(list.style.getPropertyValue('--mobile-offset-top')).toBe(`${TOAST_TOP_OFFSET_PX}px`);
   });

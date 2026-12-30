@@ -63,13 +63,8 @@ export function AnalysisPanel() {
 
   return (
     <div data-testid="analysis-panel" className="flex h-full min-h-0 flex-col">
-      <div
-        className={
-          listOpen
-            ? 'border-border flex h-2/5 min-h-40 shrink-0 flex-col gap-1 border-b p-2'
-            : 'border-border flex shrink-0 flex-col gap-1 border-b p-2'
-        }
-      >
+      {/* As high as its rows, up to two fifths: a search leaves the setup the rest. */}
+      <div className="border-border flex max-h-[max(40%,10rem)] shrink-0 flex-col gap-1 border-b p-2">
         <div className="flex items-center justify-between gap-2">
           <span className="text-muted-foreground text-[11px]">
             {listed.length > 0
@@ -101,12 +96,7 @@ export function AnalysisPanel() {
           </div>
         ) : null}
         {listOpen && !waiting ? (
-          <AnalysisList
-            analyses={analyses}
-            picked={picked}
-            onPick={pick}
-            className="min-h-0 flex-1"
-          />
+          <AnalysisList analyses={analyses} picked={picked} onPick={pick} className="min-h-0" />
         ) : null}
       </div>
       <div className="min-h-0 flex-1">

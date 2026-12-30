@@ -75,7 +75,7 @@ export function AnalysisList({
         aria-label="Analyses"
         data-testid="analysis-list"
         onKeyDown={onListKeyDown}
-        className="border-border min-h-0 flex-1 overflow-y-auto rounded border"
+        className="border-border min-h-0 overflow-y-auto rounded border"
       >
         {groups.map(({ group, analyses: rows }, index) => (
           <div key={group} role="group" aria-labelledby={`${id}-${index}`}>
