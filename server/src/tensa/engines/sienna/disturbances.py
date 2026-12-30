@@ -98,7 +98,7 @@ def to_pending(
             "t_on": spec.tf,
             "t_clear": spec.tc,
             "r_pu": spec.rf,
-            "x_pu": BOLTED_FAULT_PU if spec.rf == 0.0 and spec.xf == 0.0 else spec.xf,
+            "x_pu": spec.xf,
         }
         return PendingDisturbance(spec=spec, neutral=neutral)
     if isinstance(spec, ToggleSpec):
@@ -468,6 +468,9 @@ def run_json_entries(
         if kind in ("branch_trip", "branch_close"):
             kind = f"branch_{next(turns, kind.removeprefix('branch_'))}"
         given = {k: v for k, v in neutral.items() if k not in ("kind", "target", "bus")}
+        if kind == "bus_fault" and not given.get("r_pu") and not given.get("x_pu"):
+            # Julia adds the admittance of a fault to the network, and a bolted one has none.
+            given["x_pu"] = BOLTED_FAULT_PU
         entries.append({"kind": kind, **address, **_name_of(book.entry_of(key)), **given})
     return entries
 

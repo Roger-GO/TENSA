@@ -363,7 +363,8 @@ def test_a_bolted_fault_gets_the_impedance_julia_can_divide_by() -> None:
     from tensa.core.disturbance import BOLTED_FAULT_PU
 
     book = _book()
-    bolted = to_pending(FaultSpec(bus_idx=7, tf=0.1, tc=0.2, rf=0.0, xf=0.0), book)
-    assert (bolted.neutral["r_pu"], bolted.neutral["x_pu"]) == (0.0, BOLTED_FAULT_PU)
-    resistive = to_pending(FaultSpec(bus_idx=7, tf=0.1, tc=0.2, rf=0.01, xf=0.0), book)
-    assert (resistive.neutral["r_pu"], resistive.neutral["x_pu"]) == (0.01, 0.0)
+    for given, sent in (((0.0, 0.0), (0.0, BOLTED_FAULT_PU)), ((0.01, 0.0), (0.01, 0.0))):
+        pending = to_pending(FaultSpec(bus_idx=7, tf=0.1, tc=0.2, rf=given[0], xf=given[1]), book)
+        assert (pending.neutral["r_pu"], pending.neutral["x_pu"]) == given
+        (entry,) = run_json_entries([pending], book)
+        assert (entry["r_pu"], entry["x_pu"]) == sent
