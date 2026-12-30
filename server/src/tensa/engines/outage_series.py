@@ -30,6 +30,10 @@ _BLOCK = 256
 _ALONE = 1.0e-7
 #: Loadings this close, in percent, are the same: the first outage or branch is named.
 _SAME_PCT = 1.0e-6
+#: A value this far past its limit is at it: a dispatch that ends on a limit is one the next
+#: solution is a rounding error to either side of.
+PAST_PCT = 1.0e-4
+PAST_PU = 1.0e-6
 #: Two DC solutions of one case agree to this, relative to the largest flow.
 _SAME_FLOW = 1.0e-6
 
@@ -141,7 +145,7 @@ class OutageReader:
         if not np.all(np.isnan(loadings)):
             worst = int(np.nanargmax(loadings))
             row.update(max_loading_pct=loadings[worst], max_loading_key=self.branch_keys[worst])
-        for place in np.flatnonzero(loadings > self.loading).tolist():
+        for place in np.flatnonzero(loadings > self.loading + PAST_PCT).tolist():
             found.append((self.branch_keys[place], "loading", loadings[place], self.loading))
         # A bus without supply has no voltage to check.
         for key, size, low, high in zip(
@@ -153,9 +157,9 @@ class OutageReader:
                 row.update(v_min_pu=size, v_min_key=key)
             if row["v_max_pu"] is None or size > row["v_max_pu"]:
                 row.update(v_max_pu=size, v_max_key=key)
-            if low is not None and size < low:
+            if low is not None and size < low - PAST_PU:
                 found.append((key, "v_min", size, float(low)))
-            if high is not None and size > high:
+            if high is not None and size > high + PAST_PU:
                 found.append((key, "v_max", size, float(high)))
         row["violations"] = len(found)
         return row, [
@@ -219,7 +223,7 @@ class _Record:
         self.solved += len(places)
         if not values.size:
             return
-        over = values > self.limit
+        over = values > self.limit + PAST_PCT
         self.times_over += over.sum(axis=0)
         self.past_limit[step] |= bool(over.any())
         branch = _first_highest(values)
