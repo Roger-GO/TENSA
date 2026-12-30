@@ -64,8 +64,10 @@ from tensa.engines.study_doc import Disturbance
 
 __all__ = [
     "AnalysisReadiness",
+    "ColumnText",
     "Problem",
     "WorkbookError",
+    "column_text",
     "is_tensa_workbook",
     "read_workbook",
     "write_workbook",
@@ -74,10 +76,13 @@ __all__ = [
 
 @dataclass(frozen=True)
 class AnalysisReadiness:
-    """Whether the case holds what one analysis needs.
+    """Whether the case holds what one analysis needs, one row of the sheet ``Analyses``.
 
     ``sheet`` and ``column`` say where the missing data goes. ``column`` is the header (with or
-    without its unit) or the document's own name of the field.
+    without its unit) or the document's own name of the field. ``keys`` are the elements it is
+    missing on, whose cells are coloured; without them every empty cell of the column is. An
+    analysis that waits for several columns has a row for each. ``note`` marks a row that says
+    what is assumed: it asks for nothing, so its cells are not coloured and it has no yes or no.
     """
 
     label: str
@@ -85,6 +90,19 @@ class AnalysisReadiness:
     missing: str
     sheet: str | None
     column: str | None
+    keys: frozenset[str] | None = None
+    note: bool = False
+
+
+@dataclass(frozen=True)
+class ColumnText:
+    """What a column of the workbook is called: the words the page and the MCP tools use too."""
+
+    sheet: str
+    header: str
+    label: str
+    unit: str | None
+    help: str
 
 
 @dataclass(frozen=True)
@@ -181,8 +199,8 @@ _ABOUT: Final = {
     "that came with the list.",
     PROFILES: "What the loads are multiplied by in each step of time, one column for a load.",
     EVENTS: "What happens in time: faults, trips, steps.",
-    ANALYSES: "Which analyses this system has the data for, and what the others are missing. "
-    "Written for you. TENSA does not read it back.",
+    ANALYSES: "Which analyses this system has the data for, what the others are missing, and "
+    "what is assumed where the system says nothing. Written for you. TENSA does not read it back.",
     NOTES: "What TENSA has to say about the data, and what no other sheet has a place for.",
 }
 
@@ -552,6 +570,26 @@ def _constant_column(number: int) -> _Column:
     return _Column(str(number), f"Constant {number}", "free", into="values",
                    help=f"Constant {number} of the record, by its position. TENSA has no name "
                    "for the constants of this kind.")
+
+
+def column_text(sheet: str, field: str) -> ColumnText:
+    """The column of ``sheet`` that holds ``field`` of the document, or a parameter of a kind.
+
+    A field inside a block of the record is ``block.field``, as ``cost.values``. Raises
+    ``KeyError`` for a column the sheet does not have.
+    """
+    columns: Sequence[_Column]
+    if sheet == SYSTEM:
+        columns = _SYSTEM_COLUMNS
+    elif sheet in _record_columns():
+        columns = _record_columns()[sheet]
+    else:
+        columns = _device_columns(sheet)
+    for column in columns:
+        named = f"{column.into}.{column.field}" if column.into in _BLOCKS else column.field
+        if named == field:
+            return ColumnText(sheet, column.header, column.label, column.unit, column.help)
+    raise KeyError(f"the sheet {sheet} has no column for {field}")
 
 
 # --- text, numbers and cells -----------------------------------------------------------------
@@ -1714,6 +1752,8 @@ class _Writer:
         )
         self.found = _found_in(document)
         self.needs: dict[tuple[str, tuple[str, str]], list[str]] = {}
+        #: The rows of each such column that wait for a value; ``None`` for all of them.
+        self.needed_on: dict[tuple[str, tuple[str, str]], set[str] | None] = {}
         self.wanted: set[str] = set()
         self._read_needs()
         self.own = _Own()
@@ -1727,7 +1767,8 @@ class _Writer:
     def _read_needs(self) -> None:
         """The columns the analyses that are not ready wait for."""
         for item in self.readiness:
-            known = _known_sheet(item.sheet) if item.sheet and not item.ready else None
+            waits = item.sheet and not item.ready and not item.note
+            known = _known_sheet(item.sheet or "") if waits else None
             if known is None:
                 continue
             sheet = known[0]
@@ -1746,9 +1787,15 @@ class _Writer:
             label = _split_header(item.column)[0]
             found = _find_column(label, columns) or [c for c in columns if c.field == item.column.strip()]
             for column in found[:1]:
-                labels = self.needs.setdefault((sheet, column.place), [])
+                place = (sheet, column.place)
+                labels = self.needs.setdefault(place, [])
                 if item.label not in labels:
                     labels.append(item.label)
+                before = self.needed_on.setdefault(place, set())
+                if item.keys is None or before is None:
+                    self.needed_on[place] = None
+                else:
+                    before |= item.keys
 
     def _own_names(self) -> dict[str, Any]:
         """What a person added, without the columns that are TENSA's."""
@@ -1817,6 +1864,7 @@ class _Writer:
 
         for index, column in enumerate(columns, 1):
             needed_by = self.needs.get((name, column.place), [])
+            needed_on = self.needed_on.get((name, column.place))
             texts = [column.help]
             if column.required:
                 texts.append("Every row needs it.")
@@ -1840,7 +1888,7 @@ class _Writer:
                 block = values.get(column.into) if column.into else values
                 value = None if block is None else block.get(column.field)
                 if value is None:
-                    if needed_by:
+                    if needed_by and (needed_on is None or key in needed_on):
                         self.paint.put(sheet.cell(row=line, column=index), "need text" if textual else "need")
                     continue
                 held = self._cell_value(name, key, column, value)
@@ -2081,14 +2129,15 @@ class _Writer:
     def _analyses(self) -> None:
         sheet = self.book.create_sheet(ANALYSES)
         sheet.sheet_properties.tabColor = _TABS["info"]
-        headers = ("Analysis", "Ready", "What is missing", "Sheet", "Column")
+        headers = ("Analysis", "Ready", "What is missing or assumed", "Sheet", "Column")
         for index, header in enumerate(headers, 1):
             cell = sheet.cell(row=1, column=index)
             _set_cell(cell, header)
             self.paint.put(cell, "own header")
         self._comment(sheet.cell(row=1, column=1), "TENSA writes this sheet for you and does not read it back.")
         for line, item in enumerate(self.readiness, 2):
-            values = (item.label, "yes" if item.ready else "no", item.missing, item.sheet, item.column)
+            ready = None if item.note else "yes" if item.ready else "no"
+            values = (item.label, ready, item.missing, item.sheet, item.column)
             for index, value in enumerate(values, 1):
                 cell = sheet.cell(row=line, column=index)
                 if value:
@@ -2096,7 +2145,7 @@ class _Writer:
                 self.paint.put(cell, "wrap")
             if item.sheet and item.sheet in self.book.sheetnames:
                 self._link(sheet.cell(row=line, column=4), item.sheet)
-            if not item.ready:
+            if not item.ready and not item.note:
                 self.paint.put(sheet.cell(row=line, column=2), "need")
         if not self.readiness:
             _set_cell(sheet.cell(row=2, column=1), "No analysis was checked when this file was written.")

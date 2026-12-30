@@ -13,6 +13,8 @@ import type {
   AnalysisRoutine,
   AnalysisRowsRequest,
   AnalysisRowsResponse,
+  FillRequest,
+  FillResponse,
   ExportCaseRequest,
   ExportCaseResponse,
   ExportFormatsResponse,
@@ -23,9 +25,14 @@ import type { components } from '@/api/generated';
 import { followAnalysis } from '@/api/followAnalysis';
 import { useAnalysesStore } from '@/store/analyses';
 import { isTerminalStatus } from '@/store/jobs';
+import { useEditJournalStore } from '@/store/editJournal';
+import { usePflowStore } from '@/store/pflow';
 import { useSessionStore } from '@/store/session';
+import { caseRevisionNow } from '@/lib/caseRevision';
 import { BUSY_READ } from './busyRead';
 import { useReadableSession } from './caseReady';
+import { failJob, reconcileJobSuccess, registerJob } from './jobGlue';
+import { queryKeys } from './keys';
 
 /**
  * As long as the server lets an engine calculate (`ANALYSIS_TIMEOUT`, six hours), and
@@ -62,6 +69,76 @@ export function useAnalyses(
     staleTime: 60_000,
     // Asked for as a case opens, when the other reads of the case are too.
     ...BUSY_READ,
+  });
+}
+
+/** `gen:1-1, gen:2-1, gen:3-1 and 40 more` */
+function namedFew(keys: readonly string[]): string {
+  const more = keys.length > 3 ? ` and ${keys.length - 3} more` : '';
+  return `${keys.slice(0, 3).join(', ')}${more}`;
+}
+
+/**
+ * One analysis with every place it waits for a value in (`?routine=`), which the list of
+ * them all only counts. Read when its form is on screen.
+ */
+export function useAnalysisNeeds(
+  routine: AnalysisRoutine,
+  revision: string,
+  enabled: boolean,
+): UseQueryResult<AnalysesResponse, Error> {
+  const sessionId = useReadableSession();
+  return useQuery({
+    queryKey: ['analysis-needs', sessionId, routine, revision],
+    enabled: enabled && sessionId !== null,
+    queryFn: async () =>
+      await andesClient.get<AnalysesResponse>(sessionPath(sessionId, '/analyses'), {
+        query: { routine },
+        timeoutMs: TIMEOUTS.caseLoad,
+      }),
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+    ...BUSY_READ,
+  });
+}
+
+/**
+ * `POST /sessions/{id}/analyses/fill`: put values into the case, all of them or none. The
+ * answer lists the analyses as they are with the values, which is what the panel shows next.
+ */
+export function useFillValues(): UseMutationResult<
+  FillResponse,
+  Error,
+  FillRequest['values'],
+  { jobId: string }
+> {
+  const sessionId = useSessionStore((s) => s.sessionId);
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (values: FillRequest['values']) =>
+      await andesClient.post<FillResponse>(sessionPath(sessionId, '/analyses/fill'), {
+        body: { values },
+        // The system is built again with the values, as for a reload.
+        timeoutMs: TIMEOUTS.caseLoad,
+      }),
+    onMutate: (values) => ({
+      jobId: registerJob('element-edit', {
+        detail: `Filled in values of ${namedFew(Object.keys(values))}`,
+      }),
+    }),
+    onSuccess: (answer, values, ctx) => {
+      useEditJournalStore.getState().record({ op: 'fill', values });
+      client.setQueryData(['analyses', sessionId, caseRevisionNow()], answer.readiness);
+      if (sessionId !== null) {
+        void client.invalidateQueries({ queryKey: queryKeys.topology(sessionId) });
+      }
+      // The system a run had set up is another one now.
+      if (answer.reset) usePflowStore.getState().clearPflow();
+      reconcileJobSuccess(ctx.jobId, answer);
+    },
+    onError: (error, _values, ctx) => {
+      if (ctx !== undefined) failJob(ctx.jobId, error);
+    },
   });
 }
 

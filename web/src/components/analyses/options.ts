@@ -307,6 +307,8 @@ export function onlyInSession(entry: AnalysisEngine): boolean {
 export function readinessText(analysis: AnalysisReadiness): string {
   if (!analysis.engines.some((entry) => entry.available)) return 'Not available';
   if (analysis.ready) return 'Ready';
+  const values = analysis.missing.reduce((sum, entry) => sum + entry.values, 0);
+  if (values > 0) return `Needs ${values} ${values === 1 ? 'value' : 'values'}`;
   const needs = analysis.missing.map((entry) => needLabel(entry.need));
   return needs.length === 0 ? 'Not ready' : `Needs ${needs.join(', ')}`;
 }

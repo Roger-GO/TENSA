@@ -936,7 +936,12 @@ export interface paths {
         };
         /**
          * List every analysis, its readiness and the engines that can run it.
-         * @description Read the home worker's case document; no exchange is written for a listing.
+         * @description Whether the open case has the data for each analysis. ``missing`` is what an analysis
+         *     cannot do without, ``conditional`` what only some engines or options wait for and
+         *     ``assumed`` what is taken where the case says nothing. With ``routine`` each of them has its
+         *     ``places``: the element, the field, the unit, the column of the workbook and, where there is
+         *     an honest one, a suggestion with its source. ``POST /sessions/{id}/analyses/fill`` takes the
+         *     values.
          */
         get: operations["listAnalyses"];
         put?: never;
@@ -1014,6 +1019,28 @@ export interface paths {
         get: operations["readAnalysisSoFar"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{session_id}/analyses/fill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put the values an analysis waits for into the case, all of them or none.
+         * @description The values go by key and field, as the places of the listing name them. It works after a
+         *     run as well: the system is built again with the values, and ``reset`` says that what the
+         *     runs before found has to be run again.
+         */
+        post: operations["fillValues"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2498,6 +2525,16 @@ export interface components {
              */
             missing: components["schemas"]["AnalysisMissing"][];
             /**
+             * Conditional
+             * @description What only some of its engines or some of its options wait for. It does not make the analysis unready.
+             */
+            conditional: components["schemas"]["AnalysisMissing"][];
+            /**
+             * Assumed
+             * @description What the case does not say, and what is taken in its place.
+             */
+            assumed: components["schemas"]["AnalysisMissing"][];
+            /**
              * Comparable
              * @description Whether two engines' answers can be compared.
              */
@@ -2571,15 +2608,25 @@ export interface components {
              * @description The kinds of disturbance a time-domain run takes, with their fields.
              */
             disturbances: components["schemas"]["AnalysisDisturbance"][];
+            /**
+             * Can Fill
+             * @description Whether POST /sessions/{id}/analyses/fill can put values into this case.
+             */
+            can_fill: boolean;
+            /**
+             * Can Fill Reason
+             * @description Why it cannot, when it cannot.
+             */
+            can_fill_reason: string | null;
         };
         /**
          * AnalysisMissing
-         * @description One case requirement that is not met.
+         * @description One thing the case lacks for an analysis.
          */
         AnalysisMissing: {
             /**
              * Need
-             * @description The requirement's name.
+             * @description The kind of data.
              */
             need: string;
             /**
@@ -2587,6 +2634,42 @@ export interface components {
              * @description What the case lacks and how to add it.
              */
             detail: string;
+            /**
+             * Id
+             * @description The name of the rule, one for each thing that can be missing.
+             */
+            id: string;
+            /**
+             * Enough
+             * @description Whether one element with its values does, or all of them need theirs.
+             * @enum {string}
+             */
+            enough: "one" | "all";
+            /**
+             * Values
+             * @description The least number of values that meets it; 0 when no value does.
+             */
+            values: number;
+            /**
+             * Engines
+             * @description The engines that wait for it; empty when every engine of the analysis does.
+             */
+            engines: string[];
+            /**
+             * When
+             * @description What has to be asked for it to matter; empty when it always does.
+             */
+            when: string;
+            /**
+             * Count
+             * @description How many places there are to fill in.
+             */
+            count: number;
+            /**
+             * Places
+             * @description The places, in the listing of one analysis (?routine=) and in a refused run; empty in the listing of all of them.
+             */
+            places: components["schemas"]["FillPlace"][];
         };
         /**
          * AnalysisOption
@@ -5198,7 +5281,8 @@ export interface components {
         /**
          * EditStep
          * @description One edit to the system made before a run: an element added, changed or
-         *     deleted. What ``undo`` and ``redo`` of a topology summary name.
+         *     deleted, or values filled in for an analysis. What ``undo`` and ``redo`` of
+         *     a topology summary name.
          */
         EditStep: {
             /**
@@ -5206,25 +5290,25 @@ export interface components {
              * @description What the edit did to the element.
              * @enum {string}
              */
-            op: "add" | "edit" | "delete";
+            op: "add" | "edit" | "delete" | "fill";
             /**
              * Model
-             * @description ANDES model of the element.
+             * @description ANDES model of the element; ``Case`` for a ``fill``.
              */
             model: string;
             /**
              * Idx
-             * @description The element's idx.
+             * @description The element's idx; for a ``fill`` the key of the first element it is on.
              */
             idx?: number | string | null;
             /**
              * Params
-             * @description ``edit`` only: the params whose values it changed.
+             * @description ``edit`` and ``fill``: the params or fields whose values it changed.
              */
             params?: string[];
             /**
              * Also
-             * @description ``delete`` only: how many more devices went with the element because they depended on it.
+             * @description ``delete``: how many more devices went with the element because they depended on it. ``fill``: how many more elements it is on.
              * @default 0
              */
             also: number;
@@ -5759,9 +5843,9 @@ export interface components {
             analyses?: ("pf" | "tds" | "eig")[];
             /**
              * Holds
-             * @description What the case has of what the analyses need: the ``network``, ``dynamics`` (models of its machines), ``costs`` of generation, ``machine-impedance`` for faults, ``ratings`` of its branches and ``areas`` (two or more). Empty for an entry of kind ``external``.
+             * @description What the case has of what the analyses need: the ``network``, ``dynamics`` (models of its machines), ``costs`` of generation, ``limits`` of the active power of its generators, ``machine-impedance`` for faults, ``every-machine`` when all generators in service have a dynamic model, ``every-impedance`` when all of them and all branches have a reactance above zero, ``ratings`` of its branches and ``areas`` (two or more). Empty for an entry of kind ``external``.
              */
-            holds?: ("network" | "dynamics" | "costs" | "machine-impedance" | "ratings" | "areas")[];
+            holds?: ("network" | "dynamics" | "costs" | "limits" | "machine-impedance" | "every-machine" | "every-impedance" | "ratings" | "areas")[];
             /**
              * Default
              * @description Whether the case is put in an empty workspace when the server starts.
@@ -6143,6 +6227,159 @@ export interface components {
              * @description One entry per element that is not exact, sorted by key.
              */
             entries: components["schemas"]["FidelityEntry"][];
+        };
+        /**
+         * FillChoice
+         * @description The one value a place takes, where it is a choice and not a number.
+         */
+        FillChoice: {
+            /**
+             * Value
+             * @description The value to send.
+             */
+            value: boolean | string;
+            /**
+             * Label
+             * @description What sending it does.
+             */
+            label: string;
+        };
+        /**
+         * FillPlace
+         * @description One value of one element that an analysis waits for, and where it goes.
+         */
+        FillPlace: {
+            /**
+             * Key
+             * @description The element's key, or system for a value of the whole case.
+             */
+            key: string;
+            /**
+             * Kind
+             * @description The kind of element.
+             * @enum {string}
+             */
+            kind: "system" | "bus" | "line" | "transformer" | "generator" | "load";
+            /**
+             * Name
+             * @description The element as a person tells it from the others.
+             */
+            name: string;
+            /**
+             * Field
+             * @description The field's name in a fill request.
+             */
+            field: string;
+            /**
+             * Label
+             * @description What the field is called.
+             */
+            label: string;
+            /**
+             * Unit
+             * @description The unit the value is in; empty for one without.
+             */
+            unit: string;
+            /**
+             * Sheet
+             * @description The sheet of TENSA's workbook the value goes on.
+             */
+            sheet: string;
+            /**
+             * Column
+             * @description The header of its column there.
+             */
+            column: string;
+            /**
+             * Why
+             * @description What the value is for; empty for one that is optional.
+             */
+            why: string;
+            /** @description A value that can be taken, when there is one. */
+            suggestion: components["schemas"]["SuggestedValue"] | null;
+            /**
+             * Now
+             * @description What the case has there, when it has a value that will not do.
+             */
+            now: boolean | number | string | null;
+            /** @description The value it takes, for a place that takes no number. */
+            choice?: components["schemas"]["FillChoice"] | null;
+        };
+        /**
+         * FillRequest
+         * @description The body of POST /sessions/{id}/analyses/fill.
+         */
+        FillRequest: {
+            /**
+             * Values
+             * @description The values by the key of the element and the name of the field, each in the unit of its place. All are taken or none.
+             * @example {
+             *       "gen:1-1": {
+             *         "cost_c1": 20,
+             *         "p_max_mw": 250,
+             *         "p_min_mw": 0
+             *       }
+             *     }
+             */
+            values: {
+                [key: string]: {
+                    [key: string]: boolean | number | string;
+                };
+            };
+            /**
+             * Routine
+             * @description Answer the readiness of this analysis alone, with its places.
+             */
+            routine?: string | null;
+        };
+        /**
+         * FillResponse
+         * @description What a fill did, and the readiness of the analyses after it.
+         */
+        FillResponse: {
+            /**
+             * Filled
+             * @description Every value that was put in the case.
+             */
+            filled: components["schemas"]["FilledValueOut"][];
+            /**
+             * Reset
+             * @description Whether a run had set the system up. It was built again with the values, so what the runs before found is of the case as it was: run them again. The edits and the disturbances stay.
+             */
+            reset: boolean;
+            /** @description The listing of the analyses, as it is now. */
+            readiness: components["schemas"]["AnalysisListResponse"];
+            /**
+             * Job Id
+             * @description The job this ran as.
+             */
+            job_id?: string | null;
+        };
+        /**
+         * FilledValueOut
+         * @description One value that was put in the case.
+         */
+        FilledValueOut: {
+            /**
+             * Key
+             * @description The element's key.
+             */
+            key: string;
+            /**
+             * Field
+             * @description The field.
+             */
+            field: string;
+            /**
+             * Value
+             * @description The value it has now.
+             */
+            value: boolean | number | string;
+            /**
+             * Before
+             * @description What it was; null for nothing.
+             */
+            before: boolean | number | string | null;
         };
         /**
          * GeneratorOp
@@ -9562,6 +9799,23 @@ export interface components {
              * @description The largest distance in 1/s at which two eigenvalues count as one mode.
              */
             max_mode_distance?: number;
+        };
+        /**
+         * SuggestedValue
+         * @description A value that can be taken for a place, and where it comes from. It is never put in the
+         *     case by itself.
+         */
+        SuggestedValue: {
+            /**
+             * Value
+             * @description The value, in the unit of the place.
+             */
+            value: boolean | number | string;
+            /**
+             * Source
+             * @description Where it comes from: another element of the case, or a reference.
+             */
+            source: string;
         };
         /**
          * SupportedModels
@@ -13317,7 +13571,10 @@ export interface operations {
     };
     listAnalyses: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description List this analysis alone, with every place its missing data goes to. */
+                routine?: string | null;
+            };
             header?: never;
             path: {
                 session_id: string;
@@ -13551,6 +13808,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fillValues: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FillRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FillResponse"];
+                };
+            };
+            /** @description Session not found or already closed. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No case is loaded, the session is busy, or its case cannot be filled in. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description A value that cannot be taken; problems has the key, the field and the reason of each. Nothing was filled in. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
         };

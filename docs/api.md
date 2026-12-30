@@ -101,6 +101,21 @@ curl -s -X POST $BASE/sessions/$SID/analyses \
 
 A request that cannot run is refused with a 422 before any engine starts. The answer says what to send instead: the options there are, the keys the case has, or, in `missing`, what the case lacks. An analysis is a job, so `GET .../jobs?kind=analysis` finds it from another connection and `DELETE .../jobs/{job_id}` stops it.
 
+### Filling in what an analysis needs
+
+`GET .../analyses?routine=opf` answers with one analysis and every value the case still lacks for it. `missing` is what stops it on every engine, `conditional` what stops the engines it names or matters only with an option (`when`), and `assumed` what is taken where the case says nothing. Each has its `places`: the element, the field, the unit, the sheet and column of the TENSA workbook, and a `suggestion` with its source where there is an honest one. TENSA never takes a suggestion by itself.
+
+The values go back in one request, for as many elements as needed:
+
+```bash
+curl -s -X POST $BASE/sessions/$SID/analyses/fill \
+  -H 'Content-Type: application/json' \
+  -d '{"routine": "opf", "values": {"gen:1-1": {"cost_c1": 21, "p_min_mw": 0, "p_max_mw": 70},
+                                     "gen:2-1": {"cost_c1": 34, "p_min_mw": 0, "p_max_mw": 50}}}'
+```
+
+All of them are put in the case or none is. A value that cannot be taken gives a 422 whose `problems` names the element, the field and the reason. The answer has the analysis as it is now, and one `undo-last-edit` takes the values back. The route works after a run too: the system is then built again with the edits and the disturbances it had, and `reset` is true because the results before it are of the system as it was. A session of the Sienna engine cannot be filled in; `can_fill` in the listing says so.
+
 ### Routes of one analysis
 
 These act on the open session itself.

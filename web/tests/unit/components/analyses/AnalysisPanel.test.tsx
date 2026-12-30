@@ -31,10 +31,16 @@ const del = vi.spyOn(andesClient, 'delete');
 const post = vi.spyOn(andesClient, 'post');
 
 function serve(analyses: readonly AnalysisReadiness[] | Error) {
-  get.mockImplementation(async (path: string) => {
+  get.mockImplementation(async (path: string, options) => {
     if (!path.endsWith('/analyses')) throw new Error(`not served: ${path}`);
     if (analyses instanceof Error) throw analyses;
-    return { analyses } as never;
+    const routine = options?.query?.['routine'];
+    return {
+      analyses:
+        routine === undefined ? analyses : analyses.filter((entry) => entry.routine === routine),
+      can_fill: true,
+      can_fill_reason: null,
+    } as never;
   });
 }
 
@@ -138,7 +144,7 @@ describe('the list', () => {
     await screen.findByTestId('analysis-option-contingency');
     expect(screen.getByText('7 of 8 ready for this case')).toBeInTheDocument();
     const faults = screen.getByRole('group', { name: 'Faults' });
-    expect(within(faults).getByRole('option')).toHaveTextContent('Needs machine impedance');
+    expect(within(faults).getByRole('option')).toHaveTextContent('Needs 1 value');
     expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Power flow');
   });
 
@@ -615,7 +621,7 @@ describe('a run', () => {
   it('says what the case still needs, and how to add it, and cannot be started', async () => {
     renderPanel();
     await pick('unbalanced_fault');
-    expect(screen.getByTestId('analysis-missing')).toHaveTextContent(
+    expect(await screen.findByTestId('analysis-missing')).toHaveTextContent(
       'machine impedance: Open the case with a dynamic file',
     );
     expect(runButton()).toBeDisabled();

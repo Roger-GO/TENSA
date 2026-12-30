@@ -391,7 +391,7 @@ def test_an_analysis_that_waits_for_data_marks_the_empty_cells(tmp_path: Path) -
     assert book["Generators"]["D2"].fill.fill_type is None
     assert "Motor5" in book.sheetnames
     rows = _cells(path, "Analyses")
-    assert rows[1] == {"Analysis": "Short circuit", "Ready": "no", "What is missing": "The machines have no reactance.",
+    assert rows[1] == {"Analysis": "Short circuit", "Ready": "no", "What is missing or assumed": "The machines have no reactance.",
                        "Sheet": "Generators", "Column": "x_subtransient_pu"}
     assert read_workbook(path) == document
 

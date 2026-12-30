@@ -18,6 +18,7 @@ from tensa.core.edit_log import (
     DeviceRef,
     DroppedDisturbance,
     EditOp,
+    FillOp,
     held_idx,
     is_event,
     is_label,
@@ -43,6 +44,8 @@ from tensa.core.wrapper.params import _PARAMS_BY_MODEL, _SHUNT_MODEL_NAMES, allo
 from tensa.core.wrapper.results import (
     DeletedDisturbance,
     DeleteResult,
+    FilledValue,
+    FillResult,
     TopologyEntry,
     TopologySnapshot,
 )
@@ -699,6 +702,47 @@ class ElementsMixin(CaseMixin):
                 number=book.bus_number(idx) if model == "Bus" else None,
             )
         )
+
+    def fill_values(self, values: Mapping[str, Mapping[str, Any]]) -> FillResult:
+        """Put values into the case by key and field of the case document, all or none.
+
+        They are one entry of the edit log, so one undo takes them back. The System is built
+        again from the case with the values, which is why this works after a run has set it up:
+        the edits made before and the pending disturbances stay, and the answer says that what
+        the runs left in the System is gone.
+
+        Raises ``FillError`` with what is wrong of each value that cannot be taken.
+        """
+        from tensa.engines.language.fill import SYSTEM_KEY, value_of
+        from tensa.engines.language.held import apply_op
+
+        ss = self._require_loaded()
+        self._require_room_in_edit_log()
+        given = {key: dict(fields) for key, fields in values.items() if fields}
+        if not given:
+            raise ElementValidationError("there is no value to fill in")
+        before = self.held
+        op = FillOp(given)
+        held = apply_op(before, op)
+
+        def of(case: Any, key: str, name: str) -> Any:
+            return value_of(case.document if key == SYSTEM_KEY else case.records[key], name)
+
+        filled = [
+            FilledValue(key, name, given[key][name], of(before, key, name))
+            for key, fields in given.items()
+            for name in fields
+        ]
+        reset = bool(ss.is_setup) or self._setup_failed
+        self._adopt_system(
+            self._system_of(held),
+            held=held,
+            edit_log=[*self._edit_log, op],
+            redo_log=[],
+            disturbances=self._disturbance_log,
+            restored_events=self._restored_events,
+        )
+        return FillResult(self._topology_snapshot_locked(), filled, reset)
 
     def undo_last_edit(self) -> TopologySnapshot:
         """Take back the last edit: an element added, changed or deleted.

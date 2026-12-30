@@ -84,6 +84,7 @@ from tensa.core.errors import (
     AndesAppError,
     ElementHasDependentsError,
     EngineUnsupportedError,
+    FillError,
     NoCaseLoadedError,
     TdsRequestError,
     UnsupportedModelsError,
@@ -736,6 +737,16 @@ def _handle_save_case(wrapper: Wrapper, args: dict[str, Any]) -> Any:
         source = None
     carry_layout_sidecar(source, path, renumbered=args["format"] in ("raw", "m"))
     return {"path": str(path), "notes": wrapper.save_notes}
+
+
+def _handle_fill_values(wrapper: Wrapper, args: dict[str, Any]) -> Any:
+    """Fill values into the case. The reply is the new topology with, beside it, ``filled``
+    (what each field was before) and ``reset`` (whether a run had set the system up)."""
+    result = wrapper.fill_values(args["values"])
+    payload: dict[str, Any] = _serialize_dataclass(result.topology)
+    payload["filled"] = [_serialize_dataclass(entry) for entry in result.filled]
+    payload["reset"] = result.reset
+    return payload
 
 
 def _handle_undo_last_edit(wrapper: Wrapper, args: dict[str, Any]) -> Any:
@@ -2280,6 +2291,7 @@ HANDLERS: dict[str, Callable[..., Any]] = {
     "edit_element": _handle_edit_element,
     "create_blank": _handle_create_blank,
     "save_case": _handle_save_case,
+    "fill_values": _handle_fill_values,
     "undo_last_edit": _handle_undo_last_edit,
     "redo_edit": _handle_redo_edit,
     "delete_element": _handle_delete_element,
@@ -2540,6 +2552,8 @@ def _serve_commands(
                 }
             if isinstance(exc, UnsupportedModelsError):
                 extra = {"unsupported": exc.models}
+            if isinstance(exc, FillError):
+                extra = {"problems": [dataclasses.asdict(problem) for problem in exc.problems]}
             bundle_category = getattr(exc, "category", None)
             if isinstance(bundle_category, str) and exc.__class__.__name__ == "BundleValidationError":
                 wire_category = f"BundleValidationError:{bundle_category}"

@@ -17,18 +17,20 @@ export const ANALYSIS_LABELS: Record<Analysis, string> = {
 
 type CaseData = NonNullable<ExampleListEntry['holds']>[number];
 
-/** What a case holds besides its network, which every case has, as its card names it. */
-export const DATA_LABELS: Record<Exclude<CaseData, 'network'>, string> = {
+/** What a case holds, as its card names it. A card leaves out the network, which every case
+ * has, and that all its generators have what the entry says some have. */
+export const DATA_LABELS: Partial<Record<CaseData, string>> = {
   dynamics: 'Dynamic models',
   'machine-impedance': 'Machine impedances',
   costs: 'Costs',
+  limits: 'Power limits',
   ratings: 'Ratings',
   areas: 'Areas',
 };
 
 /** The data of the case, in the words of its card. */
 export function dataLabels(example: ExampleListEntry): string[] {
-  return (example.holds ?? []).flatMap((data) => (data === 'network' ? [] : [DATA_LABELS[data]]));
+  return (example.holds ?? []).flatMap((data) => DATA_LABELS[data] ?? []);
 }
 
 /** The two groups of the dialog, in the order they are shown. */

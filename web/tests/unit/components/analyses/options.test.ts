@@ -101,7 +101,12 @@ describe('the words of the form', () => {
 
   it('says whether an analysis can run', () => {
     expect(readinessText(CONTINGENCY)).toBe('Ready');
-    expect(readinessText(UNBALANCED)).toBe('Needs machine impedance');
+    expect(readinessText(UNBALANCED)).toBe('Needs 1 value');
+    const more = UNBALANCED.missing.map((entry) => ({ ...entry, values: 3 }));
+    expect(readinessText({ ...UNBALANCED, missing: [...more, ...more] })).toBe('Needs 6 values');
+    // What no value meets is named instead.
+    const other = UNBALANCED.missing.map((entry) => ({ ...entry, values: 0 }));
+    expect(readinessText({ ...UNBALANCED, missing: other })).toBe('Needs machine impedance');
     expect(readinessText({ ...PFLOW, engines: [engineOf('andes', { available: false })] })).toBe(
       'Not available',
     );

@@ -1,8 +1,8 @@
 """The analyses each engine can run, and what a case needs for each one.
 
 This is the table of section 5 of ``design/multiengine/analyses.md`` as data.
-Readiness reads only the neutral case document, so it imports no engine and can
-be answered by the server process without starting a worker.
+Readiness reads only the neutral case document (:mod:`tensa.engines.needs`), so it
+imports no engine and can be answered by the server process without starting a worker.
 """
 
 from __future__ import annotations
@@ -12,7 +12,9 @@ from dataclasses import dataclass, field
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument
+from tensa.engines.language.workbook import AnalysisReadiness
 from tensa.engines.matrix_answer import KINDS, check_kind, kinds_of
+from tensa.engines.needs import Missing, met, needs_of, view_of
 from tensa.engines.routines import (
     AREA_OPTIONS,
     RATED_POWER_FACTOR,
@@ -24,7 +26,6 @@ from tensa.engines.routines import (
     kinds_text,
 )
 from tensa.engines.sienna.dyr_models import lacking_models
-from tensa.engines.zero_sequence import has_reactance
 
 
 @dataclass(frozen=True)
@@ -51,14 +52,6 @@ class Analysis:
 
 
 @dataclass(frozen=True)
-class Missing:
-    """One unmet case requirement, with a sentence explaining how to meet it."""
-
-    need: str
-    detail: str
-
-
-@dataclass(frozen=True)
 class Readiness:
     """Whether one analysis can run on a case, and what it still lacks."""
 
@@ -67,6 +60,8 @@ class Readiness:
     ready: bool
     missing: tuple[Missing, ...]
     comparable: bool
+    conditional: tuple[Missing, ...] = ()
+    assumed: tuple[Missing, ...] = ()
 
 
 _FLOW_RESULT = "tables.pflow: buses, branches, generators and loads, one row for each key."
@@ -387,131 +382,9 @@ def check_keys(
                         check_key(where, key, column.elements, held)
 
 
-def _network_missing(document: CaseDocument) -> Missing | None:
-    """The network requirement, including its in-service generator rule."""
-    if not document.buses:
-        return Missing("network", "The case has no bus. Add a bus to build its network.")
-    if not (document.lines or document.transformers or document.generators):
-        return Missing(
-            "network",
-            "The case has only a bare bus. Add a branch or a generator, and put a generator in service.",
-        )
-    if not any(generator.in_service for generator in document.generators):
-        return Missing(
-            "network",
-            "The case has no generator in service. Add a generator or put one in service.",
-        )
-    return None
-
-
-def _reference_missing(document: CaseDocument) -> Missing | None:
-    """No engine solves a network that nothing holds the angle and the balance of."""
-    running = {unit.bus for unit in document.generators if unit.in_service}
-    references = [bus for bus in document.buses if bus.type == "ref"]
-    if any(bus.in_service and bus.number in running for bus in references):
-        return None
-    if not references:
-        detail = "The case has no reference bus. Add a slack generator."
-    else:
-        named = ", ".join(bus.key for bus in references[:5])
-        detail = (
-            f"No reference bus has a generator in service ({named}). Put one in service or add "
-            "a slack generator."
-        )
-    return Missing("network", detail)
-
-
-#: The analyses that read the case and solve nothing, so they need no reference bus.
-_WITHOUT_REFERENCE = frozenset({"matrices", "topology", "diagnostic", "inputs_analysis"})
-
-
-def _dynamics_missing(document: CaseDocument) -> Missing | None:
-    """A machine or plant record must belong to a generator in service."""
-    units = {generator.key for generator in document.generators if generator.in_service}
-    if any(record.unit in units and record.role in ("machine", "plant") for record in document.dynamics):
-        return None
-    return Missing(
-        "dynamics",
-        "The case has no dynamic models. Open it with its .dyr file, or add a machine to a generator.",
-    )
-
-
-def _costs_missing(document: CaseDocument) -> Missing | None:
-    """Every generator in service needs a cost curve and active-power limits."""
-    incomplete = [
-        generator.key
-        for generator in document.generators
-        if generator.in_service
-        and (
-            generator.op is None
-            or generator.op.cost is None
-            or generator.op.p_min_mw is None
-            or generator.op.p_max_mw is None
-        )
-    ]
-    if not incomplete:
-        return None
-    names = ", ".join(incomplete[:5])
-    if len(incomplete) > 5:
-        names += f" and {len(incomplete) - 5} more"
-    return Missing(
-        "costs",
-        f"These generators have no cost or no limits on their active power: {names}. Give "
-        "each a cost (cost_c1, in $/MWh) and pmin and pmax, or open a MATPOWER .m file that has them.",
-    )
-
-
-def _impedance_missing(document: CaseDocument) -> Missing | None:
-    """At least one generator in service needs a subtransient reactance."""
-    if any(
-        generator.in_service and has_reactance(generator)
-        for generator in document.generators
-    ):
-        return None
-    return Missing(
-        "machine-impedance",
-        "No generator in service has a subtransient reactance, which this analysis needs. "
-        "Open the case with its .dyr file, or add a machine to a generator.",
-    )
-
-
-def _ratings_missing(document: CaseDocument) -> Missing | None:
-    """A limit study needs the rating of at least one branch in service."""
-    if any(line.in_service and line.rate_a_mva for line in document.lines) or any(
-        transformer.in_service and transformer.rate_a_mva
-        for transformer in document.transformers
-    ):
-        return None
-    return Missing(
-        "ratings",
-        "No branch in service has a rating, so there is no limit to study. Give the "
-        "branches their rating (rate_a).",
-    )
-
-
-def _areas_missing(document: CaseDocument) -> Missing | None:
-    """A transfer is between areas, so the buses have to be in two of them."""
-    if len({bus.area for bus in document.buses if bus.area is not None}) > 1:
-        return None
-    return Missing(
-        "areas",
-        "All buses are in one area, and a transfer is between two. Give the buses their areas.",
-    )
-
-
-_CHECKS = {
-    "network": _network_missing,
-    "dynamics": _dynamics_missing,
-    "costs": _costs_missing,
-    "machine-impedance": _impedance_missing,
-    "ratings": _ratings_missing,
-    "areas": _areas_missing,
-}
-
-
 def needs_met(document: CaseDocument) -> list[str]:
     """What of the needs of the analyses a case has, in one order for every case."""
-    return [need for need, missing in _CHECKS.items() if missing(document) is None]
+    return [need for need, held in met(view_of(document)).items() if held]
 
 
 def ready_with(holds: Collection[str]) -> list[str]:
@@ -522,26 +395,68 @@ def ready_with(holds: Collection[str]) -> list[str]:
 def readiness(document: CaseDocument) -> list[Readiness]:
     """The readiness of every analysis, in the table's order.
 
-    Each unmet need is reported separately. A ready analysis always has an
-    empty ``missing`` tuple.
+    A ready analysis has an empty ``missing``. ``conditional`` is what only some of its engines
+    or its options wait for, and ``assumed`` what is taken where the case says nothing.
     """
+    view = view_of(document)
     answer: list[Readiness] = []
     for item in ANALYSES:
-        missing = tuple(
-            problem
-            for need in item.needs
-            if (problem := _CHECKS[need](document)) is not None
-        )
-        if not missing and item.routine not in _WITHOUT_REFERENCE:
-            unheld = _reference_missing(document)
-            missing = () if unheld is None else (unheld,)
+        needs = needs_of(view, item.routine, item.engines)
         answer.append(
             Readiness(
                 routine=item.routine,
                 label=item.label,
-                ready=not missing,
-                missing=missing,
+                ready=not needs.missing,
+                missing=needs.missing,
                 comparable=item.comparable,
+                conditional=needs.conditional,
+                assumed=needs.assumed,
             )
         )
     return answer
+
+
+def workbook_readiness(document: CaseDocument) -> list[AnalysisReadiness]:
+    """The rows of the sheet ``Analyses`` of a workbook: every analysis, and what it waits for.
+
+    An analysis that is not ready has a row for each column to fill in, on the elements that
+    lack a value there. What only some engines or options wait for, and what is assumed, are
+    rows that ask for nothing: the first beside their analysis, the second once each at the end.
+    """
+    rows: list[AnalysisReadiness] = []
+    assumed: dict[str, Missing] = {}
+    for state in readiness(document):
+        if state.ready:
+            rows.append(AnalysisReadiness(state.label, True, "", None, None))
+        for item in state.missing:
+            columns: dict[tuple[str, str], set[str]] = {}
+            for place in item.places:
+                columns.setdefault((place.sheet, place.column), set()).add(place.key)
+            rows += [
+                AnalysisReadiness(state.label, False, item.detail, sheet, column, frozenset(keys))
+                for (sheet, column), keys in columns.items()
+            ] or [AnalysisReadiness(state.label, False, item.detail, None, None)]
+        for item in state.conditional:
+            who = f"Only {engines_text(item.engines)}" if item.engines else "Only"
+            when = f"{who} {item.when}".strip() if item.when else who
+            rows.append(_note(state.label, f"{when}: {item.detail}", item))
+        for item in state.assumed:
+            assumed.setdefault(item.id, item)
+    return rows + [_note("Assumed", item.detail, item) for item in assumed.values()]
+
+
+#: The names of the engines as a person reads them.
+_TITLES = {"andes": "ANDES", "sienna": "Sienna", "pandapower": "pandapower", "veragrid": "VeraGrid"}
+
+
+def engines_text(engines: Collection[str]) -> str:
+    """Engines by name, in a sentence."""
+    named = [_TITLES[engine] for engine in engines]
+    return " and ".join([", ".join(named[:-1]), named[-1]] if len(named) > 1 else named)
+
+
+def _note(label: str, text: str, item: Missing) -> AnalysisReadiness:
+    where = item.places[0] if item.places else None
+    return AnalysisReadiness(
+        label, False, text, where.sheet if where else None, where.column if where else None, note=True
+    )

@@ -62,6 +62,7 @@ ENGINE_OPS: dict[str, frozenset[str]] = {
             "edit_element",
             "create_blank",
             "save_case",
+            "fill_values",
             "undo_last_edit",
             "redo_edit",
             "delete_element",

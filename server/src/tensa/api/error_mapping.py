@@ -126,6 +126,7 @@ WORKER_ERROR_HTTP_MAP: dict[str, int] = {
     "AndesAppError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "CaseDocumentError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "ElementValidationError": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "FillError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "YbusTooLargeError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "ModelDocUnavailableError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "ElementHasDependentsError": status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -208,7 +209,8 @@ def map_worker_error(
     line and NO recovery (no silent CTA).
 
     The dynamic models an engine lacks (``unsupported``) go with their error on every
-    route that can load a case, so no route has to name them.
+    route that can load a case, so no route has to name them. So does what is wrong of each
+    value of a fill (``problems``).
     """
     category = exc.category or ""
     recovery = _recovery_for_category(category)
@@ -236,6 +238,8 @@ def map_worker_error(
     }
     if "unsupported" in exc.extra:
         detail["unsupported"] = exc.extra["unsupported"]
+    if "problems" in exc.extra:
+        detail["problems"] = exc.extra["problems"]
     if extras:
         for key, value in extras.items():
             detail[key] = value

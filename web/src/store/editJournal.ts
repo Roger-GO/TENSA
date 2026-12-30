@@ -6,7 +6,7 @@
  * Recovery used to re-load the case file into the fresh session. That brings back a
  * file-backed case as it was on disk and nothing else: the elements and parameter
  * edits made since are gone, and a system built from scratch has no file at all.
- * The journal records every successful topology mutation (add, edit, delete,
+ * The journal records every successful topology mutation (add, edit, delete, fill,
  * undo, redo, the clone-on-write controller edits, and the reloads that revert them), and
  * ``replayJournal`` re-sends them to the new session in the same order. Replaying
  * the operations through the same endpoints, rather than modelling their result,
@@ -62,7 +62,9 @@ export type JournalOp =
   | { op: 'edit'; model: string; idx: string; params: Record<string, ParamValue> }
   /** ``cascade``: the delete took with it what depended on the element. */
   | { op: 'delete'; model: string; idx: string; cascade?: boolean }
-  /** ``POST /undo-last-edit``: takes back the newest add, edit or delete. */
+  /** ``POST /analyses/fill``: values on any number of elements, by key and field. */
+  | { op: 'fill'; values: Record<string, Record<string, ParamValue>> }
+  /** ``POST /undo-last-edit``: takes back the newest add, edit, delete or fill. */
   | { op: 'undo' }
   /** ``POST /redo-edit``: puts back what the last undo took back. */
   | { op: 'redo' }
@@ -100,6 +102,7 @@ const WORK_OPS: ReadonlySet<JournalOp['op']> = new Set([
   'add',
   'edit',
   'delete',
+  'fill',
   'undo',
   'redo',
   'clone-edit',
@@ -163,7 +166,7 @@ export function editedParams(
   const done: JournalEntry[] = [];
   let undone: JournalEntry[] = [];
   for (const entry of entries) {
-    if (entry.op === 'add' || entry.op === 'edit' || entry.op === 'delete') {
+    if (entry.op === 'add' || entry.op === 'edit' || entry.op === 'delete' || entry.op === 'fill') {
       done.push(entry);
       undone = [];
     } else if (entry.op === 'undo') {

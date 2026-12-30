@@ -1307,7 +1307,7 @@ def test_every_mcp_tool_description_names_its_engines() -> None:
         "list_api",
         "call_api",
     }
-    any_session = {"list_analyses", "describe_analysis", "analysis_rows", "run_analysis", "export_case"}
+    any_session = {"list_analyses", "describe_analysis", "analysis_rows", "analysis_needs", "run_analysis", "export_case"}
     source = Path(mcp_server.__file__).read_text(encoding="utf-8")
     declared = re.findall(r"^@mcp\.tool\(\)\n(?:@_sized\n)?def (\w+)", source, flags=re.MULTILINE)
     for name in declared:

@@ -68,6 +68,8 @@ On Windows the command is the `tensa.exe` in the environment's `Scripts` folder,
 | `reload_case` | Goes back to the case as its file has it, or with `keep_edits` to the case as it stands without its disturbances |
 | `list_analyses` | Lists every analysis with whether the open case has the data for it, what is missing, and the engines that run it |
 | `describe_analysis` | Gives the options of one analysis, those only one engine takes, and its result tables |
+| `analysis_needs` | Names each value an analysis waits for: the element, the field, its unit, what it is for, and a suggestion with its source where there is one. It also says what is assumed where the case says nothing |
+| `fill_values` | Puts those values in the case, on any number of elements at once, all of them or none, as one edit |
 | `analysis_rows` | Makes rows to begin from for a table an analysis asks for (relays, tap changers, line lengths), from what the open case holds |
 | `run_analysis` | Runs one analysis on one engine, or on several and compares their answers |
 | `wait_for_analysis` | Waits for an analysis that is still running, and answers when it ends; with `so_far`, shows what the engines that have finished found |
@@ -108,6 +110,7 @@ The server tells the client the usual order itself:
 
 1. `list_workspace_files` (or `list_examples` and `add_example` to put an [example case](examples.md) in the workspace), then `create_session`, then `load_case`.
 2. `list_analyses` for what the case can be used for and which engines run it, then `run_analysis` on one engine or several. With several, the answer holds each engine's result and the comparison. The open case stays as it is, so the assistant can edit it and run again. A run that takes longer than 45 seconds is answered while it goes on, and `wait_for_analysis` or `stop_analysis` follows.
+   For an analysis that is not ready, `analysis_needs` names the values it waits for and `fill_values` puts them in.
 3. `export_case` if the case is wanted in another engine's format.
 4. `close_session` when done.
 

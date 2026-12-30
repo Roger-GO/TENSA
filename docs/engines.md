@@ -9,7 +9,7 @@ TENSA has four engines behind one interface:
 | `pandapower` | pandapower 3.5, in Python | TENSA translates the open case for it |
 | `veragrid` | VeraGridEngine 7, in Python | TENSA translates the open case for it |
 
-You open or build a system once. TENSA then looks at what the case holds and lists the analyses it can run: a case with no dynamic models gets no time-domain simulation, and one with no generator costs gets no optimal power flow. Each entry of the list says what is missing. When you run an analysis you choose the engine, or several of them, and with several their answers are compared beside the results.
+You open or build a system once. TENSA then looks at what the case holds and lists the analyses it can run: a case with no dynamic models gets no time-domain simulation, and one with no generator costs gets no optimal power flow. Each entry of the list says what is missing, and choosing it shows a field for every value to fill in. When you run an analysis you choose the engine, or several of them, and with several their answers are compared beside the results.
 
 [Analyses](reference/analyses.md) lists every analysis with the engines that run it, what a case needs for it and its options.
 

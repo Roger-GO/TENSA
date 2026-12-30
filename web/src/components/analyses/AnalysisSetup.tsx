@@ -13,6 +13,7 @@ import { ProblemDetailsErrorSurface } from '@/components/error/ProblemDetailsErr
 import { ScheduledDisturbances } from '@/components/disturbance/ScheduledDisturbances';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/Input';
+import { LazyMount } from '@/components/ui/Lazy';
 import { ProblemDetailsError } from '@/api/client';
 import { cn } from '@/lib/cn';
 import { useElementsByKey } from '@/lib/useElementsByKey';
@@ -21,6 +22,7 @@ import { EMPTY_FORM, useAnalysesStore } from '@/store/analyses';
 import { useCaseStore } from '@/store/case';
 import { useDisturbanceStore } from '@/store/disturbance';
 import { useSessionStore } from '@/store/session';
+import { lazyNamed } from '@/lib/lazyNamed';
 import { midSentence } from '@/lib/midSentence';
 import { EngineChoice } from './EngineChoice';
 import { LIVE_SETUPS, runsLive } from './liveSetups';
@@ -44,6 +46,8 @@ import { inFormWords } from './wording';
 import { TOLERANCE_FIELDS, readTolerances } from './tolerances';
 
 const NO_DRAFTS: OptionDrafts = {};
+
+const AnalysisNeeds = lazyNamed(() => import('./AnalysisNeeds'), 'AnalysisNeeds');
 
 export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
   const { routine } = analysis;
@@ -82,6 +86,9 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
   );
 
   const [foot, setFoot] = useState<HTMLElement | null>(null);
+  const needs = [analysis.missing, analysis.conditional, analysis.assumed].some(
+    (entries) => entries.length > 0,
+  );
 
   return (
     <section
@@ -94,22 +101,14 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
           <h2 className="text-foreground text-sm font-medium">{analysis.label}</h2>
           <p className="text-muted-foreground text-xs">{analysis.description}</p>
         </header>
-        {analysis.missing.length > 0 ? (
-          <div
-            data-testid="analysis-missing"
-            className="border-warning mx-3 flex flex-col gap-1 rounded border p-2 text-xs"
-          >
-            <p className="text-foreground font-medium">The case still needs</p>
-            <ul className="flex flex-col gap-1">
-              {analysis.missing.map((entry) => (
-                <li key={entry.need}>
-                  <span className="text-foreground">{needLabel(entry.need)}: </span>
-                  <span className="text-muted-foreground">{entry.detail}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
+        <LazyMount when={needs} fallback={<MissingSentences analysis={analysis} />}>
+          <AnalysisNeeds
+            routine={routine}
+            label={analysis.label}
+            engines={chosen}
+            enabled={needs}
+          />
+        </LazyMount>
         <div className="px-3">
           <EngineChoice
             engines={analysis.engines}
@@ -152,6 +151,24 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
         className="border-border flex max-h-1/2 shrink-0 flex-col gap-1.5 overflow-y-auto border-t p-3 empty:hidden"
       />
     </section>
+  );
+}
+
+/** What the case lacks in words, while the form that takes it is on its way. */
+function MissingSentences({ analysis }: { analysis: AnalysisReadiness }) {
+  if (analysis.missing.length === 0) return null;
+  return (
+    <div className="border-warning mx-3 flex flex-col gap-1 rounded border p-2 text-xs">
+      <p className="text-foreground font-medium">The case still needs</p>
+      <ul className="flex flex-col gap-1">
+        {analysis.missing.map((entry) => (
+          <li key={entry.id}>
+            <span className="text-foreground">{needLabel(entry.need)}: </span>
+            <span className="text-muted-foreground">{entry.detail}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -224,7 +241,7 @@ function GenericSetup({
   const running = activity?.state === 'running';
   const alone = chosenEngines.find(onlyInSession);
   const held = !analysis.ready
-    ? 'Add what the case still needs first.'
+    ? 'Fill in what the case still needs first.'
     : engines.length === 0
       ? analysis.engines.some((entry) => entry.available)
         ? 'Choose an engine to run it on.'

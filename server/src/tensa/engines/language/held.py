@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any, cast
 
-from tensa.core.edit_log import AddOp, DeleteOp, EditOp, Op
+from tensa.core.edit_log import AddOp, DeleteOp, EditOp, FillOp, Op
 from tensa.core.unit_data import UNIT_PARAMS, checked_unit_params
 from tensa.engines.andes.elements import (
     HELD_BY_FIELD,
@@ -41,6 +41,7 @@ from tensa.engines.case_doc import (
 )
 from tensa.engines.keys import KeyBook, KeyEntry, other_key, unit_model_key
 from tensa.engines.language import kinds, kinds_in
+from tensa.engines.language.fill import fill
 from tensa.engines.language.plain import unit_of
 from tensa.engines.roles import role_of_model
 
@@ -371,7 +372,7 @@ def clean(kind: str, params: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def apply_op(held: HeldCase, op: Op) -> HeldCase:
-    """``held`` with one edit made: an element added, changed or deleted.
+    """``held`` with one edit made: an element added, changed or deleted, or values filled in.
 
     The key of an added element is on the entry of the log, where it was put when the element
     was first added, so that applying the log again gives every element the key it had.
@@ -380,6 +381,8 @@ def apply_op(held: HeldCase, op: Op) -> HeldCase:
         after = _add(held, op)
     elif isinstance(op, EditOp):
         after = _edit(held, op)
+    elif isinstance(op, FillOp):
+        after = fill(held, op.values)
     else:
         after = _delete(held, op)
     return _with_events(after) if held.document.events else after
@@ -401,7 +404,7 @@ def _add(held: HeldCase, op: AddOp) -> HeldCase:
         return _split(after, params)
     if op.model not in NETWORK_KINDS:
         device = _device(after, op.model, op.key, params, None)
-        return _rerated(_put(after, device), held, device)
+        return rerated(_put(after, device), held, device)
     if op.model == "Bus":
         if op.number is None:
             raise ValueError(f"bus {idx!r} was added without a number")
@@ -432,11 +435,12 @@ def _edit(held: HeldCase, op: EditOp) -> HeldCase:
     before = held.records[key]
     if isinstance(before, DeviceRecord):
         device = _device(held, kind, key, params, before)
-        return _rerated(_put(held, device), held, before, device)
+        return rerated(_put(held, device), held, before, device)
     ident = _ident(held, kind, key, params, before)
     record = _record(held, kind, key, ident, params, before)
     if isinstance(record, GeneratorRecord):
         record = with_operation(record, checked_unit_params(kind, op.params))
+        record = _with_its_reactance(record, before, held)
     after = _put(held, record)
     if isinstance(record, BusRecord):
         return _rebased(after, held, record.number)
@@ -669,7 +673,7 @@ def _rebased(held: HeldCase, before: HeldCase, number: int) -> HeldCase:
     return held
 
 
-def _rerated(held: HeldCase, before: HeldCase, *devices: DeviceRecord) -> HeldCase:
+def rerated(held: HeldCase, before: HeldCase, *devices: DeviceRecord) -> HeldCase:
     """``held`` with the units ``devices`` work for rated as their machines now are."""
     for unit in {device.refs.get("gen") for device in devices}:
         if isinstance(unit, str):
@@ -685,12 +689,27 @@ def _rerate(held: HeldCase, before: HeldCase, unit: str) -> HeldCase:
     return _put(held, _again(held, before, record))
 
 
+def _with_its_reactance(record: Any, before: Any, held: HeldCase) -> Any:
+    """``record`` with the subtransient reactance ``before`` had, for a unit without a machine.
+
+    The parameters of a static generator have no place for it, so a unit that is written again
+    from them would lose what the case gave it. A unit with a machine takes its machine's, and
+    ``held`` is the case ``before`` is in.
+    """
+    if not isinstance(record, GeneratorRecord) or record.x_subtransient_pu is not None:
+        return record
+    if record.key in held.network.machines or not isinstance(before, GeneratorRecord):
+        return record
+    return record.model_copy(update={"x_subtransient_pu": before.x_subtransient_pu})
+
+
 def _again(held: HeldCase, before: HeldCase, record: Any) -> Record:
     kind = held.handles[record.key][0]
     params = params_of(record, before.network, kind)[1]
     ident = record.ckt if hasattr(record, "ckt") else record.id
     after = record_of(kind, record.key, ident, params, held.network, record)
-    return after
+    kept: Record = _with_its_reactance(after, record, before)
+    return kept
 
 
 __all__ = [

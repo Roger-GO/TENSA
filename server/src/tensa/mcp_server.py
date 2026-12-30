@@ -186,7 +186,8 @@ _INSTRUCTIONS = (
     "load_case (or start_blank_system and add_element) -> list_analyses -> describe_analysis "
     "-> run_analysis -> close_session. list_analyses says what "
     "can be calculated from the case as it stands, what is missing for the rest, and which "
-    "engines do each analysis; list_engines says why an engine is not available. run_analysis runs one on one engine or on several at once "
+    "engines do each analysis; for one that is not ready, analysis_needs names each value it "
+    "waits for and fill_values puts them in; list_engines says why an engine is not available. run_analysis runs one on one engine or on several at once "
     "and compares their answers; it leaves the open case alone, so editing goes on after "
     "it. A run that takes long answers with its result_id while it goes on: "
     "wait_for_analysis waits for it and stop_analysis ends it. An answer too long to read "
@@ -1134,13 +1135,18 @@ def list_analyses(session_id: str, ready_only: bool = False) -> Any:
     Per analysis: routine (the name run_analysis takes), label, group, description, ready,
     missing (what the case lacks and how to add it), engines (those that can run it here),
     unavailable (the others, with the reason) and comparable (whether two engines' answers
-    can be compared). describe_analysis gives one's options and result tables.
+    can be compared). values_to_fill is how many values make one that is not ready so:
+    analysis_needs names them and fill_values puts them in the case. some_wait is what only
+    some of its engines or options need, with the engines or the option before each.
+    describe_analysis gives one's options and result tables.
     """
     entries = _api("GET", f"/sessions/{session_id}/analyses")["analyses"]
     return [
         {
             **{name: entry[name] for name in ("routine", "label", "group", "description", "ready")},
             "missing": [item["detail"] for item in entry["missing"]],
+            "values_to_fill": sum(item["values"] for item in entry["missing"]),
+            "some_wait": [_said_of_some(item) for item in entry["conditional"]],
             "engines": [item["engine"] for item in entry["engines"] if item["available"]],
             "unavailable": {
                 item["engine"]: item["reason"] for item in entry["engines"] if not item["available"]
@@ -1150,6 +1156,12 @@ def list_analyses(session_id: str, ready_only: bool = False) -> Any:
         for entry in entries
         if entry["ready"] or not ready_only
     ]
+
+
+def _said_of_some(item: dict[str, Any]) -> str:
+    """What only some of the engines or the options of an analysis wait for, with which."""
+    who = ", ".join(item["engines"])
+    return f"{'; '.join(part for part in (who, item['when']) if part)}: {item['detail']}"
 
 
 def _elements_named(entry: dict[str, Any]) -> set[str]:
@@ -1259,6 +1271,90 @@ def _run_answer(run: _Run, wait_s: float, so_far: bool = False) -> Any:
     said = {"result_id": run.result_id, "state": "ended"}
     short, cut = _fitted(_kept(run.result_id), run.rows, said)
     return {**said, **(short or {}), "cut": cut}
+
+
+def _need_told(item: dict[str, Any]) -> dict[str, Any]:
+    """One need as an agent reads it: the sentence, and a row for each value to fill in."""
+    told: dict[str, Any] = {"id": item["id"], "detail": item["detail"]}
+    if item["engines"]:
+        told["engines"] = item["engines"]
+    if item["when"]:
+        told["when"] = item["when"]
+    if item["places"]:
+        told["fill"] = "one of these elements" if item["enough"] == "one" else "every one"
+        told["places"] = [
+            {
+                name: place[name]
+                for name in ("key", "name", "field", "label", "unit", "now", "why", "suggestion")
+                if place[name] not in (None, "")
+            }
+            | ({"takes": place["choice"]["value"]} if place["choice"] else {})
+            for place in item["places"]
+        ]
+    return told
+
+
+@mcp.tool()
+@_sized
+def analysis_needs(session_id: str, routine: str) -> Any:
+    """What one analysis needs of the open case: each value that is missing, and where it goes.
+
+    missing is what every engine of it waits for, some_wait what only the engines or the
+    option named there wait for, and assumed what the case does not say and what is taken
+    instead. A place is one value: the key of the element, the field, its unit, why it is
+    needed and, when there is an honest one, a suggestion with its source; takes is the one
+    value of a place that is no number. A suggestion is a
+    typical value or one read off another element: tell the user which you take and from
+    where, or ask for the real ones. fill says whether one element is enough. Put the values
+    in with fill_values; can_fill says whether this session takes them.
+    """
+    listing = _api("GET", f"/sessions/{session_id}/analyses?{urllib.parse.urlencode({'routine': routine})}")
+    (entry,) = listing["analyses"]
+    answer = {
+        "routine": entry["routine"],
+        "label": entry["label"],
+        "ready": entry["ready"],
+        "missing": [_need_told(item) for item in entry["missing"]],
+        "some_wait": [_need_told(item) for item in entry["conditional"]],
+        "assumed": [_need_told(item) for item in entry["assumed"]],
+        "can_fill": listing["can_fill"],
+    }
+    if listing["can_fill_reason"] is not None:
+        answer["can_fill_reason"] = listing["can_fill_reason"]
+    return answer
+
+
+@mcp.tool()
+@_sized
+def fill_values(
+    session_id: str, values: dict[str, dict[str, Any]], routine: str | None = None
+) -> Any:
+    """Put the values an analysis waits for into the open case, on any number of elements.
+
+    values holds them by key and field as analysis_needs names them, each in the unit given
+    there: {"gen:1-1": {"cost_c1": 20, "p_min_mw": 0, "p_max_mw": 250}}. All are taken or
+    none; a refusal lists every value that will not do and why. One undo_last_edit takes them
+    back. It works after a run too: reset true says that results found before are of the case
+    as it was, so run them again. With routine, says whether that analysis is ready now and
+    what it still waits for. Every engine reads the new values. Engines: ANDES (the session
+    that holds the case; a Sienna session does not take them).
+    """
+    body: dict[str, Any] = {"values": values}
+    if routine is not None:
+        body["routine"] = routine
+    done = _api("POST", f"/sessions/{session_id}/analyses/fill", body)
+    answer = {"filled": done["filled"], "reset": done["reset"]}
+    entries = done["readiness"]["analyses"]
+    if routine is None:
+        answer["ready"] = [entry["routine"] for entry in entries if entry["ready"]]
+        return answer
+    (entry,) = entries
+    return answer | {
+        "routine": routine,
+        "ready": entry["ready"],
+        "missing": [_need_told(item) for item in entry["missing"]],
+        "some_wait": [_need_told(item) for item in entry["conditional"]],
+    }
 
 
 @mcp.tool()

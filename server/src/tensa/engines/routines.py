@@ -636,7 +636,7 @@ ROUTINES: tuple[Routine, ...] = (
         ),
     ),
     Routine(
-        "emt", "Electromagnetic transients", "Dynamics", ("veragrid",), ("network", "machine-impedance"),
+        "emt", "Electromagnetic transients", "Dynamics", ("veragrid",), ("network", "every-impedance"),
         "The waveforms of the phases, at rest or through a three-phase fault. Meant for small systems: a "
         "network of a hundred buses or more takes many minutes and gigabytes of memory.",
         options=(
@@ -653,7 +653,7 @@ ROUTINES: tuple[Routine, ...] = (
     ),
     Routine(
         "emt_eig", "Small-signal analysis of the EMT model", "Dynamics", ("veragrid",),
-        ("network", "machine-impedance"),
+        ("network", "every-impedance"),
         "The modes of the network with its electromagnetic states.",
         options=_SEQUENCE_OPTIONS,
         summary=(Column("states", "States", unit="1"), Column("unstable", "Unstable modes", unit="1")),
@@ -957,7 +957,7 @@ ROUTINES: tuple[Routine, ...] = (
     ),
     Routine(
         "ring_down", "Modes from a simulation", "Dynamics", ("veragrid",),
-        ("network", "dynamics", "machine-impedance"),
+        ("network", "dynamics", "every-machine"),
         "Finds the oscillations in a simulated response by the matrix pencil method.",
         options=(
             Option("t_end", "End time", "number", "s", default=10.0, minimum=0.1),
@@ -1082,7 +1082,7 @@ ROUTINES: tuple[Routine, ...] = (
     ),
     Routine(
         "opf_aims", "Optimal power flow with another aim", "Operation", ("pandapower",),
-        ("network",),
+        ("network", "limits"),
         "Sets the generators for the least losses, loading, voltage error or change of schedule.",
         options=(
             Option("aim", "Least", "choice", default="losses",
@@ -1128,7 +1128,7 @@ ROUTINES: tuple[Routine, ...] = (
         requires=_PANDAPOWER_IN_JULIA,
     ),
     Routine(
-        "expansion", "Transmission expansion", "Planning", ("pandapower",), ("network", "ratings"),
+        "expansion", "Transmission expansion", "Planning", ("pandapower",), ("network", "ratings", "limits"),
         "The cheapest of the candidate lines that lets the network serve its load.",
         options=(
             Option("candidates", "Candidate lines", "rows", required=True,

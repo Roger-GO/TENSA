@@ -24,7 +24,10 @@
       "holds": [
         "network",
         "dynamics",
+        "limits",
         "machine-impedance",
+        "every-machine",
+        "every-impedance",
         "areas"
       ],
       "default": true,
@@ -177,7 +180,10 @@
       "holds": [
         "network",
         "dynamics",
+        "limits",
         "machine-impedance",
+        "every-machine",
+        "every-impedance",
         "areas"
       ],
       "default": true,
@@ -356,7 +362,9 @@
       "holds": [
         "network",
         "dynamics",
-        "machine-impedance"
+        "machine-impedance",
+        "every-machine",
+        "every-impedance"
       ],
       "default": true,
       "provenance": {
@@ -568,7 +576,10 @@
       "holds": [
         "network",
         "dynamics",
+        "limits",
         "machine-impedance",
+        "every-machine",
+        "every-impedance",
         "areas"
       ],
       "default": true,
@@ -750,7 +761,10 @@
       "holds": [
         "network",
         "dynamics",
+        "limits",
         "machine-impedance",
+        "every-machine",
+        "every-impedance",
         "areas"
       ],
       "default": true,
@@ -956,7 +970,9 @@
       "holds": [
         "network",
         "dynamics",
+        "limits",
         "machine-impedance",
+        "every-machine",
         "areas"
       ],
       "default": false,
@@ -1161,7 +1177,10 @@
       "holds": [
         "network",
         "dynamics",
+        "limits",
         "machine-impedance",
+        "every-machine",
+        "every-impedance",
         "areas"
       ],
       "default": false,
@@ -1371,7 +1390,10 @@
       "holds": [
         "network",
         "dynamics",
+        "limits",
         "machine-impedance",
+        "every-machine",
+        "every-impedance",
         "areas"
       ],
       "default": false,
@@ -1538,6 +1560,8 @@
         "network",
         "dynamics",
         "machine-impedance",
+        "every-machine",
+        "every-impedance",
         "areas"
       ],
       "default": false,
@@ -1760,6 +1784,7 @@
       "holds": [
         "network",
         "dynamics",
+        "limits",
         "machine-impedance",
         "areas"
       ],
@@ -1949,6 +1974,7 @@
       "holds": [
         "network",
         "dynamics",
+        "limits",
         "machine-impedance",
         "areas"
       ],
@@ -2149,6 +2175,7 @@
       "holds": [
         "network",
         "costs",
+        "limits",
         "ratings",
         "areas"
       ],
@@ -2274,6 +2301,7 @@
       "holds": [
         "network",
         "costs",
+        "limits",
         "ratings"
       ],
       "default": false,
@@ -2397,6 +2425,7 @@
       "holds": [
         "network",
         "costs",
+        "limits",
         "ratings"
       ],
       "default": false,
@@ -2522,6 +2551,7 @@
       ],
       "holds": [
         "network",
+        "limits",
         "ratings",
         "areas"
       ],
@@ -2699,6 +2729,7 @@
       "holds": [
         "network",
         "costs",
+        "limits",
         "ratings"
       ],
       "default": false,
@@ -2846,7 +2877,8 @@
       ],
       "holds": [
         "network",
-        "costs"
+        "costs",
+        "limits"
       ],
       "default": false,
       "provenance": {
@@ -2987,6 +3019,7 @@
       "holds": [
         "network",
         "costs",
+        "limits",
         "ratings"
       ],
       "default": false,
@@ -3157,7 +3190,8 @@
       ],
       "holds": [
         "network",
-        "costs"
+        "costs",
+        "limits"
       ],
       "default": false,
       "provenance": {
@@ -3289,6 +3323,7 @@
       "holds": [
         "network",
         "costs",
+        "limits",
         "ratings"
       ],
       "default": false,
@@ -3416,6 +3451,7 @@
       "holds": [
         "network",
         "costs",
+        "limits",
         "ratings",
         "areas"
       ],
