@@ -557,6 +557,11 @@ _WORKS = {
     ("GET", "/api/sessions/{session_id}/disturbances"),
     ("POST", "/api/sessions/{session_id}/abort"),
     ("GET", "/api/sessions/{session_id}/jobs"),
+    ("GET", "/api/sessions/{session_id}/analyses"),
+    ("POST", "/api/sessions/{session_id}/analyses"),
+    ("POST", "/api/sessions/{session_id}/analyses/rows"),
+    ("POST", "/api/sessions/{session_id}/analyses/engines"),
+    ("POST", "/api/sessions/{session_id}/export"),
     ("GET", "/api/sessions/{session_id}/messages"),
     ("DELETE", "/api/sessions/{session_id}/messages"),
 }
@@ -565,6 +570,7 @@ _WORKS = {
 _EXEMPT = {
     ("DELETE", "/api/sessions/{session_id}"): "closes the session, so it is called on a session of its own; test_a_second_session holds what a close leaves",
     ("GET", "/api/sessions/{session_id}/jobs/{job_id}"): "no worker op; an unknown job id is 404",
+    ("GET", "/api/sessions/{session_id}/analyses/{routine}/so-far"): "no worker op; 404 with no run going",
     ("DELETE", "/api/sessions/{session_id}/jobs/{job_id}"): "no worker op; an unknown job id is 404",
 }
 
@@ -578,6 +584,7 @@ _PATH_VALUES = {
     "run_id": "0123456789abcdef0123456789abcdef",
     "pmu_idx": "PMU_1",
     "profile_idx": "1",
+    "routine": "pflow",
 }
 
 # Bodies the generator below cannot make valid on its own.
@@ -590,6 +597,10 @@ _BODIES: dict[tuple[str, str], Any] = {
     ("POST", "/api/sessions/{session_id}/disturbances"): {
         "disturbances": [{"kind": "fault", "bus_idx": 7, "tf": 0.02, "tc": 0.05, "xf": 0.0001, "rf": 0.0}]
     },
+    ("POST", "/api/sessions/{session_id}/analyses"): {"routine": "pflow", "engines": ["sienna"]},
+    ("POST", "/api/sessions/{session_id}/analyses/rows"): {"routine": "se", "option": "measurements"},
+    ("POST", "/api/sessions/{session_id}/analyses/engines"): {"engines": ["pandapower"]},
+    ("POST", "/api/sessions/{session_id}/export"): {"format": "matpower", "filename": "exported", "overwrite": True},
     ("POST", "/api/sessions/{session_id}/save"): {"filename": "copy.xlsx", "format": "xlsx"},
 }
 
@@ -808,7 +819,7 @@ async def test_eig_refusals(world: World) -> None:
     await _ok(_load(c, world.sienna, "kundur.raw", ["kundur_full.dyr"], on_unsupported="drop"))
     resp = await c.post(f"/api/sessions/{world.sienna}/eig", json={})
     assert resp.status_code == 409, resp.text
-    assert "PFlow" in resp.json()["detail"]
+    assert "Run the power flow first" in resp.json()["detail"]
     resp = await c.get(f"/api/sessions/{world.sienna}/eig/modes/0/participation")
     assert resp.status_code == 409, resp.text
 

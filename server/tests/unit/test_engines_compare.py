@@ -37,6 +37,14 @@ from tensa.engines.results_doc import (
 pytestmark = pytest.mark.unit
 
 
+def test_elements_are_in_the_order_of_their_numbers() -> None:
+    values = dict.fromkeys(["bus:10", "bus:9", "gen:2-1", "bus:100", "bus:9~2", "9", "branch:2-10-1", "branch:2-9-1"], 1.0)
+    rows, _ = compare_rows("voltage", "pu", values, values, tolerance=0.0)
+    assert [row.key for row in rows] == [
+        "9", "branch:2-9-1", "branch:2-10-1", "bus:9", "bus:9~2", "bus:10", "bus:100", "gen:2-1",
+    ]
+
+
 def test_clean_series_drops_nonfinite_and_keeps_steps() -> None:
     t, y = clean_series([0.0, 1.0, 1.0, 2.0, 3.0], [0.0, 1.0, 9.0, None, 4.0])
 

@@ -20,6 +20,11 @@ export function endText(outcome: AnalysisOutcome): string {
   return `${engineLabel(outcome.engine)}: ${end === 'done' ? `done in ${time}` : `${end}${partway}`}`;
 }
 
+/** Why a run that has an answer ended before it was through: the first of its notes. */
+export function whyItEnded(outcome: AnalysisOutcome): string | null {
+  return outcome.ran && endOf(outcome) !== 'done' ? (outcome.notes[0] ?? null) : null;
+}
+
 /** Why an engine has no answer. */
 export function reasonOf(outcome: AnalysisOutcome, analysis: AnalysisReadiness | null): string {
   const models = unsupportedModels(outcome.problem);

@@ -278,7 +278,10 @@ class AnalysisOutcome(BaseModel):
     problem: dict[str, Any] | None = Field(
         description="The failure's status, category, detail and recovery, or null on success."
     )
-    notes: list[str] = Field(description="Everything the exchange or run could not represent.")
+    notes: list[str] = Field(
+        description="Everything the exchange or run could not represent. Where the status of the "
+        "document is not completed, the first says why the run ended."
+    )
 
 
 class AnalysisRunResponse(BaseModel):

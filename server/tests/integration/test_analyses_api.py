@@ -261,6 +261,17 @@ def test_eigenvalues_and_short_time_domain_on_two_engines(client: TestClient) ->
         assert tds["comparisons"][0]["series"]
 
 
+def test_a_run_that_does_not_get_through_says_why_first(client: TestClient) -> None:
+    # A bus at zero volts for seconds, which no machine of the case rides through.
+    fault = {"kind": "bus_fault", "bus": "bus:8", "t_on": 0.1, "t_clear": 4.1, "r_pu": 0.0, "x_pu": 0.0001}
+    with _session(client, "kundur.raw", "kundur_gencls.dyr") as session_id:
+        answer = _run(client, session_id, "tds", ["andes"], options={"t_end": 5.0}, disturbances=[fault])
+    (outcome,) = answer["outcomes"]
+    assert outcome["ran"]
+    assert outcome["document"]["status"] == "failed"
+    assert outcome["notes"][0].startswith("The solver did not converge: the run ended at t = "), outcome["notes"]
+
+
 def _series(outcome: dict[str, Any], quantity: str, of: str) -> tuple[list[float], list[float]]:
     row = next(
         item

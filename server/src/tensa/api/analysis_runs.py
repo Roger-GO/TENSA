@@ -954,7 +954,8 @@ async def _document_for_run(
         if engine == "andes":
             book = _key_book([KeyEntrySchema.model_validate(entry) for entry in keys])
         outcome = _run_status(payload)
-        notes.extend(_why_it_ended(payload, outcome, float(request.options["t_end"])))
+        # First, where the reader of a run that did not go as asked is told to look.
+        notes = [*_why_it_ended(payload, outcome, float(request.options["t_end"])), *notes]
         document, skipped, document_notes = tds_document(
             traces,
             engine=block,
@@ -1108,7 +1109,8 @@ async def run_on_engine(
                 document, said = _as_the_case_names_it(document, said, side.names)
                 said.extend(_limits_not_held(engine, request, exchange))
                 models = await _model_notes(manager, engine, request, side)
-                notes.extend([*said, *models])
+                ended_early = document.status != "completed"
+                notes = [*said, *notes, *models] if ended_early else [*notes, *said, *models]
             finally:
                 if spends_system:
                     side.loaded = None

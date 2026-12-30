@@ -17,7 +17,7 @@ import { cn } from '@/lib/cn';
 import { engineLabel } from '@/lib/engines';
 import { openAnalysis } from '@/lib/selectRoutine';
 import { DifferencesSection } from './DifferencesSection';
-import { reasonOf } from './outcomeText';
+import { endOf, reasonOf, whyItEnded } from './outcomeText';
 import { ResultsTables } from './ResultsTables';
 import { RESULTS_VIEW } from './plotStyle';
 import { ResultsTds } from './ResultsTds';
@@ -45,6 +45,7 @@ function didNotConverge(outcome: AnalysisOutcome): boolean {
 function EngineStatus({ outcome }: { outcome: AnalysisOutcome }) {
   if (outcome.problem?.category === STOPPED) return <span>stopped</span>;
   if (!outcome.ran || outcome.problem !== null) return <span>failed</span>;
+  if (endOf(outcome) === 'stopped') return <span>stopped</span>;
   if (didNotConverge(outcome)) return <span>did not converge</span>;
   return null;
 }
@@ -76,9 +77,21 @@ function OutcomeBody({
   const command = installCommand(outcome.problem?.recovery);
   const study = outcome.document?.tables?.study ?? null;
   // The notes of a study are among those of the run, where the engine sends both.
-  const notes = [...new Set([...outcome.notes, ...(study?.notes ?? [])])];
+  const ended = whyItEnded(outcome);
+  const notes = [...new Set([...outcome.notes, ...(study?.notes ?? [])])].filter(
+    (note) => note !== ended,
+  );
   return (
     <div className="flex flex-col gap-3">
+      {alone && ended !== null ? (
+        <p
+          role="alert"
+          data-testid={`analysis-ended-${outcome.engine}`}
+          className="text-danger text-xs"
+        >
+          {inFormWords(ended, analysis)}
+        </p>
+      ) : null}
       {!outcome.ran || outcome.problem !== null ? (
         <div
           role={alone ? 'alert' : undefined}
@@ -132,14 +145,25 @@ function EngineResults({ routine, run }: { routine: AnalysisRoutine; run: Analys
   if (active === undefined) {
     return <p className="text-muted-foreground text-xs">The run returned no engine outcomes.</p>;
   }
-  const failed = outcomes.filter((outcome) => !outcome.ran || outcome.problem !== null);
+  const failed = outcomes.filter(
+    (outcome) => !outcome.ran || outcome.problem !== null || whyItEnded(outcome) !== null,
+  );
   return (
     <div className="flex flex-col gap-3">
       {outcomes.length > 1 && failed.length > 0 ? (
         <ul role="alert" data-testid="analysis-failures" className="text-danger text-xs">
           {failed.map((outcome) => (
             <li key={outcome.engine}>
-              {engineLabel(outcome.engine)} failed: {reasonOf(outcome, run.analysis)}
+              {engineLabel(outcome.engine)}{' '}
+              {endOf(outcome) === 'stopped'
+                ? 'stopped'
+                : outcome.ran
+                  ? 'did not get through'
+                  : 'failed'}
+              :{' '}
+              {outcome.ran && outcome.problem === null
+                ? inFormWords(whyItEnded(outcome) ?? '', run.analysis)
+                : reasonOf(outcome, run.analysis)}
             </li>
           ))}
         </ul>

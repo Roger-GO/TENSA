@@ -2714,7 +2714,7 @@ export interface components {
             } | null;
             /**
              * Notes
-             * @description Everything the exchange or run could not represent.
+             * @description Everything the exchange or run could not represent. Where the status of the document is not completed, the first says why the run ended.
              */
             notes: string[];
         };

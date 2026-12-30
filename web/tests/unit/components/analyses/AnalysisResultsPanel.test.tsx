@@ -356,6 +356,25 @@ describe('AnalysisResultsPanel', () => {
     expect(screen.getByTestId('analysis-results').className).toContain('[container-type:size]');
   });
 
+  it.each([
+    ['failed', 'Sienna did not get through: the run ended at 1 s'],
+    ['aborted', 'Sienna stopped: the run ended at 1 s'],
+  ] as const)('says first why a run ended %s, and once', (status, said) => {
+    const sienna = outcome('sienna', { notes: ['the run ended at 1 s', 'a note'] });
+    sienna.document = { ...sienna.document!, status };
+    seed(runWith([outcome('andes'), sienna]));
+    render(<AnalysisResultsPanel />);
+    expect(screen.getByTestId('analysis-failures').textContent).toBe(said);
+    fireEvent.click(screen.getByTestId('analysis-engine-tab-sienna'));
+    expect(screen.getAllByText(/the run ended at 1 s/)).toHaveLength(1);
+    expect(screen.getByText('a note')).toBeDefined();
+    cleanup();
+    seed(runWith([sienna]));
+    render(<AnalysisResultsPanel />);
+    expect(screen.getByTestId('analysis-ended-sienna').textContent).toBe('the run ended at 1 s');
+    expect(screen.getAllByText(/the run ended at 1 s/)).toHaveLength(1);
+  });
+
   it('does not draw a differences section for one engine', () => {
     seed(runWith([outcome('andes')]));
     render(<AnalysisResultsPanel />);

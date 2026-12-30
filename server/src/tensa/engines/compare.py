@@ -84,6 +84,7 @@ imports them on first use.
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -106,6 +107,12 @@ if TYPE_CHECKING:
     )
 
 _Array = NDArray[np.float64]
+
+
+def in_order(key: str) -> list[str | int]:
+    """A sort key that has ``bus:2`` before ``bus:10``."""
+    # Text and digits alternate, text first, so two of these compare like with like.
+    return [int(part) if at % 2 else part for at, part in enumerate(re.split(r"(\d+)", key))]
 
 # Default tolerances, each with its reason (the magnitudes are from
 # design/multiengine/reports/phase-1-spike.md section 1).
@@ -449,7 +456,7 @@ def compare_rows(
 ) -> tuple[list[TableRowDifference], UnmatchedKeys]:
     """Compare two mappings of element key to value, row by row, sorted by key."""
     rows: list[TableRowDifference] = []
-    for key in sorted(reference.keys() & value.keys()):
+    for key in sorted(reference.keys() & value.keys(), key=in_order):
         diff = float(value[key] - reference[key])
         within = None if tolerance is None else bool(abs(diff) <= tolerance)
         rows.append(
@@ -465,8 +472,8 @@ def compare_rows(
             )
         )
     unmatched = UnmatchedKeys(
-        missing_in_comparison=sorted(reference.keys() - value.keys()),
-        missing_in_reference=sorted(value.keys() - reference.keys()),
+        missing_in_comparison=sorted(reference.keys() - value.keys(), key=in_order),
+        missing_in_reference=sorted(value.keys() - reference.keys(), key=in_order),
     )
     return rows, unmatched
 
@@ -773,13 +780,13 @@ def _compare_nullable_rows(
     nothing to say.
     """
     unmatched = UnmatchedKeys(
-        missing_in_comparison=sorted(reference.keys() - value.keys()),
-        missing_in_reference=sorted(value.keys() - reference.keys()),
+        missing_in_comparison=sorted(reference.keys() - value.keys(), key=in_order),
+        missing_in_reference=sorted(value.keys() - reference.keys(), key=in_order),
     )
     comparable_ref: dict[str, float] = {}
     comparable_new: dict[str, float] = {}
     not_comparable: list[NotComparable] = []
-    for key in sorted(reference.keys() & value.keys()):
+    for key in sorted(reference.keys() & value.keys(), key=in_order):
         ref_value = reference[key]
         new_value = value[key]
         if ref_value is None and new_value is None:
@@ -901,8 +908,8 @@ def _opf_comparison(
     return OpfComparison(
         rows=rows,
         unmatched=UnmatchedKeys(
-            missing_in_comparison=sorted(set(missing_in_comparison)),
-            missing_in_reference=sorted(set(missing_in_reference)),
+            missing_in_comparison=sorted(set(missing_in_comparison), key=in_order),
+            missing_in_reference=sorted(set(missing_in_reference), key=in_order),
         ),
         not_comparable=not_comparable,
         objective=objective,
@@ -917,7 +924,7 @@ def _short_circuit_comparison(
     ref_buses = {row.key: row for row in reference.buses}
     new_buses = {row.key: row for row in comparison.buses}
     rows: list[TableRowDifference] = []
-    for key in sorted(ref_buses.keys() & new_buses.keys()):
+    for key in sorted(ref_buses.keys() & new_buses.keys(), key=in_order):
         ref_row = ref_buses[key]
         new_row = new_buses[key]
         current_diff = new_row.ik_ka - ref_row.ik_ka
@@ -955,8 +962,8 @@ def _short_circuit_comparison(
     return ShortCircuitComparison(
         rows=rows,
         unmatched=UnmatchedKeys(
-            missing_in_comparison=sorted(ref_buses.keys() - new_buses.keys()),
-            missing_in_reference=sorted(new_buses.keys() - ref_buses.keys()),
+            missing_in_comparison=sorted(ref_buses.keys() - new_buses.keys(), key=in_order),
+            missing_in_reference=sorted(new_buses.keys() - ref_buses.keys(), key=in_order),
         ),
         notes=notes,
     )
@@ -996,12 +1003,12 @@ def _shared(
 def _matrix_comparison(reference: MatrixTable, comparison: MatrixTable) -> MatrixComparison:
     """Compare shared matrix entries and return only the fifty largest differences."""
     unmatched_rows = UnmatchedKeys(
-        missing_in_comparison=sorted(set(reference.row_keys) - set(comparison.row_keys)),
-        missing_in_reference=sorted(set(comparison.row_keys) - set(reference.row_keys)),
+        missing_in_comparison=sorted(set(reference.row_keys) - set(comparison.row_keys), key=in_order),
+        missing_in_reference=sorted(set(comparison.row_keys) - set(reference.row_keys), key=in_order),
     )
     unmatched_cols = UnmatchedKeys(
-        missing_in_comparison=sorted(set(reference.col_keys) - set(comparison.col_keys)),
-        missing_in_reference=sorted(set(comparison.col_keys) - set(reference.col_keys)),
+        missing_in_comparison=sorted(set(reference.col_keys) - set(comparison.col_keys), key=in_order),
+        missing_in_reference=sorted(set(comparison.col_keys) - set(reference.col_keys), key=in_order),
     )
     notes: list[str] = []
     if reference.kind != comparison.kind:
@@ -1138,8 +1145,8 @@ def compare_documents(
             converged_comparison=comparison.pflow.converged,
             rows=rows,
             unmatched=UnmatchedKeys(
-                missing_in_comparison=sorted(set(missing_in_comparison)),
-                missing_in_reference=sorted(set(missing_in_reference)),
+                missing_in_comparison=sorted(set(missing_in_comparison), key=in_order),
+                missing_in_reference=sorted(set(missing_in_reference), key=in_order),
             ),
             not_comparable=pflow_not_comparable,
         )
@@ -1161,7 +1168,7 @@ def compare_documents(
     new_angles = _own_frame(new_series, shared, whole, islands or {})
     if ref_angles is None or new_angles is None:
         ref_angles, new_angles = {}, {}
-    for pair_key in sorted(shared):
+    for pair_key in sorted(shared, key=lambda pair: (pair[0], in_order(pair[1]))):
         quantity, of = pair_key
         ref_s = ref_series[pair_key]
         new_s = new_series[pair_key]
