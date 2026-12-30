@@ -7,15 +7,15 @@ from typing import Any
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument, GeneratorRecord
+from tensa.engines.costs import running_before
 from tensa.engines.routines import Answer
+from tensa.engines.veragrid.cost_pieces import pieces_note
 from tensa.engines.veragrid.dispatch_series import (
-    PIECES_NOTE,
     Series,
     cost_usd_h,
     note_missing,
     priced_units,
     ramps,
-    running_at_start,
     solve_series,
 )
 
@@ -24,7 +24,7 @@ _SLACK_MW = 1.0e-6
 
 
 def _notes(
-    document: CaseDocument, units: dict[str, GeneratorRecord], step_h: float
+    document: CaseDocument, units: dict[str, GeneratorRecord], step_h: float, pieces: int
 ) -> list[str]:
     """What the case leaves out, and what the engine makes of the limits it has."""
 
@@ -64,7 +64,7 @@ def _notes(
         )
     if any(op(record).cost.coefficients and len(op(record).cost.coefficients) == 3
            and op(record).cost.coefficients[0] for record in units.values()):
-        notes.append(PIECES_NOTE)
+        notes.append(pieces_note(pieces))
     return notes
 
 
@@ -73,7 +73,7 @@ def _cost(units: dict[str, GeneratorRecord], series: Series, step_h: float) -> f
     parts: list[float] = []
     for key, record in units.items():
         assert record.op is not None and record.op.cost is not None
-        before = running_at_start(record)
+        before = running_before(record)
         for on, power in zip(series.on[key], series.dispatch[key], strict=True):
             if on:
                 parts.append(cost_usd_h(record, power) * step_h)
@@ -93,6 +93,11 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     grid, keys = state.fresh_grid(for_opf=True)
     document = state.require()[1]
     units = priced_units(document, keys, "a unit commitment")
+    if options["units_before"] == "all_off":
+        for key, record in units.items():
+            assert record.op is not None
+            off = record.op.model_copy(update={"initial_status": "off"})
+            units[key] = record.model_copy(update={"op": off})
     profile = [float(value) for value in options["load_profile"]]
     step_h = float(options["step_min"]) / 60.0
     series = solve_series(
@@ -103,6 +108,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         profile,
         step_h,
         commitment=True,
+        pieces=options["cost_pieces"],
         copper_plate=copper_plate,
         reserve_pct=float(options["reserve_pct"]),
         losses=bool(options["losses"]),
@@ -113,7 +119,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         + ("with the network as one node" if copper_plate else "on a DC network held to its ratings")
         + ", which HiGHS solves to within 0.01 % of the least."
     )
-    notes = [*state.notes, *_notes(document, units, step_h)]
+    notes = [*state.notes, *_notes(document, units, step_h, options["cost_pieces"])]
     if series is None:
         return Answer(
             method,

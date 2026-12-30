@@ -11,8 +11,8 @@ from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument, GeneratorRecord
 from tensa.engines.loading import loading_pct
 from tensa.engines.routines import Answer
+from tensa.engines.veragrid.cost_pieces import pieces_note
 from tensa.engines.veragrid.dispatch_series import (
-    PIECES_NOTE,
     cost_usd_h,
     note_missing,
     priced_units,
@@ -58,6 +58,7 @@ def _one_by_one(
                     network_model=options["network_model"],
                     v_min_pu=options["v_min_pu"],
                     v_max_pu=options["v_max_pu"],
+                    cost_pieces=options["cost_pieces"],
                     losses=options["losses"],
                     tolerance=options["tolerance"],
                     max_iterations=options["max_iterations"],
@@ -93,6 +94,7 @@ def _all_at_once(
     profile: list[float],
     step_h: float,
     losses: bool,
+    pieces: int,
     notes: list[str],
 ) -> list[_Step | None]:
     """One problem for the whole profile, which the ramp limits of the units tie together."""
@@ -115,7 +117,7 @@ def _all_at_once(
         if record.op is not None and record.op.cost is not None
         for coefficients in [record.op.cost.coefficients or []]
     ):
-        notes.append(PIECES_NOTE)
+        notes.append(pieces_note(pieces))
     series = solve_series(
         grid,
         keys,
@@ -124,6 +126,7 @@ def _all_at_once(
         profile,
         step_h,
         commitment=False,
+        pieces=pieces,
         ramp_limits=True,
         losses=losses,
     )
@@ -187,7 +190,9 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     )
     notes: list[str] = list(state.notes)
     if options["ramps"]:
-        steps = _all_at_once(grid, keys, document, units, profile, step_h, options["losses"], notes)
+        steps = _all_at_once(
+            grid, keys, document, units, profile, step_h, options["losses"], options["cost_pieces"], notes
+        )
     else:
         steps = _one_by_one(grid, keys, document, profile, options, notes)
     if dc and (options["v_min_pu"] is not None or options["v_max_pu"] is not None):

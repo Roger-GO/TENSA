@@ -36,32 +36,24 @@ def named(keys: list[str]) -> str:
 def check_case(document: CaseDocument, network_model: str, *, commits: bool) -> list[str]:
     """Refuse by name what the models cannot take, and say which data the case lacks.
 
-    ``commits`` is for a study that starts and stops units. HiGHS solves its integer problem
-    with straight costs only.
+    ``commits`` is for a study that starts and stops units, which has ramps and minimum times.
     """
     units = [unit for unit in document.generators if unit.in_service]
     if not units:
         raise ElementValidationError("the case has no generator in service")
     missing: list[str] = []
-    bent: list[str] = []
     for unit in units:
         op = unit.op
         if op is None or op.cost is None or op.p_min_mw is None or op.p_max_mw is None:
             missing.append(unit.key)
         elif op.cost.kind == "piecewise":
             convex_segments(unit)
-            bent.append(unit.key)
-        elif convex_polynomial(unit)[0] != 0.0:
-            bent.append(unit.key)
+        else:
+            convex_polynomial(unit)
     if missing:
         raise ElementValidationError(
             "this study needs a cost curve and both active-power limits of every generator in "
             f"service; missing on {named(missing)}"
-        )
-    if commits and bent:
-        raise ElementValidationError(
-            "the solver of this study, HiGHS, starts and stops units on straight cost curves "
-            f"only; these have a quadratic or piecewise one: {named(bent)}"
         )
     if network_model != "copper_plate":
         shifters = [
@@ -83,6 +75,20 @@ def check_case(document: CaseDocument, network_model: str, *, commits: bool) -> 
         f"The case gives {named(list(keys))} no {' and no '.join(words)}, so none holds there."
         for keys, words in lacking.items()
     ]
+
+
+def pieces_note(document: CaseDocument, pieces: int) -> list[str]:
+    """What cutting the quadratic costs does to the answer, where there are any."""
+    curved = any(
+        unit.in_service and unit.op and unit.op.cost and unit.op.cost.kind != "piecewise"
+        and convex_polynomial(unit)[0] != 0.0
+        for unit in document.generators
+    )
+    return [
+        f"HiGHS, the solver, takes each quadratic cost in {pieces} straight pieces, so the "
+        "operation can cost slightly more than the least there is. The cost given here is by the "
+        "curves themselves."
+    ] if curved else []
 
 
 def said(notes: list[str]) -> list[str]:
@@ -110,4 +116,4 @@ def attempt[T](solve: Callable[[], T]) -> tuple[T | None, str]:
         return None, text.partition(":")[0]
 
 
-__all__ = ["attempt", "case_document", "check_case", "every_unit", "named", "said"]
+__all__ = ["attempt", "case_document", "check_case", "every_unit", "named", "pieces_note", "said"]

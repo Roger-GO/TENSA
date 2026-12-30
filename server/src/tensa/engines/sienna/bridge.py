@@ -521,8 +521,13 @@ class JuliaBridge(JuliaHost):
         series: Sequence[float],
         overrides: Mapping[str, Mapping[str, Any]],
         ops: Sequence[Mapping[str, Any]] | None = None,
+        curves: Sequence[Mapping[str, Any]] = (),
+        before: Sequence[Mapping[str, Any]] = (),
     ) -> dict[str, Any]:
-        """Solve the unit commitment; loads the ops module on first call."""
+        """Solve the unit commitment; loads the ops module on first call.
+
+        ``curves`` is the cost of the units whose own is not one straight line, in pieces, and
+        ``before`` the output in MW of each that runs before the first period."""
         self.start_ops()
         return self._json(
             self._call(
@@ -535,6 +540,8 @@ class JuliaBridge(JuliaHost):
                 series_json=json.dumps(list(series)),
                 overrides_json=json.dumps(dict(overrides)),
                 ops_json=json.dumps(list(ops) if ops is not None else None),
+                curves_json=json.dumps(list(curves) or None),
+                before_json=json.dumps(list(before) or None),
             )
         )
 
@@ -544,6 +551,8 @@ class JuliaBridge(JuliaHost):
         load_profile: Sequence[float],
         network_model: str,
         ops: Sequence[Mapping[str, Any]] | None = None,
+        curves: Sequence[Mapping[str, Any]] = (),
+        before: Sequence[Mapping[str, Any]] = (),
     ) -> dict[str, Any]:
         """Run the two-stage simulation; loads the ops module on first call."""
         self.start_ops()
@@ -555,6 +564,8 @@ class JuliaBridge(JuliaHost):
                 load_profile=[float(v) for v in load_profile],
                 network_model=network_model,
                 ops_json=json.dumps(list(ops) if ops is not None else None),
+                curves_json=json.dumps(list(curves) or None),
+                before_json=json.dumps(list(before) or None),
             )
         )
 

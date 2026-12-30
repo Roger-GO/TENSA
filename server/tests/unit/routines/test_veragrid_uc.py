@@ -230,14 +230,15 @@ def test_ieee14_with_nothing_to_commit_is_the_optimal_power_flow(ieee14: Any) ->
         ieee14, "run_opf", {"network_model": "dc"}, None, None, None
     )
     answer = run_routine(
-        "veragrid", ieee14, {"routine": "uc", "options": {"load_profile": [1.0, 0.5, 1.0]}}
+        "veragrid", ieee14, {"routine": "uc", "options": {"load_profile": [1.0, 0.5, 1.0],
+                                                            "cost_pieces": 100}}
     )
     # No start costs anything and no unit has a least output, so nothing ties the steps.
     lines = _lines(answer)
     for unit in opf["generators"]:
         assert lines[unit["key"]][0] == pytest.approx(unit["p_mw"], abs=0.05), unit["key"]
         assert lines[unit["key"]][2] == pytest.approx(unit["p_mw"], abs=0.05), unit["key"]
-    assert any("four straight pieces" in note for note in answer["notes"])
+    assert any("in 10 straight pieces" in note for note in answer["notes"])
     assert any("no minimum up time" in note for note in answer["notes"])
     # The session still has the case as it was loaded.
     assert veragrid_runtime().dispatch(
@@ -281,22 +282,35 @@ def test_a_case_without_the_data_is_refused(tmp_path: Path) -> None:
              network_model="copper_plate")
 
 
+def test_every_unit_can_be_off_before_the_first_step(tmp_path: Path) -> None:
+    """At 60 MW for two hours the unit costs 20 $/MWh, and its start 700 where it was off."""
+    document = _document([_unit("gen:1-1", (0.0, 100.0), [20.0, 0.0], startup_usd=700.0, p_mw=60.0)])
+    profile = [60.0 / 100.0] * 2
+    costs = [
+        _run(tmp_path / before, document, load_profile=profile, network_model="copper_plate",
+             units_before=before)["summary"]["cost_usd"]
+        for before in ("as_in_case", "all_off")
+    ]
+    assert costs[1] - costs[0] == pytest.approx(700.0, abs=1e-6)
+
+
 @pytest.mark.sienna
-def test_sienna_commits_the_same(tmp_path: Path) -> None:
+@pytest.mark.parametrize("before", ["as_in_case", "all_off"])
+def test_sienna_commits_the_same(tmp_path: Path, before: str) -> None:
     from tensa.engines.registry import engine_unavailable_reason
     from tensa.engines.sienna.state import SiennaState
 
     reason = engine_unavailable_reason("sienna")
     if reason is not None:
         pytest.skip(reason)
-    # Sienna starts with every unit off and VeraGrid with those in service on, so no start
-    # costs anything here, and no ramp ties the steps.
     document = _document([
-        _unit("gen:1-1", (30.0, 80.0), [12.0, 150.0], p_mw=60.0),
-        _unit("gen:1-2", (10.0, 60.0), [25.0, 90.0], p_mw=20.0),
+        _unit("gen:1-1", (30.0, 80.0), [12.0, 150.0], p_mw=60.0, startup_usd=900.0,
+              shutdown_usd=40.0),
+        _unit("gen:1-2", (10.0, 60.0), [25.0, 90.0], p_mw=20.0, startup_usd=300.0,
+              shutdown_usd=25.0),
     ])
     exchange = document_exchange(tmp_path, document)
-    options = {"load_profile": [0.8, 0.45, 1.3, 0.7], "network_model": "dc"}
+    options = {"load_profile": [0.8, 0.45, 1.3, 0.7], "network_model": "dc", "units_before": before}
     mine = run_routine(
         "veragrid", loaded_state("veragrid", exchange), {"routine": "uc", "options": options}
     )

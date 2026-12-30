@@ -32,7 +32,7 @@ def _logger_sentences(logger: Any, severity: str) -> list[str]:
             text = f"{device}: {text}"
         if text:
             sentences.append(text)
-    return sentences
+    return list(dict.fromkeys(sentences))  # a study of several steps says a thing at each
 
 
 #: How VeraGrid's reader begins the reason it left the dynamic records of a unit out.

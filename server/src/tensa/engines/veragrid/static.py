@@ -21,6 +21,7 @@ from tensa.engines.matrix_answer import (
     without_another_way,
 )
 from tensa.engines.reactive_split import split_evenly
+from tensa.engines.veragrid import cost_pieces as pieces
 from tensa.engines.veragrid.grid import drop_empty_references
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.sequence import no_fault_current, set_machines
@@ -543,6 +544,7 @@ def run_opf(
     v_min_pu: float | None = None,
     v_max_pu: float | None = None,
     quadratic_costs: bool = True,
+    cost_pieces: int = 100,
     losses: bool = False,
     tolerance: float = OPF_TOLERANCE,
     max_iterations: int = OPF_ITERATIONS,
@@ -559,22 +561,21 @@ def run_opf(
     notes: list[str] = []
     dc = network_model == "dc"
     if dc:
-        result = vg.linear_opf(
-            grid,
-            scn_idx=0,
-            options=vg.OptimalPowerFlowOptions(
-                solver=vg.SolverType.LINEAR_OPF,
-                quadratic_costs=quadratic and quadratic_costs, add_losses_approximation=losses
-            ),
-        )
+        with pieces.cost_pieces(cost_pieces):
+            result = vg.linear_opf(
+                grid,
+                scn_idx=0,
+                options=vg.OptimalPowerFlowOptions(
+                    solver=vg.SolverType.LINEAR_OPF,
+                    quadratic_costs=quadratic and quadratic_costs, add_losses_approximation=losses
+                ),
+            )
         active, reactive = np.asarray(result.generator_power), None
         s_from = np.real(result.Sf) + 0j
         s_to, prices = -s_from, result.bus_shadow_prices
         if quadratic:
             notes.append(
-                "VeraGrid's DC optimal power flow took each quadratic cost in four straight "
-                "pieces, so its dispatch can cost slightly more than the least there is and "
-                "its prices are the slopes of those pieces."
+                pieces.pieces_note(cost_pieces)
                 if quadratic_costs
                 else "Only the linear part of each cost decided the dispatch and the prices, so "
                 "it can cost more than the least there is. The cost given has the whole curves."

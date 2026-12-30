@@ -267,8 +267,8 @@ def _shifter(document: dict[str, Any]) -> None:
 @pytest.mark.parametrize(
     ("routine", "edit", "options", "message"),
     [
-        ("uc", _cost("polynomial", coefficients=[0.1, 1.0, 0.0]), {}, "HiGHS.*gen:2-1"),
-        ("sim", _cost("piecewise", points=[[0, 0], [10, 5]]), {}, "HiGHS.*gen:2-1"),
+        ("uc", _cost("polynomial", coefficients=[-0.1, 1.0, 0.0]), {}, "gen:2-1 falls"),
+        ("sim", _cost("piecewise", points=[[0, 0], [10, 50], [20, 60]]), {}, "gen:2-1 falls"),
         ("opf_series", _cost("piecewise", points=[[0, 0], [10, 50], [20, 60]]), {}, "gen:2-1 falls"),
         ("opf_series", _cost("polynomial", coefficients=[1.0, 0.0, 0.0, 0.0]), {}, "degree 3"),
         ("uc", lambda d: d["generators"][1]["op"].update(cost=None), {}, "missing on gen:2-1"),
@@ -340,6 +340,8 @@ def julia(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
 
 
 def _real(state: Any, routine: str, **options: Any) -> dict[str, Any]:
+    if routine in ("uc", "sim"):
+        options = {"units_before": "all_off", **options}
     return run_routine("sienna", state, {"routine": routine, "options": options})
 
 
@@ -401,6 +403,77 @@ def test_commitment_by_hand(julia: Any) -> None:
     assert on == {"gen:1-1": [False, True, True, False], "gen:2-1": [True, False, False, True],
                   "gen:2-2": [False] * 4}
     assert _real(state, "uc", load_profile=[0.4, 5.0])["converged"] is False
+
+
+@pytest.mark.sienna
+def test_units_that_run_before_the_first_step(julia: Any) -> None:
+    """A runs at 100 MW in the case, so it serves 120 MW with no start for 1207 and stops, for 90,
+    where B serves 40 MW for 1203. With every unit off its start is 500 more. Where it can move
+    0.5 MW a minute it goes from 100 MW to 120 and 150, for 2700 and twice 7."""
+    text = STRAIGHT.replace("2 500 0 2 10 7", "2 500 90 2 10 7")
+    row = "  1  0  0  9999  -9999  1.0  100.0  1  200.0  50.0  0  0  0  0  0  0  0"
+    assert row in text
+    runs = row.replace("1  0  0", "1  100  0", 1)
+    free, tied = julia(text.replace(row, runs)), julia(text.replace(row, runs[:-1] + "0.5"))
+
+    def cost(state: Any, before: str, *profile: float) -> float:
+        answer = _real(state, "uc", units_before=before, load_profile=list(profile),
+                       network_model="copper_plate")
+        return float(answer["summary"]["cost_usd"])
+
+    assert cost(free, "as_in_case", 1.2, 0.4) == pytest.approx(1207 + 90 + 1203, abs=1e-3)
+    assert cost(free, "all_off", 1.2, 0.4) == pytest.approx(500 + 1207 + 90 + 1203, abs=1e-3)
+    assert cost(tied, "as_in_case", 1.2, 1.5) == pytest.approx(2714, abs=1e-3)
+    day = _real(free, "sim", load_profile=[1.2] * 96, units_before="as_in_case")
+    assert day["summary"]["day_ahead_cost_usd"] == pytest.approx(24 * 1207.0, abs=1e-2)
+
+
+@pytest.mark.sienna
+def test_a_commitment_on_curves_by_hand(julia: Any) -> None:
+    """HiGHS commits on straight costs only. With 0.02 P^2 on A the hours at 120 and 150 MW cost
+    1488 and 1950; where A pays 10 $/MWh to 100 MW and 20 past it, 100 on top, 1500 and 2100."""
+    profile = [0.4, 1.2, 1.5, 0.4]
+    curved = _real(julia(CURVED), "uc", load_profile=profile, network_model="copper_plate")
+    assert curved["summary"]["cost_usd"] == pytest.approx(2400 + 1488 + 1950 + 20 + 500, abs=1e-3)
+    assert any("in 10 straight pieces" in note for note in curved["notes"])
+    bent = _real(julia(BENT), "uc", load_profile=profile, network_model="copper_plate")
+    assert bent["summary"]["cost_usd"] == pytest.approx(2400 + 1500 + 2100 + 6 + 500, abs=1e-3)
+    assert not any("straight pieces" in note for note in bent["notes"])
+
+
+@pytest.mark.sienna
+def test_more_pieces_come_closer_to_the_least_cost(julia: Any) -> None:
+    """0.02 A = 0.03 B with A + B = 150: A 90, B 60, so 0.02 * 8100 + 0.03 * 3600 + 1500 = 1770."""
+    shared = CASE % "  2 0 0 3 0.02 10 0;\n  2 0 0 3 0.03 10 0;\n  2 0 0 3 0 1 0;"
+    state = julia(shared)
+    costs = [
+        _real(state, "uc", load_profile=[1.5], network_model="copper_plate", cost_pieces=n)[
+            "summary"]["cost_usd"]
+        for n in (2, 100)
+    ]
+    assert costs[1] == pytest.approx(1770.0, abs=0.1)
+    assert costs[0] > costs[1] + 1.0
+
+
+@pytest.mark.sienna
+def test_a_day_whose_quarters_leave_the_mean_of_their_hour(julia: Any) -> None:
+    """A costs 500 to start and B is dearer by 20 $/MWh: for an hour at 210 MW on average both
+    run, but for one at 195 A alone does, and its quarters at 210 MW are 10 MW short."""
+    profile = [1.95] * 92 + [2.1, 1.8, 2.1, 1.8]
+    text = STRAIGHT.replace("2 0 0 2 30 3", "2 9000 0 2 30 300")
+    answer = _real(julia(text), "sim", load_profile=profile)
+    assert answer["converged"] is True
+    assert answer["summary"]["unserved_mwh"] == pytest.approx(2 * 10.0 * 0.25, abs=1e-3)
+    assert any("5 MWh of load are not served" in note for note in answer["notes"])
+
+
+@pytest.mark.sienna
+def test_a_day_on_a_curve_by_hand(julia: Any) -> None:
+    profile = [0.4] * 4 + [1.2] * 4 + [1.5] * 4 + [0.4] * 76 + [0.0] * 8
+    answer = _real(julia(CURVED), "sim", load_profile=profile)
+    energy = 20 * 40 * 30.0 + 1488.0 + 1950.0
+    assert answer["summary"]["real_time_cost_usd"] == pytest.approx(energy, abs=1e-2)
+    assert answer["summary"]["day_ahead_cost_usd"] == pytest.approx(energy + 500 + 14 + 60, abs=1e-2)
 
 
 @pytest.mark.sienna

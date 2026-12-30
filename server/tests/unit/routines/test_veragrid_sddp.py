@@ -372,6 +372,18 @@ def test_a_horizon_that_repeats_pays_for_what_is_missing_at_the_end(ring: Any) -
     assert any("does not ask for the charge" in note for note in answer["notes"])
 
 
+def test_storage_stands_on_the_bus_of_a_unit(ring: Any, tmp_path: Path) -> None:
+    """VeraGrid refuses two voltage set points on one bus, and a battery comes with 1 pu."""
+    document = _document()
+    for unit in document["generators"]:
+        unit["v_set_pu"] = 1.04
+    bus = f"bus:{document['generators'][0]['bus']}"
+    held = _run(_state(tmp_path, document), [1.0, 0.7], storage=[{**STORE, "bus": bus}])
+    assert held["converged"], held["status"]
+    free = _run(ring, [1.0, 0.7], storage=[{**STORE, "bus": bus}])
+    assert held["summary"]["cost_usd"] == pytest.approx(free["summary"]["cost_usd"], rel=1e-6)
+
+
 def test_the_reliability_test_system_costs_what_pglib_publishes(tmp_path: Path) -> None:
     case = CASES / "pglib_opf_case24_ieee_rts.m"
     state = veragrid_runtime().make_state(None, "test", None)
@@ -380,9 +392,9 @@ def test_the_reliability_test_system_costs_what_pglib_publishes(tmp_path: Path) 
     answer = _run(state, [1.0, 1.0], storage=[store], tolerance_pct=0.01)
     assert answer["converged"], answer["status"]
     # PGLib-OPF's DC value is 6.1001e+04 $/h, and a store has nothing to do under a load that
-    # does not change. Four straight pieces a curve come out slightly above.
-    assert 2 * 61000.0 < answer["summary"]["cost_usd"] < 2 * 61000.0 * 1.005
-    assert any("four straight pieces" in note for note in answer["notes"])
+    # does not change. Straight pieces come out slightly above the curve.
+    assert 2 * 61000.0 < answer["summary"]["cost_usd"] < 2 * 61000.0 * 1.001
+    assert any("in 10 straight pieces" in note for note in answer["notes"])
 
 
 @pytest.mark.parametrize(

@@ -219,6 +219,7 @@ _CHOICE_NAMES = {
     "iec_min": "IEC 60909, smallest current",
     "power_flow": "From the voltages of the power flow",
     "copper_plate": "Copper plate (no network)",
+    "as_in_case": "As in the case",
     "no_limits": "DC without branch limits",
     "ac_polar": "AC, polar",
     "ac_rectangular": "AC, rectangular",
@@ -280,6 +281,12 @@ _PROFILE_OPTIONS = (
     Option("load_profile", "Load profile", "numbers", "pu", required=True, minimum=0.0,
            help="What every load is multiplied by at each step: 1 is the load of the case."),
     Option("step_min", "Step length", "number", "min", default=60.0, minimum=0.01),
+)
+_UNITS_BEFORE = Option(
+    "units_before", "Units before the first step", "choice", default="as_in_case",
+    choices=("as_in_case", "all_off"),
+    help="As in the case, a unit in service runs, at its output there, and pays no start-up to go "
+         "on. All off, every unit pays one when it comes on.",
 )
 # pandapower gives these studies to PowerModels, a Julia package.
 _PANDAPOWER_IN_JULIA = {"pandapower": "julia"}
@@ -460,6 +467,7 @@ ROUTINES: tuple[Routine, ...] = (
         options=(
             *_PROFILE_OPTIONS,
             Option("network_model", "Network model", "choice", default="dc", choices=("copper_plate", "dc")),
+            _UNITS_BEFORE,
         ),
         summary=(Column("cost_usd", "Cost", unit="$"), Column("unserved_mwh", "Load not served", unit="MWh")),
         tables=(Table("units", "Units", ("key", "step"), (
@@ -475,9 +483,11 @@ ROUTINES: tuple[Routine, ...] = (
                    help="96 values, one for each 15 minutes of the day."),
             Option("network_model", "Network model", "choice", default="copper_plate",
                    choices=("copper_plate", "dc", "ptdf")),
+            _UNITS_BEFORE,
         ),
         summary=(Column("day_ahead_cost_usd", "Day-ahead cost", unit="$"),
-                 Column("real_time_cost_usd", "Real-time cost", unit="$")),
+                 Column("real_time_cost_usd", "Real-time cost", unit="$"),
+                 Column("unserved_mwh", "Load not served", unit="MWh")),
         tables=(Table("commitment", "Day-ahead commitment", ("key", "hour"), (
             _key("Generator"), Column("hour", "Hour", unit="1"), Column("on", "On", "flag"),
             Column("p_mw", "Output", unit="MW"))),),
@@ -574,7 +584,7 @@ ROUTINES: tuple[Routine, ...] = (
             Option("kind", "What is added", "choice", default="generation", choices=("generation", "load")),
             Option("buses", "Buses", "keys", elements=("bus",),
                    help="Left out, every bus. Each is an optimization of its own, so name some in a large network."),
-            Option("together", "Add at all the buses together", "boolean", default=False,
+            Option("together", "Add at all the buses together", "flag", default=False,
                    help="Off, each bus is taken by itself with nothing added at the others."),
         ),
         tables=(Table("buses", "Capacity", ("key",), (
@@ -1221,6 +1231,17 @@ RATED_POWER_FACTOR = Option(
     typical=0.85,
 )
 
+
+def cost_pieces_option(default: int) -> Option:
+    """How finely a linear program follows a quadratic cost."""
+    return Option(
+        "cost_pieces", "Straight pieces for each quadratic cost", "integer", default=default,
+        minimum=1, maximum=1000,
+        help="Where the solver is a linear one, a quadratic cost counts as so many of one width. "
+        "More come closer to the least cost and take longer.",
+    )
+
+
 #: What only one engine can be asked in a study, beside the options every engine of it takes.
 STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
     ("pandapower", "unbalanced_fault"): (
@@ -1290,6 +1311,7 @@ STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
                help="Off, it starts from the power flow of the case."),
     ),
     ("veragrid", "opf_series"): (
+        cost_pieces_option(100),
         Option("ramps", "Hold the ramp limits", "flag", default=False,
                help="Of the units, between the steps. For the DC network."),
         Option("losses", "Approximate the losses", "flag", default=False,
@@ -1300,7 +1322,10 @@ STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
         Option("max_iterations", "Most iterations", "integer", default=200, minimum=1, maximum=10000,
                help="For the AC network."),
     ),
+    ("sienna", "uc"): (cost_pieces_option(10),),
+    ("sienna", "sim"): (cost_pieces_option(10),),
     ("veragrid", "uc"): (
+        cost_pieces_option(10),
         Option("reserve_pct", "Spinning reserve", "number", "%", default=0.0, minimum=0.0,
                help="Of the load of a step, held by the running units below their limits."),
         Option("losses", "With losses", "flag", default=False,
@@ -1317,6 +1342,7 @@ STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
                default=False),
     ),
     ("veragrid", "sddp"): (
+        cost_pieces_option(10),
         Option("scenarios", "Scenarios", "rows",
                help="What the load can turn out to be in a stage. Left out, it is the profile.",
                columns=(Cell("name", "Name", "text"),

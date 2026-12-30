@@ -95,7 +95,7 @@ end
 # `_cost_coefficients` reads it. Taken before an operation changes the copy's
 # cost data, so the recomputed costs use the file's own numbers.
 function _costs_by_name(sys)
-    out = Dict{String, Union{Nothing, NTuple{3, Float64}}}()
+    out = Dict{String, Union{Nothing, NTuple{3, Float64}, Vector{NTuple{2, Float64}}}}()
     for g in PSY.get_components(PSY.ThermalStandard, sys)
         coefficients = _cost_coefficients(g)
         out[PSY.get_name(g)] = coefficients === nothing ? nothing : Float64.(coefficients)
@@ -130,6 +130,51 @@ function _fixed_cost_per_step!(sys, step_h::Float64)
         PSY.set_fixed!(cost, c0 * step_h)
     end
     return nothing
+end
+
+# Give the units of `curves_json` their cost as straight pieces, which is all HiGHS takes
+# beside on/off variables. Each row has the unit's name and its points (MW, \$/h) from its
+# least to its largest output, the constant term in them: PowerSimulations weighs the points
+# by variables that add up to the unit's on/off variable, so the constant counts while it
+# is on and `fixed` is left at 0. A row that is `piecewise` is the unit's own cost, which
+# takes the place of its coefficients in `costs`; the others are cut from a quadratic, and
+# their cost is still counted on the curve itself.
+function _costs_in_pieces!(sys, costs, curves_json::AbstractString)
+    curves = JSON3.read(curves_json)
+    curves === nothing && return nothing
+    units = Dict(PSY.get_name(g) => g for g in PSY.get_components(PSY.ThermalStandard, sys))
+    for row in curves
+        g = get(units, String(row.name), nothing)
+        g === nothing && continue
+        points = [(Float64(p[1]), Float64(p[2])) for p in row.points]
+        cost = PSY.get_operation_cost(g)
+        PSY.set_variable!(
+            cost,
+            PSY.CostCurve(
+                PSY.InputOutputCurve(PSY.PiecewiseLinearData(points)),
+                PSY.UnitSystem.NATURAL_UNITS,
+                PSY.get_vom_cost(PSY.get_variable(cost)),
+            ),
+        )
+        PSY.set_fixed!(cost, 0.0)
+        row.piecewise && (costs[PSY.get_name(g)] = points)
+    end
+    return nothing
+end
+
+# The energy cost of one output in \$/h and the constant term, of a unit's coefficients
+# (a, b, c0) or of its own points. The constant of points is where their first piece
+# meets 0 MW, and none where that is below 0, as PowerSystems splits them.
+_constant_term(c::NTuple{3, Float64}) = c[3]
+_energy_cost(c::NTuple{3, Float64}, p::Float64) = c[1] * p^2 + c[2] * p
+function _constant_term(points::Vector{NTuple{2, Float64}})
+    (p1, c1), (p2, c2) = points[1], points[2]
+    return max(0.0, c1 - (c2 - c1) / (p2 - p1) * p1)
+end
+function _energy_cost(points::Vector{NTuple{2, Float64}}, p::Float64)
+    lines = zip(points[1:(end - 1)], points[2:end])
+    whole = maximum(c1 + (c2 - c1) / (p2 - p1) * (p - p1) for ((p1, c1), (p2, c2)) in lines)
+    return whole - _constant_term(points)
 end
 
 # A fresh folder for one PowerSimulations build, inside the session's scratch
@@ -722,16 +767,23 @@ end
 # horizon.
 const UC_BAD_SERIES = "the series block must give one positive finite factor per period"
 
-# Set every generator's initial state to off: MATPOWER carries no commitment
-# state, and the unit's rule is that a generator on in the first period pays
-# its start-up.
-function _initial_state_off!(sys)
-    for g in PSY.get_components(PSY.ThermalStandard, sys)
-        PSY.set_status!(g, false)
-        PSY.set_active_power!(g, 0.0)
-        PSY.set_time_at_status!(g, 10000.0)
+# Set what every generator does before the first period, and answer the names of those that
+# run. `before_json` has a row (`name`, `p_mw`) for each that does; the others are off, and a
+# generator that is off pays its start-up when it comes on. Each has been in its state for so
+# long that no minimum time holds it there.
+function _initial_state!(sys, before_json::AbstractString)
+    rows = JSON3.read(before_json)
+    output = rows === nothing ? Dict{String, Float64}() :
+        Dict(String(row.name) => Float64(row.p_mw) for row in rows)
+    PSY.with_units_base(sys, PSY.UnitSystem.NATURAL_UNITS) do
+        for g in PSY.get_components(PSY.ThermalStandard, sys)
+            p_mw = get(output, PSY.get_name(g), nothing)
+            PSY.set_status!(g, p_mw !== nothing)
+            PSY.set_active_power!(g, something(p_mw, 0.0))
+            PSY.set_time_at_status!(g, 10000.0)
+        end
     end
-    return nothing
+    return Set(keys(output))
 end
 
 # Apply the per-generator overrides: a JSON object keyed by component name,
@@ -772,18 +824,21 @@ end
 # The cost of one generator over the horizon, split into energy (the
 # quadratic and linear terms at the dispatched MW, times the step length in
 # hours: the curve is in $/h), start-up (one start per period the generator
-# comes on, the initial state being off, at the copy's start-up cost) and
-# fixed (the constant term c0, in $/h, per committed step times the step
+# comes on, at the copy's start-up cost, and `before` says whether it ran before the
+# first), shut-down (the same for a period it goes off) and fixed (the constant term c0, in $/h, per committed step times the step
 # length). `coefficients` is the file's (a, b, c0), taken before the copy's
 # cost data was changed.
-function _commitment_cost_parts(g, coefficients, on::Vector{Float64}, p_mw::Vector{Float64}, step_h::Float64)
-    coefficients === nothing && return (energy = 0.0, startup = 0.0, fixed = 0.0)
-    a, b, c0 = coefficients
-    energy = step_h * sum((a * p^2 + b * p for p in p_mw); init = 0.0)
-    fixed = c0 * step_h * count(==(1.0), on)
-    starts = count(t -> on[t] == 1.0 && (t == 1 || on[t - 1] == 0.0), 1:length(on))
-    startup = Float64(PSY.get_start_up(PSY.get_operation_cost(g))) * starts
-    return (energy = energy, startup = startup, fixed = fixed)
+function _commitment_cost_parts(g, coefficients, on::Vector{Float64}, p_mw::Vector{Float64}, step_h::Float64, before::Bool)
+    coefficients === nothing &&
+        return (energy = 0.0, startup = 0.0, shutdown = 0.0, fixed = 0.0)
+    running = (p for (p, state) in zip(p_mw, on) if state == 1.0)
+    energy = step_h * sum((_energy_cost(coefficients, p) for p in running); init = 0.0)
+    fixed = _constant_term(coefficients) * step_h * count(==(1.0), on)
+    was = [before ? 1.0 : 0.0; on[1:(end - 1)]]
+    cost = PSY.get_operation_cost(g)
+    startup = Float64(PSY.get_start_up(cost)) * count(on .> was)
+    shutdown = Float64(PSY.get_shut_down(cost)) * count(on .< was)
+    return (energy = energy, startup = startup, shutdown = shutdown, fixed = fixed)
 end
 
 """
@@ -795,22 +850,26 @@ a MIP gap of 1e-9, on a deep copy of the system. `series_json` is a JSON
 array of one positive factor per period; the Python side lists every load of
 the case with those factors in the series payload. `overrides_json` is a
 JSON object of per-generator additions (start-up cost, minimum up and down
-times, must-run) keyed by component name. `ops_json` carries the case facts'
+times, must-run) keyed by component name. `curves_json` is the cost of the units whose own is
+not one straight line, in pieces (`_costs_in_pieces!`). `ops_json` carries the case facts'
 operations rows (`generator_ops`, one per mpc.gen row), whose ramp rate is
 set on the copy (`_ramps_as_published!`), so the commitment enforces the
 ramp the `op` block publishes. The start-up cost is the gencost row's
 STARTUP column, which PowerSystems carries into
-ThermalGenerationCost.start_up, unless an override replaces it. Every
-generator starts off, so one committed in the first period pays a start-up.
+ThermalGenerationCost.start_up, unless an override replaces it. The generators that
+run before the first period are those of `before_json` (`_initial_state!`); any other
+that is committed in the first period pays a start-up.
 
 The answer lists, per period, each generator's on/off and MW, the cost split
 into energy (the quadratic and linear terms times the step length), start-up
-and fixed (the gencost constant term c0, in \$/h, per committed step times
+shut-down and fixed (the gencost constant term c0, in \$/h, per committed step times
 the step length), and every slack variable past 1e-6 MW. `objective` is the
 solver's: the constant term is put on the copy as c0 times the step length
 per committed step (`_fixed_cost_per_step!`), so it equals `objective_check`
 to solver tolerance, except that PowerSimulations leaves the constant term of
-a must-run unit out of its objective, which `objective_check` keeps. The
+a must-run unit out of its objective, which `objective_check` keeps, and that
+a quadratic cost given in pieces is counted on the pieces there and on the
+curve in `objective_check`. The
 build's folder under the session's scratch folder is removed before the
 answer is returned.
 """
@@ -822,12 +881,14 @@ function uc_json(
     series_json::AbstractString,
     overrides_json::AbstractString,
     ops_json::AbstractString = "null",
+    curves_json::AbstractString = "null",
+    before_json::AbstractString = "null",
 )::String
     network = _network_model(network_model)
     return _in_run_dir(s, "uc") do dir
         _uc_json(
             s, dir, network, network_model, horizon_h, resolution_min,
-            series_json, overrides_json, ops_json,
+            series_json, overrides_json, ops_json, curves_json, before_json,
         )
     end
 end
@@ -842,6 +903,8 @@ function _uc_json(
     series_json::AbstractString,
     overrides_json::AbstractString,
     ops_json::AbstractString,
+    curves_json::AbstractString,
+    before_json::AbstractString,
 )::String
     sys = deepcopy(s.sys)
     base_mva = PSY.get_base_power(sys)
@@ -859,7 +922,7 @@ function _uc_json(
         ))
     end
 
-    has_cost = any(
+    has_cost = JSON3.read(curves_json) !== nothing || any(
         g -> _cost_coefficients(g) !== nothing,
         PSY.get_components(PSY.ThermalStandard, sys),
     )
@@ -867,14 +930,13 @@ function _uc_json(
 
     _costs_in_natural_units!(sys)
     _fixed_cost_per_step!(sys, step_h)
+    _costs_in_pieces!(sys, costs, curves_json)
 
     # The ramp the op block publishes, in MW per minute; no limit where it
     # publishes none.
     _ramps_as_published!(sys, JSON3.read(ops_json))
 
-    # Every generator starts off, so one committed in the first period pays
-    # its start-up (MATPOWER carries no commitment state).
-    _initial_state_off!(sys)
+    running_before = _initial_state!(sys, before_json)
 
     missed = _apply_uc_overrides!(sys, overrides_json)
     isempty(missed) || throw(ArgumentError("no generator named " * join(missed, ", ")))
@@ -969,15 +1031,17 @@ function _uc_json(
     generators = Any[]
     cost_energy = 0.0
     cost_startup = 0.0
+    cost_shutdown = 0.0
     cost_fixed = 0.0
     for g in PSY.get_components(PSY.ThermalStandard, sys)
         name = PSY.get_name(g)
         bus = PSY.get_number(PSY.get_bus(g))
         on = [get(on_of, (name, periods[t]), 0.0) for t in 1:n]
         p_mw = [get(p_of, (name, periods[t]), 0.0) for t in 1:n]
-        parts = _commitment_cost_parts(g, get(costs, name, nothing), on, p_mw, step_h)
+        parts = _commitment_cost_parts(g, get(costs, name, nothing), on, p_mw, step_h, name in running_before)
         cost_energy += parts.energy
         cost_startup += parts.startup
+        cost_shutdown += parts.shutdown
         cost_fixed += parts.fixed
         push!(generators, (
             name = name,
@@ -987,6 +1051,7 @@ function _uc_json(
             p_mw = p_mw,
             energy = parts.energy,
             startup = parts.startup,
+            shutdown = parts.shutdown,
             fixed = parts.fixed,
         ))
     end
@@ -1038,7 +1103,7 @@ function _uc_json(
         end
     end
 
-    cost_total = cost_energy + cost_startup + cost_fixed
+    cost_total = cost_energy + cost_startup + cost_shutdown + cost_fixed
     return TS._to_json((
         status = "completed",
         network_model = String(network_model),
@@ -1051,6 +1116,7 @@ function _uc_json(
         cost = (
             energy = cost_energy,
             startup = cost_startup,
+            shutdown = cost_shutdown,
             fixed = cost_fixed,
             total = cost_total,
         ),
@@ -1091,7 +1157,11 @@ function apply_series!(sys, payload_json::AbstractString)
         end
         load === nothing && throw(ErrorException("series profile references $(name), which no load of the case has"))
         
-        data = PSY.TimeSeries.TimeArray(t0 .+ resolution .* (0:steps-1), factors)
+        # The resolution is read off two stamps, so a profile of one step is given a
+        # second one like it, which no model reads.
+        steps == 1 && push!(factors, factors[1])
+        stamps = t0 .+ resolution .* (0:(length(factors) - 1))
+        data = PSY.TimeSeries.TimeArray(stamps, factors)
         ts = PSY.SingleTimeSeries(;
             name = "max_active_power",
             data = data,
@@ -1116,19 +1186,19 @@ const BAD_PROFILE = "load_profile must hold 96 numbers, one per 15-minute step o
 # the file's own coefficients, as uc_json's objective_check is
 # (`_commitment_cost_parts`): the quadratic and linear terms at the dispatched
 # MW times the step length, the constant term c0 per committed step times the
-# step length, and one start-up per period the generator comes on (the
-# initial state being off). `on` is the commitment per stage step (nothing
+# step length, and the start-ups and shut-downs, from what `before` says it did
+# before the day. `on` is the commitment per stage step (nothing
 # for the real-time stage, whose cost has no start-up or fixed part: the
 # commitment is the day-ahead stage's), `p_mw` the dispatch per step,
 # `step_h` the step length in hours, `coefficients` the file's (a, b, c0).
-function _stage_cost(g, coefficients, on, p_mw::Vector{Float64}, step_h::Float64)
+function _stage_cost(g, coefficients, on, p_mw::Vector{Float64}, step_h::Float64, before::Bool)
     coefficients === nothing && return 0.0
     if on === nothing
-        a, b, _ = coefficients
-        return step_h * sum((a * p^2 + b * p for p in p_mw); init = 0.0)
+        # A unit that is off has no output, and one of its own points costs nothing there.
+        return step_h * sum((_energy_cost(coefficients, p) for p in p_mw if p != 0.0); init = 0.0)
     end
-    parts = _commitment_cost_parts(g, coefficients, on, p_mw, step_h)
-    return parts.energy + parts.fixed + parts.startup
+    parts = _commitment_cost_parts(g, coefficients, on, p_mw, step_h, before)
+    return parts.energy + parts.fixed + parts.startup + parts.shutdown
 end
 
 """
@@ -1172,6 +1242,8 @@ function sim_json(
     load_profile::AbstractVector,
     network_model::AbstractString = "copper_plate",
     ops_json::AbstractString = "null",
+    curves_json::AbstractString = "null",
+    before_json::AbstractString = "null",
 )::String
     # From Python the profile arrives as a PyList; the numbers are copied out.
     load_profile = Float64[Float64(v) for v in load_profile]
@@ -1183,7 +1255,7 @@ function sim_json(
     )
     network = _network_model(network_model)
     return _in_run_dir(s, "sim") do out_dir
-        _sim_json(s, out_dir, load_profile, network, network_model, ops_json)
+        _sim_json(s, out_dir, load_profile, network, network_model, ops_json, curves_json, before_json)
     end
 end
 
@@ -1194,12 +1266,14 @@ function _sim_json(
     network,
     network_model::AbstractString,
     ops_json::AbstractString,
+    curves_json::AbstractString,
+    before_json::AbstractString,
 )::String
     sys = deepcopy(s.sys)
     base_mva = PSY.get_base_power(sys)
     costs = _costs_by_name(sys)
 
-    has_cost = any(
+    has_cost = JSON3.read(curves_json) !== nothing || any(
         g -> _cost_coefficients(g) !== nothing,
         PSY.get_components(PSY.ThermalStandard, sys),
     )
@@ -1209,14 +1283,13 @@ function _sim_json(
     # The day-ahead stage commits by the hour; the real-time stage has no
     # commitment variable and so no constant term.
     _fixed_cost_per_step!(sys, 1.0)
+    _costs_in_pieces!(sys, costs, curves_json)
 
     # The ramp the op block publishes, in MW per minute; no limit where it
     # publishes none.
     _ramps_as_published!(sys, JSON3.read(ops_json))
 
-    # Every generator starts off, so one committed in the first hour pays a
-    # start-up (MATPOWER carries no commitment state).
-    _initial_state_off!(sys)
+    running_before = _initial_state!(sys, before_json)
 
     # The load profile as two time series of every load, one per stage, as
     # PowerSimulations' own two-stage test sets them up: the day-ahead
@@ -1264,7 +1337,12 @@ function _sim_json(
         # StandardLoad, which would otherwise be left out of the balance.
         PSI.set_device_model!(template_uc, PSY.StandardLoad, PSI.StaticPowerLoad)
 
-        template_rt = PSI.template_economic_dispatch(; network = PSI.NetworkModel(network))
+        # The units that are on follow the mean load of their hour, and a quarter-hour can ask
+        # for more than they give, or less than they can go down to. What is missing or too
+        # much then stands in the slack variables of the balance, at a price above any unit's.
+        template_rt = PSI.template_economic_dispatch(;
+            network = PSI.NetworkModel(network; use_slacks = true),
+        )
         PSI.get_network_model(template_rt) isa PSI.NetworkModel{network} || throw(
             ErrorException("economic dispatch was built without the $(network_model) network model"),
         )
@@ -1450,8 +1528,8 @@ function _sim_json(
         p_day = get(p_da, name, zeros(24))
         p_quarter = get(p_rt, name, zeros(96))
         coefficients = get(costs, name, nothing)
-        cost_da += _stage_cost(g, coefficients, on, p_day, 1.0)
-        cost_rt += _stage_cost(g, coefficients, nothing, p_quarter, 0.25)
+        cost_da += _stage_cost(g, coefficients, on, p_day, 1.0, name in running_before)
+        cost_rt += _stage_cost(g, coefficients, nothing, p_quarter, 0.25, false)
         push!(commitment, (name = name, bus = bus, id = id, on = on))
         push!(dispatch_da, (name = name, bus = bus, id = id, p_mw = p_day))
         push!(dispatch_rt, (name = name, bus = bus, id = id, p_mw = p_quarter))

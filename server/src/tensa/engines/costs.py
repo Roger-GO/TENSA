@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 
 from tensa.core.errors import ElementValidationError
@@ -77,4 +78,49 @@ def convex_polynomial(generator: GeneratorRecord) -> tuple[float, float, float]:
     return c2, c1, c0
 
 
-__all__ = ["convex_polynomial", "convex_segments", "cost_at", "dispatch_cost"]
+def running_before(generator: GeneratorRecord) -> bool:
+    """Whether a unit runs before the first step; one in service does unless the case says so."""
+    return generator.in_service and (
+        generator.op is None or generator.op.initial_status != "off"
+    )
+
+
+def output_before(generator: GeneratorRecord) -> float:
+    """What a unit that runs before the first step gives then, in MW, within its limits."""
+    op = generator.op
+    first = op.initial_p_mw if op is not None and op.initial_p_mw is not None else generator.p_mw
+    low = min(op.p_min_mw or 0.0, 0.0) if op is not None else 0.0
+    high = op.p_max_mw if op is not None and op.p_max_mw is not None else math.inf
+    return min(max(first or 0.0, low), high)
+
+
+def curve_in_pieces(generator: GeneratorRecord, pieces: int) -> list[list[float]] | None:
+    """The cost as points (MW, $/h) over the unit's range, or None for one straight line.
+
+    A quadratic is cut into ``pieces`` of one width between the least and the largest output;
+    a piecewise linear cost keeps its own points and goes on past its ends to the limits.
+    """
+    op = generator.op
+    if op is None or op.cost is None or op.p_min_mw is None or op.p_max_mw is None:
+        return None
+    low = op.p_min_mw
+    high = max(op.p_max_mw, low + 1.0)  # a fixed output is still a stretch of the curve
+    if op.cost.kind == "piecewise":
+        convex_segments(generator)
+        at = [low, *(p for p, _ in op.cost.points or [] if low < p < high), high]
+    elif convex_polynomial(generator)[0] == 0.0:
+        return None
+    else:
+        at = [low + (high - low) * place / pieces for place in range(pieces + 1)]
+    return [[p_mw, cost_at(op.cost, p_mw)] for p_mw in at]
+
+
+__all__ = [
+    "convex_polynomial",
+    "convex_segments",
+    "cost_at",
+    "curve_in_pieces",
+    "dispatch_cost",
+    "output_before",
+    "running_before",
+]

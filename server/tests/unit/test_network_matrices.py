@@ -15,7 +15,7 @@ from tensa.api.routes.analyses import _checked, _engine_out
 from tensa.api.schemas.analyses import AnalysisRunRequest
 from tensa.core.errors import ElementValidationError
 from tensa.engines.analyses import analysis
-from tensa.engines.case_doc import CaseDocument, validate_case_document
+from tensa.engines.case_doc import BusRecord, CaseDocument, validate_case_document
 from tensa.engines.compare import ComparisonInput, compare_documents
 from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.matrix_answer import KINDS, check_size, kinds_of
@@ -278,11 +278,12 @@ def test_a_matrix_too_large_for_an_answer(monkeypatch: pytest.MonkeyPatch) -> No
 
 def test_a_run_is_refused_before_it_starts_and_the_listing_says_why() -> None:
     item = analysis("matrices")
-    listed = {engine: _engine_out(item, engine).choices["kind"] for engine in item.engines}
+    bare = CaseDocument(name="bare", buses=[BusRecord(key="bus:1", number=1, type="ref")])
+    listed = {engine: _engine_out(item, engine, bare).choices["kind"] for engine in item.engines}
     assert listed["sienna"] == ["ptdf", "lodf", "ybus", "incidence"]
     assert "otdf" in listed["pandapower"] and "otdf" not in listed["veragrid"]
     assert "adjacency" in listed["veragrid"] and "adjacency" not in listed["pandapower"]
-    assert _engine_out(analysis("dcpf"), "sienna").choices == {}
+    assert _engine_out(analysis("dcpf"), "sienna", bare).choices == {}
     for engine, kinds in listed.items():
         for kind in KINDS:
             body = AnalysisRunRequest(routine="matrices", engines=[engine], options={"kind": kind})

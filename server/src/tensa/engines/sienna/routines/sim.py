@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import Answer
-from tensa.engines.sienna.operations import attempt, case_document, check_case, every_unit, said
+from tensa.engines.sienna.operations import (
+    attempt,
+    case_document,
+    check_case,
+    every_unit,
+    pieces_note,
+    said,
+)
 from tensa.engines.sienna.sim import PROFILE_STEPS, SimResult, SimStageResult
 
 
@@ -26,7 +34,8 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     if not any(profile):
         raise ElementValidationError("load_profile is all zero; the day has no load to serve")
     document = case_document(state)
-    notes = check_case(document, network_model, commits=True)
+    pieces = int(options["cost_pieces"])
+    notes = check_case(document, network_model, commits=True) + pieces_note(document, pieces)
     network = {
         "copper_plate": "without a network",
         "dc": "on the DC network",
@@ -37,7 +46,12 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         f"minutes the units that are on, both {network} and solved by HiGHS."
     )
     result, why_not = attempt(
-        lambda: state.run_sim(load_profile=profile, network_model=network_model)
+        lambda: state.run_sim(
+            load_profile=profile,
+            network_model=network_model,
+            cost_pieces=pieces,
+            units_before=options["units_before"],
+        )
     )
     if result is None:
         return Answer(
@@ -62,24 +76,30 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         if name is not None:
             lines[record.key] = real_time.dispatch[name].values
     notes += [
-        "Every unit starts the day off. The day-ahead load of an hour is the mean of its four "
-        "quarters.",
+        "The day-ahead load of an hour is the mean of its four quarters.",
         "The day-ahead cost has the start-ups and the constant term of the cost curves; the "
         "real-time cost is that of the energy alone.",
         *said(result.notes),
     ]
-    if result.slacks:
-        notes.append(
-            "The solution breaks a limit of the case: PowerSimulations answers "
-            f"{len(result.slacks)} slack variables that are not zero."
-        )
     hours = real_time.resolution_minutes / 60.0
+    short, over = (
+        math.fsum(row["value"] for row in result.slacks if way in str(row["variable"])) * hours
+        for way in ("BalanceSlackUp", "BalanceSlackDown")
+    )
+    if short or over:
+        notes.append(
+            f"In real time {short:.4g} MWh of load are not served and {over:.4g} MWh are generated "
+            "beyond the load: the units that are on were chosen for the mean load of their hour, "
+            "and a quarter-hour asks for more than they give or less than they can go down to. "
+            "The real-time cost does not have these in it."
+        )
     return Answer(
         method=method,
         status="solved",
         summary={
             "day_ahead_cost_usd": day_ahead.objective,
             "real_time_cost_usd": real_time.objective,
+            "unserved_mwh": short,
         },
         tables={"commitment": rows},
         curves={"real_time": {"x": [k * hours for k in range(real_time.steps)], "lines": lines}},

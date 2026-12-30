@@ -21,16 +21,13 @@ import numpy as np
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument, GeneratorRecord
+from tensa.engines.costs import output_before, running_before
+from tensa.engines.veragrid.cost_pieces import cost_pieces
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.static import _positions, _put_costs
 
 # In MW, how far from its start a unit can be and still count as there.
 _START_MW = 1.0e-3
-
-PIECES_NOTE = (
-    "VeraGrid takes a quadratic cost in four straight pieces, so its dispatch can cost slightly "
-    "more than the least there is. The cost given here is by the curves themselves."
-)
 
 
 def priced_units(document: CaseDocument, keys: KeyMap, what: str) -> dict[str, GeneratorRecord]:
@@ -93,11 +90,6 @@ def ramps(record: GeneratorRecord) -> tuple[float | None, float | None]:
     return (60.0 * up if up else None), (60.0 * down if down else None)
 
 
-def running_at_start(record: GeneratorRecord) -> bool:
-    """Whether a unit runs before the first step; one in service does unless the case says so."""
-    return record.op is None or record.op.initial_status != "off"
-
-
 @dataclass(frozen=True)
 class Series:
     """The solved steps: a row for each, a column for each unit, load or branch of the grid."""
@@ -120,6 +112,7 @@ def solve_series(
     step_h: float,
     *,
     commitment: bool,
+    pieces: int,
     copper_plate: bool = False,
     ramp_limits: bool = True,
     reserve_pct: float = 0.0,
@@ -151,11 +144,10 @@ def solve_series(
         unit.shutdown_cost = (op.cost.shutdown_usd or 0.0) / step_h / base
         unit.min_time_up, unit.min_time_down = op.min_up_h or 0.0, op.min_down_h or 0.0
         unit.ramp_up, unit.ramp_down = (limit or 0.0 for limit in ramps(record))
-        if commitment and not running_at_start(record):
+        if commitment and not running_before(record):
             starts[key] = 0.0
             continue
-        first = op.initial_p_mw if op.initial_p_mw is not None else (record.p_mw or 0.0)
-        starts[key] = min(max(first, min(op.p_min_mw, 0.0)), op.p_max_mw)
+        starts[key] = output_before(record)
         before[unit.bus] = before.get(unit.bus, 0.0) + starts[key]
 
     own_loads = list(keys.loads.values())
@@ -188,7 +180,7 @@ def solve_series(
         unit = keys.generators[key]
         unit.P_prof = np.array([starts[key]] + [0.0] * steps)
         unit.enabled_dispatch_prof = np.array([False] + [True] * steps)
-        if commitment and not running_at_start(record):
+        if commitment and not running_before(record):
             unit.active_prof = np.array([False] + [True] * steps)
     if whole is not None:
         whole.spinning_reserve_requirement_prof = np.maximum(demand, 0.0) * reserve_pct / 100.0
@@ -209,7 +201,8 @@ def solve_series(
         ),
         time_indices=np.arange(steps + 1),
     )
-    driver.run()
+    with cost_pieces(pieces):
+        driver.run()
     result = driver.results
     if not bool(np.all(result.converged)):
         return None
@@ -274,12 +267,10 @@ def _one_area(grid: Any) -> Any:
 
 
 __all__ = [
-    "PIECES_NOTE",
     "Series",
     "cost_usd_h",
     "note_missing",
     "priced_units",
     "ramps",
-    "running_at_start",
     "solve_series",
 ]

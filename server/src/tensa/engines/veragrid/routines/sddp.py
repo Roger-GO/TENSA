@@ -16,6 +16,7 @@ import numpy as np
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.routines import Answer
+from tensa.engines.veragrid.cost_pieces import cost_pieces
 from tensa.engines.veragrid.grid import _logger_sentences
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.static import _OPF_SLACK_MW, OVERLOAD_TIMES, _positions, _put_costs
@@ -139,6 +140,11 @@ def _put_horizon(grid: Any, keys: KeyMap, options: dict[str, Any], document: Cas
         battery.min_soc, battery.max_soc = 0.0, 1.0
         battery.charge_efficiency = battery.discharge_efficiency = share
         battery.Cost = battery.Cost0 = 0.0
+        # VeraGrid refuses a grid with two set points for the voltage of one bus.
+        bus = keys.buses[row["bus"]]
+        held = [unit.Vset for unit in keys.generators.values() if (unit.control_bus or unit.bus) is bus]
+        if held:
+            battery.Vset = held[0]
         grid.add_battery(keys.buses[row["bus"]], battery)
 
     steps = len(options["load_profile"])
@@ -220,7 +226,7 @@ def _put_limits(
 
 
 def _put_unit_costs(
-    grid: Any, keys: KeyMap, document: CaseDocument, notes: list[str]
+    grid: Any, keys: KeyMap, document: CaseDocument, notes: list[str], pieces: int
 ) -> bool:
     """Give the units their costs, and say whether any is quadratic."""
     quadratic = _put_costs(document, keys)
@@ -229,7 +235,7 @@ def _put_unit_costs(
         unit.Cost0 = float(unit.Cost0) / float(grid.Sbase)
     if quadratic:
         notes.append(
-            "VeraGrid takes a quadratic cost in four straight pieces over the output from 0 to "
+            f"VeraGrid takes a quadratic cost in {pieces} straight pieces over the output from 0 to "
             "the largest, so the costs here are slightly above those of the curves."
         )
         odd = [
@@ -323,7 +329,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     held = options["network"] == "dc"
     method = _METHOD.format(network="DC network" if held else "network without limits")
     notes: list[str] = list(state.notes)
-    quadratic = _put_unit_costs(grid, keys, document, notes)
+    quadratic = _put_unit_costs(grid, keys, document, notes, options["cost_pieces"])
     _put_limits(
         keys,
         notes,
@@ -343,7 +349,8 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         options=_options(options, quadratic=quadratic, stages=stages),
         time_indices=steps,
     )
-    driver.run()
+    with cost_pieces(options["cost_pieces"]):
+        driver.run()
     results = driver.results
     notes += _logger_sentences(driver.logger, "warning")
     errors = _logger_sentences(driver.logger, "error")

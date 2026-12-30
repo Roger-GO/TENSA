@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import math
 from types import SimpleNamespace
+from typing import get_args
 
 import pytest
 
@@ -19,6 +20,20 @@ from tensa.api.analysis_runs import (
 from tensa.core.errors import ElementValidationError
 from tensa.core.pflow_options import METHODS
 from tensa.engines.analyses import ANALYSES, ENGINE_OPTIONS
+from tensa.engines.routines import ROUTINES, OptionKind
+
+
+def test_every_field_is_of_a_kind_the_form_draws() -> None:
+    """A kind the page does not know gets a text box, which no value but text passes."""
+    options = [
+        *(option for routine in ROUTINES for option in routine.options),
+        *(option for item in ANALYSES for option in item.options),
+        *(option for given in ENGINE_OPTIONS.values() for option in given),
+    ]
+    assert {option.kind for option in options} <= set(get_args(OptionKind))
+    assert all(option.choices for option in options if option.kind == "choice")
+    flags = [option for option in options if option.kind == "flag"]
+    assert all(isinstance(option.default, bool) for option in flags)
 
 
 def test_every_non_study_table_row_has_an_operation() -> None:

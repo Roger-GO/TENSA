@@ -76,7 +76,7 @@ def _handle_run_opf(state: VeraGridState, args: dict[str, Any]) -> Any:
         v_max_pu=args.get("v_max_pu"),
         **{
             name: args[name]
-            for name in ("quadratic_costs", "losses", "tolerance", "max_iterations")
+            for name in ("quadratic_costs", "cost_pieces", "losses", "tolerance", "max_iterations")
             if args.get(name) is not None
         },
     )

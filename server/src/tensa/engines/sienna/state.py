@@ -61,6 +61,7 @@ from tensa.core.session_dirs import SESSIONS_DIRNAME, write_owner_marker
 from tensa.core.wrapper.results import PflowResult, TopologySnapshot
 from tensa.core.wrapper.ybus import MAX_YBUS_ENTRIES
 from tensa.engines.case_facts import corrections_document, read_case_facts
+from tensa.engines.costs import curve_in_pieces, output_before, running_before
 from tensa.engines.identity import _matpower_rows, read_identity
 from tensa.engines.keys import KeyBook, KeyEntry
 from tensa.engines.matrix_answer import kinds_of
@@ -1220,6 +1221,33 @@ class SiennaState:
 
     # ---- run_uc ---------------------------------------------------------------
 
+    def _curves(self, pieces: int) -> dict[str, Any]:
+        """The ``curves`` of a commitment for the bridge, where a unit's cost is not straight."""
+        found = []
+        for unit in build_case_document(*self.case_document_parts()).generators:
+            entry = self._key_book.entry_of(unit.key)
+            points = curve_in_pieces(unit, pieces) if unit.in_service else None
+            if points is None or entry is None:
+                continue
+            own = unit.op is not None and unit.op.cost is not None and unit.op.cost.kind == "piecewise"
+            found.append({"name": str(entry.idx), "points": points, "piecewise": own})
+        return {"curves": found} if found else {}
+
+    def _before(self, units_before: str) -> dict[str, Any]:
+        """The ``before`` of a commitment for the bridge: what runs before the first period.
+
+        ``as_in_case`` is the state the case gives: a unit in service runs, at its output there.
+        """
+        if units_before != "as_in_case":
+            return {}
+        found = []
+        for unit in build_case_document(*self.case_document_parts()).generators:
+            entry = self._key_book.entry_of(unit.key)
+            if entry is None or not running_before(unit):
+                continue
+            found.append({"name": str(entry.idx), "p_mw": output_before(unit)})
+        return {"before": found} if found else {}
+
     def run_uc(
         self,
         network_model: Any,
@@ -1227,8 +1255,14 @@ class SiennaState:
         resolution_min: Any,
         series: Any,
         overrides: Mapping[str, Any] | None = None,
+        cost_pieces: int = 10,
+        units_before: str = "all_off",
     ) -> UcResult:
         """Solve the unit commitment of the loaded case.
+
+        HiGHS starts and stops units on straight costs only, so a quadratic cost is given to
+        it in ``cost_pieces`` straight pieces; the cost of the answer is that of the curve. ``units_before`` is
+        ``"all_off"`` (every unit is off before the first period) or ``"as_in_case"`` (:meth:`_before`).
 
         All request validation is ``check_uc_request`` and
         ``check_uc_overrides``, before any Julia call, mirroring the
@@ -1259,6 +1293,8 @@ class SiennaState:
             [float(f) for f in series],
             named,
             ops if isinstance(ops, list) else None,
+            **self._curves(cost_pieces),
+            **self._before(units_before),
         )
         for note in payload.get("notes", []):
             if isinstance(note, str):
@@ -1278,8 +1314,10 @@ class SiennaState:
         self,
         load_profile: Any,
         network_model: Any = "copper_plate",
+        cost_pieces: int = 10,
+        units_before: str = "all_off",
     ) -> SimResult:
-        """Run the two-stage simulation of the loaded case.
+        """Run the two-stage simulation of the loaded case, on costs as in :meth:`run_uc`.
 
         ``load_profile`` is 96 fractions of each load's max active power, one
         per 15-minute step of the day; ``network_model`` is
@@ -1309,6 +1347,8 @@ class SiennaState:
             profile,
             str(network_model),
             ops if isinstance(ops, list) else None,
+            **self._curves(cost_pieces),
+            **self._before(units_before),
         )
         for note in payload.get("notes", []):
             if isinstance(note, str):
