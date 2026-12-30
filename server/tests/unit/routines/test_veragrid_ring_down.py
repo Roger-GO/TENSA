@@ -176,3 +176,17 @@ def test_machines_that_lose_synchronism_are_not_given_modes(kundur: dict[str, An
     assert not answer["converged"]
     assert "lose synchronism" in answer["status"], answer["status"]
     assert not answer.get("tables", {}).get("modes")
+
+
+def test_the_lag_of_the_solver_is_taken_out() -> None:
+    """The trapezoidal rule turns a pole s into the pole z = (1 + s h/2) / (1 - s h/2)."""
+    solved, real, hz = 0.01, -0.2, 4.0
+    pole = complex(real, 2.0 * math.pi * hz)
+    ratio = (1 + pole * solved / 2) / (1 - pole * solved / 2)
+    times = np.arange(0.0, 9.0, 2 * solved)
+    signal = (ratio ** np.round(times / solved)).real[:, None]
+    (plain,) = find_modes(times, signal, 0.1, 5.0)
+    assert plain["frequency_hz"] < 0.996 * hz
+    (row,) = find_modes(times, signal, 0.1, 5.0, solved)
+    assert row["frequency_hz"] == pytest.approx(hz, rel=1e-6)
+    assert row["real"] == pytest.approx(real, rel=1e-4)

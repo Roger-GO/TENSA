@@ -755,3 +755,82 @@ def test_a_run_that_is_stopped_keeps_what_it_had_solved(kundur_exchange: dict[st
     )
     assert len(voltages) == 41
     assert min(voltages) > 0.9
+
+
+# --------------------------------------------------------------------------------------
+# The solver: controls on their limits, and buses that a fault leaves without a voltage
+# --------------------------------------------------------------------------------------
+
+
+def test_a_valve_that_reaches_its_limit_stops_there(ieee14_exchange: dict[str, Any]) -> None:
+    """The governor at bus 1 closes to its lower limit 0.26 s after line 1-2 opens.
+
+    At this step VeraGrid's own solver finds no answer there and ends the run.
+    """
+    found = _tds(ieee14_exchange, [{"kind": "branch_trip", "target": "branch:1-2-1", "t": 1.0}])
+
+    def open_the_line(system: Any) -> None:
+        line = next(
+            idx for idx, a, b in zip(system.Line.idx.v, system.Line.bus1.v, system.Line.bus2.v, strict=True)
+            if {a, b} == {1, 2}
+        )
+        system.add("Toggle", {"model": "Line", "dev": line, "t": 1.0})
+
+    expected = _andes_tds(ieee14_exchange, open_the_line)
+    name = "rotor_speed|gen:1-1"
+    mine = np.interp(expected["t"], found["t"], found[name])
+    assert np.ptp(expected[name]) > 1e-3
+    assert float(np.max(np.abs(mine - expected[name]))) < 0.03 * float(np.ptp(expected[name]))
+
+
+def test_the_limits_of_a_state_are_read_off_its_slope() -> None:
+    from VeraGridEngine.Devices.Dynamic.var_factory import VarFactory
+    from VeraGridEngine.Templates.Rms.synchronous_machines.genrou_exc_gov_rms_template import (
+        anti_windup_state_derivative,
+    )
+
+    from tensa.engines.veragrid.rms_solver import stops_of
+
+    factory = VarFactory()
+    state, signal, low, high = (factory.add_var(name) for name in ("x", "u", "low", "high"))
+    free = signal - state
+    stopped = anti_windup_state_derivative(state, free, low, high)
+    assert stops_of(state, stopped) == (free, low, high)
+    assert stops_of(signal, stopped) is None
+    assert stops_of(state, free) is None
+    assert stops_of(state, free * signal) is None
+
+
+def test_the_voltage_returns_after_a_fault_is_cleared(tmp_path: Path) -> None:
+    """No voltage at all balances the power of a bus, and is no answer once a fault is gone."""
+    exchange = make_exchange(tmp_path, "ieee39/ieee39_full.xlsx")
+    found = _tds(
+        exchange,
+        [
+            {"kind": "bus_fault", "bus": "bus:21", "t_on": 0.1, "t_clear": 0.2, "r_pu": 0.0, "x_pu": 0.0},
+            {"kind": "branch_trip", "target": "branch:21-22-1", "t": 0.2},
+        ],
+        t_end=0.5,
+    )
+    during = (found["t"] > 0.11) & (found["t"] < 0.2)
+    after = found["t"] > 0.21
+    assert float(found["voltage|bus:21"][during].max()) < 1e-4
+    for name, values in found.items():
+        if name.startswith("voltage|"):
+            assert float(values[after].min()) > 0.5, name
+
+
+def test_a_bus_cut_off_from_every_machine_stays_without_a_voltage(
+    ieee14_exchange: dict[str, Any],
+) -> None:
+    found = _tds(
+        ieee14_exchange,
+        [
+            {"kind": "branch_trip", "target": f"branch:{ends}-1", "t": 0.1}
+            for ends in ("9-14", "13-14")
+        ],
+        t_end=0.3,
+    )
+    after = found["t"] > 0.12
+    assert float(np.abs(found["voltage|bus:14"][after]).max()) < 1e-2
+    assert float(found["voltage|bus:9"][after].min()) > 0.9

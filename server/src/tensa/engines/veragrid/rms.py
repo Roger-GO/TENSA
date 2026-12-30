@@ -27,6 +27,7 @@ from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.series_names import build_name
 from tensa.engines.veragrid.keymap import KeyMap
+from tensa.engines.veragrid.rms_solver import prepared
 from tensa.engines.veragrid.static import newton_options
 
 _CLEARING_STEPS = 12
@@ -796,6 +797,15 @@ class _SolverThatKeeps:
         return self.solved
 
 
+def _out_of_step(times: Any, variables: list[dict[str, Any]]) -> float | None:
+    """The first time two rotors stood more than half a turn apart."""
+    angles = [v["values"] for v in variables if v["name"].startswith("rotor_angle|")]
+    if len(angles) < 2 or not len(times):
+        return None
+    beyond = np.flatnonzero(np.ptp(np.asarray(angles, dtype=float), axis=0) > math.pi)
+    return float(times[beyond[0]]) if beyond.size else None
+
+
 def run_tds(
     grid: Any,
     keys: KeyMap,
@@ -833,7 +843,8 @@ def run_tds(
 
     class Driver(RmsSimulationDriver):  # type: ignore[misc]
         def _build_back_euler_solver(self, *args: Any, **kwargs: Any) -> Any:
-            kept.append(_SolverThatKeeps(super()._build_back_euler_solver(*args, **kwargs)))
+            solver = prepared(super()._build_back_euler_solver(*args, **kwargs))
+            kept.append(_SolverThatKeeps(solver))
             return kept[-1]
 
     driver = Driver(
@@ -966,6 +977,12 @@ def run_tds(
             f"VeraGrid's solver did not converge; it stopped at t = {final_t:g} s "
             f"of the requested {t_end:g} s."
         )
+        apart = _out_of_step(times, variables)
+        if apart is not None:
+            message += (
+                f" From t = {apart:g} s two rotor angles were more than 180 degrees apart, which is "
+                "loss of synchronism unless the network had split."
+            )
     return {
         "converged": converged,
         "final_t": final_t,

@@ -79,13 +79,22 @@ def _poles(signals: Any, step: float) -> tuple[Any, Any]:
     return np.log(poles) / step, shares
 
 
-def find_modes(times: Any, signals: Any, from_hz: float, to_hz: float) -> list[dict[str, float]]:
-    """The oscillating modes of signals sampled evenly, one row for each pair of poles."""
+def find_modes(
+    times: Any, signals: Any, from_hz: float, to_hz: float, solved_step: float | None = None
+) -> list[dict[str, float]]:
+    """The oscillating modes of signals sampled evenly, one row for each pair of poles.
+
+    ``solved_step`` is the step of the trapezoidal rule the signals were solved with. The rule
+    slows every swing down, by 0.8 % for one of 5 Hz at 0.01 s, in a way that is known and is
+    taken out here.
+    """
     signals = np.asarray(signals, dtype=float)
     size = float(np.max(np.abs(signals)))
     if size == 0.0:
         return []
     poles, shares = _poles(signals / size, float(times[1] - times[0]))
+    if solved_step:
+        poles = np.tanh(poles * solved_step / 2.0) * 2.0 / solved_step
     kept = [
         (complex(pole), float(share))
         for pole, share in zip(poles, shares, strict=True)
@@ -232,7 +241,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             f"A swing slower than {2.0 / seen:.3g} Hz shows less than twice in the {seen:.3g} s "
             "after the step, which is too little to trust its damping."
         )
-    rows = find_modes(times, speeds, from_hz, to_hz)
+    rows = find_modes(times, speeds, from_hz, to_hz, step)
     return Answer(
         method=_METHOD,
         status="solved" if rows else f"no oscillation from {from_hz:g} to {to_hz:g} Hz was found",
