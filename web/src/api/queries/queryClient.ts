@@ -48,6 +48,14 @@ export function makeQueryClient(): QueryClient {
 const SESSION_SCOPED_PATH_RE = /\/api\/sessions\/[^/]+(?:\/.*)?$/;
 
 /**
+ * The routes that name a model (its alterable params, its documentation)
+ * answer 404 for a model the session's engine does not have, with the session
+ * alive and its results in it. A session that is gone is found out by the next
+ * request of any other route, the heartbeat at the latest.
+ */
+const MODEL_PATH_RE = /\/api\/sessions\/[^/]+\/(?:topology\/)?models\/[^/]+/;
+
+/**
  * Per-second debounce on session-recovery firings. A burst of 404s from
  * concurrent queries (e.g., topology + sidecar both fire and both 404 on a
  * stale session) should trigger only one recovery — the rest piggyback on
@@ -65,7 +73,7 @@ export function __resetRecoveryDebounceForTests(): void {
 
 function isSessionScopedPath(path: string | undefined): boolean {
   if (!path) return false;
-  return SESSION_SCOPED_PATH_RE.test(path);
+  return SESSION_SCOPED_PATH_RE.test(path) && !MODEL_PATH_RE.test(path);
 }
 
 /**

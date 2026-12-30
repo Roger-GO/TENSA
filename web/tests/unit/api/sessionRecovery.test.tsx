@@ -107,6 +107,15 @@ describe('handleGlobalRecoveryError', () => {
     expect(state.recoveryInProgress).toBe(false);
   });
 
+  it.each([
+    '/api/sessions/sess-abc/topology/models/GENSAL/alterable_params',
+    '/api/sessions/sess-abc/models/GENSAL/doc',
+  ])('keeps the session when a 404 is about a model the engine lacks: %s', (path) => {
+    const err = new ProblemDetailsError(makeProblem(404, 'Not Found'), undefined, path);
+    expect(handleGlobalRecoveryError(err)).toBe('noop');
+    expect(useSessionStore.getState().sessionId).toBe('sess-abc');
+  });
+
   it('does NOT recover for a 404 with no requestPath (defensive)', () => {
     const err = new ProblemDetailsError(makeProblem(404, 'Not Found'));
     expect(handleGlobalRecoveryError(err)).toBe('noop');
