@@ -287,15 +287,18 @@ export function AnalysisResultsPanel() {
             The case was edited after this run
           </span>
         ) : null}
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => openAnalysis(routine)}
-          data-testid="analysis-run-again"
-        >
-          Run again
-        </Button>
+        {run.waiting.length > 0 ? null : (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            title="Opens the analysis with its settings"
+            onClick={() => openAnalysis(routine)}
+            data-testid="analysis-run-again"
+          >
+            Run again…
+          </Button>
+        )}
       </header>
       <EngineResults key={`${routine}:${run.id}`} routine={routine} run={run} />
     </section>

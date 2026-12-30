@@ -107,6 +107,7 @@ describe('AnalysisResultsPanel', () => {
     render(<AnalysisResultsPanel />);
     expect(screen.getByTestId('analysis-waiting').textContent).toBe('Still running: Sienna');
     expect(screen.queryByText(/^Ran /)).toBeNull();
+    expect(screen.queryByTestId('analysis-run-again')).toBeNull();
     fireEvent.click(screen.getByTestId('analysis-engine-tab-veragrid'));
     act(() =>
       seed({
@@ -150,7 +151,7 @@ describe('AnalysisResultsPanel', () => {
     expect(screen.getByTestId('analysis-pflow-andes-buses-cell-bus:9-angle_deg').textContent).toBe(
       '90',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Run again' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Run again…' }));
     expect(useAnalysesStore.getState().routine).toBe('pflow');
   });
 
