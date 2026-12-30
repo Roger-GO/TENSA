@@ -67,6 +67,7 @@ def test_sienna_ops_are_the_literal_set() -> None:
     assert ENGINE_OPS["sienna"] == frozenset(
         {
             "load_case",
+            "load_document",
             "reload_case",
             "topology",
             "operating_point",
@@ -369,6 +370,7 @@ def _loads_snapshot(loads: list[str]) -> Any:
 def test_every_sienna_op_has_a_dispatch_path(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each op of the Sienna set reaches a handler; an op outside it is a
     KeyError, which the worker's dispatch refuses before the engine sees it."""
+    from tensa.engines.case_doc import validate_case_document
     from tensa.engines.sienna.runtime import sienna_runtime
 
     runtime = sienna_runtime()
@@ -399,6 +401,9 @@ def test_every_sienna_op_has_a_dispatch_path(monkeypatch: pytest.MonkeyPatch) ->
 
         def list_disturbances(self) -> list[Any]:
             return []
+
+        def case_document(self) -> Any:
+            return validate_case_document({"tensa_case": 1, "name": "stub"})
 
         def case_document_parts(self) -> tuple[Any, ...]:
             from tensa.engines.keys import KeyBook
@@ -440,6 +445,7 @@ def test_every_sienna_op_has_a_dispatch_path(monkeypatch: pytest.MonkeyPatch) ->
     # ``run_tds`` is streaming-only, so its args are a ``start_tds`` frame's.
     args_by_op: dict[str, dict[str, Any]] = {
         "load_case": {"path": "case.raw"},
+        "load_document": {"document": {"tensa_case": 1, "name": "stub"}},
         "run_tds": {"tf": 1.0, "stream": True},
         "eig_participation": {"mode_idx": "0"},
         "network_matrix": {"kind": "ptdf"},

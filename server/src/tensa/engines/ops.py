@@ -112,6 +112,7 @@ ENGINE_OPS: dict[str, frozenset[str]] = {
     "sienna": frozenset(
         {
             "load_case",
+            "load_document",
             "reload_case",
             "topology",
             "operating_point",

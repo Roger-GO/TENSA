@@ -65,6 +65,12 @@ def ops_module_path() -> Path:
     return Path(__file__).resolve().parent / "julia" / "TensaSiennaOps.jl"
 
 
+def case_module_path() -> Path:
+    """The Julia module that builds a System from a case document, included only when a
+    session loads one."""
+    return Path(__file__).resolve().parent / "julia" / "TensaSiennaCase.jl"
+
+
 def powermodels_module_path() -> Path:
     """The Julia module of the pandapower engine's optimisation studies, which run in
     the same Julia project."""

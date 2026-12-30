@@ -65,6 +65,24 @@ def _handle_load_case(state: SiennaState, args: dict[str, Any]) -> Any:
     )
 
 
+def _handle_load_document(state: SiennaState, args: dict[str, Any]) -> Any:
+    """A session from a case document: ``document`` as JSON data, and ``on_unsupported``."""
+    from tensa.core.errors import CaseLoadError
+    from tensa.engines.case_doc import CaseDocumentError, validate_case_document
+
+    data = args["document"]
+    try:
+        document = validate_case_document(data)
+    except CaseDocumentError as exc:
+        raise CaseLoadError(str(data.get("name") or "the case"), str(exc)) from exc
+    on_unsupported = args.get("on_unsupported")
+    return _serialize_dataclass(
+        state.load_document(
+            document, on_unsupported=on_unsupported if on_unsupported is not None else "refuse"
+        )
+    )
+
+
 def _handle_reload_case(state: SiennaState, args: dict[str, Any]) -> Any:
     return _serialize_dataclass(state.reload_case())
 
@@ -533,14 +551,7 @@ def _handle_export_exchange(state: SiennaState, args: dict[str, Any]) -> Any:
 def _handle_case_document(state: SiennaState, args: dict[str, Any]) -> Any:
     """The neutral case document of the loaded case. With no case loaded the
     state's :class:`NoCaseLoadedError` propagates, as ``topology``'s does."""
-    from tensa.engines.sienna.case_doc import build_case_document
-
-    topology, report, document, identity, book, case_path, addfiles = (
-        state.case_document_parts()
-    )
-    return build_case_document(
-        topology, report, document, identity, book, case_path, addfiles
-    ).model_dump(mode="json", by_alias=True)
+    return state.case_document().model_dump(mode="json", by_alias=True)
 
 
 def _handle_list_keys(state: SiennaState, args: dict[str, Any]) -> Any:
@@ -568,6 +579,7 @@ def _handle_list_keys(state: SiennaState, args: dict[str, Any]) -> Any:
 
 _HANDLERS: dict[str, Any] = {
     "load_case": _handle_load_case,
+    "load_document": _handle_load_document,
     "reload_case": _handle_reload_case,
     "topology": _handle_topology,
     "operating_point": _handle_operating_point,

@@ -842,10 +842,15 @@ GMAX | p.u. | | Highest gate opening.
 GMIN | p.u. | | Lowest gate opening.
 VELM | p.u./s | | Highest speed of the gate, opening or closing.
 
-[TGOV1 TGOV1DB TGOV1N TGOV1NDB]
+[TGOV1 TGOV1DB TGOV1N TGOV1NDB TGOV1DU]
 T1 | s | | Time constant of the steam valve.
 T2 | s | | Lead time constant of the reheater.
 T3 | s | | Lag time constant of the reheater.
+
+[TGOV1DU]
+DBH | p.u. | | Deadband above rated speed: the deviation it does not act on.
+DBL | p.u. | | Deadband below rated speed: the deviation it does not act on, as a negative number.
+TRATE | MW | | Rated power of the turbine. The rated power of the machine is used where it is 0.
 
 [GAST]
 KT | p.u. | | Gain of the loop that limits the exhaust temperature.

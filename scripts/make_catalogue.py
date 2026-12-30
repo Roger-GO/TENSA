@@ -120,6 +120,12 @@ def andes_kinds() -> dict[str, dict[str, Any]]:
     return kinds
 
 
+#: The constants of a record both sources lack, by the names PSS/E prints them with.
+PRINTED = {
+    "TGOV1DU": ["R", "T1", "VMAX", "VMIN", "T2", "T3", "Dt", "DBH", "DBL", "TRATE"],
+}
+
+
 def psse_records() -> dict[str, list[str]]:
     """The values of each PSS/E record in their order, as VeraGrid's two tables name them.
 
@@ -244,28 +250,144 @@ def psse_groups() -> dict[str, str]:
     return groups
 
 
-def sienna_constants(mapping: str, structs: Path, record: str) -> list[str] | None:
-    """The constants of a record by PowerSystems' own field names, in the order of the record."""
-    head, tail = mapping.split("parameter_mapping:")
-    found = re.search(rf"^\s*{record}:\s*\{{(.*?)\}}", head, re.M | re.S)
-    if found is None:
-        return None
-    held = json.loads(structs.read_text(encoding="utf-8"))
-    fields = {
-        item["struct_name"]: [field["name"] for field in item.get("fields", [])]
-        for item in held.get("auto_generated_structs", held)
-    }
-    names: dict[int, str] = {}
-    for struct in re.findall(r"\w+:\s*(\w+)", found[1]):
-        listed = re.search(rf"^\s*(?:{struct}|{record}):\s*\[(.*?)\]", tail, re.M | re.S)
-        if listed is None:
-            return None
-        slots = re.findall(r"'[^']*'|[\w.]+", re.sub(r"#.*", "", listed[1]))
-        for slot, field in zip(slots, fields.get(struct, []), strict=False):
-            places = [int(item) for item in re.findall(r"\d+", slot)] if "." not in slot else []
-            for part, place in enumerate(places, 1):
-                names[place] = field if len(places) == 1 else f"{field}_{part}"
-    return [names.get(place, f"c{place}") for place in range(1, max(names) + 1)] if names else None
+#: The part of a unit PowerSystems holds a model in, by the slot of its record mapping.
+SIENNA_PARTS = {
+    "Machine": "machine",
+    "Shaft": "shaft",
+    "AVR": "avr",
+    "TurbineGov": "prime_mover",
+    "PSS": "pss",
+    "Converter": "converter",
+    "ActivePowerControl": "active_power_control",
+    "ReactivePowerControl": "reactive_power_control",
+    "InnerControl": "inner_control",
+    "DynamicInjection": "dynamic_injection",
+}
+#: What a record leaves to the ``.raw`` file, by the field of the machine that holds it: the
+#: param of the kind, and the field of the generator record for a kind without that param.
+SIENNA_FROM_THE_UNIT = {"R": ("ra", "r_source_pu"), "Xd_p": ("xd1", "x_source_pu")}
+#: The fields of the one machine whose record has none of them.
+SIENNA_CLASSICAL = ("R", "Xd_p", "eq_p")
+#: How a saturation is switched off by the names of the params, which PowerSystems says with zeros.
+SIENNA_OFF = (
+    (("S10", "S12"), (0.0, 1.0)),
+    (("E1", "SE1", "E2", "SE2"), (0.0, 0.0, 1.0, 1.0)),
+)
+#: Two params PowerSystems has one field for, the second of them, as a PSS/E record has it too.
+SIENNA_SAME = {"xq2": "xd2"}
+
+
+class Sienna:
+    """What PowerSystems says of the records it reads, from its mapping and its own source."""
+
+    def __init__(self, mapping: Path) -> None:
+        import yaml
+
+        held = yaml.safe_load(mapping.read_text(encoding="utf-8"))
+        self.kinds: dict[str, dict[str, str]] = {
+            kind: parts
+            for part in ("generator_mapping", "inverter_mapping", "additional_mapping")
+            for kind, parts in held[part][0].items()
+        }
+        self.places: dict[str, Any] = held["parameter_mapping"][0]
+        source = mapping.parents[1]
+        structs = json.loads((source / "descriptors/power_system_structs.json").read_text(encoding="utf-8"))
+        self.fields: dict[str, list[str]] = {
+            item["struct_name"]: [field["name"] for field in item.get("fields", [])]
+            for item in structs.get("auto_generated_structs", structs)
+        }
+        self.renamed: dict[str, str] = {}
+        for path in sorted(source.rglob("*.jl")):
+            text = path.read_text(encoding="utf-8")
+            # A machine written by hand: its fields are the arguments of its constructor.
+            for name, listed in re.findall(r"^function (\w+)\(\n((?:\s+\w+::[^\n]+,\n)+)\)", text, re.M):
+                self.fields.setdefault(name, re.findall(r"^\s+(\w+)::", listed, re.M))
+            for name, other in re.findall(r"^const (\w+) = (\w+)$", text, re.M):
+                self.renamed[name] = other
+
+    def slots(self, kind: str) -> dict[str, tuple[str, dict[str, float | list[int]]]]:
+        """The part, its type, and what each of its fields takes: positions of the record, or a number."""
+        parts: dict[str, tuple[str, dict[str, float | list[int]]]] = {}
+        for slot, struct in self.kinds[kind].items():
+            places = self.places[struct]
+            if isinstance(places, dict):
+                places = places[kind]
+            held = self.renamed.get(struct, struct)
+            if slot == "Shaft":
+                held = "SingleMass"
+            taken: dict[str, float | list[int]] = {}
+            for field, place in zip(self.fields[held], places, strict=False):
+                if isinstance(place, float):
+                    taken[field] = place
+                elif place != "NaN":
+                    taken[field] = [int(item) for item in re.findall(r"\d+", str(place))]
+            parts[SIENNA_PARTS[slot]] = (held, taken)
+        return parts
+
+    def constants(self, kind: str) -> list[str]:
+        """The constants of a record by PowerSystems' own field names, in the order of the record."""
+        names: dict[int, str] = {}
+        for _, taken in self.slots(kind).values():
+            for field, places in taken.items():
+                if isinstance(places, list):
+                    for part, place in enumerate(places, 1):
+                        names[place] = field if len(places) == 1 else f"{field}_{part}"
+        return [names.get(place, f"c{place}") for place in range(1, max(names) + 1)]
+
+    def parts(self, kind: str, held: dict[str, Any]) -> dict[str, Any]:
+        """The parts of ``kind`` with what each field is made of, by the names of its params.
+
+        A field takes a param, an item of the record layout (``psse``: a bus, an end of a branch,
+        a param and its factor), a list of these for a pair of limits or a curve, or
+        ``{"value": number}`` where the record has no place for it. ``unit`` names the field of
+        the generator record that stands in for a param that is not given.
+        """
+        layout = held["psse"]
+        slots = self.slots(kind)
+        last = max(
+            place
+            for _, taken in slots.values()
+            for places in taken.values()
+            if isinstance(places, list)
+            for place in places
+        )
+        # PowerSystems' mapping of a record that begins with another machine counts from after it.
+        ahead = sum(isinstance(item, dict) and "unit" in item for item in layout)
+        if last == len(layout) - ahead:
+            layout = layout[ahead:]
+        # A lower voltage threshold no voltage is under is none, which is a zero there.
+        layout = [{"param": item, "least": 0.0} if item == "VCL" else item for item in layout]
+        named: dict[str, Any] = {}
+        for part, (struct, taken) in slots.items():
+            fields: dict[str, Any] = {
+                field: {"value": places} if isinstance(places, float) else [layout[place - 1] for place in places]
+                for field, places in taken.items()
+            }
+            for field, value in fields.items():
+                if isinstance(value, list) and len(value) == 1:
+                    fields[field] = value[0]
+            if struct == "BaseMachine":
+                fields = {field: {"value": 1.0} for field in SIENNA_CLASSICAL}
+            for field, (param, own) in SIENNA_FROM_THE_UNIT.items() if part == "machine" else ():
+                if isinstance(fields.get(field), dict) and "value" in fields[field]:
+                    fields[field] = {"param": param, "unit": own} if param in held["params"] else {"unit": own}
+            named[part] = {"type": struct, "fields": fields}
+        used = {
+            item
+            for places in named.values()
+            for value in places["fields"].values()
+            for item in (value if isinstance(value, list) else [value])
+            if isinstance(item, str)
+        }
+        for names, values in SIENNA_OFF:
+            if used >= set(names) and "andes" in held["engines"]:
+                named["off"] = {"params": list(names), "values": list(values)}
+        same = {
+            name: twin for name, twin in SIENNA_SAME.items() if name in held["params"] and twin in used
+        }
+        if same:
+            named["same"] = same
+        return named
 
 
 def andes_dyr_only(kinds: dict[str, dict[str, Any]]) -> list[str]:
@@ -326,18 +448,19 @@ def put_in_order(kinds: dict[str, dict[str, Any]]) -> None:
 
 def build(mapping: Path) -> tuple[dict[str, dict[str, Any]], list[str], list[str]]:
     """The kinds, the parameters whose unit is not known, and the records nothing names."""
+    from tensa.engines.language.psse import _WRITTEN_AS
+
     kinds = andes_kinds()
     records = psse_records()
-    text = mapping.read_text(encoding="utf-8").split("parameter_mapping:")[0]
-    sienna = set(re.findall(r"^\s*([A-Z][A-Z0-9]+):\s*$", text, re.M))
+    held = Sienna(mapping)
+    sienna = held.kinds.keys()
     groups = psse_groups()
-    whole = mapping.read_text(encoding="utf-8")
-    structs = mapping.parents[1] / "descriptors/power_system_structs.json"
     for name in andes_dyr_only(kinds):
         records.setdefault(name, [])
+    for name, printed in PRINTED.items():
+        records.setdefault(name, printed)
     for name in sorted(sienna - records.keys()):
-        if (constants := sienna_constants(whole, structs, name)) is not None:
-            records[name] = constants
+        records[name] = held.constants(name)
     # A record nothing names the constants of keeps them by position, in ``values``.
     for name in groups:
         records.setdefault(name, [])
@@ -366,6 +489,10 @@ def build(mapping: Path) -> tuple[dict[str, dict[str, Any]], list[str], list[str
     unnamed = sorted(sienna - kinds.keys())
     for name in sienna & kinds.keys():
         kinds[name]["engines"]["sienna"] = name
+        kinds[name]["sienna"] = held.parts(name, kinds[name])
+    for name, (other, difference) in _WRITTEN_AS.items():
+        if other in sienna:
+            kinds[name]["sienna"] = {"as": other, "differs": difference[0].upper() + difference[1:]}
     unknown = describe(kinds)
     put_in_order(kinds)
     return dict(sorted(kinds.items())), unknown, unnamed
