@@ -138,7 +138,7 @@ def test_costs_missing_on_one_generator_names_that_generator() -> None:
     costs = [item for item in result.missing if item.need == "costs"]
     assert len(costs) == 1
     assert "gen:1-1" in costs[0].detail
-    assert "no cost curve" in costs[0].detail
+    assert "no cost or no limits" in costs[0].detail
     complete = {item.routine: item for item in readiness(_case(costs=True))}["opf"]
     assert complete.ready
 

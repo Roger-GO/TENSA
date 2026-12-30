@@ -333,7 +333,15 @@ function PropertiesBody({
   }
   const overrides = mirror.source === entry ? mirror.values : EMPTY_OVERRIDES;
   const params = { ...(entry.params ?? {}), ...overrides };
-  const entries = Object.entries(params);
+  // What a unit costs and how it may move is only there once it is given, so the ones it
+  // lacks have a row to give them in.
+  const absent = [...paramMetas.values()].filter(
+    (meta) => editable && meta.group === 'operation' && !(meta.name in params),
+  );
+  const entries: Array<[string, ParamValue]> = [
+    ...Object.entries(params),
+    ...absent.map((meta): [string, ParamValue] => [meta.name, '']),
+  ];
   return (
     <dl
       data-testid="inspector-properties"
@@ -407,7 +415,7 @@ function PropertiesBody({
           return (
             <div key={key} className="contents">
               <dt className="text-muted-foreground flex items-center gap-1 font-mono text-xs">
-                {key}
+                {meta?.label ?? key}
                 {edited.has(key) ? (
                   <span
                     role="img"

@@ -125,6 +125,21 @@ class TopologyParamMeta(BaseModel):
             "``rad``). Rendered inline next to numerical inputs."
         ),
     )
+    label: str | None = Field(
+        None,
+        description=(
+            "What the parameter is, for one that is TENSA's own and not ANDES's "
+            "(``cost_c1`` is the energy cost). Null for an ANDES parameter."
+        ),
+    )
+    group: Literal["operation"] | None = Field(
+        None,
+        description=(
+            "``operation`` for what a generator costs and how it may move, which the "
+            "optimal power flow, the unit commitment and the planning studies read. A "
+            "device without a value for one has none, and an empty text takes a value away."
+        ),
+    )
 
 
 class DeletedDisturbance(BaseModel):

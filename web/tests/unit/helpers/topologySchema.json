@@ -1,693 +1,5164 @@
 {
   "models": {
     "Bus": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "Vn", "kind": "number", "required": true, "unit": "kV" },
-      { "name": "vmax", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "vmin", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "area", "kind": "number", "required": false, "unit": null },
-      { "name": "zone", "kind": "number", "required": false, "unit": null }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Vn",
+        "kind": "number",
+        "required": true,
+        "unit": "kV",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "vmax",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "vmin",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "area",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "zone",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      }
     ],
     "Line": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "bus1", "kind": "bus_idx", "required": true, "unit": null },
-      { "name": "bus2", "kind": "bus_idx", "required": true, "unit": null },
-      { "name": "r", "kind": "number", "required": true, "unit": "pu" },
-      { "name": "x", "kind": "number", "required": true, "unit": "pu" },
-      { "name": "b", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "g", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "tap", "kind": "number", "required": false, "unit": null },
-      { "name": "phi", "kind": "number", "required": false, "unit": "rad" },
-      { "name": "rate_a", "kind": "number", "required": false, "unit": "MVA" },
-      { "name": "u", "kind": "number", "required": false, "unit": null }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "bus1",
+        "kind": "bus_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "bus2",
+        "kind": "bus_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "r",
+        "kind": "number",
+        "required": true,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "x",
+        "kind": "number",
+        "required": true,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "b",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "g",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "tap",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "phi",
+        "kind": "number",
+        "required": false,
+        "unit": "rad",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "rate_a",
+        "kind": "number",
+        "required": false,
+        "unit": "MVA",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "u",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      }
     ],
     "PV": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "bus", "kind": "bus_idx", "required": true, "unit": null },
-      { "name": "Sn", "kind": "number", "required": true, "unit": "MVA" },
-      { "name": "Vn", "kind": "number", "required": true, "unit": "kV" },
-      { "name": "p0", "kind": "number", "required": true, "unit": "pu" },
-      { "name": "v0", "kind": "number", "required": true, "unit": "pu" },
-      { "name": "pmax", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "pmin", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "qmax", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "qmin", "kind": "number", "required": false, "unit": "pu" }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "bus",
+        "kind": "bus_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Sn",
+        "kind": "number",
+        "required": true,
+        "unit": "MVA",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Vn",
+        "kind": "number",
+        "required": true,
+        "unit": "kV",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "p0",
+        "kind": "number",
+        "required": true,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "v0",
+        "kind": "number",
+        "required": true,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "pmax",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "pmin",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "qmax",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "qmin",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "cost_c1",
+        "kind": "number",
+        "required": false,
+        "unit": "$/MWh",
+        "label": "Energy cost",
+        "group": "operation"
+      },
+      {
+        "name": "cost_c2",
+        "kind": "number",
+        "required": false,
+        "unit": "$/MW\u00b2h",
+        "label": "Quadratic cost",
+        "group": "operation"
+      },
+      {
+        "name": "cost_c0",
+        "kind": "number",
+        "required": false,
+        "unit": "$/h",
+        "label": "Running cost",
+        "group": "operation"
+      },
+      {
+        "name": "cost_startup",
+        "kind": "number",
+        "required": false,
+        "unit": "$",
+        "label": "Start-up cost",
+        "group": "operation"
+      },
+      {
+        "name": "cost_shutdown",
+        "kind": "number",
+        "required": false,
+        "unit": "$",
+        "label": "Shut-down cost",
+        "group": "operation"
+      },
+      {
+        "name": "ramp_up",
+        "kind": "number",
+        "required": false,
+        "unit": "MW/min",
+        "label": "Ramp-up rate",
+        "group": "operation"
+      },
+      {
+        "name": "ramp_down",
+        "kind": "number",
+        "required": false,
+        "unit": "MW/min",
+        "label": "Ramp-down rate",
+        "group": "operation"
+      },
+      {
+        "name": "min_up",
+        "kind": "number",
+        "required": false,
+        "unit": "h",
+        "label": "Minimum up time",
+        "group": "operation"
+      },
+      {
+        "name": "min_down",
+        "kind": "number",
+        "required": false,
+        "unit": "h",
+        "label": "Minimum down time",
+        "group": "operation"
+      }
     ],
     "Slack": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "bus", "kind": "bus_idx", "required": true, "unit": null },
-      { "name": "Sn", "kind": "number", "required": true, "unit": "MVA" },
-      { "name": "Vn", "kind": "number", "required": true, "unit": "kV" },
-      { "name": "p0", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "v0", "kind": "number", "required": true, "unit": "pu" },
-      { "name": "a0", "kind": "number", "required": false, "unit": "rad" },
-      { "name": "pmax", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "pmin", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "qmax", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "qmin", "kind": "number", "required": false, "unit": "pu" }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "bus",
+        "kind": "bus_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Sn",
+        "kind": "number",
+        "required": true,
+        "unit": "MVA",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Vn",
+        "kind": "number",
+        "required": true,
+        "unit": "kV",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "p0",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "v0",
+        "kind": "number",
+        "required": true,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "a0",
+        "kind": "number",
+        "required": false,
+        "unit": "rad",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "pmax",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "pmin",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "qmax",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "qmin",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "cost_c1",
+        "kind": "number",
+        "required": false,
+        "unit": "$/MWh",
+        "label": "Energy cost",
+        "group": "operation"
+      },
+      {
+        "name": "cost_c2",
+        "kind": "number",
+        "required": false,
+        "unit": "$/MW\u00b2h",
+        "label": "Quadratic cost",
+        "group": "operation"
+      },
+      {
+        "name": "cost_c0",
+        "kind": "number",
+        "required": false,
+        "unit": "$/h",
+        "label": "Running cost",
+        "group": "operation"
+      },
+      {
+        "name": "cost_startup",
+        "kind": "number",
+        "required": false,
+        "unit": "$",
+        "label": "Start-up cost",
+        "group": "operation"
+      },
+      {
+        "name": "cost_shutdown",
+        "kind": "number",
+        "required": false,
+        "unit": "$",
+        "label": "Shut-down cost",
+        "group": "operation"
+      },
+      {
+        "name": "ramp_up",
+        "kind": "number",
+        "required": false,
+        "unit": "MW/min",
+        "label": "Ramp-up rate",
+        "group": "operation"
+      },
+      {
+        "name": "ramp_down",
+        "kind": "number",
+        "required": false,
+        "unit": "MW/min",
+        "label": "Ramp-down rate",
+        "group": "operation"
+      },
+      {
+        "name": "min_up",
+        "kind": "number",
+        "required": false,
+        "unit": "h",
+        "label": "Minimum up time",
+        "group": "operation"
+      },
+      {
+        "name": "min_down",
+        "kind": "number",
+        "required": false,
+        "unit": "h",
+        "label": "Minimum down time",
+        "group": "operation"
+      }
     ],
     "GENROU": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "bus", "kind": "bus_idx", "required": true, "unit": null },
-      { "name": "gen", "kind": "gen_idx", "required": true, "unit": null },
-      { "name": "Sn", "kind": "number", "required": true, "unit": "MVA" },
-      { "name": "Vn", "kind": "number", "required": true, "unit": "kV" },
-      { "name": "H", "kind": "number", "required": true, "unit": "MWs/MVA" },
-      { "name": "D", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "M", "kind": "number", "required": false, "unit": "MWs/MVA" },
-      { "name": "ra", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "xl", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "xd", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "xq", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "xd1", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "xq1", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "xd2", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "xq2", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Td10", "kind": "number", "required": false, "unit": "s" },
-      { "name": "Td20", "kind": "number", "required": false, "unit": "s" },
-      { "name": "Tq10", "kind": "number", "required": false, "unit": "s" },
-      { "name": "Tq20", "kind": "number", "required": false, "unit": "s" }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "bus",
+        "kind": "bus_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "gen",
+        "kind": "gen_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Sn",
+        "kind": "number",
+        "required": true,
+        "unit": "MVA",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Vn",
+        "kind": "number",
+        "required": true,
+        "unit": "kV",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "H",
+        "kind": "number",
+        "required": true,
+        "unit": "MWs/MVA",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "D",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "M",
+        "kind": "number",
+        "required": false,
+        "unit": "MWs/MVA",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "ra",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "xl",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "xd",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "xq",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "xd1",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "xq1",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "xd2",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "xq2",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Td10",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Td20",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tq10",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tq20",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      }
     ],
     "GENCLS": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "bus", "kind": "bus_idx", "required": true, "unit": null },
-      { "name": "gen", "kind": "gen_idx", "required": true, "unit": null },
-      { "name": "Sn", "kind": "number", "required": true, "unit": "MVA" },
-      { "name": "Vn", "kind": "number", "required": true, "unit": "kV" },
-      { "name": "M", "kind": "number", "required": true, "unit": "MWs/MVA" },
-      { "name": "D", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "ra", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "xl", "kind": "number", "required": false, "unit": "pu" }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "bus",
+        "kind": "bus_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "gen",
+        "kind": "gen_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Sn",
+        "kind": "number",
+        "required": true,
+        "unit": "MVA",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Vn",
+        "kind": "number",
+        "required": true,
+        "unit": "kV",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "M",
+        "kind": "number",
+        "required": true,
+        "unit": "MWs/MVA",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "D",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "ra",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "xl",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "xd1",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      }
     ],
     "PQ": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "bus", "kind": "bus_idx", "required": true, "unit": null },
-      { "name": "Vn", "kind": "number", "required": true, "unit": "kV" },
-      { "name": "p0", "kind": "number", "required": true, "unit": "pu" },
-      { "name": "q0", "kind": "number", "required": true, "unit": "pu" }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "bus",
+        "kind": "bus_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Vn",
+        "kind": "number",
+        "required": true,
+        "unit": "kV",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "p0",
+        "kind": "number",
+        "required": true,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "q0",
+        "kind": "number",
+        "required": true,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      }
     ],
     "ZIP": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "pq", "kind": "string", "required": true, "unit": null },
-      { "name": "kpp", "kind": "number", "required": true, "unit": "%" },
-      { "name": "kpi", "kind": "number", "required": true, "unit": "%" },
-      { "name": "kpz", "kind": "number", "required": true, "unit": "%" },
-      { "name": "kqp", "kind": "number", "required": true, "unit": "%" },
-      { "name": "kqi", "kind": "number", "required": true, "unit": "%" },
-      { "name": "kqz", "kind": "number", "required": true, "unit": "%" },
-      { "name": "u", "kind": "number", "required": false, "unit": null }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "pq",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "kpp",
+        "kind": "number",
+        "required": true,
+        "unit": "%",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "kpi",
+        "kind": "number",
+        "required": true,
+        "unit": "%",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "kpz",
+        "kind": "number",
+        "required": true,
+        "unit": "%",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "kqp",
+        "kind": "number",
+        "required": true,
+        "unit": "%",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "kqi",
+        "kind": "number",
+        "required": true,
+        "unit": "%",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "kqz",
+        "kind": "number",
+        "required": true,
+        "unit": "%",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "u",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      }
     ],
     "Shunt": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "bus", "kind": "bus_idx", "required": true, "unit": null },
-      { "name": "Vn", "kind": "number", "required": true, "unit": "kV" },
-      { "name": "g", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "b", "kind": "number", "required": false, "unit": "pu" }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "bus",
+        "kind": "bus_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Vn",
+        "kind": "number",
+        "required": true,
+        "unit": "kV",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "g",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "b",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      }
     ],
     "IEEEX1": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "syn", "kind": "syn_idx", "required": true, "unit": null },
-      { "name": "TR", "kind": "number", "required": false, "unit": "s" },
-      { "name": "TA", "kind": "number", "required": false, "unit": "s" },
-      { "name": "TC", "kind": "number", "required": false, "unit": "s" },
-      { "name": "TB", "kind": "number", "required": false, "unit": "s" },
-      { "name": "TE", "kind": "number", "required": false, "unit": "s" },
-      { "name": "TF1", "kind": "number", "required": false, "unit": "s" },
-      { "name": "KF1", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "KA", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "KE", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "VRMAX", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "VRMIN", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "E1", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "SE1", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "E2", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "SE2", "kind": "number", "required": false, "unit": "pu" }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "syn",
+        "kind": "syn_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TR",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TA",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TC",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TB",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TE",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TF1",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KF1",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KA",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KE",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VRMAX",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VRMIN",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "E1",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "SE1",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "E2",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "SE2",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      }
     ],
     "ESDC2A": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "syn", "kind": "syn_idx", "required": true, "unit": null },
-      { "name": "TR", "kind": "number", "required": false, "unit": "s" },
-      { "name": "KA", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "TA", "kind": "number", "required": false, "unit": "s" },
-      { "name": "TB", "kind": "number", "required": false, "unit": "s" },
-      { "name": "TC", "kind": "number", "required": false, "unit": "s" },
-      { "name": "VRMAX", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "VRMIN", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "KE", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "TE", "kind": "number", "required": false, "unit": "s" },
-      { "name": "KF", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "TF1", "kind": "number", "required": false, "unit": "s" },
-      { "name": "Switch", "kind": "number", "required": false, "unit": null },
-      { "name": "E1", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "SE1", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "E2", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "SE2", "kind": "number", "required": false, "unit": "pu" }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "syn",
+        "kind": "syn_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TR",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KA",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TA",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TB",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TC",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VRMAX",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VRMIN",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KE",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TE",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KF",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TF1",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Switch",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "E1",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "SE1",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "E2",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "SE2",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      }
     ],
     "SEXS": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "syn", "kind": "syn_idx", "required": true, "unit": null },
-      { "name": "TATB", "kind": "number", "required": false, "unit": null },
-      { "name": "TB", "kind": "number", "required": false, "unit": "s" },
-      { "name": "K", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "TE", "kind": "number", "required": false, "unit": "s" },
-      { "name": "EMIN", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "EMAX", "kind": "number", "required": false, "unit": "pu" }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "syn",
+        "kind": "syn_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TATB",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TB",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "K",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TE",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "EMIN",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "EMAX",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      }
     ],
     "IEEEG1": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "syn", "kind": "syn_idx", "required": true, "unit": null },
-      { "name": "syn2", "kind": "string", "required": false, "unit": null },
-      { "name": "Tn", "kind": "number", "required": false, "unit": "MVA" },
-      { "name": "wref0", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "K", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "T1", "kind": "number", "required": false, "unit": "s" },
-      { "name": "T2", "kind": "number", "required": false, "unit": "s" },
-      { "name": "T3", "kind": "number", "required": false, "unit": "s" },
-      { "name": "UO", "kind": "number", "required": false, "unit": "pu/s" },
-      { "name": "UC", "kind": "number", "required": false, "unit": "pu/s" },
-      { "name": "PMAX", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "PMIN", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "T4", "kind": "number", "required": false, "unit": "s" },
-      { "name": "K1", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "K2", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "T5", "kind": "number", "required": false, "unit": "s" },
-      { "name": "K3", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "K4", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "T6", "kind": "number", "required": false, "unit": "s" },
-      { "name": "K5", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "K6", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "T7", "kind": "number", "required": false, "unit": "s" },
-      { "name": "K7", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "K8", "kind": "number", "required": false, "unit": "pu" }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "syn",
+        "kind": "syn_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "syn2",
+        "kind": "string",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tn",
+        "kind": "number",
+        "required": false,
+        "unit": "MVA",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "wref0",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "K",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T1",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T2",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T3",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "UO",
+        "kind": "number",
+        "required": false,
+        "unit": "pu/s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "UC",
+        "kind": "number",
+        "required": false,
+        "unit": "pu/s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "PMAX",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "PMIN",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T4",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "K1",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "K2",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T5",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "K3",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "K4",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T6",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "K5",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "K6",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T7",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "K7",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "K8",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      }
     ],
     "TGOV1": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "syn", "kind": "syn_idx", "required": true, "unit": null },
-      { "name": "Tn", "kind": "number", "required": false, "unit": "MVA" },
-      { "name": "wref0", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "R", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "VMAX", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "VMIN", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "T1", "kind": "number", "required": false, "unit": "s" },
-      { "name": "T2", "kind": "number", "required": false, "unit": "s" },
-      { "name": "T3", "kind": "number", "required": false, "unit": "s" },
-      { "name": "Dt", "kind": "number", "required": false, "unit": "pu" }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "syn",
+        "kind": "syn_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tn",
+        "kind": "number",
+        "required": false,
+        "unit": "MVA",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "wref0",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "R",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VMAX",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VMIN",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T1",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T2",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T3",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Dt",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      }
     ],
     "TGOV1N": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "syn", "kind": "syn_idx", "required": true, "unit": null },
-      { "name": "Tn", "kind": "number", "required": false, "unit": "MVA" },
-      { "name": "wref0", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "R", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "VMAX", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "VMIN", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "T1", "kind": "number", "required": false, "unit": "s" },
-      { "name": "T2", "kind": "number", "required": false, "unit": "s" },
-      { "name": "T3", "kind": "number", "required": false, "unit": "s" },
-      { "name": "Dt", "kind": "number", "required": false, "unit": "pu" }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "syn",
+        "kind": "syn_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tn",
+        "kind": "number",
+        "required": false,
+        "unit": "MVA",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "wref0",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "R",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VMAX",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VMIN",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T1",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T2",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T3",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Dt",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      }
     ],
     "IEEEST": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "avr", "kind": "string", "required": true, "unit": null },
-      { "name": "MODE", "kind": "number", "required": true, "unit": null },
-      { "name": "busr", "kind": "string", "required": false, "unit": null },
-      { "name": "busf", "kind": "string", "required": false, "unit": null },
-      { "name": "A1", "kind": "number", "required": false, "unit": "s" },
-      { "name": "A2", "kind": "number", "required": false, "unit": "s" },
-      { "name": "A3", "kind": "number", "required": false, "unit": "s" },
-      { "name": "A4", "kind": "number", "required": false, "unit": "s" },
-      { "name": "A5", "kind": "number", "required": false, "unit": "s" },
-      { "name": "A6", "kind": "number", "required": false, "unit": "s" },
-      { "name": "T1", "kind": "number", "required": false, "unit": "s" },
-      { "name": "T2", "kind": "number", "required": false, "unit": "s" },
-      { "name": "T3", "kind": "number", "required": false, "unit": "s" },
-      { "name": "T4", "kind": "number", "required": false, "unit": "s" },
-      { "name": "T5", "kind": "number", "required": false, "unit": "s" },
-      { "name": "T6", "kind": "number", "required": false, "unit": "s" },
-      { "name": "KS", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "LSMAX", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "LSMIN", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "VCU", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "VCL", "kind": "number", "required": false, "unit": "pu" }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "avr",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "MODE",
+        "kind": "number",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "busr",
+        "kind": "string",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "busf",
+        "kind": "string",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "A1",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "A2",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "A3",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "A4",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "A5",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "A6",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T1",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T2",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T3",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T4",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T5",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T6",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KS",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "LSMAX",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "LSMIN",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VCU",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VCL",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      }
     ],
     "REGCA1": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "bus", "kind": "bus_idx", "required": true, "unit": null },
-      { "name": "gen", "kind": "string", "required": true, "unit": null },
-      { "name": "Sn", "kind": "number", "required": false, "unit": "MVA" },
-      { "name": "Tg", "kind": "number", "required": false, "unit": "s" },
-      { "name": "Rrpwr", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Brkpt", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Zerox", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Lvplsw", "kind": "number", "required": false, "unit": null },
-      { "name": "Lvpl1", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Volim", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Lvpnt1", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Lvpnt0", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Iolim", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Tfltr", "kind": "number", "required": false, "unit": "s" },
-      { "name": "Khv", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Iqrmax", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Iqrmin", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Accel", "kind": "number", "required": false, "unit": null },
-      { "name": "gammap", "kind": "number", "required": false, "unit": null },
-      { "name": "gammaq", "kind": "number", "required": false, "unit": null }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "bus",
+        "kind": "bus_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "gen",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Sn",
+        "kind": "number",
+        "required": false,
+        "unit": "MVA",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tg",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Rrpwr",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Brkpt",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Zerox",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Lvplsw",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Lvpl1",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Volim",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Lvpnt1",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Lvpnt0",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Iolim",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tfltr",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Khv",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Iqrmax",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Iqrmin",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Accel",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "gammap",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "gammaq",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      }
     ],
     "EXST1": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "syn", "kind": "syn_idx", "required": true, "unit": null },
-      { "name": "TR", "kind": "number", "required": false, "unit": null },
-      { "name": "VIMAX", "kind": "number", "required": false, "unit": null },
-      { "name": "VIMIN", "kind": "number", "required": false, "unit": null },
-      { "name": "TC", "kind": "number", "required": false, "unit": null },
-      { "name": "TB", "kind": "number", "required": false, "unit": null },
-      { "name": "KA", "kind": "number", "required": false, "unit": null },
-      { "name": "TA", "kind": "number", "required": false, "unit": null },
-      { "name": "VRMAX", "kind": "number", "required": false, "unit": null },
-      { "name": "VRMIN", "kind": "number", "required": false, "unit": null },
-      { "name": "KC", "kind": "number", "required": false, "unit": null },
-      { "name": "KF", "kind": "number", "required": false, "unit": null },
-      { "name": "TF", "kind": "number", "required": false, "unit": null }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "syn",
+        "kind": "syn_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TR",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VIMAX",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VIMIN",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TC",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TB",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KA",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TA",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VRMAX",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VRMIN",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KC",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KF",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TF",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      }
     ],
     "ESST1A": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "syn", "kind": "syn_idx", "required": true, "unit": null },
-      { "name": "TR", "kind": "number", "required": false, "unit": null },
-      { "name": "VIMAX", "kind": "number", "required": false, "unit": null },
-      { "name": "VIMIN", "kind": "number", "required": false, "unit": null },
-      { "name": "TB", "kind": "number", "required": false, "unit": null },
-      { "name": "TC", "kind": "number", "required": false, "unit": null },
-      { "name": "TB1", "kind": "number", "required": false, "unit": null },
-      { "name": "TC1", "kind": "number", "required": false, "unit": null },
-      { "name": "VAMAX", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "VAMIN", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "KA", "kind": "number", "required": false, "unit": null },
-      { "name": "TA", "kind": "number", "required": false, "unit": null },
-      { "name": "ILR", "kind": "number", "required": false, "unit": null },
-      { "name": "KLR", "kind": "number", "required": false, "unit": null },
-      { "name": "VRMAX", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "VRMIN", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "KF", "kind": "number", "required": false, "unit": null },
-      { "name": "TF", "kind": "number", "required": false, "unit": null },
-      { "name": "KC", "kind": "number", "required": false, "unit": null },
-      { "name": "UELc", "kind": "number", "required": false, "unit": null },
-      { "name": "VOSc", "kind": "number", "required": false, "unit": null }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "syn",
+        "kind": "syn_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TR",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VIMAX",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VIMIN",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TB",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TC",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TB1",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TC1",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VAMAX",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VAMIN",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KA",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TA",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "ILR",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KLR",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VRMAX",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VRMIN",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KF",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TF",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KC",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "UELc",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VOSc",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      }
     ],
     "EXDC2": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "syn", "kind": "syn_idx", "required": true, "unit": null },
-      { "name": "TR", "kind": "number", "required": false, "unit": "s" },
-      { "name": "TA", "kind": "number", "required": false, "unit": "s" },
-      { "name": "TC", "kind": "number", "required": false, "unit": "s" },
-      { "name": "TB", "kind": "number", "required": false, "unit": "s" },
-      { "name": "TE", "kind": "number", "required": false, "unit": "s" },
-      { "name": "TF1", "kind": "number", "required": false, "unit": "s" },
-      { "name": "KF1", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "KA", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "KE", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "VRMAX", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "VRMIN", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "E1", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "SE1", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "E2", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "SE2", "kind": "number", "required": false, "unit": "pu" }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "syn",
+        "kind": "syn_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TR",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TA",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TC",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TB",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TE",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TF1",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KF1",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KA",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KE",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VRMAX",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VRMIN",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "E1",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "SE1",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "E2",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "SE2",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      }
     ],
     "ESST3A": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "syn", "kind": "syn_idx", "required": true, "unit": null },
-      { "name": "TR", "kind": "number", "required": false, "unit": "s" },
-      { "name": "VIMAX", "kind": "number", "required": false, "unit": null },
-      { "name": "VIMIN", "kind": "number", "required": false, "unit": null },
-      { "name": "KM", "kind": "number", "required": false, "unit": null },
-      { "name": "TC", "kind": "number", "required": false, "unit": "s" },
-      { "name": "TB", "kind": "number", "required": false, "unit": "s" },
-      { "name": "KA", "kind": "number", "required": false, "unit": null },
-      { "name": "TA", "kind": "number", "required": false, "unit": "s" },
-      { "name": "VRMAX", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "VRMIN", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "KG", "kind": "number", "required": false, "unit": null },
-      { "name": "KP", "kind": "number", "required": false, "unit": null },
-      { "name": "KI", "kind": "number", "required": false, "unit": null },
-      { "name": "VBMAX", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "KC", "kind": "number", "required": false, "unit": null },
-      { "name": "XL", "kind": "number", "required": false, "unit": null },
-      { "name": "VGMAX", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "THETAP", "kind": "number", "required": false, "unit": "deg" },
-      { "name": "TM", "kind": "number", "required": false, "unit": "s" },
-      { "name": "VMMAX", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "VMMIN", "kind": "number", "required": false, "unit": "pu" }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "syn",
+        "kind": "syn_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TR",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VIMAX",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VIMIN",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KM",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TC",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TB",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KA",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TA",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VRMAX",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VRMIN",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KG",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KP",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KI",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VBMAX",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KC",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "XL",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VGMAX",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "THETAP",
+        "kind": "number",
+        "required": false,
+        "unit": "deg",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "TM",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VMMAX",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VMMIN",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      }
     ],
     "TG2": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "syn", "kind": "syn_idx", "required": true, "unit": null },
-      { "name": "Tn", "kind": "number", "required": false, "unit": "MVA" },
-      { "name": "wref0", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "R", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "pmax", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "pmin", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "dbl", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "dbu", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "dbc", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "T1", "kind": "number", "required": false, "unit": "s" },
-      { "name": "T2", "kind": "number", "required": false, "unit": "s" }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "syn",
+        "kind": "syn_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tn",
+        "kind": "number",
+        "required": false,
+        "unit": "MVA",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "wref0",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "R",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "pmax",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "pmin",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "dbl",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "dbu",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "dbc",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T1",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T2",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      }
     ],
     "GAST": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "syn", "kind": "syn_idx", "required": true, "unit": null },
-      { "name": "Tn", "kind": "number", "required": false, "unit": "MVA" },
-      { "name": "wref0", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "R", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "VMAX", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "VMIN", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "KT", "kind": "number", "required": false, "unit": null },
-      { "name": "AT", "kind": "number", "required": false, "unit": null },
-      { "name": "T1", "kind": "number", "required": false, "unit": null },
-      { "name": "T2", "kind": "number", "required": false, "unit": null },
-      { "name": "T3", "kind": "number", "required": false, "unit": null },
-      { "name": "Dt", "kind": "number", "required": false, "unit": null }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "syn",
+        "kind": "syn_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tn",
+        "kind": "number",
+        "required": false,
+        "unit": "MVA",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "wref0",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "R",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VMAX",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VMIN",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "KT",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "AT",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T1",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T2",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T3",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Dt",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      }
     ],
     "HYGOV": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "syn", "kind": "syn_idx", "required": true, "unit": null },
-      { "name": "Tn", "kind": "number", "required": false, "unit": "MVA" },
-      { "name": "wref0", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "R", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "r", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "GMAX", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "GMIN", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "VELM", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Tf", "kind": "number", "required": false, "unit": null },
-      { "name": "Tr", "kind": "number", "required": false, "unit": null },
-      { "name": "Tg", "kind": "number", "required": false, "unit": null },
-      { "name": "Dt", "kind": "number", "required": false, "unit": null },
-      { "name": "qNL", "kind": "number", "required": false, "unit": null },
-      { "name": "Tw", "kind": "number", "required": false, "unit": null },
-      { "name": "At", "kind": "number", "required": false, "unit": null }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "syn",
+        "kind": "syn_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tn",
+        "kind": "number",
+        "required": false,
+        "unit": "MVA",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "wref0",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "R",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "r",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "GMAX",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "GMIN",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VELM",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tf",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tr",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tg",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Dt",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "qNL",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tw",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "At",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      }
     ],
     "IEESGO": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "syn", "kind": "syn_idx", "required": true, "unit": null },
-      { "name": "Tn", "kind": "number", "required": false, "unit": "MVA" },
-      { "name": "wref0", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "T1", "kind": "number", "required": false, "unit": null },
-      { "name": "T2", "kind": "number", "required": false, "unit": null },
-      { "name": "T3", "kind": "number", "required": false, "unit": null },
-      { "name": "T4", "kind": "number", "required": false, "unit": null },
-      { "name": "T5", "kind": "number", "required": false, "unit": null },
-      { "name": "T6", "kind": "number", "required": false, "unit": null },
-      { "name": "K1", "kind": "number", "required": false, "unit": null },
-      { "name": "K2", "kind": "number", "required": false, "unit": null },
-      { "name": "K3", "kind": "number", "required": false, "unit": null },
-      { "name": "PMAX", "kind": "number", "required": false, "unit": null },
-      { "name": "PMIN", "kind": "number", "required": false, "unit": null }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "syn",
+        "kind": "syn_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tn",
+        "kind": "number",
+        "required": false,
+        "unit": "MVA",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "wref0",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T1",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T2",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T3",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T4",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T5",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T6",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "K1",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "K2",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "K3",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "PMAX",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "PMIN",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      }
     ],
     "ST2CUT": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "avr", "kind": "string", "required": true, "unit": null },
-      { "name": "MODE", "kind": "number", "required": false, "unit": null },
-      { "name": "busr", "kind": "string", "required": true, "unit": null },
-      { "name": "busf", "kind": "string", "required": true, "unit": null },
-      { "name": "MODE2", "kind": "number", "required": false, "unit": null },
-      { "name": "busr2", "kind": "string", "required": true, "unit": null },
-      { "name": "busf2", "kind": "string", "required": true, "unit": null },
-      { "name": "K1", "kind": "number", "required": false, "unit": null },
-      { "name": "K2", "kind": "number", "required": false, "unit": null },
-      { "name": "T1", "kind": "number", "required": false, "unit": null },
-      { "name": "T2", "kind": "number", "required": false, "unit": null },
-      { "name": "T3", "kind": "number", "required": false, "unit": null },
-      { "name": "T4", "kind": "number", "required": false, "unit": null },
-      { "name": "T5", "kind": "number", "required": false, "unit": null },
-      { "name": "T6", "kind": "number", "required": false, "unit": null },
-      { "name": "T7", "kind": "number", "required": false, "unit": null },
-      { "name": "T8", "kind": "number", "required": false, "unit": null },
-      { "name": "T9", "kind": "number", "required": false, "unit": null },
-      { "name": "T10", "kind": "number", "required": false, "unit": null },
-      { "name": "LSMAX", "kind": "number", "required": false, "unit": null },
-      { "name": "LSMIN", "kind": "number", "required": false, "unit": null },
-      { "name": "VCU", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "VCL", "kind": "number", "required": false, "unit": "pu" }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "avr",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "MODE",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "busr",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "busf",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "MODE2",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "busr2",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "busf2",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "K1",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "K2",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T1",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T2",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T3",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T4",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T5",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T6",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T7",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T8",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T9",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "T10",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "LSMAX",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "LSMIN",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VCU",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VCL",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      }
     ],
     "REGCP1": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "bus", "kind": "bus_idx", "required": true, "unit": null },
-      { "name": "gen", "kind": "string", "required": true, "unit": null },
-      { "name": "Sn", "kind": "number", "required": false, "unit": "MVA" },
-      { "name": "Tg", "kind": "number", "required": false, "unit": "s" },
-      { "name": "Rrpwr", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Brkpt", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Zerox", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Lvplsw", "kind": "number", "required": false, "unit": null },
-      { "name": "Lvpl1", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Volim", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Lvpnt1", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Lvpnt0", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Iolim", "kind": "number", "required": false, "unit": "pu (mach base)" },
-      { "name": "Tfltr", "kind": "number", "required": false, "unit": "s" },
-      { "name": "Khv", "kind": "number", "required": false, "unit": null },
-      { "name": "Iqrmax", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Iqrmin", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Accel", "kind": "number", "required": false, "unit": null },
-      { "name": "gammap", "kind": "number", "required": false, "unit": null },
-      { "name": "gammaq", "kind": "number", "required": false, "unit": null },
-      { "name": "pll", "kind": "string", "required": true, "unit": null }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "bus",
+        "kind": "bus_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "gen",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Sn",
+        "kind": "number",
+        "required": false,
+        "unit": "MVA",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tg",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Rrpwr",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Brkpt",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Zerox",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Lvplsw",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Lvpl1",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Volim",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Lvpnt1",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Lvpnt0",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Iolim",
+        "kind": "number",
+        "required": false,
+        "unit": "pu (mach base)",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tfltr",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Khv",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Iqrmax",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Iqrmin",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Accel",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "gammap",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "gammaq",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "pll",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      }
     ],
     "REECA1": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "reg", "kind": "string", "required": true, "unit": null },
-      { "name": "busr", "kind": "string", "required": true, "unit": null },
-      { "name": "PFFLAG", "kind": "number", "required": false, "unit": null },
-      { "name": "VFLAG", "kind": "number", "required": false, "unit": null },
-      { "name": "QFLAG", "kind": "number", "required": false, "unit": null },
-      { "name": "PFLAG", "kind": "number", "required": false, "unit": null },
-      { "name": "PQFLAG", "kind": "number", "required": false, "unit": null },
-      { "name": "Vdip", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Vup", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Trv", "kind": "number", "required": false, "unit": null },
-      { "name": "dbd1", "kind": "number", "required": false, "unit": null },
-      { "name": "dbd2", "kind": "number", "required": false, "unit": null },
-      { "name": "Kqv", "kind": "number", "required": false, "unit": null },
-      { "name": "Iqh1", "kind": "number", "required": false, "unit": null },
-      { "name": "Iql1", "kind": "number", "required": false, "unit": null },
-      { "name": "Vref0", "kind": "number", "required": false, "unit": null },
-      { "name": "Iqfrz", "kind": "number", "required": false, "unit": null },
-      { "name": "Thld", "kind": "number", "required": false, "unit": "s" },
-      { "name": "Thld2", "kind": "number", "required": false, "unit": "s" },
-      { "name": "Tp", "kind": "number", "required": false, "unit": "s" },
-      { "name": "QMax", "kind": "number", "required": false, "unit": null },
-      { "name": "QMin", "kind": "number", "required": false, "unit": null },
-      { "name": "VMAX", "kind": "number", "required": false, "unit": null },
-      { "name": "VMIN", "kind": "number", "required": false, "unit": null },
-      { "name": "Kqp", "kind": "number", "required": false, "unit": null },
-      { "name": "Kqi", "kind": "number", "required": false, "unit": null },
-      { "name": "Kvp", "kind": "number", "required": false, "unit": null },
-      { "name": "Kvi", "kind": "number", "required": false, "unit": null },
-      { "name": "Vref1", "kind": "number", "required": false, "unit": null },
-      { "name": "Tiq", "kind": "number", "required": false, "unit": null },
-      { "name": "dPmax", "kind": "number", "required": false, "unit": null },
-      { "name": "dPmin", "kind": "number", "required": false, "unit": null },
-      { "name": "PMAX", "kind": "number", "required": false, "unit": null },
-      { "name": "PMIN", "kind": "number", "required": false, "unit": null },
-      { "name": "Imax", "kind": "number", "required": false, "unit": null },
-      { "name": "Tpord", "kind": "number", "required": false, "unit": null },
-      { "name": "Vq1", "kind": "number", "required": false, "unit": null },
-      { "name": "Iq1", "kind": "number", "required": false, "unit": null },
-      { "name": "Vq2", "kind": "number", "required": false, "unit": null },
-      { "name": "Iq2", "kind": "number", "required": false, "unit": null },
-      { "name": "Vq3", "kind": "number", "required": false, "unit": null },
-      { "name": "Iq3", "kind": "number", "required": false, "unit": null },
-      { "name": "Vq4", "kind": "number", "required": false, "unit": null },
-      { "name": "Iq4", "kind": "number", "required": false, "unit": null },
-      { "name": "Vp1", "kind": "number", "required": false, "unit": null },
-      { "name": "Ip1", "kind": "number", "required": false, "unit": null },
-      { "name": "Vp2", "kind": "number", "required": false, "unit": null },
-      { "name": "Ip2", "kind": "number", "required": false, "unit": null },
-      { "name": "Vp3", "kind": "number", "required": false, "unit": null },
-      { "name": "Ip3", "kind": "number", "required": false, "unit": null },
-      { "name": "Vp4", "kind": "number", "required": false, "unit": null },
-      { "name": "Ip4", "kind": "number", "required": false, "unit": null }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "reg",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "busr",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "PFFLAG",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VFLAG",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "QFLAG",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "PFLAG",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "PQFLAG",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Vdip",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Vup",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Trv",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "dbd1",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "dbd2",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Kqv",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Iqh1",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Iql1",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Vref0",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Iqfrz",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Thld",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Thld2",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tp",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "QMax",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "QMin",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VMAX",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VMIN",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Kqp",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Kqi",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Kvp",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Kvi",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Vref1",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tiq",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "dPmax",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "dPmin",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "PMAX",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "PMIN",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Imax",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tpord",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Vq1",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Iq1",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Vq2",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Iq2",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Vq3",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Iq3",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Vq4",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Iq4",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Vp1",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Ip1",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Vp2",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Ip2",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Vp3",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Ip3",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Vp4",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Ip4",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      }
     ],
     "REPCA1": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "ree", "kind": "string", "required": true, "unit": null },
-      { "name": "line", "kind": "string", "required": true, "unit": null },
-      { "name": "busr", "kind": "string", "required": true, "unit": null },
-      { "name": "busf", "kind": "string", "required": true, "unit": null },
-      { "name": "VCFlag", "kind": "number", "required": false, "unit": null },
-      { "name": "RefFlag", "kind": "number", "required": false, "unit": null },
-      { "name": "Fflag", "kind": "number", "required": false, "unit": null },
-      { "name": "PLflag", "kind": "number", "required": false, "unit": null },
-      { "name": "Tfltr", "kind": "number", "required": false, "unit": null },
-      { "name": "Kp", "kind": "number", "required": false, "unit": null },
-      { "name": "Ki", "kind": "number", "required": false, "unit": null },
-      { "name": "Tft", "kind": "number", "required": false, "unit": null },
-      { "name": "Tfv", "kind": "number", "required": false, "unit": null },
-      { "name": "Vfrz", "kind": "number", "required": false, "unit": null },
-      { "name": "Rc", "kind": "number", "required": false, "unit": null },
-      { "name": "Xc", "kind": "number", "required": false, "unit": null },
-      { "name": "Kc", "kind": "number", "required": false, "unit": null },
-      { "name": "emax", "kind": "number", "required": false, "unit": null },
-      { "name": "emin", "kind": "number", "required": false, "unit": null },
-      { "name": "dbd1", "kind": "number", "required": false, "unit": null },
-      { "name": "dbd2", "kind": "number", "required": false, "unit": null },
-      { "name": "Qmax", "kind": "number", "required": false, "unit": null },
-      { "name": "Qmin", "kind": "number", "required": false, "unit": null },
-      { "name": "Kpg", "kind": "number", "required": false, "unit": null },
-      { "name": "Kig", "kind": "number", "required": false, "unit": null },
-      { "name": "Tp", "kind": "number", "required": false, "unit": null },
-      { "name": "fdbd1", "kind": "number", "required": false, "unit": "pu (Hz)" },
-      { "name": "fdbd2", "kind": "number", "required": false, "unit": "pu (Hz)" },
-      { "name": "femax", "kind": "number", "required": false, "unit": null },
-      { "name": "femin", "kind": "number", "required": false, "unit": null },
-      { "name": "Pmax", "kind": "number", "required": false, "unit": "pu (MW)" },
-      { "name": "Pmin", "kind": "number", "required": false, "unit": "pu (MW)" },
-      { "name": "Tg", "kind": "number", "required": false, "unit": null },
-      { "name": "Ddn", "kind": "number", "required": false, "unit": null },
-      { "name": "Dup", "kind": "number", "required": false, "unit": null }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "ree",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "line",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "busr",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "busf",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "VCFlag",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "RefFlag",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Fflag",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "PLflag",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tfltr",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Kp",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Ki",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tft",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tfv",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Vfrz",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Rc",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Xc",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Kc",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "emax",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "emin",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "dbd1",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "dbd2",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Qmax",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Qmin",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Kpg",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Kig",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tp",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "fdbd1",
+        "kind": "number",
+        "required": false,
+        "unit": "pu (Hz)",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "fdbd2",
+        "kind": "number",
+        "required": false,
+        "unit": "pu (Hz)",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "femax",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "femin",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Pmax",
+        "kind": "number",
+        "required": false,
+        "unit": "pu (MW)",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Pmin",
+        "kind": "number",
+        "required": false,
+        "unit": "pu (MW)",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tg",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Ddn",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Dup",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      }
     ],
     "WTDTA1": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "ree", "kind": "string", "required": true, "unit": null },
-      { "name": "H", "kind": "number", "required": false, "unit": "MWs/MVA" },
-      { "name": "DAMP", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Htfrac", "kind": "number", "required": false, "unit": null },
-      { "name": "Freq1", "kind": "number", "required": false, "unit": "pu (Hz)" },
-      { "name": "Dshaft", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "w0", "kind": "number", "required": false, "unit": "pu" }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "ree",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "H",
+        "kind": "number",
+        "required": false,
+        "unit": "MWs/MVA",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "DAMP",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Htfrac",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Freq1",
+        "kind": "number",
+        "required": false,
+        "unit": "pu (Hz)",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Dshaft",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "w0",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      }
     ],
     "WTARA1": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "rego", "kind": "string", "required": true, "unit": null },
-      { "name": "Ka", "kind": "number", "required": false, "unit": "pu/deg" },
-      { "name": "theta0", "kind": "number", "required": false, "unit": "deg" }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "rego",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Ka",
+        "kind": "number",
+        "required": false,
+        "unit": "pu/deg",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "theta0",
+        "kind": "number",
+        "required": false,
+        "unit": "deg",
+        "label": null,
+        "group": null
+      }
     ],
     "WTPTA1": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "rea", "kind": "string", "required": true, "unit": null },
-      { "name": "Kiw", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Kpw", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Kic", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Kpc", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Kcc", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Tp", "kind": "number", "required": false, "unit": "s" },
-      { "name": "thmax", "kind": "number", "required": false, "unit": "deg" },
-      { "name": "thmin", "kind": "number", "required": false, "unit": "deg" },
-      { "name": "dthmax", "kind": "number", "required": false, "unit": "deg" },
-      { "name": "dthmin", "kind": "number", "required": false, "unit": "deg" }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "rea",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Kiw",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Kpw",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Kic",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Kpc",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Kcc",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tp",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "thmax",
+        "kind": "number",
+        "required": false,
+        "unit": "deg",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "thmin",
+        "kind": "number",
+        "required": false,
+        "unit": "deg",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "dthmax",
+        "kind": "number",
+        "required": false,
+        "unit": "deg",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "dthmin",
+        "kind": "number",
+        "required": false,
+        "unit": "deg",
+        "label": null,
+        "group": null
+      }
     ],
     "WTTQA1": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "rep", "kind": "string", "required": true, "unit": null },
-      { "name": "Kip", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Kpp", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Tp", "kind": "number", "required": false, "unit": "s" },
-      { "name": "Twref", "kind": "number", "required": false, "unit": "s" },
-      { "name": "Temax", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Temin", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Tflag", "kind": "number", "required": false, "unit": null },
-      { "name": "p1", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "sp1", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "p2", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "sp2", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "p3", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "sp3", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "p4", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "sp4", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "Tn", "kind": "number", "required": false, "unit": "MVA" }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "rep",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Kip",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Kpp",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tp",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Twref",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Temax",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Temin",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tflag",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "p1",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "sp1",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "p2",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "sp2",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "p3",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "sp3",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "p4",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "sp4",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tn",
+        "kind": "number",
+        "required": false,
+        "unit": "MVA",
+        "label": null,
+        "group": null
+      }
     ],
     "ESD1": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "bus", "kind": "bus_idx", "required": true, "unit": null },
-      { "name": "gen", "kind": "gen_idx", "required": true, "unit": null },
-      { "name": "Sn", "kind": "number", "required": true, "unit": "MVA" },
-      { "name": "fn", "kind": "number", "required": false, "unit": "Hz" },
-      { "name": "busf", "kind": "string", "required": false, "unit": null },
-      { "name": "xc", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "pqflag", "kind": "number", "required": true, "unit": null },
-      { "name": "igreg", "kind": "string", "required": false, "unit": null },
-      { "name": "qmx", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "qmn", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "pmx", "kind": "number", "required": true, "unit": "pu" },
-      { "name": "v0", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "v1", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "dqdv", "kind": "number", "required": false, "unit": null },
-      { "name": "fdbd", "kind": "number", "required": false, "unit": "Hz" },
-      { "name": "ddn", "kind": "number", "required": false, "unit": "pu/Hz" },
-      { "name": "ialim", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "vt0", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "vt1", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "vt2", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "vt3", "kind": "number", "required": false, "unit": "pu" },
-      { "name": "vrflag", "kind": "number", "required": false, "unit": null },
-      { "name": "ft0", "kind": "number", "required": false, "unit": "Hz" },
-      { "name": "ft1", "kind": "number", "required": false, "unit": "Hz" },
-      { "name": "ft2", "kind": "number", "required": false, "unit": "Hz" },
-      { "name": "ft3", "kind": "number", "required": false, "unit": "Hz" },
-      { "name": "frflag", "kind": "number", "required": false, "unit": null },
-      { "name": "tip", "kind": "number", "required": false, "unit": "s" },
-      { "name": "tiq", "kind": "number", "required": false, "unit": "s" },
-      { "name": "gammap", "kind": "number", "required": false, "unit": null },
-      { "name": "gammaq", "kind": "number", "required": false, "unit": null },
-      { "name": "recflag", "kind": "number", "required": false, "unit": null },
-      { "name": "Tf", "kind": "number", "required": false, "unit": null },
-      { "name": "SOCmin", "kind": "number", "required": false, "unit": null },
-      { "name": "SOCmax", "kind": "number", "required": false, "unit": null },
-      { "name": "SOCinit", "kind": "number", "required": false, "unit": null },
-      { "name": "En", "kind": "number", "required": true, "unit": "MWh" },
-      { "name": "EtaC", "kind": "number", "required": false, "unit": null },
-      { "name": "EtaD", "kind": "number", "required": false, "unit": null }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "bus",
+        "kind": "bus_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "gen",
+        "kind": "gen_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Sn",
+        "kind": "number",
+        "required": true,
+        "unit": "MVA",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "fn",
+        "kind": "number",
+        "required": false,
+        "unit": "Hz",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "busf",
+        "kind": "string",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "xc",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "pqflag",
+        "kind": "number",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "igreg",
+        "kind": "string",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "qmx",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "qmn",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "pmx",
+        "kind": "number",
+        "required": true,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "v0",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "v1",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "dqdv",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "fdbd",
+        "kind": "number",
+        "required": false,
+        "unit": "Hz",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "ddn",
+        "kind": "number",
+        "required": false,
+        "unit": "pu/Hz",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "ialim",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "vt0",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "vt1",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "vt2",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "vt3",
+        "kind": "number",
+        "required": false,
+        "unit": "pu",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "vrflag",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "ft0",
+        "kind": "number",
+        "required": false,
+        "unit": "Hz",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "ft1",
+        "kind": "number",
+        "required": false,
+        "unit": "Hz",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "ft2",
+        "kind": "number",
+        "required": false,
+        "unit": "Hz",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "ft3",
+        "kind": "number",
+        "required": false,
+        "unit": "Hz",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "frflag",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "tip",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "tiq",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "gammap",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "gammaq",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "recflag",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tf",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "SOCmin",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "SOCmax",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "SOCinit",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "En",
+        "kind": "number",
+        "required": true,
+        "unit": "MWh",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "EtaC",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "EtaD",
+        "kind": "number",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      }
     ],
     "PMU": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "bus", "kind": "bus_idx", "required": true, "unit": null },
-      { "name": "Ta", "kind": "number", "required": false, "unit": "s" },
-      { "name": "Tv", "kind": "number", "required": false, "unit": "s" }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "bus",
+        "kind": "bus_idx",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Ta",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "Tv",
+        "kind": "number",
+        "required": false,
+        "unit": "s",
+        "label": null,
+        "group": null
+      }
     ],
     "TimeSeries": [
-      { "name": "idx", "kind": "string", "required": true, "unit": null },
-      { "name": "name", "kind": "string", "required": true, "unit": null },
-      { "name": "mode", "kind": "number", "required": true, "unit": null },
-      { "name": "path", "kind": "string", "required": true, "unit": null },
-      { "name": "sheet", "kind": "string", "required": true, "unit": null },
-      { "name": "fields", "kind": "string", "required": true, "unit": null },
-      { "name": "tkey", "kind": "string", "required": false, "unit": null },
-      { "name": "model", "kind": "string", "required": true, "unit": null },
-      { "name": "dev", "kind": "string", "required": true, "unit": null },
-      { "name": "dests", "kind": "string", "required": true, "unit": null }
+      {
+        "name": "idx",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "name",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "mode",
+        "kind": "number",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "path",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "sheet",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "fields",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "tkey",
+        "kind": "string",
+        "required": false,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "model",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "dev",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      },
+      {
+        "name": "dests",
+        "kind": "string",
+        "required": true,
+        "unit": null,
+        "label": null,
+        "group": null
+      }
     ]
   }
 }

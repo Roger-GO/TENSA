@@ -20,6 +20,7 @@ from tensa.engines.routines import (
     STUDY_ENGINE_OPTIONS,
     ElementKind,
     Option,
+    cost_pieces_option,
     kinds_text,
 )
 from tensa.engines.zero_sequence import has_reactance
@@ -241,8 +242,8 @@ ENGINE_OPTIONS[("pandapower", "matrices")] = (
 )
 ENGINE_OPTIONS[("veragrid", "opf")] = (
     Option("quadratic_costs", "Count the quadratic part of a cost", "flag", default=True,
-           help="For a DC network, where each curve is taken in four straight pieces. Off, "
-                "only its linear part counts."),
+           help="For a DC network. Off, only the linear part of each cost counts."),
+    cost_pieces_option(100),
     Option("losses", "Approximate the losses", "flag", default=False, help="For a DC network."),
     Option("tolerance", "Tolerance", "number", "pu", default=1e-6, minimum=1e-12, maximum=1e-2,
            help="For an AC network."),
@@ -447,8 +448,8 @@ def _costs_missing(document: CaseDocument) -> Missing | None:
         names += f" and {len(incomplete) - 5} more"
     return Missing(
         "costs",
-        f"These generators have no cost curve or no power limits: {names}. Open the case "
-        "from a MATPOWER .m file that has both.",
+        f"These generators have no cost or no limits on their active power: {names}. Give "
+        "each a cost (cost_c1, in $/MWh) and pmin and pmax, or open a MATPOWER .m file that has them.",
     )
 
 

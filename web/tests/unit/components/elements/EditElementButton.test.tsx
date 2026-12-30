@@ -199,4 +199,35 @@ describe('EditElementButton', () => {
     await user.keyboard('{Enter}');
     await waitFor(() => expect(putSpy).toHaveBeenCalled());
   });
+
+  it('takes a cost away when it is emptied, and refuses that of any other value', async () => {
+    const user = userEvent.setup();
+    const cost: TopologyParamMeta = {
+      name: 'cost_c1',
+      kind: 'number',
+      required: false,
+      unit: '$/MWh',
+      label: 'Energy cost',
+      group: 'operation',
+    };
+    const { rerender } = render(
+      withQueryClient(<EditElementButton model="PV" idx="1" meta={cost} value={12} enabled />),
+    );
+    await user.click(screen.getByLabelText('Edit Energy cost'));
+    await user.clear(screen.getByTestId('edit-input-cost_c1').querySelector('input')!);
+    await user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(putSpy).toHaveBeenCalledWith(expect.anything(), { params: { cost_c1: '' } }),
+    );
+
+    putSpy.mockClear();
+    rerender(
+      withQueryClient(<EditElementButton model="Bus" idx="1" meta={VnMeta} value={12} enabled />),
+    );
+    await user.click(screen.getByLabelText('Edit Vn'));
+    await user.clear(screen.getByTestId('edit-input-Vn').querySelector('input')!);
+    await user.keyboard('{Enter}');
+    expect(putSpy).not.toHaveBeenCalled();
+    expect(screen.getByText('Enter a finite number')).toBeInTheDocument();
+  });
 });

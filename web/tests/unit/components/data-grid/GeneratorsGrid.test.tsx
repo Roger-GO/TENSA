@@ -237,4 +237,17 @@ describe('<GeneratorsGrid /> reactive limits', () => {
     expect(heading('p')).toHaveTextContent('P solved (MW)');
     expect(heading('q')).toHaveTextContent('Q solved (MVAr)');
   });
+
+  it('ends the row with the limits and the costs of the unit, and none for a machine', () => {
+    const [unit, slack, ...machines] = MACHINE_TOPOLOGY.generators;
+    const priced = { ...unit!, params: { ...unit!.params, pmin: 0, pmax: 9, cost_c1: 12.5 } };
+    mockTopology = { ...MACHINE_TOPOLOGY, generators: [priced, slack!, ...machines] };
+    render(<GeneratorsGrid />);
+    const cells = (id: string) => cellTexts(id, 'pmin', 'pmax', 'cost_c1', 'cost_c2');
+    expect(cells('pv-2')).toEqual(['0', '9', '12.5', '—']);
+    expect(cells('genrou-GENROU_2')).toEqual(['—', '—', '—', '—']);
+    expect(screen.getByTestId('generators-grid-header-cost_c1')).toHaveTextContent(
+      'Energy cost ($/MWh)',
+    );
+  });
 });

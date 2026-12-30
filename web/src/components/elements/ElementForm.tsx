@@ -265,7 +265,13 @@ export function ElementForm({
   // wrong with it.
   const heldAdvanced = (metas: readonly TopologyParamMeta[]): boolean =>
     metas.some((m) => !m.required && heldValues !== undefined && m.name in heldValues);
-  const [showAdvanced, setShowAdvanced] = useState(() => heldAdvanced(params));
+  const isOperation = (m: TopologyParamMeta): boolean => m.group === 'operation';
+  const [showAdvanced, setShowAdvanced] = useState(() =>
+    heldAdvanced(params.filter((m) => !isOperation(m))),
+  );
+  const [showOperation, setShowOperation] = useState(() =>
+    heldAdvanced(params.filter(isOperation)),
+  );
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
   // Track which fields the USER has touched (vs. fields seeded by
   // prefill / defaults). Dirty state hangs off this rather than a
@@ -290,7 +296,8 @@ export function ElementForm({
   if (useDepsChanged([params, model, kindHint])) {
     const fresh = seed(params, topology, defaultParams);
     setValues(fresh.values);
-    setShowAdvanced(heldAdvanced(params));
+    setShowAdvanced(heldAdvanced(params.filter((m) => !isOperation(m))));
+    setShowOperation(heldAdvanced(params.filter(isOperation)));
     setValidationErrors({});
     setTouched(new Set(Object.keys(heldValues ?? {})));
     setLinkNote(fresh.note);
@@ -315,7 +322,8 @@ export function ElementForm({
   const askedMeta =
     focusField === null ? undefined : params.find((m) => m.name === focusField.name);
   if (useDepsChanged([focusField, params]) && askedMeta !== undefined) {
-    if (!askedMeta.required) setShowAdvanced(true);
+    if (isOperation(askedMeta)) setShowOperation(true);
+    else if (!askedMeta.required) setShowAdvanced(true);
     setFocusRequest({ name: askedMeta.name });
   }
   useEffect(() => {
@@ -432,7 +440,9 @@ export function ElementForm({
 
   const required = params.filter((m) => m.required);
   const optional = params.filter((m) => !m.required);
-  const hasAdvanced = optional.length > 0;
+  const operation = optional.filter((m) => m.group === 'operation');
+  const advanced = optional.filter((m) => m.group !== 'operation');
+  const hasAdvanced = advanced.length > 0;
   const useDivider = params.length > ADVANCED_THRESHOLD;
 
   const setField = (name: string, value: ParamValue) => {
@@ -494,7 +504,8 @@ export function ElementForm({
       // In the order the fields are shown: the required ones, then the advanced.
       const first = [...required, ...optional].find((m) => m.name in errs);
       if (first !== undefined) {
-        if (!first.required) setShowAdvanced(true);
+        if (isOperation(first)) setShowOperation(true);
+        else if (!first.required) setShowAdvanced(true);
         setFocusRequest({ name: first.name });
       }
       return;
@@ -558,7 +569,7 @@ export function ElementForm({
     const field = (
       <label htmlFor={inputId} className="flex flex-col gap-0.5" data-testid={`field-${m.name}`}>
         <span className="text-muted-foreground flex items-center gap-1 font-mono text-xs">
-          <span>{m.name}</span>
+          <span>{m.label ?? m.name}</span>
           {m.required ? (
             <span className="text-danger" aria-hidden="true">
               *
@@ -751,7 +762,24 @@ export function ElementForm({
           <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-xs font-medium">
             Show advanced ▾
           </summary>
-          <fieldset className="mt-2 flex flex-col gap-2">{optional.map(renderField)}</fieldset>
+          <fieldset className="mt-2 flex flex-col gap-2">{advanced.map(renderField)}</fieldset>
+        </details>
+      ) : null}
+      {operation.length > 0 ? (
+        <details
+          open={showOperation}
+          className="border-border border-t pt-2"
+          onToggle={(e) => setShowOperation((e.target as HTMLDetailsElement).open)}
+          data-testid="form-operation-disclosure"
+        >
+          <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-xs font-medium">
+            Costs and ramp rates ▾
+          </summary>
+          <p className="text-muted-foreground mt-1 text-[10px] leading-snug">
+            For the studies that choose the cheapest generation, such as an optimal power flow. They
+            also need pmin and pmax, which are under advanced. A power flow reads none of these.
+          </p>
+          <fieldset className="mt-2 flex flex-col gap-2">{operation.map(renderField)}</fieldset>
         </details>
       ) : null}
       {problems.length > 0 ? (

@@ -82,11 +82,13 @@ export function EditElementButton({
     if (meta.kind === 'number') {
       const trimmed = draft.trim();
       const parsed = Number(trimmed);
-      if (trimmed.length === 0 || !Number.isFinite(parsed)) {
+      // A unit can have no cost and no ramp rate, so emptying one takes it away.
+      const taken = trimmed.length === 0 && meta.group === 'operation';
+      if (!taken && (trimmed.length === 0 || !Number.isFinite(parsed))) {
         setError('Enter a finite number');
         return;
       }
-      coerced = parsed;
+      coerced = taken ? '' : parsed;
     } else if (meta.kind === 'bool') {
       coerced = draft === 'true';
     } else {
@@ -104,9 +106,9 @@ export function EditElementButton({
         onSuccess: (entry) => {
           const updated = entry.params?.[meta.name];
           setEditing(false);
-          if (updated !== undefined) {
-            onUpdated?.(updated);
-            setDraft(String(updated));
+          if (updated !== undefined || coerced === '') {
+            onUpdated?.(updated ?? '');
+            setDraft(String(updated ?? ''));
           }
           announceEdit(model, idx, [meta.name]);
         },
@@ -130,13 +132,15 @@ export function EditElementButton({
   if (!editing) {
     return (
       <span className={cn('group flex items-center gap-1', className)}>
-        <span className="text-foreground font-mono text-xs">{String(value)}</span>
+        <span className="text-foreground font-mono text-xs">
+          {value === '' && meta.group === 'operation' ? 'not given' : String(value)}
+        </span>
         {meta.unit ? <span className="text-muted-foreground text-[10px]">{meta.unit}</span> : null}
         <button
           type="button"
           onClick={() => setEditing(true)}
-          aria-label={`Edit ${meta.name}`}
-          title={`Edit ${meta.name}`}
+          aria-label={`Edit ${meta.label ?? meta.name}`}
+          title={`Edit ${meta.label ?? meta.name}`}
           data-testid={`edit-${meta.name}`}
           className={cn(
             'text-muted-foreground hover:text-foreground',

@@ -147,9 +147,21 @@ def test_a_matpower_file_written_from_the_case_has_its_costs_and_ramps(
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("format", ["xlsx", "json", "raw"])
-def test_a_save_that_loses_the_costs_says_so(wrapper: Wrapper, tmp_path: Path, format: Any) -> None:
-    wrapper.save_case(format, str(tmp_path / f"out.{format}"))
-    assert any("costs" in note for note in wrapper.save_notes)
-    wrapper.save_case("m", str(tmp_path / "out.m"))
+@pytest.mark.parametrize("format", ["xlsx", "json", "m"])
+def test_a_save_keeps_every_cost_and_ramp(wrapper: Wrapper, tmp_path: Path, format: Any) -> None:
+    before = _units(wrapper)
+    path = tmp_path / f"out.{format}"
+    wrapper.save_case(format, str(path))
     assert not any("costs" in note for note in wrapper.save_notes)
+    again = Wrapper(workspace=str(tmp_path), session_id="t2", owner_pid=None)
+    again.load_case(str(path))
+    after = _units(again)
+    assert {key: unit.op for key, unit in after.items()} == {
+        key: unit.op for key, unit in before.items()
+    }
+    assert len({unit.op.cost.model_dump_json() for unit in after.values() if unit.op}) == 4
+
+
+def test_a_save_that_loses_the_costs_says_so(wrapper: Wrapper, tmp_path: Path) -> None:
+    wrapper.save_case("raw", str(tmp_path / "out.raw"))
+    assert any("costs" in note for note in wrapper.save_notes)

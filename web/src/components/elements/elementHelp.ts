@@ -95,6 +95,12 @@ function staticGeneratorHelp(model: 'PV' | 'Slack', context: ElementHelpContext)
     Sn: `Power rating of the generator, in MVA. It does not scale the powers below: p0 and the limits are per unit of the system base${base}, and the form shows each in MW or MVAr beside its field.`,
     Vn: 'Rated voltage: the Vn of the bus it is on, which the form fills in when the bus is picked.',
     v0: 'Voltage it holds at its bus, per unit of the rated voltage: 1 is the rated voltage.',
+    pmin: 'Least active power it can give, per unit of the system base. Left empty beside a pmax, it is 0.',
+    cost_c1:
+      'What one more MWh costs. This one is enough for a unit whose cost is a straight line.',
+    cost_c2:
+      'How fast the price of a MWh rises with the output. Leave it empty for a constant price.',
+    cost_c0: 'What the unit costs each hour it runs, whatever it gives.',
   };
   if (model === 'PV') {
     const example =

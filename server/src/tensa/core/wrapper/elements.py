@@ -31,6 +31,7 @@ from tensa.core.esd1 import MODEL as ESD1_MODEL
 from tensa.core.esd1 import check_edit as check_esd1_edit
 from tensa.core.esd1 import log_base_notice as log_esd1_base_notice
 from tensa.core.esd1 import prepare_add as prepare_esd1_add
+from tensa.core.unit_data import UNIT_MODELS, checked_unit_params, without_unit_params
 from tensa.core.wrapper.base import _sanitize_message, held_text
 from tensa.core.wrapper.case import CaseMixin
 from tensa.core.wrapper.params import _PARAMS_BY_MODEL, allowed_param_names
@@ -180,6 +181,15 @@ class ElementsMixin(CaseMixin):
                 f"allowed keys: {list(allowed)}"
             )
 
+        # What a unit costs and how it may move is TENSA's to keep, since ANDES has no
+        # parameter for it (``tensa.core.unit_data``).
+        checked_unit_params(model, params)
+
+        # ANDES takes a unit that is given no lower limit to go down to -1 pu, so one with an
+        # upper limit alone could draw 100 MW. It runs from zero.
+        if model in UNIT_MODELS and params.get("pmax") is not None and params.get("pmin") is None:
+            params["pmin"] = min(0.0, float(_edit_number(model, "pmax", params["pmax"])))
+
         # A reference sent as text ("5") must name the device the case holds as
         # an integer (5), or setup() fails later. Done before anything reads a
         # reference, the line's voltage base below included.
@@ -248,7 +258,7 @@ class ElementsMixin(CaseMixin):
         # reload.
         replay_snapshot = dict(params)
         try:
-            idx = ss.add(model, params)
+            idx = ss.add(model, without_unit_params(model, params))
         except Exception as exc:  # noqa: BLE001
             raise ElementValidationError(
                 f"ANDES rejected add({model!r}, ...): {_sanitize_message(str(exc))}"
@@ -332,8 +342,9 @@ class ElementsMixin(CaseMixin):
         # the device as it was.
         from andes.core.param import NumParam
 
+        unit_values = checked_unit_params(model, params)
         writes: list[tuple[str, Any, Any]] = []
-        for pname, value in params.items():
+        for pname, value in without_unit_params(model, params).items():
             if pname in ("idx", "name"):
                 # idx / name updates are not safe at the array-write level —
                 # they would desync internal indexes. Reject explicitly.
@@ -355,7 +366,7 @@ class ElementsMixin(CaseMixin):
             check_esd1_edit(ss, i, {pname: value for pname, _, value in writes})
 
         self._require_room_in_edit_log()
-        written: dict[str, Any] = {}
+        written: dict[str, Any] = dict(unit_values)
         try:
             for pname, param_v, value in writes:
                 try:

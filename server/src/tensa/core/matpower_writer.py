@@ -43,8 +43,8 @@ losses that apply to the System as notes, which ``save_case`` logs on
   ``Shunt`` devices of a bus are added up into it, and those out of service
   are left out. (``system2mpc`` keeps only the last device of a bus and
   ignores ``u``, so this writer fills those four columns itself.)
-- Bus area and zone are written as zero (``system2mpc`` does not export
-  them). A bus out of service is written as type 4 (isolated), which ANDES's
+- A bus area or zone that is a name and not a number (``system2mpc`` exports
+  neither, so this writer fills both columns). A bus out of service is written as type 4 (isolated), which ANDES's
   reader reads back as a bus in service.
 - The idx of every device: ANDES numbers the devices of a ``.m`` afresh when
   it reads one.
@@ -106,6 +106,8 @@ _BRANCH_COLUMNS = (
 )
 
 _GENCOST_COLUMNS = "model  startup  shutdown  n  c(n-1) ... c0, or p1  f1 ... pn  fn"
+# The columns of ``bus`` with its area and its zone.
+_BUS_AREA, _BUS_ZONE = 6, 10
 # The column of ``gen`` with the ramp rate in MW per minute (``case_facts``).
 _RAMP_AGC = 16
 
@@ -318,6 +320,17 @@ def _add_up_loads(system: System, bus: Any) -> tuple[int, list[Any]]:
     return dropped, list(dict.fromkeys(merged))
 
 
+def _whole_number(value: Any) -> int | None:
+    """An area or a zone as MATPOWER numbers it; ``None`` for a name, and 0 for none at all."""
+    if value is None or value == "" or value != value:  # noqa: PLR0124 - NaN is what a sheet leaves
+        return 0
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return int(number) if number == int(number) else None
+
+
 def _notes(system: System, renumbered: bool, dropped: int, merged: list[Any]) -> list[str]:
     """What the ``.m`` does not hold of the System, in words for the user."""
     notes: list[str] = []
@@ -376,7 +389,7 @@ def write_matpower(
     ``KeyError`` for a device on a bus the System does not have, and
     whatever ``andes.io.matpower.system2mpc`` raises. The System is read,
     never changed. ``unit_of`` gives the operations data of a generator, which
-    ANDES has no place for (``Wrapper.file_unit``): its cost and its ramp rate.
+    ANDES has no place for (``tensa.core.unit_data``): its cost and its ramp rate.
     The caller (``save_case``) writes into a temporary file of the workspace,
     validates it and moves it onto the target.
     """
@@ -392,6 +405,12 @@ def write_matpower(
     bus = mpc["bus"]
     dropped, merged = _add_up_loads(system, bus)
     bus[np.asarray(system.Bus.u.v, dtype=float) == 0, 1] = 4
+    unnumbered = []
+    for column, name in ((_BUS_AREA, "area"), (_BUS_ZONE, "zone")):
+        given = [_whole_number(value) for value in getattr(system.Bus, name).v]
+        bus[:, column] = [value or 0 for value in given]
+        if None in given:
+            unnumbered.append(name)
 
     output: list[str] = [
         f"function mpc = {_matlab_identifier(target.stem)}",
@@ -420,6 +439,22 @@ def write_matpower(
         if cost is None and row[7]
     ]
     notes = _notes(system, renumbered, dropped, merged)
+    if unnumbered:
+        notes.append(
+            f"a MATPOWER bus has its {' and its '.join(unnumbered)} as a number, so one that is a "
+            "name is not written"
+        )
+    if any(
+        unit.min_up_h
+        or unit.min_down_h
+        or (unit.ramp_down_mw_per_min or unit.ramp_up_mw_per_min) != unit.ramp_up_mw_per_min
+        for unit in units
+        if unit
+    ):
+        notes.append(
+            "a MATPOWER generator has one ramp rate and no minimum times: a ramp-down rate of its "
+            "own and the minimum up and down times are not written. Save as xlsx or json to keep them"
+        )
     if not without and any(costs):
         output.append("")
         output.extend(_section("gencost", _GENCOST_COLUMNS, gencost_rows(costs)))

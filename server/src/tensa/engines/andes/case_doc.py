@@ -50,6 +50,12 @@ CONVERTER_MODELS = frozenset(
 )
 
 
+# ANDES's defaults for the active power limits of a generator, per unit of the system base.
+# A unit that has them was given no limits: 999 is a hundred thousand MW on 100 MVA.
+_NO_PMAX_PU = 999.0
+_NO_PMIN_PU = -1.0
+
+
 def _number(value: Any) -> float | None:
     """``value`` as a finite float, or ``None``."""
     try:
@@ -710,6 +716,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
             for idx, value in _input_column(ss, kind, param).items():
                 machine_values.setdefault(idx, {})[param] = value
     generator_ids = ids_of(static_entries, "gen", "bus")
+    units = wrapper.units()
     for entry in static_entries:
         bus = number_of(entry.params.get("bus"))
         if bus is None:
@@ -722,7 +729,10 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
         idx = str(entry.idx)
         p_min = _scaled(gen_pmin.get(idx), base_mva)
         p_max = _scaled(gen_pmax.get(idx), base_mva)
-        fact = wrapper.file_unit(entry.kind, entry.idx)
+        if (gen_pmax.get(idx) or 0.0) >= _NO_PMAX_PU:
+            p_max = None
+            p_min = None if gen_pmin.get(idx) == _NO_PMIN_PU else p_min
+        fact = units.get((entry.kind, idx))
         op: GeneratorOp | None = None
         if fact is not None or p_min is not None or p_max is not None:
             op = GeneratorOp(
@@ -730,6 +740,8 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
                 p_max_mw=p_max,
                 ramp_up_mw_per_min=fact.ramp_up_mw_per_min if fact is not None else None,
                 ramp_down_mw_per_min=fact.ramp_down_mw_per_min if fact is not None else None,
+                min_up_h=fact.min_up_h if fact is not None else None,
+                min_down_h=fact.min_down_h if fact is not None else None,
                 cost=cost_of(fact) if fact is not None else None,
                 initial_p_mw=p0 * base_mva if p0 is not None and base_mva is not None else None,
                 initial_status="on" if in_service(entry) else "off",

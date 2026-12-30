@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from tensa.core.edit_log import step_of
 from tensa.core.errors import NoCaseLoadedError
 from tensa.core.rated_voltage import still_without_rated_voltage
+from tensa.core.unit_data import params_of
 from tensa.core.wrapper.base import WrapperBase
 from tensa.core.wrapper.params import _CONTROLLER_MODEL_NAMES, _PARAMS_BY_MODEL, ParamMeta
 from tensa.core.wrapper.results import ParamValue, TopologyEntry, TopologySnapshot
@@ -60,6 +61,11 @@ class TopologyMixin(WrapperBase):
             undo=step_of(self._edit_log[-1]) if self._edit_log else None,
             redo=step_of(self._redo_log[-1]) if self._redo_log else None,
         )
+        units = self.units()
+        for entry in snapshot.generators:
+            unit = units.get((entry.kind, str(entry.idx)))
+            if unit is not None:
+                entry.params.update(params_of(unit))
         book = self.keys()
         for entry in (
             *snapshot.buses,
@@ -111,6 +117,9 @@ class TopologyMixin(WrapperBase):
         params_metas = _PARAMS_BY_MODEL.get(model, ())
         all_params = _extract_params(model_obj, params_metas) if params_metas else []
         params = all_params[i] if i < len(all_params) else {}
+        unit = self.units().get((model, idx_str))
+        if unit is not None:
+            params.update(params_of(unit))
         return TopologyEntry(
             idx=idx_values[i],
             name=name,

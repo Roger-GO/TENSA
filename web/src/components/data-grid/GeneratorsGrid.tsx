@@ -25,7 +25,8 @@
  * voltage `v0` in per unit, stand beside those results and can be changed in
  * the table, before the case has been run. A dynamic machine has neither (its
  * parameters are in the Machines table), so its cells read `—` and stay as they
- * are.
+ * are. The limits, the costs and the ramp rate that a study of the cheapest
+ * generation reads follow at the end of the row (`OPERATION`).
  */
 import { useMemo } from 'react';
 import { DataGrid, type ColumnConfig } from './DataGrid';
@@ -48,6 +49,8 @@ interface GeneratorRow {
   kind: string;
   p0: number | null;
   v0: number | null;
+  /** The active power limits, the costs and the ramp rate, by parameter. */
+  limits: Readonly<Record<string, number | null>>;
   p: number | null;
   q: number | null;
   q_min: number | null;
@@ -63,6 +66,35 @@ const Q_LIMIT_TITLE =
 
 const SET_POINT_TITLE =
   'Set-point the case gives, in per unit on the system base (a static generator only). Type a value to change it before a run; power flow solves the output beside it.';
+
+/**
+ * What a study that chooses the generation reads of a unit. A power flow uses none of it,
+ * so it stands at the end of the row, and a column of it can be pasted from a spreadsheet.
+ */
+const OPERATION: ReadonlyArray<{ param: string; label: string; title: string }> = [
+  {
+    param: 'pmin',
+    label: 'Pmin (pu)',
+    title: 'Least active power, in per unit of the system base.',
+  },
+  {
+    param: 'pmax',
+    label: 'Pmax (pu)',
+    title: 'Most active power, in per unit of the system base.',
+  },
+  { param: 'cost_c1', label: 'Energy cost ($/MWh)', title: 'What one more MWh costs.' },
+  {
+    param: 'cost_c2',
+    label: 'Quadratic cost ($/MW²h)',
+    title: 'How fast the price of a MWh rises with the output.',
+  },
+  { param: 'cost_c0', label: 'Running cost ($/h)', title: 'The cost of each hour the unit runs.' },
+  { param: 'cost_startup', label: 'Start-up cost ($)', title: 'The cost of each start.' },
+  { param: 'ramp_up', label: 'Ramp-up rate (MW/min)', title: 'How fast the output can rise.' },
+];
+
+const OPERATION_TITLE =
+  'Read by an optimal power flow, a unit commitment and the planning studies. A static generator only.';
 
 const COLUMNS: ColumnConfig<GeneratorRow>[] = [
   { key: 'idx', label: 'idx', minWidth: 72, accessor: (r) => r.idx },
@@ -130,6 +162,16 @@ const COLUMNS: ColumnConfig<GeneratorRow>[] = [
     accessor: (r) => r.q_check,
   },
   { key: 'status', label: 'status', minWidth: 72, accessor: (r) => r.status },
+  ...OPERATION.map(({ param, label, title }): ColumnConfig<GeneratorRow> => ({
+    key: param,
+    label,
+    title: `${title} ${OPERATION_TITLE}`,
+    minWidth: label.length * 8 + 28,
+    numeric: true,
+    format: formatParamValue,
+    accessor: (r) => r.limits[param] ?? null,
+    edit: { param },
+  })),
 ];
 
 const EDIT_TARGET: GridEditTarget<GeneratorRow> = {
@@ -190,6 +232,7 @@ export function GeneratorsGrid({ className }: GeneratorsGridProps) {
         kind,
         p0: paramNumber(gen, 'p0'),
         v0: paramNumber(gen, 'v0'),
+        limits: Object.fromEntries(OPERATION.map(({ param }) => [param, paramNumber(gen, param)])),
         p,
         q,
         q_min: qMin,

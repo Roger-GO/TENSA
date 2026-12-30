@@ -10,9 +10,10 @@ from typing import TYPE_CHECKING, Any
 
 from tensa.core.case_events import CaseEvent
 from tensa.core.disturbance import DisturbanceSpec
-from tensa.core.edit_log import AddOp, DeviceRef, Op
+from tensa.core.edit_log import DeviceRef, Op, units_after
 from tensa.core.errors import NoCaseLoadedError, SetupFailedError
 from tensa.core.tds_controllers import ControllerBank
+from tensa.core.unit_data import UnitKey
 from tensa.engines.keys import KeyBook
 
 if TYPE_CHECKING:
@@ -120,11 +121,12 @@ class WrapperBase:
         # starts a fresh book.
         self._identity: CaseIdentity | None = None
         self._key_book: KeyBook = KeyBook()
-        # What a MATPOWER file says of its generators beside the power flow (cost, ramp
-        # rates), by the ``(model, idx)`` it was read as. ANDES keeps none of it. It is tied
+        # What the case file says of its generators beside the power flow (cost, ramp
+        # rates), by the ``(model, idx)`` it was read as; ``units`` adds the edits. ANDES
+        # keeps none of it (``tensa.core.unit_data``). It is tied
         # to the element when the file is read, since an edit changes the order and the
         # buses it could be looked up by.
-        self._file_units: dict[tuple[str, str], GeneratorOpFact] = {}
+        self._file_units: dict[UnitKey, GeneratorOpFact] = {}
         # What the file of the last ``save_case`` does not hold of the case, for the answer
         # to the save.
         self.save_notes: list[str] = []
@@ -185,19 +187,10 @@ class WrapperBase:
             self._key_notes_logged = len(problems)
         return self._key_book
 
-    def file_unit(self, model: str, idx: Any) -> GeneratorOpFact | None:
-        """What the case file says of this generator's operation, or ``None``.
-
-        A generator added in the session is not the file's, even where it took the idx of
-        one that was deleted.
-        """
-        fact = self._file_units.get((model, str(idx)))
-        if fact is None or any(
-            isinstance(op, AddOp) and op.model == model and str(op.params.get("idx")) == str(idx)
-            for op in self._edit_log
-        ):
-            return None
-        return fact
+    def units(self) -> dict[UnitKey, GeneratorOpFact]:
+        """What each static generator costs and how it may move, by its model and its idx as
+        text: what the case file says of it, with the edits of the session."""
+        return units_after(self._file_units, self._edit_log)
 
     def _ensure_setup(self) -> None:
         """Call ``ss.setup()`` if not yet committed.

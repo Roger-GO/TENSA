@@ -6,6 +6,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from tensa.core.unit_data import UNIT_PARAMS
+
 # Unit-8 dynamic-model class names surfaced as a separate ``controllers``
 # bucket on the topology snapshot (Unit 8.1). Order is the canonical
 # rendering order: exciters → governors → PSS → renewable-interface.
@@ -132,6 +134,30 @@ class ParamMeta:
     kind: ParamKind
     required: bool = False
     unit: str | None = None
+    #: What to call it, for a parameter that is TENSA's and so has no name to look up.
+    label: str | None = None
+    #: ``operation`` for what a unit costs and how it may move: a device can have none of it.
+    group: Literal["operation"] | None = None
+
+
+# What a unit costs and how it may move. ANDES has none of these: TENSA keeps them beside
+# the System (``tensa.core.unit_data``).
+_UNIT_TEXTS = {
+    "cost_c1": ("Energy cost", "$/MWh"),
+    "cost_c2": ("Quadratic cost", "$/MW²h"),
+    "cost_c0": ("Running cost", "$/h"),
+    "cost_startup": ("Start-up cost", "$"),
+    "cost_shutdown": ("Shut-down cost", "$"),
+    "ramp_up": ("Ramp-up rate", "MW/min"),
+    "ramp_down": ("Ramp-down rate", "MW/min"),
+    "min_up": ("Minimum up time", "h"),
+    "min_down": ("Minimum down time", "h"),
+}
+assert set(_UNIT_TEXTS) == set(UNIT_PARAMS)
+_UNIT_PARAMS = tuple(
+    ParamMeta(name, "number", unit=unit, label=label, group="operation")
+    for name, (label, unit) in _UNIT_TEXTS.items()
+)
 
 
 _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
@@ -175,6 +201,7 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("pmin", "number", unit="pu"),
         ParamMeta("qmax", "number", unit="pu"),
         ParamMeta("qmin", "number", unit="pu"),
+        *_UNIT_PARAMS,
     ),
     "Slack": (
         ParamMeta("idx", "string", required=True),
@@ -189,6 +216,7 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("pmin", "number", unit="pu"),
         ParamMeta("qmax", "number", unit="pu"),
         ParamMeta("qmin", "number", unit="pu"),
+        *_UNIT_PARAMS,
     ),
     "GENROU": (
         ParamMeta("idx", "string", required=True),
@@ -238,6 +266,7 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("D", "number", unit="pu"),
         ParamMeta("ra", "number", unit="pu"),
         ParamMeta("xl", "number", unit="pu"),
+        ParamMeta("xd1", "number", unit="pu"),
     ),
     "PQ": (
         ParamMeta("idx", "string", required=True),

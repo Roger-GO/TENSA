@@ -77,6 +77,18 @@ vi.mock('@/api/queries', async () => {
             { name: 'rate_a', kind: 'number', required: false, unit: 'MVA' },
           ],
           PQ: [{ name: 'p0', kind: 'number', required: false, unit: 'pu' }],
+          PV: [
+            { name: 'p0', kind: 'number', required: true, unit: 'pu' },
+            { name: 'pmax', kind: 'number', required: false, unit: 'pu' },
+            {
+              name: 'cost_c1',
+              kind: 'number',
+              required: false,
+              unit: '$/MWh',
+              label: 'Energy cost',
+              group: 'operation',
+            },
+          ],
         },
       },
     }),
@@ -121,7 +133,7 @@ function solved(voltages: Record<string, number>): PflowResult {
   };
 }
 
-function select(kind: 'bus' | 'line' | 'load', idx: string) {
+function select(kind: 'bus' | 'line' | 'load' | 'generator', idx: string) {
   useCaseStore.setState({ selectedElement: { kind, idx } });
 }
 
@@ -549,5 +561,29 @@ describe('<ElementFormFields />', () => {
       expect(screen.queryByTestId(/^inspector-equivalent-/)).toBeNull();
       expect(screen.getByTestId('inspector-edit-hint')).not.toHaveTextContent('system base');
     });
+  });
+
+  it('has a row for a cost the unit was not given, to give it one', async () => {
+    const unit = { idx: 'G1', name: 'G1', kind: 'PV', params: { bus: 1, p0: 0.5 } };
+    mockTopology = { ...topology(), generators: [unit] };
+    select('generator', 'G1');
+    const { unmount } = render(withQueryClient(<ElementFormFields />));
+    const rows = screen.getByTestId('inspector-properties');
+    expect(rows).toHaveTextContent('Energy costnot given$/MWh');
+    // Any other value the unit lacks is ANDES's to report.
+    expect(rows).not.toHaveTextContent('pmax');
+    const user = userEvent.setup();
+    await user.click(screen.getByLabelText('Edit Energy cost'));
+    await user.type(screen.getByTestId('edit-input-cost_c1').querySelector('input')!, '21{Enter}');
+    await waitFor(() =>
+      expect(putSpy).toHaveBeenCalledWith(expect.stringContaining('/PV/G1'), {
+        params: { cost_c1: 21 },
+      }),
+    );
+    unmount();
+    // Once a run has locked the case there is nothing to give it with.
+    mockTopology = { ...topology('committed'), generators: [unit] };
+    render(withQueryClient(<ElementFormFields />));
+    expect(screen.getByTestId('inspector-properties')).not.toHaveTextContent('Energy cost');
   });
 });

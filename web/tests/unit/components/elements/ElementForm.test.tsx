@@ -81,6 +81,15 @@ const SCHEMA: TopologySchema = {
       { name: 'name', kind: 'string', required: true },
       { name: 'bus', kind: 'bus_idx', required: true },
       { name: 'p0', kind: 'number', required: true, unit: 'pu' },
+      { name: 'pmax', kind: 'number', required: false, unit: 'pu' },
+      {
+        name: 'cost_c1',
+        kind: 'number',
+        required: false,
+        unit: '$/MWh',
+        label: 'Energy cost',
+        group: 'operation',
+      },
     ],
     TGOV1: [
       { name: 'idx', kind: 'string', required: true },
@@ -1862,5 +1871,30 @@ describe('<ElementForm /> rates a device for the bus it is on', () => {
     );
     await waitFor(() => expect(inputOf('owner')).toHaveFocus());
     expect(screen.getByTestId('form-advanced-disclosure')).toHaveAttribute('open');
+  });
+
+  it('keeps the costs of a unit in a part of their own, under their names', async () => {
+    const onSubmit = vi.fn();
+    render(
+      withQueryClient(
+        <ElementForm
+          model="PV"
+          saving={false}
+          serverError={null}
+          onSubmit={onSubmit}
+          onCancel={() => {}}
+          defaultParams={{ bus: '1', p0: 0.4 }}
+        />,
+      ),
+    );
+    const costs = screen.getByTestId('form-operation-disclosure');
+    expect(costs).not.toHaveAttribute('open');
+    expect(costs).toHaveTextContent('Energy cost');
+    expect(screen.getByTestId('form-advanced-disclosure')).not.toHaveTextContent('Energy cost');
+    const user = userEvent.setup();
+    await user.click(screen.getByText(/Costs and ramp rates/));
+    await user.type(inputOf('cost_c1'), '12.5');
+    await user.click(screen.getByRole('button', { name: /^Add/ }));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ cost_c1: 12.5, p0: 0.4 }));
   });
 });

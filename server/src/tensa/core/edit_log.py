@@ -42,6 +42,14 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from tensa.core.disturbance import DisturbanceSpec, FaultSpec
+from tensa.core.unit_data import (
+    UNIT_MODELS,
+    UnitKey,
+    checked_unit_params,
+    with_unit_params,
+    without_unit_params,
+)
+from tensa.engines.case_facts import GeneratorOpFact
 
 # A device, as the model that holds it and its idx.
 DeviceRef = tuple[str, int | str]
@@ -165,17 +173,47 @@ def apply_op(ss: Any, op: Op) -> None:
     """Do to ``ss`` what ``op`` records. ``ss`` must not be set up."""
     if isinstance(op, AddOp):
         # A copy: ANDES takes ``idx`` out of the dict it is given.
-        ss.add(op.model, dict(op.params))
+        ss.add(op.model, without_unit_params(op.model, op.params))
     elif isinstance(op, EditOp):
         model_obj = ss.models[op.model]
         position = device_position(model_obj, op.idx)
         if position is None:
             raise KeyError(f"no {op.model} with idx={op.idx!r}")
-        for name, value in op.params.items():
+        for name, value in without_unit_params(op.model, op.params).items():
             getattr(model_obj, name).v[position] = value
     else:
         for model, idx in op.devices:
             remove_device(ss, model, idx)
+
+
+def units_after(
+    file: Mapping[UnitKey, GeneratorOpFact], ops: Iterable[Op]
+) -> dict[UnitKey, GeneratorOpFact]:
+    """The costs and ramp rates of the case's units (``tensa.core.unit_data``) with the log
+    applied, which :func:`apply_op` leaves out of the System.
+
+    A unit added under the idx of one that was deleted is another unit, and starts with what
+    the add gave it.
+    """
+    units = dict(file)
+    for op in ops:
+        if isinstance(op, DeleteOp):
+            for model, idx in op.devices:
+                units.pop((model, str(idx)), None)
+            continue
+        if op.model not in UNIT_MODELS:
+            continue
+        given = checked_unit_params(op.model, op.params)
+        if isinstance(op, AddOp):
+            key, before = (op.model, str(op.params.get("idx"))), None
+        else:
+            key = (op.model, str(op.idx))
+            before = units.get(key)
+        after = with_unit_params(before, given)
+        units.pop(key, None)
+        if after is not None:
+            units[key] = after
+    return units
 
 
 def ops_to_dicts(ops: Iterable[Op]) -> list[dict[str, Any]]:

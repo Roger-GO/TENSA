@@ -118,6 +118,9 @@ class GeneratorOpFact:
     startup_usd: float | None
     shutdown_usd: float | None
     row: int | None = None
+    #: The minimum times, in hours. MATPOWER has no place for them.
+    min_up_h: float | None = None
+    min_down_h: float | None = None
 
 
 def matpower_ramp_mw_per_min(gen_row: list[float]) -> float | None:
