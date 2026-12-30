@@ -28,6 +28,7 @@ from tensa.engines.andes.build import build_system
 from tensa.engines.andes.read import load_system, read_with_andes
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.language import kinds
+from tensa.engines.language.held import open_case
 from tensa.engines.language.saved import open_workbook, save_workbook
 from tests._systems import case_files, differences, dynamics_of
 
@@ -50,6 +51,7 @@ _SAID_ANOTHER_WAY = {
         "Alter LoadRamp_1: amount is 0.1, not 0.19",
     ],
 }
+_CASES = Path(pytest.importorskip("andes").__file__).parent / "cases"
 _FILES = case_files()
 _SMALL = [file for file in _FILES if file.stat().st_size < 60_000 and file.name not in _NOT_THE_SAME]
 
@@ -241,3 +243,20 @@ def test_the_system_is_the_one_the_document_builds_whatever_is_done(
     while wrapper._edit_log:  # noqa: SLF001
         wrapper.undo_last_edit()
     assert wrapper.held.document == as_read, done
+
+
+def test_a_unit_has_the_reactance_of_its_machine_whatever_file_holds_the_machine(
+    tmp_path: Path,
+) -> None:
+    """A fault study reads it of the unit, and a .raw and a workbook keep the machine apart."""
+    w = Wrapper(workspace=tmp_path)
+    w.load_case(_CASES / "ieee14/ieee14.raw", [_CASES / "ieee14/ieee14.dyr"])
+    machines = w.held.network.machines
+    assert len(machines) == 5
+    units = {unit.key: unit for unit in w.held.document.generators}
+    for key, machine in machines.items():
+        assert units[key].mbase_mva == machine.params["Sn"]
+        assert units[key].x_subtransient_pu == pytest.approx(machine.params["xd2"])
+    bare = [unit.model_copy(update={"x_subtransient_pu": None}) for unit in units.values()]
+    again = open_case(w.held.document.model_copy(update={"generators": bare}), w.held.handles)
+    assert again.document.generators == w.held.document.generators

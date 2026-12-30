@@ -159,7 +159,24 @@ def open_case(document: CaseDocument, handles: Mapping[str, Handle] | None = Non
         give(shunt.key, "Shunt")
     for device in document.devices:
         give(device.key, device.kind)
-    return _with_events(HeldCase(document.model_copy(update={"events": events}), known))
+    held = HeldCase(document.model_copy(update={"events": events}), known)
+    return _with_events(_with_machine_reactances(held))
+
+
+def _with_machine_reactances(held: HeldCase) -> HeldCase:
+    """``held`` with the reactance of its machine on every unit that does not say one.
+
+    A file can hold its units and its machines apart (a ``.dyr`` beside a ``.raw``, two sheets
+    of a workbook), and a fault study reads it of the unit.
+    """
+    machines = held.network.machines
+    units = [
+        _again(held, held, unit) if unit.x_subtransient_pu is None and unit.key in machines else unit
+        for unit in held.document.generators
+    ]
+    if all(now is was for now, was in zip(units, held.document.generators, strict=True)):
+        return held
+    return HeldCase(held.document.model_copy(update={"generators": units}), held.handles)
 
 
 def _with_events(held: HeldCase) -> HeldCase:
