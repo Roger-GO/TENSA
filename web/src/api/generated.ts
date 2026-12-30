@@ -951,6 +951,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sessions/{session_id}/analyses/rows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rows for a table an analysis asks for, made of what the open case holds.
+         * @description Read the case document and answer; nothing runs, and a run uses only what it is sent.
+         */
+        post: operations["analysisRows"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sessions/{session_id}/analyses/engines": {
         parameters: {
             query?: never;
@@ -2344,6 +2364,18 @@ export interface components {
              * @description When a row needs it and what it means.
              */
             help: string;
+            /**
+             * Choice Labels
+             * @description Each choice as a person reads it.
+             */
+            choice_labels: {
+                [key: string]: string;
+            };
+            /**
+             * Typical
+             * @description A usual value to begin from; offered, never used by itself.
+             */
+            typical: unknown;
         };
         /**
          * AnalysisDisturbance
@@ -2621,6 +2653,33 @@ export interface components {
              * @description The kinds of element a key or keys option names, as elements of the listing has them.
              */
             elements: string[];
+            /**
+             * Typical
+             * @description A usual value to begin from. It is offered and never used where the option is left out.
+             */
+            typical: unknown;
+            /**
+             * Choice Labels
+             * @description Each choice as a person reads it; the request takes the choice.
+             */
+            choice_labels: {
+                [key: string]: string;
+            };
+            /**
+             * Case Choices
+             * @description What the open case has for the option: its areas to choose from, or the elements the option has to hold. Empty where any value fits.
+             */
+            case_choices: components["schemas"]["CaseChoice"][];
+            /**
+             * From Case
+             * @description What rows the case can give (POST /sessions/{id}/analyses/rows); empty where it gives none.
+             */
+            from_case: string;
+            /**
+             * Rows Of
+             * @description The kinds of element those rows are made for, one each; empty where they are of the whole case.
+             */
+            rows_of: string[];
         };
         /**
          * AnalysisOutcome
@@ -2654,6 +2713,45 @@ export interface components {
             /**
              * Notes
              * @description Everything the exchange or run could not represent.
+             */
+            notes: string[];
+        };
+        /**
+         * AnalysisRowsRequest
+         * @description The body of POST /sessions/{id}/analyses/rows.
+         */
+        AnalysisRowsRequest: {
+            /**
+             * Routine
+             * @description The analysis the rows are for.
+             */
+            routine: string;
+            /**
+             * Option
+             * @description Its option of kind rows.
+             */
+            option: string;
+            /**
+             * Keys
+             * @description The elements to make a row for; null is every one in service of the kinds in rows_of.
+             */
+            keys?: string[] | null;
+        };
+        /**
+         * AnalysisRowsResponse
+         * @description Rows to begin from, made of what the case holds.
+         */
+        AnalysisRowsResponse: {
+            /**
+             * Rows
+             * @description A row each, with every column of the option; null where the case and the usual values have nothing.
+             */
+            rows: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Notes
+             * @description What was worked out, and what still has to be given.
              */
             notes: string[];
         };
@@ -3095,6 +3193,22 @@ export interface components {
              * @default true
              */
             in_service: boolean;
+        };
+        /**
+         * CaseChoice
+         * @description A value the case has for an option.
+         */
+        CaseChoice: {
+            /**
+             * Value
+             * @description What the request takes.
+             */
+            value: number | string;
+            /**
+             * Label
+             * @description What it is in the case.
+             */
+            label: string;
         };
         /**
          * CaseDocument
@@ -12975,6 +13089,59 @@ export interface operations {
                 };
             };
             /** @description Unknown routine or engine, invalid options, or an unready case; missing lists its needs. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    analysisRows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalysisRowsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisRowsResponse"];
+                };
+            };
+            /** @description Session not found or already closed. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No case has been loaded into this session. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description An analysis, an option or an element that is not there, or an option the case has no rows for. */
             422: {
                 headers: {
                     [name: string]: unknown;

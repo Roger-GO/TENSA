@@ -3,38 +3,39 @@
  * field knows the kind of its option and nothing else, so an option the server
  * learns to take is in the form without a change here.
  */
-import { useId, useState, type ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import type { AnalysisEngine, AnalysisOption } from '@/api/analysisTypes';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/Input';
 import { cn } from '@/lib/cn';
 import type { KeyedElement } from '@/lib/elementKeys';
 import { engineLabel } from '@/lib/engines';
+import { FIELD_CONTROL } from './fieldControl';
 import { KeyPicker } from './KeyPicker';
+import { ProfileMaker, Sparkline } from './ProfileMaker';
+import { RowsField } from './RowsField';
 import {
   enginesWithout,
-  pastedRows,
   shortNumber,
   splitNumbers,
+  typicalDraft,
   unitSuffix,
+  type CellProblem,
   type OptionDraft,
   type OptionDrafts,
   type RowDraft,
 } from './options';
 
-export const FIELD_CONTROL =
-  'border-border bg-background text-foreground w-full min-w-0 rounded border px-1.5 text-xs focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none';
-
 /** What an empty field means, in its place. */
 function blankText(option: AnalysisOption): string {
   if (typeof option.default === 'number') return shortNumber(option.default);
-  if (typeof option.default === 'string') return option.default;
+  if (typeof option.default === 'string') return choiceLabel(option, option.default);
   if (Array.isArray(option.default)) return option.default.join(', ');
   return option.required ? 'Required' : 'Not set';
 }
 
-function choiceLabel(choice: string): string {
-  return choice.replaceAll('_', ' ');
+function choiceLabel(option: AnalysisOption, choice: string): string {
+  return option.choice_labels[choice] ?? choice.replaceAll('_', ' ');
 }
 
 /** A label, the control, its help and its error, tied together for a screen reader. */
@@ -97,10 +98,16 @@ function describedBy(id: string, help: string, error: string | undefined): strin
 }
 
 interface OptionFieldProps {
+  /** The analysis the option is of. */
+  routine: string;
   option: AnalysisOption;
   draft: OptionDraft | undefined;
   /** What stops the run in this field. */
   error: string | undefined;
+  /** The cell of a table that stops it. */
+  cell?: CellProblem | undefined;
+  /** The length of a step in the form, in minutes, for an option of values step by step. */
+  stepMinutes?: number;
   /** Whether the user asked for a run, which is when an empty field is an error to show. */
   tried: boolean;
   elements: ReadonlyMap<string, KeyedElement>;
@@ -110,9 +117,12 @@ interface OptionFieldProps {
 }
 
 export function OptionField({
+  routine,
   option,
   draft,
   error,
+  cell,
+  stepMinutes = 60,
   tried,
   elements,
   engines = [],
@@ -120,7 +130,10 @@ export function OptionField({
 }: OptionFieldProps) {
   const id = useId();
   const untouched = draft === undefined && (option.default ?? null) === null;
-  const shownError = untouched && !tried ? undefined : error;
+  // A table is filled in a cell at a time, so what it still lacks is said once a run is asked for.
+  const early = untouched || option.kind === 'rows';
+  const shownError = early && !tried ? undefined : error;
+  const usual = draft === undefined ? typicalDraft(option) : null;
   const label = `${option.label}${unitSuffix(option.unit)}`;
   const described = describedBy(id, option.help, shownError);
   const common = {
@@ -187,7 +200,7 @@ export function OptionField({
             const without = enginesWithout(engines, option, choice);
             return (
               <option key={choice} value={choice} disabled={without.length > 0}>
-                {choiceLabel(choice)}
+                {choiceLabel(option, choice)}
                 {without.length > 0 ? ` (not in ${without.map(engineLabel).join(', ')})` : ''}
               </option>
             );
@@ -200,26 +213,41 @@ export function OptionField({
     case 'keys': {
       const value =
         typeof draft === 'string' ? [draft] : Array.isArray(draft) ? (draft as string[]) : [];
+      const absent = option.case_choices.filter((choice) => !value.includes(String(choice.value)));
       control = (
-        <KeyPicker
-          id={id}
-          label={option.label}
-          elements={elements}
-          kinds={option.elements}
-          value={value}
-          multiple={option.kind === 'keys'}
-          invalid={shownError !== undefined}
-          {...(described === undefined ? {} : { describedBy: described })}
-          onChange={(keys) =>
-            onChange(keys.length === 0 ? undefined : option.kind === 'keys' ? keys : keys[0])
-          }
-        />
+        <>
+          <KeyPicker
+            id={id}
+            label={option.label}
+            elements={elements}
+            kinds={option.elements}
+            value={value}
+            multiple={option.kind === 'keys'}
+            invalid={shownError !== undefined}
+            {...(described === undefined ? {} : { describedBy: described })}
+            onChange={(keys) =>
+              onChange(keys.length === 0 ? undefined : option.kind === 'keys' ? keys : keys[0])
+            }
+          />
+          {option.kind === 'keys' && absent.length > 0 ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-auto self-start text-left whitespace-normal"
+              onClick={() => onChange([...value, ...absent.map((choice) => String(choice.value))])}
+            >
+              Add {absent.map((choice) => choice.label).join(', ')}
+            </Button>
+          ) : null}
+        </>
       );
       break;
     }
     case 'numbers': {
       const text = typeof draft === 'string' ? draft : '';
-      const count = splitNumbers(text).length;
+      const numbers = splitNumbers(text).map(Number);
+      const count = numbers.length;
       control = (
         <>
           <textarea
@@ -235,6 +263,12 @@ export function OptionField({
               {count} {count === 1 ? 'value' : 'values'}
             </p>
           ) : null}
+          {error === undefined ? <Sparkline values={numbers} /> : null}
+          <ProfileMaker
+            label={option.label}
+            stepMinutes={stepMinutes}
+            onMake={(values) => onChange(values.join(', '))}
+          />
         </>
       );
       break;
@@ -243,15 +277,35 @@ export function OptionField({
       control = (
         <RowsField
           id={id}
+          routine={routine}
           option={option}
           rows={Array.isArray(draft) ? (draft as RowDraft[]) : []}
           elements={elements}
           invalid={shownError !== undefined}
+          problem={shownError === undefined ? undefined : cell}
           onChange={(rows) => onChange(rows.length === 0 ? undefined : rows)}
         />
       );
       break;
     default:
+      if (option.case_choices.length > 0) {
+        control = (
+          <select
+            {...common}
+            value={typeof draft === 'string' ? draft : ''}
+            onChange={(event) => typed(event.target.value)}
+            className={cn(FIELD_CONTROL, 'h-7')}
+          >
+            <option value="">{option.required ? 'Choose' : 'Not set'}</option>
+            {option.case_choices.map((choice) => (
+              <option key={choice.value} value={String(choice.value)}>
+                {choice.label}
+              </option>
+            ))}
+          </select>
+        );
+        break;
+      }
       control = (
         <Input
           {...common}
@@ -275,166 +329,42 @@ export function OptionField({
       group={option.kind === 'rows'}
     >
       {control}
+      {usual !== null ? (
+        <p className="text-muted-foreground text-[11px]">
+          Usual: {choiceLabel(option, usual)}{' '}
+          <button
+            type="button"
+            aria-label={`Use the usual value of ${option.label}`}
+            onClick={() => onChange(usual)}
+            className="text-primary rounded underline focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none"
+          >
+            Use
+          </button>
+        </p>
+      ) : null}
     </Field>
-  );
-}
-
-function RowsField({
-  id,
-  option,
-  rows,
-  elements,
-  invalid,
-  onChange,
-}: {
-  id: string;
-  option: AnalysisOption;
-  rows: readonly RowDraft[];
-  elements: ReadonlyMap<string, KeyedElement>;
-  invalid: boolean;
-  onChange: (rows: RowDraft[]) => void;
-}) {
-  const [pasted, setPasted] = useState('');
-  const setCell = (index: number, column: string, cell: string | boolean) =>
-    onChange(rows.map((row, i) => (i === index ? { ...row, [column]: cell } : row)));
-  return (
-    <div className="flex flex-col gap-2">
-      {rows.map((row, index) => (
-        <fieldset
-          key={index}
-          className="border-border flex min-w-0 flex-col gap-1.5 rounded border p-2"
-        >
-          <legend className="text-muted-foreground px-1 text-[11px]">Row {index + 1}</legend>
-          {option.columns.map((column) => {
-            const cellId = `${id}-${index}-${column.name}`;
-            const cell = row[column.name];
-            const label = `${column.label}${unitSuffix(column.unit)}`;
-            if (column.kind === 'flag') {
-              return (
-                <label key={column.name} className="flex items-center gap-2 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={cell === true}
-                    onChange={(event) => setCell(index, column.name, event.target.checked)}
-                  />
-                  {label}
-                </label>
-              );
-            }
-            const text = typeof cell === 'string' ? cell : '';
-            return (
-              <div key={column.name} className="flex min-w-0 flex-col gap-0.5">
-                <label htmlFor={cellId} className="text-muted-foreground text-[11px]">
-                  {label}
-                </label>
-                {column.kind === 'key' ? (
-                  <KeyPicker
-                    id={cellId}
-                    label={`${column.label}, row ${index + 1}`}
-                    elements={elements}
-                    kinds={column.elements}
-                    value={text === '' ? [] : [text]}
-                    onChange={(keys) => setCell(index, column.name, keys[0] ?? '')}
-                  />
-                ) : column.choices.length > 0 ? (
-                  <select
-                    id={cellId}
-                    value={text}
-                    onChange={(event) => setCell(index, column.name, event.target.value)}
-                    className={cn(FIELD_CONTROL, 'h-7')}
-                  >
-                    <option value="">{column.required ? 'Choose' : 'Not set'}</option>
-                    {column.choices.map((choice) => (
-                      <option key={choice} value={choice}>
-                        {choiceLabel(choice)}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <Input
-                    id={cellId}
-                    value={text}
-                    onChange={(next) => setCell(index, column.name, next)}
-                    inputMode={column.kind === 'number' ? 'decimal' : 'text'}
-                    className="h-7 px-1.5 text-xs"
-                  />
-                )}
-                {column.help !== '' ? (
-                  <p className="text-muted-foreground text-[11px] leading-snug">{column.help}</p>
-                ) : null}
-              </div>
-            );
-          })}
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="self-start"
-            aria-label={`Remove row ${index + 1} of ${option.label}`}
-            onClick={() => onChange(rows.filter((_, i) => i !== index))}
-          >
-            Remove
-          </Button>
-        </fieldset>
-      ))}
-      <Button
-        type="button"
-        data-invalid={invalid || undefined}
-        variant="outline"
-        size="sm"
-        className="self-start"
-        onClick={() => onChange([...rows, {}])}
-      >
-        Add a row
-      </Button>
-      <details className="text-xs">
-        <summary className="text-muted-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none">
-          Paste rows
-        </summary>
-        <div className="mt-1 flex flex-col gap-1">
-          <label htmlFor={`${id}-paste`} className="text-muted-foreground text-[11px]">
-            One row a line, from a spreadsheet or with commas:{' '}
-            {option.columns.map((column) => column.name).join(', ')}
-          </label>
-          <textarea
-            id={`${id}-paste`}
-            rows={3}
-            value={pasted}
-            onChange={(event) => setPasted(event.target.value)}
-            className={cn(FIELD_CONTROL, 'py-1 font-mono')}
-          />
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="self-start"
-            disabled={pasted.trim() === ''}
-            onClick={() => {
-              onChange([...rows, ...pastedRows(pasted, option.columns)]);
-              setPasted('');
-            }}
-          >
-            Add these rows
-          </Button>
-        </div>
-      </details>
-    </div>
   );
 }
 
 /** The fields of a list of options, over the drafts the form keeps. */
 export function OptionFields({
+  routine,
   options,
   drafts,
   errors,
+  cells = {},
+  stepMinutes,
   tried,
   elements,
   engines = [],
   onChange,
 }: {
+  routine: string;
   options: readonly AnalysisOption[];
   drafts: OptionDrafts;
   errors: Readonly<Record<string, string>>;
+  cells?: Readonly<Record<string, CellProblem>>;
+  stepMinutes?: number | undefined;
   tried: boolean;
   elements: ReadonlyMap<string, KeyedElement>;
   engines?: readonly AnalysisEngine[];
@@ -445,9 +375,12 @@ export function OptionFields({
       {options.map((option) => (
         <OptionField
           key={option.name}
+          routine={routine}
           option={option}
           draft={drafts[option.name]}
           error={errors[option.name]}
+          cell={cells[option.name]}
+          {...(stepMinutes === undefined ? {} : { stepMinutes })}
           tried={tried}
           elements={elements}
           engines={engines}

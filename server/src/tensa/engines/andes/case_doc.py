@@ -740,7 +740,7 @@ def build_case_document(wrapper: Wrapper) -> CaseDocument:
         classical = machine is not None and machine.kind == "GENCLS"
         # The unit's base is its machine's, which the machine's values are on (and those of
         # its controllers): a case can rate the machine and its static generator apart.
-        mbase = values.get("Sn", gen_sn.get(idx))
+        mbase = values.get("Sn") or gen_sn.get(idx)
         vn_here = vn_of_bus.get(str(entry.params.get("bus")))
         machine_z = _to_unit_base(values.get("Sn"), values.get("Vn"), mbase, vn_here)
         static_z = _to_unit_base(gen_sn.get(idx), gen_vn.get(idx), mbase, vn_here)

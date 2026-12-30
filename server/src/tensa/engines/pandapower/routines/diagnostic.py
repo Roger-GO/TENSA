@@ -9,6 +9,34 @@ from tensa.engines.pandapower.network import BuiltNetwork
 from tensa.engines.routines import Answer
 
 _CASE = "case"
+#: The check of the nominal voltages, which pandapower lists with an argument of another name
+#: than the one it reads, so that it never runs unless it is given the one it reads.
+_NOMINAL = "nominal_voltages_dont_match"
+#: What each of pandapower's checks looks for, by its name there.
+CHECKS = {
+    "missing_bus_indices": "Element at a bus that is not there",
+    "disconnected_elements": "Not connected to a reference",
+    "different_voltage_levels_connected": "Line between two voltage levels",
+    "implausible_impedance_values": "Implausible impedance",
+    _NOMINAL: "Transformer and bus voltages differ",
+    "invalid_values": "Value out of range",
+    "overload": "Too much load or generation to solve",
+    "wrong_line_capacitance": "Line capacitance too large to solve",
+    "wrong_line_resistance": "Line resistance too large to solve",
+    "wrong_line_reactance": "Line reactance too large to solve",
+    "wrong_switch_configuration": "Open switches that keep it from solving",
+    "test_subnet_from_zone": "Zone that does not solve by itself",
+    "test_continuous_bus_indices": "Numbering of the buses",
+    "multiple_voltage_controlling_elements_per_bus": "Several units hold one voltage",
+    "no_ext_grid": "No reference unit",
+    "wrong_reference_system": "Sign of an active power",
+    "deviation_from_std_type": "Differs from its standard type",
+    "numba_comparison": "Result depends on the numba setting",
+    "parallel_switches": "Parallel switches",
+    "optimistic_powerflow": "Power flow without limits",
+    "disable_voltage_dependent_loads": "Loads that depend on voltage",
+    "check_dc_powerflow": "DC power flow",
+}
 _TABLE_ALIASES = {
     "buses": "bus",
     "lines": "line",
@@ -245,7 +273,7 @@ def _findings(
     for check, error in errors.items():
         _add(rows, check, _CASE, f"The check could not run: {error}")
     return [
-        {"check": check, "key": key, "detail": "; ".join(rows[(check, key)])}
+        {"check": CHECKS.get(check, check), "key": key, "detail": "; ".join(rows[(check, key)])}
         for check, key in sorted(rows)
     ]
 
@@ -255,10 +283,19 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     del options  # This study has no options; run_routine has already checked that.
     import pandapower as pp
     from pandapower.diagnostic import Diagnostic
+    from pandapower.diagnostic.diagnostic_functions import (
+        default_argument_values,
+        default_diagnostic_functions,
+    )
 
     built = state.require_built()
     net = copy.deepcopy(built.net)
-    diagnostic = Diagnostic()
+    diagnostic = Diagnostic(add_default_functions=False)
+    diagnostic.kwargs = dict(default_argument_values)
+    tolerance = "nom_voltage_tolerance"
+    diagnostic.kwargs.setdefault(tolerance, diagnostic.kwargs["nominal_voltage_tolerance"])
+    for name, check, needs in default_diagnostic_functions:
+        diagnostic.register_function(check, [tolerance] if name == _NOMINAL else needs, name)
     found = diagnostic.diagnose_network(
         net,
         report_style=None,

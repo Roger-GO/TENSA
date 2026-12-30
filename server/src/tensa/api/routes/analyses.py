@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import difflib
 import importlib.util
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -29,9 +30,12 @@ from tensa.api.schemas import (
     AnalysisMissing,
     AnalysisOption,
     AnalysisOutcome,
+    AnalysisRowsRequest,
+    AnalysisRowsResponse,
     AnalysisRunRequest,
     AnalysisRunResponse,
     AnalysisSoFarResponse,
+    CaseChoice,
     CompareResponse,
     EnginesStartRequest,
     EnginesStartResponse,
@@ -64,10 +68,19 @@ from tensa.engines.analyses import (
     readiness,
 )
 from tensa.engines.case_doc import CaseDocument
+from tensa.engines.case_rows import case_rows, row_kinds
 from tensa.engines.compare import CompareError, ComparisonInput, ComparisonResult, compare_documents
 from tensa.engines.distributed_slack import island_of_each
 from tensa.engines.results_doc import ResultsDocument
-from tensa.engines.routines import check_values, compare_answers
+from tensa.engines.routines import (
+    AREA_OPTIONS,
+    REFERENCE_OPTIONS,
+    Cell,
+    Option,
+    check_values,
+    choice_name,
+    compare_answers,
+)
 from tensa.engines.routines import routine as study_routine
 from tensa.engines.study_doc import DISTURBANCE_KINDS
 
@@ -106,7 +119,48 @@ def _manager(request: Request) -> SessionManager:
     return manager
 
 
-def _option_out(option: Any) -> AnalysisOption:
+def _choice_labels(choices: tuple[str, ...]) -> dict[str, str]:
+    return {choice: choice_name(choice) for choice in choices}
+
+
+def _cell_out(column: Cell) -> AnalysisCell:
+    return AnalysisCell(**vars(column), choice_labels=_choice_labels(column.choices))
+
+
+def _areas(document: CaseDocument) -> list[CaseChoice]:
+    """The areas of the case, each with what is in it."""
+    buses = Counter(bus.area for bus in document.buses if bus.area is not None)
+    where = {bus.number: bus.area for bus in document.buses}
+    load: dict[int | None, float] = {}
+    for one in document.loads:
+        if one.in_service:
+            load[where.get(one.bus)] = load.get(where.get(one.bus), 0.0) + (one.p_mw or 0.0)
+    return [
+        CaseChoice(
+            value=area,
+            label=f"Area {area}: {count} {'bus' if count == 1 else 'buses'}, "
+            f"{load.get(area, 0.0):.0f} MW of load",
+        )
+        for area, count in sorted(buses.items())
+    ]
+
+
+def _references(document: CaseDocument) -> list[CaseChoice]:
+    """The reference buses in service, which an equivalent has to keep."""
+    return [
+        CaseChoice(value=bus.key, label=f"{bus.key} (reference bus)")
+        for bus in document.buses
+        if bus.type == "ref" and bus.in_service
+    ]
+
+
+def _case_choices(option: Option, document: CaseDocument) -> list[CaseChoice]:
+    if option.name in AREA_OPTIONS:
+        return _areas(document)
+    return _references(document) if option.name in REFERENCE_OPTIONS else []
+
+
+def _option_out(option: Option, routine: str, document: CaseDocument) -> AnalysisOption:
     return AnalysisOption(
         name=option.name,
         label=option.label,
@@ -118,8 +172,13 @@ def _option_out(option: Any) -> AnalysisOption:
         maximum=option.maximum,
         choices=option.choices,
         help=option.help,
-        columns=tuple(AnalysisCell(**vars(column)) for column in option.columns),
+        columns=tuple(_cell_out(column) for column in option.columns),
         elements=option.elements,
+        typical=option.typical,
+        choice_labels=_choice_labels(option.choices),
+        case_choices=_case_choices(option, document),
+        from_case=option.from_case,
+        rows_of=row_kinds(routine, option.name) if option.from_case else (),
     )
 
 
@@ -131,7 +190,7 @@ def _study_available(engine: str, routine: str) -> bool:
         return False
 
 
-def _engine_out(item: Analysis, engine: str) -> AnalysisEngine:
+def _engine_out(item: Analysis, engine: str, document: CaseDocument) -> AnalysisEngine:
     reason = routine_unavailable_reason(engine, item.routine)
     available = reason is None
     if available and item.study and not _study_available(engine, item.routine):
@@ -141,7 +200,10 @@ def _engine_out(item: Analysis, engine: str) -> AnalysisEngine:
         engine=engine,
         available=available,
         reason=reason,
-        options=[_option_out(option) for option in ENGINE_OPTIONS.get((engine, item.routine), ())],
+        options=[
+            _option_out(option, item.routine, document)
+            for option in ENGINE_OPTIONS.get((engine, item.routine), ())
+        ],
         choices={
             option: list(names) for option, names in engine_choices(engine, item.routine).items()
         },
@@ -160,10 +222,10 @@ def _listing(item: Analysis, document: CaseDocument) -> AnalysisListEntry:
         ready=state.ready,
         missing=[AnalysisMissing(need=row.need, detail=row.detail) for row in state.missing],
         comparable=item.comparable,
-        options=[_option_out(option) for option in item.options],
+        options=[_option_out(option, item.routine, document) for option in item.options],
         takes=item.takes,
         result=item.result,
-        engines=[_engine_out(item, engine) for engine in item.engines],
+        engines=[_engine_out(item, engine, document) for engine in item.engines],
         summary=[column.__dict__ for column in study.summary] if study is not None else [],
         tables=[table.__dict__ for table in study.tables] if study is not None else [],
         curves=[curve.__dict__ for curve in study.curves] if study is not None else [],
@@ -171,8 +233,10 @@ def _listing(item: Analysis, document: CaseDocument) -> AnalysisListEntry:
 
 
 async def _case_document(manager: SessionManager, session_id: str) -> CaseDocument:
+    """The open case; runs of the analyses that ask at once take turns."""
     try:
-        payload = await manager.invoke(session_id, "case_document", {})
+        async with manager.case_writing(session_id):
+            payload = await manager.invoke(session_id, "case_document", {})
         return CaseDocument.model_validate(payload)
     except SessionExpiredError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -257,10 +321,11 @@ def _check_places(item: Analysis, body: AnalysisRunRequest) -> None:
             if any(option.name == name for option in ENGINE_OPTIONS.get((engine, item.routine), ()))
         ]
         if name not in common and owners:
+            asked = next((engine for engine in body.engines if engine in owners), owners[0])
             raise ElementValidationError(
-                f"{name} is an option of {' and '.join(owners)}, not one every engine takes: send "
-                f"it in engine_options under the engine's name, as "
-                f'{{"{owners[0]}": {{"{name}": ...}}}}'
+                f"{name} is not an option every engine takes, only {', '.join(owners)}: send it "
+                f"in engine_options under the engine's name, as "
+                f'{{"{asked}": {{"{name}": ...}}}}'
             )
     for engine, options in body.engine_options.items():
         own = {option.name for option in ENGINE_OPTIONS.get((engine, item.routine), ())}
@@ -455,6 +520,39 @@ def _comparisons(
 
 
 @router.post(
+    "/sessions/{session_id}/analyses/rows",
+    openapi_extra={"x-tensa-gui-location": "run-controls"},
+    operation_id="analysisRows",
+    summary="Rows for a table an analysis asks for, made of what the open case holds.",
+    response_model=AnalysisRowsResponse,
+    responses={
+        404: {"model": ProblemDetails, "description": "Session not found or already closed."},
+        409: {"model": ProblemDetails, "description": "No case has been loaded into this session."},
+        422: {
+            "model": ProblemDetails,
+            "description": "An analysis, an option or an element that is not there, or an option the case has no rows for.",
+        },
+    },
+)
+async def analysis_rows(
+    session_id: str, body: AnalysisRowsRequest, request: Request
+) -> AnalysisRowsResponse:
+    """Read the case document and answer; nothing runs, and a run uses only what it is sent."""
+    try:
+        item = analysis(body.routine)
+    except KeyError:
+        raise HTTPException(status_code=422, detail=f"unknown analysis {body.routine!r}") from None
+    if not item.study:
+        raise HTTPException(status_code=422, detail=f"{body.routine} asks for no table")
+    document = await _case_document(_manager(request), session_id)
+    try:
+        found = case_rows(document, body.routine, body.option, body.keys)
+    except ElementValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return AnalysisRowsResponse(rows=found.rows, notes=found.notes)
+
+
+@router.post(
     "/sessions/{session_id}/analyses/engines",
     openapi_extra={"x-tensa-gui-location": "run-controls"},
     operation_id="startAnalysisEngines",
@@ -608,9 +706,10 @@ async def run_analyses(
             request_summary=body.model_dump(mode="json", exclude={"tolerances"}),
             can_cancel=True,
         ) as job_id:
-            exchange = await manager.invoke(
-                session_id, "export_exchange", {"directory": str(directory)}, timeout=600.0
-            )
+            async with manager.case_writing(session_id):
+                exchange = await manager.invoke(
+                    session_id, "export_exchange", {"directory": str(directory)}, timeout=600.0
+                )
             going = _runs_going(request)[session_id, job_id] = _Going(
                 item, checked, islands
             )

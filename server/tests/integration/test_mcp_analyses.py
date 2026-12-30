@@ -75,7 +75,8 @@ def test_the_listing_says_what_the_case_allows(session_id: str) -> None:
 
 def test_a_run_is_compared_shortened_and_read_in_full(session_id: str) -> None:
     answer = mcp_server.run_analysis(
-        session_id, "pflow", ["pandapower", "veragrid"], options={"tolerance": 1e-10}, max_rows=5
+        session_id, "pflow", ["pandapower", "veragrid"], options={"tolerance": 1e-10}, max_rows=5,
+        wait_s=600,
     )
     assert [row["ran"] for row in answer["outcomes"]] == [True, True], answer
     assert len(answer["comparisons"]) == 1

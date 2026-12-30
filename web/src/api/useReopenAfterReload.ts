@@ -13,6 +13,7 @@
  * - a system built from scratch is a new blank system with its build
  *   replayed into it.
  *
+ * The disturbances scheduled for the next run come back too (`store/disturbance.ts`).
  * The drafts of the diagram and its layout are kept by the case, in the
  * browser and beside the file, so they come back with it; the drafts of a
  * system built from scratch are kept in the tab (`store/drafts.ts`). The
@@ -42,7 +43,7 @@ import { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ProblemDetailsError } from './client';
 import { useLoadCase } from './queries';
-import { retryWhileBusy } from './replayJournal';
+import { isBusyRefusal, RELOAD_RETRY_DELAYS_MS, retryWhileBusy } from './replayJournal';
 import { recreateBlankSystem, replayEditsInto, reportReplay } from './restoreEdits';
 import { parseWorkspacePath } from './types';
 import type { WorkspacePath } from './types';
@@ -52,6 +53,7 @@ import { pageIsLeaving } from '@/lib/pageLeaving';
 import { baseName } from '@/lib/paths';
 import { toast } from '@/lib/toast';
 import { useCaseStore } from '@/store/case';
+import { useDisturbanceStore } from '@/store/disturbance';
 import { isWorkOp, journalBeforeReload, useEditJournalStore } from '@/store/editJournal';
 import type { KeptJournal } from '@/store/editJournal';
 import { isOnFile, markEngine, useReloadedCaseStore } from '@/store/reloadedCase';
@@ -73,17 +75,17 @@ const LAYOUT_KEPT =
  * Take a reopening that failed with `err`, and say why in the words of its
  * notice. A refusal of the server ends it: the mark is dropped, and the page is
  * as on a first visit. A request that got no answer (the connection, a timeout)
- * says nothing about the case: the page stops waiting, and the mark, the edits
+ * says nothing about the case, and neither does a session
+ * that stayed busy: the page stops waiting, and the mark, the edits
  * and the drafts the tab keeps stay for the next reload.
  */
 function giveUp(err: unknown): { why: string; kept: boolean } {
-  if (err instanceof ProblemDetailsError) {
+  if (err instanceof ProblemDetailsError && !isBusyRefusal(err)) {
     useReloadedCaseStore.getState().forget();
     return { why: describeError(err), kept: false };
   }
   useReloadedCaseStore.getState().postpone();
-  // The error of a request that failed names its address, which says nothing here.
-  return { why: 'The server did not answer.', kept: true };
+  return { why: `${describeError(err)}.`, kept: true };
 }
 
 /**
@@ -184,6 +186,8 @@ export function useReopenAfterReload(): void {
         }
         // Opening it resets the journal (a new selection), so the edits go in after.
         useCaseStore.getState().setCase({ primaryPath: null, addfiles: [], blank: true });
+        // The disturbances too: they are of the system before, and it comes back but for `lost`.
+        if (!lost) useDisturbanceStore.getState().restoreAfterReload();
         if (lost) {
           toast.warning('The system was not rebuilt', {
             description: `${RELOADED} It held changes that cannot be replayed (a PMU or profile placement, a snapshot restore or a bundle import), so a new, empty system was started.`,
@@ -212,13 +216,16 @@ export function useReopenAfterReload(): void {
         return;
       }
       try {
-        await retryWhileBusy(() =>
-          loadCase.mutateAsync({
-            sessionId,
-            request: { primary_path: primary, addfiles: addfiles.length > 0 ? addfiles : null },
-          }),
+        await retryWhileBusy(
+          () =>
+            loadCase.mutateAsync({
+              sessionId,
+              request: { primary_path: primary, addfiles: addfiles.length > 0 ? addfiles : null },
+            }),
+          RELOAD_RETRY_DELAYS_MS,
         );
         useCaseStore.getState().setCase({ primaryPath: primary, addfiles });
+        useDisturbanceStore.getState().restoreAfterReload();
       } catch (err) {
         // Ended by the page going away: what the tab keeps is for the next page.
         if (pageIsLeaving()) return;

@@ -44,6 +44,24 @@ export interface ReplayOutcome {
 export const BUSY_RETRY_DELAYS_MS: readonly number[] = [250, 500, 1000, 2000];
 
 /**
+ * The same for putting a case back into a new session, which is given a minute: the
+ * session's worker may still be starting, and on a busy computer that takes a while.
+ */
+export const RELOAD_RETRY_DELAYS_MS: readonly number[] = [
+  ...BUSY_RETRY_DELAYS_MS,
+  ...Array<number>(28).fill(2000),
+];
+
+/** Whether the substrate refused a request because the session is at another one. */
+export function isBusyRefusal(err: unknown): boolean {
+  return (
+    err instanceof ProblemDetailsError &&
+    err.status === 409 &&
+    err.recovery?.kind === 'wait-for-job'
+  );
+}
+
+/**
  * Run ``request``, trying again while the substrate answers 409 "session is busy".
  *
  * A session serves one operation at a time and refuses the rest at once, so a read
@@ -60,12 +78,8 @@ export async function retryWhileBusy<T>(
     try {
       return await request();
     } catch (err) {
-      const busy =
-        err instanceof ProblemDetailsError &&
-        err.status === 409 &&
-        err.recovery?.kind === 'wait-for-job';
       const delay = delaysMs[attempt];
-      if (!busy || delay === undefined) throw err;
+      if (!isBusyRefusal(err) || delay === undefined) throw err;
       await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }

@@ -119,6 +119,7 @@ export type PublicTypes = [
 /** Every value `@/api/queries` exports: the hooks, the fetchers, the keys and the recovery wiring. */
 const PUBLIC_VALUES = [
   'useAnalyses',
+  'useAnalysisRows',
   'useExportCase',
   'useExportFormats',
   'useRunAnalysis',

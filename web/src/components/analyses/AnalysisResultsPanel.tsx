@@ -23,6 +23,7 @@ import { RESULTS_VIEW } from './plotStyle';
 import { ResultsTds } from './ResultsTds';
 import { StudyDifferences } from './StudyDifferences';
 import { StudyResults } from './StudyResults';
+import { inFormWords } from './wording';
 
 /** What the server calls the analysis of a run. */
 function runLabel(run: AnalysisRun | undefined, routine: AnalysisRoutine): string {
@@ -48,13 +49,15 @@ function EngineStatus({ outcome }: { outcome: AnalysisOutcome }) {
   return null;
 }
 
-function reasonOf(outcome: AnalysisOutcome): string {
+function reasonOf(outcome: AnalysisOutcome, analysis: AnalysisReadiness | null): string {
   const models = unsupportedModels(outcome.problem);
   if (models !== null) {
     const engine = engineLabel(outcome.engine);
     return `${engine} does not have these dynamic models of the case: ${models}. Tick "Leave out models ${engine} lacks" in the ${engine} options of the Analysis tab to run without them, or run the analysis on another engine.`;
   }
-  return outcome.problem?.detail ?? `${engineLabel(outcome.engine)} did not return a result.`;
+  return outcome.problem === null
+    ? `${engineLabel(outcome.engine)} did not return a result.`
+    : inFormWords(outcome.problem.detail, analysis);
 }
 
 function installCommand(recovery: unknown): string | null {
@@ -83,6 +86,8 @@ function OutcomeBody({
 }) {
   const command = installCommand(outcome.problem?.recovery);
   const study = outcome.document?.tables?.study ?? null;
+  // The notes of a study are among those of the run, where the engine sends both.
+  const notes = [...new Set([...outcome.notes, ...(study?.notes ?? [])])];
   return (
     <div className="flex flex-col gap-3">
       {!outcome.ran || outcome.problem !== null ? (
@@ -91,7 +96,7 @@ function OutcomeBody({
           data-testid={`analysis-failure-${outcome.engine}`}
           className="text-danger flex flex-col gap-1 text-xs"
         >
-          <p>{reasonOf(outcome)}</p>
+          <p>{reasonOf(outcome, analysis)}</p>
           {command !== null ? (
             <code className="text-foreground bg-muted w-fit rounded px-1 py-0.5">{command}</code>
           ) : null}
@@ -105,12 +110,12 @@ function OutcomeBody({
       ) : (
         <ResultsTables routine={routine} document={outcome.document} prefix={prefix} />
       )}
-      {outcome.notes.length > 0 ? (
+      {notes.length > 0 ? (
         <section aria-label="Run notes">
           <h4 className="text-foreground text-xs font-semibold">Notes</h4>
           <ul className="text-muted-foreground list-disc pl-5 text-xs">
-            {outcome.notes.map((note) => (
-              <li key={note}>{note}</li>
+            {notes.map((note) => (
+              <li key={note}>{inFormWords(note, analysis)}</li>
             ))}
           </ul>
         </section>
@@ -141,7 +146,7 @@ function EngineResults({ routine, run }: { routine: AnalysisRoutine; run: Analys
         <ul role="alert" data-testid="analysis-failures" className="text-danger text-xs">
           {failed.map((outcome) => (
             <li key={outcome.engine}>
-              {engineLabel(outcome.engine)} failed: {reasonOf(outcome)}
+              {engineLabel(outcome.engine)} failed: {reasonOf(outcome, run.analysis)}
             </li>
           ))}
         </ul>

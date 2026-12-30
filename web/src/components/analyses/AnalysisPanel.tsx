@@ -7,6 +7,7 @@ import type { AnalysisRoutine } from '@/api/analysisTypes';
 import { useAnalyses } from '@/api/queries';
 import { Button } from '@/components/ui/button';
 import { CursorIcon, EmptyState } from '@/components/ui/EmptyState';
+import { describeError } from '@/lib/describeError';
 import { engineRoutines } from '@/lib/engines';
 import { selectRoutine } from '@/lib/selectRoutine';
 import { useAnalysesStore } from '@/store/analyses';
@@ -90,9 +91,9 @@ export function AnalysisPanel() {
         </div>
         {list.isError ? (
           <div role="alert" className="text-danger flex items-center gap-2 text-xs">
-            <span>
-              The list of analyses could not be read ({list.error.message}). What the open session
-              runs itself is here.
+            <span className="min-w-0 break-words">
+              The list of analyses could not be read: {describeError(list.error)}. What the open
+              session runs itself is here.
             </span>
             <Button type="button" variant="outline" size="sm" onClick={() => void list.refetch()}>
               Retry

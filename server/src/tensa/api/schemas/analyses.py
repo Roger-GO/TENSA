@@ -12,6 +12,15 @@ from tensa.engines.results_doc import ResultsDocument
 from tensa.engines.study_doc import Disturbance
 
 
+class CaseChoice(BaseModel):
+    """A value the case has for an option."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    value: int | str = Field(description="What the request takes.")
+    label: str = Field(description="What it is in the case.")
+
+
 class AnalysisCell(BaseModel):
     """One column of the rows an option takes."""
 
@@ -25,6 +34,8 @@ class AnalysisCell(BaseModel):
     choices: tuple[str, ...] = Field(description="The allowed values; empty when any will do.")
     elements: tuple[str, ...] = Field(description="The kinds of element a key names.")
     help: str = Field(description="When a row needs it and what it means.")
+    choice_labels: dict[str, str] = Field(description="Each choice as a person reads it.")
+    typical: Any = Field(description="A usual value to begin from; offered, never used by itself.")
 
 
 class AnalysisOption(BaseModel):
@@ -45,6 +56,21 @@ class AnalysisOption(BaseModel):
     columns: tuple[AnalysisCell, ...] = Field(description="The columns of a rows option.")
     elements: tuple[str, ...] = Field(
         description="The kinds of element a key or keys option names, as elements of the listing has them."
+    )
+    typical: Any = Field(
+        description="A usual value to begin from. It is offered and never used where the option is left out.",
+    )
+    choice_labels: dict[str, str] = Field(
+        description="Each choice as a person reads it; the request takes the choice."
+    )
+    case_choices: list[CaseChoice] = Field(
+        description="What the open case has for the option: its areas to choose from, or the elements the option has to hold. Empty where any value fits.",
+    )
+    from_case: str = Field(
+        description="What rows the case can give (POST /sessions/{id}/analyses/rows); empty where it gives none.",
+    )
+    rows_of: tuple[str, ...] = Field(
+        description="The kinds of element those rows are made for, one each; empty where they are of the whole case.",
     )
 
 
@@ -180,6 +206,30 @@ class AnalysisRunRequest(BaseModel):
         return self
 
 
+class AnalysisRowsRequest(BaseModel):
+    """The body of POST /sessions/{id}/analyses/rows."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    routine: str = Field(description="The analysis the rows are for.")
+    option: str = Field(description="Its option of kind rows.")
+    keys: list[str] | None = Field(
+        default=None,
+        description="The elements to make a row for; null is every one in service of the kinds in rows_of.",
+    )
+
+
+class AnalysisRowsResponse(BaseModel):
+    """Rows to begin from, made of what the case holds."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    rows: list[dict[str, Any]] = Field(
+        description="A row each, with every column of the option; null where the case and the usual values have nothing."
+    )
+    notes: list[str] = Field(description="What was worked out, and what still has to be given.")
+
+
 class EnginesStartRequest(BaseModel):
     """The body of POST /sessions/{id}/analyses/engines."""
 
@@ -247,7 +297,10 @@ __all__ = [
     "AnalysisMissing",
     "AnalysisOption",
     "AnalysisOutcome",
+    "AnalysisRowsRequest",
+    "AnalysisRowsResponse",
     "AnalysisRunRequest",
     "AnalysisRunResponse",
     "AnalysisSoFarResponse",
+    "CaseChoice",
 ]

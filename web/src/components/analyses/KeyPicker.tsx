@@ -10,29 +10,19 @@ import { useId, useMemo, useState, type KeyboardEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/Input';
 import { cn } from '@/lib/cn';
-import type { ElementBucket, KeyedElement } from '@/lib/elementKeys';
-
-const EVERY_KIND: readonly string[] = [];
+import { elementsOfKinds, kindsInWords, type KeyedElement } from '@/lib/elementKeys';
 
 /** How many matches the list draws, and how many picked keys are drawn as chips. */
 const SHOWN = 50;
 const CHIPS = 24;
-
-/** The heading of each kind of element, by the name the server gives the kind. */
-const BUCKET_OF: Readonly<Record<string, ElementBucket>> = {
-  bus: 'Buses',
-  line: 'Lines',
-  transformer: 'Transformers',
-  generator: 'Generators',
-  load: 'Loads',
-  shunt: 'Shunts',
-};
 
 function matches(element: KeyedElement, words: readonly string[]): boolean {
   const text =
     `${element.key} ${element.name} ${element.bucket} ${element.model} ${element.idx}`.toLowerCase();
   return words.every((word) => text.includes(word));
 }
+
+const EVERY_KIND: readonly string[] = [];
 
 export interface KeyPickerProps {
   id: string;
@@ -52,7 +42,7 @@ export interface KeyPickerProps {
 export function KeyPicker({
   id,
   label,
-  elements: all,
+  elements: every,
   kinds = EVERY_KIND,
   value,
   onChange,
@@ -61,17 +51,12 @@ export function KeyPicker({
   describedBy,
 }: KeyPickerProps) {
   const listId = useId();
+  const elements = useMemo(() => elementsOfKinds(every, kinds), [every, kinds]);
   const [text, setText] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const [unknown, setUnknown] = useState<string | null>(null);
 
-  const wanted = kinds.join(' ');
-  const elements = useMemo(() => {
-    if (wanted === '') return all;
-    const buckets = new Set(wanted.split(' ').map((kind) => BUCKET_OF[kind]));
-    return new Map([...all].filter(([, element]) => buckets.has(element.bucket)));
-  }, [all, wanted]);
   const picked = useMemo(() => new Set(value), [value]);
   const found = useMemo(() => {
     const words = text.toLowerCase().split(/\s+/).filter(Boolean);
@@ -184,7 +169,9 @@ export function KeyPicker({
       />
       {unknown !== null ? (
         <p role="alert" className="text-danger text-xs">
-          The case has no element {unknown}.
+          {every.has(unknown)
+            ? `${unknown} is not a ${kindsInWords(kinds)}.`
+            : `The case has no element ${unknown}.`}
         </p>
       ) : null}
       <div
@@ -218,7 +205,13 @@ export function KeyPicker({
           : null}
       </div>
       {open && shown.length === 0 ? (
-        <p className="text-muted-foreground text-xs">No element matches.</p>
+        <p className="text-muted-foreground text-xs">
+          {elements.size === 0
+            ? `The case has no ${kindsInWords(kinds)}.`
+            : picked.size >= elements.size
+              ? 'All of them are picked.'
+              : `No ${kindsInWords(kinds)} matches.`}
+        </p>
       ) : null}
       {open && found.length > SHOWN ? (
         <p className="text-muted-foreground text-xs">

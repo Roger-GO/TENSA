@@ -15,6 +15,7 @@ import {
   PFLOW,
   SERIES,
   THREE_PHASE,
+  cell,
   UNBALANCED,
   engineOf,
   option,
@@ -67,12 +68,17 @@ describe('readOption', () => {
       'Row 1: Phase a must be a number.',
     );
     expect(readOption(shares, [{}]).error).toBeDefined();
+    expect(readOption(shares, [{ a: '1' }])).toEqual({
+      error: 'Row 1: Load has to be given.',
+      cell: { row: 0, column: 'key' },
+    });
   });
 
   it('gathers the values and the errors of a form', () => {
     expect(readOptions(SERIES.options, { step_min: '30', generation_follows: false })).toEqual({
       values: { step_min: 30, generation_follows: false },
       errors: { load_scale: expect.any(String) as string },
+      cells: {},
     });
   });
 });
@@ -102,10 +108,7 @@ describe('the words of the form', () => {
   });
 
   it('reads pasted rows with tabs or commas, a flag as a word or a digit', () => {
-    const columns = [
-      ...THREE_PHASE.options[0]!.columns.slice(0, 2),
-      { name: 'on', label: 'On', kind: 'flag' as const, unit: '' },
-    ];
+    const columns = [...THREE_PHASE.options[0]!.columns.slice(0, 2), cell('on', 'On', 'flag')];
     expect(pastedRows('load:3-1\t0.5\ttrue\r\n\nload:4-1, 0.4, 0\n', columns)).toEqual([
       { key: 'load:3-1', a: '0.5', on: true },
       { key: 'load:4-1', a: '0.4', on: false },

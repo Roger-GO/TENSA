@@ -76,9 +76,13 @@ TENSA translates the case, so there is nothing to open again.
                                              an outcome's document the answer is). Read the options here; do not guess them.
                                              An option of kind key or keys has "elements", the kinds of element it names (bus, line,
                                              transformer, generator, load, shunt); one of kind rows has "columns", each with kind, unit,
-                                             "required", "choices", "elements" and "help". Beside "analyses" the answer has "elements"
+                                             "required", "choices", "elements" and "help". "typical" is a usual value for an option or a
+                                             column without a default: nothing takes it unless you send it. Beside "analyses" the answer has "elements"
                                              (how many of each kind the case has and the first keys; GET /sessions/{id}/keys has all),
                                              "areas" (for from_area and to_area) and "disturbances" (each kind and its fields).
+   POST /sessions/{id}/analyses/rows       {"routine": "protection", "option": "relays", "keys": ["branch:1-2-1"] or null for all}
+                                             → {"rows", "notes"}: rows to begin from for an option with a "from_case" sentence, made
+                                             of the case's ratings and impedances. Fill in what is null and send them in "options".
 2. POST /sessions/{id}/analyses            {"routine": "pflow", "engines": ["andes", "pandapower", "veragrid"],
                                              "options": {...}, "engine_options": {"veragrid": {...}}}
                                              → "outcomes", one per engine in the order asked: {engine, ran, seconds, document,

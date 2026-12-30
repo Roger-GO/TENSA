@@ -139,5 +139,40 @@ def test_refusals(tmp_path: Path, kundur: dict[str, Any]) -> None:
     records = Path(kundur["dyr"]).read_text(encoding="utf-8").splitlines()
     short = tmp_path / "short.dyr"
     short.write_text("\n".join(row for row in records if row.split()[:1] != ["3"]), encoding="utf-8")
-    with pytest.raises(AndesAppError, match="generator gen:3-1 has model 'no dynamic model'"):
+    with pytest.raises(AndesAppError, match="no machine model for gen:3-1"):
         _run(loaded_state("veragrid", {**kundur, "dyr": str(short)}), load="load:7-2")
+
+
+@pytest.mark.parametrize(
+    ("name", "apart"), [("5bus/pjm5bus.xlsx", None), ("ieee14/ieee14_island.xlsx", "bus:14, bus:8")]
+)
+def test_the_swings_of_a_network_are_those_of_andes(
+    tmp_path: Path, name: str, apart: str | None
+) -> None:
+    """One case has machines rated apart from their generators, the other a bus with a load
+    and no supply and a unit that no branch joins to the rest."""
+    import andes
+
+    system = andes.load(andes.get_case(name), setup=True, no_output=True, default_config=True)
+    system.PFlow.run()
+    system.EIG.run()
+    swings = [mode for mode in system.EIG.mu if 0.9 < mode.imag / (2 * np.pi) < 2.0]
+    assert len(swings) == 3
+    state = loaded_state("veragrid", make_exchange(tmp_path, name))
+    answer = _run(state, load="load:3-1", load_step_pct=2.0, t_end=10.0)
+    assert answer["converged"], answer["status"]
+    rows = answer["tables"]["modes"]
+    for mode in swings:
+        nearest = min(rows, key=lambda row: abs(complex(row["real"], row["imag"]) - mode))
+        found = complex(nearest["real"], nearest["imag"])
+        assert abs(found - mode) < 0.05 * abs(mode), (mode, found)
+    said = [note for note in answer["notes"] if note.startswith("Left out, with")]
+    assert [note.rsplit(": ", 1)[1] for note in said] == ([f"{apart}."] if apart else [])
+
+
+def test_machines_that_lose_synchronism_are_not_given_modes(kundur: dict[str, Any]) -> None:
+    state = loaded_state("veragrid", kundur)
+    answer = _run(state, load="load:8-1", load_step_pct=300.0, t_end=10.0)
+    assert not answer["converged"]
+    assert "lose synchronism" in answer["status"], answer["status"]
+    assert not answer.get("tables", {}).get("modes")

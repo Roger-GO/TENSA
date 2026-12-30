@@ -44,6 +44,11 @@ class SideSession:
 class SideMixin(RegistryMixin):
     """Create, reuse and drop the side sessions of home sessions."""
 
+    def case_writing(self, home_id: str) -> asyncio.Lock:
+        """What a run of the analyses holds while the home session's worker reads the case
+        and writes it for the engines. Raises ``SessionExpiredError`` for a closed session."""
+        return self._require_session(home_id).case_writing
+
     async def side_session(self, home_id: str, engine: str) -> SideSession:
         """Return the live side session of ``home_id`` for ``engine``.
 

@@ -10,6 +10,7 @@ import pytest
 from tensa.core.errors import NoCaseLoadedError
 from tensa.core.wrapper import Wrapper
 from tensa.engines.andes.case_doc import build_case_document
+from tensa.engines.case_doc import DYNAMICS_NOTE
 
 
 def _kundur() -> Path:
@@ -192,7 +193,7 @@ def test_dynamics_records_of_a_dyr(tmp_path: Path) -> None:
         by_unit.setdefault(record.unit, set()).add(record.role)
     assert set(by_unit) == units
     assert all("machine" in roles for roles in by_unit.values())
-    assert any(note.startswith("dynamic model parameters") for note in document.notes)
+    assert DYNAMICS_NOTE in document.notes
     assert document.source is not None
     assert document.source.files == ["kundur.raw", "kundur_full.dyr"]
 
@@ -239,7 +240,7 @@ def test_dynamics_records_and_note(wrapper: Wrapper) -> None:
     # kundur.raw alone carries no dynamics; the document says so by absence.
     document = build_case_document(wrapper)
     assert document.dynamics == []
-    assert all("dynamic model parameters" not in note for note in document.notes)
+    assert DYNAMICS_NOTE not in document.notes
 
 
 def test_keys_equal_the_session_keys(wrapper: Wrapper) -> None:
@@ -296,3 +297,36 @@ def test_a_machine_rated_apart_from_its_static_generator_keeps_its_reactance(tmp
     assert told() == of_machine
     w.run_pflow()
     assert told() == of_machine
+
+
+@pytest.mark.parametrize("name", ["5bus/pjm5bus.xlsx", "smib/SMIB.xlsx"])
+def test_a_generator_has_the_rating_of_its_machine(tmp_path: Path, name: str) -> None:
+    """The impedances of a machine and its dynamic models are on its own rating, which ANDES
+    keeps apart from that of the static generator it stands for."""
+    import andes
+
+    case = tmp_path / Path(name).name
+    case.write_bytes((Path(andes.__file__).parent / "cases" / name).read_bytes())
+    w = Wrapper(workspace=str(tmp_path), session_id="t", owner_pid=None)
+    w.load_case(str(case))
+    document = build_case_document(w)
+    ss = w._require_loaded()  # noqa: SLF001
+    ratings = {
+        str(gen): (float(sn), float(x))
+        for model in (ss.GENCLS, ss.GENROU)
+        for gen, sn, x in zip(model.gen.v, model.Sn.v, model.xd1.v, strict=True)
+    }
+    static = {
+        str(idx): float(sn)
+        for model in (ss.PV, ss.Slack)
+        for idx, sn in zip(model.idx.v, model.Sn.v, strict=True)
+    }
+    assert any(ratings[idx][0] != static[idx] for idx in ratings)
+    by_key = {record.key: record for record in document.generators}
+    for entry in w.topology_snapshot().generators:
+        if entry.kind in ("PV", "Slack") and str(entry.idx) in ratings:
+            record = by_key[w.keys().key_of(entry.kind, entry.idx)]
+            rating, reactance = ratings[str(entry.idx)]
+            assert record.mbase_mva == pytest.approx(rating)
+            if str(entry.idx) in {str(gen) for gen in ss.GENCLS.gen.v}:
+                assert record.x_source_pu == pytest.approx(reactance)

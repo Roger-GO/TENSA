@@ -98,8 +98,13 @@ list a user sees is both, in the order of `ANALYSES`.
      "summary": [<column>], "tables": [<table>], "curves": [<curves>]}
 
 An option is `{"name", "label", "kind", "unit", "default", "required", "minimum", "maximum",
-"choices", "help", "columns"}` with the kinds of `OptionKind`; the client draws its form from
-them and knows no analysis by name. The options of an engine (`ENGINE_OPTIONS`, for example
+"choices", "help", "columns", "of", "typical", "choice_labels", "case_choices", "from_case",
+"rows_of"}` with the kinds of `OptionKind`; the client draws its form from them and knows no
+analysis by name. `of` is the kinds of element a key can name, so a form offers those alone, and
+`case_choices` is what the open case has to choose from (its areas). `typical` is a usual value
+for an option without a default: a form offers it and nothing takes it by itself, because a study
+never runs on a number nobody gave. The columns of a table say the same of themselves (`Entry`),
+and `required` there is checked for every row before an engine starts. The options of an engine (`ENGINE_OPTIONS`, for example
 the solution method of its power flow) are the ones only that engine takes. `summary`,
 `tables` and `curves` say what a study answers, and are empty for the seven others.
 
@@ -137,6 +142,18 @@ is not in the table, or for a case that is not ready, with the `missing` list.
 The document of a study has its answer in `tables.study`, as `finish` made it. Its
 comparison is `{"engine", "study": <answer of compare_answers>}` in place of the compare
 document of the seven others.
+
+`POST /sessions/{id}/analyses/rows` takes `{"routine", "option", "keys": [str, ...] | null}` and
+answers `{"rows", "notes"}`: rows to begin from for an option with a `from_case` sentence, one for
+each element named or for all in service of the kinds in `rows_of` (`engines/case_rows.py`). They
+hold what the case knows (a relay picks up at 1.25 times the rating of its branch) and the usual
+values, null where neither has anything, and the notes say what was worked out. Nothing runs.
+
+A refusal, a status and a note name an option by its wire name, which is what a script sent. The
+page puts the option's label there (`web/src/components/analyses/wording.ts`), for every option.
+
+`compare_answers` gives each quantity its `scale`, the largest value either answer has of it, and
+the page calls two engines in agreement while no difference is over a thousandth of that.
 
 `POST /sessions/{id}/analyses/engines` takes `{"engines": [str, ...]}` and starts the side
 session of each without a case, so that its packages load while the user fills in the form.

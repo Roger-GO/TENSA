@@ -10,10 +10,10 @@ import numpy as np
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import Answer
-from tensa.engines.veragrid.grid import _logger_sentences
+from tensa.engines.veragrid.grid import _logger_sentences, leave_out_unreferenced
 from tensa.engines.veragrid.sequence import set_machines
 from tensa.engines.veragrid.static import _positions, newton_options
-from tensa.engines.zero_sequence import open_sequences
+from tensa.engines.zero_sequence import named, open_sequences
 
 _METHOD = (
     "VeraGrid solves a three-phase fundamental power flow and a phase-domain linear "
@@ -40,9 +40,16 @@ def _row_number(row: dict[str, Any], name: str, place: int) -> float:
     return float(value)
 
 
-def _sources(grid: Any, keys: Any, rows: list[dict[str, Any]]) -> tuple[list[float], list[str]]:
-    """Attach the requested phasors to their loads and return the sorted orders."""
-    del grid
+def _sources(
+    keys: Any, rows: list[dict[str, Any]], left_out: list[str]
+) -> tuple[list[float], list[str]]:
+    """Attach the requested phasors to their loads and return the sorted orders.
+
+    A load at one of the ``left_out`` buses draws no current, so its harmonics are left out
+    too, and a note says so.
+    """
+    unfed = {id(keys.buses[key]) for key in left_out}
+    without: list[str] = []
     spectra: dict[str, dict[float, complex]] = {}
     notes: list[str] = []
     for place, row in enumerate(rows, start=1):
@@ -50,6 +57,10 @@ def _sources(grid: Any, keys: Any, rows: list[dict[str, Any]]) -> tuple[list[flo
         if not isinstance(key, str) or key not in keys.loads:
             raise ElementValidationError(f"unknown harmonic-source load key {key!r}")
         load = keys.loads[key]
+        if load.active and id(load.bus) in unfed:
+            if key not in without:
+                without.append(key)
+            continue
         if not load.active or load.bus is None or not load.bus.active:
             raise ElementValidationError(
                 f"harmonic source {key} is out of service, so it cannot inject a current"
@@ -66,6 +77,14 @@ def _sources(grid: Any, keys: Any, rows: list[dict[str, Any]]) -> tuple[list[flo
         by_order[order] = by_order.get(order, 0j) + phasor
         if float(load.P) == 0.0 and float(load.Q) == 0.0:
             notes.append(f"{key} has no fundamental current, so its harmonic current is zero.")
+    if without:
+        said = (
+            f"no reference bus with a unit in service reaches {named(without)}, so there is no "
+            "current there to have harmonics"
+        )
+        if not spectra:
+            raise ElementValidationError(said)
+        notes.append(f"{said[0].upper()}{said[1:]}. These sources are left out.")
     for key, by_order in spectra.items():
         orders = sorted(by_order)
         keys.loads[key].harmonic_spectrum = _Spectrum(orders, [by_order[h] for h in orders])
@@ -112,7 +131,13 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
 
     _exchange, document, _held_grid, _held_keys = state.require()
     grid, keys = state.fresh_grid()
-    orders, notes = _sources(grid, keys, list(options["sources"]))
+    left_out = leave_out_unreferenced(grid, keys)
+    orders, notes = _sources(keys, list(options["sources"]), left_out)
+    if left_out:
+        notes.append(
+            "Left out, because no reference bus with a unit in service reaches it: "
+            f"{named(left_out)}."
+        )
     _sequence_data(grid, keys, document, options)
     notes = [*state.notes, *notes, *open_sequences(document)]
     driver = Harmonics3phaseDriver(

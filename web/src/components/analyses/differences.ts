@@ -116,14 +116,25 @@ function apart(row: DocumentComparison['series'][number]): number {
 
 function seriesSentence(comparison: DocumentComparison, base: string): string {
   const label = engineLabel(comparison.engine);
-  const outside = comparison.series.filter((row) => row.within_tolerance === false);
+  const outside = outsideRows(comparison).series;
+  const count = `${outside.length} of ${comparison.series.length} series`;
   const largest = [...outside].sort((a, b) => apart(b) - apart(a))[0];
-  let sentence = `${label} differs from ${base} in ${outside.length} of ${comparison.series.length} series.`;
-  if (largest !== undefined) {
-    const { max_diff, max_diff_t, rms_diff, swing_ref, unit, quantity, key } = largest;
-    sentence += ` The furthest apart is the ${quantityInText(quantity)} of ${key}: ${compact(max_diff)} ${unit} at most, at ${Number(max_diff_t.toFixed(4))} s, and ${compact(rms_diff)} ${unit} RMS, where it moves over ${compact(swing_ref)} ${unit}.`;
-  }
-  return sentence;
+  if (largest === undefined) return `${label} differs from ${base} in ${count}.`;
+  const { max_diff, max_diff_t, rms_diff, swing_ref, tolerance, unit, quantity, key } = largest;
+  const where = `the ${quantityInText(quantity)} of ${key}`;
+  const amounts = `${compact(rms_diff)} ${unit} RMS apart, ${compact(max_diff)} ${unit} at most, at ${Number(max_diff_t.toFixed(4))} s`;
+  // Every pair of integrators is past a tight tolerance at some instant, so what is said
+  // first is how closely the curves go together.
+  const lead =
+    swing_ref > (tolerance ?? 0)
+      ? `${label} follows ${base} to within ${percent(rms_diff / swing_ref)} RMS of how far a quantity moves. The furthest apart is ${where}, which moves over ${compact(swing_ref)} ${unit} and is ${amounts}.`
+      : `${label} differs from ${base}. The furthest apart is ${where}, which hardly moves in ${base} and is ${amounts}.`;
+  return `${lead} ${count} ${outside.length === 1 ? 'goes' : 'go'} past the tolerance at some instant.`;
+}
+
+/** A part as percent with two figures, `0.35 %`. */
+function percent(part: number): string {
+  return `${Number((part * 100).toPrecision(2))} %`;
 }
 
 /** Why the largest difference of two series can be far above their RMS difference. */

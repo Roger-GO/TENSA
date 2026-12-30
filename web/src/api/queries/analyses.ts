@@ -11,6 +11,8 @@ import type {
   AnalysesResponse,
   AnalysisReadiness,
   AnalysisRoutine,
+  AnalysisRowsRequest,
+  AnalysisRowsResponse,
   ExportCaseRequest,
   ExportCaseResponse,
   ExportFormatsResponse,
@@ -23,6 +25,7 @@ import { useAnalysesStore } from '@/store/analyses';
 import { isTerminalStatus } from '@/store/jobs';
 import { useSessionStore } from '@/store/session';
 import { BUSY_READ } from './busyRead';
+import { useReadableSession } from './caseReady';
 
 /**
  * As long as the server lets an engine calculate (`ANALYSIS_TIMEOUT`, six hours), and
@@ -46,7 +49,7 @@ export function useAnalyses(
   enabled: boolean,
   revision: string,
 ): UseQueryResult<AnalysesResponse, Error> {
-  const sessionId = useSessionStore((s) => s.sessionId);
+  const sessionId = useReadableSession();
   return useQuery({
     queryKey: ['analyses', sessionId, revision],
     enabled: enabled && sessionId !== null,
@@ -98,6 +101,21 @@ export function useRunAnalysis(): UseMutationResult<
     onError: (error, { request }, id) => {
       if (id !== undefined) useAnalysesStore.getState().end(id, request, error);
     },
+  });
+}
+
+/** Rows for a table an analysis asks for, made of what the case holds. */
+export function useAnalysisRows(): UseMutationResult<
+  AnalysisRowsResponse,
+  Error,
+  AnalysisRowsRequest
+> {
+  const sessionId = useSessionStore((s) => s.sessionId);
+  return useMutation({
+    mutationFn: async (request: AnalysisRowsRequest) =>
+      await andesClient.post<AnalysisRowsResponse>(sessionPath(sessionId, '/analyses/rows'), {
+        body: request,
+      }),
   });
 }
 

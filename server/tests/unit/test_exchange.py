@@ -116,7 +116,7 @@ def test_export_is_a_read_and_refuses_an_outside_directory(tmp_path: Path) -> No
 
 def test_unrepresentable_dynamics_get_a_note_and_xlsx_native(tmp_path: Path) -> None:
     wrapper = _wrapper(tmp_path, "kundur/kundur.raw", "kundur/kundur_full.dyr")
-    wrapper.add_element("TGOV1N", {"syn": 1})
+    wrapper.add_element("TGOV1N", {"syn": "GENROU_1"})
     answer = _export(wrapper, tmp_path)
     assert any("TGOV1N" in note for note in answer["notes"])
     assert answer["native"]["path"].endswith(".xlsx")

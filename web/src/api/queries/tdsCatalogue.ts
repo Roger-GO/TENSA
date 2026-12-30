@@ -8,8 +8,8 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import { andesClient, TIMEOUTS } from '@/api/client';
 import type { DaeVariableList, TdsControllerCatalogue } from '@/api/types';
 import { useCaseStore } from '@/store/case';
-import { useSessionStore } from '@/store/session';
 import { BUSY_QUICK_TRIES, BUSY_READ, isSessionBusy } from './busyRead';
+import { useReadableSession } from './caseReady';
 import { queryKeys } from './keys';
 
 /**
@@ -41,7 +41,7 @@ export function isWaitingForSession(
  * comes back once the run ends (see ``BUSY_READ``).
  */
 export function useDaeVariables(q: string, limit: number): UseQueryResult<DaeVariableList, Error> {
-  const sessionId = useSessionStore((s) => s.sessionId);
+  const sessionId = useReadableSession();
   const selection = useCaseStore((s) => s.selection);
   const enabled = sessionId !== null && selection !== null;
   // A blank system has no file; its list is still its own.
@@ -79,7 +79,7 @@ export function useDaeVariables(q: string, limit: number): UseQueryResult<DaeVar
  * for again the same way (``BUSY_READ``).
  */
 export function useTdsControllers(): UseQueryResult<TdsControllerCatalogue, Error> {
-  const sessionId = useSessionStore((s) => s.sessionId);
+  const sessionId = useReadableSession();
   const selection = useCaseStore((s) => s.selection);
   // The batteries the element builder adds are in the topology's controllers.
   const devices = useCaseStore((s) => s.topology?.controllers?.length ?? 0);

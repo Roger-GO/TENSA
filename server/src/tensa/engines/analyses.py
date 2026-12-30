@@ -14,6 +14,7 @@ from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.matrix_answer import KINDS, check_kind, kinds_of
 from tensa.engines.routines import (
+    AREA_OPTIONS,
     RATED_POWER_FACTOR,
     ROUTINES,
     STUDY_ENGINE_OPTIONS,
@@ -358,7 +359,7 @@ def check_keys(
     areas = areas_of(document)
     for option in options:
         value = values.get(option.name)
-        if option.name in ("from_area", "to_area") and value not in areas:
+        if option.name in AREA_OPTIONS and value not in areas:
             raise ElementValidationError(
                 f"{option.name} {value} is not an area of the case. Its areas are "
                 f"{', '.join(str(area) for area in areas)}."

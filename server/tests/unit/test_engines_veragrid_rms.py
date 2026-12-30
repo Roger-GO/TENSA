@@ -23,24 +23,9 @@ from tests._exchange import andes_system, make_exchange
 
 
 def _grid_and_keys(exchange: dict[str, Any]) -> tuple[Any, KeyMap, CaseDocument]:
-    """Read the exchange and key its buses and one-machine-per-bus generators."""
-    from VeraGridEngine.IO.file_open import FileOpen, FileOpenOptions
-
-    grid = FileOpen(
-        exchange["raw"], options=FileOpenOptions(psse_dyr_file=exchange["dyr"])
-    ).open()
-    document = CaseDocument.model_validate(exchange["document"])
-    keys = KeyMap()
-    for bus in grid.buses:
-        keys.buses[f"bus:{bus.code}"] = bus
-    generators_by_bus: dict[int, list[Any]] = {}
-    for record in document.generators:
-        generators_by_bus.setdefault(record.bus, []).append(record)
-    for generator in grid.get_generators():
-        records = generators_by_bus[int(generator.bus.code)]
-        assert len(records) == 1, "this helper expects one generator per bus"
-        keys.generators[records[0].key] = generator
-    return grid, keys, document
+    """The grid of the exchange, its keys and its document."""
+    grid, keys, _notes = build_grid(exchange)
+    return grid, keys, CaseDocument.model_validate(exchange["document"])
 
 
 @pytest.fixture(scope="module")
@@ -667,6 +652,26 @@ def test_kundur_with_every_control_has_andes_modes(tmp_path: Path) -> None:
         if mode.imag > 3.0:
             nearest = min(ours, key=lambda z: abs(z - mode))
             assert abs(nearest - mode) < 0.05, (mode, nearest)
+
+
+@pytest.mark.parametrize("name", ["5bus/pjm5bus.xlsx", "smib/SMIB.xlsx"])
+def test_machines_rated_apart_from_their_generators_have_andes_modes(
+    tmp_path: Path, name: str
+) -> None:
+    exchange = make_exchange(tmp_path, name)
+    grid, keys, _notes = build_grid(exchange)
+    answer = run_eig(grid, keys, load_model="impedance")
+    ours = [complex(z["real"], z["imag"]) for z in answer["eigenvalues"]]
+    import andes
+
+    system = andes.load(andes.get_case(name), setup=True, no_output=True, default_config=True)
+    system.PFlow.run()
+    system.EIG.run()
+    modes = _positive_modes(np.asarray(system.EIG.mu, dtype=complex))
+    assert modes
+    for mode in modes:
+        nearest = min(ours, key=lambda z: abs(z - mode))
+        assert abs(nearest - mode) < 1.0e-3, (mode, nearest)
 
 
 def test_a_unit_veragrid_cannot_take_is_refused_with_its_reason(tmp_path: Path) -> None:
