@@ -7,8 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from tensa.core.andes_models import group_of
 from tensa.core.wrapper import ParamValue
+from tensa.engines.language import kinds
 
 
 class TopologyEntry(BaseModel):
@@ -75,7 +75,7 @@ class TopologyEntry(BaseModel):
     def _with_group(self) -> TopologyEntry:
         """The group follows from the model, whichever engine the entry comes from."""
         if self.group is None:
-            self.group = group_of(self.kind)
+            self.group = kinds().get(self.kind, {}).get("group")
         return self
 
 

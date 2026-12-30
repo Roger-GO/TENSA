@@ -24,7 +24,9 @@ from tensa.engines.andes.elements import (
     shares_of,
 )
 from tensa.engines.andes.events import EVENT_KINDS, SECOND, EventDevice, event_devices
+from tensa.engines.andes.stand_ins import STAND_INS, notes_of, runs_as, stand_ins
 from tensa.engines.case_doc import CaseDocument, DeviceRecord, system_base
+from tensa.engines.keys import named
 from tensa.engines.language import kinds, kinds_in
 
 if TYPE_CHECKING:
@@ -39,11 +41,13 @@ _ABOUT_THE_FILE = frozenset({"Summary", "Output"})
 
 @dataclass
 class BuiltSystem:
-    """A System with the idx each key was given, and what ANDES has no place for."""
+    """A System with the idx each key was given, what ANDES has no place for, and what it runs
+    as another model."""
 
     system: System
     handles: dict[str, tuple[str, int | str]] = field(default_factory=dict)
     left_out: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
 
 
 def _plain(value: Any) -> Any:
@@ -237,14 +241,22 @@ def build_system(
     for shunt in document.shunts:
         add_record(shunt)
 
-    here = {record.key: kinds()[record.kind]["engines"].get("andes") for record in document.devices}
+    # A record of PSS/E leaves the base of a machine to the generator it is on.
+    volts = {bus.number: bus.vn_kv for bus in document.buses}
+    rating = {
+        unit.key: {"Sn": unit.mbase_mva, "ra": unit.r_source_pu, "Vn": volts.get(unit.bus)}
+        for unit in document.generators
+    }
+    here = {record.key: runs_as(record.kind) for record in document.devices}
+    known |= stand_ins(document, known)
+    unknown: dict[str, list[str]] = {}
     for record in document.devices:
         if (model := here[record.key]) is not None:
             handle(record.key, model)
     for record in document.devices:
         model = here[record.key]
         if model is None:
-            built.left_out.append(f"{record.key}: ANDES has no model {record.kind}")
+            unknown.setdefault(record.kind, []).append(record.key)
             continue
         wanted = [key for ref in record.refs.values() for key in ([ref] if isinstance(ref, str) else ref)]
         absent = [key for key in wanted if key not in built.handles]
@@ -257,9 +269,16 @@ def build_system(
             for own, ref in record.refs.items()
         }
         has = ss.models[model].params
-        params = {own: _for_andes(value) for own, value in record.params.items() if own in has}
+        given: Mapping[str, Any] = record.params
+        if model != record.kind:
+            given = STAND_INS[record.kind].params_of({**rating.get(str(record.refs.get("gen")), {}), **given})
+        params = {own: _for_andes(value) for own, value in given.items() if own in has}
         add(model, built.handles[record.key][1], record.name, record.in_service, params | refs)
 
+    built.left_out[:0] = [f"{named(keys)}: ANDES has no model {kind}" for kind, keys in unknown.items()]
+    built.notes = notes_of(
+        [record for record in document.devices if record.key in built.handles and here[record.key] != record.kind]
+    )
     for number, (event, acting) in enumerate(
         zip(document.events, event_devices(document, built.handles), strict=True), start=1
     ):

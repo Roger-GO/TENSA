@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from tensa.core.disturbance import FaultSpec
 from tensa.core.errors import AndesAppError
 from tensa.core.wrapper import Wrapper
 from tensa.engines.andes.exchange import export_exchange
+from tensa.engines.language.held import from_dict
 from tests._exchange import andes_case
 
 
@@ -114,12 +116,13 @@ def test_export_is_a_read_and_refuses_an_outside_directory(tmp_path: Path) -> No
         export_exchange(wrapper, str(tmp_path / "elsewhere"))
 
 
-def test_unrepresentable_dynamics_get_a_note_and_xlsx_native(tmp_path: Path) -> None:
+def test_a_model_written_as_another_gets_a_note_and_the_case_goes_along_whole(tmp_path: Path) -> None:
     wrapper = _wrapper(tmp_path, "kundur/kundur.raw", "kundur/kundur_full.dyr")
     wrapper.add_element("TGOV1N", {"syn": "GENROU_1"})
     answer = _export(wrapper, tmp_path)
     assert any("TGOV1N" in note for note in answer["notes"])
-    assert answer["native"]["path"].endswith(".xlsx")
+    held = from_dict(json.loads(Path(answer["native"]["path"]).read_text(encoding="utf-8")))
+    assert held == wrapper.held
     again = _export(wrapper, tmp_path)
     assert Path(again["native"]["path"]).read_bytes() == Path(answer["native"]["path"]).read_bytes()
 

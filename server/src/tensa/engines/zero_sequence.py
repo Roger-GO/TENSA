@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument, GeneratorRecord
+from tensa.engines.keys import named
 
 #: The impedance of that path, per unit on the system base. A current through it is nothing.
 OPEN_PU = 1.0e9
@@ -85,11 +86,6 @@ def iec_60909_notes(document: CaseDocument) -> list[str]:
         f"The phase shift of these transformers is left out of the fault: {named(shifted)}. That "
         "changes a current only where the shifts around a loop do not cancel.",
     ]
-
-
-def named(keys: list[str]) -> str:
-    """The first few of ``keys``, and how many more there are."""
-    return ", ".join(keys[:5]) + (f" and {len(keys) - 5} more" if len(keys) > 5 else "")
 
 
 def unearthed_parts(document: CaseDocument, transformer_connection: str) -> list[list[int]]:

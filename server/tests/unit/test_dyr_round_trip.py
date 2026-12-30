@@ -1,8 +1,8 @@
-"""``write_dyr``: a case's dynamic models written as a PSS/E ``.dyr`` that ANDES
+"""``write_records``: a case's dynamic models written as a PSS/E ``.dyr`` that ANDES
 reads back into the same models with the same parameters.
 
 Each example case is loaded from its ``.xlsx``, saved as ``.raw`` with its
-``.dyr`` (``write_dyr``), and read back by ANDES
+``.dyr``, and read back by ANDES
 with the column put-back TENSA's load applies (``put_back_dyr_columns``). The
 two Systems must hold the same dynamic models with the same parameters, solve
 the same power flow, and give the same time-domain run with a bus fault.
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 import shutil
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -20,9 +21,13 @@ import pytest
 andes = pytest.importorskip("andes")
 
 from tensa.core.dyr_columns import put_back_dyr_columns  # noqa: E402
-from tensa.core.dyr_writer import _dyr_yaml, _links_of, raw_generator_ids, write_dyr  # noqa: E402
 from tensa.core.examples import _andes_cases_dir  # noqa: E402
 from tensa.core.wrapper import Wrapper  # noqa: E402
+from tensa.engines.andes.read import case_of_system  # noqa: E402
+from tensa.engines.case_doc import CaseDocument  # noqa: E402
+from tensa.engines.file_numbers import numbered_for_files  # noqa: E402
+from tensa.engines.language import kinds  # noqa: E402
+from tensa.engines.language.psse import WrittenRecords, split_records, write_records  # noqa: E402
 
 andes.config_logger(stream_level=50)
 
@@ -41,17 +46,26 @@ _CASES: dict[str, tuple[Path, dict[str, int]]] = {
 # An ANDES model written as another PSS/E model reads back as that model.
 _READ_BACK_AS = {"TGOV1N": "TGOV1"}
 
-# Parameters a record does not carry: the links and the values the reader
-# takes from another device through ``get`` (they travel in the .raw).
-_NOT_IN_RECORD = {"idx", "u", "name", "bus", "gen", "syn", "avr", "reg", "Sn", "Vn", "ra", "xs", "Sg", "busr", "busr2"}
-
-
 def _load(path: Path, addfile: Path | None = None) -> Any:
     ss = andes.load(
         str(path), addfile=str(addfile) if addfile else None, setup=False, no_output=True, default_config=True
     )
     assert ss is not None
     return ss
+
+
+def _document(ss: Any) -> CaseDocument:
+    return case_of_system(ss).held.document
+
+
+def _written(ss: Any, dyr: Path) -> WrittenRecords:
+    written = write_records(_document(ss))
+    dyr.write_text(written.text, encoding="utf-8")
+    return written
+
+
+def _counted(written: WrittenRecords) -> dict[str, int]:
+    return dict(Counter(tokens[1] for tokens in split_records(written.text)))
 
 
 def _round_trip(case: Path, tmp_path: Path) -> tuple[Any, Any, Any]:
@@ -64,23 +78,16 @@ def _round_trip(case: Path, tmp_path: Path) -> tuple[Any, Any, Any]:
     shutil.copyfile(case, copy)
     wrapper.load_case(copy)
     wrapper.save_case("raw", str(raw))
-    report = write_dyr(original, tmp_path / "report.dyr")
+    report = _written(original, tmp_path / "report.dyr")
     back = _load(raw, dyr)
     put_back_dyr_columns(back, [dyr], notify=False)
     return original, back, report
 
 
-def _reader_destinations() -> set[str]:
-    return {str(entry["destination"]) for entry in _dyr_yaml().values() if isinstance(entry, dict) and "destination" in entry}
-
-
 def _written_params(model: str) -> list[str]:
-    """The ANDES parameters of ``model`` a record carries: every target of
-    the reader entry's ``outputs`` but the links and the values from ``get``."""
-    psse_model = _READ_BACK_AS.get(model, model)
-    entry = _dyr_yaml()[psse_model]
-    links = _links_of(psse_model) | _NOT_IN_RECORD
-    return sorted(str(target) for target in entry["outputs"] if str(target) not in links)
+    """The parameters of ``model`` a record carries."""
+    layout = kinds()[_READ_BACK_AS.get(model, model)]["psse"]
+    return sorted(item if isinstance(item, str) else item["param"] for item in layout if isinstance(item, str) or "param" in item)
 
 
 def _saturation_as_written(row: dict[str, float]) -> dict[str, float]:
@@ -109,8 +116,8 @@ def _parameter_sets(ss: Any, model: str, params: list[str]) -> list[tuple[float,
 def test_every_dynamic_model_reads_back_with_its_parameters(name: str, tmp_path: Path) -> None:
     case, expected = _CASES[name]
     original, back, report = _round_trip(case, tmp_path)
-    assert report.records == expected
-    assert report.skipped == []
+    assert _counted(report) == expected
+    assert report.left_out == {}
     # The dynamic models the case holds (the reader also reads Toggle and
     # Fault records, which are events): the ones the case is expected to write.
     models = {m for m, obj in original.models.items() if obj.n and _READ_BACK_AS.get(m, m) in expected}
@@ -161,7 +168,7 @@ def test_power_flow_and_a_faulted_run_agree(name: str, tmp_path: Path) -> None:
 def test_h_is_written_as_m_over_2(tmp_path: Path) -> None:
     original = _load(_CASES["kundur"][0])
     dyr = tmp_path / "case.dyr"
-    write_dyr(original, dyr)
+    _written(original, dyr)
     first = next(line for line in dyr.read_text(encoding="utf-8").splitlines() if "'GENROU'" in line)
     tokens = first.replace("/", " ").split()
     # BUS 'GENROU' ID Td10 Td20 Tq10 Tq20 H ...: H is the eighth token.
@@ -182,7 +189,7 @@ def test_a_saturation_andes_has_off_is_off_in_the_file(tmp_path: Path) -> None:
     assert (original.GENROU.S10.v[0], original.GENROU.S12.v[0]) == (0, 1)
     assert [getattr(original.EXDC2, name).v[0] for name in ("E1", "SE1", "E2", "SE2")] == [0, 0, 1, 1]
     dyr = tmp_path / "case.dyr"
-    write_dyr(original, dyr)
+    _written(original, dyr)
     assert _record(dyr, "GENROU")[-2:] == [0, 0]
     assert _record(dyr, "EXDC2")[-4:] == [0, 0, 0, 0]
 
@@ -190,7 +197,7 @@ def test_a_saturation_andes_has_off_is_off_in_the_file(tmp_path: Path) -> None:
 def test_a_saturation_that_is_on_is_written_as_it_is(tmp_path: Path) -> None:
     original = _load(_CASES["ieee14"][0])
     dyr = tmp_path / "case.dyr"
-    write_dyr(original, dyr)
+    _written(original, dyr)
     held = [original.GENROU.S10.v[0], original.GENROU.S12.v[0]]
     assert held[0] > 0
     assert _record(dyr, "GENROU")[-2:] == held
@@ -201,9 +208,8 @@ def test_records_name_the_generator_ids_the_raw_writes(tmp_path: Path) -> None:
     name one machine."""
     original = _load(_CASES["npcc"][0])
     dyr = tmp_path / "case.dyr"
-    write_dyr(original, dyr)
-    ids = raw_generator_ids(original)
-    pairs = {(int(original.StaticGen.get(src="bus", idx=idx, attr="v")), machine_id) for idx, machine_id in ids.items()}
+    _written(original, dyr)
+    pairs = {(unit.bus, unit.id) for unit in numbered_for_files(_document(original)).generators}
     # A record ends at its "/"; a long one runs over several lines.
     records = [r.strip() for r in dyr.read_text(encoding="utf-8").split("/") if r.strip()]
     assert records
@@ -214,34 +220,17 @@ def test_records_name_the_generator_ids_the_raw_writes(tmp_path: Path) -> None:
 
 def test_tgov1n_is_written_as_tgov1_with_a_note(tmp_path: Path) -> None:
     original = _load(_CASES["ieee39"][0])
-    report = write_dyr(original, tmp_path / "case.dyr")
+    report = _written(original, tmp_path / "case.dyr")
     assert original.TGOV1N.n == 10
-    assert report.records["TGOV1"] == 10
+    assert _counted(report)["TGOV1"] == 10
     assert any("TGOV1N" in note for note in report.notes)
 
 
 def test_a_case_without_dynamics_writes_no_record(tmp_path: Path) -> None:
     original = _load(_andes_cases_dir() / "wscc9" / "wscc9.xlsx")
-    report = write_dyr(original, tmp_path / "case.dyr")
-    assert report.records == {}
-    assert report.skipped == []
-
-
-def test_a_file_is_written_with_one_read_of_the_reader_s_table(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """ANDES's table is large and every value of a record looks something up in it. Read
-    afresh for each, a 14-bus case took half a minute to write, before every analysis."""
-    import yaml
-
-    reads = []
-    parse = yaml.safe_load
-    monkeypatch.setattr(yaml, "safe_load", lambda text: reads.append(1) or parse(text))
-    _dyr_yaml.cache_clear()
-    system = _load(_CASES["ieee14"][0])
-    reads.clear()  # ANDES's own readers are not what is counted
-    assert write_dyr(system, tmp_path / "case.dyr").records
-    assert len(reads) == 1
+    report = _written(original, tmp_path / "case.dyr")
+    assert report.written == []
+    assert report.left_out == {}
 
 
 def _stabilised(tmp_path: Path, exciter: dict[str, Any], stabiliser: dict[str, Any]) -> Path:
@@ -253,7 +242,7 @@ def _stabilised(tmp_path: Path, exciter: dict[str, Any], stabiliser: dict[str, A
     ss.add("ESST1A", {"idx": "E", "name": "E", "syn": "G", **exciter})
     ss.add("IEEEST", {"idx": "P", "name": "P", "avr": "E", "MODE": 1, **stabiliser})
     dyr = tmp_path / "case.dyr"
-    write_dyr(ss, dyr)
+    _written(ss, dyr)
     return dyr
 
 

@@ -19,6 +19,7 @@ from typing import Any
 
 from tensa.engines.case_doc import CaseDocument, DeviceRecord, LineRecord, TransformerRecord
 from tensa.engines.file_numbers import numbered_for_files
+from tensa.engines.keys import named
 from tensa.engines.language import kinds, references
 
 #: How a saturation is switched off by the ANDES names of its params. In a record the same
@@ -31,8 +32,16 @@ _SATURATION_OFF: tuple[tuple[tuple[str, ...], tuple[float, ...]], ...] = (
 _WRITTEN_AS = {
     "TGOV1N": ("TGOV1", "its reference is summed before the droop there and after it here"),
 }
-#: The params a record leaves to the ``.raw`` file, or takes from the unit it is on.
-_IN_THE_RAW = frozenset({"Sn", "Vn", "ra", "xs", "fn", "Tn"})
+#: The params a record has one constant for with another one: the subtransient reactance of a
+#: round rotor machine is the same on both axes there.
+_ONE_CONSTANT: Mapping[str, Mapping[str, str]] = {"GENROU": {"xq2": "xd2"}}
+
+
+#: The groups whose elements are of the network, which the ``.raw`` file is for, or only watch it.
+_NOT_DYNAMIC = frozenset(
+    {"Calculation", "Collection", "FreqMeasurement", "Information", "OutputSelect", "PhasorMeasurement"}
+    | {"StaticShunt"}
+)
 
 
 @dataclass
@@ -43,6 +52,16 @@ class WrittenRecords:
     written: list[str] = field(default_factory=list)
     left_out: dict[str, str] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+
+    def said(self) -> list[str]:
+        """What is not in the file and what is written another way, a sentence each."""
+        by_reason: dict[str, list[str]] = {}
+        for key, reason in self.left_out.items():
+            by_reason.setdefault(reason, []).append(key)
+        return [
+            *(f"{named(keys)}: not in the .dyr file, since {reason}" for reason, keys in by_reason.items()),
+            *self.notes,
+        ]
 
 
 @dataclass
@@ -93,6 +112,7 @@ def write_records(document: CaseDocument, taken: Callable[[str], bool] | None = 
     document = numbered_for_files(document)
     devices = {record.key: record for record in document.devices}
     units = {unit.key: (unit.bus, unit.id) for unit in document.generators}
+    running = {unit.key: unit.in_service for unit in document.generators}
     buses = {bus.key: bus.number for bus in document.buses}
     branches = {key: ends for ends, key in _branches(document).items()}
     done = WrittenRecords("")
@@ -122,6 +142,9 @@ def write_records(document: CaseDocument, taken: Callable[[str], bool] | None = 
         """Why a device cannot be written, or an empty text."""
         record = devices[key]
         name = _WRITTEN_AS.get(record.kind, (record.kind, ""))[0]
+        # Whether a unit is in service is in the ``.raw``, and its machine follows it.
+        if not record.in_service and (name not in _MACHINES or running.get(str(record.refs.get("gen")))):
+            return "a record cannot say that it is out of service"
         if "psse" not in kinds().get(name, {}):
             return f"PSS/E has no record for {record.kind}"
         if taken is not None and not taken(name):
@@ -141,6 +164,8 @@ def write_records(document: CaseDocument, taken: Callable[[str], bool] | None = 
     for record in document.devices:
         name, difference = _WRITTEN_AS.get(record.kind, (record.kind, ""))
         layout = kinds().get(name, {}).get("psse")
+        if kinds()[record.kind]["group"] in _NOT_DYNAMIC:
+            continue
         if reason := lacking(record.key):
             done.left_out[record.key] = reason
             continue
@@ -182,12 +207,17 @@ def write_records(document: CaseDocument, taken: Callable[[str], bool] | None = 
                     ends[("from", "to", "circuit").index(item["end"])]
                 )
             values.append(value)
+        for own, alike in _ONE_CONSTANT.get(name, {}).items():
+            given, written = record.params.get(own), record.params.get(alike)
+            if given is not None and written is not None and given != written:
+                done.notes.append(
+                    f"{record.key}: {name} has one constant for {alike} and {own}; {own} is "
+                    f"{given:g} here and is read back as {written:g}"
+                )
         if missing:
             done.notes.append(f"{record.key}: {', '.join(missing)} of {name} is not given and is written as 0")
         if difference:
             done.notes.append(f"{record.key}: {record.kind} is written as {name}; {difference}")
-        if not record.in_service and name not in _MACHINES:
-            done.notes.append(f"{record.key} is out of service, which the record cannot say")
         parts.append(
             _lines([_token(place[0]), f"'{name}'", _token(_id(place[1])), *map(_token, values or record.values or [])])
         )
@@ -268,6 +298,7 @@ def read_records(text: str, document: CaseDocument, key_for: Callable[[str, str]
     found = ReadRecords()
     units = {(unit.bus, unit.id.strip()): unit for unit in document.generators}
     buses = {bus.number: bus.key for bus in document.buses}
+    volts = {bus.number: bus.vn_kv for bus in document.buses}
     branches = _branches(document)
     on_unit: dict[tuple[int, str], dict[str, str]] = {}
     waiting: list[tuple[str, tuple[int, str], DeviceRecord, list[tuple[str, tuple[int, str]]]]] = []
@@ -327,12 +358,19 @@ def read_records(text: str, document: CaseDocument, key_for: Callable[[str, str]
         unit = units.get(place)
         if unit is not None and kind["group"] in ("SynGen", "RenGen"):
             record.in_service = unit.in_service
-            if "Sn" in kind["params"]:
-                record.params |= {
-                    own: value
-                    for own, value in (("Sn", unit.mbase_mva), ("ra", unit.r_source_pu))
-                    if value is not None and own in kind["params"]
-                }
+            of_the_unit = {
+                "Sn": unit.mbase_mva,
+                "Vn": volts[number],
+                "ra": unit.r_source_pu,
+                # The reactance of a classical machine is that of its generator's source.
+                "xd1": unit.x_source_pu,
+                **{own: record.params.get(like) for own, like in _ONE_CONSTANT.get(name, {}).items()},
+            }
+            record.params |= {
+                own: value
+                for own, value in of_the_unit.items()
+                if value is not None and own in kind["params"] and own not in record.params
+            }
         elif unit is None and "bus" in references(name):
             record.params["id"] = unit_id
         record.key = key_for(name, unit.key if unit is not None else buses[number])

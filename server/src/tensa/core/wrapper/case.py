@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Literal, cast
 from tensa.core.case_events import CaseEvent, events_in_case
 from tensa.core.codegen_cache import wait_for_background_warm
 from tensa.core.disturbance import DisturbanceSpec
-from tensa.core.dyr_writer import write_dyr
 from tensa.core.edit_log import Op, step_of
 from tensa.core.errors import (
     CaseSaveError,
@@ -168,6 +167,8 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
             log = logging.getLogger("tensa.notice")
             for text in built.left_out:
                 log.warning("not in the runs of ANDES: %s", text)
+            for text in built.notes:
+                log.warning(text)
         return built.system
 
     def reload_case(self) -> TopologySnapshot:
@@ -348,8 +349,8 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
           engines read, with the voltages and outputs of the power flow
           when one has converged. A ``.raw`` holds no dynamic data, so the dynamic
           models of the case are written beside it, same stem, as a
-          ``.dyr`` (``tensa.core.dyr_writer.write_dyr``) when the System
-          has a dynamic device the writer writes. The path of that file
+          ``.dyr`` (``tensa.engines.language.psse.write_records``) when the
+          case has a dynamic element PSS/E has a record for. The path of that file
           and what the writer left out are logged on ``tensa.notice``,
           which the reply's messages carry.
         - ``m``: MATPOWER v2, via the substrate's writer
@@ -407,7 +408,8 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         if format in ("xlsx", "json"):
             from tensa.engines.andes.build import build_system
 
-            left_out = build_system(self.held.document, self.held.handles).left_out
+            built = build_system(self.held.document, self.held.handles)
+            left_out = [*built.left_out, *built.notes]
             if left_out and overwrites_open_case:
                 raise CaseSaveError(
                     f"a file of ANDES cannot hold all of the case ({'; '.join(left_out[:3])}"
@@ -456,10 +458,9 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         os.close(fd)
         tmp_path = Path(tmp_name)
         # What the written file does not hold of the case, said once it is in place.
-        notes: list[str] = [f"ANDES's formats have no place for {text}" for text in left_out]
+        notes: list[str] = [f"not in the file as it is in the case: {text}" for text in left_out]
         dyr_path: Path | None = None
         dyr_notes: list[str] = []
-        dyr_skipped: list[str] = []
         try:
             # ANDES's writers call ``confirm_overwrite`` → ``input()`` when the
             # file exists; the temp always exists (mkstemp created it), so force
@@ -478,8 +479,9 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
                 andes_json.write(ss, str(tmp_path), overwrite=True)
             elif format == "raw":
                 from tensa.engines.andes.case_doc import build_case_document
-                from tensa.engines.andes.exchange import at_operating_point, names_for_dyr
+                from tensa.engines.andes.exchange import at_operating_point
                 from tensa.engines.doc_raw import RAW_HOLDS_NO, write_raw_document
+                from tensa.engines.language.psse import write_records
 
                 wrapper = cast("Wrapper", self)
                 document = at_operating_point(wrapper, build_case_document(wrapper))
@@ -489,24 +491,12 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
                 # and validated the way the .raw is: a temporary file,
                 # then moved into place, nothing exposed on failure.
                 dyr_tmp = tmp_path.with_suffix(".dyr")
-                dyr_report = write_dyr(ss, str(dyr_tmp), **names_for_dyr(wrapper, document))
-                dyr_skipped = [
-                    f"{s.model} {s.idx} has no PSS/E reader entry and was not written"
-                    for s in dyr_report.skipped
-                ]
-                dyr_notes = list(dyr_report.notes)
-                if dyr_report.records:
+                records = write_records(document)
+                dyr_notes = records.said()
+                if records.written:
                     notes = [n for n in notes if n != RAW_HOLDS_NO["dynamics"]]
-                if dyr_report.records:
-                    if not dyr_tmp.exists() or dyr_tmp.stat().st_size == 0:
-                        raise CaseSaveError(
-                            "the dyr writer produced an empty file for a "
-                            "system with dynamic models"
-                        )
+                    dyr_tmp.write_text(records.text, encoding="utf-8")
                     dyr_path = target.with_suffix(".dyr")
-                else:
-                    with contextlib.suppress(OSError):
-                        dyr_tmp.unlink()
             else:  # m
                 from tensa.core.matpower_writer import write_matpower
 
@@ -571,7 +561,7 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
                 tmp_path.with_suffix(".dyr").unlink()
             raise CaseSaveError(_sanitize_message(str(exc))) from exc
         notice = logging.getLogger("tensa.notice")
-        self.save_notes = [*notes, *dyr_skipped, *dyr_notes]
+        self.save_notes = [*notes, *dyr_notes]
         if dyr_path is not None:
             notice.warning(
                 "%s: the dynamic models were written beside it as %s",

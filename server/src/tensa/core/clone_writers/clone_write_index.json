@@ -119,7 +119,7 @@
           },
           "dyr": {
             "field": "VRMAX",
-            "field_index": 9
+            "field_index": 11
           }
         },
         "VRMIN": {
@@ -128,7 +128,7 @@
           },
           "dyr": {
             "field": "VRMIN",
-            "field_index": 10
+            "field_index": 12
           }
         },
         "VFEMAX": {
@@ -137,7 +137,7 @@
           },
           "dyr": {
             "field": "VFEMAX",
-            "field_index": 11
+            "field_index": 17
           }
         },
         "VEMIN": {
@@ -146,7 +146,7 @@
           },
           "dyr": {
             "field": "VEMIN",
-            "field_index": 12
+            "field_index": 18
           }
         },
         "TA": {
@@ -155,7 +155,7 @@
           },
           "dyr": {
             "field": "TA",
-            "field_index": 13
+            "field_index": 10
           }
         },
         "KA": {
@@ -164,7 +164,7 @@
           },
           "dyr": {
             "field": "KA",
-            "field_index": 14
+            "field_index": 9
           }
         },
         "TE": {
@@ -173,7 +173,7 @@
           },
           "dyr": {
             "field": "TE",
-            "field_index": 15
+            "field_index": 16
           }
         },
         "E1": {
@@ -218,7 +218,7 @@
           },
           "dyr": {
             "field": "KE",
-            "field_index": 18
+            "field_index": 15
           }
         },
         "KD": {
@@ -227,7 +227,7 @@
           },
           "dyr": {
             "field": "KD",
-            "field_index": 17
+            "field_index": 14
           }
         },
         "KC": {
@@ -236,7 +236,7 @@
           },
           "dyr": {
             "field": "KC",
-            "field_index": 16
+            "field_index": 13
           }
         }
       }
@@ -4702,7 +4702,7 @@
           },
           "dyr": {
             "field": "VBMAX",
-            "field_index": 7
+            "field_index": 12
           }
         },
         "KE": {
@@ -4711,7 +4711,7 @@
           },
           "dyr": {
             "field": "KE",
-            "field_index": 8
+            "field_index": 13
           }
         },
         "TE": {
@@ -4720,7 +4720,7 @@
           },
           "dyr": {
             "field": "TE",
-            "field_index": 9
+            "field_index": 7
           }
         },
         "KF": {
@@ -4729,7 +4729,7 @@
           },
           "dyr": {
             "field": "KF",
-            "field_index": 10
+            "field_index": 8
           }
         },
         "TF": {
@@ -4738,7 +4738,7 @@
           },
           "dyr": {
             "field": "TF",
-            "field_index": 11
+            "field_index": 9
           }
         },
         "KP": {
@@ -4747,7 +4747,7 @@
           },
           "dyr": {
             "field": "KP",
-            "field_index": 12
+            "field_index": 10
           }
         },
         "KI": {
@@ -4756,7 +4756,7 @@
           },
           "dyr": {
             "field": "KI",
-            "field_index": 13
+            "field_index": 11
           }
         }
       }

@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any
 from pydantic import ValidationError
 
 from tensa.core.disturbance import DisturbanceSpec, FaultSpec, ToggleSpec
-from tensa.core.dyr_writer import write_dyr
 from tensa.core.errors import AndesAppError
 from tensa.engines.andes.case_doc import at_power_flow, build_case_document
 from tensa.engines.andes.events import EVENT_EXTRAS, EventDevice, event_devices, events_of
@@ -23,25 +22,12 @@ from tensa.engines.exchange import (
     fingerprint,
     write_common,
 )
-from tensa.engines.file_numbers import numbered_for_files
 from tensa.engines.language.held import as_dict
+from tensa.engines.language.psse import write_records
 from tensa.engines.study_doc import Disturbance
 
 if TYPE_CHECKING:
     from tensa.core.wrapper import Wrapper
-
-
-def names_for_dyr(wrapper: Wrapper, document: CaseDocument) -> dict[str, dict[Any, Any]]:
-    """What the RAW file of ``document`` calls the generators and the buses of the System."""
-    book = wrapper.keys()
-    written = numbered_for_files(document)
-    ids: dict[Any, Any] = {record.key: record.id for record in written.generators}
-    numbers: dict[Any, Any] = {record.key: record.number for record in written.buses}
-
-    def by_idx(names: dict[Any, Any]) -> dict[Any, Any]:
-        return {entry.idx: name for key, name in names.items() if (entry := book.entry_of(key))}
-
-    return {"generator_ids": by_idx(ids), "bus_numbers": by_idx(numbers)}
 
 
 def at_operating_point(wrapper: Wrapper, document: CaseDocument) -> CaseDocument:
@@ -94,21 +80,14 @@ def export_exchange(wrapper: Wrapper, directory: str) -> dict[str, Any]:
     document = build_case_document(wrapper)
     raw, matpower, notes, matpower_notes = write_common(document, target)
 
-    # The case itself, without the disturbances of the session. Its own events are part of it.
-    system = wrapper._system_of(wrapper.held)  # noqa: SLF001
-    dyr_path = target / "exchange.dyr"
-    report = write_dyr(system, dyr_path, **names_for_dyr(wrapper, document))
-    dynamics_notes = [
-        f"{skipped.model} {skipped.idx} has no PSS/E reader entry and was not written"
-        for skipped in report.skipped
-    ]
-    dynamics_notes.extend(report.notes)
+    records = write_records(document)
+    dynamics_notes = records.said()
     notes.extend(dynamics_notes)
-    dyr_bytes = dyr_path.read_bytes()
-    dyr: Path | None = dyr_path if report.records else None
-    if dyr is None:
-        dyr_path.unlink(missing_ok=True)
-    else:
+    dyr_bytes = records.text.encode("utf-8")
+    dyr: Path | None = None
+    if records.written:
+        dyr = target / "exchange.dyr"
+        dyr.write_bytes(dyr_bytes)
         notes = [note for note in notes if note != RAW_HOLDS_NO["dynamics"]]
 
     native_path = target / "exchange.json"
@@ -187,4 +166,4 @@ def _device_of(spec: DisturbanceSpec) -> EventDevice:
     )
 
 
-__all__ = ["at_operating_point", "export_exchange", "names_for_dyr"]
+__all__ = ["at_operating_point", "export_exchange"]

@@ -57,12 +57,18 @@ from tensa.core.session import (
     WorkerError,
 )
 from tensa.core.wrapper import _PARAMS_BY_MODEL
+from tensa.engines.andes.stand_ins import STAND_INS
+from tensa.engines.language import kinds
+from tensa.engines.ops import ENGINE_NAMES
 from tensa.security.paths import (
     WorkspacePathError,
     open_workspace_file_for_write,
 )
 
 router = APIRouter()
+
+#: The groups every engine has, each in its own way: the network of the power flow.
+_OF_THE_NETWORK = frozenset({"ACNode", "ACLine", "StaticGen", "StaticLoad", "StaticShunt"})
 
 
 # Body-size cap (in bytes). Element params are small flat dicts; 64 KB
@@ -168,12 +174,21 @@ async def topology_schema() -> TopologySchema:
             )
             for m in metas
         ]
-    kinds = {
-        name: TopologyModelMeta(group=model.group, info=model.info)
-        for name, model in ANDES_MODELS.items()
+    told = {
+        name: TopologyModelMeta(
+            group=kind["group"],
+            info=ANDES_MODELS[name].info if name in ANDES_MODELS else None,
+            engines=(
+                None
+                if kind["group"] in _OF_THE_NETWORK
+                else [engine for engine in ENGINE_NAMES if kind["engines"].get(engine)]
+            ),
+            andes_runs_it_as=STAND_INS[name].model if name in STAND_INS else None,
+        )
+        for name, kind in kinds().items()
         if name in models
     }
-    return TopologySchema(models=models, kinds=kinds)
+    return TopologySchema(models=models, kinds=told)
 
 
 # ---- mutations --------------------------------------------------------------

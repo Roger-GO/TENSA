@@ -18,10 +18,10 @@ from fastapi.testclient import TestClient
 
 from tensa.api.app import make_app
 from tensa.core.andes_models import group_of
-from tensa.core.dyr_writer import write_dyr
 from tensa.core.errors import AndesAppError, ElementValidationError
 from tensa.core.wrapper import Wrapper
 from tensa.engines.andes.case_doc import build_case_document
+from tensa.engines.language.psse import split_records, write_records
 from tensa.engines.registry import ENGINE_NAMES, engine_unavailable_reason
 from tests._build_models import BASE, base_system
 from tests._crash import NO_CORE_DUMP_CODE
@@ -246,9 +246,7 @@ def test_what_is_out_of_service_is_so_in_every_engine(client: TestClient) -> Non
             assert voltages == pytest.approx(expected, abs=1e-5), engine
 
 
-def test_a_machine_out_of_service_is_no_machine_of_any_engine(
-    wrapper: Wrapper, tmp_path: Path
-) -> None:
+def test_a_machine_out_of_service_is_no_machine_of_any_engine(wrapper: Wrapper) -> None:
     """Its static generator stays in, as ANDES has it, and its controllers go with it."""
     _machine(wrapper, "M1", "G1", 1)
     _machine(wrapper, "M2", "G2", 2, u=0)
@@ -260,12 +258,10 @@ def test_a_machine_out_of_service_is_no_machine_of_any_engine(
     assert any("GENROU M2" in note and "IEEET1 E2" in note for note in document.notes)
     assert all(generator.in_service for generator in document.generators)
 
-    path = tmp_path / "machine.dyr"
-    report = write_dyr(wrapper._require_loaded(), path)  # noqa: SLF001
-    assert report.records == {"GENROU": 1, "IEEET1": 1}
-    assert any("M2" in note for note in report.notes)
+    written = write_records(document)
     # The one that is written is the one in service.
-    assert [line.split()[0] for line in path.read_text().splitlines() if "'" in line] == ["1", "1"]
+    assert [tokens[:2] for tokens in split_records(written.text)] == [["1", "GENROU"], ["1", "IEEET1"]]
+    assert any("gen:2-1/machine" in note and "out of service" in note for note in written.said())
 
 
 def test_a_device_the_other_engines_have_no_record_of_is_named(wrapper: Wrapper) -> None:

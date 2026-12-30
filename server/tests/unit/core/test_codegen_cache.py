@@ -39,6 +39,9 @@ from tensa.core.errors import CaseLoadError
 from tensa.core.worker_spawn import DEFAULT_WORKER_THREADS
 from tensa.core.wrapper import Wrapper
 from tensa.core.wrapper import case as case_module
+from tensa.engines.andes import read as read_module
+from tensa.engines.case_doc import CaseDocument
+from tensa.engines.language.held import open_case
 from tests._cli import cli_runner
 
 pytestmark = pytest.mark.unit
@@ -484,7 +487,8 @@ def waits(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         events.append("build")
         raise _StopBuilding
 
-    monkeypatch.setattr(case_module, "wait_for_background_warm", wait)
+    for module in (case_module, read_module):
+        monkeypatch.setattr(module, "wait_for_background_warm", wait)
     monkeypatch.setattr(andes, "load", build)
     monkeypatch.setattr(andes, "System", build)
     return events
@@ -522,6 +526,7 @@ def test_reloading_a_blank_system_waits_for_the_background_generation_first(
     from tensa.core.edit_log import AddOp
 
     wrapper = Wrapper()
+    wrapper._base = wrapper._held = open_case(CaseDocument(name="new"), {})
     wrapper._edit_log = [AddOp("Bus", {"idx": 1})]
     with pytest.raises(_StopBuilding):
         wrapper.reload_case()

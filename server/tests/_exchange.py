@@ -35,22 +35,21 @@ def make_exchange(folder: Path, *names: str) -> dict[str, Any]:
 
 def exchange_of(wrapper: Any, folder: Path) -> dict[str, Any]:
     """The exchange of the case a wrapper has open, with its files in ``folder``."""
-    from tensa.core.dyr_writer import write_dyr
     from tensa.engines.andes.case_doc import build_case_document
-    from tensa.engines.andes.exchange import names_for_dyr
     from tensa.engines.doc_matpower import write_matpower_document
     from tensa.engines.doc_raw import write_raw_document
+    from tensa.engines.language.psse import write_records
 
     document = build_case_document(wrapper)
     raw, dyr = folder / "exchange.raw", folder / "exchange.dyr"
     write_raw_document(document, raw, no_limit_as_zero=True)
     write_matpower_document(document, folder / "exchange.m", no_limit_as_zero=True)
-    system = wrapper._require_loaded()
-    records = write_dyr(system, dyr, **names_for_dyr(wrapper, document)).records
+    records = write_records(document)
+    dyr.write_text(records.text, encoding="utf-8")
     return {
         "document": document.model_dump(mode="json", by_alias=True),
         "raw": str(raw),
-        "dyr": str(dyr) if records else None,
+        "dyr": str(dyr) if records.written else None,
         "matpower": str(folder / "exchange.m"),
         "native": None,
         "fingerprint": "test",

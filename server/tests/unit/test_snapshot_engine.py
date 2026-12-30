@@ -20,6 +20,8 @@ from tensa.core.snapshot import (
     write_snapshot_files,
 )
 from tensa.core.wrapper.snapshot import SnapshotMixin
+from tensa.engines.case_doc import CaseDocument
+from tensa.engines.language.held import open_case
 
 
 def _metadata_dict(**overrides: object) -> dict[str, object]:
@@ -106,6 +108,7 @@ class _SnapshotDouble(SnapshotMixin):
         self._redo_log: list[object] = []
         self._client_events: list[object] = []
         self._restored_events: list[object] = []
+        self._held = open_case(CaseDocument(name="ieee14"), {})
         self._setup_failed = False
         self._se_measurements = None
         self.reload_case = Mock()

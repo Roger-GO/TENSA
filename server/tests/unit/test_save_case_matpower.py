@@ -15,7 +15,6 @@ import pytest
 from andes.io.matpower import m2mpc
 
 from tensa.core import matpower_writer
-from tensa.core.disturbance import FaultSpec
 from tensa.core.errors import CaseSaveError, ElementValidationError
 from tensa.core.own_sheets import PREFIX
 from tensa.core.wrapper import Wrapper
@@ -118,7 +117,7 @@ def test_a_writer_error_becomes_a_case_save_error(
 
 
 @pytest.mark.unit
-def test_save_as_m_over_the_open_case_is_refused_while_disturbances_are_pending(
+def test_save_as_m_over_the_open_case_is_refused(
     tmp_path: Path,
 ) -> None:
     w = _loaded(tmp_path)
@@ -128,8 +127,7 @@ def test_save_as_m_over_the_open_case_is_refused_while_disturbances_are_pending(
     w2 = Wrapper()
     w2.load_case(case_m)
     before = case_m.read_bytes()
-    w2.add_disturbance(FaultSpec(bus_idx=4, tf=1.0, tc=1.1, xf=0.0001, rf=0.0))
-    with pytest.raises(CaseSaveError, match="disturbances"):
+    with pytest.raises(CaseSaveError, match="cannot hold all of it"):
         w2.save_case("m", str(case_m))
     assert case_m.read_bytes() == before
 

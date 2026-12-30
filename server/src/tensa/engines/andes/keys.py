@@ -680,6 +680,8 @@ def _assign_dynamic_and_other(
         bus_values = _values(model, "bus")
         for position in range(n):
             idx = idx_values[position] if position < len(idx_values) else position
+            if book.stands_for_another(model_name, idx):
+                continue
             if model_name == "ZIP":
                 load = book.key_of("PQ", _values(model, "pq")[position])
                 if load is not None:
