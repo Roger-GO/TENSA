@@ -882,3 +882,104 @@ def test_exac1_transducer(exac1_world: dict[str, Any]) -> None:
                 for mode, other, re_diff, im_diff in failures
             )
         )
+
+
+#: Where the stabiliser goes in (VOS), its gain (KS) and its filter (A1 to A4).
+_ESST1A_CASES: Final = {
+    "before": (1, 20.0, "0.01 0.0001 0.01 0.0001"),
+    "after": (2, 20.0, "0.01 0.0001 0.01 0.0001"),
+    "none": (2, 0.0, "0.01 0.0001 0.01 0.0001"),
+    "lags": (1, 20.0, "0.01 0 0.01 0"),
+    "one_lag": (1, 20.0, "0.01 0 0 0"),
+}
+
+
+@pytest.fixture(scope="module")
+def esst1a_world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
+    """Kundur's Example 12.6 with an ESST1A of gain 200 and an IEEEST on each machine."""
+    from tests.published._bench import CASES
+
+    workspace = tmp_path_factory.mktemp("known-esst1a") / "ws"
+    workspace.mkdir(mode=0o700)
+    (workspace / "kundur.raw").write_bytes((CASES / "kundur12_6.raw").read_bytes())
+    machines = (CASES / "kundur12_6.dyr").read_text()
+    for name, (vos, ks, filters) in _ESST1A_CASES.items():
+        controls = "".join(
+            f"{bus} 'ESST1A' 1 1 {vos} 0.01 99 -99 1 1 1 1 200 0 99 -99 99 -99 0 0 1 0 0 /\n"
+            f"{bus} 'IEEEST' 1 1 0 {filters} 0 0 0.05 0.02 3 5.4 10 10 {ks} 0.2 -0.2 0 0 /\n"
+            for bus in (1, 2, 3, 4)
+        )
+        (workspace / f"{name}.dyr").write_text(machines + controls)
+    app = make_app(
+        workspace=workspace,
+        bind_host="127.0.0.1",
+        bind_port=8000,
+        extra_allowed_hosts=frozenset({"testserver"}),
+        extra_allowed_origins=frozenset({"http://testserver", "http://localhost"}),
+        idle_timeout_seconds=_IDLE_TIMEOUT_S,
+        max_sessions=2 * len(_ESST1A_CASES),
+    )
+    with TestClient(app) as client:
+        sessions: dict[str, str] = {}
+        for name in _ESST1A_CASES:
+            for engine in ("andes", "sienna"):
+                sid = str(client.post("/api/sessions", json={"engine": engine}).json()["session_id"])
+                _ok(client.post(f"/api/sessions/{sid}/case", json={"primary_path": "kundur.raw", "addfiles": [f"{name}.dyr"]}))
+                assert _ok(client.post(f"/api/sessions/{sid}/pflow", json={}))["converged"] is True
+                sessions[f"{engine}_{name}"] = sid
+        yield {"client": client, "sessions": sessions}
+
+
+def _slow_modes(world: dict[str, Any], name: str) -> list[complex]:
+    """The modes with an imaginary part under 60 rad/s, for the loads both engines take as impedances."""
+    client: TestClient = world["client"]
+    body = {} if name.startswith("andes") else {"load_model": "impedance"}
+    found = _modes(_ok(client.post(f"/api/sessions/{world['sessions'][name]}/eig", json=body)))
+    return [mode for mode in found if mode.imag > 0 and abs(mode) < 60.0]
+
+
+def _between_areas(modes: list[complex]) -> complex:
+    return min((mode for mode in modes if mode.imag > 2.5), key=lambda mode: mode.imag)
+
+
+def _told(world: dict[str, Any], name: str) -> dict[str, str]:
+    """The fidelity entries of a session, by key."""
+    client: TestClient = world["client"]
+    entries = _ok(client.get(f"/api/sessions/{world['sessions'][name]}/fidelity"))["entries"]
+    return {entry["key"]: entry["state"] for entry in entries}
+
+
+def test_ieeest_second_filter(esst1a_world: dict[str, Any]) -> None:
+    """ANDES leaves the second filter of an IEEEST out when A4 is 0, its lag A3 with it: the case
+    has the modes of one with A3 at 0, where Sienna has the lag. With A4 the two agree
+    (``test_esst1a_stabiliser_input``)."""
+    andes, sienna = (_slow_modes(esst1a_world, f"{engine}_lags") for engine in ("andes", "sienna"))
+    assert _matches_four_digits(andes, _slow_modes(esst1a_world, "andes_one_lag")) == []
+    assert _between_areas(andes) == pytest.approx(-0.6992 + 3.8598j, abs=1e-3)
+    assert _between_areas(sienna) == pytest.approx(-0.7043 + 3.8899j, abs=1e-3)
+    assert _told(esst1a_world, "andes_lags") == {
+        f"gen:{bus}-1/stabiliser": "known-difference:ieeest-second-filter" for bus in (1, 2, 3, 4)
+    }
+    assert _told(esst1a_world, "andes_one_lag") == {}
+
+
+def test_esst1a_stabiliser_input(esst1a_world: dict[str, Any]) -> None:
+    """ANDES adds the stabiliser's signal at the input of the regulator whatever VOS says, where
+    VOS 2 puts it after the gain. So the modes of ANDES are the same with either, those of Sienna
+    are ANDES's to four digits with VOS 1, and with VOS 2 the stabiliser does next to nothing in
+    Sienna: its mode between the areas is that of a machine without one."""
+    modes = {
+        name: _slow_modes(esst1a_world, name)
+        for name in esst1a_world["sessions"]
+        if name.split("_", 1)[1] in ("before", "after", "none")
+    }
+    assert _matches_four_digits(modes["andes_before"], modes["andes_after"]) == []
+    assert _matches_four_digits(modes["andes_before"], modes["sienna_before"]) == []
+    assert _matches_four_digits(modes["andes_none"], modes["sienna_none"]) == []
+    assert _between_areas(modes["andes_before"]).real < -0.5
+    assert abs(_between_areas(modes["sienna_after"]) - _between_areas(modes["sienna_none"])) < 0.05
+    # A session of ANDES says which exciters it is about, and only where the record asks for it.
+    assert _told(esst1a_world, "andes_after") == {
+        f"gen:{bus}-1/exciter": "known-difference:esst1a-stabiliser-input" for bus in (1, 2, 3, 4)
+    }
+    assert _told(esst1a_world, "andes_before") == {}

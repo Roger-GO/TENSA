@@ -53,6 +53,8 @@ def test_register_loads_its_entries() -> None:
         "esac1a-rate-feedback",
         "exac1-transducer",
         "exst1-output-limiter",
+        "esst1a-stabiliser-input",
+        "ieeest-second-filter",
     }
     tgov1 = entries["tgov1-torque"]
     assert tgov1.model == "TGOV1"
@@ -268,3 +270,19 @@ def test_the_entries_of_a_case_are_said_to_the_user() -> None:
     # What only a large movement shows is no matter for the modes.
     assert not any("EXST1" in note for note in model_notes("Sienna", entries, linear=True))
     assert model_notes("ANDES", []) == []
+
+
+def test_a_difference_of_some_data_is_told_of_the_devices_that_have_them() -> None:
+    """The model keeps its own state, and the entry of a device says what is different."""
+    known = next(entry for entry in fidelity.KNOWN_DIFFERENCES if entry.id == "esst1a-stabiliser-input")
+    assert known.when and known.model == "ESST1A"
+    assert model_state("sienna", "ESST1A", unsupported=False) == "exact"
+    entry = fidelity.difference_entry(known.id, "gen:3-1/exciter")
+    assert entry["state"] == "known-difference:esst1a-stabiliser-input"
+    (note,) = fidelity.model_notes("ANDES", [entry], linear=True)
+    assert known.summary in note and note.endswith("The case has it on gen:3-1.")
+
+
+def test_a_condition_of_the_register_is_text(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="entry 0: when"):
+        load_known_differences(_write(tmp_path, [_entry(when="")]))

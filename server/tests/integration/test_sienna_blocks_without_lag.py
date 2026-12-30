@@ -3,7 +3,7 @@
 A ``.dyr`` record leaves the filter of an IEEEST out by giving A1 to A6 as zero, as the IEEE
 14-bus case of ANDES does. PowerSimulationsDynamics has no solution for a second-order block
 with neither term in its denominator, so ``TensaSiennaDyn.jl`` gives such a block a lag
-of 1e-4 s in the copy it works on. The modes and a run are held to those of ANDES, which bypasses the
+of 1e-5 s (two of 1e-4 s for a run) in the copy it works on. The modes and a run are held to those of ANDES, which bypasses the
 block.
 """
 
@@ -76,8 +76,8 @@ def test_a_stabiliser_without_its_filter_has_the_modes_andes_finds(client: TestC
     of_andes = andes["document"]["tables"]["eig"]["eigenvalues"]
     alone = [of_andes[i] for i in compared["unmatched_eigenvalues_reference"]]
     assert sorted(round(value["re"]) for value in alone) == [-50, -10], alone
-    assert max(pair["distance"] for pair in compared["eigenvalues"]) < 1e-2
-    assert min(value["re"] for value in sienna["document"]["tables"]["eig"]["eigenvalues"]) < -9000
+    assert max(pair["distance"] for pair in compared["eigenvalues"]) < 1e-3
+    assert min(value["re"] for value in sienna["document"]["tables"]["eig"]["eigenvalues"]) < -90000
 
 
 def test_a_run_with_such_a_stabiliser_gets_past_a_switching(client: TestClient) -> None:

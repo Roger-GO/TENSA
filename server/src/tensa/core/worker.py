@@ -636,15 +636,16 @@ def _handle_operating_point(wrapper: Wrapper, args: dict[str, Any]) -> Any:
 
 
 def _handle_fidelity(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    """The fidelity entries of the loaded case: none. ANDES is the reference
-    engine for every model it holds (spec section 8), and its reader reports no
-    record it left out, so nothing of an ANDES case is other than exact. The
-    case must be loaded: with none the wrapper's :class:`NoCaseLoadedError`
-    propagates, as the ``topology`` op's does."""
-    from tensa.engines.fidelity import fidelity_entries
+    """The fidelity entries of the loaded case. The states are found by comparing
+    with ANDES (spec section 8), whose reader reports no record it left out, so
+    only a device whose data ANDES does not act on has an entry. The case must be
+    loaded: with none the wrapper's :class:`NoCaseLoadedError` propagates, as the
+    ``topology`` op's does."""
+    from tensa.engines.andes.models import differing_devices
+    from tensa.engines.fidelity import difference_entry
 
     wrapper.topology_snapshot()
-    return fidelity_entries("andes", [], [])
+    return [difference_entry(name, key) for name, key in differing_devices(wrapper)]
 
 
 def _handle_export_exchange(wrapper: Wrapper, args: dict[str, Any]) -> Any:

@@ -83,7 +83,7 @@ class Bench:
 
     def blank(self, system: str) -> None:
         """Start a system with nothing in it, to be built through ``request``."""
-        self.request("POST", "blank", {})
+        self.request("POST", "blank", {"replace": True})
         self.system = system
 
     def engines(self, analysis: str) -> list[str]:

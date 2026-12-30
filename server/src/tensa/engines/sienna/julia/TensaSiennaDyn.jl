@@ -336,7 +336,7 @@ function _readiness(s::TS.Session, covered = Set{Tuple{Int, String}}())
         more = length(static) > 10 ? " and $(length(static) - 10) more" : ""
         return "PSID 0.16 cannot simulate a generator in service without a dynamic model: $(names)$(more)"
     end
-    return nothing
+    return _unmeasured_inputs(s.sys)
 end
 
 function _check_load_model(load_model)
@@ -433,11 +433,15 @@ function _set_load_power!(l, p, q)
     return nothing
 end
 
-# The lag, in seconds, a second-order block with no lag of its own is given. A run gives it
+# The lag, in seconds, a second-order block with no lag of its own is given in a run. It is given
 # twice: with one, x1 below would jump with the input at a switching, and IDA does not get
-# past that. An eigenvalue analysis gives it once: the square of it in the state matrix would
-# make every slow mode one the solver cannot tell from zero.
+# past that.
 const LEAST_LAG = 1.0e-4
+
+# The one an eigenvalue analysis gives, once: the square of it in the state matrix would make
+# every slow mode one the solver cannot tell from zero. It delays the stabiliser of a machine that
+# swings at 1.3 Hz by 5e-3 degrees a block, which with a high gain is 3e-4 in its mode.
+const LEAST_LAG_OF_MODES = 1.0e-5
 
 # The second-order blocks of PSID's models, each by the coefficients of s and s^2 in its
 # denominator and what makes them those of a lag of `a` and one of `b`.
@@ -454,26 +458,70 @@ _second_order_blocks(_) = ()
 # A record switches a second-order block off with zeros. PSID writes the block as
 # 0 = u - a1 x1 - x2, dx2/dt = x1, which with a1 = 0 and no s^2 term leaves nothing to find
 # x1 from: the eigenvalue analysis meets a singular matrix and a run has an equation the
-# solver cannot take. Such a block gets a lag of LEAST_LAG, far under what a run or a mode
+# solver cannot take. Such a block gets one of the lags above, far under what a run or a mode
 # of a machine sees. Answers what was changed, a sentence for each device.
 function _give_blocks_a_lag!(sys, twice::Bool)
     said = String[]
+    lag = twice ? LEAST_LAG : LEAST_LAG_OF_MODES
     for (g, d) in _generators(sys)
         d isa PSY.DynamicGenerator || continue
         for c in (PSY.get_pss(d), PSY.get_prime_mover(d))
             switched_off = [b for b in _second_order_blocks(c) if b[1] == 0.0 && b[2] == 0.0]
             isempty(switched_off) && continue
-            foreach(b -> b[4](LEAST_LAG, twice ? LEAST_LAG : 0.0), switched_off)
+            foreach(b -> b[4](lag, twice ? lag : 0.0), switched_off)
             zeros = join((b[3] for b in switched_off), ", ", " and ")
             push!(
                 said,
                 "$(nameof(typeof(c))) at bus $(_bus_number(g)), id $(_gen_id(g)): $(zeros) are zero, " *
                 "which Sienna's equations have no solution for. Each block they switch off has $(twice ? "two lags" : "a lag") of " *
-                "0.1 ms in its place, which add modes near $(-round(Int, 1 / LEAST_LAG)) 1/s.",
+                "$(round(1000 * lag; sigdigits = 1)) ms in its place, which adds modes near $(-round(Int, 1 / lag)) 1/s.",
             )
         end
     end
     return said
+end
+
+# What a record of an IEEEST has its stabiliser measure, by input code. PSID runs it on the rotor
+# speed (1) alone. It has no bus frequency (code 2 gives it the speed of the whole system, which
+# hardly moves), starts its last filter wrongly from a signal that is not zero in steady state (3
+# and 5), stops on an undefined name for the accelerating power (4) and has nothing for 6.
+const NOT_MEASURED = Dict(
+    0 => "no signal",
+    2 => "the frequency of the bus",
+    3 => "the electrical power",
+    4 => "the accelerating power",
+    5 => "the bus voltage",
+    6 => "the derivative of the bus voltage",
+)
+
+# Why PSID cannot run a stabiliser of `sys`: it would take another signal than the record
+# names, or not start. `nothing` when it can run them all.
+function _unmeasured_inputs(sys)
+    refused = String[]
+    for (g, d) in _generators(sys)
+        d isa PSY.DynamicGenerator || continue
+        pss = PSY.get_pss(d)
+        pss isa PSY.IEEEST || continue
+        code = PSY.get_input_code(pss)
+        code == 1 && continue
+        what = get(NOT_MEASURED, code, "a signal Sienna does not know")
+        push!(refused, "IEEEST at bus $(_bus_number(g)), id $(_gen_id(g)) takes $(what) (input code $(code))")
+    end
+    isempty(refused) && return nothing
+    more = length(refused) > 10 ? " and $(length(refused) - 10) more" : ""
+    return "Sienna's stabiliser runs on the speed of its rotor (input code 1) and on no other signal: " *
+           join(first(refused, 10), "; ") * "$(more). Run the analysis on another engine, or give the stabiliser that input"
+end
+
+# An ESST1A adds the stabiliser where its record says (VOS, 1 or 2), and PSID has no voltage
+# reference for one that says neither. It gets the first, where ANDES adds it too.
+function _place_stabilisers!(sys)
+    for (_, d) in _generators(sys)
+        d isa PSY.DynamicGenerator || continue
+        avr = PSY.get_avr(d)
+        avr isa PSY.ESST1A && !(PSY.get_PSS_flags(avr) in (1, 2)) && PSY.set_PSS_flags!(avr, 1)
+    end
+    return nothing
 end
 
 # The copy of the session's System a call works on, with the load model
@@ -481,6 +529,7 @@ end
 function _prepared_copy(s::TS.Session, load_model; for_modes = false)
     sys = deepcopy(s.sys)
     TS._fix_switched_shunts!(sys)
+    _place_stabilisers!(sys)
     changed = _give_blocks_a_lag!(sys, !for_modes)
     loads = _apply_load_model!(sys, load_model)
     return sys, loads, changed

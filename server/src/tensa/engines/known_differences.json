@@ -58,5 +58,27 @@
     "small_signal": false,
     "evidence": "Kundur with the benchmark's EXST1 on each GENROU, from ANDES's own variables: with VRMIN 0 the washout output WF_y is 0, on the lower limit vfmin, and the field voltage vout is held at 0 while the regulator's output LR_y is 1.9 pu, inside both limits (the run starts from a failed initialisation, Sienna's does not); with VRMAX 1 (VRMIN -1) LR_y is 1.9 pu, above vfmax 1, and vout follows it there. With VRMIN -1 the modes agree to four digits. On the benchmark with VRMIN -1 the modes agree to five digits and rotor speed differs by 4.5e-4 pu after the line trip; with VRMAX also raised out of reach (99) in both engines it differs by 3.3e-6 pu.",
     "check": "server/tests/integration/test_known_differences.py::test_exst1_output_limiter"
+  },
+  {
+    "id": "esst1a-stabiliser-input",
+    "model": "ESST1A",
+    "engines": ["andes", "sienna"],
+    "when": "VOS is 2 and the machine has a stabiliser",
+    "summary": "With VOS 2 the stabiliser's signal goes in after the regulator; ANDES adds it at the input of the regulator whatever VOS says.",
+    "effect": "In ANDES the signal is multiplied by KA. On Kundur's Example 12.6 with KA 200 and VOS 2 the mode between the areas has a damping ratio of 0.18 in ANDES and of -0.01 in Sienna, where it is -0.01 without a stabiliser.",
+    "small_signal": true,
+    "evidence": "Kundur's Example 12.6 with ESST1A and IEEEST on each machine: the modes of ANDES are the same with VOS 1 and VOS 2, those of Sienna with VOS 1 are ANDES's to four digits, and those of Sienna with VOS 2 are close to those without a stabiliser.",
+    "check": "server/tests/integration/test_known_differences.py::test_esst1a_stabiliser_input"
+  },
+  {
+    "id": "ieeest-second-filter",
+    "model": "IEEEST",
+    "engines": ["andes", "sienna"],
+    "when": "A4 is 0 and A3, A5 or A6 is not",
+    "summary": "With A4 at 0 the stabiliser still has a filter with the lag A3 and the leads A5 and A6; ANDES leaves that filter out.",
+    "effect": "The stabiliser of ANDES has less lag. On Kundur's Example 12.6 with A3 at 0.01 s the mode between the areas is -0.699 + j3.860 in ANDES and -0.704 + j3.890 in Sienna.",
+    "small_signal": true,
+    "evidence": "Kundur's Example 12.6 with ESST1A and IEEEST on each machine, A1 and A3 at 0.01 s and A2 and A4 at 0: the modes of ANDES are those with A3 at 0. With A2 and A4 at 0.0001 s2, which switch the filter on, the engines agree to four digits.",
+    "check": "server/tests/integration/test_known_differences.py::test_ieeest_second_filter"
   }
 ]

@@ -71,6 +71,9 @@ class KnownDifference:
     small_signal: bool
     evidence: str
     check: str
+    #: The data that make the difference, where the model is otherwise the same: an engine
+    #: then says which devices have them, and the model as such keeps its own state.
+    when: str | None = None
 
 
 def _register_error(index: int, field: str, problem: str) -> ValueError:
@@ -103,6 +106,9 @@ def _parse_entry(raw: Any, index: int) -> KnownDifference:
     small_signal = raw.get("small_signal")
     if not isinstance(small_signal, bool):
         raise _register_error(index, "small_signal", "must be a bool")
+    when = raw.get("when")
+    if when is not None and (not isinstance(when, str) or not when):
+        raise _register_error(index, "when", "must be a non-empty string")
     model = values["model"]
     if model not in COMMON_MODELS:
         raise _register_error(index, "model", f"{model} is not one of the common models")
@@ -115,6 +121,7 @@ def _parse_entry(raw: Any, index: int) -> KnownDifference:
         small_signal=small_signal,
         evidence=values["evidence"],
         check=values["check"],
+        when=when,
     )
 
 
@@ -194,7 +201,7 @@ def model_state(engine: str, model: str, *, unsupported: bool) -> str:
     if model not in COMMON_MODELS:
         return UNVERIFIED
     for entry in KNOWN_DIFFERENCES:
-        if entry.model == model and engine in entry.engines:
+        if entry.model == model and engine in entry.engines and entry.when is None:
             return f"{KNOWN_DIFFERENCE_PREFIX}{entry.id}"
     if (engine, model) in AUDITED_MODELS:
         return EXACT
@@ -254,6 +261,17 @@ def fidelity_entries(
         )
     entries.sort(key=lambda entry: str(entry["key"]))
     return entries
+
+
+def difference_entry(difference_id: str, key: str) -> dict[str, Any]:
+    """The fidelity entry of a device whose data make a difference that has a ``when``."""
+    known = next(entry for entry in KNOWN_DIFFERENCES if entry.id == difference_id)
+    return {
+        "key": key,
+        "model": known.model,
+        "state": f"{KNOWN_DIFFERENCE_PREFIX}{known.id}",
+        "detail": known.summary,
+    }
 
 
 def _units(entries: list[Mapping[str, Any]]) -> str:
