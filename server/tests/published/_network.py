@@ -233,6 +233,10 @@ class Network:
                 y[self.index[bus], self.index[bus]] += shunt
         return y
 
+    def unshifted(self) -> Network:
+        """The network with every phase shift at 0, as IEC 60909 is worked out."""
+        return replace(self, branches=tuple(replace(b, ratio=abs(b.ratio)) for b in self.branches))
+
     def kiloamperes(self, bus: int) -> float:
         """One per unit of current at a bus."""
         return self.base / (math.sqrt(3.0) * self.kv[bus])

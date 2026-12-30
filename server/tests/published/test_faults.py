@@ -129,7 +129,8 @@ def test_iec_60909_in_closed_form(bench: Bench, system: str) -> None:
     bench.open(_FILES[system][0], f"{system}.raw", f"{system}.dyr")
     for power_factor in (0.85, 1.0):
         factors = _iec(system, power_factor)
-        z1 = network.zbus(1, charging=False, **factors)
+        # pandapower leaves the phase shifts out, and says so.
+        z1 = network.unshifted().zbus(1, charging=False, **factors)
         given = {"engines": ["pandapower"], "engine_options": {"pandapower": {"rated_power_factor": power_factor}}}
         for impedance in (0.0, 0.01 + 0.02j):
             options = {"r_fault_pu": impedance.real, "x_fault_pu": impedance.imag}
@@ -198,3 +199,6 @@ def test_a_user_of_both_engines_is_told_why_the_currents_differ(bench: Bench) ->
         for outcome in answer["outcomes"]:
             assert outcome["ran"], outcome["problem"]
             assert any("IEC 60909" in note and "power flow" in note for note in outcome["notes"]), outcome["notes"]
+            # The shifters of this case are in a loop, which only one of the two methods sees.
+            left_out = [note for note in outcome["notes"] if note.startswith("The phase shift of these")]
+            assert bool(left_out) == (outcome["engine"] == "pandapower"), outcome["notes"]

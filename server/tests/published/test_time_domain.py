@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 
+import tensa
 from tests.published._bench import CASES, Bench
 from tests.published._network import Classical, Network, swing
 from tests.published._round_rotor import RoundRotor, with_load
@@ -147,6 +149,37 @@ def test_the_swings_of_the_classical_nine_bus_system(bench: Bench, what: str) ->
             expected = 1.0 + speeds[:, column]
             bench.check("tds", engine, f"speed of machine {number}, {what}", list(found), [float(x) for x in expected],
                         unit="pu", abs=0.015 * float(np.ptp(expected)) + 2e-6, kind="independent", source=_SWING)
+
+
+def test_the_nine_bus_example_case_stays_in_step(bench: Bench) -> None:
+    """The case TENSA ships, with the book's fault at bus 7 cleared by opening 5-7, for 10 s.
+
+    Its data are those of ``wscc9_classical`` with no damping. A bus left with no voltage after
+    the fault would let machine 2 run away here.
+    """
+    file = Path(tensa.__file__).parent / "examples" / "cases" / "wscc9.xlsx"
+    network = Network.read(CASES / "wscc9_classical.raw", CASES / "wscc9_classical.dyr")
+    v, e = network.power_flow(), network.internal()
+    line = network.without("branch:5-7-1")
+    stages = [(0.0, network.classical(v=v)), (1.0, network.classical({7: 1.0 / 1e-4j}, v)), (1.083, line.classical(v=v))]
+    bench.open("WSCC 9, the example case", file)
+    found = _run(bench, bench.engines("tds"), 10.0, 1 / 120, [
+        {"kind": "bus_fault", "bus": "bus:7", "r_pu": 0.0, "x_pu": 1e-4, "t_on": 1.0, "t_clear": 1.083},
+        {"kind": "branch_trip", "target": "branch:5-7-1", "t": 1.083}])
+    for engine, (series, _notes) in found.items():
+        t = series["rotor_angle", "gen:1-1"][0]
+        _, angles, speeds = swing(stages, e, 10.0, t)
+        for second, column in ((2, 1), (3, 2)):
+            expected = np.degrees(angles[:, column] - angles[:, 0])
+            assert expected.max() < 120.0
+            bench.check("tds", engine, f"angle of machine {second} against machine 1, 10 s", list(_spread(series, second, 1)[1]),
+                        [float(x) for x in expected], unit="deg", abs=0.01 * float(np.ptp(expected)) + 0.02,
+                        kind="independent", source=_SWING)
+        for number in (1, 2, 3):
+            expected = 1.0 + speeds[:, number - 1]
+            bench.check("tds", engine, f"speed of machine {number}, 10 s", list(series["rotor_speed", f"gen:{number}-1"][1]),
+                        [float(x) for x in expected], unit="pu", abs=0.015 * float(np.ptp(expected)), kind="independent",
+                        source=_SWING)
 
 
 def test_the_swings_of_round_rotor_machines(bench: Bench) -> None:

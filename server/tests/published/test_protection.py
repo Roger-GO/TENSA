@@ -81,14 +81,16 @@ def test_a_relay_below_its_pick_up_does_not_trip_and_the_multiplier_scales_the_t
     place = network.index[5]
     own, rating = {1: 0.25, 2: 0.20}, {"branch:3-1-1": 2.5, "branch:4-2-1": 1.5}
     sine = math.sqrt(1.0 - 0.85**2)
-    iec = network.zbus(
+    # pandapower leaves the phase shifts out, and says so.
+    flat = network.unshifted()
+    iec = flat.zbus(
         1, charging=False, machine_factor=lambda u: 1.1 / (1.0 + own[u.bus] * sine),
         transformer_factor=lambda b: 1.045 / (1.0 + 0.6 * b.z.imag * rating.get(b.key, 1.0)))
     for engine in bench.engines("protection"):
         if engine == "veragrid":
             expected = _branch_currents(network, network.zbus(1, shunts=True), v, 5, v[place])
         else:
-            expected = _iec_branch_currents(network, iec, 5, rating)
+            expected = _iec_branch_currents(flat, iec, 5, rating)
         rows = [{"key": key, "end": end, "curve": "very", "pickup_ka": value * (0.25 if n % 2 else 1.02),
                  "time_multiplier": 0.3} for n, ((key, end), value) in enumerate(expected.items())]
         found = bench.run("protection", engines=[engine], options={"relays": rows, "fault_bus": "bus:5"},
