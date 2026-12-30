@@ -1,24 +1,11 @@
 import { cn } from '@/lib/cn';
 
 /**
- * BoltedFaultWarning — surfaced under the ``xf`` field in ``FaultSpecForm``
- * when ``xf < 0.01`` (essentially a "bolted fault"). ANDES's fixed-step
- * Trapezoidal integrator empirically diverges on near-bolted faults under
- * stiffer scenarios (gen-bus faults on IEEE 39 / kundur_full / inverter
- * cases — see ``docs/spikes/2026-05-09-xf-default-empirical.md``).
- *
- * The component is purely advisory — it does NOT block submit. The user is
- * still allowed to commit a bolted fault (a knowledgeable researcher may
- * deliberately pick a low ``xf`` to study a specific contingency, or to
- * compare against published bolted-fault references). Once adaptive TDS
- * lands (planned: Unit 16), the divergence regime shrinks substantially and
- * this banner can be relaxed.
- *
- * Threshold rationale: 0.01 is the smallest value that converges across
- * IEEE 14, IEEE 39, and kundur_full under the gen-bus + tc-tf=0.2 s stress
- * scenario. Anything below this reliably diverges on at least one of the
- * three classical cases. Inverter-rich systems need ``xf >= 0.1`` even
- * above the threshold — that case is also covered by this warning's copy.
+ * What is said under ``xf`` of a fault that is close to a bolted one (``xf < 0.01``). Every
+ * engine takes such a fault, zero included, and most runs with one go through. A fixed step
+ * can still fail to converge on one, mostly beside a generator or an inverter, so the form
+ * says what to change if that happens. It never blocks the fault: a published case is often
+ * a bolted one.
  */
 
 export interface BoltedFaultWarningProps {
@@ -49,10 +36,10 @@ export function BoltedFaultWarning({ xf, className }: BoltedFaultWarningProps) {
         className,
       )}
     >
-      <span className="font-medium">Bolted fault: risk of numerical instability</span>
+      <span className="font-medium">Close to a bolted fault</span>
       <span>
-        Bolted faults often diverge with fixed-step integration. If you hit numerical instability,
-        either set xf &ge; 0.01 or enable adaptive TDS (planned: Unit 16).
+        The run takes it, but a fixed step may fail to converge on it. If the run stops early, use a
+        smaller step or set xf to 0.01 or more.
       </span>
     </div>
   );

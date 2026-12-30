@@ -71,6 +71,8 @@ describe('Results bar', () => {
     expect(useLayoutStore.getState().resultsViewActive).toBe(true);
     rerender(<ResultsDrawer alwaysOpen />);
     expect(screen.queryByTestId('results-drawer-maximize')).toBeNull();
+    // Nor a button to shut what is always open.
+    expect(screen.queryByTestId('results-drawer-collapse')).toBeNull();
   });
 
   it('starts with its name and all nine tabs', () => {

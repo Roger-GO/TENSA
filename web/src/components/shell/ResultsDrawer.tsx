@@ -128,7 +128,7 @@ export function ResultsDrawer({ className, alwaysOpen = false }: ResultsDrawerPr
         ariaLabel="Results bar tabs"
         testIdPrefix="results-drawer"
         collapsed={collapsed}
-        onToggle={() => setCollapsed(!storedCollapsed)}
+        onToggle={alwaysOpen ? undefined : () => setCollapsed(!storedCollapsed)}
         onMaximize={alwaysOpen ? undefined : () => setResultsViewActive(true)}
         onTabClick={() => {
           if (storedCollapsed && !alwaysOpen) setCollapsed(false);

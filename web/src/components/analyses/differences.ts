@@ -123,6 +123,9 @@ function seriesSentence(comparison: DocumentComparison, base: string): string {
   const { max_diff, max_diff_t, rms_diff, swing_ref, tolerance, unit, quantity, key } = largest;
   const where = `the ${quantityInText(quantity)} of ${key}`;
   const amounts = `${compact(rms_diff)} ${unit} RMS apart, ${compact(max_diff)} ${unit} at most, at ${Number(max_diff_t.toFixed(4))} s`;
+  // Past half of its own movement a curve does not follow the other in any sense.
+  if (swing_ref > (tolerance ?? 0) && rms_diff > swing_ref / 2)
+    return `${label} does not follow ${base}. The furthest apart is ${where}, which moves over ${compact(swing_ref)} ${unit} in ${base} and is ${amounts}. ${count} ${outside.length === 1 ? 'goes' : 'go'} past the tolerance.`;
   // Every pair of integrators is past a tight tolerance at some instant, so what is said
   // first is how closely the curves go together.
   const lead =

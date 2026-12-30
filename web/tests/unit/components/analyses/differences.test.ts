@@ -259,5 +259,14 @@ describe('analysis differences', () => {
       series: [row('angle', 'bus:1', 'rad', 0.02, 0)] as unknown as DocumentComparison['series'],
     });
     expect(differenceSentences([still], 'andes')[0]).toContain('which hardly moves in ANDES');
+    // A run that got away follows nothing, whatever part of the movement that is.
+    const away = comparison({
+      series: [
+        row('rotor_speed', 'gen:2-1', 'pu', 0.6, 0.06),
+      ] as unknown as DocumentComparison['series'],
+    });
+    expect(differenceSentences([away], 'andes')[0]).toMatch(
+      /does not follow ANDES\. The furthest apart is the rotor speed of gen:2-1, which moves over 0\.06 pu in ANDES/,
+    );
   });
 });

@@ -26,8 +26,8 @@ import { AlterSpecForm } from './AlterSpecForm';
 
 const KIND_OPTIONS: ReadonlyArray<{ value: DisturbanceSpec['kind']; label: string }> = [
   { value: 'fault', label: 'Fault' },
-  { value: 'toggle', label: 'Toggle' },
-  { value: 'alter', label: 'Alter' },
+  { value: 'toggle', label: 'Trip or reconnect' },
+  { value: 'alter', label: 'Parameter change' },
 ];
 
 export interface DisturbanceFormProps {

@@ -84,7 +84,7 @@ describe('<ScheduledDisturbances />', () => {
     expect(empty).not.toHaveTextContent(/flat/);
     // The diagram's menu is the other way to a fault, and nothing else says so.
     expect(empty).toHaveTextContent(/right-click a bus on the diagram and choose Fault here/);
-    expect(screen.getByRole('button', { name: 'Add fault' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add disturbance' })).toBeInTheDocument();
     expect(screen.queryByTestId('scheduled-disturbances-list')).toBeNull();
   });
 
@@ -92,7 +92,7 @@ describe('<ScheduledDisturbances />', () => {
     const user = userEvent.setup();
     render(withQueryClient(<ScheduledDisturbances />));
 
-    await user.click(screen.getByRole('button', { name: 'Add fault' }));
+    await user.click(screen.getByRole('button', { name: 'Add disturbance' }));
     // The dialog is a chunk of its own, fetched when it is first opened.
     const dialog = await screen.findByTestId('add-event-dialog', undefined, {
       timeout: COLD_LOAD_MS,
@@ -225,10 +225,10 @@ describe('<ScheduledDisturbances />', () => {
       expect(screen.getByText('Applied in the next time-domain run.')).toBeInTheDocument();
     });
 
-    it('still offers Add fault while only the case sets events', () => {
+    it('still offers Add disturbance while only the case sets events', () => {
       withEvents([kundurTrip]);
       render(withQueryClient(<ScheduledDisturbances />));
-      expect(screen.getByRole('button', { name: 'Add fault' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Add disturbance' })).toBeInTheDocument();
     });
 
     it('shows the case events and the user own ones together, in time order', () => {

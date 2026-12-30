@@ -43,7 +43,7 @@ To check the solution against another engine, tick **pandapower** or **VeraGrid*
 ## 4. Add a fault and run a time-domain simulation
 
 1. In the list of the **Analysis** tab, under **Dynamics**, click **Time domain**. Leave only the engine marked **open session** ticked.
-2. Under **Disturbances**, click **Add fault**. Leave **Kind** on `Fault`, pick `4 - BUS4` as the bus, and click **Add**. The defaults apply a three-phase fault at 1 s and clear it at 1.1 s. The list says `Applied in the next time-domain run`, so it makes no difference that the power flow has already run.
+2. Under **Disturbances**, click **Add disturbance**. Leave **Kind** on `Fault`, pick `4 - BUS4` as the bus, and click **Add**. The defaults apply a three-phase fault at 1 s and clear it at 1.1 s. The list says `Applied in the next time-domain run`, so it makes no difference that the power flow has already run.
 3. Click **Run TDS**. The default run lasts 10 s. The results stream in as the run goes, and the badge in the top bar ends at `Done at t=10.00`. When the run is over, the button beside the badge reads **Reset run**: it reloads the case so that you can change it and run again.
 
 The **Results** bar opens on its **Plot** tab: the bus voltages dip when the fault is applied and recover when it clears. The buttons above the plot switch it to bus angle, generator speed or generator angle. **Expand plot** (or `Ctrl+Shift+M`, `Cmd+Shift+M` on a Mac) gives the plot the whole window.

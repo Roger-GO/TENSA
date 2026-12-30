@@ -242,7 +242,7 @@ export function ScheduledDisturbances({ className }: ScheduledDisturbancesProps)
         data-testid="scheduled-disturbances-add"
         className="self-start text-xs"
       >
-        {disturbances.length === 0 ? 'Add fault' : 'Add disturbance'}
+        Add disturbance
       </Button>
 
       <LazyMount when={dialog.mode !== 'closed'} onLoadFailed={() => setDialog({ mode: 'closed' })}>

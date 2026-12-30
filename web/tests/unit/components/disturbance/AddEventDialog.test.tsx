@@ -67,6 +67,20 @@ describe('<AddEventDialog />', () => {
     await waitFor(() => expect(save).toBeDisabled());
   });
 
+  it('Enter in a field adds a valid spec, and does nothing with an invalid one', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(withQueryClient(<AddEventDialog open onOpenChange={() => {}} onSave={onSave} />));
+    const xf = screen.getByLabelText(/xf/);
+    await waitFor(() => expect(screen.getByTestId('add-event-save')).toBeDisabled());
+    await user.type(xf, '{Enter}');
+    expect(onSave).not.toHaveBeenCalled();
+    await user.selectOptions(screen.getByTestId('bus-idx-select'), '5');
+    await waitFor(() => expect(screen.getByTestId('add-event-save')).toBeEnabled());
+    await user.type(xf, '{Enter}');
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
   it('save fires onSave + closes the dialog on a valid spec', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();

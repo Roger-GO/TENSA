@@ -14,7 +14,8 @@ interface DrawerStripProps {
   name: string;
   tabs: readonly DrawerStripTab[];
   collapsed: boolean;
-  onToggle: () => void;
+  /** Opens and shuts the bar. A bar that is always open leaves this out. */
+  onToggle?: () => void;
   onTabClick?: (tab: string) => void;
   testIdPrefix: string;
   ariaLabel: string;
@@ -209,32 +210,34 @@ export function DrawerStrip({
           </svg>
         </button>
       )}
-      <button
-        type="button"
-        data-testid={`${testIdPrefix}-collapse`}
-        aria-label={collapseLabel}
-        aria-expanded={!collapsed}
-        title={collapseLabel}
-        onClick={onToggle}
-        className={cn(
-          'border-l-border inline-flex w-8 shrink-0 items-center justify-center border-l',
-          'text-muted-foreground hover:text-foreground hover:bg-muted/60',
-          'focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none',
-        )}
-      >
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="h-4 w-4"
+      {onToggle === undefined ? null : (
+        <button
+          type="button"
+          data-testid={`${testIdPrefix}-collapse`}
+          aria-label={collapseLabel}
+          aria-expanded={!collapsed}
+          title={collapseLabel}
+          onClick={onToggle}
+          className={cn(
+            'border-l-border inline-flex w-8 shrink-0 items-center justify-center border-l',
+            'text-muted-foreground hover:text-foreground hover:bg-muted/60',
+            'focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none',
+          )}
         >
-          {collapsed ? <path d="M7 14l5-5 5 5" /> : <path d="M7 10l5 5 5-5" />}
-        </svg>
-      </button>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="h-4 w-4"
+          >
+            {collapsed ? <path d="M7 14l5-5 5 5" /> : <path d="M7 10l5 5 5-5" />}
+          </svg>
+        </button>
+      )}
     </div>
   );
 }

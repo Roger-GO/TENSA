@@ -1,7 +1,5 @@
 /**
- * BoltedFaultWarning — show/hide on the 0.01 threshold; advisory copy
- * mentions both "xf >= 0.01" and "adaptive TDS" so the user has two
- * remediation paths to read.
+ * BoltedFaultWarning: shown under the 0.01 threshold, with the two things to change.
  */
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
@@ -17,10 +15,10 @@ describe('<BoltedFaultWarning />', () => {
     const warning = screen.getByTestId('bolted-fault-warning');
     expect(warning).toBeInTheDocument();
     expect(warning).toHaveAttribute('role', 'alert');
-    // Copy contract: must mention BOTH remediation paths so the user knows
-    // how to unblock themselves.
-    expect(warning.textContent).toMatch(/xf\s*≥\s*0\.01|xf\s*>=\s*0\.01/);
-    expect(warning.textContent).toMatch(/adaptive TDS/i);
+    // It names both things that can be changed, and nothing the app does not have.
+    expect(warning.textContent).toMatch(/smaller step/);
+    expect(warning.textContent).toMatch(/xf to 0\.01 or more/);
+    expect(warning.textContent).not.toMatch(/planned|Unit/);
   });
 
   it('renders the advisory at the boundary value 0 (xf=0 is still bolted)', () => {
