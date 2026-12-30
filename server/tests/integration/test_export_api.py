@@ -196,7 +196,12 @@ def _opened_again(client: TestClient, name: str) -> tuple[dict[str, Any], dict[s
 def test_a_session_opens_tensas_own_files_with_everything(
     client: TestClient, session: str, workspace: Path, expected: dict[int, float], fmt: str, name: str
 ) -> None:
-    placed = {"schema_version": "2", "andes_version": "2.0.0", "coordinates": {"1": {"x": 40.0, "y": 80.0}}}
+    placed = {
+        "schema_version": "2",
+        "andes_version": "2.0.0",
+        "last_modified": "2026-12-30T00:00:00Z",
+        "coordinates": {"1": {"x": 40.0, "y": 80.0}},
+    }
     layout = workspace / "ieee14.raw.layout.json"
     layout.write_text(json.dumps(placed), encoding="utf-8")
     try:
