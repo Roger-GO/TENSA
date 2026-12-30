@@ -313,8 +313,43 @@ end
 # for anything else its build fails with a MethodError of StaticWrapper.
 _psid_can_hold_static(g) = hasmethod(PSID.StaticWrapper, Tuple{typeof(g), Int})
 
+# The source a classical machine without inertia is, as TensaSiennaCase.jl keeps it on the
+# unit: the unit stays a generator with its limits and cost for every other study.
+function _held_source(g)
+    held = get(PSY.get_ext(g), "tensa", nothing)
+    return held isa AbstractDict ? get(held, "source", nothing) : nothing
+end
+
+# Put a source behind its impedance in the place of each such unit, as PowerSystems' reader
+# does for the record. PSID's source is per unit of the system base.
+function _sources_in_place!(sys)
+    base = PSY.get_base_power(sys)
+    for g in collect(PSY.get_components(PSY.ThermalStandard, sys))
+        held = _held_source(g)
+        held === nothing && continue
+        ratio = base / PSY.get_base_power(g)
+        x = Float64(held["x"]) * ratio
+        source = PSY.Source(;
+            name = PSY.get_name(g),
+            available = PSY.get_available(g),
+            bus = PSY.get_bus(g),
+            active_power = PSY.get_active_power(g),
+            reactive_power = PSY.get_reactive_power(g),
+            R_th = Float64(held["r"]) * ratio,
+            X_th = iszero(x) ? 1e-6 : x,
+            base_power = base,
+        )
+        PSY.remove_component!(sys, g)
+        PSY.add_component!(sys, source)
+    end
+    return nothing
+end
+
 function _unsimulated_static(sys)
-    return [g for (g, d) in _generators(sys) if d === nothing && !_psid_can_hold_static(g)]
+    return [
+        g for (g, d) in _generators(sys) if
+        d === nothing && !_psid_can_hold_static(g) && _held_source(g) === nothing
+    ]
 end
 
 # What must hold before anything is built: a solved power flow, at least one
@@ -524,11 +559,44 @@ function _place_stabilisers!(sys)
     return nothing
 end
 
+# Take the buses out of service off the copy, with what is on them, which is out of service as
+# well: PSID starts from the voltage of every bus and its network has none for these.
+function _without_isolated_buses!(sys)
+    gone = [
+        b for b in PSY.get_components(PSY.ACBus, sys) if
+        PSY.get_bustype(b) == PSY.ACBusTypes.ISOLATED || !PSY.get_available(b)
+    ]
+    isempty(gone) && return nothing
+    numbers = Set(PSY.get_number(b) for b in gone)
+    for br in collect(PSY.get_components(PSY.ACBranch, sys))
+        any(in(numbers), TS._arc_numbers(br)) && PSY.remove_component!(sys, br)
+    end
+    for arc in collect(PSY.get_components(PSY.Arc, sys))
+        (PSY.get_number(PSY.get_from(arc)) in numbers || PSY.get_number(PSY.get_to(arc)) in numbers) &&
+            PSY.remove_component!(sys, arc)
+    end
+    for c in collect(PSY.get_components(PSY.StaticInjection, sys))
+        _bus_number(c) in numbers || continue
+        d = PSY.get_dynamic_injector(c)
+        d === nothing || PSY.remove_component!(sys, d)
+        PSY.remove_component!(sys, c)
+    end
+    foreach(b -> PSY.remove_component!(sys, b), gone)
+    return nothing
+end
+
 # The copy of the session's System a call works on, with the load model
 # applied, what became of the loads, and what else was changed in the models.
 function _prepared_copy(s::TS.Session, load_model; for_modes = false)
     sys = deepcopy(s.sys)
+    _without_isolated_buses!(sys)
     TS._fix_switched_shunts!(sys)
+    _sources_in_place!(sys)
+    # PSID counts a unit that is not committed as out of service. Whether it is in service is
+    # what the case says; the commitment before the first hour is for the operations studies.
+    for g in PSY.get_available_components(PSY.ThermalStandard, sys)
+        PSY.set_status!(g, true)
+    end
     _place_stabilisers!(sys)
     changed = _give_blocks_a_lag!(sys, !for_modes)
     loads = _apply_load_model!(sys, load_model)

@@ -103,7 +103,7 @@ function _costs_by_name(sys)
     out = Dict{String, Union{Nothing, NTuple{3, Float64}, Vector{NTuple{2, Float64}}}}()
     for g in PSY.get_components(PSY.ThermalStandard, sys)
         coefficients = _cost_coefficients(g)
-        out[PSY.get_name(g)] = coefficients === nothing ? nothing : Float64.(coefficients)
+        out[PSY.get_name(g)] = coefficients === nothing ? _own_points(g) : Float64.(coefficients)
     end
     return out
 end
@@ -167,6 +167,20 @@ function _costs_in_pieces!(sys, costs, curves_json::AbstractString)
     return nothing
 end
 
+# The points of a unit's own cost (MW, \$/h) where it is given in MW, with the constant beside
+# the curve in them, or nothing for a cost of another shape. A MATPOWER file's curve is not in
+# MW here (`_costs_in_natural_units!` says why) and comes with the request (`curves_json`).
+function _own_points(g)
+    cost = PSY.get_operation_cost(g)
+    cost isa PSY.ThermalGenerationCost || return nothing
+    variable = PSY.get_variable(cost)
+    variable isa PSY.CostCurve && PSY.get_power_units(variable) == PSY.UnitSystem.NATURAL_UNITS || return nothing
+    curve = PSY.get_value_curve(variable)
+    curve isa PSY.PiecewisePointCurve || return nothing
+    fixed = Float64(PSY.get_fixed(cost))
+    return NTuple{2, Float64}[(p.x, p.y + fixed) for p in PSY.get_points(curve)]
+end
+
 # The energy cost of one output in \$/h and the constant term, of a unit's coefficients
 # (a, b, c0) or of its own points. The constant of points is where their first piece
 # meets 0 MW, and none where that is below 0, as PowerSystems splits them.
@@ -206,18 +220,29 @@ function _in_run_dir(f, s::TS.Session, prefix::AbstractString)
     end
 end
 
+# The copy of the session's System an operation works on. The profiles of the case are taken
+# off it: every operation gives its loads the profile it was asked for, by the same name.
+function _copy_without_series(s::TS.Session)
+    sys = deepcopy(s.sys)
+    PSY.clear_time_series!(sys)
+    return sys
+end
+
 # The operations rows of the case facts (the Python side's `generator_ops`,
 # one per mpc.gen row in file order), keyed by the name PowerSystems gives the
-# generator of each row: gen-<row of mpc.gen>, from the row's own `row` field
+# generator of each row: its own `name` for a case built from a document, and otherwise
+# gen-<row of mpc.gen>, from the row's own `row` field
 # or, for a row without one, its place in the list. A row whose name no
 # component of the system has is left out.
 function _ops_by_name(sys, ops)
     out = Dict{String, Any}()
     ops === nothing && return out
     for (i, row) in enumerate(ops)
-        number = get(row, "row", nothing)
-        number = number === nothing ? i : Int(number)
-        name = "gen-$(number)"
+        name = get(row, "name", nothing)
+        if name === nothing
+            number = get(row, "row", nothing)
+            name = "gen-$(number === nothing ? i : Int(number))"
+        end
         PSY.get_component(PSY.ThermalStandard, sys, name) === nothing && continue
         out[name] = row
     end
@@ -578,6 +603,33 @@ function _shunts_as_loads!(sys)
     return names
 end
 
+# Make every load of parts of a copy one of a power, which is all the AC model of
+# PowerSimulations has for a load. Each draws what its parts add up to at 1 pu, and the answer
+# is the names of the ones whose power would go with the voltage.
+function _loads_as_power!(sys)
+    base_mva = PSY.get_base_power(sys)
+    fell = String[]
+    PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
+        for l in collect(PSY.get_components(PSY.StandardLoad, sys))
+            moving = (
+                PSY.get_impedance_active_power(l), PSY.get_impedance_reactive_power(l),
+                PSY.get_current_active_power(l), PSY.get_current_reactive_power(l),
+            )
+            p = PSY.get_constant_active_power(l) + moving[1] + moving[3]
+            q = PSY.get_constant_reactive_power(l) + moving[2] + moving[4]
+            PSY.get_available(l) && any(!iszero, moving) && push!(fell, PSY.get_name(l))
+            made = PSY.PowerLoad(;
+                name = PSY.get_name(l), available = PSY.get_available(l), bus = PSY.get_bus(l),
+                active_power = p, reactive_power = q, base_power = base_mva,
+                max_active_power = p, max_reactive_power = q,
+            )
+            PSY.remove_component!(sys, l)
+            PSY.add_component!(sys, made)
+        end
+    end
+    return sort!(fell)
+end
+
 # Whether the dc model's admittance of a branch, x / (r^2 + x^2) with no ratio, is another
 # than that of a DC power flow, 1 / (x * ratio), for any branch in service.
 _own_susceptance(sys) = any(
@@ -689,21 +741,19 @@ function _dispatch_json(
     duals::Bool,
     voltage_limits_json::Union{Nothing, AbstractString},
 )::String
-    sys = deepcopy(s.sys)
+    sys = _copy_without_series(s)
     voltage_limits_json === nothing || _set_voltage_limits!(sys, voltage_limits_json)
     network = _with_shifters(sys, network)
     added = _network_as_modelled!(sys, network)
     shunt_loads = network == PSI.ACPPowerModel ? Set{String}() : _shunts_as_loads!(sys)
+    of_voltage = network == PSI.ACPPowerModel ? _loads_as_power!(sys) : String[]
     base_mva = PSY.get_base_power(sys)
     costs = _costs_by_name(sys)
 
     # Refuse a case without cost data: the check the probe's output supports
     # (a MATPOWER case without gencost gives generators with zero or missing
     # cost).
-    has_cost = any(
-        g -> _cost_coefficients(g) !== nothing,
-        PSY.get_components(PSY.ThermalStandard, sys),
-    )
+    has_cost = any(!isnothing, values(costs))
     has_cost || throw(ErrorException(NO_COST_DATA))
 
     # The one-step forecast every load needs, on the copy (the probe's
@@ -775,6 +825,13 @@ function _dispatch_json(
         (l, t) in logger.records
     ]
 
+    if !isempty(of_voltage)
+        push!(notes, Dict{String, Any}(
+            "level" => "warning",
+            "text" => "PowerSimulations has no load whose power goes with the voltage, so these " *
+                      "draw their power at 1 pu whatever the voltage is: " * join(of_voltage, ", "),
+        ))
+    end
     if network == PSI.DCPPowerModel && _own_susceptance(sys)
         push!(notes, Dict{String, Any}(
             "level" => "info",
@@ -829,8 +886,8 @@ function _dispatch_json(
     for row in generators
         coefficients = get(costs, row.name, nothing)
         coefficients === nothing && continue
-        a, b, c0 = coefficients
-        objective_check_per_h += a * row.p_mw^2 + b * row.p_mw + c0
+        c0 = _constant_term(coefficients)
+        objective_check_per_h += _energy_cost(coefficients, row.p_mw) + c0
         fixed_per_h += c0
     end
 
@@ -904,6 +961,7 @@ function _dispatch_json(
     PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
         for T in (PSY.PowerLoad, PSY.StandardLoad)
             for l in PSY.get_components(T, sys)
+                PSY.get_available(l) || continue
                 p_mw = PSY.get_max_active_power(l) * base_mva
                 if PSY.get_name(l) in shunt_loads
                     total_shunt_mw += p_mw
@@ -1107,7 +1165,7 @@ function _uc_json(
     curves_json::AbstractString,
     before_json::AbstractString,
 )::String
-    sys = deepcopy(s.sys)
+    sys = _copy_without_series(s)
     _network_as_modelled!(sys, network)
     base_mva = PSY.get_base_power(sys)
     costs = _costs_by_name(sys)
@@ -1285,6 +1343,7 @@ function _uc_json(
     PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
         for T in (PSY.PowerLoad, PSY.StandardLoad)
             for l in PSY.get_components(T, sys)
+                PSY.get_available(l) || continue
                 base_load_mw += PSY.get_max_active_power(l) * base_mva
             end
         end
@@ -1474,7 +1533,7 @@ function _sim_json(
     curves_json::AbstractString,
     before_json::AbstractString,
 )::String
-    sys = deepcopy(s.sys)
+    sys = _copy_without_series(s)
     _network_as_modelled!(sys, network)
     base_mva = PSY.get_base_power(sys)
     costs = _costs_by_name(sys)
@@ -1625,6 +1684,7 @@ function _sim_json(
     PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
         for T in (PSY.PowerLoad, PSY.StandardLoad)
             for l in PSY.get_components(T, sys)
+                PSY.get_available(l) || continue
                 base_load_mw += PSY.get_max_active_power(l) * base_mva
             end
         end
