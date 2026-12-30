@@ -74,11 +74,13 @@ def sequence_matrices(
         tap = unit.get("tap") or 1.0
         # The charging of a transformer is no path to earth for the zero sequence.
         own = 1j * (unit.get("b_pu") or 0.0) / scale / 2.0 if charging else 0.0
-        for matrix in (y1, y2):
+        # A phase shift turns the negative sequence the other way, and the zero one not at all.
+        turn = np.exp(1j * math.radians(unit.get("shift_deg") or 0.0))
+        for matrix, ratio in ((y1, tap * turn), (y2, tap * np.conj(turn))):
             matrix[i, i] += (series + own) / tap**2
             matrix[j, j] += series + own
-            matrix[i, j] -= series / tap
-            matrix[j, i] -= series / tap
+            matrix[i, j] -= series / np.conj(ratio)
+            matrix[j, i] -= series / ratio
         series /= options["transformer_x0_x1"]
         connection = options["transformer_connection"]
         if connection in ("YNyn", "YNd"):

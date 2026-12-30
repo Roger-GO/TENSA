@@ -11,6 +11,7 @@ from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import Answer
 from tensa.engines.veragrid.sequence import no_fault_current
 from tensa.engines.veragrid.static import _positions, solve_faults
+from tensa.engines.zero_sequence import POWER_FLOW_FAULT
 
 # By the names of the study: VeraGrid's names of the IEC 60255 curves.
 _CURVES = {"standard": "IECStandard", "very": "IECVery", "extremely": "IECExtreme"}
@@ -20,6 +21,7 @@ _METHOD = (
     "inverse-time curves turn a current into the time a relay takes."
 )
 _NOTES = (
+    POWER_FLOW_FAULT,
     "The current of a relay is the one of the first moments of the fault, the load current "
     "before it included, and is taken to last until the relay trips.",
     "The relays are not directional, and no breaker opens before another relay trips.",

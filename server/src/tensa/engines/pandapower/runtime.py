@@ -33,6 +33,7 @@ from tensa.engines.pandapower.network import BuiltNetwork, build_network
 from tensa.engines.pandapower.opf import OptimalPowerFlow
 from tensa.engines.pandapower.state import PandapowerState
 from tensa.engines.routines import run_routine
+from tensa.engines.zero_sequence import IEC_60909_FAULT
 
 _SHORT_CIRCUIT_METHOD = "IEC 60909 initial symmetrical current, voltage factor c"
 
@@ -282,7 +283,7 @@ def _handle_run_short_circuit(state: PandapowerState, args: dict[str, Any]) -> A
         "method": _SHORT_CIRCUIT_METHOD,
         "prefault": "IEC 60909 equivalent voltage source; no pre-fault load flow",
         "buses": rows,
-        "notes": built.notes,
+        "notes": [*built.notes, IEC_60909_FAULT],
     }
     state.last_run = payload
     return payload

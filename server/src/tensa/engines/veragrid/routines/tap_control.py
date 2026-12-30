@@ -8,7 +8,7 @@ from typing import Any
 from tensa.engines.routines import Answer
 from tensa.engines.tap_steps import hold_voltages, read_controls
 from tensa.engines.veragrid.repeated import RepeatedPowerFlow, Solved
-from tensa.engines.veragrid.static import _case_angles
+from tensa.engines.veragrid.static import case_angles
 
 _METHOD = (
     "VeraGrid's Newton power flow, solved again after every whole step of the taps, which "
@@ -46,7 +46,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     answer = hold_voltages(taps, controls, _METHOD)
     answer.notes = [*state.notes, *network.notes()]
     if answer.converged and taps.solved is not None:
-        angles = _case_angles(grid, document, taps.solved.voltage)
+        angles = case_angles(grid, document, taps.solved.voltage)
         answer.tables["buses"] = [
             {
                 "key": key,

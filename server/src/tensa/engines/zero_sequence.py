@@ -15,6 +15,18 @@ from tensa.engines.case_doc import CaseDocument, GeneratorRecord
 #: The impedance of that path, per unit on the system base. A current through it is nothing.
 OPEN_PU = 1.0e9
 
+#: What a fault by each of the two methods leaves out, for whoever reads both answers.
+IEC_60909_FAULT = (
+    "These are the currents of IEC 60909: a voltage factor behind corrected impedances, whatever "
+    "the power flow. An engine that puts the fault on the voltages of the power flow gives other "
+    "currents, most often lower ones."
+)
+POWER_FLOW_FAULT = (
+    "The fault is put on the voltages of the power flow, without the voltage factor and the "
+    "corrected impedances of IEC 60909. An engine that follows the standard gives other currents, "
+    "most often higher ones."
+)
+
 
 def has_reactance(unit: GeneratorRecord) -> bool:
     """Whether the case has the impedance behind which a machine feeds a fault or an unbalance.
@@ -92,4 +104,7 @@ def unearthed_parts(document: CaseDocument, transformer_connection: str) -> list
     return list(parts.values())
 
 
-__all__ = ["OPEN_PU", "has_reactance", "named", "open_sequences", "unearthed_parts", "without_reactance"]
+__all__ = [
+    "IEC_60909_FAULT", "OPEN_PU", "POWER_FLOW_FAULT", "has_reactance", "named", "open_sequences",
+    "unearthed_parts", "without_reactance",
+]

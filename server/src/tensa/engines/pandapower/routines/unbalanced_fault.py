@@ -15,7 +15,12 @@ from typing import Any
 from tensa.core.errors import ElementValidationError
 from tensa.engines.pandapower.network import BuiltNetwork, build_network
 from tensa.engines.routines import Answer
-from tensa.engines.zero_sequence import OPEN_PU, unearthed_parts
+from tensa.engines.zero_sequence import (
+    IEC_60909_FAULT,
+    OPEN_PU,
+    POWER_FLOW_FAULT,
+    unearthed_parts,
+)
 
 # IEC 60909-0, table 1: the voltage factor of the largest and the smallest current. The
 # smallest is lower below 1 kV, with the tolerance of 10 % that pandapower takes as well.
@@ -300,6 +305,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     )
     network = _fault_network(built, options)
     notes = list(dict.fromkeys([*built.notes, *network.notes]))
+    notes.append(POWER_FLOW_FAULT if method == "power_flow" else IEC_60909_FAULT)
     if method == "power_flow":
         if not _prefault(built, network):
             return Answer(

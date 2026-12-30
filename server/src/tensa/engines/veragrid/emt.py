@@ -20,12 +20,14 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
+import numpy as np
+
 from tensa.core.errors import AndesAppError, ElementValidationError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.veragrid.keymap import KeyMap
-from tensa.engines.veragrid.sequence import set_branches, set_machines
-from tensa.engines.veragrid.static import newton_options
-from tensa.engines.zero_sequence import OPEN_PU, unearthed_parts, without_reactance
+from tensa.engines.veragrid.sequence import set_branches, set_machines, weak_earth, weak_earth_note
+from tensa.engines.veragrid.static import case_angles, newton_options
+from tensa.engines.zero_sequence import without_reactance
 
 PEAK = math.sqrt(2.0)
 
@@ -219,37 +221,6 @@ def _taps(transformer: Any) -> tuple[float, float]:
     """The voltage ratios at the two ends, off-nominal tap and rated voltages together."""
     virtual_f, virtual_t = transformer.get_virtual_taps()
     return float(transformer.tap_module) * float(virtual_f), float(virtual_t)
-
-
-def _weak_earth(
-    grid: Any, keys: KeyMap, document: CaseDocument, connection: str
-) -> list[str]:
-    """Give a part of the network whose voltage to ground nothing sets a path to ground.
-
-    A delta or an ungrounded star passes no zero sequence. Where they cut off a part with
-    no machine, load, shunt or charged line, the voltage its three phases have to ground
-    together is free and the equations have no single solution. The path is so weak that it
-    carries nothing.
-    """
-    import VeraGridEngine as vg
-
-    grounded = {id(d.bus) for d in keys.loads.values() if any((d.P, d.Q, d.Ir, d.Ii, d.G, d.B))}
-    grounded |= {id(d.bus) for d in grid.get_shunts() if d.G or d.B}
-    grounded |= {id(d.bus_from) for d in grid.lines if d.B0 > 0.0}
-    names = {bus.number: bus.key for bus in document.buses}
-    floating: list[str] = []
-    for part in unearthed_parts(document, connection):
-        buses = [names[number] for number in part if names[number] in keys.buses]
-        if buses and not any(id(keys.buses[key]) in grounded for key in buses):
-            path = vg.Shunt(name=f"tensa_earth_{buses[0]}", G=float(grid.Sbase) / OPEN_PU)
-            grid.add_shunt(keys.buses[buses[0]], path)
-            floating.extend(buses)
-    if not floating:
-        return []
-    return [
-        f"Nothing but a path of {OPEN_PU:g} pu, which carries no current, holds the three phases "
-        f"of these buses to ground together: {_named(floating)}."
-    ]
 
 
 def transformer_block(
@@ -455,7 +426,9 @@ def build_emt_case(state: Any, options: dict[str, Any], fault_bus: str | None = 
     _sequence_data(grid, keys, document, options)
     _charging_to_shunts(grid, keys)
     feeding = _split_feeding_devices(grid, keys)
-    notes += _weak_earth(grid, keys, document, str(options["transformer_connection"]))
+    notes += weak_earth_note(
+        weak_earth(grid, keys, document, str(options["transformer_connection"]))
+    )
     fault = None
     if fault_bus is not None:
         if fault_bus not in keys.buses:
@@ -469,6 +442,10 @@ def build_emt_case(state: Any, options: dict[str, Any], fault_bus: str | None = 
         raise NoPowerFlowError(
             "VeraGrid's power flow did not converge, so the waveforms have nothing to start from"
         )
+    # Where on the wave a fault falls depends on the angle the case gives its reference bus.
+    solved.voltage = np.abs(solved.voltage) * np.exp(
+        1j * np.asarray(case_angles(grid, document, solved.voltage))
+    )
     _attach_sources(grid, feeding, solved)
     if fault is not None:
         _earth_fault_point(grid, fault)

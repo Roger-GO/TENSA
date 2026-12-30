@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 from typing import Any
 
@@ -69,6 +70,34 @@ def test_voltages_are_those_of_an_independent_solution(state: Any, connection: s
         assert row["unbalance_pct"] == pytest.approx(100 * abs(negative / positive), abs=1e-5)
     assert answer["summary"]["max_unbalance_pct"] == max(r["unbalance_pct"] for r in rows.values())
     assert answer["summary"]["max_unbalance_pct"] > 1.0
+
+
+@pytest.mark.parametrize("connection", ["YNyn", "Dyn"])
+@pytest.mark.parametrize("engine", ["veragrid", "pandapower"])
+def test_a_phase_shift_turns_each_sequence_its_own_way(
+    tmp_path: Path, engine: str, connection: str
+) -> None:
+    """The negative sequence back and the zero sequence not at all, which moves the phases."""
+    pytest.importorskip("pandapower")
+    document = _document()
+    document["transformers"][0].update(b_pu=0.0, shift_deg=25.0)
+    options = {**SEQUENCE, "transformer_connection": connection}
+    shares = {"load:31-1": (0.5, 0.3, 0.2)}
+    expected = phase_voltages(document, options, shares)
+    unturned = copy.deepcopy(document)
+    unturned["transformers"][0]["shift_deg"] = 0.0
+    moved = phase_voltages(unturned, options, shares)
+    assert max(float(abs(abs(expected[n]) - abs(moved[n])).max()) for n in expected) > 1e-3
+    answer = _run(
+        loaded_state(engine, document_exchange(tmp_path, document)), engine,
+        transformer_connection=connection,
+    )
+    assert answer["converged"], answer["status"]
+    rows = {row["key"]: row for row in answer["tables"]["buses"]}
+    for number, phases in expected.items():
+        row = rows[f"bus:{number}"]
+        got = [row["va_pu"], row["vb_pu"], row["vc_pu"]]
+        assert got == pytest.approx(list(abs(phases)), abs=2e-6), number
 
 
 @pytest.mark.parametrize("without", [None, 1, 2], ids=["all", "second", "far"])

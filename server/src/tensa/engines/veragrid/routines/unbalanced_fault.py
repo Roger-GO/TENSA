@@ -17,7 +17,7 @@ from tensa.engines.veragrid.sequence import (
     set_machines,
 )
 from tensa.engines.veragrid.static import newton_options
-from tensa.engines.zero_sequence import OPEN_PU, unearthed_parts
+from tensa.engines.zero_sequence import OPEN_PU, POWER_FLOW_FAULT, unearthed_parts
 
 _METHOD = (
     "VeraGrid joins the positive, negative and zero-sequence networks at the fault, on the "
@@ -76,6 +76,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     grid, keys = state.fresh_grid()
     notes = [
         *state.notes,
+        POWER_FLOW_FAULT,
         "VeraGrid leaves the loads out of the impedances, and the shunts out of those of the "
         "negative and the zero sequence.",
         "A machine has its source resistance in all three sequences.",
