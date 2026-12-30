@@ -44,7 +44,7 @@ GET /engines                               → {"engines": [...]}  (every engine
                                              available, unavailable_reason, versions, formats read/write, routines, ops,
                                              editing; no session needed)
 2. POST /sessions/{id}/case                {"primary_path": "ieee14_full.xlsx"}  primary_path is RELATIVE to the server's --workspace dir (put a file there with POST /workspace/files; a fresh workspace already holds ieee14_full.xlsx, kundur_full.xlsx, wscc9.xlsx, ieee39_full.xlsx and npcc.xlsx; GET /examples lists more); formats: xlsx raw dyr json m; optional "addfiles": ["...dyr"]; optional "on_unsupported": "refuse" | "drop" (Sienna only, ignored by ANDES)
-3. (pre-setup only) POST /sessions/{id}/disturbances  (add faults/toggles/alters BEFORE running anything)
+3. POST /sessions/{id}/disturbances        faults, toggles and alters for the next run; DELETE takes them all off
 4. POST /sessions/{id}/pflow               → converged flag + bus voltages; or POST /sessions/{id}/tds {"tf": 5.0} for time-domain (batch, synchronous)
                                              pflow also returns, per line, P/Q at both ends, the loss and the loading in % of rate_a (null when unrated),
                                              per generator, its Q limits in MVAr, and a "summary" (generation, load, shunts, losses, slack output)
@@ -59,7 +59,8 @@ GET /engines                               → {"engines": [...]}  (every engine
                                              max_iterations, flat_start true, or a looser tolerance.
 5. GET  /sessions/{id}/operating-point     → PflowResult: bus_voltages/bus_angles dicts (keyed by bus idx),
                                              line_flows, generator_outputs, load_consumption
-6. POST /sessions/{id}/reload              → back to pre-setup state (required to add MORE disturbances after a run)
+6. POST /sessions/{id}/reload              → back to the case as its file has it, without the edits and the disturbances; ?keep_edits=true keeps
+                                             the edits. Never needed before a change; needed before a TDS that is to start again from t=0
 7. DELETE /sessions/{id}                   → cleanup
 
 ## One analysis, one engine or several
@@ -114,9 +115,11 @@ TENSA translates the case, so there is nothing to open again.
    POST /sessions/{id}/export              {"format": "psse"|"matpower"|"pandapower"|"veragrid"|"xlsx"|"andes-json"|"tensa-case",
                                              "filename": "out", "overwrite": false} → {"files": [...], "notes": [...]}
 
-Key state rule: a session is "pre-setup" after case load / reload, and "setup" after the
-first PF/TDS run. Disturbances and topology edits (add/edit/delete elements) are
-REJECTED with 409 once setup has happened: the error's "recovery" field tells you to reload.
+The case can be changed at any time, before a run and after one: edits, new elements,
+deletes, undo and disturbances all act in the next run, which is of the case as it then stands
+with every edit and disturbance made before. The topology's "state" is "committed" while the
+results of the last run are those of the case as it stands, and "pre-setup" after a change.
+EIG, CPF and SE solve the power flow themselves when it is not solved.
 
 ## Errors
 
@@ -218,7 +221,7 @@ TDS:             POST /sessions/{id}/tds  (batch; body: tf, optional h, integrat
                  their values at every step come back under "traces" ({t, variables:[{name, values}], truncated}):
                  one row per step ANDES solved, at the time it solved it, the last at tf when the run reached it.
                  GET /sessions/{id}/dae-variables[?q=&kind=&model=&limit=&offset=]  (the names a run can record: q is
-                 words that must all appear, kind x=state or y=algebraic; needs no run, does not close the case to disturbances)
+                 words that must all appear, kind x=state or y=algebraic; needs no run)
                  controllers: frequency loops the run closes on batteries and other distributed generation devices
                  (ESD1, PVD1, EV1, EV2). Parameters only, no code. Each is {"type":"droop","model":"ESD1","idx":1,
                  "gain":MW per Hz,"deadband":Hz,"p_max":MW} or {"type":"ffr","model":"ESD1","idx":1,"power":MW,
@@ -237,13 +240,11 @@ TDS:             POST /sessions/{id}/tds  (batch; body: tf, optional h, integrat
                  nan_residuals, clamped [{model, idx, var, limit_name, limit_val, unconstr}] and residuals [{name,
                  mismatch (null for NaN), equation}], both listed whether or not the test ran, each capped at 500 rows
                  with diagnostics_truncated. A failed test is 200 with test_ok false, and ANDES's tables are in the
-                 messages. Runs setup and the power flow first, so like a first run it closes the case to disturbances
-                 and edits until a reload; the next POST /tds carries on from it, with the integrator it names (qndf
+                 messages. Runs setup and the power flow first; the next POST /tds carries on from it, with the integrator it names (qndf
                  included): with a fixed step the same steps as a run from scratch (trap_adapt and qndf choose other
                  steps before the first event), its traces starting at the first step rather than at 0 s, and
                  converged false when test_ok was false.
-                 422 on a case with no dynamic models, a power flow that does not converge, or a System already
-                 initialised by this route, a run or an eigenvalue analysis: POST /sessions/{id}/reload first)
+                 422 on a case with no dynamic models or a power flow that does not converge)
                  POST /sessions/{id}/abort  (cooperative abort of a running TDS)
 Results:         POST /results/convert  (no session; body {"kind": "pflow"|"tds"|"eig", "engine", "result", optional
                  "versions", "study", "keys", "status"} -> {"document", "skipped", "notes"}: the engine's own result
@@ -316,10 +317,6 @@ Messages:        GET /sessions/{id}/messages[?after=&level=&limit=] · DELETE /s
                  a message that repeats the newest one is kept once, its repeat count growing; it is then numbered again, so reading on by after returns it with the larger count;
                  paths of the server are not in the text (the workspace is written relative to itself, the home directory as ~, any other absolute path as <path>);
                  pass next_after back as after to read on; a read does not wait for a run in progress)
-Clone editing:   POST /sessions/{id}/case/clone (start copy-on-write edit)
-                 PUT /sessions/{id}/case/clone/params/{model}/{idx}/{param} (edit one param)
-                 POST .../case/clone/undo · .../case/clone/redo · .../case/clone/reset · .../case/clone/save-as
-                 GET .../case/clone/diff/{model}/{idx}
 Eigenanalysis:   POST /sessions/{id}/eig (optional body {"load_model": "impedance" | "power" | "as-case"}:
                  how loads behave in the analysis; a Sienna session takes all three, default impedance, and its
                  result echoes "load_model" and carries "notes" with the PSID small-signal validation note; an
@@ -402,8 +399,8 @@ Workspace:       GET /workspace/files · GET/PUT /workspace/layout?case_path=<re
                  a device position and a unit carry "bus" and a route "bus1"/"bus2", and are used only for an
                  element on those buses; a version 1 document is accepted and upgraded. Cap 2 MiB, on the request body and on
                  the layout as the server stores it: compact JSON with every field written out, so a field left
-                 to its default still counts; 413 over it. POST /sessions/{id}/save and
-                 .../case/clone/save-as copy the open case's layout to the new name)
+                 to its default still counts; 413 over it. POST /sessions/{id}/save copies
+                 the open case's layout to the new name)
                  POST /workspace/files?name=<file>[&overwrite=true]  (adds a case file; the body IS the file's bytes
                  as in curl --data-binary @ieee14.raw ..., not multipart, which answers 415; 32 MiB; xlsx raw dyr json m;
                  409 if the name exists and overwrite is not true; a <case>.layout.json name is refused, PUT /workspace/layout writes those)

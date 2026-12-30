@@ -67,14 +67,6 @@ It answers `{"status": "ok", ...}` with the TENSA and ANDES versions, the number
 
 ANDES turns its model equations into Python code the first time it needs them, and the first case you load waits for that. Measured on a workstation, the first load took 10 seconds and a load with the code in place took 2. A slower machine takes longer. `tensa warm-cache` does it ahead of time, and `tensa serve` does it in the background when the code is missing or stale, which it also is after an upgrade of ANDES. Later cases load in a moment.
 
-### A run says the case is locked, or the Add buttons are greyed out
-
-A power flow or a time-domain run builds the system, and ANDES takes no structural change after that. Press **Reset run** in the **Project** tab, in the bar of a table, in the top bar after a time-domain run, or beside any note that says a run has fixed the system. It reloads the case from its file and keeps the results of the run, in the Results bar and the run history. The edits you made since opening the case are not in the file, so save the system first if you want to keep them; the note says so when there are any. [Concepts](concepts.md#setup-and-the-reload-rule) has the details. In the API this is the 409 you get from `POST .../disturbances`, and `POST .../reload` is the way back.
-
-### The power flow does not run after an eigenvalue analysis
-
-An eigenvalue run initialises the dynamic state, and a power flow cannot start from there. Pick **Power flow** in the **Analysis** tab and press **Reload case**, which is then beside **Run PF**, and run the power flow. The reload reads the case from its file again, so save the system first if you have added, changed or deleted elements; the notice in the **Eigenvalues** tab says whether you have.
-
 ### The power flow does not converge
 
 The **Power flow** tab of the Results bar offers adjusted retries. By hand, raise the iteration limit, start from a flat voltage profile, or loosen the tolerance, all in the setup of **Power flow** in the **Analysis** tab. A case whose starting point is far from the solution often converges from a flat start. The **Messages** tab of the Results bar says what the engine saw.

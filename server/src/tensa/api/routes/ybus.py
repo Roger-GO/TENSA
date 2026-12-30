@@ -42,8 +42,7 @@ def _manager(request: Request) -> SessionManager:
         422: {
             "model": ProblemDetails,
             "description": (
-                "ANDES setup() failed before the matrix could be built (recovery "
-                "reload-case: POST /api/sessions/{id}/reload), or the matrix has "
+                "ANDES setup() failed before the matrix could be built, or the matrix has "
                 f"more than {MAX_YBUS_ENTRIES} nonzero entries, the most one "
                 "answer carries."
             ),
@@ -60,10 +59,8 @@ async def get_bus_admittance_matrix(
     column. It reflects the status of each device at the time of the call.
 
     ANDES builds the matrix only on a System that is set up, so the wrapper
-    sets it up first when it is not, as the connectivity check does; after
-    that no disturbance can be added until the case is reloaded. No power
-    flow is needed. A ``SetupFailedError`` answers 422 with its reload hint and
-    the ``reload-case`` recovery.
+    sets it up first when it is not, as the connectivity check does. No power
+    flow is needed. A ``SetupFailedError`` answers 422.
     """
     mgr = _manager(request)
     try:

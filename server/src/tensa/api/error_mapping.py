@@ -83,7 +83,6 @@ _ERROR_CLASS_BY_NAME[AndesAppError.__name__] = AndesAppError
 # so ``recovery_for`` can read the right ``recovery_kind``.
 _WIRE_CATEGORY_ALIASES: dict[str, str] = {
     "no-case-loaded": "NoCaseLoadedError",
-    "disturbance-commit": "DisturbanceCommitError",
 }
 
 
@@ -98,7 +97,6 @@ _WIRE_CATEGORY_ALIASES: dict[str, str] = {
 WORKER_ERROR_HTTP_MAP: dict[str, int] = {
     # --- 409 Conflict (pre-condition / lifecycle) ---
     "no-case-loaded": status.HTTP_409_CONFLICT,
-    "disturbance-commit": status.HTTP_409_CONFLICT,
     "SystemAlreadyLoadedError": status.HTTP_409_CONFLICT,
     "EigPrerequisiteError": status.HTTP_409_CONFLICT,
     "CpfPrerequisiteError": status.HTTP_409_CONFLICT,
@@ -118,7 +116,6 @@ WORKER_ERROR_HTTP_MAP: dict[str, int] = {
     "SetupFailedError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "TdsRequestError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "PflowRequestError": status.HTTP_422_UNPROCESSABLE_CONTENT,
-    "EigDirtyDaeError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "EigComputationError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "CpfRequestError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "CpfDivergedError": status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -132,7 +129,6 @@ WORKER_ERROR_HTTP_MAP: dict[str, int] = {
     "YbusTooLargeError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "ModelDocUnavailableError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "ElementHasDependentsError": status.HTTP_422_UNPROCESSABLE_CONTENT,
-    "CloneEditError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "DisturbanceValidationError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "SiennaError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "CaseLoadError": status.HTTP_422_UNPROCESSABLE_CONTENT,

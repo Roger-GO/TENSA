@@ -128,15 +128,15 @@ def test_a_case_with_no_dynamic_models_is_refused() -> None:
     assert not w._require_loaded().TDS.initialized  # noqa: SLF001
 
 
-def test_a_second_init_is_refused_and_so_is_an_init_after_a_run() -> None:
+def test_a_second_init_and_one_after_a_run_start_from_the_case_again() -> None:
     w = _kundur()
-    w.init_tds()
-    with pytest.raises(SetupFailedError, match="already initialised"):
-        w.init_tds()
+    first = w.init_tds()
     ran = _kundur()
     ran.run_tds(tf=0.1)
-    with pytest.raises(SetupFailedError, match="already initialised"):
-        ran.init_tds()
+    for again in (w.init_tds(), ran.init_tds()):
+        assert (again.test_ok, again.n_states) == (first.test_ok, first.n_states)
+        assert again.max_residual == pytest.approx(first.max_residual, abs=1e-9)
+    assert float(ran._require_loaded().dae.t) == 0.0  # noqa: SLF001
 
 
 def test_a_failed_initialisation_names_the_clamp_and_the_residual() -> None:
@@ -285,14 +285,8 @@ async def test_route_on_a_healthy_case_and_the_state_it_leaves(
     assert body["residuals"] == []
     assert body["diagnostics_truncated"] is False
 
-    # The case is set up: closed to disturbances and edits until a reload.
     topology = (await client.get(f"/api/sessions/{sid}/topology")).json()
     assert topology["state"] == "committed"
-    added = await client.post(
-        f"/api/sessions/{sid}/disturbances",
-        json={"disturbances": [{"kind": "fault", "bus_idx": 5, "tf": 1.0, "tc": 1.1}]},
-    )
-    assert added.status_code == 409, added.text
 
     # A run carries on from the initialisation.
     run = await client.post(f"/api/sessions/{sid}/tds", json={"tf": 0.2})
@@ -300,11 +294,12 @@ async def test_route_on_a_healthy_case_and_the_state_it_leaves(
     assert run.json()["converged"] is True
     assert run.json()["final_t"] == pytest.approx(0.2)
 
-    # After a reload the case can be initialised again.
-    reloaded = await client.post(f"/api/sessions/{sid}/reload")
-    assert reloaded.status_code == 200, reloaded.text
-    again = await client.post(f"/api/sessions/{sid}/tds/init", json={"test_init": True})
-    assert again.status_code == 200, again.text
+    # It can be initialised again, before a run and after one, and says the same.
+    for _ in range(2):
+        again = await client.post(f"/api/sessions/{sid}/tds/init", json={"test_init": True})
+        assert again.status_code == 200, again.text
+        assert again.json()["n_states"] == body["n_states"]
+        assert again.json()["test_ok"] is True
 
 
 async def test_route_a_run_after_init_records_the_steps_of_a_fresh_run(
@@ -400,17 +395,6 @@ async def test_route_with_the_test_off(client: httpx.AsyncClient) -> None:
     assert any(t.endswith("initialisation test not run") for t in texts)
 
 
-async def test_route_a_second_init_is_422_and_names_the_reload(
-    client: httpx.AsyncClient,
-) -> None:
-    sid = await _session(client, "kundur_full.xlsx")
-    first = await client.post(f"/api/sessions/{sid}/tds/init")
-    assert first.status_code == 200, first.text
-    second = await client.post(f"/api/sessions/{sid}/tds/init")
-    assert second.status_code == 422, second.text
-    problem = second.json()
-    assert "already initialised" in problem["detail"]
-    assert "/reload" in problem["detail"]
 
 
 async def test_route_refuses_a_case_without_dynamic_models(

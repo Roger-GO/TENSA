@@ -218,51 +218,6 @@ async def test_a_reload_on_a_loaded_case_undoes_everything_before_it(
     assert "101" in {str(b["idx"]) for b in topology["buses"]}
 
 
-async def test_clone_edits_replay_to_the_same_clone_state(client: httpx.AsyncClient) -> None:
-    def edit(value: float) -> Step:
-        return ("PUT", "/case/clone/params/TGOV1/1/T1", {"value": value})
-
-    steps: list[Step] = [
-        _load("kundur_full.xlsx"),
-        ("POST", "/case/clone", {}),
-        edit(0.6),
-        edit(0.7),
-        ("POST", "/case/clone/undo", {}),
-    ]
-    original = await _new_session(client)
-    original_bodies = await _send(client, original, steps)
-    fresh = await _new_session(client)
-    fresh_bodies = await _send(client, fresh, steps)
-
-    for key in ("new_value", "undo_depth", "redo_depth"):
-        assert fresh_bodies[-1][key] == original_bodies[-1][key]
-    assert (fresh_bodies[-1]["undo_depth"], fresh_bodies[-1]["redo_depth"]) == (1, 1)
-
-    diff = "/case/clone/diff/TGOV1/1"
-    got = (await client.get(f"/api/sessions/{fresh}{diff}")).json()
-    want = (await client.get(f"/api/sessions/{original}{diff}")).json()
-    assert got == want
-    assert await _topology(client, fresh) == await _topology(client, original)
-
-
-async def test_a_clone_reset_on_a_loaded_case_undoes_everything_before_it(
-    client: httpx.AsyncClient,
-) -> None:
-    """Why the journal may drop the entries before a clone reset."""
-    with_reset: list[Step] = [
-        _load("kundur_full.xlsx"),
-        _bus("100", 230.0),
-        ("POST", "/case/clone", {}),
-        ("PUT", "/case/clone/params/TGOV1/1/T1", {"value": 0.6}),
-        ("POST", "/case/clone/reset", {}),
-    ]
-    pristine: list[Step] = [_load("kundur_full.xlsx")]
-
-    topology = await _replays_to_the_same_topology(client, with_reset, pristine)
-
-    assert "100" not in {str(b["idx"]) for b in topology["buses"]}
-
-
 def _save_over(path: str) -> Step:
     fmt = path.rsplit(".", 1)[1]
     return ("POST", "/save", {"filename": path, "format": fmt, "overwrite": True})

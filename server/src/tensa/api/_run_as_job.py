@@ -106,7 +106,7 @@ def busy_with_another(
     A route registers its job, and marks it running, before it asks for the
     session. When the session turns out to be held, the session's gate names
     the newest job in flight as the one in the way, and that is the job of the
-    request it is refusing: "busy with clone-edit (job
+    request it is refusing: "busy with element-edit (job
     <the refused request's own id>)", with a recovery that waits for a job that
     has already failed. The refusal is rebuilt here around the newest job in
     flight that is not the caller's, or around none when what holds the session

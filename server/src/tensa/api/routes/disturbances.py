@@ -1,10 +1,9 @@
 """Disturbance management endpoints.
 
 - ``POST /sessions/{id}/disturbances`` accepts a list of FaultSpec /
-  ToggleSpec / AlterSpec, all gated by pre-setup state. ANDES rejects
-  post-setup ``add()`` calls regardless of model type, so this endpoint
-  returns 409 with guidance to call ``/reload`` once the System has been
-  committed.
+  ToggleSpec / AlterSpec, which act in the next run. After a run the ones
+  sent before are still there, so what the next run has is what the list says.
+- ``DELETE /sessions/{id}/disturbances`` takes all of them off.
 - ``GET /sessions/{id}/disturbances`` returns the substrate's
   ``_disturbance_log`` (every spec successfully accepted since the most
   recent ``load_case`` / ``reload_case`` / ``clear_disturbances``). The
@@ -15,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from tensa.api._run_as_job import _run_as_job
@@ -67,36 +66,17 @@ def _manager(request: Request) -> SessionManager:
     return mgr
 
 
-def _to_http_error(exc: WorkerError) -> HTTPException:
-    """Route-local adapter over the shared ``map_worker_error`` (Unit 4b).
-
-    The shared mapper owns the canonical category→status table (``no-case-loaded``
-    → 409, ``disturbance-commit`` → 409, ``DisturbanceValidationError`` /
-    ``CaseLoadError`` → 422), recovery, and the body shape. This route only appends
-    the documented "reload to pre-setup state" hint to ``disturbance-commit``.
-    """
-    if exc.category == "disturbance-commit":
-        exc.detail = (
-            f"{exc.detail} — call POST /api/sessions/{{id}}/reload to return "
-            "to pre-setup state."
-        )
-    return map_worker_error(exc)
-
-
 @router.post(
     "/sessions/{session_id}/disturbances",
     openapi_extra={"x-tensa-gui-location": "disturbance-panel"},
     operation_id="addDisturbances",
-    summary="Register one or more disturbances on a pre-setup session.",
+    summary="Register one or more disturbances on a session.",
     response_model=AddDisturbancesResponse,
     responses={
         404: {"model": ProblemDetails, "description": "Session not found or already closed."},
         409: {
             "model": ProblemDetails,
-            "description": (
-                "Session has already been committed (PF or TDS has run); "
-                "call POST /api/sessions/{id}/reload to return to pre-setup."
-            ),
+            "description": "No case has been loaded into this session yet.",
         },
         422: {
             "model": ProblemDetails,
@@ -134,7 +114,7 @@ async def add_disturbances(
             detail=str(exc),
         ) from exc
     except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
     return AddDisturbancesResponse(accepted=accepted, job_id=job_id)
 
 
@@ -151,6 +131,34 @@ def _spec_from_dict(spec_dict: dict[str, Any]) -> FaultSpec | ToggleSpec | Alter
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         detail=f"worker returned a disturbance with unknown kind: {kind!r}",
     )
+
+
+@router.delete(
+    "/sessions/{session_id}/disturbances",
+    openapi_extra={"x-tensa-gui-location": "disturbance-panel"},
+    operation_id="clearDisturbances",
+    summary="Take every disturbance of the session off the next run.",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    responses={
+        404: {"model": ProblemDetails, "description": "Session not found or already closed."},
+        409: {
+            "model": ProblemDetails,
+            "description": "No case has been loaded into this session yet.",
+        },
+    },
+)
+async def clear_disturbances(session_id: str, request: Request) -> Response:
+    """The case and its edits stay as they are, and so do the events its own file
+    schedules, which are elements of the case."""
+    mgr = _manager(request)
+    try:
+        await mgr.invoke(session_id, "clear_disturbances", {})
+    except SessionExpiredError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except WorkerError as exc:
+        raise map_worker_error(exc) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(
@@ -189,7 +197,7 @@ async def list_disturbances(
             detail=str(exc),
         ) from exc
     except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
 
     if not isinstance(payload, list):
         raise HTTPException(

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from tensa.core.errors import ElementValidationError, SetupFailedError
-from tensa.core.wrapper.base import _sanitize_message
+from tensa.core.wrapper.base import _sanitize_message, changes_the_case
 from tensa.core.wrapper.elements import ElementsMixin
 from tensa.core.wrapper.results import TopologyEntry
 from tensa.core.wrapper.topology import _collect_models
@@ -32,15 +32,11 @@ class PmuMixin(ElementsMixin):
     #   bus values via ``e_str = a - am`` / ``v - vm``.
     # ANDES auto-generates ``PMU_<n>`` idx values when not supplied.
 
+    @changes_the_case
     def add_pmu(
         self, bus_idx: int | str, Ta: float = 0.05, Tv: float = 0.05
     ) -> TopologyEntry:
         """Add a PMU instance attached to ``bus_idx`` — Unit 14.
-
-        Pre-setup gate matches ``add_element``: ANDES rejects all
-        post-setup ``ss.add()`` calls regardless of model, and the route
-        layer maps the resulting ``DisturbanceCommitError`` to a 409 with
-        a "reload to recover" hint.
 
         ``bus_idx`` is forwarded as-is to ANDES. Cases loaded from .raw
         files use integer-typed bus idx values; .xlsx / .json cases use
@@ -55,7 +51,7 @@ class PmuMixin(ElementsMixin):
         exist on the loaded System (the underlying ANDES error is
         opaque; we pre-validate so the user sees an actionable message).
         """
-        ss = self._require_editable()
+        ss = self._require_loaded()
         self._require_room_in_edit_log()
 
         # Pre-validate bus existence so the user gets a clean 422 instead
@@ -127,16 +123,12 @@ class PmuMixin(ElementsMixin):
         """Remove a PMU, whether :meth:`add_pmu` placed it or the case file
         brought it — Unit 14.
 
-        Same pre-setup gate as ``delete_element``. Implementation
-        delegates to ``delete_element`` so the edit log and its
-        reload-and-replay machinery are shared.
+        It is a :meth:`delete_element`, which undo takes back. Nothing names a PMU, so
+        it finds no dependents.
 
         Raises ``ElementNotFoundError`` (→ 404) when no PMU with that
-        idx exists; ``DisturbanceCommitError`` (→ 409) when setup is
-        committed.
+        idx exists.
         """
-        # delete_element handles the pre-setup gate and the walk for
-        # dependents (nothing names a PMU, so it finds none).
         self.delete_element("PMU", idx)
 
     def export_pmu_csv(self) -> str:

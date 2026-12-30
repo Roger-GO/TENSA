@@ -2,8 +2,8 @@
 
 A sweep iterates a single parameter through a numeric range. It reads a
 named snapshot's recorded disturbance log once (Unit 7), then at each step
-reloads the case, re-adds that log with the parameter override applied
-(Unit 6.5 ``replay_disturbances`` semantics), and runs TDS (Unit 6) to record
+builds the open case again, adds that log with the parameter override applied,
+and runs TDS (Unit 6) to record
 one result per step.
 
 Concurrency model (KTD-9 + Unit 18 spec):

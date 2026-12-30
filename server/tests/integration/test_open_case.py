@@ -37,6 +37,7 @@ pytestmark = pytest.mark.integration
 _NOT_THE_SAME = {
     "ieee14_zip.json": "the shares of its load add up to 90 %, and the document has them of the whole",
     "ieee14_dyn_only.xlsx": "it names a bus that is not in the file",
+    "N44_BC.raw": "its machines have other names, which a test of its own allows for",
 }
 _GROUP_NAMED = [f"Toggle {idx}: model is 'StaticLoad', not 'PQ'" for idx in (1, 2)]
 #: Events that come back said another way, with the same effect: a device named by its group,
@@ -75,6 +76,30 @@ def test_a_case_file_is_the_same_system_through_the_document(file: Path) -> None
     assert built.left_out == []
     found = list(differences(load_system(file, dynamics, notify=False), built.system))
     assert found[:5] == _SAID_ANOTHER_WAY.get(file.name, [])
+
+
+def test_a_machine_andes_lacks_keeps_its_name_and_its_values() -> None:
+    """The Nordic case has GENSAL machines and runs at 50 Hz. ANDES's reader makes each a
+    GENROU by name and gives it 60 Hz; TENSA keeps what it is, and what ANDES is given of it
+    has the same values under the machine's own name."""
+    file = next(file for file in _FILES if file.name == "N44_BC.raw")
+    dynamics = dynamics_of(file)
+    held = read_with_andes(file, dynamics).held
+    want, got = load_system(file, dynamics, notify=False), _built(held, file.parent)
+    # A device goes by what it is on: a machine by its generator, a controller by its machine.
+    renamed: dict[Any, Any] = {}
+    for by in ("gen", "syn", "avr"):
+        for name, model in want.models.items():
+            other = got.models[name]
+            if not model.n or not hasattr(model, by) or (by == "gen" and name != "GENROU"):
+                continue
+            on = getattr(model, by)
+            on.v = [renamed.get(value, value) for value in on.v]
+            own_name = dict(zip(getattr(other, by).v, other.idx.v, strict=True))
+            renamed |= {idx: own_name[at] for idx, at in zip(model.idx.v, on.v, strict=True)}
+            model.idx.v = [renamed[idx] for idx in model.idx.v]
+    assert any(old != new for old, new in renamed.items())
+    assert {said.split(": ", 1)[-1] for said in differences(want, got)} == {"fn is 60.0, not 50.0"}
 
 
 class _Editor:

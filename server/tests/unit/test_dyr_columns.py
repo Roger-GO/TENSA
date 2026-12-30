@@ -23,8 +23,6 @@ from typing import Any
 
 import pytest
 
-from tensa.core.clone_writers import DyrLocator
-from tensa.core.clone_writers.dyr_writer import apply_edit
 from tensa.core.dyr_columns import (
     PSSE_COLUMNS,
     andes_columns,
@@ -126,9 +124,8 @@ def test_load_case_puts_the_file_values_back(
     ss = wrapper._ss
     for model, values in _FILE_VALUES.items():
         assert _held(ss, model) == pytest.approx(values), model
-    notices = [r.getMessage() for r in caplog.records if r.name == "tensa.notice"]
-    assert any(n.startswith("ESAC1A on the machine at bus 1, id 1") and "KA 200" in n for n in notices)
-    assert any(n.startswith("ESST1A on the machine at bus 2, id 1") and "TC 14.1421" in n for n in notices)
+    # TENSA reads the file by its own order of the columns, so nothing had to be corrected.
+    assert [r.getMessage() for r in caplog.records if r.name == "tensa.notice"] == []
 
 
 def test_a_system_built_again_holds_the_file_values(case: tuple[Path, Path]) -> None:
@@ -244,15 +241,3 @@ def test_a_record_that_finds_no_device_is_said(
     assert [r.getMessage() for r in caplog.records if r.name == "tensa.notice"] == notes
 
 
-def test_a_clone_edit_writes_the_column_pss_e_reads(tmp_path: Path) -> None:
-    """The clone index places ESST1A's parameters by PSS/E's columns, so an
-    edit of ``KA`` lands where the load reads ``KA`` from."""
-    path = tmp_path / "exciter.dyr"
-    path.write_text(_ESST1A, encoding="utf-8")
-    apply_edit(path, "ESST1A", "ESST1A_1", "KA", 150.0, locator=DyrLocator(bus=2, id="1"))
-    (record,) = read_dyr_records(path.read_text(encoding="utf-8"))
-    by_name = dict(zip(PSSE_COLUMNS["ESST1A"], record.values, strict=True))
-    assert by_name["KA"] == 150.0
-    assert {k: v for k, v in by_name.items() if k != "KA"} == pytest.approx(
-        {k: v for k, v in _FILE_VALUES["ESST1A"].items() if k != "KA"}
-    )

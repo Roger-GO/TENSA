@@ -1,7 +1,7 @@
 """Per-session in-memory job registry — Unit 1 of v3.1 UX overhaul.
 
 The registry tracks every routine invocation (PF, EIG, CPF, SE, snapshots,
-bundles, clone edits, etc.) with a stable ``job_id``, lifecycle status,
+bundles, element edits, etc.) with a stable ``job_id``, lifecycle status,
 started/ended timestamps, and an optional ``ProblemDetails`` dict on failure.
 
 Retention is *semantic*, not pure-FIFO (KTD-19 of the v3.1 plan; sticky-first
@@ -71,13 +71,6 @@ JobKind = Literal[
     "profile-upload",
     "profile-add",
     "profile-delete",
-    # clone-on-write (Phase 6)
-    "clone-init",
-    "clone-edit",
-    "clone-undo",
-    "clone-redo",
-    "clone-save-as",
-    "clone-reset",
 ]
 
 

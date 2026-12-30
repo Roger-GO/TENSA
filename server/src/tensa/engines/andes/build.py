@@ -285,6 +285,8 @@ def build_system(
         key = str(event.get("key") or f"event:{number}")
         if acting.problem is not None:
             built.left_out.append(f"{key}: {acting.problem}")
+        elif not acting.devices:
+            built.notes.append(f"{key} finds its element as it would leave it, so it changes nothing")
         for at, (model, params) in enumerate(acting.devices):
             idx = handle(key + SECOND * at, model)
             add(model, idx, event.get("name"), event.get("in_service", True), params)

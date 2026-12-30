@@ -10,7 +10,6 @@ Size: S is a day or less, M a few days, L a week or more.
 |---|---|---|---|---|
 | E1 | A table with one unknown column (the pick-up current of 40 relays) is filled one cell at a time. | Overcurrent protection, order of protection operations | Fill a whole column from its header, and paste from a spreadsheet. | S |
 | E2 | Costs, ramp rates, minimum times and ratings can be given to a unit or a branch in the form, in the Generators table and by an agent. A new unit starts without them, so an analysis that needs costs still sends the user to each unit. | Systems built in TENSA | Offer usual costs by kind of unit, for all units at once. | S |
-| E4 | Nothing opens the neutral case file that TENSA itself writes. | Export | Read `tensa-case` files. | M |
 | E5 | The network equivalent needs every reference bus among the buses to keep, and says so in a help line and a refusal. | Network equivalent | Have the reference buses picked already. | S |
 | E6 | The day in two stages takes 96 values of load. An agent finds that out from a refusal. | Day-ahead and real-time operation | State the number of values in the description of the option. | S |
 | E7 | Clearing a cost works in the Inspector and in the edit form, not in the Generators table. | Generators table | An emptied cell takes the value away. | S |
@@ -24,6 +23,20 @@ Size: S is a day or less, M a few days, L a week or more.
 | E15 | The settings of an analysis are far down the narrow sidebar when it has many. | Analysis tab | Keep Run in view, and fold the options that have their usual value. | S |
 | E16 | The notices that slide in cover the tools of the diagram. | Diagram | Another corner, or under the tools. | S |
 | E17 | An analysis that is not ready says what is missing and does not say where to find a case that has it. | Analysis tab | Name an example case that has the data. | S |
+| E18 | A list of disturbances says "Toggle Line Line_2 at t=1.083s". | Disturbances | "Line 5-7 opens at 1.0833 s", with the names of the buses and all the digits. | S |
+| E19 | The events a case file brings can be seen and not switched off, moved or deleted in the page. The server can do all three. | Disturbances | The same row and buttons as for the ones the user adds. | S |
+| E20 | A reference such as the exciter a stabiliser acts on (`avr`) or a remote bus (`busr`) is read-only in the Inspector. | Inspector | A picker of the elements it can name, as in the form that adds one. | S |
+| E21 | Motors, switched shunts of more than one kind and renewable plants have no symbol on the diagram. | Diagram | Draw them on their bus. | M |
+| E22 | A new system is always 60 Hz on 100 MVA. | Blank system | Ask for the two when it is made, with these as the usual values. | S |
+| E23 | The three shares of a ZIP load are typed one by one, and a total other than 100 % is refused after the fact. | Load form | Show the total while typing, and fill the last share. | S |
+| E24 | "Trip or reconnect" starts at 1 s even when another event is scheduled for that time. | Disturbances | Take the time after the last event. | S |
+| E25 | A plot of a flat signal has one tick on its axis, and a run of many machines has a legend larger than the plot. | Plots | At least three ticks, and a legend that folds. | S |
+| E26 | A run that a reload or another case ended is not mentioned. | Results section | A row that says it was ended, and why. | S |
+| E27 | Stop on a Sienna run throws away what it had computed. | Time-domain simulation | Keep the part up to there, as the other engines do. | M |
+| E28 | A machine's power factor is needed for a fault study and the user has to know to set it. | Short circuit in pandapower | Take the usual value for the kind of machine, marked as assumed. | S |
+| E29 | ANDES JSON and pandapower exports get the same file name. | Export | Put the format in the name. | S |
+| E30 | The list of signals of a time-domain run takes most of the panel. | Time-domain simulation | Group it and leave it folded, with a search. | S |
+| E31 | ANDES runs a GENSAL as a GENROU whose q axis has a small second reactance, which is close and not the same. | Dynamics in ANDES | Pick the stand-in constants that give the least error in the first swing, and say how large it is. | M |
 
 ## Faster
 
@@ -32,6 +45,7 @@ Size: S is a day or less, M a few days, L a week or more.
 | F1 | The first VeraGrid run of some studies takes 50 to 90 s, the next one 2 s. | Harmonics, sigma, continuation | Compile in the background once the case is open. | M |
 | F2 | Choosing an analysis that ANDES lacks preselects Sienna and starts Julia, which takes 2 to 3 GB. | Analysis tab | Preselect the lightest engine that has it, and start Julia only on a run. | S |
 | F3 | The first dynamic run of a Sienna session takes about 2.5 minutes, most of it Julia compiling, and the page says only that it is still running. | Time domain and eigenvalues in Sienna | Ship a compiled system image, or compile when the engine is picked. Say what is being waited for. | L |
+| F4 | The progress of an engine is one text for the whole run. | Every long run | Name the phase: reading, compiling, power flow, simulating, with the simulated time. | S |
 
 ## Easier to reach
 

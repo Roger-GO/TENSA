@@ -22,7 +22,6 @@ from __future__ import annotations
 import pytest
 
 from tensa.core.disturbance import AlterSpec, FaultSpec, ToggleSpec
-from tensa.core.errors import NoCaseLoadedError
 from tensa.core.wrapper import Wrapper
 
 
@@ -51,21 +50,6 @@ def test_list_disturbances_returns_defensive_copy() -> None:
     assert w.list_disturbances() == seeded
 
 
-@pytest.mark.unit
-def test_clear_disturbances_empties_the_log() -> None:
-    w = Wrapper()
-    w._disturbance_log = [FaultSpec(bus_idx=4, tf=1.0, tc=1.1)]  # noqa: SLF001
-    w.clear_disturbances()
-    assert w.list_disturbances() == []
-
-
-@pytest.mark.unit
-def test_replay_disturbances_without_load_raises_no_case_loaded() -> None:
-    """Replay needs a System to add against; without one, the contract is
-    the same as every other ``ss``-touching API: ``NoCaseLoadedError``."""
-    w = Wrapper()
-    with pytest.raises(NoCaseLoadedError):
-        w.replay_disturbances()
 
 
 @pytest.mark.unit

@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
-import logging
 import re
 from typing import Any
 
 from tensa.core.disturbance import AlterSpec, DisturbanceSpec, FaultSpec, ToggleSpec
 from tensa.core.errors import (
-    DisturbanceCommitError,
     DisturbanceValidationError,
     ElementValidationError,
     NoCaseLoadedError,
 )
-from tensa.core.wrapper.base import WrapperBase, _sanitize_message, held_text
+from tensa.core.wrapper.base import (
+    WrapperBase,
+    _sanitize_message,
+    changes_the_case,
+    held_text,
+)
 from tensa.core.wrapper.params import _ALTERABLE_SERVICES
 
 # The value the equations read where a governor's declared ``pref0`` is read by none.
@@ -61,7 +64,7 @@ class DisturbanceMixin(WrapperBase):
     @classmethod
     def _acting_on(cls, ss: Any, model_name: str, raw: int | str) -> int | str:
         """The idx of the device a disturbance acts on, or the refusal of one that is not
-        there. ANDES would take it and fail in ``setup()``, which costs a reload."""
+        there. ANDES would take it and fail in ``setup()``."""
         held = getattr(getattr(getattr(ss, model_name, None), "idx", None), "v", None)
         if held is None:
             raise DisturbanceValidationError(f"there is no model {model_name!r} to disturb")
@@ -72,23 +75,18 @@ class DisturbanceMixin(WrapperBase):
             )
         return idx
 
+    @changes_the_case
     def add_disturbance(self, spec: DisturbanceSpec) -> int | str:
-        """Add a disturbance to the pre-setup System. Returns the assigned
+        """Add a disturbance to the next run. Returns the assigned
         ANDES idx of the created device.
 
-        On success the spec is appended to ``self._disturbance_log`` so that
-        ``replay_disturbances()`` can replay them after a future
-        ``reload_case()`` (the only escape from the post-setup ``add()``
-        rejection ANDES enforces). Failures (``ANDES rejected …``) leave the
-        log untouched — atomic from the caller's perspective.
-
-        Raises ``DisturbanceCommitError`` if setup has been committed; the
-        caller must call ``reload_case()`` to add more.
+        On success the spec is appended to ``self._disturbance_log``, from which it is put on
+        every System built after this one, so one can be added after a run as before it: the
+        next run has those of the run before and this one. Failures (``ANDES rejected …``)
+        leave the session as it was.
         """
         if self._ss is None:
             raise NoCaseLoadedError("no case has been loaded")
-        if self._ss.is_setup:
-            raise DisturbanceCommitError()
 
         if isinstance(spec, FaultSpec):
             kwargs = {
@@ -231,17 +229,16 @@ class DisturbanceMixin(WrapperBase):
         return list(self._disturbance_log)
 
     def clear_disturbances(self) -> None:
-        """Clear the disturbance log without touching the loaded System.
+        """Take the disturbances of the session off the next run.
 
-        Does NOT remove the actual ``Fault`` / ``Toggle`` / ``Alter`` devices
-        that were already added to ``self._ss`` — only the replay log. The
-        Wrapper has no public delete-disturbance API on the System (ANDES
-        ``ss.add`` rejects post-setup; pre-setup it offers no removal hook
-        either). To fully purge, callers must ``reload_case()`` and
-        re-replay only what they want to keep.
+        ANDES has no way to take a device back, so the System is built again without them.
         """
-        self._disturbance_log = []
+        if self._disturbance_log:
+            self._disturbance_log = []
+            self._restored_events = []
+            self._rebuild()
 
+    @changes_the_case
     def silence_events(self) -> int:
         """Take every timed event out of service, and answer how many there were.
 
@@ -252,8 +249,6 @@ class DisturbanceMixin(WrapperBase):
         """
         if self._ss is None:
             raise NoCaseLoadedError("no case has been loaded")
-        if self._ss.is_setup:
-            raise DisturbanceCommitError()
         silenced = 0
         for name in ("Fault", "Toggle", "Alter"):
             status = getattr(self._ss, name).u
@@ -261,38 +256,6 @@ class DisturbanceMixin(WrapperBase):
             status.v = [0.0] * len(status.v)
         self._disturbance_log = []
         return silenced
-
-    def replay_disturbances(self) -> int:
-        """Re-add every spec in ``self._disturbance_log`` to the current System.
-
-        Intended use: ``reload_case()`` (which clears the log because
-        it ``load_case``s a fresh System) → ``replay_disturbances()``
-        (re-adds them on the new pre-setup System). Returns the number
-        of specs replayed.
-
-        No-op (returns 0, logs a warning) if the System is post-setup —
-        ANDES rejects ``add()`` calls then. No-op if the log is empty.
-        On individual replay failure raises ``DisturbanceValidationError``;
-        already-replayed specs remain on the System and the log is rebuilt
-        only for those entries that succeeded BEFORE the failure.
-        """
-        log = logging.getLogger("tensa.wrapper.disturbance-replay")
-        if self._ss is None:
-            raise NoCaseLoadedError("no case has been loaded")
-        if self._ss.is_setup:
-            log.warning(
-                "replay_disturbances called post-setup; no-op. "
-                "Call reload_case() first to return to pre-setup."
-            )
-            return 0
-        # Snapshot before reset — re-calling ``add_disturbance`` re-appends to
-        # ``self._disturbance_log``; without the snapshot the iteration would
-        # double-count and grow without bound.
-        pending = list(self._disturbance_log)
-        self._disturbance_log = []
-        for spec in pending:
-            self.add_disturbance(spec)
-        return len(pending)
 
     # ----- introspection (Unit 1b of v0.2) -----
 

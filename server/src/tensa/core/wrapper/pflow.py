@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import io
 import logging
 import math
@@ -10,7 +11,7 @@ import weakref
 from typing import TYPE_CHECKING
 
 from tensa.core.cpf_options import generators_past_limits
-from tensa.core.errors import EigDirtyDaeError
+from tensa.core.errors import AndesAppError
 from tensa.core.messages import NOTICE_LOGGER
 from tensa.core.pflow_options import pflow_options_applied, validate_pflow_options
 from tensa.core.wrapper.base import WrapperBase
@@ -175,23 +176,10 @@ class PflowMixin(WrapperBase):
         and a value out of range raises ``PflowRequestError`` before anything is
         written. The result carries the settings the run used.
 
-        Substrate-side gate (Phase 1 smoke Issue 1): if ``ss.TDS.initialized``
-        is True, refuse with :class:`EigDirtyDaeError`. Background:
-
-        - Running ``ss.EIG.run()`` calls ``TDS.init()`` + ``TDS.itm_step()``
-          via ``EIG._pre_check`` (Unit 1a spike), advancing ``dae.t`` to 0
-          and extending the dae arrays for the full TDS state set.
-        - A subsequent ``ss.PFlow.run()`` then completes (returns
-          ``converged=True`` in 1 iteration) but populates ``Bus.v.v``
-          with NaN entries on cases like ``kundur_full``. Extraction +
-          JSON encoding then either crashes or emits non-finite floats.
-        - ``ss.reset(force=True)`` is **not** a viable recovery path —
-          it re-calls ``setup()`` which then raises
-          ``NotImplementedError: Does not know how to shrink arrays``
-          inside ``DAE.alloc_or_extend_names``. Verified empirically.
-
-        Recovery is therefore ``reload_case()`` — full re-parse of the
-        original case file. The error message points the caller there.
+        ANDES cannot solve a power flow on a System whose dynamic state has been
+        initialised, by a time-domain run or an eigenvalue analysis: it answers with NaN
+        voltages on cases like ``kundur_full``, and ``ss.reset(force=True)`` raises. So
+        such a System is built again from the case first, with its disturbances.
         """
         validate_pflow_options(
             tolerance=tolerance,
@@ -204,13 +192,9 @@ class PflowMixin(WrapperBase):
         )
         ss = self._require_loaded()
         if bool(getattr(getattr(ss, "TDS", None), "initialized", False)):
-            raise EigDirtyDaeError(
-                "the time-domain run has been initialised on this System, by "
-                "an eigenvalue analysis, an initialisation check or a run; "
-                "reload the case (POST /api/sessions/{id}/reload) before "
-                "another power flow."
-            )
+            self._rebuild()
         self._ensure_setup()
+        ss = self._require_loaded()
         with pflow_options_applied(
             ss,
             tolerance=tolerance,
@@ -227,6 +211,7 @@ class PflowMixin(WrapperBase):
             self._pflow_settings = (weakref.ref(ss), settings)
         except TypeError:  # a stand-in System that takes no weak reference
             self._pflow_settings = None
+        self._pflow_asked_for = settings
         converged = bool(getattr(ss.PFlow, "converged", False))
         iterations = int(getattr(ss.PFlow, "niter", 0))
         if settings.method == "NK":
@@ -279,6 +264,26 @@ class PflowMixin(WrapperBase):
         )
         result.keys = _result_keys(self, result)
         return result
+
+    def _solved(self, refusal: type[AndesAppError]) -> System:
+        """The System with its power flow solved, for an analysis that starts from one.
+
+        A change of the case leaves it unsolved, so it is solved here, with the settings of
+        the last power flow the session asked for. ``refusal`` is what the analysis raises
+        where it does not converge.
+        """
+        self._ensure_setup()
+        ss = self._require_loaded()
+        if bool(getattr(ss.PFlow, "converged", False)):
+            return ss
+        asked = self._pflow_asked_for
+        settings = {} if asked is None else dataclasses.asdict(asked)
+        if self.run_pflow(**settings).converged:
+            return self._require_loaded()
+        raise refusal(
+            "the power flow of the case does not converge, so there is no operating point to "
+            "start from"
+        )
 
     def operating_point(self) -> PflowResult:
         """Read the System's CURRENT operating point WITHOUT running anything.

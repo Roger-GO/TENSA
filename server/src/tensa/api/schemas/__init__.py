@@ -7,7 +7,7 @@ response is shaped as ``ProblemDetails`` per RFC 7807.
 The models live in one module per domain, beside this file and named for the
 routes that use them where there is one: ``errors``, ``jobs``, ``messages``,
 ``sessions``, ``topology``, ``cases``, ``elements``, ``pflow``, ``disturbances``,
-``clone``, ``tds``, ``metrics``, ``comtrade``, ``examples``, ``external_results``,
+``tds``, ``metrics``, ``comtrade``, ``examples``, ``external_results``,
 ``workspace``, ``ybus``, ``network_matrix``, ``models`` and ``version``. A model
 that another domain builds on (``TopologySummary``, ``ProblemDetails``) is imported
 from the module that defines it. Every name the single-file module defined is
@@ -43,16 +43,6 @@ from tensa.api.schemas.cases import (
     LoadCaseRequest,
     SaveCaseRequest,
     SaveCaseResponse,
-)
-from tensa.api.schemas.clone import (
-    CloneDiffPair,
-    CloneDiffResponse,
-    CloneEditRequest,
-    CloneEditResponse,
-    CloneInitResponse,
-    CloneResetResponse,
-    CloneSaveAsRequest,
-    CloneSaveAsResponse,
 )
 from tensa.api.schemas.compare import (
     MAX_COMPARE_SAMPLES,
@@ -308,14 +298,6 @@ __all__ = [
     "CaseDocument",
     "CaseEvent",
     "CaseSource",
-    "CloneDiffPair",
-    "CloneDiffResponse",
-    "CloneEditRequest",
-    "CloneEditResponse",
-    "CloneInitResponse",
-    "CloneResetResponse",
-    "CloneSaveAsRequest",
-    "CloneSaveAsResponse",
     "CompareRequest",
     "CompareResponse",
     "EnginesStartRequest",

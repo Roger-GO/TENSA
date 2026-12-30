@@ -500,7 +500,7 @@ async def test_deleting_the_bus_names_the_battery_on_it(client: httpx.AsyncClien
 # ---- a battery the case file holds, changed after setup --------------------------------
 
 
-async def test_a_case_files_battery_is_listed_and_can_be_changed_through_the_clone(
+async def test_a_case_files_battery_is_listed_and_can_be_changed_after_a_run(
     client: httpx.AsyncClient,
 ) -> None:
     """ANDES's bundled case has ten batteries of 1 MVA on a 100 MVA base."""
@@ -514,11 +514,12 @@ async def test_a_case_files_battery_is_listed_and_can_be_changed_through_the_clo
     messages = (await client.get(f"/api/sessions/{sid}/messages")).json()["messages"]
     assert [m for m in messages if m["logger"] == "tensa.notice"] == []
 
+    assert (await client.post(f"/api/sessions/{sid}/pflow", json={})).status_code == 200
     edited = await client.put(
-        f"/api/sessions/{sid}/case/clone/params/ESD1/{idx}/SOCinit", json={"value": 0.8}
+        f"/api/sessions/{sid}/elements/ESD1/{idx}", json={"params": {"SOCinit": 0.8}}
     )
     assert edited.status_code == 200, edited.text
-    assert edited.json()["new_value"] == pytest.approx(0.8)
+    assert edited.json()["params"]["SOCinit"] == pytest.approx(0.8)
 
     # The same checks as an add: the file would take either value.
     for param, value, says in [
@@ -526,7 +527,7 @@ async def test_a_case_files_battery_is_listed_and_can_be_changed_through_the_clo
         ("Tf", 0, "Tf must be above zero"),
     ]:
         refused = await client.put(
-            f"/api/sessions/{sid}/case/clone/params/ESD1/{idx}/{param}", json={"value": value}
+            f"/api/sessions/{sid}/elements/ESD1/{idx}", json={"params": {param: value}}
         )
         assert refused.status_code == 422, refused.text
         assert says in refused.json()["detail"]

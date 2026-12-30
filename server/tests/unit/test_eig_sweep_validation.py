@@ -213,16 +213,14 @@ def test_integers_are_taken_as_numbers() -> None:
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(("setup", "converged"), [(True, False), (False, False), (False, True)])
-def test_without_a_converged_power_flow_the_sweep_is_refused(
-    setup: bool, converged: bool
+def test_a_case_whose_power_flow_does_not_converge_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    session = _Session(setup=setup, converged=converged)
-    wrapper, made, _ = _sweeping(session)
-    with pytest.raises(EigPrerequisiteError, match="Run the power flow first"):
+    wrapper, made, _ = _sweeping(_Session(converged=False))
+    monkeypatch.setattr(wrapper, "run_pflow", lambda **_: SimpleNamespace(converged=False))
+    with pytest.raises(EigPrerequisiteError, match="does not converge"):
         wrapper.run_eig_sweep("GENROU", "1", "M", [1.0, 2.0])
     assert made == []
-    assert session.is_setup is setup  # the gate sets nothing up
 
 
 # ---- the points --------------------------------------------------------------

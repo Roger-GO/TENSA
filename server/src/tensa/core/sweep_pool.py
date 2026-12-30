@@ -368,7 +368,7 @@ class SweepWorkerPool:
                     child_data,
                     PipeAbortEvent(child_abort),
                     self._workspace,
-                    None,  # no session id: a sub-worker never uses the clone scratch dir
+                    None,  # no session id: a sub-worker never uses a scratch dir
                     self._owner_pid,
                 ),
                 name=f"{self._name}-{number}",

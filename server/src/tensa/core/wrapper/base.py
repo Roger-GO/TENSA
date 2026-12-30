@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+import contextlib
+import functools
 import re
 import weakref
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Concatenate
 
 from tensa.core.case_events import CaseEvent
 from tensa.core.disturbance import BOLTED_FAULT_PU, DisturbanceSpec
 from tensa.core.edit_log import DeviceRef, Op
-from tensa.core.errors import NoCaseLoadedError, SetupFailedError
+from tensa.core.errors import AndesAppError, NoCaseLoadedError, SetupFailedError
 from tensa.core.klu_pattern import factorise_new_patterns
 from tensa.core.tds_controllers import ControllerBank
 from tensa.core.unit_data import UnitKey, unit_fact
@@ -22,7 +24,6 @@ from tensa.engines.keys import KeyBook
 if TYPE_CHECKING:
     from andes.system import System
 
-    from tensa.core.clone_manager import CloneManager
     from tensa.core.pflow_options import PflowSettings
     from tensa.engines.angle_limits import AngleLimit
     from tensa.engines.case_facts import GeneratorOpFact
@@ -61,7 +62,7 @@ class WrapperBase:
         # The disturbances a bundle import or snapshot restore replayed onto the
         # System, which the client never scheduled. Emptied with every new System.
         self._restored_events: list[CaseEvent] = []
-        self._setup_failed: bool = False  # marks "requires reload"
+        self._setup_failed: bool = False
         # ``_workspace`` is the per-launch workspace directory (the same one
         # the CLI hands the FastAPI app). Snapshot files (Unit 7) live under
         # ``<workspace>/snapshots/<case_basename>/``. ``None`` is honoured
@@ -94,15 +95,9 @@ class WrapperBase:
         # on the current System. Every other device of those models came with
         # the case file, which is what tells the two apart when one is deleted.
         self._client_events: list[DeviceRef] = []
-        # ``_disturbance_log`` records every successfully-added disturbance
-        # spec so callers can replay them after ``reload_case()`` —
-        # the only escape hatch from the post-setup ``add()`` rejection
-        # ANDES enforces. The replay step is explicit (``replay_disturbances``)
-        # rather than wired into ``reload_case`` itself, because Unit 7
-        # (snapshot save/load) needs the JSON-serialisable spec list as
-        # snapshot metadata before any new System exists. Cleared by
-        # ``load_case`` (and therefore by ``reload_case`` which delegates
-        # to ``load_case``); explicit reset via ``clear_disturbances``.
+        # The disturbances the next run has, in the order they were added. They are put on
+        # every System built from the case, until a load, a reload or
+        # ``clear_disturbances`` empties the list. A snapshot keeps them.
         self._disturbance_log: list[DisturbanceSpec] = []
         # ``_se_measurements`` holds the in-memory ``Measurements`` object
         # populated by ``generate_measurements_from_pflow`` (Unit 13). The
@@ -113,18 +108,9 @@ class WrapperBase:
         # ``reload_case`` because a new System invalidates the cached
         # measurement model references.
         self._se_measurements: object | None = None
-        # ``_session_id`` (Unit 21) names the clone-on-write scratch dir
-        # ``<workspace>/.sessions/<session_id>/clone/``. ``None`` in pure
-        # unit tests that don't exercise the clone surface — the clone
-        # manager is constructed lazily and 409s without a workspace.
+        # The session's scratch folder is ``<workspace>/.sessions/<session_id>``.
         self._session_id: str | None = session_id
-        # ``_owner_pid`` is the parent server's pid, recorded in the clone scratch
-        # dir's owner marker so a later server can tell the dir was abandoned.
         self._owner_pid: int | None = owner_pid
-        # The clone-on-write manager (KTD-9) is created lazily on first
-        # ``init_clone`` so a session that never edits pays nothing. It holds
-        # the per-session clone files + undo/redo stacks.
-        self._clone_manager: CloneManager | None = None
         # The controllers of the last time-domain run that had any (see
         # ``tensa.core.tds_controllers``), kept so a run that carries on where
         # that one stopped carries its controllers on too. It holds their state
@@ -153,6 +139,9 @@ class WrapperBase:
         # eigenvalue sweep solves the power flow of each System it builds with them,
         # so its points are taken at the operating point the session has.
         self._pflow_settings: tuple[weakref.ref[System], PflowSettings] | None = None
+        # The settings of the last power flow the session asked for on this case, whatever
+        # System it was solved on: what the next one is solved with where an analysis needs it.
+        self._pflow_asked_for: PflowSettings | None = None
 
     def _require_loaded(self) -> System:
         if self._ss is None:
@@ -236,22 +225,70 @@ class WrapperBase:
             if limit != (None, None)
         }
 
+    def _rebuild(self) -> None:
+        """Put a new System in the place of the session's (``CaseMixin`` has it)."""
+        raise NotImplementedError
+
+    def _state(self) -> dict[str, Any]:
+        """The System and what goes with it, to put back where a change fails half way."""
+        names = (
+            "_ss",
+            "_setup_failed",
+            "_held",
+            "_held_before",
+            "_buses_without_vn",
+            "_edit_log",
+            "_redo_log",
+            "_case_events",
+            "_disturbance_log",
+            "_client_events",
+            "_restored_events",
+            "_se_measurements",
+        )
+        return {name: getattr(self, name) for name in names}
+
+    def _put_back(self, state: Mapping[str, Any]) -> None:
+        for name, value in state.items():
+            setattr(self, name, value)
+
+    @contextlib.contextmanager
+    def _open_to_changes(self) -> Iterator[System]:
+        """The System as it was before any run, for a change of the case or of what acts on it.
+
+        ANDES takes nothing more on a System that a run has set up. The case is TENSA's own
+        document, so another System is built from it, with the disturbances the session has,
+        and the change is made there. A change that is refused leaves the session with the
+        System of the run, results and all.
+        """
+        ss = self._require_loaded()
+        if not (ss.is_setup or self._setup_failed):
+            yield ss
+            return
+        before = self._state()
+        self._rebuild()
+        try:
+            yield self._require_loaded()
+        except Exception:
+            self._put_back(before)
+            raise
+
+    def _solved(self, refusal: type[AndesAppError]) -> System:
+        """The System with its power flow solved (``PflowMixin`` has it)."""
+        raise NotImplementedError
+
     def _ensure_setup(self) -> None:
         """Call ``ss.setup()`` if not yet committed.
 
         ANDES 2.0.0 verified contract (see ANDES_VERSIONS.md, contract #6):
         ``PFlow.run`` and ``TDS.run`` do NOT auto-call setup. We must call it
-        explicitly. If setup returns False or raises, raise SetupFailedError
-        and mark the wrapper as "requires reload" so the next caller is
-        directed to ``reload_case``.
+        explicitly. A System whose setup failed is of no use any more: the next call
+        builds another from the case, which an edit may have put right by then.
         """
+        if self._setup_failed:
+            self._rebuild()
         ss = self._require_loaded()
         if ss.is_setup:
             return
-        if self._setup_failed:
-            raise SetupFailedError(
-                "previous setup() failed; the System is in an inconsistent state"
-            )
         # ANDES divides by the impedance of a fault, and a run with none ends in NaN.
         fault = ss.Fault
         for place, (rf, xf) in enumerate(zip(fault.rf.v, fault.xf.v, strict=True)):
@@ -267,6 +304,20 @@ class WrapperBase:
         if not ok:
             self._setup_failed = True
             raise SetupFailedError("setup() returned False")
+
+
+def changes_the_case[**P, R](
+    method: Callable[Concatenate[Any, P], R],
+) -> Callable[Concatenate[Any, P], R]:
+    """For a method of the wrapper that changes the case or what acts on it, which can be
+    called whether or not something has run (:meth:`WrapperBase._open_to_changes`)."""
+
+    @functools.wraps(method)
+    def changed(self: Any, /, *args: P.args, **kwargs: P.kwargs) -> R:
+        with self._open_to_changes():
+            return method(self, *args, **kwargs)
+
+    return changed
 
 
 # Filesystem path patterns to strip from ANDES exception messages before

@@ -171,16 +171,17 @@ class EditStep(BaseModel):
 class TopologySummary(BaseModel):
     """Substrate's structural view of the loaded case.
 
-    ``state`` reflects whether ``ss.setup()`` has been committed. Some
+    Some
     fields on individual elements are only populated after setup.
     """
 
     state: Literal["pre-setup", "committed"] = Field(
         ...,
         description=(
-            "``pre-setup`` if disturbances can still be added; ``committed`` "
-            "after PF or TDS has triggered ``ss.setup()``. Once committed, "
-            "callers must POST /sessions/{id}/reload to add more disturbances."
+            "``committed`` once something has run on the case as it stands, so "
+            "that the results of the last run are its own; ``pre-setup`` before "
+            "that, and again after a change of the case. A change can be made in "
+            "either state."
         ),
     )
     buses: list[TopologyEntry] = Field(..., description="Bus elements.")

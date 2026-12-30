@@ -2,7 +2,7 @@
 
 - A worker ignores Ctrl+C (SIGINT) and stays up and responsive.
 - A worker that dies in native code leaves the Python stack of its threads on stderr.
-- The clone scratch dir records the server (pid, pid space, start time), so a later
+- The scratch dir of a session records the server (pid, pid space, start time), so a later
   server can tell it was abandoned, and closing the session removes it.
 - A worker's ordinary work, a power flow, a report and the bundle of an edited case, prints
   no out-of-workspace warning: its libraries, its own scratch directories and TENSA's own
@@ -65,7 +65,7 @@ async def test_a_worker_ignores_sigint_and_keeps_serving(manager: SessionManager
     assert await manager.invoke(sid, "list_disturbances", {}) == []
 
 
-async def test_the_clone_dir_records_the_server_as_its_owner(
+async def test_the_scratch_dir_records_the_server_as_its_owner(
     manager: SessionManager, tmp_path: Path
 ) -> None:
     import andes
@@ -75,9 +75,9 @@ async def test_the_clone_dir_records_the_server_as_its_owner(
     shutil.copy2(raw, case)
     sid = await manager.create_session()
     await manager.invoke(sid, "load_case", {"path": str(case)})
-    await manager.invoke(sid, "init_clone", {})
-
     session_root = tmp_path / "ws" / SESSIONS_DIRNAME / sid
+    await manager.invoke(sid, "export_exchange", {"directory": str(session_root / "exchange")})
+
     # The worker wrote the marker, but it names this process (the server), with
     # the pid space and start time a later server needs to tell it from a stranger
     # that happens to have the same pid.
@@ -86,9 +86,6 @@ async def test_the_clone_dir_records_the_server_as_its_owner(
     assert marker.pid == os.getpid()
     assert marker.space == pid_space()
     assert marker.start == process_start_time(os.getpid())
-    # It sits beside ``clone/``, so resetting the clone does not delete it.
-    assert (session_root / OWNER_MARKER_NAME).is_file()
-    await manager.invoke(sid, "reset_clone", {})
     assert (session_root / OWNER_MARKER_NAME).is_file()
 
     await manager.close_session(sid)

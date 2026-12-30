@@ -194,13 +194,6 @@ def test_map_worker_error_no_case_loaded_wire_category_is_409() -> None:
     assert detail["recovery"]["kind"] == "load-case"
 
 
-def test_map_worker_error_disturbance_commit_wire_category_is_409() -> None:
-    exc = WorkerError("disturbance-commit", "cannot modify after setup")
-    http = map_worker_error(exc)
-    assert http.status_code == 409
-    detail = http.detail
-    assert isinstance(detail, dict)
-    assert detail["recovery"]["kind"] == "reload-case"
 
 
 def test_map_worker_error_unknown_category_is_500_no_recovery(

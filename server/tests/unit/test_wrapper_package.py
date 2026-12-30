@@ -16,6 +16,7 @@ import pytest
 
 import tensa.core.wrapper as wrapper_pkg
 from tensa.core.wrapper import Wrapper
+from tensa.core.wrapper.base import WrapperBase
 
 # Every name the single-file module defined, and the module of the package that
 # defines it now. ``tensa.core.wrapper`` must hand out that very object.
@@ -91,11 +92,9 @@ PUBLIC_METHODS: tuple[str, ...] = (
     "add_timeseries",
     "adopt_sweep_source",
     "alterable_params",
-    "apply_clone_edit",
     "bus_admittance_matrix",
     "check_tds_request",
     "clear_disturbances",
-    "clone_diff",
     "compute_connectivity",
     "create_blank",
     "delete_element",
@@ -110,7 +109,6 @@ PUBLIC_METHODS: tuple[str, ...] = (
     "generate_measurements_from_pflow",
     "get_eig_state_matrix",
     "import_bundle",
-    "init_clone",
     # Whether a device is on at an instant of the run, its trips counted.
     "in_service_at",
     "init_tds",
@@ -125,11 +123,8 @@ PUBLIC_METHODS: tuple[str, ...] = (
     "load_document",
     "model_doc",
     "operating_point",
-    "redo_clone_edit",
     "redo_edit",
     "reload_case",
-    "replay_disturbances",
-    "reset_clone",
     "restore_snapshot",
     "run_cpf",
     "run_cpf_qv",
@@ -141,7 +136,6 @@ PUBLIC_METHODS: tuple[str, ...] = (
     "run_sweep_iteration",
     "run_tds",
     "save_case",
-    "save_clone_as",
     "save_snapshot",
     # Added with the analyses of several engines (design/multiengine/analyses.md): the loads of
     # a run, the events of the case left out of it, and what a change of a set point writes.
@@ -154,7 +148,6 @@ PUBLIC_METHODS: tuple[str, ...] = (
     "tds_controller_catalogue",
     "tds_controllers",
     "topology_snapshot",
-    "undo_clone_edit",
     "undo_last_edit",
     "upload_profile",
 )
@@ -162,9 +155,7 @@ PUBLIC_METHODS: tuple[str, ...] = (
 # Private methods that code outside the module reaches for: the clone manager binds
 # its System through one, and the tests build, patch and read through the others.
 REACHED_BY_OTHERS: tuple[str, ...] = (
-    "_bind_clone_system",
     "_build_system",
-    "_clone_mgr",
     "_ensure_setup",
     "_held_after",
     "_system_of",
@@ -205,6 +196,10 @@ def test_the_wrapper_has_no_public_method_beyond_the_pinned_ones() -> None:
     assert public == set(PUBLIC_METHODS)
 
 
+# What every mixin may call and one of them has: the base only says it is there.
+DECLARED_FOR_THE_MIXINS = ("_rebuild", "_solved")
+
+
 @pytest.mark.unit
 def test_no_method_is_defined_by_two_of_the_mixins() -> None:
     # A name defined twice would be settled by the order the mixins are listed in,
@@ -213,6 +208,8 @@ def test_no_method_is_defined_by_two_of_the_mixins() -> None:
     for klass in Wrapper.__mro__[:-1]:
         for name in vars(klass):
             if name.startswith("__") and name.endswith("__") and name != "__init__":
+                continue
+            if klass is WrapperBase and name in DECLARED_FOR_THE_MIXINS:
                 continue
             assert name not in defined_in, (
                 f"{name} is defined by {defined_in[name]} and by {klass.__name__}"
@@ -223,13 +220,12 @@ def test_no_method_is_defined_by_two_of_the_mixins() -> None:
 @pytest.mark.integration
 @pytest.mark.parametrize(
     "first",
-    ["tensa.core.clone_manager", "tensa.core.wrapper.clone", "tensa.core.wrapper.params"],
+    ["tensa.core.wrapper.case", "tensa.core.wrapper.base", "tensa.core.wrapper.params"],
 )
 def test_the_package_imports_whichever_module_a_fresh_interpreter_reaches_first(
     first: str,
 ) -> None:
-    # The clone manager imports names from the wrapper, and the wrapper builds a clone
-    # manager: whichever is imported first must not trip over the other.
+    # The modules of the package import each other: none may depend on the order.
     done = subprocess.run(
         [sys.executable, "-c", f"import {first}; import tensa.core.wrapper"],
         capture_output=True,

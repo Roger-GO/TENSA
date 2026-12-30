@@ -171,12 +171,14 @@ def _alive(pid: int) -> bool:
 
 @contextmanager
 def _what_a_page_opens(server: _Server) -> Iterator[str]:
-    """A session with a case, the scratch directory of its copy-on-write edits,
+    """A session with a case, the scratch directory an exchange of it is written in,
     and the job-event socket, which stays open for the block. Yields the session
     id."""
     sid = str(server.call("POST", "/sessions")["session_id"])
     server.call("POST", f"/sessions/{sid}/case", {"primary_path": "kundur_full.xlsx"})
-    server.call("POST", f"/sessions/{sid}/case/clone")
+    server.call(
+        "POST", f"/sessions/{sid}/export", {"format": "matpower", "filename": "kundur"}
+    )
     assert (server.workspace / SESSIONS_DIRNAME / sid).is_dir()
     with connect(f"ws://127.0.0.1:{server.port}/api/ws/{sid}/jobs/events") as events:
         assert json.loads(events.recv(timeout=30))["type"] == "ready"

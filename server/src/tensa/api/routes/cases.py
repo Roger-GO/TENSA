@@ -8,9 +8,9 @@ canonical real path to the worker.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from tensa.api._run_as_job import _run_as_job
@@ -280,7 +280,7 @@ async def get_alterable_params(
     "/sessions/{session_id}/reload",
     openapi_extra={"x-tensa-gui-location": "run-controls"},
     operation_id="reloadCase",
-    summary="Re-load the current case to return to pre-setup state.",
+    summary="Put the case back to what its file has, or to before the last run.",
     response_model=TopologySummary,
     responses={
         404: {"model": ProblemDetails, "description": "Session not found or already closed."},
@@ -293,10 +293,20 @@ async def get_alterable_params(
 async def reload_case(
     session_id: str,
     request: Request,
+    keep_edits: Annotated[
+        bool,
+        Query(
+            description=(
+                "Keep the case as it stands, with every edit made since it was opened, and "
+                "drop only the disturbances and the state the last run left. Without it a "
+                "case that came from a file is read from the file again and the edits are "
+                "gone; a system built from scratch has no file and keeps them either way."
+            )
+        ),
+    ] = False,
 ) -> TopologySummary:
-    """Calls ``andes.load(setup=False)`` again. **Cost is honest** — this is
-    a full re-parse, not a fast path. Documented in the OpenAPI summary so
-    callers can budget for multi-second latency on large cases."""
+    """Nothing asks for a reload before a change or another run: this is for going back.
+    The disturbances of the session are dropped with either form."""
     mgr = _manager(request)
     try:
         # Session-MUTATING (KTD-20): reload re-parses the case into a fresh
@@ -308,7 +318,7 @@ async def reload_case(
             request_summary={},
             use_global_registry=True,
         ) as job_id:
-            payload = await mgr.invoke(session_id, "reload_case", {})
+            payload = await mgr.invoke(session_id, "reload_case", {"keep_edits": keep_edits})
     except SessionExpiredError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -336,8 +346,7 @@ async def reload_case(
         422: {
             "model": ProblemDetails,
             "description": (
-                "ANDES setup() failed before the connectivity check could run; "
-                "call POST /api/sessions/{id}/reload to recover."
+                "ANDES setup() failed before the connectivity check could run."
             ),
         },
     },
@@ -358,7 +367,7 @@ async def get_connectivity(
     The route requires a loaded case; ``ss.setup()`` is auto-called by
     the wrapper if it hasn't already been (matching ``run_pflow`` /
     ``run_eig`` behaviour). A ``SetupFailedError`` from the wrapper
-    surfaces as 422 with the standard reload-recovery hint.
+    surfaces as 422.
     """
     mgr = _manager(request)
     try:
@@ -369,17 +378,6 @@ async def get_connectivity(
             detail=str(exc),
         ) from exc
     except WorkerError as exc:
-        # SetupFailedError → 422 with the reload hint (this connectivity route
-        # appends the hint, unlike the other case routes which surface the
-        # verbatim 422); everything else falls through to the shared
-        # ``map_worker_error`` (no-case-loaded → 409, fallback → 500).
-        if exc.category == "SetupFailedError":
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=(
-                    f"{exc.detail} — call POST /api/sessions/{{id}}/reload to recover."
-                ),
-            ) from exc
         raise map_worker_error(exc) from exc
 
     if not isinstance(payload, dict):

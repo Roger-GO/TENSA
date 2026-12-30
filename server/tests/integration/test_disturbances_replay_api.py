@@ -17,7 +17,6 @@ Both layers run under ``pytest -m integration`` because they touch ANDES.
 
 from __future__ import annotations
 
-import logging
 import shutil
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -113,54 +112,6 @@ def test_reload_case_clears_then_replay_restores() -> None:
     assert len(log) == 2
     assert log[0] == spec1
     assert log[1] == spec2
-
-
-@pytest.mark.integration
-def test_replay_disturbances_returns_count_and_re_adds_devices() -> None:
-    """``replay_disturbances`` is the convenience that snapshots + clears +
-    re-adds in one call. Returns the count replayed."""
-    raw, dyr = _ieee14_paths()
-    w = Wrapper()
-    w.load_case(raw, addfiles=[dyr])
-    w.add_disturbance(FaultSpec(bus_idx=4, tf=1.0, tc=1.1))
-    w.add_disturbance(FaultSpec(bus_idx=5, tf=2.0, tc=2.1))
-    captured = w.list_disturbances()
-
-    # We need to reload first because replay re-adds onto the SAME System.
-    # On a system that already has those Fault devices, ANDES would either
-    # accept duplicate idx (auto-prefix) or reject. The intended workflow
-    # is reload → caller-captured-list-restore → replay; we exercise that
-    # by directly seeding the log post-reload.
-    w.reload_case()
-    assert w.list_disturbances() == []
-    w._disturbance_log = list(captured)  # noqa: SLF001 — simulating snapshot restore
-    count = w.replay_disturbances()
-    assert count == 2
-    # After replay, the log is restored (replay re-uses add_disturbance
-    # which re-appends each spec).
-    log = w.list_disturbances()
-    assert len(log) == 2
-    assert log[0] == captured[0]
-    assert log[1] == captured[1]
-
-
-@pytest.mark.integration
-def test_replay_disturbances_post_setup_no_op_with_warning(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Edge: calling ``replay_disturbances`` post-setup is a no-op and logs
-    a warning (calling ``ss.add`` then would crash with a non-actionable
-    ANDES error). Returns 0."""
-    raw, dyr = _ieee14_paths()
-    w = Wrapper()
-    w.load_case(raw, addfiles=[dyr])
-    w.add_disturbance(FaultSpec(bus_idx=4, tf=1.0, tc=1.1))
-    w.run_pflow()  # commits setup
-
-    with caplog.at_level(logging.WARNING, logger="tensa.wrapper.disturbance-replay"):
-        n = w.replay_disturbances()
-    assert n == 0
-    assert any("post-setup" in rec.message for rec in caplog.records)
 
 
 @pytest.mark.integration

@@ -604,12 +604,6 @@ _BODIES: dict[tuple[str, str], Any] = {
     ("POST", "/api/sessions/{session_id}/save"): {"filename": "copy.xlsx", "format": "xlsx"},
 }
 
-# Path values for the routes the server checks before it asks the worker (a
-# clone edit names a controller model and one of its parameters).
-_ROUTE_PATH_VALUES: dict[str, dict[str, str]] = {
-    "/api/sessions/{session_id}/case/clone/params/{model}/{idx}/{param}": {"model": "TGOV1", "param": "R"},
-    "/api/sessions/{session_id}/case/clone/diff/{model}/{idx}": {"model": "TGOV1"},
-}
 
 
 def _resolve(schema: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
@@ -654,7 +648,7 @@ def _minimal(schema: dict[str, Any], spec: dict[str, Any]) -> Any:
 
 def _request_for(method: str, path: str, operation: dict[str, Any], sid: str, spec: dict[str, Any]) -> dict[str, Any]:
     url = path.replace("{session_id}", sid)
-    for name, value in {**_PATH_VALUES, **_ROUTE_PATH_VALUES.get(path, {})}.items():
+    for name, value in _PATH_VALUES.items():
         url = url.replace("{" + name + "}", value)
     kwargs: dict[str, Any] = {}
     params = {

@@ -825,8 +825,6 @@ async def add_disturbances(
     voltages: dict[str, tuple[float, float]] = {}
     if any(item.kind == "load_step" for item in acting):
         voltages = await load_voltages(manager, session_id, keys)
-        # The power flow closed the System to disturbances.
-        await _invoke(manager, session_id, "reload_case", {})
     if alone:
         await _invoke(manager, session_id, "silence_events", {})
     specs: list[dict[str, Any]]

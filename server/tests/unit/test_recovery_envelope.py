@@ -44,10 +44,8 @@ from tensa.core.errors import (
     CpfDivergedError,
     CpfPrerequisiteError,
     CpfRequestError,
-    DisturbanceCommitError,
     DisturbanceValidationError,
     EigComputationError,
-    EigDirtyDaeError,
     EigPrerequisiteError,
     ElementHasDependentsError,
     ElementNotFoundError,
@@ -76,12 +74,10 @@ _REGISTERED_MODULES = (errors, session, bundle, report, snapshot, sweep, paths)
 _EXPECTED_MAPPING: list[tuple[type[AndesAppError], str]] = [
     (NoCaseLoadedError, "load-case"),
     (CaseLoadError, "load-case"),
-    (SetupFailedError, "reload-case"),
-    (DisturbanceCommitError, "reload-case"),
+    (SetupFailedError, None),
     (EigPrerequisiteError, "run-pflow"),
     (CpfPrerequisiteError, "run-pflow"),
     (SePrerequisiteError, "run-pflow"),
-    (EigDirtyDaeError, "reload-case"),
     (EigComputationError, "retry"),
     (CpfDivergedError, "retry"),
     (SeNonConvergentError, "retry"),
@@ -105,7 +101,7 @@ _EXPECTED_MAPPING: list[tuple[type[AndesAppError], str]] = [
     ids=[cls.__name__ for cls, _ in _EXPECTED_MAPPING],
 )
 def test_recovery_kind_matches_mapping(
-    error_cls: type[AndesAppError], expected_kind: str
+    error_cls: type[AndesAppError], expected_kind: str | None
 ) -> None:
     assert error_cls.recovery_kind == expected_kind
 

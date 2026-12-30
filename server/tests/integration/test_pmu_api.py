@@ -7,9 +7,7 @@ case. Exercises:
   export CSV → header carries 3 ``<idx>_am`` + 3 ``<idx>_vm`` columns,
   body has one row per integration step at full TDS rate.
 - Edge: PMU on non-existent bus → 422.
-- Edge: PMU placement post-setup → 409 with reload hint.
 - Edge: delete PMU pre-setup → 204; delete non-existent PMU → 404.
-- Edge: delete PMU post-setup → 409.
 - Reload-and-replay parity: PMU survives a /reload (because add_pmu
   records into ``_edit_log`` exactly like ``add_element``).
 - Validation: missing ``bus_idx`` → 422 (Pydantic).
@@ -203,31 +201,18 @@ async def test_pmu_add_on_nonexistent_bus_returns_422(
     assert "Bus" in detail or "bus" in detail.lower()
 
 
-# ---- edge: PMU placement post-setup → 409 with reload hint ----------------
 
 
 @pytest.mark.integration
-async def test_pmu_add_post_setup_returns_409(
-    client: httpx.AsyncClient,
-) -> None:
-    """ANDES rejects all post-setup ``ss.add()`` calls. The substrate
-    surfaces this as 409 with a "reload to recover" hint.
-    """
+async def test_a_pmu_can_be_added_and_deleted_after_a_power_flow(client: httpx.AsyncClient) -> None:
     sid = await _create_session_and_load(client)
-    # Force setup to commit by running PF.
-    pf = await client.post(
-        f"/api/sessions/{sid}/pflow",
-        json={},
-    )
-    assert pf.status_code == 200, pf.text
-
-    resp = await client.post(
-        f"/api/sessions/{sid}/pmu",
-        json={"bus_idx": "1"},
-    )
-    assert resp.status_code == 409, resp.text
-    detail = resp.json().get("detail") or ""
-    assert "reload" in detail.lower()
+    pmus = f"/api/sessions/{sid}/pmu"
+    assert (await client.post(f"/api/sessions/{sid}/pflow", json={})).status_code == 200
+    added = await client.post(pmus, json={"bus_idx": "1"})
+    assert added.status_code == 201, added.text
+    assert (await client.post(f"/api/sessions/{sid}/pflow", json={})).status_code == 200
+    deleted = await client.delete(f"{pmus}/{added.json()['idx']}")
+    assert deleted.status_code == 204, deleted.text
 
 
 # ---- edge: delete PMU pre-setup → 204 -------------------------------------
@@ -302,34 +287,8 @@ async def test_pmu_delete_unknown_idx_returns_404(
     assert delete.status_code == 404, delete.text
 
 
-# ---- edge: delete PMU post-setup → 409 ------------------------------------
 
 
-@pytest.mark.integration
-async def test_pmu_delete_post_setup_returns_409(
-    client: httpx.AsyncClient,
-) -> None:
-    """Post-setup delete needs a /reload first because the underlying
-    reload-and-replay path can't run while the System is committed."""
-    sid = await _create_session_and_load(client)
-    add = await client.post(
-        f"/api/sessions/{sid}/pmu",
-        json={"bus_idx": "1"},
-    )
-    pmu_idx = str(add.json()["idx"])
-
-    pf = await client.post(
-        f"/api/sessions/{sid}/pflow",
-        json={},
-    )
-    assert pf.status_code == 200
-
-    delete = await client.delete(
-        f"/api/sessions/{sid}/pmu/{pmu_idx}",
-    )
-    assert delete.status_code == 409, delete.text
-    detail = delete.json().get("detail") or ""
-    assert "reload" in detail.lower()
 
 
 # ---- reload-and-replay parity (Unit 6.5) ---------------------------------

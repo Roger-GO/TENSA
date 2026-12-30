@@ -192,9 +192,8 @@ _INSTRUCTIONS = (
     "wait_for_analysis waits for it and stop_analysis ends it. An answer too long to read "
     "at once comes shortened: its 'cut' names what was left out and read_result reads it. A session is opened with ANDES or Sienna, which hold the case; the other engines "
     "get it translated when they run an analysis. The tools run_pflow, run_tds, run_eig "
-    "and run_dispatch act on the session's own engine instead: after the first run the "
-    "session is 'setup', and reload_case comes before adding more disturbances or "
-    "elements. Elements are named by keys (get_keys) in analyses, and by model "
+    "and run_dispatch act on the session's own engine instead. The case can be changed before a run "
+    "and after one, and the next run is of the case as it then stands. Elements are named by keys (get_keys) in analyses, and by model "
     "and idx (get_topology) in the tools that edit. list_api and call_api reach the rest of TENSA's HTTP API."
 )
 
@@ -541,14 +540,16 @@ def start_blank_system(session_id: str, replace: bool = False) -> Any:
 
 @mcp.tool()
 @_sized
-def reload_case(session_id: str) -> Any:
-    """Read the case file again (required under ANDES before adding more disturbances after a run).
+def reload_case(session_id: str, keep_edits: bool = False) -> Any:
+    """Go back to the case as its file has it, dropping the edits and the disturbances of the session.
 
-    Under ANDES the session's element edits are dropped; under Sienna they are
-    applied again, since a Sienna session is always the case file with its
-    edits. Pending disturbances are dropped under both. Engines: andes, sienna.
+    keep_edits=true keeps the edits and drops only the disturbances and the
+    state the last run left. Nothing needs a reload before a change or another
+    run; a new run_tds without one carries on from where the last run stopped.
+    Engines: andes, sienna.
     """
-    return _api("POST", f"/sessions/{session_id}/reload", {})
+    query = "?keep_edits=true" if keep_edits else ""
+    return _api("POST", f"/sessions/{session_id}/reload{query}", {})
 
 
 @mcp.tool()
@@ -563,7 +564,7 @@ def get_topology(session_id: str) -> Any:
 def add_fault(
     session_id: str, bus_idx: str, tf: float, tc: float, xf: float = 0.05, rf: float = 0.0
 ) -> Any:
-    """Register a three-phase bus fault applied from t=tf to t=tc seconds (pre-setup only).
+    """Register a three-phase bus fault applied from t=tf to t=tc seconds.
 
     xf/rf are the fault reactance/resistance in pu.
     Under Sienna a Fault on a bus and a Toggle on a Line or a generator; anything else is 422. Engines: andes, sienna.
@@ -575,7 +576,7 @@ def add_fault(
 @mcp.tool()
 @_sized
 def add_toggle(session_id: str, model: str, dev_idx: str, t: float) -> Any:
-    """Register a connect/disconnect event for a device (e.g. model='Line', dev_idx='Line_6') at time t (pre-setup only).
+    """Register a connect/disconnect event for a device (e.g. model='Line', dev_idx='Line_6') at time t.
 
     Under Sienna a Fault on a bus and a Toggle on a Line or a generator; anything else is 422. Engines: andes, sienna.
     """
@@ -588,7 +589,7 @@ def add_toggle(session_id: str, model: str, dev_idx: str, t: float) -> Any:
 def add_alter(
     session_id: str, model: str, dev_idx: str, src: str, t: float, method: str, amount: float
 ) -> Any:
-    """Register a parameter change at time t (pre-setup only).
+    """Register a parameter change at time t.
 
     method is one of '+', '-', '*', '/', '=' (e.g. model='PQ', dev_idx='PQ_1',
     src='p0', method='*', amount=1.2 raises that load 20% at t). Use
@@ -992,7 +993,7 @@ def compare_results(
 @mcp.tool()
 @_sized
 def add_element(session_id: str, model: str, params: dict[str, Any]) -> Any:
-    """Add an element to the loaded case (pre-setup only).
+    """Add an element to the loaded case.
 
     model is a TENSA kind (Bus, Line, PQ, PV, Slack, Shunt, GENROU, ...): any model
     of ANDES, which describe_element lists by group. params are its parameters, which
@@ -1054,7 +1055,7 @@ def describe_element(model: str | None = None) -> Any:
 @mcp.tool()
 @_sized
 def edit_element(session_id: str, model: str, idx: str, params: dict[str, Any]) -> Any:
-    """Edit parameters of one element (pre-setup only): params maps each name to its new value.
+    """Edit parameters of one element: params maps each name to its new value.
 
     Under Sienna the editable set is: a load (PQ: p0, q0, u), a generator
     (PV or Slack: p0, v0, u), a line or transformer (Line: u) and a shunt
@@ -1072,7 +1073,7 @@ def edit_element(session_id: str, model: str, idx: str, params: dict[str, Any]) 
 @mcp.tool()
 @_sized
 def delete_element(session_id: str, model: str, idx: str, cascade: bool = False) -> Any:
-    """Delete an element (pre-setup only).
+    """Delete an element.
 
     422 with "dependents" and "disturbances" when other elements name it
     or disturbances act on it: delete those first, or send cascade=true to

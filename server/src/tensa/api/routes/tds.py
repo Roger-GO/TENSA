@@ -35,7 +35,6 @@ from tensa.api.schemas import (
     TdsTraces,
     TdsTraceSeries,
 )
-from tensa.core.errors import SetupFailedError
 from tensa.core.session import (
     SessionExpiredError,
     SessionManager,
@@ -59,23 +58,6 @@ def _manager(request: Request) -> SessionManager:
     return mgr
 
 
-def _to_http_error(exc: WorkerError) -> HTTPException:
-    """Route-local adapter over the shared ``map_worker_error`` (Unit 4b).
-
-    The shared mapper owns the canonical category→status table (``no-case-loaded``
-    → 409, ``SetupFailedError`` → 422), recovery, and the body shape. This route
-    only swaps the hint ``SetupFailedError`` ends with (``reload_case()``, the
-    Python API's wording) for the documented "reload to recover" endpoint, so
-    the caller reads one hint, not both.
-    """
-    if exc.category == "SetupFailedError":
-        message = exc.detail.removesuffix(SetupFailedError.RECOVERY_HINT)
-        exc.detail = (
-            f"{message} — call POST /api/sessions/{{id}}/reload to recover."
-        )
-    return map_worker_error(exc)
-
-
 @router.post(
     "/sessions/{session_id}/tds",
     openapi_extra={
@@ -94,10 +76,8 @@ def _to_http_error(exc: WorkerError) -> HTTPException:
         422: {
             "model": ProblemDetails,
             "description": (
-                "ANDES setup() failed (call /reload to recover), or the request names a "
-                "step size or an override ANDES must not be given, or a controller the "
-                "loaded case cannot bind (nothing was written, so there is nothing to "
-                "reload)."
+                "ANDES setup() failed, or the request names a step size or an override "
+                "ANDES must not be given, or a controller the loaded case cannot bind."
             ),
         },
     },
@@ -188,7 +168,7 @@ async def run_tds(
                 run_id, problem=_job_error_problem("tds-batch", (exc.category, exc.detail))
             )
             _broadcast_job(mgr, session_id, survivor_id)
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
     except Exception as exc:
         # The inline tds-batch lifecycle re-implements register→mark_running→
         # mark_done/failed (instead of ``_run_as_job``) so it can alias
@@ -276,10 +256,8 @@ async def run_tds(
         422: {
             "model": ProblemDetails,
             "description": (
-                "The power flow did not converge, TDS.init raised, the case has "
-                "no dynamic models, or the System is already initialised, by "
-                "this route, a run or an eigenvalue analysis (the detail says "
-                "which; call POST /api/sessions/{id}/reload to initialise again)."
+                "The power flow did not converge, TDS.init raised, or the case has "
+                "no dynamic models (the detail says which)."
                 " A failed initialisation test is not an error: it answers 200 "
                 "with test_ok false."
             ),
@@ -295,10 +273,8 @@ async def init_tds(
     dynamic model is initialised from the power flow (which runs first if it
     has not), and the answer says whether the initialisation test passed and,
     when the case did not start from a steady state, which variables were
-    clamped at a limit and which equations kept a residual. The session is left
-    set up and initialised: disturbances and edits are refused until a reload,
-    as after a first run, and the next run carries on from this
-    initialisation. A quick check rather than a run, so no job is recorded."""
+    clamped at a limit and which equations kept a residual. The next run
+    carries on from this initialisation, unless something was changed before it. A quick check rather than a run, so no job is recorded."""
     mgr = _manager(request)
     try:
         payload = await mgr.invoke(
@@ -313,7 +289,7 @@ async def init_tds(
             detail=str(exc),
         ) from exc
     except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
     return TdsInitResult(
         initialized=bool(payload["initialized"]),
         test_ok=payload["test_ok"],

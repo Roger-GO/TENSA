@@ -46,10 +46,10 @@ class EigMixin(CaseMixin):
     def run_eig(self) -> EigResult:
         """Run eigenvalue analysis (small-signal stability) — Unit 6.
 
-        Substrate-side gate (per Unit 1a spike): ``EIG._pre_check`` only
-        warns on non-converged PFlow but falls through to ``TDS.init()``
-        and crashes. We MUST gate on ``ss.PFlow.converged is True``
-        ourselves and raise :class:`EigPrerequisiteError` otherwise.
+        The analysis is of the solved operating point, so a case whose power flow has not
+        been solved, or was changed since, is solved first. ``EIG._pre_check`` only warns
+        of one that did not converge and then crashes in ``TDS.init()``, so that is
+        refused here with :class:`EigPrerequisiteError`.
 
         Side effects (documented for the UI banner):
 
@@ -62,13 +62,7 @@ class EigMixin(CaseMixin):
           not ``dae.n``. Stock IEEE 14 → 0; full IEEE 14 + dyr → 62;
           kundur_full → 52.
         """
-        ss = self._require_loaded()
-        self._ensure_setup()
-        # Independent PF gate — ANDES's own check is unsafe (see docstring).
-        if not bool(getattr(ss.PFlow, "converged", False)):
-            raise EigPrerequisiteError(
-                "Run the power flow first; EIG requires a converged operating point."
-            )
+        ss = self._solved(EigPrerequisiteError)
 
         use_exact_reduction(ss.EIG)
         try:
@@ -198,8 +192,7 @@ class EigMixin(CaseMixin):
         edit of the element writes it: for a per-unit parameter, on the
         device's own base (``vin`` in ANDES), not on the system base.
 
-        Raises ``EigPrerequisiteError`` without a converged power flow on the
-        session, ``ElementNotFoundError`` for a model, a device or a parameter
+        Raises ``EigPrerequisiteError`` where the power flow does not converge, ``ElementNotFoundError`` for a model, a device or a parameter
         the case does not have (a parameter is a ``NumParam`` of the model that
         is not an ``ExtParam``, as for an edit), and ``EigComputationError`` for
         values that are not a list of 1 to ``_SWEEP_MAX_POINTS`` finite numbers
@@ -209,15 +202,7 @@ class EigMixin(CaseMixin):
         comparable across points (ANDES's ``plot_root_loci`` says so), so each
         point carries its own list and no mode is tracked across the sweep.
         """
-        ss = self._require_loaded()
-        # The same gate as run_eig's, without setting the System up for it.
-        solved = bool(getattr(ss, "is_setup", False)) and bool(
-            getattr(ss.PFlow, "converged", False)
-        )
-        if not solved:
-            raise EigPrerequisiteError(
-                "Run the power flow first; EIG requires a converged operating point."
-            )
+        ss = self._solved(EigPrerequisiteError)
         _check_sweep_target(ss, model, idx, param)
         checked = _check_sweep_values(values)
         settings = self._sweep_pflow_settings(ss)

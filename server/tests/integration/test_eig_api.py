@@ -187,28 +187,27 @@ async def test_eig_empty_modes_on_stock_ieee14_no_dyr(
     assert body["state_names"] == []
 
 
-# ---- edge: no PF run yet → 409 (substrate-side gate) -----------------------
 
 
 @pytest.mark.integration
-async def test_eig_without_pflow_returns_409(
+async def test_eig_solves_the_power_flow_first(
     client: httpx.AsyncClient,
 ) -> None:
-    """Per Unit 1a spike: ``EIG._pre_check`` only logs a warning when
-    PF hasn't converged before falling through to a crash. The
-    substrate gates ``ss.PFlow.converged is True`` independently and
-    raises ``EigPrerequisiteError`` → 409 with an actionable message
-    pointing at the PF run."""
+    """The power flow it starts from is solved for it, and one that does not converge is a
+    409 that says so."""
     sid = await _create_session_and_load(client, "ieee14.raw", "ieee14.dyr")
+    resp = await client.post(f"/api/sessions/{sid}/eig", json={})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["mode_count"] > 0
 
-    resp = await client.post(
-        f"/api/sessions/{sid}/eig",
-        json={},
+    heavy = await client.put(
+        f"/api/sessions/{sid}/elements/PQ/PQ_1", json={"params": {"p0": 500.0}}
     )
-    assert resp.status_code == 409, resp.text
-    body = resp.json()
-    detail = body.get("detail") or ""
-    assert "power flow" in detail
+    assert heavy.status_code == 200, heavy.text
+    refused = await client.post(f"/api/sessions/{sid}/eig", json={})
+    assert refused.status_code == 409, refused.text
+    assert "does not converge" in refused.json()["detail"]
+    assert refused.json()["recovery"]["kind"] == "run-pflow"
 
 
 # ---- per-mode participation -----------------------------------------------

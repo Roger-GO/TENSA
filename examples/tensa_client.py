@@ -158,14 +158,14 @@ class Session:
             body["addfiles"] = addfiles
         return self._req("POST", "/case", body)
 
-    def reload(self) -> Any:
-        """Return to pre-setup state so more disturbances/edits can be added."""
-        return self._req("POST", "/reload", {})
+    def reload(self, keep_edits: bool = False) -> Any:
+        """Go back to the case as its file has it, or only to before the last run."""
+        return self._req("POST", "/reload?keep_edits=true" if keep_edits else "/reload", {})
 
     def topology(self) -> Any:
         return self._req("GET", "/topology")
 
-    # -- disturbances (pre-setup only) --------------------------------------
+    # -- disturbances -----------------------------------------------------
     def add_disturbances(self, specs: list[dict[str, Any]]) -> Any:
         return self._req("POST", "/disturbances", {"disturbances": specs})
 

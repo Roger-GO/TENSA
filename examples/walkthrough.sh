@@ -33,7 +33,7 @@ curl -sf -X POST "$BASE/sessions/$SESSION/case" \
   -H 'Content-Type: application/json' \
   -d "{\"primary_path\": \"$CASE\"}" | jqr "['state']"
 
-echo "# 3. Add a disturbance: 3-phase fault at bus 7, t=1.0..1.1 s (pre-setup only)"
+echo "# 3. Add a disturbance: 3-phase fault at bus 7, t=1.0..1.1 s"
 curl -sf -X POST "$BASE/sessions/$SESSION/disturbances" \
   -H 'Content-Type: application/json' \
   -d '{"disturbances": [{"kind":"fault","bus_idx":"7","tf":1.0,"tc":1.1,"xf":0.05,"rf":0.0}]}' \

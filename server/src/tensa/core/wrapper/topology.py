@@ -50,6 +50,12 @@ class TopologyMixin(WrapperBase):
         assert self._ss is not None
         snapshot = snapshot_of(self._ss, self._buses_without_vn)
         if self._held is not None:
+            if self._ss.is_setup:
+                # ANDES adds a device a model needs and the case lacks (the frequency
+                # measurement of a bus, for one) when it sets the System up.
+                known = self._held.keys
+                for entries in (snapshot.controllers, snapshot.others):
+                    entries[:] = [e for e in entries if (e.kind, str(e.idx)) in known]
             add_beyond(snapshot, self._held, self._stand_ins())
         snapshot.events = [*self._case_events, *self._restored_events]
         snapshot.undo = step_of(self._edit_log[-1]) if self._edit_log else None

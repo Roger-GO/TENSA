@@ -341,22 +341,6 @@ def _manager(request: Request) -> SessionManager:
     return mgr
 
 
-def _to_http_error(exc: WorkerError) -> HTTPException:
-    """Route-local adapter over the shared ``map_worker_error`` (Unit 4b).
-
-    The shared mapper owns the canonical category→status table (``no-case-loaded``
-    → 409, ``EigPrerequisiteError`` → 409, ``ElementNotFoundError`` → 404,
-    ``EigComputationError`` → 422, ``SetupFailedError`` → 422), recovery, and the
-    body shape. This route only appends the documented "reload to recover" hint to
-    ``SetupFailedError``'s detail.
-    """
-    if exc.category == "SetupFailedError":
-        exc.detail = (
-            f"{exc.detail} — call POST /api/sessions/{{id}}/reload to recover."
-        )
-    return map_worker_error(exc)
-
-
 # ---- routes ---------------------------------------------------------------
 
 
@@ -412,7 +396,7 @@ async def run_eig(
             detail=str(exc),
         ) from exc
     except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
 
     if not isinstance(payload, dict):
         raise HTTPException(
@@ -511,7 +495,7 @@ async def run_eig_sweep(
             detail=str(exc),
         ) from exc
     except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
 
     if not isinstance(payload, dict):
         raise HTTPException(
@@ -589,7 +573,7 @@ async def get_eig_participation(
             detail=str(exc),
         ) from exc
     except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
 
     if not isinstance(payload, dict):
         raise HTTPException(
@@ -653,7 +637,7 @@ async def get_eig_state_matrix(
             detail=str(exc),
         ) from exc
     except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
 
     if not isinstance(payload, (bytes, bytearray)):
         raise HTTPException(

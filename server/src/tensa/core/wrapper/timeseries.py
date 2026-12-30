@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from tensa.core.errors import ElementValidationError, NoCaseLoadedError, SetupFailedError
-from tensa.core.wrapper.base import _sanitize_message
+from tensa.core.wrapper.base import _sanitize_message, changes_the_case
 from tensa.core.wrapper.elements import ElementsMixin
 from tensa.core.wrapper.results import TopologyEntry
 from tensa.core.wrapper.topology import _collect_models
@@ -21,8 +21,8 @@ class TimeseriesMixin(ElementsMixin):
     # Workflow: the user uploads an xlsx (or csv) hourly profile, the
     # substrate writes it under ``<workspace>/profiles/<uuid>.xlsx``,
     # then the user assigns the profile to a target device via
-    # ``add_timeseries`` which calls ``ss.add('TimeSeries', ...)`` while
-    # the System is still pre-setup. ANDES's ``TimeSeries`` model reads
+    # ``add_timeseries`` which calls ``ss.add('TimeSeries', ...)``.
+    # ANDES's ``TimeSeries`` model reads
     # the file at ``setup()`` time (see ``andes/models/timeseries.py``
     # ``list2array``), which is why the file MUST be on disk before
     # setup commits — we validate existence at add time so the user
@@ -144,6 +144,7 @@ class TimeseriesMixin(ElementsMixin):
 
         return str(target)
 
+    @changes_the_case
     def add_timeseries(
         self,
         *,
@@ -175,15 +176,13 @@ class TimeseriesMixin(ElementsMixin):
           spike). The route layer rejects mode=2 at the schema before
           reaching the wrapper, but the gate here is the second line
           of defence.
-        - The session must be pre-setup. Same gate as ``add_pmu`` /
-          ``add_disturbance``.
 
         On success the call is recorded in ``self._edit_log`` so
         the TimeSeries survives a blank-session ``reload_case`` cycle
         (Unit 6.5 disturbance-replay parity for non-disturbance
         ``ss.add`` calls).
         """
-        ss = self._require_editable()
+        ss = self._require_loaded()
         self._require_room_in_edit_log()
         if int(mode) != 1:
             raise ElementValidationError(
@@ -281,13 +280,10 @@ class TimeseriesMixin(ElementsMixin):
         """Remove a TimeSeries, whether :meth:`add_timeseries` added it or
         the case file brought it — Unit 15.
 
-        Same pre-setup gate as ``delete_element``. Implementation
-        delegates to ``delete_element`` so the edit log and its
-        reload-and-replay machinery are shared. Nothing names a
-        TimeSeries, so the walk for dependents finds none.
+        It is a :meth:`delete_element`, which undo takes back. Nothing names a
+        TimeSeries, so it finds no dependents.
 
         Raises ``ElementNotFoundError`` (→ 404) when no TimeSeries
-        with that idx exists; ``DisturbanceCommitError`` (→ 409) when
-        setup is committed.
+        with that idx exists.
         """
         self.delete_element("TimeSeries", idx)

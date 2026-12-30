@@ -3,8 +3,7 @@
 Researchers upload a CSV / XLSX hourly profile, then assign it to a
 target ANDES device's parameters. The substrate writes the file under
 ``<workspace>/profiles/<uuid>.xlsx`` (CSV uploads are transcoded to
-xlsx via openpyxl) and stages a ``ss.add('TimeSeries', ...)`` call
-pre-setup. ANDES applies the profile's values to the target device's
+xlsx via openpyxl) and adds a ``TimeSeries`` to the case. ANDES applies the profile's values to the target device's
 ``dests`` columns at the exact step times encoded in ``tkey``.
 
 Four routes:
@@ -16,7 +15,7 @@ Four routes:
   transcoded; XLSX uploads are written verbatim.
 - ``POST /sessions/{id}/profiles`` — body
   ``{profile_path, sheet, fields, tkey, model, dev, dests, mode: 1}``.
-  Stages the TimeSeries pre-setup. Returns the ``TopologyEntry`` for
+  Adds the TimeSeries. Returns the ``TopologyEntry`` for
   the newly-added TimeSeries (with auto-assigned ``TimeSeries_<n>``
   idx).
 - ``GET /sessions/{id}/profiles`` — lists every TimeSeries currently
@@ -24,12 +23,7 @@ Four routes:
 - ``DELETE /sessions/{id}/profiles/{idx}`` — removes a TimeSeries by
   idx. 204 on success; 404 when the idx isn't a known TimeSeries.
 
-Pre-setup gates mirror ``pmu.py`` / ``elements.py`` / ``disturbances.py``:
-ANDES rejects post-setup ``ss.add()`` calls regardless of model class,
-so a post-setup ``POST /profiles`` returns 409 with a "reload to
-recover" hint. ``DELETE /profiles/{idx}`` is also pre-setup-only
-because it goes through the same reload-and-replay code path as
-``delete_element``.
+Both changes work before a run and after one, as those of ``elements.py`` do.
 
 Mode constraint per the Unit 1a spike: ANDES's ``apply_interpolate``
 raises ``NotImplementedError`` (line 230 of ``andes/models/timeseries.py``)
@@ -220,21 +214,14 @@ def _to_http_error(exc: WorkerError) -> HTTPException:
     """Route-local adapter over the shared ``map_worker_error`` (Unit 4b).
 
     The shared mapper owns the canonical category→status table, recovery, and the
-    body shape. This route carries two documented per-route deltas (audit #12):
+    body shape. This route carries one documented per-route delta (audit #12):
 
-    - ``disturbance-commit`` → 409 (already canonical) with the "reload to pre-setup
-      state" hint appended.
     - ``SetupFailedError`` → **500** here (file write failure), overriding the
       shared table's canonical 422. Detail is verbatim.
     - everything else uses the canonical mapping (``no-case-loaded`` → 409,
       ``ElementNotFoundError`` → 404, ``ElementValidationError`` /
       ``ElementHasDependentsError`` → 422).
     """
-    if exc.category == "disturbance-commit":
-        exc.detail = (
-            f"{exc.detail} — call POST /api/sessions/{{id}}/reload to "
-            "return to pre-setup state."
-        )
     if exc.category == "SetupFailedError":
         http = map_worker_error(exc)
         # Audit #12 override: SetupFailedError here is a profile file-write
@@ -386,17 +373,14 @@ async def upload_profile(
     "/sessions/{session_id}/profiles",
     openapi_extra={"x-tensa-gui-location": "profile-dialog"},
     operation_id="addProfile",
-    summary="Stage a TimeSeries profile assignment on a pre-setup session.",
+    summary="Stage a TimeSeries profile assignment on a session.",
     response_model=TopologyEntry,
     status_code=status.HTTP_201_CREATED,
     responses={
         404: {"model": ProblemDetails, "description": "Session not found or already closed."},
         409: {
             "model": ProblemDetails,
-            "description": (
-                "Session has already been committed (PF or TDS has run); "
-                "call POST /api/sessions/{id}/reload to return to pre-setup."
-            ),
+            "description": "No case has been loaded into this session yet.",
         },
         422: {
             "model": ProblemDetails,
@@ -413,7 +397,7 @@ async def add_profile(
     body: AddProfileRequest,
     request: Request,
 ) -> TopologyEntry:
-    """Stage a TimeSeries device pre-setup.
+    """Add a TimeSeries device to the case.
 
     Returns the freshly-built ``TopologyEntry`` with the auto-assigned
     ANDES idx (``TimeSeries_<n>``).
@@ -499,7 +483,7 @@ async def list_profiles(
     "/sessions/{session_id}/profiles/{profile_idx}",
     openapi_extra={"x-tensa-gui-location": "profile-dialog"},
     operation_id="deleteProfile",
-    summary="Remove a staged TimeSeries from the pre-setup session.",
+    summary="Remove a TimeSeries from the session.",
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
     responses={
@@ -509,10 +493,7 @@ async def list_profiles(
         },
         409: {
             "model": ProblemDetails,
-            "description": (
-                "Session has already been committed; call POST "
-                "/api/sessions/{id}/reload to return to pre-setup."
-            ),
+            "description": "No case has been loaded into this session yet.",
         },
         422: {
             "model": ProblemDetails,
@@ -532,7 +513,6 @@ async def delete_profile(
     file brought it.
 
     Returns 204 on success. 404 when the idx isn't a known TimeSeries.
-    409 when the session is post-setup (call /reload first).
     """
     mgr = _manager(request)
     try:

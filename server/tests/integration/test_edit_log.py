@@ -31,7 +31,6 @@ from tensa.core.edit_log import (
     referrers,
 )
 from tensa.core.errors import (
-    DisturbanceCommitError,
     DisturbanceValidationError,
     ElementHasDependentsError,
     ElementNotFoundError,
@@ -120,6 +119,22 @@ def _assert_same_devices(got: Any, want: Any) -> None:
 # ---- a deleted device --------------------------------------------------------
 
 
+def test_an_event_left_without_the_one_before_it_changes_nothing_and_stays() -> None:
+    """ieee14.dyr opens a line at 1 s and closes it at 1.1 s. ANDES's Toggle flips the line,
+    so without the first the second would open it; the case says that it closes the line."""
+    w = _wrapper("ieee14/ieee14.raw", "ieee14/ieee14.dyr")
+    w.delete_element("Toggle", "Toggle_1")
+    ss = w._ss
+    assert ss is not None and ss.Toggle.n == 0
+    assert [(e["t"], e["kind"]) for e in w.held.document.events] == [(1.1, "branch_close")]
+    w.delete_element("Toggle", "Toggle_2")
+    assert w.held.document.events == []
+    w.undo_last_edit()
+    w.undo_last_edit()
+    ss = w._ss
+    assert ss is not None and list(ss.Toggle.t.v) == [1.0, 1.1]
+
+
 @pytest.mark.parametrize(
     ("case", "addfiles", "model", "idx"),
     [
@@ -128,7 +143,7 @@ def _assert_same_devices(got: Any, want: Any) -> None:
         # A model whose ExtParams the dynamic file's parser linked before setup.
         ("ieee14/ieee14.raw", ("ieee14/ieee14.dyr",), "GENROU", "GENROU_2"),
         ("ieee14/ieee14.raw", ("ieee14/ieee14.dyr",), "ESST3A", "ESST3A_2"),
-        ("ieee14/ieee14.raw", ("ieee14/ieee14.dyr",), "Toggle", "Toggle_1"),
+        ("ieee14/ieee14.raw", ("ieee14/ieee14.dyr",), "Toggle", "Toggle_2"),
         ("ieee14/ieee14.raw", ("ieee14/ieee14.dyr",), "PV", 3),
         ("ieee14/ieee14.raw", ("ieee14/ieee14.dyr",), "Bus", 14),
         ("kundur/kundur_full.xlsx", (), "Line", "Line_3"),
@@ -581,20 +596,25 @@ def test_undoing_the_add_of_an_element_a_pending_disturbance_acts_on_is_refused(
     assert len(w._edit_log) == 1 and w._redo_log == []
 
 
-def test_undo_and_redo_are_refused_once_the_system_is_set_up() -> None:
+def test_undo_redo_and_delete_work_once_something_has_run() -> None:
     w = _wrapper()
     w.add_element("Bus", {"idx": "100", "name": "B100", "Vn": 69.0})
     w.add_element("Bus", {"idx": "101", "name": "B101", "Vn": 69.0})
     w.undo_last_edit()
     w.run_pflow()
 
-    with pytest.raises(DisturbanceCommitError):
-        w.undo_last_edit()
-    with pytest.raises(DisturbanceCommitError):
-        w.redo_edit()
-    with pytest.raises(DisturbanceCommitError):
-        w.delete_element("Line", "Line_3")
-    assert len(w._edit_log) == 1 and len(w._redo_log) == 1
+    w.redo_edit()
+    assert "101" in _buses(w)
+    w.run_pflow()
+    w.undo_last_edit()
+    assert "100" in _buses(w) and "101" not in _buses(w)
+    w.run_pflow()
+    w.delete_element("Line", "Line_3")
+    assert len(w._edit_log) == 2 and w._redo_log == []
+
+
+def _buses(w: Wrapper) -> set[str]:
+    return {str(bus.idx) for bus in w.topology_snapshot().buses}
 
 
 def test_undo_is_the_way_out_of_an_edit_that_made_setup_fail(
@@ -610,9 +630,6 @@ def test_undo_is_the_way_out_of_an_edit_that_made_setup_fail(
     monkeypatch.setattr(w._ss, "setup", refuse)
     with pytest.raises(SetupFailedError):
         w.run_pflow()
-    with pytest.raises(SetupFailedError):
-        w.delete_element("PQ", "PQ_x")
-
     topo = w.undo_last_edit()
 
     assert topo.state == "pre-setup" and topo.undo is None

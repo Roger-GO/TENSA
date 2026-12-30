@@ -236,4 +236,4 @@ class SideMixin(RegistryMixin):
                     sess.process.join(timeout=None)
             for conn in (sess.ctrl, sess.data):
                 conn.close()
-            self._cleanup_clone_dir(sess.session_id)
+            self._remove_scratch(sess.session_id)

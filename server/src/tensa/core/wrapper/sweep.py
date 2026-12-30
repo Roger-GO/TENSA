@@ -211,7 +211,7 @@ class SweepMixin(SnapshotMixin, TdsMixin):
             #    clears the wrapper's log so we can re-add the mutated
             #    spec via ``add_disturbance`` (ANDES rejects post-setup
             #    add(); the only escape is reload).
-            self.reload_case()
+            self.reload_case(keep_edits=True)
             # Build a new spec with the override applied via
             # Pydantic's ``model_copy`` — preserves the discriminator
             # and any unrelated fields, only the target field is
@@ -298,15 +298,13 @@ class SweepMixin(SnapshotMixin, TdsMixin):
         }
 
     def sweep_source(self) -> dict[str, Any]:
-        """What :meth:`reload_case` reloads, in a form another wrapper can adopt.
+        """The open case as it stands, in a form another wrapper can adopt.
 
-        That is the case as it was read from its file, or for a session that was started
-        blank as it is now. Raises :class:`NoCaseLoadedError` when there is none, as
-        ``reload_case`` does.
+        Raises :class:`NoCaseLoadedError` when there is none, as ``reload_case`` does.
         """
         from tensa.engines.language.held import as_dict
 
-        case = self._base if self._case_path is not None else self._held
+        case = self._held
         if case is None:
             raise NoCaseLoadedError(
                 "no case has been loaded; call load_case() or create_blank() first"

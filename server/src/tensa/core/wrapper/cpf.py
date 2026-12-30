@@ -124,13 +124,7 @@ class CpfMixin(WrapperBase):
             step_min=step_min,
             step_max=step_max,
         )
-        ss = self._require_loaded()
-        self._ensure_setup()
-        # Independent PF gate — ANDES's own check is unsafe (only warns).
-        if not bool(getattr(ss.PFlow, "converged", False)):
-            raise CpfPrerequisiteError(
-                "Run the power flow first; CPF requires a converged operating point."
-            )
+        ss = self._solved(CpfPrerequisiteError)
         targets = direction_targets(
             ss,
             direction=direction,
@@ -190,12 +184,7 @@ class CpfMixin(WrapperBase):
         ``mode``. The curve stops at its nose.
         """
         validate_cpf_options(enforce_q_limits=enforce_q_limits)
-        ss = self._require_loaded()
-        self._ensure_setup()
-        if not bool(getattr(ss.PFlow, "converged", False)):
-            raise CpfPrerequisiteError(
-                "Run the power flow first; CPF requires a converged operating point."
-            )
+        ss = self._solved(CpfPrerequisiteError)
 
         # ANDES accepts both int and str bus idxes. Try numeric coercion
         # first (most case files use int idxes for buses), falling back

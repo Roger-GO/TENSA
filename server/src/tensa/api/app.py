@@ -45,7 +45,6 @@ from tensa.api.routes.analyses import router as analyses_router
 from tensa.api.routes.bundle import router as bundle_import_router
 from tensa.api.routes.case_document import router as case_document_router
 from tensa.api.routes.cases import router as cases_router
-from tensa.api.routes.clone import router as clone_router
 from tensa.api.routes.compare import router as compare_router
 from tensa.api.routes.comtrade import router as comtrade_router
 from tensa.api.routes.cpf import router as cpf_router
@@ -387,7 +386,6 @@ def make_app(
     app.include_router(sim_router, prefix="/api", tags=["sim"])
     app.include_router(disturbances_router, prefix="/api", tags=["disturbances"])
     app.include_router(elements_router, prefix="/api", tags=["elements"])
-    app.include_router(clone_router, prefix="/api", tags=["clone"])
     app.include_router(tds_router, prefix="/api", tags=["tds"])
     app.include_router(metrics_router, prefix="/api", tags=["tds"])
     app.include_router(results_doc_router, prefix="/api", tags=["results"])
@@ -417,10 +415,9 @@ def make_app(
     app.include_router(eig_router, prefix="/api", tags=["eig"])
     app.include_router(cpf_router, prefix="/api", tags=["cpf"])
     app.include_router(se_router, prefix="/api", tags=["se"])
-    # Unit 14 — PMU placement (pre-setup add/list/delete) + post-run CSV export.
+    # Unit 14 — PMU placement (add/list/delete) + post-run CSV export.
     app.include_router(pmu_router, prefix="/api", tags=["pmu"])
-    # Unit 15 — TimeSeries profile import + assignment (pre-setup
-    # upload/add/list/delete).
+    # Unit 15 — TimeSeries profile import + assignment (upload/add/list/delete).
     app.include_router(profiles_router, prefix="/api", tags=["profiles"])
     # Unit 18 — sensitivity sweep harness (POST + WS progress channel).
     app.include_router(sweep_router, prefix="/api", tags=["sweep"])

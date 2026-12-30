@@ -27,18 +27,16 @@ from tensa.core.edit_log import (
     write_value,
 )
 from tensa.core.errors import (
-    DisturbanceCommitError,
     ElementHasDependentsError,
     ElementNotFoundError,
     ElementValidationError,
-    SetupFailedError,
 )
 from tensa.core.esd1 import MODEL as ESD1_MODEL
 from tensa.core.esd1 import check_edit as check_esd1_edit
 from tensa.core.esd1 import log_base_notice as log_esd1_base_notice
 from tensa.core.esd1 import prepare_add as prepare_esd1_add
 from tensa.core.unit_data import UNIT_MODELS, checked_unit_params, without_unit_params
-from tensa.core.wrapper.base import _sanitize_message, held_text
+from tensa.core.wrapper.base import _sanitize_message, changes_the_case, held_text
 from tensa.core.wrapper.beyond import add_op, all_dependents, edit_op, is_beyond
 from tensa.core.wrapper.case import CaseMixin
 from tensa.core.wrapper.params import _PARAMS_BY_MODEL, _SHUNT_MODEL_NAMES, allowed_param_names
@@ -52,7 +50,7 @@ from tensa.core.wrapper.topology import _system_base_mva, value_as_text
 from tensa.engines.andes.stand_ins import said_of_a_run
 
 if TYPE_CHECKING:
-    from andes.system import System
+    pass
 
 
 #: What the text of each param that holds a list looks like.
@@ -188,22 +186,22 @@ class ElementsMixin(CaseMixin):
             if base is not None:
                 params["Sn"] = base
 
+    @changes_the_case
     def add_element(
         self, model: str, params: dict[str, Any]
     ) -> TopologyEntry:
         """Add a topology element (Bus, Line, generator, load, shunt) to the
-        pre-setup System.
+        case, before a run or after one.
 
-        Mirrors ``add_disturbance``'s pre-setup gate. Whitelists every key in
+        Whitelists every key in
         ``params`` against ``_PARAMS_BY_MODEL[model]`` BEFORE invoking
         ``ss.add(...)`` so unknown keys never reach ANDES. On success,
         records the call in ``self._edit_log`` so it can be taken back
-        (``undo_last_edit``) and a blank session can recover via
-        ``reload_case()``.
+        (``undo_last_edit``).
 
         Returns a freshly-built ``TopologyEntry`` for the new element.
         """
-        ss = self._require_editable()
+        ss = self._require_loaded()
         self._require_room_in_edit_log()
 
         params = dict(params)
@@ -461,12 +459,13 @@ class ElementsMixin(CaseMixin):
                 "with POST /sessions/{id}/profiles/upload"
             )
 
+    @changes_the_case
     def edit_element(
         self, model: str, idx: int | str, params: dict[str, Any]
     ) -> TopologyEntry:
         """Edit parameters on an existing topology element.
 
-        Same pre-setup gate as ``add_element``. Whitelists keys against
+        Works before a run and after one. Whitelists keys against
         ``_PARAMS_BY_MODEL[model]``. For each ``(param, value)`` pair, sets
         ``getattr(getattr(ss, model), param).v[i] = value`` where ``i`` is
         the index of ``idx`` in ``ss.<model>.idx.v``. What was written goes
@@ -475,7 +474,7 @@ class ElementsMixin(CaseMixin):
 
         Returns the updated ``TopologyEntry``.
         """
-        ss = self._require_editable()
+        ss = self._require_loaded()
 
         allowed = allowed_param_names(model)
         if not allowed:
@@ -670,28 +669,6 @@ class ElementsMixin(CaseMixin):
             logging.getLogger("tensa.notice").warning("%s", said_of_a_run(model, entry.key or str(idx)))
         return entry
 
-    def _require_editable(self) -> System:
-        """The loaded System, which every edit needs to find before ``setup()``."""
-        ss = self._require_loaded()
-        if self._setup_failed:
-            raise SetupFailedError(
-                "previous setup() failed; the System is in an inconsistent state"
-            )
-        if ss.is_setup:
-            raise DisturbanceCommitError()
-        return ss
-
-    def _require_undoable(self) -> System:
-        """The loaded System, for an undo: not one that is set up.
-
-        Unlike an edit, an undo builds the System again, so it is also the way
-        out of one whose ``setup()`` failed.
-        """
-        ss = self._require_loaded()
-        if ss.is_setup and not self._setup_failed:
-            raise DisturbanceCommitError()
-        return ss
-
     def _require_room_in_edit_log(self) -> None:
         """Refuse an edit the log has no room to record.
 
@@ -732,14 +709,10 @@ class ElementsMixin(CaseMixin):
         to the new System. The edit goes to ``redo_edit``. Undoing a delete
         also puts back the pending disturbances the delete dropped.
 
-        A System whose ``setup()`` failed can be undone out of that state,
-        since the rebuild replaces it; one that is set up cannot, as with any
-        other edit (``DisturbanceCommitError``).
-
         Raises ``ElementValidationError`` when there is nothing to undo, or
         when the edit added an element a pending disturbance now acts on.
         """
-        ss = self._require_undoable()
+        ss = self._require_loaded()
         if not self._edit_log:
             raise ElementValidationError("no edits to undo")
         op = self._edit_log[-1]
@@ -781,6 +754,7 @@ class ElementsMixin(CaseMixin):
         )
         return self._topology_snapshot_locked()
 
+    @changes_the_case
     def redo_edit(self) -> TopologySnapshot:
         """Put back the edit ``undo_last_edit`` took back last.
 
@@ -791,7 +765,6 @@ class ElementsMixin(CaseMixin):
         delete would be (``ElementHasDependentsError``). Raises
         ``ElementValidationError`` when there is nothing to redo.
         """
-        self._require_editable()
         if not self._redo_log:
             raise ElementValidationError("no edits to redo")
         op = self._redo_log[-1]
@@ -812,6 +785,7 @@ class ElementsMixin(CaseMixin):
             )
         return self._topology_snapshot_locked()
 
+    @changes_the_case
     def delete_element(
         self, model: str, idx: int | str, *, cascade: bool = False
     ) -> DeleteResult:
@@ -820,7 +794,7 @@ class ElementsMixin(CaseMixin):
 
         ``model`` is any kind the case has an element of. A device that
         ``add_disturbance`` put there is not one: it is a pending disturbance,
-        which a reload clears.
+        which ``clear_disturbances`` takes off.
 
         What depends on the element cannot stay without it: the devices that
         name it (a line on a bus, a machine on a static generator, an exciter
@@ -840,7 +814,6 @@ class ElementsMixin(CaseMixin):
         Raises ``ElementValidationError`` for a kind TENSA does not know,
         ``ElementNotFoundError`` when the case holds no such element.
         """
-        self._require_editable()
         self._require_room_in_edit_log()
         result = self._delete(model, idx, cascade=cascade)
         self._redo_log = []
@@ -871,6 +844,10 @@ class ElementsMixin(CaseMixin):
             target_idx = held_idx(live.models[model], idx)
             if (model, str(target_idx)) in {(name, str(at)) for name, at in own.values()}:
                 target_idx = None  # it is not of the case: it stands for an element that is
+            elif target_idx is None:
+                # An event that changes nothing as the case stands has no device.
+                key = self.held.keys.get((model, str(idx)))
+                target_idx = None if key is None else self.held.handles[key][1]
         else:
             raise ElementValidationError(
                 f"unknown model {model!r}; the loaded System has devices of: "
@@ -882,8 +859,8 @@ class ElementsMixin(CaseMixin):
         if target in self._client_events:
             raise ElementValidationError(
                 f"{model} {target_idx!r} is a disturbance committed for the next "
-                "run, not part of the case. Reload the case to clear the "
-                "committed disturbances"
+                "run, not part of the case. Clear the disturbances of "
+                "the session to take it off"
             )
 
         # Looked up on the live System so a refusal costs no reload. The

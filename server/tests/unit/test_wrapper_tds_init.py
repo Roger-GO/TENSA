@@ -144,13 +144,16 @@ def test_config_is_put_back_even_when_init_raises() -> None:
 
 
 @pytest.mark.unit
-def test_already_initialised_is_refused_and_init_not_called_again() -> None:
-    ss = _System(_Dae([0.0], ["v Bus 1"], 0), _Exist({"GENROU": object()}, {}))
-    ss.TDS.initialized = True
-    wrapper = _wrapper_with(ss)
-    with pytest.raises(SetupFailedError, match="already initialised"):
-        wrapper.init_tds()
-    assert ss.TDS.calls == 0
+def test_one_already_initialised_is_built_again_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ANDES's ``init()`` does nothing a second time and would give the first verdict."""
+    ran, fresh = (
+        _System(_Dae([0.0], ["v Bus 1"], 0), _Exist({"GENROU": object()}, {})) for _ in range(2)
+    )
+    ran.TDS.initialized = True
+    wrapper = _wrapper_with(ran)
+    monkeypatch.setattr(wrapper, "_rebuild", lambda: setattr(wrapper, "_ss", fresh))
+    wrapper.init_tds()
+    assert (ran.TDS.calls, fresh.TDS.calls) == (0, 1)
 
 
 @pytest.mark.unit

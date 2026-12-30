@@ -401,8 +401,7 @@ class SiennaState:
     def _scratch_dir(self, workspace: Path, name: str) -> Path:
         """The ``sienna`` subfolder of the session's own scratch directory,
         ``<workspace>/.sessions/<session id>/sienna``, made with the owner marker
-        the session directories carry (``tensa.core.session_dirs``), as the
-        ANDES engine's clone folder is. The server removes the session directory
+        the session directories carry (``tensa.core.session_dirs``). The server removes the session directory
         when the session closes."""
         if not self._session_id:
             raise CaseLoadError(

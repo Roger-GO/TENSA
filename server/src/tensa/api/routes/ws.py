@@ -51,8 +51,7 @@ Unknown session id closes with 4404. Unknown run_id on resume closes with
 4404. Worker / wrapper errors close with code 4500 + a JSON
 ``{"type":"error",...}`` text frame just before close. The frame's ``reason`` is
 the whole message; the close frame repeats it cut to 120 bytes, since a close
-reason holds at most 123. A setup failure ends with what to do about it: reload
-the case, over ``POST /sessions/{id}/reload`` or from the web UI's Edit menu.
+reason holds at most 123.
 """
 
 from __future__ import annotations
@@ -65,7 +64,7 @@ from typing import Any
 from fastapi import APIRouter, Request, WebSocket, status
 from starlette.websockets import WebSocketDisconnect, WebSocketState
 
-from tensa.core.errors import SetupFailedError, TdsRequestError, short_repr
+from tensa.core.errors import TdsRequestError, short_repr
 from tensa.core.session import (
     SessionExpiredError,
     SessionManager,
@@ -87,21 +86,6 @@ WS_CLOSE_INTERNAL_ERROR = 4500
 # frame, less the two bytes of the code). The full text goes in the ``error``
 # frame that precedes the close.
 WS_CLOSE_REASON_MAX_BYTES = 120
-
-
-def _recovery_for_ws(session_id: str) -> str:
-    """What a client of this socket can do about a failed setup."""
-    return (
-        "reload the case to recover "
-        f"(POST /api/sessions/{session_id}/reload, or Reload from file in the Edit menu)"
-    )
-
-
-def _setup_failure_detail(detail: str, session_id: str) -> str:
-    """A ``SetupFailedError`` message with the Python API's recovery hint
-    (``call reload_case() to recover``) swapped for one a WebSocket client or the
-    web UI can act on, as ``POST /tds`` does for REST callers."""
-    return f"{detail.removesuffix(SetupFailedError.RECOVERY_HINT)}; {_recovery_for_ws(session_id)}"
 
 
 def _manager(request: Request | WebSocket) -> SessionManager | None:
@@ -438,8 +422,6 @@ async def _stream_run_to_websocket(
             elif event_type == "error":
                 category = str(event.get("category", "unknown"))
                 detail = str(event.get("detail", ""))
-                if category == "SetupFailedError":
-                    detail = _setup_failure_detail(detail, session_id)
                 await _close_with_error(
                     websocket,
                     WS_CLOSE_WORKER_ERROR,

@@ -36,7 +36,7 @@ In the **Analysis** tab on the right, **Power flow** is already picked, with a b
 - The **Buses**, **Lines**, **Generators**, **Loads** and **Shunts** tabs of the **System** bar at the bottom hold the numbers.
 - The **Results** bar above it has a **Power flow** tab with the totals of the system, and a **Violations** tab that counts the limits the solution breaks and lists them. The bar starts out closed: click a tab to open it.
 
-The run has set the case up for simulation, so the left sidebar now says `committed` and the case is locked against structural edits until you reset it. [Concepts](concepts.md#setup-and-the-reload-rule) explains why.
+The run has set the case up for simulation, so the left sidebar now says `committed`: the results are those of the case as it stands. You can still change the case, and the next run is of the changed one. [Concepts](concepts.md#changing-a-case-after-a-run) has the details.
 
 To check the solution against another engine, tick **pandapower** or **VeraGrid** as well and click **Run power flow**. The differences open in the **Analyses** tab of the Results bar. An engine that is marked **not available** has to be installed first, as [Engines](engines.md#installing-an-engine) describes.
 
@@ -82,7 +82,7 @@ curl -s -X DELETE $BASE/sessions/$SESSION
 
 These commands are for a POSIX shell. On Windows, use the Python client below, or `Invoke-RestMethod` in PowerShell.
 
-A session is one open case in its own process. You create it, load a case into it, add disturbances while the case is still in its pre-setup state, run a power flow and then a simulation, and close the session when you are done. A request with a JSON body needs the `Content-Type: application/json` header, or the server answers 422.
+A session is one open case in its own process. You create it, load a case into it, add disturbances, run a power flow and then a simulation, and close the session when you are done. A request with a JSON body needs the `Content-Type: application/json` header, or the server answers 422.
 
 The repository has a Python client that uses only the standard library, `examples/tensa_client.py`. Copy that one file next to your script:
 

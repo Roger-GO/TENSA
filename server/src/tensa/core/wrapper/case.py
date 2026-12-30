@@ -116,9 +116,8 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
     def _start_from(self, ss: System, base: HeldCase) -> None:
         """Make ``base``, and ``ss`` which was built from it, the open case with no edits.
 
-        What was made on the System before is gone with it: the edits, the disturbances (a
-        caller that keeps them over a reload reads ``list_disturbances()`` before it and calls
-        ``replay_disturbances()`` after) and the measurements of a state estimation, which go
+        What was made on the System before is gone with it: the edits, the disturbances and
+        the measurements of a state estimation, which go
         by the devices of that System.
         """
         self._ss = ss
@@ -134,6 +133,7 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         self._client_events = []
         self._restored_events = []
         self._se_measurements = None
+        self._pflow_asked_for = None
 
     @staticmethod
     def _file_stamp(path: Path) -> FileStamp:
@@ -171,17 +171,17 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
                 log.warning(text)
         return built.system
 
-    def reload_case(self) -> TopologySnapshot:
-        """The current case again, in its state before ``setup()``.
+    def reload_case(self, *, keep_edits: bool = False) -> TopologySnapshot:
+        """The current case again, in its state before any run.
 
         A case file's reload is the file again: the edits made since it was loaded
-        (``self._edit_log``) are gone with the System they were made on. A session that was
-        started blank has no file, so its reload is what was built in it.
+        (``self._edit_log``) are gone. With ``keep_edits`` it is the case as it stands, and
+        so it is for a session that was started blank, which has no file.
 
         Either way the committed disturbances are gone: the new System has none, so the log
         of them is emptied with it.
         """
-        if self._case_path is not None:
+        if self._case_path is not None and not keep_edits:
             return self.load_case(
                 self._case_path,
                 addfiles=[str(a) for a in self._addfiles] if self._addfiles else None,
@@ -194,7 +194,7 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
             self._system_of(self._held),
             held=self._held,
             edit_log=self._edit_log,
-            redo_log=[],
+            redo_log=self._redo_log if keep_edits else [],
             disturbances=[],
             restored_events=[],
         )
@@ -288,21 +288,7 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         """
         from tensa.engines.language.held import follow_keys
 
-        names = (
-            "_ss",
-            "_setup_failed",
-            "_held",
-            "_held_before",
-            "_buses_without_vn",
-            "_edit_log",
-            "_redo_log",
-            "_case_events",
-            "_disturbance_log",
-            "_client_events",
-            "_restored_events",
-            "_se_measurements",
-        )
-        before = {name: getattr(self, name) for name in names}
+        before = self._state()
         back = len(self._edit_log) - len(edit_log)
         states = list(self._held_before)
         if back > 0:
@@ -327,8 +313,7 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
             for spec in disturbances:
                 self.add_disturbance(spec)
         except Exception:
-            for name, value in before.items():
-                setattr(self, name, value)
+            self._put_back(before)
             raise
         follow_keys(self._key_book, held)
 

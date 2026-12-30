@@ -13,8 +13,8 @@ from tensa.core.wrapper import ParamValue
 class AddElementRequest(BaseModel):
     """Request body for ``POST /sessions/{id}/elements``.
 
-    Adds a single topology element (Bus, Line, generator, load, shunt) to a
-    pre-setup System. The wrapper validates the model name + param keys
+    Adds a single topology element (Bus, Line, generator, load, shunt) to the
+    case. The wrapper validates the model name + param keys
     against an internal whitelist BEFORE invoking ANDES; unknown keys
     surface as 422 ``ProblemDetails`` listing both the rejected and the
     allowed sets.
@@ -53,7 +53,7 @@ class EditElementRequest(BaseModel):
     """Request body for ``PUT /sessions/{id}/elements/{model}/{idx}``.
 
     Updates one or more parameters on an existing element. The same
-    pre-setup gate + whitelist as ``AddElementRequest`` apply. ``idx`` and
+    whitelist as for ``AddElementRequest`` applies. ``idx`` and
     ``name`` cannot be edited (they would desync ANDES's internal indexes);
     create a new element if you need to reassign topology references.
     """

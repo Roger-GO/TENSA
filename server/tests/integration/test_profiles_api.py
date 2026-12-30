@@ -17,8 +17,6 @@ case + a synthesized profile xlsx. Exercises:
 - Error: mandatory field missing → 422 (Pydantic).
 - Error: mode=2 → 422 with NotImplementedError hint.
 - Error: profile path outside workspace → 422.
-- Error: post-setup add → 409 with reload hint.
-- Error: post-setup delete → 409.
 - Reload-and-replay parity: profile survives blank-session /reload.
 - Listing: empty list pre-add; multi-entry list post-add.
 
@@ -390,15 +388,12 @@ async def test_profile_path_outside_workspace_rejected(
     assert "workspace" in detail or "outside" in detail
 
 
-# ---- post-setup gates ----------------------------------------------------
 
 
 @pytest.mark.integration
-async def test_profile_add_post_setup_returns_409(
+async def test_a_profile_can_be_added_after_a_power_flow(
     client: httpx.AsyncClient,
 ) -> None:
-    """Once PF has run, ``ss.add('TimeSeries', ...)`` is rejected by
-    ANDES — surfaced as 409 with a reload hint."""
     sid = await _create_session_and_load(client)
     profile_bytes = _make_profile_xlsx_bytes([(0.0, 0.5), (0.1, 0.55)])
     upload = (await client.post(
@@ -424,9 +419,7 @@ async def test_profile_add_post_setup_returns_409(
             "mode": 1,
         },
     )
-    assert add_resp.status_code == 409, add_resp.text
-    detail = (add_resp.json().get("detail") or "").lower()
-    assert "reload" in detail
+    assert add_resp.status_code == 201, add_resp.text
 
 
 @pytest.mark.integration

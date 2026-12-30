@@ -267,7 +267,7 @@ async def test_ybus_maps_a_worker_error_like_every_route(
     assert resp.status_code == 422, resp.text
     body = resp.json()
     assert body["detail"] == "ANDES setup() failed"
-    assert body["recovery"]["kind"] == "reload-case"
+    assert body.get("recovery") is None
     # The op takes no arguments and its handler ignores any it is sent, so an
     # argument here would be a mistake nothing else would catch.
     assert [(s, op, args or {}) for s, op, args in asked] == [

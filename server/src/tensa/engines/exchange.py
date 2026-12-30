@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from tensa.core.session_dirs import SESSIONS_DIRNAME
+from tensa.core.session_dirs import SESSIONS_DIRNAME, write_owner_marker
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.study_doc import Disturbance
 
@@ -88,9 +88,16 @@ def as_disturbance(event: dict[str, Any]) -> dict[str, Any]:
 
 
 def exchange_directory(
-    workspace: Path | None, session_id: str | None, directory: str | os.PathLike[str]
+    workspace: Path | None,
+    session_id: str | None,
+    directory: str | os.PathLike[str],
+    owner_pid: int | None,
 ) -> Path:
-    """Make and return ``directory``, refusing anything outside session scratch."""
+    """Make and return ``directory``, refusing anything outside session scratch.
+
+    The scratch folder is marked as the server's, so that a later one can tell whether it was
+    left behind.
+    """
     if workspace is None or not session_id:
         raise ValueError("export_exchange needs the session's scratch folder")
     root = (workspace / SESSIONS_DIRNAME / session_id).resolve()
@@ -102,6 +109,7 @@ def exchange_directory(
     if not relative.parts:
         raise ValueError("directory must be a folder inside the session's scratch folder")
     target.mkdir(parents=True, exist_ok=True)
+    write_owner_marker(root, owner_pid)
     return target
 
 

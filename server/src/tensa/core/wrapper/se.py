@@ -49,12 +49,7 @@ class SeMixin(WrapperBase):
         """
         from andes.se import Measurements  # heavy import — kept lazy
 
-        ss = self._require_loaded()
-        self._ensure_setup()
-        if not bool(getattr(ss.PFlow, "converged", False)):
-            raise SePrerequisiteError(
-                "Run the power flow first; SE requires a converged operating point."
-            )
+        ss = self._solved(SePrerequisiteError)
 
         m = Measurements(ss)
         # Default measurement set mirrors ANDES's own
@@ -168,12 +163,7 @@ class SeMixin(WrapperBase):
                 f"noise_seed must be a non-negative integer, got {short_repr(noise_seed)}"
             )
 
-        ss = self._require_loaded()
-        self._ensure_setup()
-        if not bool(getattr(ss.PFlow, "converged", False)):
-            raise SePrerequisiteError(
-                "Run the power flow first; SE requires a converged operating point."
-            )
+        ss = self._solved(SePrerequisiteError)
         if self._se_measurements is None:
             raise SePrerequisiteError(
                 "Generate measurements first, then run SE "

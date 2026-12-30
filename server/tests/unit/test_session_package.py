@@ -74,7 +74,7 @@ METHODS: dict[str, str] = {
     "engine_of": "registry",
     "close_session": "registry",
     "_close_session": "registry",
-    "_cleanup_clone_dir": "registry",
+    "_remove_scratch": "registry",
     "_raise_worker_died": "registry",
     "invoke": "registry",
     "invoke_streaming": "registry",

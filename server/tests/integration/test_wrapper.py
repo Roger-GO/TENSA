@@ -18,7 +18,6 @@ import pytest
 from tensa.core.disturbance import FaultSpec
 from tensa.core.errors import (
     CaseLoadError,
-    DisturbanceCommitError,
     ElementValidationError,
     NoCaseLoadedError,
 )
@@ -849,20 +848,6 @@ def test_callpert_abort_flag_terminates_tds() -> None:
     assert result.final_t >= abort_at_t, (
         f"abort fired before reaching abort_at_t, final_t = {result.final_t}"
     )
-
-
-@pytest.mark.integration
-def test_add_disturbance_after_pf_raises_commit_error() -> None:
-    """Edge case: ANDES rejects all post-setup ``add()`` calls. After PF
-    triggers setup, ``add_disturbance`` raises ``DisturbanceCommitError``
-    directing the caller to ``reload_case()``."""
-    raw, _ = _ieee14_paths()
-    w = Wrapper()
-    w.load_case(raw)
-    w.run_pflow()  # commits setup
-
-    with pytest.raises(DisturbanceCommitError):
-        w.add_disturbance(FaultSpec(bus_idx=4, tf=1.0, tc=1.1))
 
 
 @pytest.mark.integration

@@ -33,16 +33,13 @@ Beside a case, the server keeps the layout of its diagram (`<case>.layout.json`)
 
 To add a case, use **Add files** in the UI, drop files on the window, copy them into the directory, or send them with `POST /api/workspace/files?name=<file>`.
 
-## Setup and the reload rule
+## Changing a case after a run
 
-A case is in one of two states.
+A case can be changed at any time. Elements can be added, edited and deleted, an edit can be undone, and disturbances and PMUs can be added, before a run and after one. The next run is of the case as it then stands, with every edit and disturbance made up to there. The results of earlier runs are kept in the Results bar and the run history, and they are of the case as it was.
 
-- **pre-setup**: the engine has read the case but not yet built the system to solve. This is the state after a case loads. Here you can add and edit elements, add disturbances, and place PMUs.
-- **committed**: the first power flow or time-domain run builds the system, and ANDES does not accept changes to it after that. Adding a disturbance or an element is refused, with the status 409 in the API and a locked table in the UI. An analysis run on engines chosen beside the session's does not commit the case, because it works on a copy.
+ANDES takes no additions to a system it has set up for a run. TENSA holds the case itself, so it builds ANDES's system again when something changes. An eigenvalue analysis, a continuation power flow and a state estimation start from a solved power flow, and solve it first when a change has left it unsolved.
 
-To go back to **pre-setup**, reload the case: **Reset run** in the UI, or `POST /api/sessions/{id}/reload` in the API. A reload reads the case from its file again, which discards the edits you made since opening it (save the system first to keep them). The disturbances in the UI's list are kept by the page, which applies them again the next time you run a time-domain simulation. That is why you can run a power flow, add a fault and run the simulation without resetting anything by hand. The server itself forgets them: after a reload through the API, a script adds its disturbances again.
-
-An eigenvalue run changes the dynamic state in a way a later power flow cannot start from, so after one the case has to be reloaded before a power flow runs again. The UI says so before the run, in the tooltips of the Run menu's entry and of **Run EIG**, and after it, with what the reload costs: it reads the case from its file again, so edits to the elements that were not saved are lost.
+`POST /api/sessions/{id}/reload` goes back to the case as its file has it and drops the edits and the disturbances. With `?keep_edits=true` the edits stay. A second time-domain run carries on from where the first one stopped, so a script that wants to begin at 0 s again sends this first; the page does it by itself.
 
 ## Disturbances
 

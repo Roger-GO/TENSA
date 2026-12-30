@@ -351,20 +351,20 @@ class RegistryMixin(JobsMixin):
             with contextlib.suppress(OSError):
                 conn.close()
 
-        # Unit 21 (KTD-9): delete the session's clone-on-write scratch dir
-        # ``<workspace>/.sessions/<session_id>/`` on reap. The clone files live
+        # Delete the session's scratch dir
+        # ``<workspace>/.sessions/<session_id>/`` on reap. Its files live
         # on the parent-visible filesystem, so cleanup does not require the
         # (now-dead) worker. Best-effort — a missing dir is fine.
-        self._cleanup_clone_dir(sess.session_id)
+        self._remove_scratch(sess.session_id)
 
-    def _cleanup_clone_dir(self, session_id: str) -> None:
-        """Remove the per-session clone scratch dir, if any (Unit 21)."""
+    def _remove_scratch(self, session_id: str) -> None:
+        """Remove the session's scratch dir, if any."""
         if self._workspace is None:
             return
-        clone_root = Path(self._workspace) / SESSIONS_DIRNAME / session_id
-        if clone_root.exists():
+        scratch = Path(self._workspace) / SESSIONS_DIRNAME / session_id
+        if scratch.exists():
             with contextlib.suppress(OSError):
-                remove_tree(clone_root)
+                remove_tree(scratch)
 
     def _raise_worker_died(
         self, sess: _Session, exc: BaseException
@@ -416,8 +416,8 @@ class RegistryMixin(JobsMixin):
         for conn in (sess.ctrl, sess.data):
             with contextlib.suppress(Exception):
                 conn.close()
-        # Clean up the per-session clone scratch dir (mirrors _close_session).
-        self._cleanup_clone_dir(sess.session_id)
+        # Clean up the session's scratch dir (mirrors _close_session).
+        self._remove_scratch(sess.session_id)
         if sess.home_id is None:
             self._close_side_sessions_after_death(sess.session_id)
         return err

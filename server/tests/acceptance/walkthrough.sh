@@ -74,13 +74,13 @@ echo "==> POST /api/sessions/{id}/pflow (expect converged)"
 CONVERGED="$(curl_t -X POST "$BASE/api/sessions/$SESSION_ID/pflow" -d '{}' | jget '["converged"]')"
 test "$CONVERGED" = "True" || { echo "expected converged True, got $CONVERGED"; exit 1; }
 
-# 7. Negative test: post-setup add returns 409 with /reload guidance
-echo "==> POST /api/sessions/{id}/disturbances post-setup (expect 409)"
+# 7. A disturbance can be added after a run
+echo "==> POST /api/sessions/{id}/disturbances after a run (expect 200)"
 HTTP="$(http_status -X POST "$BASE/api/sessions/$SESSION_ID/disturbances" \
   -d '{"disturbances":[{"kind":"fault","bus_idx":5,"tf":2.0,"tc":2.1}]}')"
-test "$HTTP" = "409" || { echo "expected 409, got $HTTP"; exit 1; }
+test "$HTTP" = "200" || { echo "expected 200, got $HTTP"; exit 1; }
 
-# 8. /reload returns to pre-setup
+# 8. /reload drops it
 echo "==> POST /api/sessions/{id}/reload (expect state=pre-setup)"
 STATE="$(curl_t -X POST "$BASE/api/sessions/$SESSION_ID/reload" | jget '["state"]')"
 test "$STATE" = "pre-setup" || { echo "expected pre-setup, got $STATE"; exit 1; }

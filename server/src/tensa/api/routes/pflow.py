@@ -2,8 +2,7 @@
 
 POST /sessions/{id}/pflow runs PF synchronously. The wrapper calls
 ``ss.setup()`` first if not yet committed (verified: PFlow.run does not
-auto-call setup; see ANDES_VERSIONS.md contract #6). After this, no further
-disturbances can be added until /reload.
+auto-call setup; see ANDES_VERSIONS.md contract #6).
 """
 
 from __future__ import annotations
@@ -104,22 +103,6 @@ def _result_from_payload(payload: dict[str, Any], run_id: str) -> PflowResult:
     )
 
 
-def _to_http_error(exc: WorkerError) -> HTTPException:
-    """Route-local adapter over the shared ``map_worker_error`` (Unit 4b).
-
-    The shared mapper owns the canonical category→status table, the recovery
-    descriptor, and the ProblemDetails body shape. This route only carries its
-    one documented detail-copy delta: ``SetupFailedError`` gets the actionable
-    "reload to recover" hint appended (``RunButton.tsx`` keys off ``/reload/i``).
-    ``EigDirtyDaeError`` already carries the reload hint in the wrapper detail.
-    """
-    if exc.category == "SetupFailedError":
-        exc.detail = (
-            f"{exc.detail} — call POST /api/sessions/{{id}}/reload to recover."
-        )
-    return map_worker_error(exc)
-
-
 @router.post(
     "/sessions/{session_id}/pflow",
     openapi_extra={"x-tensa-gui-location": "run-controls"},
@@ -135,12 +118,9 @@ def _to_http_error(exc: WorkerError) -> HTTPException:
         422: {
             "model": ProblemDetails,
             "description": (
-                "ANDES setup() failed, OR a previous EIG run mutated dae "
-                "state (``TDS.initialized=True``). Either case requires "
-                "POST /reload to recover. Also a setting outside its range "
+                "ANDES setup() failed, or a setting is outside its range "
                 "(``tolerance``, ``max_iterations``, ``method``, "
-                "``n_factorize``, ``linesearch``), which needs no reload: "
-                "fix the request."
+                "``n_factorize``, ``linesearch``)."
             ),
         },
     },
@@ -165,7 +145,7 @@ async def run_pflow(
             detail=str(exc),
         ) from exc
     except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
 
     run_id = uuid.uuid4().hex
     result = _result_from_payload(payload, run_id)
@@ -206,6 +186,6 @@ async def get_operating_point(
             detail=str(exc),
         ) from exc
     except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
 
     return _result_from_payload(payload, uuid.uuid4().hex)

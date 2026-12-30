@@ -164,7 +164,8 @@ def open_case(document: CaseDocument, handles: Mapping[str, Handle] | None = Non
 
 def _with_events(held: HeldCase) -> HeldCase:
     """``held`` with a handle for each device of ANDES that its events need, which is how a
-    client names one of them. An event that no longer needs one has none."""
+    client names one of them. One that changes nothing as the case stands keeps the handle it had,
+    so that it can still be taken out."""
     known = {key: handle for key, handle in held.handles.items() if handle[0] not in EVENT_KINDS}
     if not held.document.events:
         return held if len(known) == len(held.handles) else HeldCase(held.document, known)
@@ -172,6 +173,8 @@ def _with_events(held: HeldCase) -> HeldCase:
     found: dict[str, Handle] = {}
     needed = event_devices(held.document, known)
     for event, acting in zip(held.document.events, needed, strict=True):
+        if not acting.devices and acting.problem is None and event["key"] in held.handles:
+            found[event["key"]] = held.handles[event["key"]]
         for at, (kind, _) in enumerate(acting.devices):
             key = str(event["key"]) + SECOND * at
             before = held.handles.get(key)

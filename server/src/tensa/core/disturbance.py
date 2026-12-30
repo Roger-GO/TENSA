@@ -3,9 +3,10 @@
 These are the substrate's contract for how callers describe ANDES events.
 The wrapper translates each ``DisturbanceSpec`` into the corresponding
 ``ss.add('Fault', ...)`` / ``ss.add('Toggle', ...)`` / ``ss.add('Alter', ...)``
-keyword arguments at disturbance-add time. All disturbances require pre-setup
-state — ANDES rejects post-setup ``add()`` calls regardless of model type
-(verified against ANDES 2.0.0 ``andes/system/facade.py:362-407``).
+keyword arguments at disturbance-add time. ANDES rejects ``add()`` calls after ``setup()``
+regardless of model type (verified against ANDES 2.0.0
+``andes/system/facade.py:362-407``), so after a run the wrapper adds them to a
+System it builds afresh from the case.
 
 The exact field-level mapping into ANDES kwargs is intentionally narrow here.
 Fields beyond what's listed are out of scope for v0.2's editor UX (per the

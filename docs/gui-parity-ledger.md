@@ -62,13 +62,6 @@ Every substrate capability must be reachable from a GUI surface, or be explicitl
 | `POST` | `/api/sessions/{session_id}/bundle/export` | `bundle-dialog` |  |
 | `POST` | `/api/sessions/{session_id}/bundle/import` | `bundle-dialog` |  |
 | `POST` | `/api/sessions/{session_id}/case` | `left-sidebar` |  |
-| `POST` | `/api/sessions/{session_id}/case/clone` | `inspector` |  |
-| `GET` | `/api/sessions/{session_id}/case/clone/diff/{model}/{idx}` | `inspector` |  |
-| `PUT` | `/api/sessions/{session_id}/case/clone/params/{model}/{idx}/{param}` | `inspector` |  |
-| `POST` | `/api/sessions/{session_id}/case/clone/redo` | `inspector` |  |
-| `POST` | `/api/sessions/{session_id}/case/clone/reset` | `command-palette` |  |
-| `POST` | `/api/sessions/{session_id}/case/clone/save-as` | `command-palette` |  |
-| `POST` | `/api/sessions/{session_id}/case/clone/undo` | `inspector` |  |
 | `GET` | `/api/sessions/{session_id}/case/neutral` | `none` | no web surface reads the case document yet; the Phase 8 editing unit that builds a session from one adds it |
 | `GET` | `/api/sessions/{session_id}/connectivity` | `workspace` |  |
 | `POST` | `/api/sessions/{session_id}/cpf` | `analysis-panel` |  |

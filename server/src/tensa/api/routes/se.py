@@ -321,22 +321,6 @@ def _manager(request: Request) -> SessionManager:
     return mgr
 
 
-def _to_http_error(exc: WorkerError) -> HTTPException:
-    """Route-local adapter over the shared ``map_worker_error`` (Unit 4b).
-
-    The shared mapper owns the canonical category→status table (``no-case-loaded``
-    → 409, ``SePrerequisiteError`` → 409, ``SeUnderDeterminedError`` → 422,
-    ``SeNonConvergentError`` → 422, ``SetupFailedError`` → 422), recovery, and the
-    body shape. This route only appends the documented "reload to recover" hint to
-    ``SetupFailedError``.
-    """
-    if exc.category == "SetupFailedError":
-        exc.detail = (
-            f"{exc.detail} — call POST /api/sessions/{{id}}/reload to recover."
-        )
-    return map_worker_error(exc)
-
-
 def _generate_payload_to_response(
     payload: object, job_id: str | None = None
 ) -> SeMeasurementsGeneratedResponse:
@@ -445,7 +429,7 @@ async def generate_se_measurements(
             detail=str(exc),
         ) from exc
     except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
 
     return _generate_payload_to_response(payload, job_id)
 
@@ -520,6 +504,6 @@ async def run_se(
             detail=str(exc),
         ) from exc
     except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
 
     return _se_payload_to_response(payload, job_id)

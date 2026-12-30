@@ -1,6 +1,6 @@
 """Topology-mutation endpoints (Unit 2).
 
-All gated to pre-setup state:
+Each works before a run and after one:
 
 - ``POST /sessions/{id}/elements`` — add a Bus/Line/generator/load/shunt.
 - ``PUT /sessions/{id}/elements/{model}/{idx}`` — edit one or more
@@ -11,9 +11,9 @@ All gated to pre-setup state:
   — take back the last of those edits, whichever it was, and put it back.
 - ``POST /sessions/{id}/blank`` — create a blank ``andes.System()``.
 
-Pre-setup gate copies ``add_disturbance``'s pattern: ``self._ss.is_setup``
-or ``self._setup_failed`` returns 409 with ``ProblemDetails`` directing the
-caller to ``POST /api/sessions/{id}/reload`` first.
+The case is TENSA's own document, so a change after a run builds the engine's
+System again and the next run is of the changed case. The results of the last
+one are no longer those of the open case; a client that keeps them says so.
 
 Body-size cap: each request body is limited to ``BODY_SIZE_LIMIT`` bytes
 via a Content-Length pre-check. Oversize requests return 413.
@@ -113,37 +113,6 @@ def _enforce_body_size(request: Request) -> None:
         )
 
 
-def _to_http_error(exc: WorkerError) -> HTTPException:
-    """Route-local adapter over the shared ``map_worker_error`` (Unit 4b).
-
-    The shared mapper owns the canonical category→status table, recovery, and the
-    body shape. This route carries two documented per-route deltas (audit #9):
-
-    - ``SetupFailedError`` → **409** here (pre-setup gate semantics), overriding the
-      shared table's canonical 422. ``disturbance-commit`` is also 409. Both get the
-      "reload to pre-setup state" hint appended to their detail.
-    - everything else uses the canonical mapping (``SystemAlreadyLoadedError`` /
-      ``no-case-loaded`` → 409, ``ElementNotFoundError`` → 404,
-      ``ElementValidationError`` / ``DisturbanceValidationError`` / ``CaseLoadError``
-      / ``ElementHasDependentsError`` → 422). The DELETE and redo routes handle
-      ``ElementHasDependentsError`` with their bespoke ``DeleteBlockedResponse`` branch
-      *before* calling this adapter, so the generic 422 path here only fires for the
-      other call sites.
-    """
-    if exc.category in ("disturbance-commit", "SetupFailedError"):
-        exc.detail = (
-            f"{exc.detail} — call POST /api/sessions/{{id}}/reload to return "
-            "to pre-setup state."
-        )
-        http = map_worker_error(exc)
-        # Audit #9 override: pre-setup gate semantics make ``SetupFailedError`` a
-        # 409 here (the canonical table is 422). ``disturbance-commit`` is already
-        # 409 in the shared table; the assignment is a no-op for it.
-        http.status_code = status.HTTP_409_CONFLICT
-        return http
-    return map_worker_error(exc)
-
-
 # ---- topology schema --------------------------------------------------------
 
 
@@ -198,17 +167,14 @@ async def topology_schema() -> TopologySchema:
     "/sessions/{session_id}/elements",
     openapi_extra={"x-tensa-gui-location": "inspector"},
     operation_id="addElement",
-    summary="Add a topology element to a pre-setup session.",
+    summary="Add a topology element to a session.",
     response_model=ElementCreated,
     status_code=status.HTTP_201_CREATED,
     responses={
         404: {"model": ProblemDetails, "description": "Session not found or already closed."},
         409: {
             "model": ProblemDetails,
-            "description": (
-                "Session has already been committed (PF or TDS has run); "
-                "call POST /api/sessions/{id}/reload to return to pre-setup."
-            ),
+            "description": "No case has been loaded into this session yet.",
         },
         413: {
             "model": ProblemDetails,
@@ -249,7 +215,7 @@ async def add_element(
             detail=str(exc),
         ) from exc
     except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
     return ElementCreated(element=TopologyEntry(**payload), job_id=job_id)
 
 
@@ -257,7 +223,7 @@ async def add_element(
     "/sessions/{session_id}/elements/{model}/{idx}",
     openapi_extra={"x-tensa-gui-location": "inspector"},
     operation_id="editElement",
-    summary="Edit parameters on an existing pre-setup element.",
+    summary="Edit parameters on an existing element.",
     response_model=TopologyEntry,
     responses={
         404: {
@@ -269,10 +235,7 @@ async def add_element(
         },
         409: {
             "model": ProblemDetails,
-            "description": (
-                "Session has already been committed; call POST /api/sessions/{id}"
-                "/reload to return to pre-setup."
-            ),
+            "description": "No case has been loaded into this session yet.",
         },
         413: {
             "model": ProblemDetails,
@@ -315,7 +278,7 @@ async def edit_element(
             detail=str(exc),
         ) from exc
     except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
     return TopologyEntry(**payload, job_id=job_id)
 
 
@@ -358,7 +321,7 @@ async def create_blank(
             detail=str(exc),
         ) from exc
     except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
     return BlankSystemResponse(topology=TopologySummary(**payload))
 
 
@@ -455,7 +418,7 @@ async def save_case(
             detail=str(exc),
         ) from exc
     except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
     bytes_written = canonical.stat().st_size if canonical.exists() else 0
     dyr_filename: str | None = None
     if body.format == "raw":
@@ -487,10 +450,7 @@ async def save_case(
         404: {"model": ProblemDetails, "description": "Session not found or already closed."},
         409: {
             "model": ProblemDetails,
-            "description": (
-                "Session has been committed (PF / TDS already ran); reset "
-                "the run before undoing."
-            ),
+            "description": "No case has been loaded into this session yet.",
         },
         422: {
             "model": ProblemDetails,
@@ -524,7 +484,7 @@ async def undo_last_edit(
             detail=str(exc),
         ) from exc
     except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
     return TopologySummary(**payload, job_id=job_id)
 
 
@@ -538,10 +498,7 @@ async def undo_last_edit(
         404: {"model": ProblemDetails, "description": "Session not found or already closed."},
         409: {
             "model": ProblemDetails,
-            "description": (
-                "Session has been committed (PF / TDS already ran); reset "
-                "the run before redoing."
-            ),
+            "description": "No case has been loaded into this session yet.",
         },
         422: {
             "model": DeleteBlockedResponse,
@@ -575,7 +532,7 @@ async def redo_edit(
     except WorkerError as exc:
         if exc.category == "ElementHasDependentsError":
             return _delete_blocked(exc)
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
     return TopologySummary(**payload, job_id=job_id)
 
 
@@ -608,7 +565,7 @@ def _delete_blocked(exc: WorkerError) -> JSONResponse:
     "/sessions/{session_id}/elements/{model}/{idx}",
     openapi_extra={"x-tensa-gui-location": "inspector"},
     operation_id="deleteElement",
-    summary="Delete an element of a pre-setup session.",
+    summary="Delete an element of the case.",
     response_model=DeleteElementResponse,
     responses={
         404: {
@@ -620,10 +577,7 @@ def _delete_blocked(exc: WorkerError) -> JSONResponse:
         },
         409: {
             "model": ProblemDetails,
-            "description": (
-                "Session has already been committed (PF or TDS has run); "
-                "call POST /api/sessions/{id}/reload to return to pre-setup."
-            ),
+            "description": "No case has been loaded into this session yet.",
         },
         422: {
             "model": DeleteBlockedResponse,
@@ -682,5 +636,5 @@ async def delete_element(
         # ``failed`` (the delete did not happen).
         if exc.category == "ElementHasDependentsError":
             return _delete_blocked(exc)
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
     return DeleteElementResponse(**payload, job_id=job_id)

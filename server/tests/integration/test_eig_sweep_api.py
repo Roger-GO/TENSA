@@ -334,13 +334,13 @@ async def test_200_values_are_accepted_by_the_body(client: httpx.AsyncClient) ->
 
 
 @pytest.mark.integration
-async def test_without_a_power_flow_the_sweep_is_a_409(client: httpx.AsyncClient) -> None:
+async def test_the_sweep_solves_the_power_flow_first(client: httpx.AsyncClient) -> None:
     sid = await _session(client, pflow=False)
     resp = await _sweep(
         client, sid, {"model": "GENROU", "idx": "GENROU_1", "param": "M", "values": [1.0]}
     )
-    assert resp.status_code == 409, resp.text
-    # Nothing was set up: the case still takes disturbances.
+    assert resp.status_code == 200, resp.text
+    # The case still takes disturbances.
     fault = await client.post(
         f"/api/sessions/{sid}/disturbances",
         json={"disturbances": [{"kind": "fault", "bus_idx": 4, "tf": 1.0, "tc": 1.1}]},

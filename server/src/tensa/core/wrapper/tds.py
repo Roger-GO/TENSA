@@ -91,7 +91,8 @@ class TdsMixin(WrapperBase):
                 raise SetupFailedError(
                     f"QNDF cannot replace the {_live_integrator(ss) or 'current'} integrator of a "
                     "System that has already taken time-domain steps, in a run or in "
-                    "a snapshot taken after one"
+                    "a snapshot taken after one. Reset the run to start from 0 s: "
+                    "POST /sessions/{id}/reload?keep_edits=true keeps the edits"
                 )
             if not int(ss.dae.n):
                 # What ``TDS.init()`` raises for QNDF on a System without
@@ -172,32 +173,27 @@ class TdsMixin(WrapperBase):
         did not initialise rather than reading as a clean start.
 
         The call runs setup and a power flow first (``TDS.init()`` reads
-        ``PFlow.x_sol`` / ``y_sol``), so the case closes to new disturbances
-        and edits exactly as a first :meth:`run_tds` would; that is intended.
+        ``PFlow.x_sol`` / ``y_sol``). A System that is initialised already, by a call of
+        this one, a run or an eigenvalue analysis, is built again from the case first.
 
         Raises:
             TdsRequestError: ``test_init`` is not a bool.
-            SetupFailedError: the loaded case has no dynamic models, the System
-                is already initialised (ANDES ``init()`` is a no-op then and
-                would report the stale verdict of the first initialisation;
-                reload the case to initialise again), the power flow did not
-                converge, or ``TDS.init()`` itself raised.
+            SetupFailedError: the loaded case has no dynamic models, the power flow
+                did not converge, or ``TDS.init()`` itself raised.
         """
         if not isinstance(test_init, bool):
             raise TdsRequestError(
                 f"test_init must be true or false, got {short_repr(test_init)}"
             )
-        ss = self._require_loaded()
+        if bool(self._require_loaded().TDS.initialized):
+            # ``TDS.init()`` does nothing a second time and would answer with the first verdict.
+            self._rebuild()
         self._ensure_setup()
+        ss = self._require_loaded()
         if not _dynamic_models(ss):
             raise SetupFailedError(
                 "the loaded case has no dynamic models; there is no time-domain "
                 "run to initialise"
-            )
-        if bool(ss.TDS.initialized):
-            raise SetupFailedError(
-                "TDS is already initialised on this System; reload the case to "
-                "initialise again"
             )
 
         # ANDES TDS requires a converged power-flow solution as initial
@@ -361,8 +357,8 @@ class TdsMixin(WrapperBase):
         # Before setup is committed, like the step: a request refused for what it
         # names must leave the System as it was.
         validate_integrator(integrator)
-        ss = self._require_loaded()
         self._ensure_setup()
+        ss = self._require_loaded()
 
         # Refusals that depend only on the request and the System's state. They
         # come before any config write, so a refusal leaves the System as it was.

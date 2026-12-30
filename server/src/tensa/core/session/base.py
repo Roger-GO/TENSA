@@ -59,7 +59,7 @@ class _Session:
     sweep_iter_total: int = 0
     # v3.1 Unit 1: per-session job registry. Mirrors every routine
     # invocation so the activity panel (Unit 11) can render in-flight +
-    # historical jobs across all kinds (PF/EIG/CPF/SE/sweep/clone-edit/...).
+    # historical jobs across all kinds (PF/EIG/CPF/SE/sweep/...).
     # Population is wired in Unit 5 (per-routine route migration); Unit 1
     # only instantiates the per-session container.
     job_registry: _JobRegistry = field(default_factory=_JobRegistry)

@@ -96,38 +96,15 @@ class CaseSaveError(AndesAppError):
         self.detail = detail
 
 
-class DisturbanceCommitError(AndesAppError):
-    """Raised when an ``add_disturbance`` / ``delete_disturbance`` call is made
-    after ``ss.setup()`` has been committed.
-
-    ANDES rejects all post-setup ``System.add(...)`` calls regardless of model
-    type. The caller must invoke ``reload_case`` to return to pre-setup state.
-    """
-
-    recovery_kind: str | None = "reload-case"
-
-    def __init__(self) -> None:
-        super().__init__(
-            "cannot modify disturbances after setup() has been committed; "
-            "call reload_case() to return to a pre-setup state"
-        )
-
-
 class SetupFailedError(AndesAppError):
-    """Raised when ``ss.setup()`` returns False or raises mid-way.
+    """Raised when ANDES cannot set the case up, or a run cannot begin on it.
 
-    PFlow.run and TDS.run cannot proceed without a successful setup. The
-    session is marked as 'requires reload' and the caller is directed to
-    invoke ``reload_case``.
+    The case itself is unharmed: once what the message names is put right, the next run
+    builds another System from it.
     """
-
-    recovery_kind: str | None = "reload-case"
-
-    # Ends every message; routes that name an endpoint instead strip it.
-    RECOVERY_HINT = "; call reload_case() to recover"
 
     def __init__(self, detail: str) -> None:
-        super().__init__(f"ANDES setup() failed: {detail}{self.RECOVERY_HINT}")
+        super().__init__(f"ANDES setup() failed: {detail}")
         self.detail = detail
 
 
@@ -337,26 +314,6 @@ class SeUnderDeterminedError(AndesAppError):
     recovery_kind: str | None = "add-measurements"
 
 
-class EigDirtyDaeError(AndesAppError):
-    """Raised when ``Wrapper.run_pflow`` is invoked while
-    ``ss.TDS.initialized is True`` — the documented EIG side-effect
-    (``EIG._pre_check`` calls ``TDS.init()`` + ``TDS.itm_step()``;
-    see Unit 1a spike). Re-running PF over the TDS-extended dae has
-    been observed to populate ``Bus.v.v`` with NaN values on
-    ``kundur_full``, which then either crashes the extraction
-    helpers or surfaces as a JSON-encoder failure (5xx).
-
-    The wrapper rejects with this typed error instead so the routes
-    layer can return an actionable 422. Recovery: call
-    ``POST /api/sessions/{id}/reload`` to return to a fresh pre-setup
-    state (full re-parse — this is the only clean escape per Unit 1a;
-    ``System.reset(force=True)`` raises ``NotImplementedError: Does
-    not know how to shrink arrays`` after EIG-induced TDS init).
-    """
-
-    recovery_kind: str | None = "reload-case"
-
-
 class ElementHasDependentsError(AndesAppError):
     """Raised when ``delete_element(model, idx)`` would leave other devices,
     or disturbances, naming an element that is gone (e.g., deleting a Bus
@@ -404,36 +361,6 @@ class ElementHasDependentsError(AndesAppError):
         self.disturbances = disturbances or []
         self.disturbances_total = disturbances_total
 
-
-class CloneEditError(AndesAppError):
-    """Raised when a clone-on-write file edit fails (Unit 21 / KTD-9).
-
-    Covers the format-writer failure modes the clone substrate surfaces to
-    the UI:
-
-    - A ``.dyr`` / ``.raw`` file whose target record does not match the
-      expected ``(BUS, MODEL, ID)`` pattern, or whose target field cannot be
-      located at the spike-index position (malformed / hand-edited file).
-    - An ``.xlsx`` clone whose sheet / idx-row / param-column is absent.
-    - A controller-param edit routed to the ``.raw`` writer — controllers
-      never live in ``.raw`` (they live in the paired ``.dyr``). The
-      recovery hint directs the user to the existing edit-element route for
-      static-topology edits.
-
-    Surfaced as HTTP 422 ``ProblemDetails``. The wrapper sanitizes embedded
-    filesystem paths from the message before re-raising so workspace and
-    install-tree paths never leak to the client.
-
-    ``recovery_kind`` is ``"none"`` — there is no single canonical CTA for a
-    malformed clone file; the detail string carries the actionable guidance
-    (and, for the ``.raw`` controller case, the "use edit-element" hint).
-    The orthogonal ``ui_hint``/``conflict`` recovery axes described in KTD-3
-    are not yet modelled on :class:`RecoveryDescriptor` (it carries only
-    ``kind`` + ``label``); the ``use-edit-element`` hint therefore rides in
-    the detail string rather than a structured field.
-    """
-
-    recovery_kind: str | None = "none"
 
 
 class YbusTooLargeError(AndesAppError):

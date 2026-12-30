@@ -65,7 +65,7 @@ On Windows the command is the `tensa.exe` in the environment's `Scripts` folder,
 | `close_session` | Closes a session and frees its worker process |
 | `load_case` | Loads a case file by its path in the workspace, with optional additional files such as a `.dyr` |
 | `start_blank_system` | Starts an empty system, to build a case element by element |
-| `reload_case` | Returns the case to its pre-setup state, which adding more disturbances after a run needs |
+| `reload_case` | Goes back to the case as its file has it, or with `keep_edits` to the case as it stands without its disturbances |
 | `list_analyses` | Lists every analysis with whether the open case has the data for it, what is missing, and the engines that run it |
 | `describe_analysis` | Gives the options of one analysis, those only one engine takes, and its result tables |
 | `analysis_rows` | Makes rows to begin from for a table an analysis asks for (relays, tap changers, line lengths), from what the open case holds |

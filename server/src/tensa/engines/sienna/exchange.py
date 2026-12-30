@@ -22,7 +22,12 @@ from tensa.engines.sienna.state import SiennaState
 def export_exchange(state: SiennaState, directory: str) -> dict[str, Any]:
     """Write the held case and its own dynamic file, without rebuilding it."""
     try:
-        target = exchange_directory(state._workspace, state._session_id, directory)  # noqa: SLF001
+        target = exchange_directory(
+            state._workspace,  # noqa: SLF001
+            state._session_id,  # noqa: SLF001
+            directory,
+            state._owner_pid,  # noqa: SLF001
+        )
     except ValueError as exc:
         raise AndesAppError(str(exc)) from exc
     topology, report, corrections, identity, book, case_path, addfiles = state.case_document_parts()

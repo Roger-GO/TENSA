@@ -57,7 +57,6 @@ def test_engines_with_op() -> None:
     assert engines_with_op("run_tds") == ["andes", "sienna", "veragrid"]
     assert engines_with_op("init_tds") == ["andes", "sienna"]
     assert engines_with_op("add_disturbance") == ["andes", "sienna"]
-    assert engines_with_op("replay_disturbances") == ["andes"]
     assert engines_with_op("no-such-op") == []
     # ENGINE_NAMES order, in case a later engine shares an op.
     assert list(ENGINE_NAMES) == ["andes", "sienna", "pandapower", "veragrid"]

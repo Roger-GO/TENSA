@@ -82,7 +82,6 @@ from tensa.core.dae_vars import as_dict, dae_variables, resolve_dae_vars, search
 from tensa.core.disturbance import AlterSpec, FaultSpec, ToggleSpec
 from tensa.core.errors import (
     AndesAppError,
-    DisturbanceCommitError,
     ElementHasDependentsError,
     EngineUnsupportedError,
     NoCaseLoadedError,
@@ -352,8 +351,8 @@ def _owner_marker_files(owner_pid: int | None, platform: str | None = None) -> t
 
     The marker records when its owner started, which on Linux is a field of
     ``/proc/<pid>/stat`` (``process_start_time``), so that a later server can tell a reused
-    pid. A Sienna state writes the marker on every load and an ANDES worker's clone manager
-    when it makes its scratch folder. The pid is the one the marker names: ``owner_pid``,
+    pid. A Sienna state writes the marker on every load and an ANDES worker when it writes
+    an exchange file. The pid is the one the marker names: ``owner_pid``,
     the server's, as the worker was handed it, or the worker's own when it was handed none,
     which is the marker code's own default. Only that pid's ``stat``, never ``/proc`` as a
     whole: another process's file there (its ``environ``, its memory) is no part of it.
@@ -601,7 +600,7 @@ def _handle_load_case(wrapper: Wrapper, args: dict[str, Any]) -> Any:
 
 
 def _handle_reload_case(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return _serialize_dataclass(wrapper.reload_case())
+    return _serialize_dataclass(wrapper.reload_case(keep_edits=bool(args.get("keep_edits", False))))
 
 
 def _handle_topology(wrapper: Wrapper, args: dict[str, Any]) -> Any:
@@ -686,15 +685,6 @@ def _handle_list_disturbances(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     needed (Unit 7 snapshot replay).
     """
     return [spec.model_dump() for spec in wrapper.list_disturbances()]
-
-
-def _handle_replay_disturbances(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    """Replay the recorded disturbance log onto the current pre-setup System.
-
-    Returns the count of specs replayed. No-op when the System is post-setup
-    (logs a warning wrapper-side and returns 0).
-    """
-    return int(wrapper.replay_disturbances())
 
 
 def _handle_clear_disturbances(wrapper: Wrapper, args: dict[str, Any]) -> Any:
@@ -784,39 +774,6 @@ def _handle_model_doc(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     other wrapper errors do."""
     model = str(args["model"])
     return {"model": model, "doc": wrapper.model_doc(model)}
-
-
-# ---- clone-on-write (Unit 21) ----------------------------------------------
-
-
-def _handle_init_clone(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return wrapper.init_clone()
-
-
-def _handle_apply_clone_edit(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return wrapper.apply_clone_edit(
-        args["model"], args["idx"], args["param"], args["value"]
-    )
-
-
-def _handle_undo_clone_edit(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return wrapper.undo_clone_edit()
-
-
-def _handle_redo_clone_edit(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return wrapper.redo_clone_edit()
-
-
-def _handle_save_clone_as(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return wrapper.save_clone_as(args["name"], overwrite=bool(args.get("overwrite", False)))
-
-
-def _handle_reset_clone(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return wrapper.reset_clone()
-
-
-def _handle_clone_diff(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return wrapper.clone_diff(args["model"], args["idx"])
 
 
 def _handle_run_pflow(wrapper: Wrapper, args: dict[str, Any]) -> Any:
@@ -2317,7 +2274,6 @@ HANDLERS: dict[str, Callable[..., Any]] = {
     "in_service_at": _handle_in_service_at,
     "setpoint_target": _handle_setpoint_target,
     "list_disturbances": _handle_list_disturbances,
-    "replay_disturbances": _handle_replay_disturbances,
     "clear_disturbances": _handle_clear_disturbances,
     "silence_events": _handle_silence_events,
     "add_element": _handle_add_element,
@@ -2334,14 +2290,6 @@ HANDLERS: dict[str, Callable[..., Any]] = {
     "model_doc": _handle_model_doc,
     "list_dae_variables": _handle_list_dae_variables,
     "list_tds_controllers": _handle_list_tds_controllers,
-    # Unit 21 — clone-on-write file edits (init / edit / undo / redo / save-as / reset).
-    "init_clone": _handle_init_clone,
-    "apply_clone_edit": _handle_apply_clone_edit,
-    "undo_clone_edit": _handle_undo_clone_edit,
-    "redo_clone_edit": _handle_redo_clone_edit,
-    "save_clone_as": _handle_save_clone_as,
-    "reset_clone": _handle_reset_clone,
-    "clone_diff": _handle_clone_diff,
     "export_bundle": _handle_export_bundle,
     # Unit 10 — bundle import + conflict resolution.
     "import_bundle": _handle_import_bundle,
@@ -2444,9 +2392,8 @@ def worker_main(
     that warns on out-of-workspace file opens (see
     ``_install_strict_fs_audit_hook`` for caveats).
 
-    ``session_id`` (Unit 21) is forwarded so the wrapper's clone-on-write
-    manager can name its per-session scratch dir
-    ``<workspace>/.sessions/<session_id>/clone/`` — the same id the parent
+    ``session_id`` names the session's scratch dir,
+    ``<workspace>/.sessions/<session_id>/`` — the same id the parent
     SessionManager uses to clean up the dir on session reap.
 
     ``owner_pid`` is the parent server's pid. It goes into the scratch dir's
@@ -2548,15 +2495,6 @@ def _serve_commands(
                 raise AndesAppError(f"unknown op: {op!r}")
             payload = runtime.dispatch(state, str(op), args, abort_event, data, seq)
             reply({"type": "result", "seq": seq, "payload": payload})
-        except DisturbanceCommitError as exc:
-            reply(
-                {
-                    "type": "error",
-                    "seq": seq,
-                    "category": "disturbance-commit",
-                    "detail": str(exc),
-                }
-            )
         except NoCaseLoadedError as exc:
             reply(
                 {

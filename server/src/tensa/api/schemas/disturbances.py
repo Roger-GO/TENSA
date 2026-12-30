@@ -17,9 +17,8 @@ class AddDisturbancesRequest(BaseModel):
 
     Accepts a list so a caller can register multiple disturbances in one
     request — useful for the v0.2 timeline editor that wants to commit a
-    full study scenario at once. ANDES rejects all post-setup ``add()`` calls,
-    so this endpoint is gated on pre-setup state (returns 409 otherwise with
-    a hint to call ``/reload``).
+    full study scenario at once. They act in the
+    next run, whether or not something has run already.
     """
 
     model_config = ConfigDict(extra="forbid")

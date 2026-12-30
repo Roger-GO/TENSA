@@ -74,7 +74,12 @@ def at_operating_point(wrapper: Wrapper, document: CaseDocument) -> CaseDocument
 def export_exchange(wrapper: Wrapper, directory: str) -> dict[str, Any]:
     """Write the case without changing the System, disturbances or edit log."""
     try:
-        target = exchange_directory(wrapper._workspace, wrapper._session_id, directory)  # noqa: SLF001
+        target = exchange_directory(
+            wrapper._workspace,  # noqa: SLF001
+            wrapper._session_id,  # noqa: SLF001
+            directory,
+            wrapper._owner_pid,  # noqa: SLF001
+        )
     except ValueError as exc:
         raise AndesAppError(str(exc)) from exc
     document = build_case_document(wrapper)

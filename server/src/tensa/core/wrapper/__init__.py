@@ -5,19 +5,19 @@ runs inside a per-session subprocess (spawned by ``tensa.core.session.SessionMan
 and is never invoked from the FastAPI event loop directly.
 
 Lifecycle:
-    1. ``load_case(path, addfiles=...)`` — calls ``andes.load(setup=False)``.
-    2. ``add_disturbance(spec)`` — accepts FaultSpec / ToggleSpec / AlterSpec
-       while the System is still pre-setup. Raises ``DisturbanceCommitError``
-       once setup has been committed.
+    1. ``load_case(path, addfiles=...)`` — reads the file into TENSA's case
+       document and builds the ``andes.System`` from it.
+    2. ``add_disturbance(spec)``, ``edit_element`` and the like change the case
+       at any time. ANDES takes no additions after ``setup()``, so after a run
+       they build the System again from the document (``changes_the_case``).
     3. ``run_pflow()`` — calls ``ss.setup()`` first if ``not ss.is_setup``
        (verified against ANDES 2.0.0: ``PFlow.run`` does NOT auto-call setup;
        it raises ``IndexError`` on a non-setup System), then ``ss.PFlow.run()``.
     4. ``run_tds(spec, on_step, abort_flag)`` — same setup contract; sets
        ``ss.TDS.callpert`` to a wrapper that emits per-step snapshots and
        checks the abort flag.
-    5. ``reload_case()`` — re-runs ``andes.load(setup=False)`` to return to
-       editable state. This is the only escape hatch from a committed System;
-       it is honest about cost (full re-parse via ``andes.load``).
+    5. ``reload_case()`` — goes back to the case as its file has it, or with
+       ``keep_edits=True`` to the case as it stands before any run.
 
 Thread-safety: This class is NOT thread-safe. It is invoked from a single
 thread (the worker subprocess's main thread). The abort flag is set from a
@@ -35,7 +35,6 @@ each in its own module of this package over the shared state in
   routines.
 - ``snapshot``, ``sweep``, ``bundle``: save and restore a session, sweep over a
   snapshot, import a bundle.
-- ``clone``: clone-on-write editing.
 - ``docs``: the models ANDES ships and its documentation of each, read off a
   fresh System of their own.
 
@@ -48,7 +47,6 @@ from __future__ import annotations
 
 from tensa.core.wrapper.base import _PATH_PATTERN, _sanitize_message
 from tensa.core.wrapper.bundle import BundleMixin
-from tensa.core.wrapper.clone import CloneMixin
 from tensa.core.wrapper.connectivity import ConnectivityMixin
 from tensa.core.wrapper.cpf import CpfMixin, _argmax, _build_cpf_result, _first_turn
 from tensa.core.wrapper.docs import DocsMixin
@@ -137,7 +135,6 @@ class Wrapper(
     TimeseriesMixin,
     SweepMixin,
     BundleMixin,
-    CloneMixin,
     PflowMixin,
     EigMixin,
     LoadModelMixin,
@@ -157,7 +154,7 @@ class Wrapper(
 
 
 # Every name the single-file module defined, kept importable from here; the private
-# ones are what the tests and the clone manager reach for.
+# ones are what the tests and the engines' adapters reach for.
 __all__ = [
     "DELETE_DEPENDENTS_CAP",
     "DeleteResult",
