@@ -158,12 +158,12 @@ test('the Project tab opens the example cases, with their sources, licences and 
     'already in your workspace and say Added',
   );
   await expect(dialog.getByTestId('example-size-ieee14')).toHaveText('14 buses, 5 generators');
-  await expect(dialog.getByTestId('example-analysis-ieee14-eig')).toHaveText('Eigenvalues');
+  await expect(dialog.getByTestId('example-ready-ieee14')).toContainText('Ready for 29 analyses');
   await expect(dialog.getByTestId('example-size-wscc9')).toHaveText('9 buses, 3 generators');
   await expect(dialog.getByTestId('example-size-ieee39')).toHaveText('39 buses, 10 generators');
   await expect(dialog.getByTestId('example-size-npcc')).toHaveText('140 buses, 48 generators');
-  await expect(dialog.getByTestId('example-analysis-wscc9-tds')).toHaveText('Time domain');
-  await expect(dialog.getByTestId('example-analysis-wscc9-eig')).toHaveText('Eigenvalues');
+  await expect(dialog.getByTestId('example-card-wscc9')).toContainText('Dynamic models');
+  await expect(dialog.getByTestId('example-card-rts24')).toContainText('Costs');
 
   // What a link leaves of the window it is followed from: a new tab, with no hold on this one.
   for (const link of [

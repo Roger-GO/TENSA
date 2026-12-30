@@ -37,6 +37,7 @@ from tensa.core.examples import (
     add_example,
     example_statuses,
 )
+from tensa.engines.analyses import ready_with
 from tensa.security.paths import WorkspacePathError
 
 router = APIRouter()
@@ -80,6 +81,7 @@ async def list_examples(request: Request) -> ExampleList:
                 **s.example.model_dump(),
                 in_workspace=s.in_workspace,
                 differs=s.differs,
+                ready_for=ready_with(s.example.holds),
                 available=s.available,
             )
             for s in statuses

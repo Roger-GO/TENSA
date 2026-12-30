@@ -21,6 +21,12 @@
         "tds",
         "eig"
       ],
+      "holds": [
+        "network",
+        "dynamics",
+        "machine-impedance",
+        "areas"
+      ],
       "default": true,
       "provenance": {
         "kind": "andes",
@@ -167,6 +173,12 @@
         "pf",
         "tds",
         "eig"
+      ],
+      "holds": [
+        "network",
+        "dynamics",
+        "machine-impedance",
+        "areas"
       ],
       "default": true,
       "provenance": {
@@ -340,6 +352,11 @@
         "pf",
         "tds",
         "eig"
+      ],
+      "holds": [
+        "network",
+        "dynamics",
+        "machine-impedance"
       ],
       "default": true,
       "provenance": {
@@ -548,6 +565,12 @@
         "tds",
         "eig"
       ],
+      "holds": [
+        "network",
+        "dynamics",
+        "machine-impedance",
+        "areas"
+      ],
       "default": true,
       "provenance": {
         "kind": "andes",
@@ -723,6 +746,12 @@
         "pf",
         "tds",
         "eig"
+      ],
+      "holds": [
+        "network",
+        "dynamics",
+        "machine-impedance",
+        "areas"
       ],
       "default": true,
       "provenance": {
@@ -924,6 +953,12 @@
         "tds",
         "eig"
       ],
+      "holds": [
+        "network",
+        "dynamics",
+        "machine-impedance",
+        "areas"
+      ],
       "default": false,
       "provenance": {
         "kind": "andes",
@@ -1122,6 +1157,12 @@
         "pf",
         "tds",
         "eig"
+      ],
+      "holds": [
+        "network",
+        "dynamics",
+        "machine-impedance",
+        "areas"
       ],
       "default": false,
       "provenance": {
@@ -1327,6 +1368,12 @@
         "tds",
         "eig"
       ],
+      "holds": [
+        "network",
+        "dynamics",
+        "machine-impedance",
+        "areas"
+      ],
       "default": false,
       "provenance": {
         "kind": "andes",
@@ -1486,6 +1533,12 @@
         "pf",
         "tds",
         "eig"
+      ],
+      "holds": [
+        "network",
+        "dynamics",
+        "machine-impedance",
+        "areas"
       ],
       "default": false,
       "provenance": {
@@ -1704,6 +1757,12 @@
         "tds",
         "eig"
       ],
+      "holds": [
+        "network",
+        "dynamics",
+        "machine-impedance",
+        "areas"
+      ],
       "default": false,
       "provenance": {
         "kind": "andes",
@@ -1886,6 +1945,12 @@
         "pf",
         "tds",
         "eig"
+      ],
+      "holds": [
+        "network",
+        "dynamics",
+        "machine-impedance",
+        "areas"
       ],
       "default": false,
       "provenance": {
@@ -2081,6 +2146,12 @@
       "analyses": [
         "pf"
       ],
+      "holds": [
+        "network",
+        "costs",
+        "ratings",
+        "areas"
+      ],
       "default": false,
       "provenance": {
         "kind": "bundled",
@@ -2200,6 +2271,11 @@
       "analyses": [
         "pf"
       ],
+      "holds": [
+        "network",
+        "costs",
+        "ratings"
+      ],
       "default": false,
       "provenance": {
         "kind": "bundled",
@@ -2317,6 +2393,11 @@
       },
       "analyses": [
         "pf"
+      ],
+      "holds": [
+        "network",
+        "costs",
+        "ratings"
       ],
       "default": false,
       "provenance": {
@@ -2438,6 +2519,11 @@
       },
       "analyses": [
         "pf"
+      ],
+      "holds": [
+        "network",
+        "ratings",
+        "areas"
       ],
       "default": false,
       "provenance": {
@@ -2610,6 +2696,11 @@
       "analyses": [
         "pf"
       ],
+      "holds": [
+        "network",
+        "costs",
+        "ratings"
+      ],
       "default": false,
       "provenance": {
         "kind": "bundled",
@@ -2753,6 +2844,10 @@
       "analyses": [
         "pf"
       ],
+      "holds": [
+        "network",
+        "costs"
+      ],
       "default": false,
       "provenance": {
         "kind": "andes",
@@ -2888,6 +2983,11 @@
       },
       "analyses": [
         "pf"
+      ],
+      "holds": [
+        "network",
+        "costs",
+        "ratings"
       ],
       "default": false,
       "provenance": {
@@ -3055,6 +3155,10 @@
       "analyses": [
         "pf"
       ],
+      "holds": [
+        "network",
+        "costs"
+      ],
       "default": false,
       "provenance": {
         "kind": "andes",
@@ -3182,6 +3286,11 @@
       "analyses": [
         "pf"
       ],
+      "holds": [
+        "network",
+        "costs",
+        "ratings"
+      ],
       "default": false,
       "provenance": {
         "kind": "bundled",
@@ -3303,6 +3412,12 @@
       },
       "analyses": [
         "pf"
+      ],
+      "holds": [
+        "network",
+        "costs",
+        "ratings",
+        "areas"
       ],
       "default": false,
       "provenance": {

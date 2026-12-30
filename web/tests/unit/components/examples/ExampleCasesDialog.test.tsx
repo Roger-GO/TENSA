@@ -163,11 +163,13 @@ describe('the Example cases dialog', () => {
     expect(links.queryByTestId('example-card-ieee14')).not.toBeInTheDocument();
 
     expect(screen.getByTestId('example-size-ieee14')).toHaveTextContent('14 buses, 5 generators');
-    for (const analysis of ['pf', 'tds', 'eig']) {
-      expect(screen.getByTestId(`example-analysis-ieee14-${analysis}`)).toBeInTheDocument();
-    }
-    expect(screen.getByTestId('example-analysis-wscc9-pf')).toHaveTextContent('Power flow');
-    expect(screen.queryByTestId('example-analysis-wscc9-tds')).not.toBeInTheDocument();
+    expect(card('ieee14').getByText('Dynamic models')).toBeInTheDocument();
+    expect(card('wscc9').getByText('Costs')).toBeInTheDocument();
+    expect(card('wscc9').queryByText('Dynamic models')).not.toBeInTheDocument();
+    expect(screen.getByTestId('example-ready-wscc9')).toHaveTextContent(
+      'Ready for 2 analysesPower flow, Optimal power flow',
+    );
+    expect(screen.queryByTestId('example-ready-texas-dynamic')).not.toBeInTheDocument();
     expect(card('ieee14').getByText(/IEEE 14-bus system with machines/)).toBeInTheDocument();
     expect(screen.getByTestId('example-cases-count')).toHaveTextContent('2 cases, 1 link');
   });
@@ -209,6 +211,8 @@ describe('the Example cases dialog', () => {
         provenance: { kind: 'external', built: false },
         size: null,
         analyses: [],
+        holds: [],
+        ready_for: [],
         default: false,
         available: false,
         caveats: ['The files are behind a form.'],

@@ -29,6 +29,14 @@ if TYPE_CHECKING:
     from tensa.core.example_catalog import Catalog, Example
 
 ANALYSIS_NAMES = {"pf": "Power flow", "tds": "Time domain", "eig": "Eigenvalues"}
+DATA_NAMES = {
+    "network": "network",
+    "dynamics": "dynamic models",
+    "costs": "generation costs",
+    "machine-impedance": "machine impedances",
+    "ratings": "branch ratings",
+    "areas": "areas",
+}
 SOURCE_NAMES = {"andes": "Your ANDES install", "bundled": "Bundled with TENSA", "external": "Link"}
 CHECK_KINDS = {
     "independent-solver": "an independent solver",
@@ -111,6 +119,10 @@ def _analyses(example: Example) -> str:
     return ", ".join(ANALYSIS_NAMES[a] for a in example.analyses) or "-"
 
 
+def _holds(example: Example) -> str:
+    return ", ".join(DATA_NAMES[need] for need in example.holds) or "-"
+
+
 def _size(example: Example) -> str:
     if example.size is None:
         return "-"
@@ -155,10 +167,16 @@ def _render_example(example: Example) -> list[str]:
     from tensa.core.example_catalog import CITATION_ROLE_LABELS, citation_bibtex, quoted_notice
 
     out = [f"### {example.title} {{ #{example.id} }}", "", example.summary, ""]
+    from tensa.engines.analyses import ANALYSES, ready_with
+
     kind = "Dynamic" if example.category == "dynamic" else "Steady state"
     out += [f"- **Id:** `{example.id}`", f"- **Kind:** {kind}", f"- **Size:** {_size(example)}"]
-    out.append(f"- **Analyses:** {_analyses(example)}")
+    if not example.has_file:
+        out.append(f"- **Analyses:** {_analyses(example)}")
     if example.has_file:
+        ready = ready_with(example.holds)
+        out.append(f"- **Data:** {_holds(example)}")
+        out.append(f"- **Ready for:** {len(ready)} of the {len(ANALYSES)} analyses")
         names = ", ".join(f"`{f.name}`" for f in example.files())
         out.append(f"- **First run:** {'yes' if example.default else 'no'}")
         out.append(f"- **File:** {names}")
@@ -219,11 +237,11 @@ def _render_example(example: Example) -> list[str]:
 def render_page(catalog: Catalog) -> str:
     """The text of ``docs/examples.md`` for ``catalog``."""
     out = [INTRO.rstrip("\n"), ""]
-    out += ["| Case | Size | Analyses | First run | Source |", "| --- | --- | --- | --- | --- |"]
+    out += ["| Case | Size | Data | First run | Source |", "| --- | --- | --- | --- | --- |"]
     for example in catalog.examples:
         out.append(
             f"| [{_cell(example.title)}](#{example.id}) | {_size(example)} | "
-            f"{_analyses(example)} | {'yes' if example.default else 'no'} | "
+            f"{_holds(example) if example.has_file else _analyses(example)} | {'yes' if example.default else 'no'} | "
             f"{SOURCE_NAMES[example.provenance.kind]} |"
         )
     out.append("")

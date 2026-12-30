@@ -338,6 +338,8 @@ def test_the_mcp_list_examples_tool_shortens_the_catalog_and_gives_one_entry_in_
         "category": "dynamic",
         "size": {"buses": 3, "generators": 1},
         "analyses": ["pf"],
+        "holds": ["network", "costs"],
+        "ready_for": ["Power flow"],
         "default": True,
         "in_workspace": False,
         "differs": False,
@@ -355,7 +357,8 @@ def test_the_mcp_list_examples_tool_shortens_the_catalog_and_gives_one_entry_in_
     monkeypatch.setattr(mcp_server, "_api", api)
     (brief,) = mcp_server.list_examples()
     # The listing leaves out what an agent reads only for one case: the citations and the rest.
-    assert "citations" not in brief
+    assert "citations" not in brief and "ready_for" not in brief
+    assert brief["holds"] == ["network", "costs"]
     assert brief["source"] == "andes" and brief["licence"] == "GPL-3.0-or-later"
     assert brief["id"] == "a" and brief["in_workspace"] is False
     assert mcp_server.list_examples("a") == full

@@ -7,7 +7,7 @@ be answered by the server process without starting a worker.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 
 from tensa.core.errors import ElementValidationError
@@ -491,26 +491,38 @@ def _areas_missing(document: CaseDocument) -> Missing | None:
     )
 
 
+_CHECKS = {
+    "network": _network_missing,
+    "dynamics": _dynamics_missing,
+    "costs": _costs_missing,
+    "machine-impedance": _impedance_missing,
+    "ratings": _ratings_missing,
+    "areas": _areas_missing,
+}
+
+
+def needs_met(document: CaseDocument) -> list[str]:
+    """What of the needs of the analyses a case has, in one order for every case."""
+    return [need for need, missing in _CHECKS.items() if missing(document) is None]
+
+
+def ready_with(holds: Collection[str]) -> list[str]:
+    """The labels of the analyses a case with these needs met is ready for."""
+    return [item.label for item in ANALYSES if set(item.needs) <= set(holds)] if holds else []
+
+
 def readiness(document: CaseDocument) -> list[Readiness]:
     """The readiness of every analysis, in the table's order.
 
     Each unmet need is reported separately. A ready analysis always has an
     empty ``missing`` tuple.
     """
-    checks = {
-        "network": _network_missing,
-        "dynamics": _dynamics_missing,
-        "costs": _costs_missing,
-        "machine-impedance": _impedance_missing,
-        "ratings": _ratings_missing,
-        "areas": _areas_missing,
-    }
     answer: list[Readiness] = []
     for item in ANALYSES:
         missing = tuple(
             problem
             for need in item.needs
-            if (problem := checks[need](document)) is not None
+            if (problem := _CHECKS[need](document)) is not None
         )
         if not missing and item.routine not in _WITHOUT_REFERENCE:
             unheld = _reference_missing(document)

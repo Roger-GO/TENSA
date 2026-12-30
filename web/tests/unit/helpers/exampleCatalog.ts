@@ -14,6 +14,8 @@ export function makeExample(overrides: Partial<ExampleListEntry> = {}): ExampleL
     tags: ['ieee', '14-bus'],
     size: { buses: 14, generators: 5 },
     analyses: ['pf', 'tds', 'eig'],
+    holds: ['network', 'dynamics', 'machine-impedance'],
+    ready_for: ['Power flow', 'Time-domain simulation', 'Eigenvalues'],
     default: true,
     provenance: {
       kind: 'andes',
@@ -68,6 +70,8 @@ export function makeCatalog(): ExampleListEntry[] {
       tags: ['wscc'],
       size: { buses: 9, generators: 3 },
       analyses: ['pf'],
+      holds: ['network', 'costs'],
+      ready_for: ['Power flow', 'Optimal power flow'],
       provenance: {
         kind: 'andes',
         path: 'wscc9/wscc9.xlsx',
@@ -94,6 +98,8 @@ export function makeCatalog(): ExampleListEntry[] {
       tags: ['texas'],
       size: null,
       analyses: [],
+      holds: [],
+      ready_for: [],
       default: false,
       provenance: { kind: 'external', built: false },
       citations: [],
