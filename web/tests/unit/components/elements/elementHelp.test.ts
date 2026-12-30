@@ -3,10 +3,13 @@
  * names, the warnings that follow what is typed, and the values it opens with.
  */
 import { describe, it, expect } from 'vitest';
+import type { ParamValue } from '@/api/types';
 
 import {
   elementDefaults,
+  branchBaseEquivalent,
   elementHelp,
+  fieldText,
   elementWarnings,
   namedAfterIdx,
   systemBaseEquivalent,
@@ -258,7 +261,8 @@ describe('the help of a load and of a line', () => {
 
   it('says which base a line is on and what order of size its values have', () => {
     const help = elementHelp('Line', { baseMva: 100 })!;
-    expect(help.fields.r).toContain('per unit of the system base (100 MVA)');
+    expect(help.fields.r).toContain('per unit on the rating Sn and Vn1 of this branch');
+    expect(help.fields.r).toContain('the system base (100 MVA)');
     expect(help.fields.r).toContain('from about 0.01 to 0.22');
     expect(help.fields.x).toContain('from about 0.04 to 0.35');
     expect(help.fields.rate_a).toContain('not checked for overload');
@@ -282,5 +286,48 @@ describe('systemBaseEquivalent', () => {
     expect(systemBaseEquivalent('PQ', 'p0', '', context)).toBeNull();
     expect(systemBaseEquivalent('PQ', 'p0', 'abc', context)).toBeNull();
     expect(systemBaseEquivalent('PQ', 'p0', '0.9', { baseMva: null })).toBeNull();
+  });
+});
+
+describe('the base of a branch', () => {
+  const context = { baseMva: 100, busKv: 20 };
+
+  it('says an impedance on the system base where the branch has a rating of its own', () => {
+    expect(branchBaseEquivalent('Line', 'x', { x: '0.15', Sn: '900' }, context)).toBe(
+      '= 0.0166667 pu on 100 MVA',
+    );
+    // An admittance goes the other way.
+    expect(branchBaseEquivalent('Line', 'b', { b: 0.02, Sn: 900 }, context)).toBe(
+      '= 0.18 pu on 100 MVA',
+    );
+    // And so does the voltage base, squared.
+    expect(branchBaseEquivalent('Line', 'x', { x: 0.1, Vn1: 40 }, context)).toBe(
+      '= 0.4 pu on 100 MVA',
+    );
+  });
+
+  it('says nothing where the two bases are one, or where it does not know', () => {
+    const same: Record<string, ParamValue>[] = [
+      { x: 0.1 },
+      { x: 0.1, Sn: '' },
+      { x: 0.1, Sn: 100, Vn1: 20 },
+    ];
+    for (const values of same) {
+      expect(branchBaseEquivalent('Line', 'x', values, context)).toBeNull();
+    }
+    expect(branchBaseEquivalent('PQ', 'x', { x: 1, Sn: 9 }, context)).toBeNull();
+    expect(
+      branchBaseEquivalent('Line', 'x', { x: 1, Sn: 9 }, { baseMva: null, busKv: null }),
+    ).toBeNull();
+  });
+});
+
+describe('the line under a field', () => {
+  it('is the form’s own where it has one, and what ANDES says with the default otherwise', () => {
+    const meta = { name: 'KA', kind: 'number', required: false, info: 'regulator gain' } as const;
+    expect(fieldText({ ...meta, default: 200 })).toBe('Regulator gain. Left empty: 200.');
+    expect(fieldText({ ...meta, required: true, default: 200 })).toBe('Regulator gain.');
+    expect(fieldText(meta, 'Ours.')).toBe('Ours.');
+    expect(fieldText({ name: 'idx', kind: 'string', required: true })).toBeUndefined();
   });
 });

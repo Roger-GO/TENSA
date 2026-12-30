@@ -281,11 +281,9 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
 
     def _reload_blank_locked(self) -> TopologySnapshot:
         """Re-create the blank System and replay every recorded edit."""
-        import andes  # heavy import — kept lazy
-
         log = logging.getLogger("tensa.wrapper.replay")
         wait_for_background_warm()
-        ss = andes.System()
+        ss = self._empty_system()
         replay = list(self._edit_log)  # snapshot — replays may mutate
         self._ss = ss
         self._setup_failed = False
@@ -325,10 +323,8 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
             # The load said what it put back of the file when it was first read.
             ss = self._load_system(self._case_path, self._addfiles, notify=False)
         else:
-            import andes  # heavy import — kept lazy
-
             wait_for_background_warm()
-            ss = andes.System()
+            ss = self._empty_system()
         for op in ops:
             try:
                 apply_op(ss, op)
@@ -621,6 +617,16 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         except OSError:  # one of the two does not exist
             return False
 
+    def _empty_system(self) -> System:
+        """A new System with nothing in it, which reads the files its devices name (the
+        profile of a ``TimeSeries``) from the workspace, where a save puts the case."""
+        import andes  # heavy import, kept lazy
+
+        ss = andes.System()
+        if self._workspace is not None:
+            ss.files.case_path = str(self._workspace)
+        return ss
+
     def create_blank(self, *, replace: bool = False) -> TopologySnapshot:
         """Create a brand-new empty ``andes.System()`` for this session.
 
@@ -633,10 +639,9 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
                 "a System is already loaded; send replace to put an empty one in its "
                 "place, or open a fresh session"
             )
-        import andes  # heavy import — kept lazy
 
         wait_for_background_warm()
-        self._ss = andes.System()
+        self._ss = self._empty_system()
         self._case_path = None
         self._addfiles = None
         self._setup_failed = False

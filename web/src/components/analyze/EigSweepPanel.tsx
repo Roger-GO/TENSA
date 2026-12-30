@@ -110,6 +110,7 @@ function modelDevicesOf(topology: TopologySummary | null): Map<string, string[]>
     topology.loads,
     topology.shunts,
     topology.controllers,
+    topology.others,
   ];
   for (const bucket of buckets) {
     for (const entry of bucket ?? []) {

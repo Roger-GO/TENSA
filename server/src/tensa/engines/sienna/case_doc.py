@@ -228,13 +228,14 @@ def build_case_document(
             rate_a = ratings[key]
         else:
             rate_a = _float(row.get("rate_mva"))
+        ends: dict[str, Any] = {"from": from_bus, "to": to_bus}
         shift_rad = _float(row.get("shift_rad"))
         angle_min, angle_max = file_angles.get((from_bus, to_bus, ckt), (None, None))
         if row.get("kind") == "transformer":
             transformers.append(
                 TransformerRecord(
                     key=key,
-                    **{"from": from_bus, "to": to_bus},
+                    **ends,
                     ckt=ckt,
                     r_pu=_float(row.get("r_pu")),
                     x_pu=_float(row.get("x_pu")),
@@ -257,7 +258,7 @@ def build_case_document(
             lines.append(
                 LineRecord(
                     key=key,
-                    **{"from": from_bus, "to": to_bus},
+                    **ends,
                     ckt=ckt,
                     r_pu=_float(row.get("r_pu")),
                     x_pu=_float(row.get("x_pu")),

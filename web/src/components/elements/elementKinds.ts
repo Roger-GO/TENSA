@@ -1,7 +1,16 @@
+import type { TopologySchema } from '@/api/types';
+
 /**
  * The kinds of element the app can add: one list for the Add element form's
  * Kind picker and for the Components palette of the left sidebar, so the two
  * never offer different things.
+ *
+ * ``ELEMENT_KINDS`` are the common ones, which both show at once. ANDES has
+ * some eighty more models. ``allElementKinds`` adds those, from what the server
+ * says of each (``kinds`` of the topology schema: its group and a line on it),
+ * so none of it is in the page's own code; both keep them out of sight until
+ * they are asked for or searched. A model's own name is its ``value``, and
+ * ``elementKindOf`` gives the entry of any of them without the schema.
  *
  * ``value`` is the UI handle (e.g., "Transformer2W"); ``submitModel`` is what
  * the substrate's ``add_element`` endpoint expects (e.g., "Line": ANDES models
@@ -26,7 +35,18 @@ export type ElementKindGroup =
   | 'Governors'
   | 'Storage'
   | 'Loads'
-  | 'Shunts';
+  | 'Shunts'
+  | 'Stabilizers'
+  | 'Machine parts'
+  | 'Converters and plant controls'
+  | 'Wind turbines'
+  | 'Distributed resources'
+  | 'Motors'
+  | 'Measurements'
+  | 'DC network'
+  | 'Areas and system quantities'
+  | 'Profiles'
+  | 'Other models';
 
 export interface ElementKind {
   value: string;
@@ -195,6 +215,107 @@ export const ELEMENT_KINDS: readonly ElementKind[] = [
   },
 ];
 
+/** Where the models of an ANDES group are listed, and the words a user looks for them under. */
+const GROUPS: Readonly<Record<string, { group: ElementKindGroup; keywords: readonly string[] }>> = {
+  ACNode: { group: 'Network', keywords: ['node'] },
+  ACLine: { group: 'Network', keywords: ['branch'] },
+  ACShort: { group: 'Network', keywords: ['switch', 'breaker', 'coupler', 'branch'] },
+  Interface: { group: 'Network', keywords: ['three-phase', 'unbalanced', 'sequence'] },
+  StaticGen: { group: 'Generators', keywords: ['static', 'source'] },
+  SynGen: { group: 'Generators', keywords: ['machine', 'dynamic', 'synchronous', 'tds'] },
+  Exciter: {
+    group: 'Exciters',
+    keywords: ['avr', 'excitation', 'voltage regulator', 'controller', 'dynamic', 'tds'],
+  },
+  TurbineGov: {
+    group: 'Governors',
+    keywords: ['turbine', 'speed', 'droop', 'frequency', 'controller', 'dynamic', 'tds'],
+  },
+  PSS: {
+    group: 'Stabilizers',
+    keywords: ['pss', 'stabiliser', 'damping', 'controller', 'dynamic', 'tds'],
+  },
+  VoltComp: {
+    group: 'Machine parts',
+    keywords: ['compensator', 'controller', 'dynamic', 'tds'],
+  },
+  DynShaft: { group: 'Machine parts', keywords: ['shaft', 'torsional', 'dynamic', 'tds'] },
+  RenGen: {
+    group: 'Converters and plant controls',
+    keywords: ['renewable', 'inverter', 'solar', 'wind', 'ibr', 'regc', 'dynamic', 'tds'],
+  },
+  RenExciter: {
+    group: 'Converters and plant controls',
+    keywords: ['renewable', 'inverter', 'solar', 'wind', 'reec', 'controller', 'dynamic', 'tds'],
+  },
+  RenPlant: {
+    group: 'Converters and plant controls',
+    keywords: ['renewable', 'solar', 'wind', 'repc', 'controller', 'dynamic', 'tds'],
+  },
+  RenGovernor: { group: 'Wind turbines', keywords: ['renewable', 'drive train', 'dynamic', 'tds'] },
+  RenAerodynamics: { group: 'Wind turbines', keywords: ['renewable', 'dynamic', 'tds'] },
+  RenPitch: { group: 'Wind turbines', keywords: ['renewable', 'dynamic', 'tds'] },
+  RenTorque: { group: 'Wind turbines', keywords: ['renewable', 'dynamic', 'tds'] },
+  DG: {
+    group: 'Distributed resources',
+    keywords: ['der', 'inverter', 'solar', 'pv', 'battery', 'storage', 'ev', 'dynamic', 'tds'],
+  },
+  DGProtection: {
+    group: 'Distributed resources',
+    keywords: ['der', 'relay', 'trip', 'dynamic', 'tds'],
+  },
+  Motor: { group: 'Motors', keywords: ['induction', 'load', 'machine', 'dynamic', 'tds'] },
+  StaticLoad: { group: 'Loads', keywords: ['demand', 'static'] },
+  DynLoad: { group: 'Loads', keywords: ['demand', 'dynamic', 'tds'] },
+  StaticShunt: { group: 'Shunts', keywords: ['capacitor', 'reactor', 'compensation', 'var'] },
+  FreqMeasurement: { group: 'Measurements', keywords: ['frequency', 'dynamic', 'tds'] },
+  PhasorMeasurement: { group: 'Measurements', keywords: ['pmu', 'phasor', 'dynamic', 'tds'] },
+  PLL: { group: 'Measurements', keywords: ['phase-locked loop', 'dynamic', 'tds'] },
+  DCTopology: { group: 'DC network', keywords: ['hvdc', 'node', 'bus'] },
+  DCLink: { group: 'DC network', keywords: ['hvdc', 'line', 'branch', 'cable'] },
+  StaticACDC: { group: 'DC network', keywords: ['hvdc', 'converter', 'vsc'] },
+  Collection: { group: 'Areas and system quantities', keywords: ['zone', 'region'] },
+  Calculation: {
+    group: 'Areas and system quantities',
+    keywords: ['control error', 'center of inertia', 'coi', 'tds'],
+  },
+  DataSeries: { group: 'Profiles', keywords: ['time series', 'csv', 'playback', 'tds'] },
+};
+
+/** The entry of a model the common list does not have. */
+function furtherKind(model: string, andesGroup?: string, info?: string | null): ElementKind {
+  const listed = andesGroup === undefined ? undefined : GROUPS[andesGroup];
+  return {
+    value: model,
+    label: model,
+    group: listed?.group ?? 'Other models',
+    submitModel: model,
+    description: info ?? '',
+    keywords: listed?.keywords ?? [],
+  };
+}
+
+/**
+ * The entry of the kind with this `value`: a common one, or the model of that
+ * name. The palette and the picker offer models the server lists, so a name
+ * that is none of them has no form, and its form says so.
+ */
+export function elementKindOf(value: string): ElementKind {
+  return ELEMENT_KINDS.find((kind) => kind.value === value) ?? furtherKind(value);
+}
+
+/**
+ * Every kind that can be added: the common ones, then the other models the
+ * server lists, in its order. The common ones alone while the schema is not in.
+ */
+export function allElementKinds(schema: TopologySchema | null | undefined): readonly ElementKind[] {
+  const common = new Set(ELEMENT_KINDS.map((kind) => kind.submitModel));
+  const further = Object.entries(schema?.kinds ?? {})
+    .filter(([model]) => !common.has(model))
+    .map(([model, { group, info }]) => furtherKind(model, group, info));
+  return further.length === 0 ? ELEMENT_KINDS : [...ELEMENT_KINDS, ...further];
+}
+
 /** One group of the list, in the order the list first names it. */
 export interface ElementKindSection {
   group: ElementKindGroup;
@@ -213,19 +334,25 @@ export function groupElementKinds(kinds: readonly ElementKind[]): ElementKindSec
 }
 
 /**
- * The kinds a search for `query` keeps: those that hold every word typed, in
- * the name, the model, the group or a keyword, whatever the case. An empty
- * query keeps them all. The descriptions are not searched: most of them name a
- * bus or a generator, so a search for "bus" would keep nearly everything.
+ * The ones of `kinds` a search for `query` keeps: those that hold every word
+ * typed, in the name, the model, the group or a keyword, whatever the case. An
+ * empty query keeps them all. The descriptions of the common kinds are not
+ * searched: most of them name a bus or a generator, so a search for "bus" would
+ * keep nearly everything. What the server says of a further model is, since its
+ * name alone does not say that HYGOV is a hydro turbine's.
  */
-export function searchElementKinds(query: string): readonly ElementKind[] {
+export function searchElementKinds(
+  query: string,
+  kinds: readonly ElementKind[] = ELEMENT_KINDS,
+): readonly ElementKind[] {
   const words = query
     .toLowerCase()
     .split(/\s+/)
     .filter((word) => word !== '');
-  if (words.length === 0) return ELEMENT_KINDS;
-  return ELEMENT_KINDS.filter((kind) => {
-    const haystack = [kind.label, kind.value, kind.group, ...kind.keywords]
+  if (words.length === 0) return kinds;
+  return kinds.filter((kind) => {
+    const said = ELEMENT_KINDS.includes(kind) ? [] : [kind.description];
+    const haystack = [kind.label, kind.value, kind.group, ...kind.keywords, ...said]
       .join('\n')
       .toLowerCase();
     return words.every((word) => haystack.includes(word));

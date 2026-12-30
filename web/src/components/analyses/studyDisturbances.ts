@@ -116,6 +116,7 @@ export function neutralDisturbances(
           topology.loads,
           topology.shunts,
           topology.controllers,
+          topology.others,
         ]
           .flatMap((entries) => entries ?? [])
           .find((entry) => entry.kind === spec.model && String(entry.idx) === idx)?.key ?? null;

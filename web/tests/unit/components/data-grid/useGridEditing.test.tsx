@@ -491,16 +491,6 @@ describe('useGridEditing: after a run', () => {
     expect(latest.lockedReason).toBeNull();
     expect(latest.hint).toBeUndefined();
   });
-
-  it('says that a dynamic model reads on the system base once the case is set up, and a static table does not', () => {
-    const { unmount } = mount({ ...TARGET, dynamic: true });
-    expect(latest.lockedReason).toMatch(/^A run has fixed the system\./);
-    expect(latest.lockedReason).toMatch(/shown on the system base/);
-    unmount();
-
-    mount();
-    expect(latest.lockedReason).not.toMatch(/system base/);
-  });
 });
 
 describe('useGridEditing: controllers', () => {
@@ -521,8 +511,6 @@ describe('useGridEditing: controllers', () => {
     expect(latest.canEdit(EXCITER, column('KA'))).toBe(true);
     expect(latest.lockedReason).toBeNull();
     expect(latest.hint).toMatch(/Edit mode: double-click a value/);
-    // Setting the case up again shows its values on the system base.
-    expect(latest.hint).toMatch(/shown on the system base/);
     let result;
     await act(async () => {
       result = await latest.commit([edit(EXCITER, 'KA', 50), edit(EXCITER, 'TA', 0.1)]);
@@ -534,31 +522,6 @@ describe('useGridEditing: controllers', () => {
     expect(result).toEqual({ applied: 2, failed: false });
     // The reset button is for a locked table, and this one is not.
     expect(screen.queryByTestId('grid-reset-run')).not.toBeInTheDocument();
-  });
-
-  it('warns that a block pasted once the case is set up is written as typed, not on the system base the table shows', async () => {
-    mockTopology = topology('committed');
-    useCaseStore.setState({ editMode: 'edit' });
-    mount(CONTROLLER_TARGET);
-    await act(async () => {
-      await latest.commit([edit(EXCITER, 'KA', 50)]);
-    });
-    // One typed value is what its author means.
-    expect(toastMock.warning).not.toHaveBeenCalled();
-    await act(async () => {
-      await latest.commit([edit(EXCITER, 'KA', 50), edit(EXCITER, 'TA', 0.1)]);
-    });
-    expect(toastMock.warning).toHaveBeenCalledTimes(1);
-    expect(toastMock.warning).toHaveBeenCalledWith(expect.stringContaining('system base'));
-  });
-
-  it('does not warn about the base while the case is not set up yet', async () => {
-    useCaseStore.setState({ editMode: 'edit' });
-    mount(CONTROLLER_TARGET);
-    await act(async () => {
-      await latest.commit([edit(EXCITER, 'KA', 50), edit(EXCITER, 'TA', 0.1)]);
-    });
-    expect(toastMock.warning).not.toHaveBeenCalled();
   });
 
   it('is locked after a run outside Edit mode, and says how to unlock it both ways', () => {

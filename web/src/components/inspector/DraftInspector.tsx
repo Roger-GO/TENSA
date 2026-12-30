@@ -19,6 +19,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
 import { runLockNotice } from '@/lib/runLock';
+import { isUndrawnGroup, UNDRAWN_TEXT } from '@/lib/topology';
 import { UNDO } from '@/lib/undoWording';
 import { toast } from '@/lib/toast';
 import { useReloadDiscardsEdits, useResetRunAction } from '@/lib/useResetRunAction';
@@ -141,7 +142,8 @@ export function DraftInspector({ draft, caseKey, className }: DraftInspectorProp
     </header>
   );
 
-  if (kind === null) {
+  const unknown = schema.data !== undefined && schema.data.models[kind.submitModel] === undefined;
+  if (unknown) {
     // A draft of a kind the app no longer offers: it can only be deleted.
     return (
       <div data-testid="draft-inspector" className={cn('flex h-full min-h-0 flex-col', className)}>
@@ -187,7 +189,9 @@ export function DraftInspector({ draft, caseKey, className }: DraftInspectorProp
             if (nodeId !== null) useSldStore.getState().setSelectedNodeId(nodeId, 'diagram');
           }
           toast.success(`Added to the system: ${name}`, {
-            description: `It is an element of the system now, selected in the Properties tab. ${UNDO} takes the add back.`,
+            description: `It is an element of the system now, selected in the Properties tab. ${
+              isUndrawnGroup(schema.data?.kinds?.[model]?.group) ? `${UNDRAWN_TEXT} ` : ''
+            }${UNDO} takes the add back.`,
           });
         },
         onError: (err) => {

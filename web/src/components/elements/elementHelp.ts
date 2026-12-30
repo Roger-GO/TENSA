@@ -1,11 +1,11 @@
-import type { ParamValue } from '@/api/types';
+import type { ParamValue, TopologyParamMeta } from '@/api/types';
 
 /**
  * What the add form says about a model beyond its parameter names.
  *
  * The form is generated from the topology schema, which names each parameter
- * and gives its unit and nothing else. That is enough for a bus or a line. It
- * is not for a model whose values only mean something together, or whose
+ * and gives its unit, its default and the line ANDES has on it (`fieldText`).
+ * That is not enough for a model whose values only mean something together, or whose
  * defaults describe no real device. Such a model gets an entry here: a note
  * shown above the form, a line under the fields that need one, warnings that
  * follow what is typed, and the values the form opens with.
@@ -148,9 +148,11 @@ function loadHelp(context: ElementHelpContext): ElementHelp {
 }
 
 /**
- * A line or a transformer. The server takes the base of a branch from the
- * system and from the buses it joins (`_inject_line_voltage_base`), so what
- * is typed is on the system base. The orders of magnitude are those of the
+ * A line or a transformer. Where its rating is left empty the server takes the
+ * base of the branch from the system and from the buses it joins
+ * (`_inject_line_voltage_base`), so what is typed is on the system base; a
+ * rating that is typed is the base of the impedance, as on a nameplate, and the
+ * form says what each value is on the system base (`branchBaseEquivalent`). The orders of magnitude are those of the
  * lines of the bundled IEEE 14 case, which is on a 100 MVA base.
  */
 function lineHelp(context: ElementHelpContext): ElementHelp {
@@ -158,13 +160,16 @@ function lineHelp(context: ElementHelpContext): ElementHelp {
   return {
     note: [],
     fields: {
-      r: `Series resistance, per unit of the system base${base} at the rated voltage of its buses. The lines of the IEEE 14 example run from about 0.01 to 0.22.`,
+      r: `Series resistance, per unit on the rating Sn and Vn1 of this branch, which are the system base${base} and the rated voltage of bus1 unless you set them under More parameters. The lines of the IEEE 14 example run from about 0.01 to 0.22.`,
       x: 'Series reactance, on the same base; for a line it is usually a few times r. The lines of the IEEE 14 example run from about 0.04 to 0.35.',
       b: 'Total charging susceptance of the line, on the same base. 0 for a short line or a transformer.',
       tap: 'Turns ratio of a transformer off its nominal one: 1, or empty, for a line.',
       rate_a:
         'Long-term rating in MVA, which the loading of the branch is read against. Left empty or 0, it is not checked for overload.',
       u: 'In service: 1. Set 0 to take the branch out without deleting it.',
+      Sn: `The MVA base of r, x and b: the nameplate rating of a transformer whose impedance is given on it. Left empty: the system base${base}.`,
+      Vn1: 'The voltage base of r, x and b on the side of bus1. Left empty: the rated voltage of bus1.',
+      Vn2: 'Rated voltage on the side of bus2. Left empty: the rated voltage of bus2.',
     },
   };
 }
@@ -203,6 +208,55 @@ export function systemBaseEquivalent(
   const pu = Number(value);
   if (!Number.isFinite(pu)) return null;
   return `= ${formatMva(pu * context.baseMva)} ${unit}`;
+}
+
+/**
+ * What the impedance or the charging typed for a branch comes to on the system
+ * base (`= 0.0166667 pu on 100 MVA`), where the branch has a rating of its own:
+ * `null` while it has none, and for any other field. An impedance goes with
+ * the system base over `Sn` and the square of `Vn1` over the voltage of the
+ * bus, and an admittance the other way round, as ANDES converts them.
+ */
+export function branchBaseEquivalent(
+  model: string,
+  name: string,
+  values: Readonly<Record<string, ParamValue>>,
+  context: { baseMva: number | null; busKv: number | null },
+): string | null {
+  const impedance = name === 'r' || name === 'x';
+  const admittance = name === 'b' || name === 'g';
+  if (model !== 'Line' || (!impedance && !admittance) || context.baseMva === null) return null;
+  const value = asNumber(values[name]);
+  if (value === null || value === 0) return null;
+  const sn = asNumber(values.Sn) ?? context.baseMva;
+  const kv = asNumber(values.Vn1);
+  const volts = kv === null || context.busKv === null ? 1 : (kv / context.busKv) ** 2;
+  if (sn <= 0 || volts <= 0) return null;
+  const factor = (context.baseMva / sn) * volts;
+  if (sameRating(factor, 1)) return null;
+  return `= ${formatMva(impedance ? value * factor : value / factor)} pu on ${formatMva(context.baseMva)} MVA`;
+}
+
+/** What ANDES's own line on a field adds nothing to: the field says it by its name. */
+const SAYS_ITSELF: ReadonlySet<string> = new Set(['idx', 'name', 'bus', 'bus1', 'bus2']);
+
+/**
+ * The line under a field: `own` where the form has one of its own, else what
+ * ANDES says the parameter is; for a field that can be left empty, with the
+ * value ANDES then takes.
+ */
+export function fieldText(meta: TopologyParamMeta, own?: string): string | undefined {
+  if (own !== undefined) return own;
+  if (meta.name === 'u') return 'In service: 1. Set 0 to take it out without deleting it.';
+  const info = SAYS_ITSELF.has(meta.name) ? null : (meta.info ?? null);
+  const parts: string[] = [];
+  if (info !== null) {
+    const text = info.charAt(0).toUpperCase() + info.slice(1);
+    parts.push(/[.!?]$/.test(text) ? text : `${text}.`);
+  }
+  const fallback = meta.default ?? null;
+  if (!meta.required && fallback !== null) parts.push(`Left empty: ${String(fallback)}.`);
+  return parts.length === 0 ? undefined : parts.join(' ');
 }
 
 function asNumber(value: ParamValue | undefined): number | null {

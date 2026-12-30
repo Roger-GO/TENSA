@@ -33,9 +33,9 @@ def apply_edit(
 ) -> None:
     """Set ``model.param`` for device ``idx`` in the ``.xlsx`` clone in place.
 
-    Raises :class:`CloneEditError` when the sheet, idx column, idx row, or
-    param column is absent — i.e. a malformed / hand-edited workbook or a
-    drift between the live whitelist and the spike index.
+    A param the sheet has no column for gets one. Raises :class:`CloneEditError`
+    when the sheet, the idx column or the idx row is absent, and for a param the
+    index does not have.
     """
     path = Path(file_path)
     index = load_clone_write_index()
@@ -90,11 +90,11 @@ def apply_edit(
             ) from exc
         try:
             param_col = header_list.index(param_column_name)
-        except ValueError as exc:
-            raise CloneEditError(
-                f"param column {param_column_name!r} not found in sheet "
-                f"{sheet_name!r} header"
-            ) from exc
+        except ValueError:
+            # A workbook leaves out what every device of the sheet has the default of. The
+            # other rows of the new column stay empty, which ANDES reads as the default.
+            param_col = len(header_list)
+            sheet.cell(row=1, column=param_col + 1).value = param_column_name
 
         idx_str = str(idx)
         target_row: int | None = None

@@ -2,6 +2,8 @@ import { useEffect, useMemo } from 'react';
 import type { ToggleSpec } from '@/api/types';
 import { useCurrentTopology } from '@/api/queries';
 import { cn } from '@/lib/cn';
+import { devicesOfModel } from '@/lib/topology';
+import { withModelsOfCase } from './caseModels';
 import { useNumberText } from './useNumberText';
 
 /**
@@ -9,8 +11,8 @@ import { useNumberText } from './useNumberText';
  * ``server/src/tensa/core/disturbance.py``):
  *
  * - ``model``: ANDES model class name (Line, GENROU, GENCLS, PV, Slack,
- *   PQ, ZIP, Shunt). Picker uses a fixed whitelist that matches the
- *   substrate's element-add whitelist.
+ *   PQ, ZIP, Shunt). The picker lists the usual ones and every other model
+ *   the open case has a device of.
  * - ``dev_idx``: ANDES idx of the device. Filtered from the active
  *   topology by the chosen ``model``.
  * - ``t``: time the toggle fires (seconds, must be ≥ 0).
@@ -28,8 +30,7 @@ const TOGGLEABLE_MODELS: ReadonlyArray<{ value: string; label: string }> = [
   { value: 'PQ', label: 'PQ load' },
   { value: 'ZIP', label: 'ZIP load' },
   { value: 'Shunt', label: 'Shunt' },
-  // Unit 8 dynamic-model whitelist additions. Devices populate from the
-  // ``controllers`` topology bucket added in Unit 8.1.
+  // The dynamic models a study changes most. The others of the case follow.
   { value: 'IEEEX1', label: 'IEEEX1 (DC type-1 exciter)' },
   { value: 'ESDC2A', label: 'ESDC2A (PSS/E exciter)' },
   { value: 'SEXS', label: 'SEXS (simplified exciter)' },
@@ -39,17 +40,6 @@ const TOGGLEABLE_MODELS: ReadonlyArray<{ value: string; label: string }> = [
   { value: 'REGCA1', label: 'REGCA1 (renewable converter)' },
   { value: 'ESD1', label: 'ESD1 (battery)' },
 ];
-
-const CONTROLLER_MODELS: ReadonlySet<string> = new Set([
-  'IEEEX1',
-  'ESDC2A',
-  'SEXS',
-  'IEEEG1',
-  'TGOV1',
-  'IEEEST',
-  'REGCA1',
-  'ESD1',
-]);
 
 export interface ToggleSpecFormProps {
   spec: ToggleSpec;
@@ -73,20 +63,7 @@ function devicesForModel(
   topology: ReturnType<typeof useCurrentTopology>,
   model: string,
 ): Array<{ idx: string; name: string }> {
-  if (!topology) return [];
-  let bucket: typeof topology.lines = [];
-  if (model === 'Line') bucket = [...topology.lines, ...topology.transformers];
-  else if (model === 'Bus') bucket = topology.buses;
-  else if (model === 'PV' || model === 'Slack' || model === 'GENROU' || model === 'GENCLS') {
-    bucket = topology.generators.filter((g) => g.kind === model);
-  } else if (model === 'PQ' || model === 'ZIP') {
-    bucket = topology.loads.filter((l) => l.kind === model);
-  } else if (model === 'Shunt') {
-    bucket = topology.shunts ?? [];
-  } else if (CONTROLLER_MODELS.has(model)) {
-    bucket = (topology.controllers ?? []).filter((c) => c.kind === model);
-  }
-  return bucket.map((e) => ({ idx: String(e.idx), name: e.name }));
+  return devicesOfModel(topology, model).map((e) => ({ idx: String(e.idx), name: e.name }));
 }
 
 const GENERATOR_MODELS: ReadonlySet<string> = new Set(['PV', 'Slack', 'GENROU', 'GENCLS']);
@@ -94,8 +71,9 @@ const GENERATOR_MODELS: ReadonlySet<string> = new Set(['PV', 'Slack', 'GENROU', 
 /** The models of `TOGGLEABLE_MODELS` the allowed targets keep, in list order. */
 function modelsForTargets(
   targets: ReadonlySet<'branch' | 'generator'> | undefined,
+  topology: ReturnType<typeof useCurrentTopology>,
 ): ReadonlyArray<{ value: string; label: string }> {
-  if (targets === undefined) return TOGGLEABLE_MODELS;
+  if (targets === undefined) return withModelsOfCase(TOGGLEABLE_MODELS, topology);
   return TOGGLEABLE_MODELS.filter((m) =>
     m.value === 'Line'
       ? targets.has('branch')
@@ -113,7 +91,10 @@ export function ToggleSpecForm({
   const topology = useCurrentTopology();
   const devices = useMemo(() => devicesForModel(topology, spec.model), [topology, spec.model]);
   const [tText, setTText] = useNumberText(spec.t);
-  const models = modelsForTargets(allowedTargets);
+  const models = useMemo(
+    () => modelsForTargets(allowedTargets, topology),
+    [allowedTargets, topology],
+  );
 
   const errors = useMemo(() => {
     const out: Record<string, string> = {};

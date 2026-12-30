@@ -72,8 +72,9 @@ export function SynIdxSelect({
         className,
       )}
     >
-      <option value="" disabled>
-        Pick a machine…
+      {/* A param that can be left out can be emptied again. */}
+      <option value="" disabled={required !== false}>
+        {required === false ? 'None' : 'Pick a machine…'}
       </option>
       {machines.map((g) => {
         const idx = String(g.idx);

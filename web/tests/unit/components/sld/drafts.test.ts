@@ -143,7 +143,8 @@ describe('the idx each draft opens with', () => {
     const reserved = draftReservedIdxs(mixed, IEEE14);
     expect(reserved.get('draft-2')).toEqual([reserved.get('draft-1'), ['Line_21']].flat());
     expect(reserved.get('draft-3')).toEqual([]);
-    expect(reserved.has('draft-4')).toBe(false);
+    // Any name can be a model of the server, so it is numbered as one of its own.
+    expect(reserved.get('draft-4')).toEqual([]);
     const names = draftRows(mixed, TOPOLOGY_SCHEMA, IEEE14).map((row) => row.name);
     expect(names.slice(0, 2)).toEqual(['Line Line_21', 'Transformer (2W) Line_22']);
   });
@@ -413,7 +414,11 @@ describe('what a draft becomes once it is added', () => {
       modelClass: 'PV',
     });
     expect(addedElement('PQ', { idx: 'PQ_12' })).toMatchObject({ kind: 'load', idx: 'PQ_12' });
-    expect(addedElement('Shunt', { idx: 'SH3' })).toEqual({ kind: 'shunt', idx: 'SH3' });
+    expect(addedElement('Shunt', { idx: 'SH3' })).toEqual({
+      kind: 'shunt',
+      idx: 'SH3',
+      modelClass: 'Shunt',
+    });
     expect(addedElement('TGOV1', { idx: 'TGOV1_3' })).toEqual({
       kind: 'controller',
       subKind: 'governor',

@@ -98,7 +98,7 @@ export const DRAFT_ID_PREFIX = 'draft-';
 export interface DraftElement {
   /** `draft-<n>`; the id of its node on the diagram as well. */
   id: string;
-  /** What it is a draft of: a `value` of `ELEMENT_KINDS`. */
+  /** What it is a draft of: a `value` of `elementKindOf`. */
   kind: string;
   /** Where it stands on the diagram: the top left corner of its symbol. */
   position: { x: number; y: number };

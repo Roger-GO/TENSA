@@ -53,6 +53,7 @@ from tensa.core.wrapper import (
     _system_base_mva,
     allowed_param_names,
 )
+from tensa.core.wrapper.topology import values_as_given
 from tensa.security.names import user_name_problem
 
 if TYPE_CHECKING:
@@ -83,10 +84,9 @@ class CloneEditResult:
     """Return shape of :meth:`CloneManager.apply_edit` (+ undo / redo).
 
     ``new_value`` is read back from the re-setup System
-    (``ss.<model>.<param>.v[i]``). Note (per the spike) some params are
-    per-unit-normalised at ``setup()`` so ``new_value`` (the live value) may
-    differ from the value written to the file; the inspector's
-    Modified-from-Original diff (Unit 23) compares FILE values, not ``*.v``.
+    as the case gives it: on the device's own base, where ``setup()`` has put
+    ``ss.<model>.<param>.v[i]`` on the system base (``values_as_given``). It is
+    what the topology shows of the parameter.
     """
 
     model: str
@@ -398,7 +398,7 @@ class CloneManager:
         return DyrLocator(bus=str(bus_values[i]))
 
     def _read_back_value(self, model: str, idx: str, param: str) -> Any:
-        """Read ``ss.<model>.<param>.v[i]`` for the edited device post-setup."""
+        """The edited parameter in the re-setup System, as the case gives it."""
         ss = getattr(self._wrapper, "_ss", None)
         if ss is None:
             return None
@@ -416,7 +416,8 @@ class CloneManager:
         values = _values_of(model_obj, param)
         if i >= len(values):
             return None
-        return _jsonable(values[i])
+        given = values_as_given(getattr(model_obj, param), len(values))
+        return _jsonable(given.get(i, values[i]))
 
     # ----- undo / redo -----
 

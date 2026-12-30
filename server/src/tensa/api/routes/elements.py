@@ -42,6 +42,7 @@ from tensa.api.schemas import (
     SaveCaseRequest,
     SaveCaseResponse,
     TopologyEntry,
+    TopologyModelMeta,
     TopologyParamMeta,
     TopologySchema,
     TopologySummary,
@@ -49,6 +50,7 @@ from tensa.api.schemas import (
 
 # UndoLastEditResponse aliased to TopologySummary — the substrate just
 # returns the post-undo topology snapshot.
+from tensa.core.andes_models import ANDES_MODELS
 from tensa.core.session import (
     SessionExpiredError,
     SessionManager,
@@ -159,10 +161,19 @@ async def topology_schema() -> TopologySchema:
                 unit=m.unit,
                 label=m.label,
                 group=m.group,
+                info=m.info,
+                default=m.default,
+                refers_to=m.refers_to,
+                more=m.more,
             )
             for m in metas
         ]
-    return TopologySchema(models=models)
+    kinds = {
+        name: TopologyModelMeta(group=model.group, info=model.info)
+        for name, model in ANDES_MODELS.items()
+        if name in models
+    }
+    return TopologySchema(models=models, kinds=kinds)
 
 
 # ---- mutations --------------------------------------------------------------

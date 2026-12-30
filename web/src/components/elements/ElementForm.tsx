@@ -6,15 +6,25 @@ import type { ParamValue, TopologyParamMeta, TopologySummary } from '@/api/types
 import { cn } from '@/lib/cn';
 import { useDepsChanged } from '@/lib/useDepsChanged';
 import { BusIdxSelect } from './BusIdxSelect';
+import { DeviceIdxSelect } from './DeviceIdxSelect';
 import { GenIdxSelect } from './GenIdxSelect';
 import { SynIdxSelect } from './SynIdxSelect';
-import { elementHelp, elementWarnings, namedAfterIdx, systemBaseEquivalent } from './elementHelp';
+import {
+  branchBaseEquivalent,
+  elementHelp,
+  elementWarnings,
+  fieldText,
+  namedAfterIdx,
+  systemBaseEquivalent,
+} from './elementHelp';
 import {
   checkElementValues,
   emptyValueFor,
   existingIdxSetFor,
+  isTerminalBus,
   busRatedVoltage,
   nextAvailableIdx,
+  pickTarget,
   pickTargets,
   ratedForBus,
   seedElementValues,
@@ -36,7 +46,8 @@ import {
  * Layout:
  *
  * - Required fields render first under a "Required" header.
- * - Optional fields collapse under a "Show advanced ▾" disclosure.
+ * - Optional fields collapse under a "More parameters" disclosure, each with
+ *   what ANDES says of it and the value it takes when it is left empty.
  * - Forms with >10 fields get a section divider between groups.
  *
  * Each numeric input shows its `unit` suffix inline. Each `bus_idx`
@@ -237,7 +248,7 @@ export function ElementForm({
       heldValues ?? {},
     );
     // A line has two bus fields: the bus it was opened on is where it starts.
-    const busField = metas.find((m) => m.kind === 'bus_idx');
+    const busField = metas.find(isTerminalBus);
     const onCase = (topo?.buses ?? []).some((b) => String(b.idx) === seedBus);
     const rated = (values: Record<string, ParamValue>) =>
       withBusRating(metas, values, heldValues ?? {}, topo);
@@ -550,12 +561,19 @@ export function ElementForm({
     const warningId = `${inputId}-warning`;
     const value = values[m.name] ?? emptyValueFor(m);
     const error = shownErrors[m.name];
-    const fieldHelp = help?.fields[m.name];
+    const fieldHelp = fieldText(m, help?.fields[m.name]);
+    const target = m.kind === 'string' ? pickTarget(m) : null;
     const note =
       linkNote?.field === m.name ? linkNote.text : m.name === 'Vn' ? ratedNote : undefined;
     const warning = warnings[m.name];
     // A power per unit of the system base, in the unit a user thinks in.
-    const equivalent = systemBaseEquivalent(model, m.name, value, { baseMva });
+    // An impedance on a rating of its own is said on the system base.
+    const equivalent =
+      systemBaseEquivalent(model, m.name, value, { baseMva }) ??
+      branchBaseEquivalent(model, m.name, values, {
+        baseMva,
+        busKv: busRatedVoltage(topology, String(values.bus1 ?? '')),
+      });
     // Everything said about the field is read out with it.
     const describedBy =
       [
@@ -598,6 +616,16 @@ export function ElementForm({
             />
           ) : m.kind === 'syn_idx' ? (
             <SynIdxSelect
+              id={inputId}
+              value={String(value)}
+              onChange={(v) => setField(m.name, v)}
+              required={m.required}
+              aria-describedby={describedBy}
+              aria-invalid={error !== undefined}
+            />
+          ) : target !== null ? (
+            <DeviceIdxSelect
+              target={target}
               id={inputId}
               value={String(value)}
               onChange={(v) => setField(m.name, v)}
@@ -760,7 +788,7 @@ export function ElementForm({
           data-testid="form-advanced-disclosure"
         >
           <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-xs font-medium">
-            Show advanced ▾
+            More parameters ({advanced.length}) ▾
           </summary>
           <fieldset className="mt-2 flex flex-col gap-2">{advanced.map(renderField)}</fieldset>
         </details>
@@ -777,7 +805,8 @@ export function ElementForm({
           </summary>
           <p className="text-muted-foreground mt-1 text-[10px] leading-snug">
             For the studies that choose the cheapest generation, such as an optimal power flow. They
-            also need pmin and pmax, which are under advanced. A power flow reads none of these.
+            also need pmin and pmax, which are under More parameters. A power flow reads none of
+            these.
           </p>
           <fieldset className="mt-2 flex flex-col gap-2">{operation.map(renderField)}</fieldset>
         </details>

@@ -7,6 +7,895 @@
     "raw": "PSS/E steady-state: holds NO dynamic-controller params; controller edits never route here."
   },
   "models": {
+    "AC8B": {
+      "xlsx": {
+        "sheet": "AC8B",
+        "idx_column": "idx"
+      },
+      "dyr": {
+        "inputs": [
+          "BUS",
+          "ID",
+          "TR",
+          "kP",
+          "kI",
+          "kD",
+          "Td",
+          "VPMAX",
+          "VPMIN",
+          "VRMAX",
+          "VRMIN",
+          "VFEMAX",
+          "VEMIN",
+          "TA",
+          "KA",
+          "TE",
+          "KC",
+          "KD",
+          "KE",
+          "E1",
+          "SE1",
+          "E2",
+          "SE2"
+        ],
+        "locator_fields": [
+          "BUS",
+          "ID"
+        ]
+      },
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "TR": {
+          "xlsx": {
+            "column": "TR"
+          },
+          "dyr": {
+            "field": "TR",
+            "field_index": 2
+          }
+        },
+        "kP": {
+          "xlsx": {
+            "column": "kP"
+          },
+          "dyr": {
+            "field": "kP",
+            "field_index": 3
+          }
+        },
+        "kI": {
+          "xlsx": {
+            "column": "kI"
+          },
+          "dyr": {
+            "field": "kI",
+            "field_index": 4
+          }
+        },
+        "kD": {
+          "xlsx": {
+            "column": "kD"
+          },
+          "dyr": {
+            "field": "kD",
+            "field_index": 5
+          }
+        },
+        "Td": {
+          "xlsx": {
+            "column": "Td"
+          },
+          "dyr": {
+            "field": "Td",
+            "field_index": 6
+          }
+        },
+        "VPMAX": {
+          "xlsx": {
+            "column": "VPMAX"
+          },
+          "dyr": {
+            "field": "VPMAX",
+            "field_index": 7
+          }
+        },
+        "VPMIN": {
+          "xlsx": {
+            "column": "VPMIN"
+          },
+          "dyr": {
+            "field": "VPMIN",
+            "field_index": 8
+          }
+        },
+        "VRMAX": {
+          "xlsx": {
+            "column": "VRMAX"
+          },
+          "dyr": {
+            "field": "VRMAX",
+            "field_index": 9
+          }
+        },
+        "VRMIN": {
+          "xlsx": {
+            "column": "VRMIN"
+          },
+          "dyr": {
+            "field": "VRMIN",
+            "field_index": 10
+          }
+        },
+        "VFEMAX": {
+          "xlsx": {
+            "column": "VFEMAX"
+          },
+          "dyr": {
+            "field": "VFEMAX",
+            "field_index": 11
+          }
+        },
+        "VEMIN": {
+          "xlsx": {
+            "column": "VEMIN"
+          },
+          "dyr": {
+            "field": "VEMIN",
+            "field_index": 12
+          }
+        },
+        "TA": {
+          "xlsx": {
+            "column": "TA"
+          },
+          "dyr": {
+            "field": "TA",
+            "field_index": 13
+          }
+        },
+        "KA": {
+          "xlsx": {
+            "column": "KA"
+          },
+          "dyr": {
+            "field": "KA",
+            "field_index": 14
+          }
+        },
+        "TE": {
+          "xlsx": {
+            "column": "TE"
+          },
+          "dyr": {
+            "field": "TE",
+            "field_index": 15
+          }
+        },
+        "E1": {
+          "xlsx": {
+            "column": "E1"
+          },
+          "dyr": {
+            "field": "E1",
+            "field_index": 19
+          }
+        },
+        "SE1": {
+          "xlsx": {
+            "column": "SE1"
+          },
+          "dyr": {
+            "field": "SE1",
+            "field_index": 20
+          }
+        },
+        "E2": {
+          "xlsx": {
+            "column": "E2"
+          },
+          "dyr": {
+            "field": "E2",
+            "field_index": 21
+          }
+        },
+        "SE2": {
+          "xlsx": {
+            "column": "SE2"
+          },
+          "dyr": {
+            "field": "SE2",
+            "field_index": 22
+          }
+        },
+        "KE": {
+          "xlsx": {
+            "column": "KE"
+          },
+          "dyr": {
+            "field": "KE",
+            "field_index": 18
+          }
+        },
+        "KD": {
+          "xlsx": {
+            "column": "KD"
+          },
+          "dyr": {
+            "field": "KD",
+            "field_index": 17
+          }
+        },
+        "KC": {
+          "xlsx": {
+            "column": "KC"
+          },
+          "dyr": {
+            "field": "KC",
+            "field_index": 16
+          }
+        }
+      }
+    },
+    "DGPRCT1": {
+      "xlsx": {
+        "sheet": "DGPRCT1",
+        "idx_column": "idx"
+      },
+      "dyr": null,
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "fen": {
+          "xlsx": {
+            "column": "fen"
+          },
+          "dyr": null
+        },
+        "Ven": {
+          "xlsx": {
+            "column": "Ven"
+          },
+          "dyr": null
+        },
+        "fl3": {
+          "xlsx": {
+            "column": "fl3"
+          },
+          "dyr": null
+        },
+        "fl2": {
+          "xlsx": {
+            "column": "fl2"
+          },
+          "dyr": null
+        },
+        "fl1": {
+          "xlsx": {
+            "column": "fl1"
+          },
+          "dyr": null
+        },
+        "fu1": {
+          "xlsx": {
+            "column": "fu1"
+          },
+          "dyr": null
+        },
+        "fu2": {
+          "xlsx": {
+            "column": "fu2"
+          },
+          "dyr": null
+        },
+        "fu3": {
+          "xlsx": {
+            "column": "fu3"
+          },
+          "dyr": null
+        },
+        "Tfl1": {
+          "xlsx": {
+            "column": "Tfl1"
+          },
+          "dyr": null
+        },
+        "Tfl2": {
+          "xlsx": {
+            "column": "Tfl2"
+          },
+          "dyr": null
+        },
+        "Tfu1": {
+          "xlsx": {
+            "column": "Tfu1"
+          },
+          "dyr": null
+        },
+        "Tfu2": {
+          "xlsx": {
+            "column": "Tfu2"
+          },
+          "dyr": null
+        },
+        "vl4": {
+          "xlsx": {
+            "column": "vl4"
+          },
+          "dyr": null
+        },
+        "vl3": {
+          "xlsx": {
+            "column": "vl3"
+          },
+          "dyr": null
+        },
+        "vl2": {
+          "xlsx": {
+            "column": "vl2"
+          },
+          "dyr": null
+        },
+        "vl1": {
+          "xlsx": {
+            "column": "vl1"
+          },
+          "dyr": null
+        },
+        "vu1": {
+          "xlsx": {
+            "column": "vu1"
+          },
+          "dyr": null
+        },
+        "vu2": {
+          "xlsx": {
+            "column": "vu2"
+          },
+          "dyr": null
+        },
+        "vu3": {
+          "xlsx": {
+            "column": "vu3"
+          },
+          "dyr": null
+        },
+        "Tvl1": {
+          "xlsx": {
+            "column": "Tvl1"
+          },
+          "dyr": null
+        },
+        "Tvl2": {
+          "xlsx": {
+            "column": "Tvl2"
+          },
+          "dyr": null
+        },
+        "Tvl3": {
+          "xlsx": {
+            "column": "Tvl3"
+          },
+          "dyr": null
+        },
+        "Tvu1": {
+          "xlsx": {
+            "column": "Tvu1"
+          },
+          "dyr": null
+        },
+        "Tvu2": {
+          "xlsx": {
+            "column": "Tvu2"
+          },
+          "dyr": null
+        },
+        "Tres": {
+          "xlsx": {
+            "column": "Tres"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "DGPRCTExt": {
+      "xlsx": {
+        "sheet": "DGPRCTExt",
+        "idx_column": "idx"
+      },
+      "dyr": null,
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "fen": {
+          "xlsx": {
+            "column": "fen"
+          },
+          "dyr": null
+        },
+        "Ven": {
+          "xlsx": {
+            "column": "Ven"
+          },
+          "dyr": null
+        },
+        "fl3": {
+          "xlsx": {
+            "column": "fl3"
+          },
+          "dyr": null
+        },
+        "fl2": {
+          "xlsx": {
+            "column": "fl2"
+          },
+          "dyr": null
+        },
+        "fl1": {
+          "xlsx": {
+            "column": "fl1"
+          },
+          "dyr": null
+        },
+        "fu1": {
+          "xlsx": {
+            "column": "fu1"
+          },
+          "dyr": null
+        },
+        "fu2": {
+          "xlsx": {
+            "column": "fu2"
+          },
+          "dyr": null
+        },
+        "fu3": {
+          "xlsx": {
+            "column": "fu3"
+          },
+          "dyr": null
+        },
+        "Tfl1": {
+          "xlsx": {
+            "column": "Tfl1"
+          },
+          "dyr": null
+        },
+        "Tfl2": {
+          "xlsx": {
+            "column": "Tfl2"
+          },
+          "dyr": null
+        },
+        "Tfu1": {
+          "xlsx": {
+            "column": "Tfu1"
+          },
+          "dyr": null
+        },
+        "Tfu2": {
+          "xlsx": {
+            "column": "Tfu2"
+          },
+          "dyr": null
+        },
+        "vl4": {
+          "xlsx": {
+            "column": "vl4"
+          },
+          "dyr": null
+        },
+        "vl3": {
+          "xlsx": {
+            "column": "vl3"
+          },
+          "dyr": null
+        },
+        "vl2": {
+          "xlsx": {
+            "column": "vl2"
+          },
+          "dyr": null
+        },
+        "vl1": {
+          "xlsx": {
+            "column": "vl1"
+          },
+          "dyr": null
+        },
+        "vu1": {
+          "xlsx": {
+            "column": "vu1"
+          },
+          "dyr": null
+        },
+        "vu2": {
+          "xlsx": {
+            "column": "vu2"
+          },
+          "dyr": null
+        },
+        "vu3": {
+          "xlsx": {
+            "column": "vu3"
+          },
+          "dyr": null
+        },
+        "Tvl1": {
+          "xlsx": {
+            "column": "Tvl1"
+          },
+          "dyr": null
+        },
+        "Tvl2": {
+          "xlsx": {
+            "column": "Tvl2"
+          },
+          "dyr": null
+        },
+        "Tvl3": {
+          "xlsx": {
+            "column": "Tvl3"
+          },
+          "dyr": null
+        },
+        "Tvu1": {
+          "xlsx": {
+            "column": "Tvu1"
+          },
+          "dyr": null
+        },
+        "Tvu2": {
+          "xlsx": {
+            "column": "Tvu2"
+          },
+          "dyr": null
+        },
+        "Tres": {
+          "xlsx": {
+            "column": "Tres"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "ESAC1A": {
+      "xlsx": {
+        "sheet": "ESAC1A",
+        "idx_column": "idx"
+      },
+      "dyr": {
+        "inputs": [
+          "BUS",
+          "ID",
+          "TR",
+          "TB",
+          "TC",
+          "VAMAX",
+          "VAMIN",
+          "KA",
+          "TA",
+          "VRMAX",
+          "VRMIN",
+          "TE",
+          "E1",
+          "SE1",
+          "E2",
+          "SE2",
+          "KC",
+          "KD",
+          "KE",
+          "KF",
+          "TF"
+        ],
+        "locator_fields": [
+          "BUS",
+          "ID"
+        ]
+      },
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "TR": {
+          "xlsx": {
+            "column": "TR"
+          },
+          "dyr": {
+            "field": "TR",
+            "field_index": 2
+          }
+        },
+        "TB": {
+          "xlsx": {
+            "column": "TB"
+          },
+          "dyr": {
+            "field": "TB",
+            "field_index": 3
+          }
+        },
+        "TC": {
+          "xlsx": {
+            "column": "TC"
+          },
+          "dyr": {
+            "field": "TC",
+            "field_index": 4
+          }
+        },
+        "VAMAX": {
+          "xlsx": {
+            "column": "VAMAX"
+          },
+          "dyr": {
+            "field": "VAMAX",
+            "field_index": 7
+          }
+        },
+        "VAMIN": {
+          "xlsx": {
+            "column": "VAMIN"
+          },
+          "dyr": {
+            "field": "VAMIN",
+            "field_index": 8
+          }
+        },
+        "KA": {
+          "xlsx": {
+            "column": "KA"
+          },
+          "dyr": {
+            "field": "KA",
+            "field_index": 5
+          }
+        },
+        "TA": {
+          "xlsx": {
+            "column": "TA"
+          },
+          "dyr": {
+            "field": "TA",
+            "field_index": 6
+          }
+        },
+        "VRMAX": {
+          "xlsx": {
+            "column": "VRMAX"
+          },
+          "dyr": {
+            "field": "VRMAX",
+            "field_index": 19
+          }
+        },
+        "VRMIN": {
+          "xlsx": {
+            "column": "VRMIN"
+          },
+          "dyr": {
+            "field": "VRMIN",
+            "field_index": 20
+          }
+        },
+        "TE": {
+          "xlsx": {
+            "column": "TE"
+          },
+          "dyr": {
+            "field": "TE",
+            "field_index": 9
+          }
+        },
+        "E1": {
+          "xlsx": {
+            "column": "E1"
+          },
+          "dyr": {
+            "field": "E1",
+            "field_index": 15
+          }
+        },
+        "SE1": {
+          "xlsx": {
+            "column": "SE1"
+          },
+          "dyr": {
+            "field": "SE1",
+            "field_index": 16
+          }
+        },
+        "E2": {
+          "xlsx": {
+            "column": "E2"
+          },
+          "dyr": {
+            "field": "E2",
+            "field_index": 17
+          }
+        },
+        "SE2": {
+          "xlsx": {
+            "column": "SE2"
+          },
+          "dyr": {
+            "field": "SE2",
+            "field_index": 18
+          }
+        },
+        "KC": {
+          "xlsx": {
+            "column": "KC"
+          },
+          "dyr": {
+            "field": "KC",
+            "field_index": 12
+          }
+        },
+        "KD": {
+          "xlsx": {
+            "column": "KD"
+          },
+          "dyr": {
+            "field": "KD",
+            "field_index": 13
+          }
+        },
+        "KE": {
+          "xlsx": {
+            "column": "KE"
+          },
+          "dyr": {
+            "field": "KE",
+            "field_index": 14
+          }
+        },
+        "KF": {
+          "xlsx": {
+            "column": "KF"
+          },
+          "dyr": {
+            "field": "KF",
+            "field_index": 10
+          }
+        },
+        "TF": {
+          "xlsx": {
+            "column": "TF"
+          },
+          "dyr": {
+            "field": "TF",
+            "field_index": 11
+          }
+        },
+        "Switch": {
+          "xlsx": {
+            "column": "Switch"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "ESAC5A": {
+      "xlsx": {
+        "sheet": "ESAC5A",
+        "idx_column": "idx"
+      },
+      "dyr": null,
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "TR": {
+          "xlsx": {
+            "column": "TR"
+          },
+          "dyr": null
+        },
+        "TA": {
+          "xlsx": {
+            "column": "TA"
+          },
+          "dyr": null
+        },
+        "KA": {
+          "xlsx": {
+            "column": "KA"
+          },
+          "dyr": null
+        },
+        "VRMIN": {
+          "xlsx": {
+            "column": "VRMIN"
+          },
+          "dyr": null
+        },
+        "VRMAX": {
+          "xlsx": {
+            "column": "VRMAX"
+          },
+          "dyr": null
+        },
+        "TE": {
+          "xlsx": {
+            "column": "TE"
+          },
+          "dyr": null
+        },
+        "KF": {
+          "xlsx": {
+            "column": "KF"
+          },
+          "dyr": null
+        },
+        "TF1": {
+          "xlsx": {
+            "column": "TF1"
+          },
+          "dyr": null
+        },
+        "TF2": {
+          "xlsx": {
+            "column": "TF2"
+          },
+          "dyr": null
+        },
+        "TF3": {
+          "xlsx": {
+            "column": "TF3"
+          },
+          "dyr": null
+        },
+        "KE": {
+          "xlsx": {
+            "column": "KE"
+          },
+          "dyr": null
+        },
+        "E1": {
+          "xlsx": {
+            "column": "E1"
+          },
+          "dyr": null
+        },
+        "SE1": {
+          "xlsx": {
+            "column": "SE1"
+          },
+          "dyr": null
+        },
+        "E2": {
+          "xlsx": {
+            "column": "E2"
+          },
+          "dyr": null
+        },
+        "SE2": {
+          "xlsx": {
+            "column": "SE2"
+          },
+          "dyr": null
+        }
+      }
+    },
     "ESD1": {
       "xlsx": {
         "sheet": "ESD1",
@@ -223,6 +1112,196 @@
             "column": "EtaD"
           },
           "dyr": null
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "ESDC1A": {
+      "xlsx": {
+        "sheet": "ESDC1A",
+        "idx_column": "idx"
+      },
+      "dyr": {
+        "inputs": [
+          "BUS",
+          "ID",
+          "TR",
+          "KA",
+          "TA",
+          "TB",
+          "TC",
+          "VRMAX",
+          "VRMIN",
+          "KE",
+          "TE",
+          "KF",
+          "TF1",
+          "Switch",
+          "E1",
+          "SE1",
+          "E2",
+          "SE2"
+        ],
+        "locator_fields": [
+          "BUS",
+          "ID"
+        ]
+      },
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "TR": {
+          "xlsx": {
+            "column": "TR"
+          },
+          "dyr": {
+            "field": "TR",
+            "field_index": 2
+          }
+        },
+        "KA": {
+          "xlsx": {
+            "column": "KA"
+          },
+          "dyr": {
+            "field": "KA",
+            "field_index": 3
+          }
+        },
+        "TA": {
+          "xlsx": {
+            "column": "TA"
+          },
+          "dyr": {
+            "field": "TA",
+            "field_index": 4
+          }
+        },
+        "TB": {
+          "xlsx": {
+            "column": "TB"
+          },
+          "dyr": {
+            "field": "TB",
+            "field_index": 5
+          }
+        },
+        "TC": {
+          "xlsx": {
+            "column": "TC"
+          },
+          "dyr": {
+            "field": "TC",
+            "field_index": 6
+          }
+        },
+        "VRMAX": {
+          "xlsx": {
+            "column": "VRMAX"
+          },
+          "dyr": {
+            "field": "VRMAX",
+            "field_index": 7
+          }
+        },
+        "VRMIN": {
+          "xlsx": {
+            "column": "VRMIN"
+          },
+          "dyr": {
+            "field": "VRMIN",
+            "field_index": 8
+          }
+        },
+        "KE": {
+          "xlsx": {
+            "column": "KE"
+          },
+          "dyr": {
+            "field": "KE",
+            "field_index": 9
+          }
+        },
+        "TE": {
+          "xlsx": {
+            "column": "TE"
+          },
+          "dyr": {
+            "field": "TE",
+            "field_index": 10
+          }
+        },
+        "KF": {
+          "xlsx": {
+            "column": "KF"
+          },
+          "dyr": {
+            "field": "KF",
+            "field_index": 11
+          }
+        },
+        "TF1": {
+          "xlsx": {
+            "column": "TF1"
+          },
+          "dyr": {
+            "field": "TF1",
+            "field_index": 12
+          }
+        },
+        "Switch": {
+          "xlsx": {
+            "column": "Switch"
+          },
+          "dyr": {
+            "field": "Switch",
+            "field_index": 13
+          }
+        },
+        "E1": {
+          "xlsx": {
+            "column": "E1"
+          },
+          "dyr": {
+            "field": "E1",
+            "field_index": 14
+          }
+        },
+        "SE1": {
+          "xlsx": {
+            "column": "SE1"
+          },
+          "dyr": {
+            "field": "SE1",
+            "field_index": 15
+          }
+        },
+        "E2": {
+          "xlsx": {
+            "column": "E2"
+          },
+          "dyr": {
+            "field": "E2",
+            "field_index": 16
+          }
+        },
+        "SE2": {
+          "xlsx": {
+            "column": "SE2"
+          },
+          "dyr": {
+            "field": "SE2",
+            "field_index": 17
+          }
         }
       }
     },
@@ -401,6 +1480,12 @@
             "field": "SE2",
             "field_index": 17
           }
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
         }
       }
     },
@@ -619,6 +1704,12 @@
             "field": "VOS",
             "field_index": 3
           }
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
         }
       }
     },
@@ -847,6 +1938,1252 @@
             "field": "VMMIN",
             "field_index": 22
           }
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "ESST4B": {
+      "xlsx": {
+        "sheet": "ESST4B",
+        "idx_column": "idx"
+      },
+      "dyr": {
+        "inputs": [
+          "BUS",
+          "ID",
+          "TR",
+          "KPR",
+          "KIR",
+          "VRMAX",
+          "VRMIN",
+          "TA",
+          "KPM",
+          "KIM",
+          "VMMAX",
+          "VMMIN",
+          "KG",
+          "KP",
+          "KI",
+          "VBMAX",
+          "KC",
+          "XL",
+          "THETAP"
+        ],
+        "locator_fields": [
+          "BUS",
+          "ID"
+        ]
+      },
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "TR": {
+          "xlsx": {
+            "column": "TR"
+          },
+          "dyr": {
+            "field": "TR",
+            "field_index": 2
+          }
+        },
+        "KPR": {
+          "xlsx": {
+            "column": "KPR"
+          },
+          "dyr": {
+            "field": "KPR",
+            "field_index": 3
+          }
+        },
+        "KIR": {
+          "xlsx": {
+            "column": "KIR"
+          },
+          "dyr": {
+            "field": "KIR",
+            "field_index": 4
+          }
+        },
+        "VRMAX": {
+          "xlsx": {
+            "column": "VRMAX"
+          },
+          "dyr": {
+            "field": "VRMAX",
+            "field_index": 5
+          }
+        },
+        "VRMIN": {
+          "xlsx": {
+            "column": "VRMIN"
+          },
+          "dyr": {
+            "field": "VRMIN",
+            "field_index": 6
+          }
+        },
+        "TA": {
+          "xlsx": {
+            "column": "TA"
+          },
+          "dyr": {
+            "field": "TA",
+            "field_index": 7
+          }
+        },
+        "KPM": {
+          "xlsx": {
+            "column": "KPM"
+          },
+          "dyr": {
+            "field": "KPM",
+            "field_index": 8
+          }
+        },
+        "KIM": {
+          "xlsx": {
+            "column": "KIM"
+          },
+          "dyr": {
+            "field": "KIM",
+            "field_index": 9
+          }
+        },
+        "VMMAX": {
+          "xlsx": {
+            "column": "VMMAX"
+          },
+          "dyr": {
+            "field": "VMMAX",
+            "field_index": 10
+          }
+        },
+        "VMMIN": {
+          "xlsx": {
+            "column": "VMMIN"
+          },
+          "dyr": {
+            "field": "VMMIN",
+            "field_index": 11
+          }
+        },
+        "KG": {
+          "xlsx": {
+            "column": "KG"
+          },
+          "dyr": {
+            "field": "KG",
+            "field_index": 12
+          }
+        },
+        "KP": {
+          "xlsx": {
+            "column": "KP"
+          },
+          "dyr": {
+            "field": "KP",
+            "field_index": 13
+          }
+        },
+        "KI": {
+          "xlsx": {
+            "column": "KI"
+          },
+          "dyr": {
+            "field": "KI",
+            "field_index": 14
+          }
+        },
+        "VBMAX": {
+          "xlsx": {
+            "column": "VBMAX"
+          },
+          "dyr": {
+            "field": "VBMAX",
+            "field_index": 15
+          }
+        },
+        "KC": {
+          "xlsx": {
+            "column": "KC"
+          },
+          "dyr": {
+            "field": "KC",
+            "field_index": 16
+          }
+        },
+        "XL": {
+          "xlsx": {
+            "column": "XL"
+          },
+          "dyr": {
+            "field": "XL",
+            "field_index": 17
+          }
+        },
+        "THETAP": {
+          "xlsx": {
+            "column": "THETAP"
+          },
+          "dyr": {
+            "field": "THETAP",
+            "field_index": 18
+          }
+        },
+        "VGMAX": {
+          "xlsx": {
+            "column": "VGMAX"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "EV1": {
+      "xlsx": {
+        "sheet": "EV1",
+        "idx_column": "idx"
+      },
+      "dyr": null,
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "Sn": {
+          "xlsx": {
+            "column": "Sn"
+          },
+          "dyr": null
+        },
+        "fn": {
+          "xlsx": {
+            "column": "fn"
+          },
+          "dyr": null
+        },
+        "xc": {
+          "xlsx": {
+            "column": "xc"
+          },
+          "dyr": null
+        },
+        "pqflag": {
+          "xlsx": {
+            "column": "pqflag"
+          },
+          "dyr": null
+        },
+        "qmx": {
+          "xlsx": {
+            "column": "qmx"
+          },
+          "dyr": null
+        },
+        "qmn": {
+          "xlsx": {
+            "column": "qmn"
+          },
+          "dyr": null
+        },
+        "pmx": {
+          "xlsx": {
+            "column": "pmx"
+          },
+          "dyr": null
+        },
+        "v0": {
+          "xlsx": {
+            "column": "v0"
+          },
+          "dyr": null
+        },
+        "v1": {
+          "xlsx": {
+            "column": "v1"
+          },
+          "dyr": null
+        },
+        "dqdv": {
+          "xlsx": {
+            "column": "dqdv"
+          },
+          "dyr": null
+        },
+        "fdbd": {
+          "xlsx": {
+            "column": "fdbd"
+          },
+          "dyr": null
+        },
+        "ddn": {
+          "xlsx": {
+            "column": "ddn"
+          },
+          "dyr": null
+        },
+        "ialim": {
+          "xlsx": {
+            "column": "ialim"
+          },
+          "dyr": null
+        },
+        "vt0": {
+          "xlsx": {
+            "column": "vt0"
+          },
+          "dyr": null
+        },
+        "vt1": {
+          "xlsx": {
+            "column": "vt1"
+          },
+          "dyr": null
+        },
+        "vt2": {
+          "xlsx": {
+            "column": "vt2"
+          },
+          "dyr": null
+        },
+        "vt3": {
+          "xlsx": {
+            "column": "vt3"
+          },
+          "dyr": null
+        },
+        "vrflag": {
+          "xlsx": {
+            "column": "vrflag"
+          },
+          "dyr": null
+        },
+        "ft0": {
+          "xlsx": {
+            "column": "ft0"
+          },
+          "dyr": null
+        },
+        "ft1": {
+          "xlsx": {
+            "column": "ft1"
+          },
+          "dyr": null
+        },
+        "ft2": {
+          "xlsx": {
+            "column": "ft2"
+          },
+          "dyr": null
+        },
+        "ft3": {
+          "xlsx": {
+            "column": "ft3"
+          },
+          "dyr": null
+        },
+        "frflag": {
+          "xlsx": {
+            "column": "frflag"
+          },
+          "dyr": null
+        },
+        "tip": {
+          "xlsx": {
+            "column": "tip"
+          },
+          "dyr": null
+        },
+        "tiq": {
+          "xlsx": {
+            "column": "tiq"
+          },
+          "dyr": null
+        },
+        "gammap": {
+          "xlsx": {
+            "column": "gammap"
+          },
+          "dyr": null
+        },
+        "gammaq": {
+          "xlsx": {
+            "column": "gammaq"
+          },
+          "dyr": null
+        },
+        "recflag": {
+          "xlsx": {
+            "column": "recflag"
+          },
+          "dyr": null
+        },
+        "Tf": {
+          "xlsx": {
+            "column": "Tf"
+          },
+          "dyr": null
+        },
+        "SOCmin": {
+          "xlsx": {
+            "column": "SOCmin"
+          },
+          "dyr": null
+        },
+        "SOCmax": {
+          "xlsx": {
+            "column": "SOCmax"
+          },
+          "dyr": null
+        },
+        "SOCinit": {
+          "xlsx": {
+            "column": "SOCinit"
+          },
+          "dyr": null
+        },
+        "En": {
+          "xlsx": {
+            "column": "En"
+          },
+          "dyr": null
+        },
+        "EtaC": {
+          "xlsx": {
+            "column": "EtaC"
+          },
+          "dyr": null
+        },
+        "EtaD": {
+          "xlsx": {
+            "column": "EtaD"
+          },
+          "dyr": null
+        },
+        "pmn": {
+          "xlsx": {
+            "column": "pmn"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "EV2": {
+      "xlsx": {
+        "sheet": "EV2",
+        "idx_column": "idx"
+      },
+      "dyr": null,
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "Sn": {
+          "xlsx": {
+            "column": "Sn"
+          },
+          "dyr": null
+        },
+        "fn": {
+          "xlsx": {
+            "column": "fn"
+          },
+          "dyr": null
+        },
+        "xc": {
+          "xlsx": {
+            "column": "xc"
+          },
+          "dyr": null
+        },
+        "pqflag": {
+          "xlsx": {
+            "column": "pqflag"
+          },
+          "dyr": null
+        },
+        "qmx": {
+          "xlsx": {
+            "column": "qmx"
+          },
+          "dyr": null
+        },
+        "qmn": {
+          "xlsx": {
+            "column": "qmn"
+          },
+          "dyr": null
+        },
+        "pmx": {
+          "xlsx": {
+            "column": "pmx"
+          },
+          "dyr": null
+        },
+        "v0": {
+          "xlsx": {
+            "column": "v0"
+          },
+          "dyr": null
+        },
+        "v1": {
+          "xlsx": {
+            "column": "v1"
+          },
+          "dyr": null
+        },
+        "dqdv": {
+          "xlsx": {
+            "column": "dqdv"
+          },
+          "dyr": null
+        },
+        "fdbd": {
+          "xlsx": {
+            "column": "fdbd"
+          },
+          "dyr": null
+        },
+        "ddn": {
+          "xlsx": {
+            "column": "ddn"
+          },
+          "dyr": null
+        },
+        "ialim": {
+          "xlsx": {
+            "column": "ialim"
+          },
+          "dyr": null
+        },
+        "vt0": {
+          "xlsx": {
+            "column": "vt0"
+          },
+          "dyr": null
+        },
+        "vt1": {
+          "xlsx": {
+            "column": "vt1"
+          },
+          "dyr": null
+        },
+        "vt2": {
+          "xlsx": {
+            "column": "vt2"
+          },
+          "dyr": null
+        },
+        "vt3": {
+          "xlsx": {
+            "column": "vt3"
+          },
+          "dyr": null
+        },
+        "vrflag": {
+          "xlsx": {
+            "column": "vrflag"
+          },
+          "dyr": null
+        },
+        "ft0": {
+          "xlsx": {
+            "column": "ft0"
+          },
+          "dyr": null
+        },
+        "ft1": {
+          "xlsx": {
+            "column": "ft1"
+          },
+          "dyr": null
+        },
+        "ft2": {
+          "xlsx": {
+            "column": "ft2"
+          },
+          "dyr": null
+        },
+        "ft3": {
+          "xlsx": {
+            "column": "ft3"
+          },
+          "dyr": null
+        },
+        "frflag": {
+          "xlsx": {
+            "column": "frflag"
+          },
+          "dyr": null
+        },
+        "tip": {
+          "xlsx": {
+            "column": "tip"
+          },
+          "dyr": null
+        },
+        "tiq": {
+          "xlsx": {
+            "column": "tiq"
+          },
+          "dyr": null
+        },
+        "gammap": {
+          "xlsx": {
+            "column": "gammap"
+          },
+          "dyr": null
+        },
+        "gammaq": {
+          "xlsx": {
+            "column": "gammaq"
+          },
+          "dyr": null
+        },
+        "recflag": {
+          "xlsx": {
+            "column": "recflag"
+          },
+          "dyr": null
+        },
+        "Tf": {
+          "xlsx": {
+            "column": "Tf"
+          },
+          "dyr": null
+        },
+        "SOCmin": {
+          "xlsx": {
+            "column": "SOCmin"
+          },
+          "dyr": null
+        },
+        "SOCmax": {
+          "xlsx": {
+            "column": "SOCmax"
+          },
+          "dyr": null
+        },
+        "SOCinit": {
+          "xlsx": {
+            "column": "SOCinit"
+          },
+          "dyr": null
+        },
+        "En": {
+          "xlsx": {
+            "column": "En"
+          },
+          "dyr": null
+        },
+        "EtaC": {
+          "xlsx": {
+            "column": "EtaC"
+          },
+          "dyr": null
+        },
+        "EtaD": {
+          "xlsx": {
+            "column": "EtaD"
+          },
+          "dyr": null
+        },
+        "pmn": {
+          "xlsx": {
+            "column": "pmn"
+          },
+          "dyr": null
+        },
+        "pcap": {
+          "xlsx": {
+            "column": "pcap"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "EXAC1": {
+      "xlsx": {
+        "sheet": "EXAC1",
+        "idx_column": "idx"
+      },
+      "dyr": {
+        "inputs": [
+          "BUS",
+          "ID",
+          "TR",
+          "TB",
+          "TC",
+          "KA",
+          "TA",
+          "VRMAX",
+          "VRMIN",
+          "TE",
+          "KF",
+          "TF",
+          "KC",
+          "KD",
+          "KE",
+          "E1",
+          "SE1",
+          "E2",
+          "SE2"
+        ],
+        "locator_fields": [
+          "BUS",
+          "ID"
+        ]
+      },
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "TR": {
+          "xlsx": {
+            "column": "TR"
+          },
+          "dyr": {
+            "field": "TR",
+            "field_index": 2
+          }
+        },
+        "TB": {
+          "xlsx": {
+            "column": "TB"
+          },
+          "dyr": {
+            "field": "TB",
+            "field_index": 3
+          }
+        },
+        "TC": {
+          "xlsx": {
+            "column": "TC"
+          },
+          "dyr": {
+            "field": "TC",
+            "field_index": 4
+          }
+        },
+        "KA": {
+          "xlsx": {
+            "column": "KA"
+          },
+          "dyr": {
+            "field": "KA",
+            "field_index": 5
+          }
+        },
+        "TA": {
+          "xlsx": {
+            "column": "TA"
+          },
+          "dyr": {
+            "field": "TA",
+            "field_index": 6
+          }
+        },
+        "VRMAX": {
+          "xlsx": {
+            "column": "VRMAX"
+          },
+          "dyr": {
+            "field": "VRMAX",
+            "field_index": 7
+          }
+        },
+        "VRMIN": {
+          "xlsx": {
+            "column": "VRMIN"
+          },
+          "dyr": {
+            "field": "VRMIN",
+            "field_index": 8
+          }
+        },
+        "TE": {
+          "xlsx": {
+            "column": "TE"
+          },
+          "dyr": {
+            "field": "TE",
+            "field_index": 9
+          }
+        },
+        "KF": {
+          "xlsx": {
+            "column": "KF"
+          },
+          "dyr": {
+            "field": "KF",
+            "field_index": 10
+          }
+        },
+        "TF": {
+          "xlsx": {
+            "column": "TF"
+          },
+          "dyr": {
+            "field": "TF",
+            "field_index": 11
+          }
+        },
+        "KC": {
+          "xlsx": {
+            "column": "KC"
+          },
+          "dyr": {
+            "field": "KC",
+            "field_index": 12
+          }
+        },
+        "KD": {
+          "xlsx": {
+            "column": "KD"
+          },
+          "dyr": {
+            "field": "KD",
+            "field_index": 13
+          }
+        },
+        "KE": {
+          "xlsx": {
+            "column": "KE"
+          },
+          "dyr": {
+            "field": "KE",
+            "field_index": 14
+          }
+        },
+        "E1": {
+          "xlsx": {
+            "column": "E1"
+          },
+          "dyr": {
+            "field": "E1",
+            "field_index": 15
+          }
+        },
+        "SE1": {
+          "xlsx": {
+            "column": "SE1"
+          },
+          "dyr": {
+            "field": "SE1",
+            "field_index": 16
+          }
+        },
+        "E2": {
+          "xlsx": {
+            "column": "E2"
+          },
+          "dyr": {
+            "field": "E2",
+            "field_index": 17
+          }
+        },
+        "SE2": {
+          "xlsx": {
+            "column": "SE2"
+          },
+          "dyr": {
+            "field": "SE2",
+            "field_index": 18
+          }
+        }
+      }
+    },
+    "EXAC2": {
+      "xlsx": {
+        "sheet": "EXAC2",
+        "idx_column": "idx"
+      },
+      "dyr": {
+        "inputs": [
+          "BUS",
+          "ID",
+          "TR",
+          "TB",
+          "TC",
+          "KA",
+          "TA",
+          "VAMAX",
+          "VAMIN",
+          "KB",
+          "VRMAX",
+          "VRMIN",
+          "TE",
+          "KL",
+          "KH",
+          "KF",
+          "TF",
+          "KC",
+          "KD",
+          "KE",
+          "VLR",
+          "E1",
+          "SE1",
+          "E2",
+          "SE2"
+        ],
+        "locator_fields": [
+          "BUS",
+          "ID"
+        ]
+      },
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "TR": {
+          "xlsx": {
+            "column": "TR"
+          },
+          "dyr": {
+            "field": "TR",
+            "field_index": 2
+          }
+        },
+        "TB": {
+          "xlsx": {
+            "column": "TB"
+          },
+          "dyr": {
+            "field": "TB",
+            "field_index": 3
+          }
+        },
+        "TC": {
+          "xlsx": {
+            "column": "TC"
+          },
+          "dyr": {
+            "field": "TC",
+            "field_index": 4
+          }
+        },
+        "KA": {
+          "xlsx": {
+            "column": "KA"
+          },
+          "dyr": {
+            "field": "KA",
+            "field_index": 5
+          }
+        },
+        "TA": {
+          "xlsx": {
+            "column": "TA"
+          },
+          "dyr": {
+            "field": "TA",
+            "field_index": 6
+          }
+        },
+        "VRMAX": {
+          "xlsx": {
+            "column": "VRMAX"
+          },
+          "dyr": {
+            "field": "VRMAX",
+            "field_index": 10
+          }
+        },
+        "VRMIN": {
+          "xlsx": {
+            "column": "VRMIN"
+          },
+          "dyr": {
+            "field": "VRMIN",
+            "field_index": 11
+          }
+        },
+        "TE": {
+          "xlsx": {
+            "column": "TE"
+          },
+          "dyr": {
+            "field": "TE",
+            "field_index": 12
+          }
+        },
+        "KF": {
+          "xlsx": {
+            "column": "KF"
+          },
+          "dyr": {
+            "field": "KF",
+            "field_index": 15
+          }
+        },
+        "TF": {
+          "xlsx": {
+            "column": "TF"
+          },
+          "dyr": {
+            "field": "TF",
+            "field_index": 16
+          }
+        },
+        "KC": {
+          "xlsx": {
+            "column": "KC"
+          },
+          "dyr": {
+            "field": "KC",
+            "field_index": 17
+          }
+        },
+        "KD": {
+          "xlsx": {
+            "column": "KD"
+          },
+          "dyr": {
+            "field": "KD",
+            "field_index": 18
+          }
+        },
+        "KE": {
+          "xlsx": {
+            "column": "KE"
+          },
+          "dyr": {
+            "field": "KE",
+            "field_index": 19
+          }
+        },
+        "E1": {
+          "xlsx": {
+            "column": "E1"
+          },
+          "dyr": {
+            "field": "E1",
+            "field_index": 21
+          }
+        },
+        "SE1": {
+          "xlsx": {
+            "column": "SE1"
+          },
+          "dyr": {
+            "field": "SE1",
+            "field_index": 22
+          }
+        },
+        "E2": {
+          "xlsx": {
+            "column": "E2"
+          },
+          "dyr": {
+            "field": "E2",
+            "field_index": 23
+          }
+        },
+        "SE2": {
+          "xlsx": {
+            "column": "SE2"
+          },
+          "dyr": {
+            "field": "SE2",
+            "field_index": 24
+          }
+        },
+        "VAMAX": {
+          "xlsx": {
+            "column": "VAMAX"
+          },
+          "dyr": {
+            "field": "VAMAX",
+            "field_index": 7
+          }
+        },
+        "VAMIN": {
+          "xlsx": {
+            "column": "VAMIN"
+          },
+          "dyr": {
+            "field": "VAMIN",
+            "field_index": 8
+          }
+        },
+        "VLR": {
+          "xlsx": {
+            "column": "VLR"
+          },
+          "dyr": {
+            "field": "VLR",
+            "field_index": 20
+          }
+        },
+        "KL": {
+          "xlsx": {
+            "column": "KL"
+          },
+          "dyr": {
+            "field": "KL",
+            "field_index": 13
+          }
+        },
+        "KH": {
+          "xlsx": {
+            "column": "KH"
+          },
+          "dyr": {
+            "field": "KH",
+            "field_index": 14
+          }
+        },
+        "KB": {
+          "xlsx": {
+            "column": "KB"
+          },
+          "dyr": {
+            "field": "KB",
+            "field_index": 9
+          }
+        }
+      }
+    },
+    "EXAC4": {
+      "xlsx": {
+        "sheet": "EXAC4",
+        "idx_column": "idx"
+      },
+      "dyr": {
+        "inputs": [
+          "BUS",
+          "ID",
+          "TR",
+          "VIMAX",
+          "VIMIN",
+          "TC",
+          "TB",
+          "KA",
+          "TA",
+          "VRMAX",
+          "VRMIN",
+          "KC"
+        ],
+        "locator_fields": [
+          "BUS",
+          "ID"
+        ]
+      },
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "TR": {
+          "xlsx": {
+            "column": "TR"
+          },
+          "dyr": {
+            "field": "TR",
+            "field_index": 2
+          }
+        },
+        "VIMAX": {
+          "xlsx": {
+            "column": "VIMAX"
+          },
+          "dyr": {
+            "field": "VIMAX",
+            "field_index": 3
+          }
+        },
+        "VIMIN": {
+          "xlsx": {
+            "column": "VIMIN"
+          },
+          "dyr": {
+            "field": "VIMIN",
+            "field_index": 4
+          }
+        },
+        "TC": {
+          "xlsx": {
+            "column": "TC"
+          },
+          "dyr": {
+            "field": "TC",
+            "field_index": 5
+          }
+        },
+        "TB": {
+          "xlsx": {
+            "column": "TB"
+          },
+          "dyr": {
+            "field": "TB",
+            "field_index": 6
+          }
+        },
+        "KA": {
+          "xlsx": {
+            "column": "KA"
+          },
+          "dyr": {
+            "field": "KA",
+            "field_index": 7
+          }
+        },
+        "TA": {
+          "xlsx": {
+            "column": "TA"
+          },
+          "dyr": {
+            "field": "TA",
+            "field_index": 8
+          }
+        },
+        "VRMAX": {
+          "xlsx": {
+            "column": "VRMAX"
+          },
+          "dyr": {
+            "field": "VRMAX",
+            "field_index": 9
+          }
+        },
+        "VRMIN": {
+          "xlsx": {
+            "column": "VRMIN"
+          },
+          "dyr": {
+            "field": "VRMIN",
+            "field_index": 10
+          }
+        },
+        "KC": {
+          "xlsx": {
+            "column": "KC"
+          },
+          "dyr": {
+            "field": "KC",
+            "field_index": 11
+          }
         }
       }
     },
@@ -1016,6 +3353,12 @@
             "field": "SE2",
             "field_index": 17
           }
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
         }
       }
     },
@@ -1154,6 +3497,12 @@
             "field": "TF",
             "field_index": 13
           }
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
         }
       }
     },
@@ -1274,6 +3623,12 @@
             "field": "Dt",
             "field_index": 10
           }
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
         }
       }
     },
@@ -1424,6 +3779,234 @@
             "field": "At",
             "field_index": 11
           }
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "HYGOV4": {
+      "xlsx": {
+        "sheet": "HYGOV4",
+        "idx_column": "idx"
+      },
+      "dyr": null,
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "Tn": {
+          "xlsx": {
+            "column": "Tn"
+          },
+          "dyr": null
+        },
+        "wref0": {
+          "xlsx": {
+            "column": "wref0"
+          },
+          "dyr": null
+        },
+        "Rperm": {
+          "xlsx": {
+            "column": "Rperm"
+          },
+          "dyr": null
+        },
+        "Rtemp": {
+          "xlsx": {
+            "column": "Rtemp"
+          },
+          "dyr": null
+        },
+        "UO": {
+          "xlsx": {
+            "column": "UO"
+          },
+          "dyr": null
+        },
+        "UC": {
+          "xlsx": {
+            "column": "UC"
+          },
+          "dyr": null
+        },
+        "PMAX": {
+          "xlsx": {
+            "column": "PMAX"
+          },
+          "dyr": null
+        },
+        "PMIN": {
+          "xlsx": {
+            "column": "PMIN"
+          },
+          "dyr": null
+        },
+        "Tp": {
+          "xlsx": {
+            "column": "Tp"
+          },
+          "dyr": null
+        },
+        "Tg": {
+          "xlsx": {
+            "column": "Tg"
+          },
+          "dyr": null
+        },
+        "Tr": {
+          "xlsx": {
+            "column": "Tr"
+          },
+          "dyr": null
+        },
+        "Tw": {
+          "xlsx": {
+            "column": "Tw"
+          },
+          "dyr": null
+        },
+        "At": {
+          "xlsx": {
+            "column": "At"
+          },
+          "dyr": null
+        },
+        "Dturb": {
+          "xlsx": {
+            "column": "Dturb"
+          },
+          "dyr": null
+        },
+        "Hdam": {
+          "xlsx": {
+            "column": "Hdam"
+          },
+          "dyr": null
+        },
+        "qNL": {
+          "xlsx": {
+            "column": "qNL"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "HYGOVDB": {
+      "xlsx": {
+        "sheet": "HYGOVDB",
+        "idx_column": "idx"
+      },
+      "dyr": null,
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "Tn": {
+          "xlsx": {
+            "column": "Tn"
+          },
+          "dyr": null
+        },
+        "wref0": {
+          "xlsx": {
+            "column": "wref0"
+          },
+          "dyr": null
+        },
+        "R": {
+          "xlsx": {
+            "column": "R"
+          },
+          "dyr": null
+        },
+        "r": {
+          "xlsx": {
+            "column": "r"
+          },
+          "dyr": null
+        },
+        "GMAX": {
+          "xlsx": {
+            "column": "GMAX"
+          },
+          "dyr": null
+        },
+        "GMIN": {
+          "xlsx": {
+            "column": "GMIN"
+          },
+          "dyr": null
+        },
+        "VELM": {
+          "xlsx": {
+            "column": "VELM"
+          },
+          "dyr": null
+        },
+        "Tf": {
+          "xlsx": {
+            "column": "Tf"
+          },
+          "dyr": null
+        },
+        "Tr": {
+          "xlsx": {
+            "column": "Tr"
+          },
+          "dyr": null
+        },
+        "Tg": {
+          "xlsx": {
+            "column": "Tg"
+          },
+          "dyr": null
+        },
+        "Dt": {
+          "xlsx": {
+            "column": "Dt"
+          },
+          "dyr": null
+        },
+        "qNL": {
+          "xlsx": {
+            "column": "qNL"
+          },
+          "dyr": null
+        },
+        "Tw": {
+          "xlsx": {
+            "column": "Tw"
+          },
+          "dyr": null
+        },
+        "At": {
+          "xlsx": {
+            "column": "At"
+          },
+          "dyr": null
+        },
+        "dbL": {
+          "xlsx": {
+            "column": "dbL"
+          },
+          "dyr": null
+        },
+        "dbU": {
+          "xlsx": {
+            "column": "dbU"
+          },
+          "dyr": null
         }
       }
     },
@@ -1656,6 +4239,12 @@
             "field": "K8",
             "field_index": 23
           }
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
         }
       }
     },
@@ -1855,6 +4444,364 @@
             "field": "VCL",
             "field_index": 20
           }
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "IEEET1": {
+      "xlsx": {
+        "sheet": "IEEET1",
+        "idx_column": "idx"
+      },
+      "dyr": {
+        "inputs": [
+          "BUS",
+          "ID",
+          "TR",
+          "KA",
+          "TA",
+          "VRMAX",
+          "VRMIN",
+          "KE",
+          "TE",
+          "KF",
+          "TF",
+          "Switch",
+          "E1",
+          "SE1",
+          "E2",
+          "SE2"
+        ],
+        "locator_fields": [
+          "BUS",
+          "ID"
+        ]
+      },
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "TR": {
+          "xlsx": {
+            "column": "TR"
+          },
+          "dyr": {
+            "field": "TR",
+            "field_index": 2
+          }
+        },
+        "KA": {
+          "xlsx": {
+            "column": "KA"
+          },
+          "dyr": {
+            "field": "KA",
+            "field_index": 3
+          }
+        },
+        "TA": {
+          "xlsx": {
+            "column": "TA"
+          },
+          "dyr": {
+            "field": "TA",
+            "field_index": 4
+          }
+        },
+        "VRMAX": {
+          "xlsx": {
+            "column": "VRMAX"
+          },
+          "dyr": {
+            "field": "VRMAX",
+            "field_index": 5
+          }
+        },
+        "VRMIN": {
+          "xlsx": {
+            "column": "VRMIN"
+          },
+          "dyr": {
+            "field": "VRMIN",
+            "field_index": 6
+          }
+        },
+        "KE": {
+          "xlsx": {
+            "column": "KE"
+          },
+          "dyr": {
+            "field": "KE",
+            "field_index": 7
+          }
+        },
+        "TE": {
+          "xlsx": {
+            "column": "TE"
+          },
+          "dyr": {
+            "field": "TE",
+            "field_index": 8
+          }
+        },
+        "KF": {
+          "xlsx": {
+            "column": "KF"
+          },
+          "dyr": {
+            "field": "KF",
+            "field_index": 9
+          }
+        },
+        "TF": {
+          "xlsx": {
+            "column": "TF"
+          },
+          "dyr": {
+            "field": "TF",
+            "field_index": 10
+          }
+        },
+        "Switch": {
+          "xlsx": {
+            "column": "Switch"
+          },
+          "dyr": {
+            "field": "Switch",
+            "field_index": 11
+          }
+        },
+        "E1": {
+          "xlsx": {
+            "column": "E1"
+          },
+          "dyr": {
+            "field": "E1",
+            "field_index": 12
+          }
+        },
+        "SE1": {
+          "xlsx": {
+            "column": "SE1"
+          },
+          "dyr": {
+            "field": "SE1",
+            "field_index": 13
+          }
+        },
+        "E2": {
+          "xlsx": {
+            "column": "E2"
+          },
+          "dyr": {
+            "field": "E2",
+            "field_index": 14
+          }
+        },
+        "SE2": {
+          "xlsx": {
+            "column": "SE2"
+          },
+          "dyr": {
+            "field": "SE2",
+            "field_index": 15
+          }
+        }
+      }
+    },
+    "IEEET3": {
+      "xlsx": {
+        "sheet": "IEEET3",
+        "idx_column": "idx"
+      },
+      "dyr": {
+        "inputs": [
+          "BUS",
+          "ID",
+          "TR",
+          "KA",
+          "TA",
+          "VRMAX",
+          "VRMIN",
+          "VBMAX",
+          "KE",
+          "TE",
+          "KF",
+          "TF",
+          "KP",
+          "KI"
+        ],
+        "locator_fields": [
+          "BUS",
+          "ID"
+        ]
+      },
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "TR": {
+          "xlsx": {
+            "column": "TR"
+          },
+          "dyr": {
+            "field": "TR",
+            "field_index": 2
+          }
+        },
+        "KA": {
+          "xlsx": {
+            "column": "KA"
+          },
+          "dyr": {
+            "field": "KA",
+            "field_index": 3
+          }
+        },
+        "TA": {
+          "xlsx": {
+            "column": "TA"
+          },
+          "dyr": {
+            "field": "TA",
+            "field_index": 4
+          }
+        },
+        "VRMAX": {
+          "xlsx": {
+            "column": "VRMAX"
+          },
+          "dyr": {
+            "field": "VRMAX",
+            "field_index": 5
+          }
+        },
+        "VRMIN": {
+          "xlsx": {
+            "column": "VRMIN"
+          },
+          "dyr": {
+            "field": "VRMIN",
+            "field_index": 6
+          }
+        },
+        "VBMAX": {
+          "xlsx": {
+            "column": "VBMAX"
+          },
+          "dyr": {
+            "field": "VBMAX",
+            "field_index": 7
+          }
+        },
+        "KE": {
+          "xlsx": {
+            "column": "KE"
+          },
+          "dyr": {
+            "field": "KE",
+            "field_index": 8
+          }
+        },
+        "TE": {
+          "xlsx": {
+            "column": "TE"
+          },
+          "dyr": {
+            "field": "TE",
+            "field_index": 9
+          }
+        },
+        "KF": {
+          "xlsx": {
+            "column": "KF"
+          },
+          "dyr": {
+            "field": "KF",
+            "field_index": 10
+          }
+        },
+        "TF": {
+          "xlsx": {
+            "column": "TF"
+          },
+          "dyr": {
+            "field": "TF",
+            "field_index": 11
+          }
+        },
+        "KP": {
+          "xlsx": {
+            "column": "KP"
+          },
+          "dyr": {
+            "field": "KP",
+            "field_index": 12
+          }
+        },
+        "KI": {
+          "xlsx": {
+            "column": "KI"
+          },
+          "dyr": {
+            "field": "KI",
+            "field_index": 13
+          }
+        }
+      }
+    },
+    "IEEEVC": {
+      "xlsx": {
+        "sheet": "IEEEVC",
+        "idx_column": "idx"
+      },
+      "dyr": {
+        "inputs": [
+          "BUS",
+          "ID",
+          "rc",
+          "xc"
+        ],
+        "locator_fields": [
+          "BUS",
+          "ID"
+        ]
+      },
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "rc": {
+          "xlsx": {
+            "column": "rc"
+          },
+          "dyr": {
+            "field": "rc",
+            "field_index": 2
+          }
+        },
+        "xc": {
+          "xlsx": {
+            "column": "xc"
+          },
+          "dyr": {
+            "field": "xc",
+            "field_index": 3
+          }
         }
       }
     },
@@ -2024,6 +4971,12 @@
             "field": "SE2",
             "field_index": 17
           }
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
         }
       }
     },
@@ -2164,6 +5117,93 @@
             "field": "PMIN",
             "field_index": 12
           }
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "PLBVFU1": {
+      "xlsx": {
+        "sheet": "PLBVFU1",
+        "idx_column": "idx"
+      },
+      "dyr": null,
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "Sn": {
+          "xlsx": {
+            "column": "Sn"
+          },
+          "dyr": null
+        },
+        "Vn": {
+          "xlsx": {
+            "column": "Vn"
+          },
+          "dyr": null
+        },
+        "ra": {
+          "xlsx": {
+            "column": "ra"
+          },
+          "dyr": null
+        },
+        "xs": {
+          "xlsx": {
+            "column": "xs"
+          },
+          "dyr": null
+        },
+        "fn": {
+          "xlsx": {
+            "column": "fn"
+          },
+          "dyr": null
+        },
+        "Vflag": {
+          "xlsx": {
+            "column": "Vflag"
+          },
+          "dyr": null
+        },
+        "fflag": {
+          "xlsx": {
+            "column": "fflag"
+          },
+          "dyr": null
+        },
+        "Vscale": {
+          "xlsx": {
+            "column": "Vscale"
+          },
+          "dyr": null
+        },
+        "fscale": {
+          "xlsx": {
+            "column": "fscale"
+          },
+          "dyr": null
+        },
+        "Tv": {
+          "xlsx": {
+            "column": "Tv"
+          },
+          "dyr": null
+        },
+        "Tf": {
+          "xlsx": {
+            "column": "Tf"
+          },
+          "dyr": null
         }
       }
     },
@@ -2183,6 +5223,195 @@
         "Tv": {
           "xlsx": {
             "column": "Tv"
+          },
+          "dyr": null
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "PVD1": {
+      "xlsx": {
+        "sheet": "PVD1",
+        "idx_column": "idx"
+      },
+      "dyr": null,
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "Sn": {
+          "xlsx": {
+            "column": "Sn"
+          },
+          "dyr": null
+        },
+        "fn": {
+          "xlsx": {
+            "column": "fn"
+          },
+          "dyr": null
+        },
+        "xc": {
+          "xlsx": {
+            "column": "xc"
+          },
+          "dyr": null
+        },
+        "pqflag": {
+          "xlsx": {
+            "column": "pqflag"
+          },
+          "dyr": null
+        },
+        "qmx": {
+          "xlsx": {
+            "column": "qmx"
+          },
+          "dyr": null
+        },
+        "qmn": {
+          "xlsx": {
+            "column": "qmn"
+          },
+          "dyr": null
+        },
+        "pmx": {
+          "xlsx": {
+            "column": "pmx"
+          },
+          "dyr": null
+        },
+        "v0": {
+          "xlsx": {
+            "column": "v0"
+          },
+          "dyr": null
+        },
+        "v1": {
+          "xlsx": {
+            "column": "v1"
+          },
+          "dyr": null
+        },
+        "dqdv": {
+          "xlsx": {
+            "column": "dqdv"
+          },
+          "dyr": null
+        },
+        "fdbd": {
+          "xlsx": {
+            "column": "fdbd"
+          },
+          "dyr": null
+        },
+        "ddn": {
+          "xlsx": {
+            "column": "ddn"
+          },
+          "dyr": null
+        },
+        "ialim": {
+          "xlsx": {
+            "column": "ialim"
+          },
+          "dyr": null
+        },
+        "vt0": {
+          "xlsx": {
+            "column": "vt0"
+          },
+          "dyr": null
+        },
+        "vt1": {
+          "xlsx": {
+            "column": "vt1"
+          },
+          "dyr": null
+        },
+        "vt2": {
+          "xlsx": {
+            "column": "vt2"
+          },
+          "dyr": null
+        },
+        "vt3": {
+          "xlsx": {
+            "column": "vt3"
+          },
+          "dyr": null
+        },
+        "vrflag": {
+          "xlsx": {
+            "column": "vrflag"
+          },
+          "dyr": null
+        },
+        "ft0": {
+          "xlsx": {
+            "column": "ft0"
+          },
+          "dyr": null
+        },
+        "ft1": {
+          "xlsx": {
+            "column": "ft1"
+          },
+          "dyr": null
+        },
+        "ft2": {
+          "xlsx": {
+            "column": "ft2"
+          },
+          "dyr": null
+        },
+        "ft3": {
+          "xlsx": {
+            "column": "ft3"
+          },
+          "dyr": null
+        },
+        "frflag": {
+          "xlsx": {
+            "column": "frflag"
+          },
+          "dyr": null
+        },
+        "tip": {
+          "xlsx": {
+            "column": "tip"
+          },
+          "dyr": null
+        },
+        "tiq": {
+          "xlsx": {
+            "column": "tiq"
+          },
+          "dyr": null
+        },
+        "gammap": {
+          "xlsx": {
+            "column": "gammap"
+          },
+          "dyr": null
+        },
+        "gammaq": {
+          "xlsx": {
+            "column": "gammaq"
+          },
+          "dyr": null
+        },
+        "recflag": {
+          "xlsx": {
+            "column": "recflag"
           },
           "dyr": null
         }
@@ -2704,6 +5933,975 @@
             "field": "Ip4",
             "field_index": 52
           }
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "REECA1E": {
+      "xlsx": {
+        "sheet": "REECA1E",
+        "idx_column": "idx"
+      },
+      "dyr": null,
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "PFFLAG": {
+          "xlsx": {
+            "column": "PFFLAG"
+          },
+          "dyr": null
+        },
+        "VFLAG": {
+          "xlsx": {
+            "column": "VFLAG"
+          },
+          "dyr": null
+        },
+        "QFLAG": {
+          "xlsx": {
+            "column": "QFLAG"
+          },
+          "dyr": null
+        },
+        "PFLAG": {
+          "xlsx": {
+            "column": "PFLAG"
+          },
+          "dyr": null
+        },
+        "PQFLAG": {
+          "xlsx": {
+            "column": "PQFLAG"
+          },
+          "dyr": null
+        },
+        "Vdip": {
+          "xlsx": {
+            "column": "Vdip"
+          },
+          "dyr": null
+        },
+        "Vup": {
+          "xlsx": {
+            "column": "Vup"
+          },
+          "dyr": null
+        },
+        "Trv": {
+          "xlsx": {
+            "column": "Trv"
+          },
+          "dyr": null
+        },
+        "dbd1": {
+          "xlsx": {
+            "column": "dbd1"
+          },
+          "dyr": null
+        },
+        "dbd2": {
+          "xlsx": {
+            "column": "dbd2"
+          },
+          "dyr": null
+        },
+        "Kqv": {
+          "xlsx": {
+            "column": "Kqv"
+          },
+          "dyr": null
+        },
+        "Iqh1": {
+          "xlsx": {
+            "column": "Iqh1"
+          },
+          "dyr": null
+        },
+        "Iql1": {
+          "xlsx": {
+            "column": "Iql1"
+          },
+          "dyr": null
+        },
+        "Vref0": {
+          "xlsx": {
+            "column": "Vref0"
+          },
+          "dyr": null
+        },
+        "Iqfrz": {
+          "xlsx": {
+            "column": "Iqfrz"
+          },
+          "dyr": null
+        },
+        "Thld": {
+          "xlsx": {
+            "column": "Thld"
+          },
+          "dyr": null
+        },
+        "Thld2": {
+          "xlsx": {
+            "column": "Thld2"
+          },
+          "dyr": null
+        },
+        "Tp": {
+          "xlsx": {
+            "column": "Tp"
+          },
+          "dyr": null
+        },
+        "QMax": {
+          "xlsx": {
+            "column": "QMax"
+          },
+          "dyr": null
+        },
+        "QMin": {
+          "xlsx": {
+            "column": "QMin"
+          },
+          "dyr": null
+        },
+        "VMAX": {
+          "xlsx": {
+            "column": "VMAX"
+          },
+          "dyr": null
+        },
+        "VMIN": {
+          "xlsx": {
+            "column": "VMIN"
+          },
+          "dyr": null
+        },
+        "Kqp": {
+          "xlsx": {
+            "column": "Kqp"
+          },
+          "dyr": null
+        },
+        "Kqi": {
+          "xlsx": {
+            "column": "Kqi"
+          },
+          "dyr": null
+        },
+        "Kvp": {
+          "xlsx": {
+            "column": "Kvp"
+          },
+          "dyr": null
+        },
+        "Kvi": {
+          "xlsx": {
+            "column": "Kvi"
+          },
+          "dyr": null
+        },
+        "Vref1": {
+          "xlsx": {
+            "column": "Vref1"
+          },
+          "dyr": null
+        },
+        "Tiq": {
+          "xlsx": {
+            "column": "Tiq"
+          },
+          "dyr": null
+        },
+        "dPmax": {
+          "xlsx": {
+            "column": "dPmax"
+          },
+          "dyr": null
+        },
+        "dPmin": {
+          "xlsx": {
+            "column": "dPmin"
+          },
+          "dyr": null
+        },
+        "PMAX": {
+          "xlsx": {
+            "column": "PMAX"
+          },
+          "dyr": null
+        },
+        "PMIN": {
+          "xlsx": {
+            "column": "PMIN"
+          },
+          "dyr": null
+        },
+        "Imax": {
+          "xlsx": {
+            "column": "Imax"
+          },
+          "dyr": null
+        },
+        "Tpord": {
+          "xlsx": {
+            "column": "Tpord"
+          },
+          "dyr": null
+        },
+        "Vq1": {
+          "xlsx": {
+            "column": "Vq1"
+          },
+          "dyr": null
+        },
+        "Iq1": {
+          "xlsx": {
+            "column": "Iq1"
+          },
+          "dyr": null
+        },
+        "Vq2": {
+          "xlsx": {
+            "column": "Vq2"
+          },
+          "dyr": null
+        },
+        "Iq2": {
+          "xlsx": {
+            "column": "Iq2"
+          },
+          "dyr": null
+        },
+        "Vq3": {
+          "xlsx": {
+            "column": "Vq3"
+          },
+          "dyr": null
+        },
+        "Iq3": {
+          "xlsx": {
+            "column": "Iq3"
+          },
+          "dyr": null
+        },
+        "Vq4": {
+          "xlsx": {
+            "column": "Vq4"
+          },
+          "dyr": null
+        },
+        "Iq4": {
+          "xlsx": {
+            "column": "Iq4"
+          },
+          "dyr": null
+        },
+        "Vp1": {
+          "xlsx": {
+            "column": "Vp1"
+          },
+          "dyr": null
+        },
+        "Ip1": {
+          "xlsx": {
+            "column": "Ip1"
+          },
+          "dyr": null
+        },
+        "Vp2": {
+          "xlsx": {
+            "column": "Vp2"
+          },
+          "dyr": null
+        },
+        "Ip2": {
+          "xlsx": {
+            "column": "Ip2"
+          },
+          "dyr": null
+        },
+        "Vp3": {
+          "xlsx": {
+            "column": "Vp3"
+          },
+          "dyr": null
+        },
+        "Ip3": {
+          "xlsx": {
+            "column": "Ip3"
+          },
+          "dyr": null
+        },
+        "Vp4": {
+          "xlsx": {
+            "column": "Vp4"
+          },
+          "dyr": null
+        },
+        "Ip4": {
+          "xlsx": {
+            "column": "Ip4"
+          },
+          "dyr": null
+        },
+        "Kf": {
+          "xlsx": {
+            "column": "Kf"
+          },
+          "dyr": null
+        },
+        "Kdf": {
+          "xlsx": {
+            "column": "Kdf"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "REECA1G": {
+      "xlsx": {
+        "sheet": "REECA1G",
+        "idx_column": "idx"
+      },
+      "dyr": null,
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "PFFLAG": {
+          "xlsx": {
+            "column": "PFFLAG"
+          },
+          "dyr": null
+        },
+        "VFLAG": {
+          "xlsx": {
+            "column": "VFLAG"
+          },
+          "dyr": null
+        },
+        "QFLAG": {
+          "xlsx": {
+            "column": "QFLAG"
+          },
+          "dyr": null
+        },
+        "PFLAG": {
+          "xlsx": {
+            "column": "PFLAG"
+          },
+          "dyr": null
+        },
+        "PQFLAG": {
+          "xlsx": {
+            "column": "PQFLAG"
+          },
+          "dyr": null
+        },
+        "Vdip": {
+          "xlsx": {
+            "column": "Vdip"
+          },
+          "dyr": null
+        },
+        "Vup": {
+          "xlsx": {
+            "column": "Vup"
+          },
+          "dyr": null
+        },
+        "Trv": {
+          "xlsx": {
+            "column": "Trv"
+          },
+          "dyr": null
+        },
+        "dbd1": {
+          "xlsx": {
+            "column": "dbd1"
+          },
+          "dyr": null
+        },
+        "dbd2": {
+          "xlsx": {
+            "column": "dbd2"
+          },
+          "dyr": null
+        },
+        "Kqv": {
+          "xlsx": {
+            "column": "Kqv"
+          },
+          "dyr": null
+        },
+        "Iqh1": {
+          "xlsx": {
+            "column": "Iqh1"
+          },
+          "dyr": null
+        },
+        "Iql1": {
+          "xlsx": {
+            "column": "Iql1"
+          },
+          "dyr": null
+        },
+        "Vref0": {
+          "xlsx": {
+            "column": "Vref0"
+          },
+          "dyr": null
+        },
+        "Iqfrz": {
+          "xlsx": {
+            "column": "Iqfrz"
+          },
+          "dyr": null
+        },
+        "Thld": {
+          "xlsx": {
+            "column": "Thld"
+          },
+          "dyr": null
+        },
+        "Thld2": {
+          "xlsx": {
+            "column": "Thld2"
+          },
+          "dyr": null
+        },
+        "Tp": {
+          "xlsx": {
+            "column": "Tp"
+          },
+          "dyr": null
+        },
+        "QMax": {
+          "xlsx": {
+            "column": "QMax"
+          },
+          "dyr": null
+        },
+        "QMin": {
+          "xlsx": {
+            "column": "QMin"
+          },
+          "dyr": null
+        },
+        "VMAX": {
+          "xlsx": {
+            "column": "VMAX"
+          },
+          "dyr": null
+        },
+        "VMIN": {
+          "xlsx": {
+            "column": "VMIN"
+          },
+          "dyr": null
+        },
+        "Kqp": {
+          "xlsx": {
+            "column": "Kqp"
+          },
+          "dyr": null
+        },
+        "Kqi": {
+          "xlsx": {
+            "column": "Kqi"
+          },
+          "dyr": null
+        },
+        "Kvp": {
+          "xlsx": {
+            "column": "Kvp"
+          },
+          "dyr": null
+        },
+        "Kvi": {
+          "xlsx": {
+            "column": "Kvi"
+          },
+          "dyr": null
+        },
+        "Vref1": {
+          "xlsx": {
+            "column": "Vref1"
+          },
+          "dyr": null
+        },
+        "Tiq": {
+          "xlsx": {
+            "column": "Tiq"
+          },
+          "dyr": null
+        },
+        "dPmax": {
+          "xlsx": {
+            "column": "dPmax"
+          },
+          "dyr": null
+        },
+        "dPmin": {
+          "xlsx": {
+            "column": "dPmin"
+          },
+          "dyr": null
+        },
+        "PMAX": {
+          "xlsx": {
+            "column": "PMAX"
+          },
+          "dyr": null
+        },
+        "PMIN": {
+          "xlsx": {
+            "column": "PMIN"
+          },
+          "dyr": null
+        },
+        "Imax": {
+          "xlsx": {
+            "column": "Imax"
+          },
+          "dyr": null
+        },
+        "Tpord": {
+          "xlsx": {
+            "column": "Tpord"
+          },
+          "dyr": null
+        },
+        "Vq1": {
+          "xlsx": {
+            "column": "Vq1"
+          },
+          "dyr": null
+        },
+        "Iq1": {
+          "xlsx": {
+            "column": "Iq1"
+          },
+          "dyr": null
+        },
+        "Vq2": {
+          "xlsx": {
+            "column": "Vq2"
+          },
+          "dyr": null
+        },
+        "Iq2": {
+          "xlsx": {
+            "column": "Iq2"
+          },
+          "dyr": null
+        },
+        "Vq3": {
+          "xlsx": {
+            "column": "Vq3"
+          },
+          "dyr": null
+        },
+        "Iq3": {
+          "xlsx": {
+            "column": "Iq3"
+          },
+          "dyr": null
+        },
+        "Vq4": {
+          "xlsx": {
+            "column": "Vq4"
+          },
+          "dyr": null
+        },
+        "Iq4": {
+          "xlsx": {
+            "column": "Iq4"
+          },
+          "dyr": null
+        },
+        "Vp1": {
+          "xlsx": {
+            "column": "Vp1"
+          },
+          "dyr": null
+        },
+        "Ip1": {
+          "xlsx": {
+            "column": "Ip1"
+          },
+          "dyr": null
+        },
+        "Vp2": {
+          "xlsx": {
+            "column": "Vp2"
+          },
+          "dyr": null
+        },
+        "Ip2": {
+          "xlsx": {
+            "column": "Ip2"
+          },
+          "dyr": null
+        },
+        "Vp3": {
+          "xlsx": {
+            "column": "Vp3"
+          },
+          "dyr": null
+        },
+        "Ip3": {
+          "xlsx": {
+            "column": "Ip3"
+          },
+          "dyr": null
+        },
+        "Vp4": {
+          "xlsx": {
+            "column": "Vp4"
+          },
+          "dyr": null
+        },
+        "Ip4": {
+          "xlsx": {
+            "column": "Ip4"
+          },
+          "dyr": null
+        },
+        "Kf": {
+          "xlsx": {
+            "column": "Kf"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "REECB1": {
+      "xlsx": {
+        "sheet": "REECB1",
+        "idx_column": "idx"
+      },
+      "dyr": {
+        "inputs": [
+          "BUS",
+          "ID",
+          "BUSR",
+          "PFFLAG",
+          "VFLAG",
+          "QFLAG",
+          "PQFLAG",
+          "Vdip",
+          "Vup",
+          "Trv",
+          "dbd1",
+          "dbd2",
+          "Kqv",
+          "Iqh1",
+          "Iql1",
+          "Vref0",
+          "Tp",
+          "QMax",
+          "QMin",
+          "VMAX",
+          "VMIN",
+          "Kqp",
+          "Kqi",
+          "Kvp",
+          "Kvi",
+          "Tiq",
+          "dPmax",
+          "dPmin",
+          "PMAX",
+          "PMIN",
+          "Imax",
+          "Tpord"
+        ],
+        "locator_fields": [
+          "BUS",
+          "ID"
+        ]
+      },
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "PFFLAG": {
+          "xlsx": {
+            "column": "PFFLAG"
+          },
+          "dyr": {
+            "field": "PFFLAG",
+            "field_index": 3
+          }
+        },
+        "VFLAG": {
+          "xlsx": {
+            "column": "VFLAG"
+          },
+          "dyr": {
+            "field": "VFLAG",
+            "field_index": 4
+          }
+        },
+        "QFLAG": {
+          "xlsx": {
+            "column": "QFLAG"
+          },
+          "dyr": {
+            "field": "QFLAG",
+            "field_index": 5
+          }
+        },
+        "PQFLAG": {
+          "xlsx": {
+            "column": "PQFLAG"
+          },
+          "dyr": {
+            "field": "PQFLAG",
+            "field_index": 6
+          }
+        },
+        "Vdip": {
+          "xlsx": {
+            "column": "Vdip"
+          },
+          "dyr": {
+            "field": "Vdip",
+            "field_index": 7
+          }
+        },
+        "Vup": {
+          "xlsx": {
+            "column": "Vup"
+          },
+          "dyr": {
+            "field": "Vup",
+            "field_index": 8
+          }
+        },
+        "Trv": {
+          "xlsx": {
+            "column": "Trv"
+          },
+          "dyr": {
+            "field": "Trv",
+            "field_index": 9
+          }
+        },
+        "dbd1": {
+          "xlsx": {
+            "column": "dbd1"
+          },
+          "dyr": {
+            "field": "dbd1",
+            "field_index": 10
+          }
+        },
+        "dbd2": {
+          "xlsx": {
+            "column": "dbd2"
+          },
+          "dyr": {
+            "field": "dbd2",
+            "field_index": 11
+          }
+        },
+        "Kqv": {
+          "xlsx": {
+            "column": "Kqv"
+          },
+          "dyr": {
+            "field": "Kqv",
+            "field_index": 12
+          }
+        },
+        "Iqh1": {
+          "xlsx": {
+            "column": "Iqh1"
+          },
+          "dyr": {
+            "field": "Iqh1",
+            "field_index": 13
+          }
+        },
+        "Iql1": {
+          "xlsx": {
+            "column": "Iql1"
+          },
+          "dyr": {
+            "field": "Iql1",
+            "field_index": 14
+          }
+        },
+        "Vref0": {
+          "xlsx": {
+            "column": "Vref0"
+          },
+          "dyr": {
+            "field": "Vref0",
+            "field_index": 15
+          }
+        },
+        "Tp": {
+          "xlsx": {
+            "column": "Tp"
+          },
+          "dyr": {
+            "field": "Tp",
+            "field_index": 16
+          }
+        },
+        "QMax": {
+          "xlsx": {
+            "column": "QMax"
+          },
+          "dyr": {
+            "field": "QMax",
+            "field_index": 17
+          }
+        },
+        "QMin": {
+          "xlsx": {
+            "column": "QMin"
+          },
+          "dyr": {
+            "field": "QMin",
+            "field_index": 18
+          }
+        },
+        "VMAX": {
+          "xlsx": {
+            "column": "VMAX"
+          },
+          "dyr": {
+            "field": "VMAX",
+            "field_index": 19
+          }
+        },
+        "VMIN": {
+          "xlsx": {
+            "column": "VMIN"
+          },
+          "dyr": {
+            "field": "VMIN",
+            "field_index": 20
+          }
+        },
+        "Kqp": {
+          "xlsx": {
+            "column": "Kqp"
+          },
+          "dyr": {
+            "field": "Kqp",
+            "field_index": 21
+          }
+        },
+        "Kqi": {
+          "xlsx": {
+            "column": "Kqi"
+          },
+          "dyr": {
+            "field": "Kqi",
+            "field_index": 22
+          }
+        },
+        "Kvp": {
+          "xlsx": {
+            "column": "Kvp"
+          },
+          "dyr": {
+            "field": "Kvp",
+            "field_index": 23
+          }
+        },
+        "Kvi": {
+          "xlsx": {
+            "column": "Kvi"
+          },
+          "dyr": {
+            "field": "Kvi",
+            "field_index": 24
+          }
+        },
+        "Tiq": {
+          "xlsx": {
+            "column": "Tiq"
+          },
+          "dyr": {
+            "field": "Tiq",
+            "field_index": 25
+          }
+        },
+        "dPmax": {
+          "xlsx": {
+            "column": "dPmax"
+          },
+          "dyr": {
+            "field": "dPmax",
+            "field_index": 26
+          }
+        },
+        "dPmin": {
+          "xlsx": {
+            "column": "dPmin"
+          },
+          "dyr": {
+            "field": "dPmin",
+            "field_index": 27
+          }
+        },
+        "PMAX": {
+          "xlsx": {
+            "column": "PMAX"
+          },
+          "dyr": {
+            "field": "PMAX",
+            "field_index": 28
+          }
+        },
+        "PMIN": {
+          "xlsx": {
+            "column": "PMIN"
+          },
+          "dyr": {
+            "field": "PMIN",
+            "field_index": 29
+          }
+        },
+        "Imax": {
+          "xlsx": {
+            "column": "Imax"
+          },
+          "dyr": {
+            "field": "Imax",
+            "field_index": 30
+          }
+        },
+        "Tpord": {
+          "xlsx": {
+            "column": "Tpord"
+          },
+          "dyr": {
+            "field": "Tpord",
+            "field_index": 31
+          }
         }
       }
     },
@@ -2890,6 +7088,12 @@
             "column": "gammaq"
           },
           "dyr": null
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
         }
       }
     },
@@ -2993,6 +7197,819 @@
         "Accel": {
           "xlsx": {
             "column": "Accel"
+          },
+          "dyr": null
+        },
+        "gammap": {
+          "xlsx": {
+            "column": "gammap"
+          },
+          "dyr": null
+        },
+        "gammaq": {
+          "xlsx": {
+            "column": "gammaq"
+          },
+          "dyr": null
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "REGCV1": {
+      "xlsx": {
+        "sheet": "REGCV1",
+        "idx_column": "idx"
+      },
+      "dyr": null,
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "Sn": {
+          "xlsx": {
+            "column": "Sn"
+          },
+          "dyr": null
+        },
+        "fn": {
+          "xlsx": {
+            "column": "fn"
+          },
+          "dyr": null
+        },
+        "Tc": {
+          "xlsx": {
+            "column": "Tc"
+          },
+          "dyr": null
+        },
+        "kw": {
+          "xlsx": {
+            "column": "kw"
+          },
+          "dyr": null
+        },
+        "kv": {
+          "xlsx": {
+            "column": "kv"
+          },
+          "dyr": null
+        },
+        "M": {
+          "xlsx": {
+            "column": "M"
+          },
+          "dyr": null
+        },
+        "D": {
+          "xlsx": {
+            "column": "D"
+          },
+          "dyr": null
+        },
+        "ra": {
+          "xlsx": {
+            "column": "ra"
+          },
+          "dyr": null
+        },
+        "xs": {
+          "xlsx": {
+            "column": "xs"
+          },
+          "dyr": null
+        },
+        "gammap": {
+          "xlsx": {
+            "column": "gammap"
+          },
+          "dyr": null
+        },
+        "gammaq": {
+          "xlsx": {
+            "column": "gammaq"
+          },
+          "dyr": null
+        },
+        "Kpvd": {
+          "xlsx": {
+            "column": "Kpvd"
+          },
+          "dyr": null
+        },
+        "Kivd": {
+          "xlsx": {
+            "column": "Kivd"
+          },
+          "dyr": null
+        },
+        "Kpvq": {
+          "xlsx": {
+            "column": "Kpvq"
+          },
+          "dyr": null
+        },
+        "Kivq": {
+          "xlsx": {
+            "column": "Kivq"
+          },
+          "dyr": null
+        },
+        "KpId": {
+          "xlsx": {
+            "column": "KpId"
+          },
+          "dyr": null
+        },
+        "KiId": {
+          "xlsx": {
+            "column": "KiId"
+          },
+          "dyr": null
+        },
+        "KpIq": {
+          "xlsx": {
+            "column": "KpIq"
+          },
+          "dyr": null
+        },
+        "KiIq": {
+          "xlsx": {
+            "column": "KiIq"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "REGCV2": {
+      "xlsx": {
+        "sheet": "REGCV2",
+        "idx_column": "idx"
+      },
+      "dyr": null,
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "Sn": {
+          "xlsx": {
+            "column": "Sn"
+          },
+          "dyr": null
+        },
+        "fn": {
+          "xlsx": {
+            "column": "fn"
+          },
+          "dyr": null
+        },
+        "Tc": {
+          "xlsx": {
+            "column": "Tc"
+          },
+          "dyr": null
+        },
+        "kw": {
+          "xlsx": {
+            "column": "kw"
+          },
+          "dyr": null
+        },
+        "kv": {
+          "xlsx": {
+            "column": "kv"
+          },
+          "dyr": null
+        },
+        "M": {
+          "xlsx": {
+            "column": "M"
+          },
+          "dyr": null
+        },
+        "D": {
+          "xlsx": {
+            "column": "D"
+          },
+          "dyr": null
+        },
+        "ra": {
+          "xlsx": {
+            "column": "ra"
+          },
+          "dyr": null
+        },
+        "xs": {
+          "xlsx": {
+            "column": "xs"
+          },
+          "dyr": null
+        },
+        "gammap": {
+          "xlsx": {
+            "column": "gammap"
+          },
+          "dyr": null
+        },
+        "gammaq": {
+          "xlsx": {
+            "column": "gammaq"
+          },
+          "dyr": null
+        },
+        "Kpvd": {
+          "xlsx": {
+            "column": "Kpvd"
+          },
+          "dyr": null
+        },
+        "Kivd": {
+          "xlsx": {
+            "column": "Kivd"
+          },
+          "dyr": null
+        },
+        "Kpvq": {
+          "xlsx": {
+            "column": "Kpvq"
+          },
+          "dyr": null
+        },
+        "Kivq": {
+          "xlsx": {
+            "column": "Kivq"
+          },
+          "dyr": null
+        },
+        "Tiq": {
+          "xlsx": {
+            "column": "Tiq"
+          },
+          "dyr": null
+        },
+        "Tid": {
+          "xlsx": {
+            "column": "Tid"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "REGF1": {
+      "xlsx": {
+        "sheet": "REGF1",
+        "idx_column": "idx"
+      },
+      "dyr": null,
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "Sn": {
+          "xlsx": {
+            "column": "Sn"
+          },
+          "dyr": null
+        },
+        "rf": {
+          "xlsx": {
+            "column": "rf"
+          },
+          "dyr": null
+        },
+        "xf": {
+          "xlsx": {
+            "column": "xf"
+          },
+          "dyr": null
+        },
+        "Vdip": {
+          "xlsx": {
+            "column": "Vdip"
+          },
+          "dyr": null
+        },
+        "Tfrz": {
+          "xlsx": {
+            "column": "Tfrz"
+          },
+          "dyr": null
+        },
+        "PQFLAG": {
+          "xlsx": {
+            "column": "PQFLAG"
+          },
+          "dyr": null
+        },
+        "fn": {
+          "xlsx": {
+            "column": "fn"
+          },
+          "dyr": null
+        },
+        "dwmax": {
+          "xlsx": {
+            "column": "dwmax"
+          },
+          "dyr": null
+        },
+        "dwmin": {
+          "xlsx": {
+            "column": "dwmin"
+          },
+          "dyr": null
+        },
+        "wdrp": {
+          "xlsx": {
+            "column": "wdrp"
+          },
+          "dyr": null
+        },
+        "Qdrp": {
+          "xlsx": {
+            "column": "Qdrp"
+          },
+          "dyr": null
+        },
+        "Tr": {
+          "xlsx": {
+            "column": "Tr"
+          },
+          "dyr": null
+        },
+        "Te": {
+          "xlsx": {
+            "column": "Te"
+          },
+          "dyr": null
+        },
+        "KPi": {
+          "xlsx": {
+            "column": "KPi"
+          },
+          "dyr": null
+        },
+        "KIi": {
+          "xlsx": {
+            "column": "KIi"
+          },
+          "dyr": null
+        },
+        "KPv": {
+          "xlsx": {
+            "column": "KPv"
+          },
+          "dyr": null
+        },
+        "KIv": {
+          "xlsx": {
+            "column": "KIv"
+          },
+          "dyr": null
+        },
+        "Pmax": {
+          "xlsx": {
+            "column": "Pmax"
+          },
+          "dyr": null
+        },
+        "Pmin": {
+          "xlsx": {
+            "column": "Pmin"
+          },
+          "dyr": null
+        },
+        "KPplim": {
+          "xlsx": {
+            "column": "KPplim"
+          },
+          "dyr": null
+        },
+        "KIplim": {
+          "xlsx": {
+            "column": "KIplim"
+          },
+          "dyr": null
+        },
+        "Qmax": {
+          "xlsx": {
+            "column": "Qmax"
+          },
+          "dyr": null
+        },
+        "Qmin": {
+          "xlsx": {
+            "column": "Qmin"
+          },
+          "dyr": null
+        },
+        "KPqlim": {
+          "xlsx": {
+            "column": "KPqlim"
+          },
+          "dyr": null
+        },
+        "KIqlim": {
+          "xlsx": {
+            "column": "KIqlim"
+          },
+          "dyr": null
+        },
+        "Tpm": {
+          "xlsx": {
+            "column": "Tpm"
+          },
+          "dyr": null
+        },
+        "gammap": {
+          "xlsx": {
+            "column": "gammap"
+          },
+          "dyr": null
+        },
+        "gammaq": {
+          "xlsx": {
+            "column": "gammaq"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "REGF2": {
+      "xlsx": {
+        "sheet": "REGF2",
+        "idx_column": "idx"
+      },
+      "dyr": null,
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "Sn": {
+          "xlsx": {
+            "column": "Sn"
+          },
+          "dyr": null
+        },
+        "rf": {
+          "xlsx": {
+            "column": "rf"
+          },
+          "dyr": null
+        },
+        "xf": {
+          "xlsx": {
+            "column": "xf"
+          },
+          "dyr": null
+        },
+        "Vdip": {
+          "xlsx": {
+            "column": "Vdip"
+          },
+          "dyr": null
+        },
+        "Tfrz": {
+          "xlsx": {
+            "column": "Tfrz"
+          },
+          "dyr": null
+        },
+        "PQFLAG": {
+          "xlsx": {
+            "column": "PQFLAG"
+          },
+          "dyr": null
+        },
+        "fn": {
+          "xlsx": {
+            "column": "fn"
+          },
+          "dyr": null
+        },
+        "dwmax": {
+          "xlsx": {
+            "column": "dwmax"
+          },
+          "dyr": null
+        },
+        "dwmin": {
+          "xlsx": {
+            "column": "dwmin"
+          },
+          "dyr": null
+        },
+        "wdrp": {
+          "xlsx": {
+            "column": "wdrp"
+          },
+          "dyr": null
+        },
+        "Qdrp": {
+          "xlsx": {
+            "column": "Qdrp"
+          },
+          "dyr": null
+        },
+        "Tr": {
+          "xlsx": {
+            "column": "Tr"
+          },
+          "dyr": null
+        },
+        "Te": {
+          "xlsx": {
+            "column": "Te"
+          },
+          "dyr": null
+        },
+        "KPi": {
+          "xlsx": {
+            "column": "KPi"
+          },
+          "dyr": null
+        },
+        "KIi": {
+          "xlsx": {
+            "column": "KIi"
+          },
+          "dyr": null
+        },
+        "KPv": {
+          "xlsx": {
+            "column": "KPv"
+          },
+          "dyr": null
+        },
+        "KIv": {
+          "xlsx": {
+            "column": "KIv"
+          },
+          "dyr": null
+        },
+        "Pmax": {
+          "xlsx": {
+            "column": "Pmax"
+          },
+          "dyr": null
+        },
+        "Pmin": {
+          "xlsx": {
+            "column": "Pmin"
+          },
+          "dyr": null
+        },
+        "KPplim": {
+          "xlsx": {
+            "column": "KPplim"
+          },
+          "dyr": null
+        },
+        "KIplim": {
+          "xlsx": {
+            "column": "KIplim"
+          },
+          "dyr": null
+        },
+        "Qmax": {
+          "xlsx": {
+            "column": "Qmax"
+          },
+          "dyr": null
+        },
+        "Qmin": {
+          "xlsx": {
+            "column": "Qmin"
+          },
+          "dyr": null
+        },
+        "KPqlim": {
+          "xlsx": {
+            "column": "KPqlim"
+          },
+          "dyr": null
+        },
+        "KIqlim": {
+          "xlsx": {
+            "column": "KIqlim"
+          },
+          "dyr": null
+        },
+        "Tpm": {
+          "xlsx": {
+            "column": "Tpm"
+          },
+          "dyr": null
+        },
+        "gammap": {
+          "xlsx": {
+            "column": "gammap"
+          },
+          "dyr": null
+        },
+        "gammaq": {
+          "xlsx": {
+            "column": "gammaq"
+          },
+          "dyr": null
+        },
+        "mf": {
+          "xlsx": {
+            "column": "mf"
+          },
+          "dyr": null
+        },
+        "dd": {
+          "xlsx": {
+            "column": "dd"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "REGF3": {
+      "xlsx": {
+        "sheet": "REGF3",
+        "idx_column": "idx"
+      },
+      "dyr": null,
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "Sn": {
+          "xlsx": {
+            "column": "Sn"
+          },
+          "dyr": null
+        },
+        "rf": {
+          "xlsx": {
+            "column": "rf"
+          },
+          "dyr": null
+        },
+        "xf": {
+          "xlsx": {
+            "column": "xf"
+          },
+          "dyr": null
+        },
+        "Vdip": {
+          "xlsx": {
+            "column": "Vdip"
+          },
+          "dyr": null
+        },
+        "Tfrz": {
+          "xlsx": {
+            "column": "Tfrz"
+          },
+          "dyr": null
+        },
+        "PQFLAG": {
+          "xlsx": {
+            "column": "PQFLAG"
+          },
+          "dyr": null
+        },
+        "fn": {
+          "xlsx": {
+            "column": "fn"
+          },
+          "dyr": null
+        },
+        "dwmax": {
+          "xlsx": {
+            "column": "dwmax"
+          },
+          "dyr": null
+        },
+        "dwmin": {
+          "xlsx": {
+            "column": "dwmin"
+          },
+          "dyr": null
+        },
+        "wdrp": {
+          "xlsx": {
+            "column": "wdrp"
+          },
+          "dyr": null
+        },
+        "Qdrp": {
+          "xlsx": {
+            "column": "Qdrp"
+          },
+          "dyr": null
+        },
+        "Tr": {
+          "xlsx": {
+            "column": "Tr"
+          },
+          "dyr": null
+        },
+        "Te": {
+          "xlsx": {
+            "column": "Te"
+          },
+          "dyr": null
+        },
+        "KPi": {
+          "xlsx": {
+            "column": "KPi"
+          },
+          "dyr": null
+        },
+        "KIi": {
+          "xlsx": {
+            "column": "KIi"
+          },
+          "dyr": null
+        },
+        "KPv": {
+          "xlsx": {
+            "column": "KPv"
+          },
+          "dyr": null
+        },
+        "KIv": {
+          "xlsx": {
+            "column": "KIv"
+          },
+          "dyr": null
+        },
+        "Pmax": {
+          "xlsx": {
+            "column": "Pmax"
+          },
+          "dyr": null
+        },
+        "Pmin": {
+          "xlsx": {
+            "column": "Pmin"
+          },
+          "dyr": null
+        },
+        "KPplim": {
+          "xlsx": {
+            "column": "KPplim"
+          },
+          "dyr": null
+        },
+        "KIplim": {
+          "xlsx": {
+            "column": "KIplim"
+          },
+          "dyr": null
+        },
+        "Qmax": {
+          "xlsx": {
+            "column": "Qmax"
+          },
+          "dyr": null
+        },
+        "Qmin": {
+          "xlsx": {
+            "column": "Qmin"
+          },
+          "dyr": null
+        },
+        "KPqlim": {
+          "xlsx": {
+            "column": "KPqlim"
+          },
+          "dyr": null
+        },
+        "KIqlim": {
+          "xlsx": {
+            "column": "KIqlim"
+          },
+          "dyr": null
+        },
+        "Tpm": {
+          "xlsx": {
+            "column": "Tpm"
           },
           "dyr": null
         },
@@ -3335,6 +8352,12 @@
             "field": "Dup",
             "field_index": 35
           }
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
         }
       }
     },
@@ -3413,6 +8436,123 @@
             "field": "EMAX",
             "field_index": 7
           }
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "SHAFT5": {
+      "xlsx": {
+        "sheet": "SHAFT5",
+        "idx_column": "idx"
+      },
+      "dyr": null,
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "MHP": {
+          "xlsx": {
+            "column": "MHP"
+          },
+          "dyr": null
+        },
+        "MIP": {
+          "xlsx": {
+            "column": "MIP"
+          },
+          "dyr": null
+        },
+        "MLP": {
+          "xlsx": {
+            "column": "MLP"
+          },
+          "dyr": null
+        },
+        "MEX": {
+          "xlsx": {
+            "column": "MEX"
+          },
+          "dyr": null
+        },
+        "KHP": {
+          "xlsx": {
+            "column": "KHP"
+          },
+          "dyr": null
+        },
+        "KIP": {
+          "xlsx": {
+            "column": "KIP"
+          },
+          "dyr": null
+        },
+        "KLP": {
+          "xlsx": {
+            "column": "KLP"
+          },
+          "dyr": null
+        },
+        "KEX": {
+          "xlsx": {
+            "column": "KEX"
+          },
+          "dyr": null
+        },
+        "DHP": {
+          "xlsx": {
+            "column": "DHP"
+          },
+          "dyr": null
+        },
+        "DIP": {
+          "xlsx": {
+            "column": "DIP"
+          },
+          "dyr": null
+        },
+        "DLP": {
+          "xlsx": {
+            "column": "DLP"
+          },
+          "dyr": null
+        },
+        "DEX": {
+          "xlsx": {
+            "column": "DEX"
+          },
+          "dyr": null
+        },
+        "D12": {
+          "xlsx": {
+            "column": "D12"
+          },
+          "dyr": null
+        },
+        "D23": {
+          "xlsx": {
+            "column": "D23"
+          },
+          "dyr": null
+        },
+        "D34": {
+          "xlsx": {
+            "column": "D34"
+          },
+          "dyr": null
+        },
+        "D45": {
+          "xlsx": {
+            "column": "D45"
+          },
+          "dyr": null
         }
       }
     },
@@ -3613,6 +8753,12 @@
             "field": "VCL",
             "field_index": 21
           }
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
         }
       }
     },
@@ -3680,6 +8826,12 @@
         "T2": {
           "xlsx": {
             "column": "T2"
+          },
+          "dyr": null
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
           },
           "dyr": null
         }
@@ -3782,6 +8934,93 @@
             "field": "Dt",
             "field_index": 8
           }
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "TGOV1DB": {
+      "xlsx": {
+        "sheet": "TGOV1DB",
+        "idx_column": "idx"
+      },
+      "dyr": null,
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "Tn": {
+          "xlsx": {
+            "column": "Tn"
+          },
+          "dyr": null
+        },
+        "wref0": {
+          "xlsx": {
+            "column": "wref0"
+          },
+          "dyr": null
+        },
+        "R": {
+          "xlsx": {
+            "column": "R"
+          },
+          "dyr": null
+        },
+        "VMAX": {
+          "xlsx": {
+            "column": "VMAX"
+          },
+          "dyr": null
+        },
+        "VMIN": {
+          "xlsx": {
+            "column": "VMIN"
+          },
+          "dyr": null
+        },
+        "T1": {
+          "xlsx": {
+            "column": "T1"
+          },
+          "dyr": null
+        },
+        "T2": {
+          "xlsx": {
+            "column": "T2"
+          },
+          "dyr": null
+        },
+        "T3": {
+          "xlsx": {
+            "column": "T3"
+          },
+          "dyr": null
+        },
+        "Dt": {
+          "xlsx": {
+            "column": "Dt"
+          },
+          "dyr": null
+        },
+        "dbL": {
+          "xlsx": {
+            "column": "dbL"
+          },
+          "dyr": null
+        },
+        "dbU": {
+          "xlsx": {
+            "column": "dbU"
+          },
+          "dyr": null
         }
       }
     },
@@ -3845,6 +9084,93 @@
             "column": "Dt"
           },
           "dyr": null
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "TGOV1NDB": {
+      "xlsx": {
+        "sheet": "TGOV1NDB",
+        "idx_column": "idx"
+      },
+      "dyr": null,
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "Tn": {
+          "xlsx": {
+            "column": "Tn"
+          },
+          "dyr": null
+        },
+        "wref0": {
+          "xlsx": {
+            "column": "wref0"
+          },
+          "dyr": null
+        },
+        "R": {
+          "xlsx": {
+            "column": "R"
+          },
+          "dyr": null
+        },
+        "VMAX": {
+          "xlsx": {
+            "column": "VMAX"
+          },
+          "dyr": null
+        },
+        "VMIN": {
+          "xlsx": {
+            "column": "VMIN"
+          },
+          "dyr": null
+        },
+        "T1": {
+          "xlsx": {
+            "column": "T1"
+          },
+          "dyr": null
+        },
+        "T2": {
+          "xlsx": {
+            "column": "T2"
+          },
+          "dyr": null
+        },
+        "T3": {
+          "xlsx": {
+            "column": "T3"
+          },
+          "dyr": null
+        },
+        "Dt": {
+          "xlsx": {
+            "column": "Dt"
+          },
+          "dyr": null
+        },
+        "dbL": {
+          "xlsx": {
+            "column": "dbL"
+          },
+          "dyr": null
+        },
+        "dbU": {
+          "xlsx": {
+            "column": "dbU"
+          },
+          "dyr": null
         }
       }
     },
@@ -3858,6 +9184,12 @@
         "mode": {
           "xlsx": {
             "column": "mode"
+          },
+          "dyr": null
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
           },
           "dyr": null
         }
@@ -3898,6 +9230,96 @@
             "field": "theta0",
             "field_index": 3
           }
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "WTARV1": {
+      "xlsx": {
+        "sheet": "WTARV1",
+        "idx_column": "idx"
+      },
+      "dyr": null,
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "nblade": {
+          "xlsx": {
+            "column": "nblade"
+          },
+          "dyr": null
+        },
+        "ngen": {
+          "xlsx": {
+            "column": "ngen"
+          },
+          "dyr": null
+        },
+        "npole": {
+          "xlsx": {
+            "column": "npole"
+          },
+          "dyr": null
+        },
+        "R": {
+          "xlsx": {
+            "column": "R"
+          },
+          "dyr": null
+        },
+        "ngb": {
+          "xlsx": {
+            "column": "ngb"
+          },
+          "dyr": null
+        },
+        "rho": {
+          "xlsx": {
+            "column": "rho"
+          },
+          "dyr": null
+        }
+      }
+    },
+    "WTDS": {
+      "xlsx": {
+        "sheet": "WTDS",
+        "idx_column": "idx"
+      },
+      "dyr": null,
+      "params": {
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
+        },
+        "H": {
+          "xlsx": {
+            "column": "H"
+          },
+          "dyr": null
+        },
+        "D": {
+          "xlsx": {
+            "column": "D"
+          },
+          "dyr": null
+        },
+        "w0": {
+          "xlsx": {
+            "column": "w0"
+          },
+          "dyr": null
         }
       }
     },
@@ -3970,6 +9392,12 @@
         "w0": {
           "xlsx": {
             "column": "w0"
+          },
+          "dyr": null
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
           },
           "dyr": null
         }
@@ -4090,6 +9518,12 @@
             "field": "RTetaMin",
             "field_index": 11
           }
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
+          },
+          "dyr": null
         }
       }
     },
@@ -4251,6 +9685,12 @@
         "Tn": {
           "xlsx": {
             "column": "Tn"
+          },
+          "dyr": null
+        },
+        "u": {
+          "xlsx": {
+            "column": "u"
           },
           "dyr": null
         }

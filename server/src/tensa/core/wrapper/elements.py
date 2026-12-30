@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import ast
 import math
 from collections.abc import Mapping
 from dataclasses import asdict
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from tensa.core.andes_models import ANDES_MODELS
 from tensa.core.case_events import event_from_spec
 from tensa.core.edit_log import (
     AddOp,
@@ -17,8 +20,11 @@ from tensa.core.edit_log import (
     dependents,
     held_idx,
     is_event,
+    is_label,
     plain_idx,
+    reference_params,
     spec_targets,
+    write_value,
 )
 from tensa.core.errors import (
     DisturbanceCommitError,
@@ -34,21 +40,31 @@ from tensa.core.esd1 import prepare_add as prepare_esd1_add
 from tensa.core.unit_data import UNIT_MODELS, checked_unit_params, without_unit_params
 from tensa.core.wrapper.base import _sanitize_message, held_text
 from tensa.core.wrapper.case import CaseMixin
-from tensa.core.wrapper.params import _PARAMS_BY_MODEL, allowed_param_names
+from tensa.core.wrapper.params import _PARAMS_BY_MODEL, _SHUNT_MODEL_NAMES, allowed_param_names
 from tensa.core.wrapper.results import (
     DeletedDisturbance,
     DeleteResult,
     TopologyEntry,
     TopologySnapshot,
 )
-from tensa.core.wrapper.topology import _system_base_mva
+from tensa.core.wrapper.topology import _system_base_mva, value_as_text
 
 if TYPE_CHECKING:
     from andes.system import System
 
 
-#: References that ANDES declares and that say only what an element belongs to.
-_LABEL_PARAMS = frozenset({"area", "zone", "owner"})
+#: What the text of each param that holds a list looks like.
+_LIST_EXAMPLE = {
+    "gs": "[0, 0]",
+    "bs": "[0.1, 0.1]",
+    "ns": "[2, 2]",
+    "fields": "p,q",
+    "dests": "Ppf,Qpf",
+}
+
+
+#: The lists that describe the blocks of a switched shunt.
+_BLOCKS = ("gs", "bs", "ns")
 
 
 class ElementsMixin(CaseMixin):
@@ -67,21 +83,27 @@ class ElementsMixin(CaseMixin):
         holds integers. ANDES takes the text at ``add()`` and fails only inside
         ``setup()`` ("device not exist with idx=5"), which leaves the session
         needing a reload. Which params are references, and to which group or
-        model, is read from the model's own ``IdxParam`` declarations, so every
+        model, is read from the model's own ``IdxParam`` declarations (and from
+        ``tensa.core.edit_log`` where ANDES declares no target), so every
         model the builder takes is covered. A value that names no device is
         refused here: ANDES would take it and fail in ``setup()``. The area,
-        zone and owner of a bus are numbers of their own and name no device.
+        zone and owner of a bus are codes of their own: one that names an
+        ``Area`` device gets its idx, and one that names none stays.
         """
         idx_params = getattr(getattr(ss, model, None), "idx_params", None)
         if not isinstance(idx_params, dict):
             return
+        targets = reference_params(ss)
         for name, param in idx_params.items():
             raw = params.get(name)
             if raw is None or isinstance(raw, bool):
                 continue
-            target = getattr(param, "model", None)
-            if name in _LABEL_PARAMS or not isinstance(target, str) or raw == "":
+            target = targets.get((model, name))
+            if target is None or raw == "":
                 continue
+            if target.startswith("<"):
+                # ``TimeSeries``: the model is named beside the device.
+                target = params.get(target.strip("<>"))
             candidates = cls._reference_targets(ss, target)
             try:
                 if raw in candidates:
@@ -94,6 +116,8 @@ class ElementsMixin(CaseMixin):
                     params[name] = candidate
                     break
             else:
+                if is_label(name, param):
+                    continue
                 raise ElementValidationError(
                     f"{name} of the {model} names {raw!r}, which is not in the system. "
                     + held_text(candidates)
@@ -120,6 +144,9 @@ class ElementsMixin(CaseMixin):
         """Fill a Line/Transformer's Vn1/Vn2 from its connected buses and Sn
         from the system MVA base, in-place, when the caller omitted them.
 
+        A value the caller gives is used: ``r``, ``x``, ``b`` and ``g`` are then per
+        unit of that ``Sn`` and ``Vn1``, as a transformer's nameplate has them.
+
         ANDES rebases line r/x/b from (Sn, Vn1) to the system base; if Vn1/Vn2
         default to 110 kV instead of the actual bus voltages, system-base
         impedances are mangled and PF diverges (see add_element). Deriving the
@@ -137,18 +164,24 @@ class ElementsMixin(CaseMixin):
             except Exception:  # noqa: BLE001 — best-effort derivation
                 return None
 
-        if "Vn1" not in params and params.get("bus1") is not None:
+        if params.get("Vn1") is None and params.get("bus1") is not None:
             vn1 = _bus_vn(params["bus1"])
             if vn1 is not None:
                 params["Vn1"] = vn1
-        if "Vn2" not in params and params.get("bus2") is not None:
+        if params.get("Vn2") is None and params.get("bus2") is not None:
             vn2 = _bus_vn(params["bus2"])
             if vn2 is not None:
                 params["Vn2"] = vn2
-        if "Sn" not in params:
-            mva = getattr(getattr(ss, "config", None), "mva", None)
-            if mva is not None:
-                params["Sn"] = float(mva)
+        self._inject_power_base(ss, params)
+
+    @staticmethod
+    def _inject_power_base(ss: Any, params: dict[str, Any]) -> None:
+        """Give a device whose admittance is per unit of ``Sn`` the system base for one,
+        in place, when the caller gave none: ANDES's own default is 100 MVA."""
+        if params.get("Sn") is None:
+            base = _system_base_mva(ss)
+            if base is not None:
+                params["Sn"] = base
 
     def add_element(
         self, model: str, params: dict[str, Any]
@@ -202,11 +235,12 @@ class ElementsMixin(CaseMixin):
         # (e.g. 0.0576 → 2.56 for a 16.5 kV terminal) and power flow diverges.
         # Derive the voltage base from the connected buses and the MVA base from
         # the system, so impedances entered on the system base are interpreted
-        # correctly. The form doesn't surface Vn1/Vn2, so this server-side
-        # derivation is the single source of truth. Only fills when absent — an
-        # explicit Vn1/Vn2/Sn from the caller still wins.
+        # correctly. Only fills when absent: an explicit Vn1/Vn2/Sn from the
+        # caller wins, and the impedances are then on that base.
         if model == "Line":
             self._inject_line_voltage_base(ss, params)
+        elif model in _SHUNT_MODEL_NAMES:
+            self._inject_power_base(ss, params)
 
         # ANDES GENROU has no ``H`` parameter — it carries inertia as ``M`` (=2H).
         # The form exposes the more intuitive inertia constant ``H``; convert it
@@ -249,6 +283,8 @@ class ElementsMixin(CaseMixin):
                 f"no default for {'it' if len(missing) == 1 else 'them'}"
             )
 
+        self._check_add(ss, model, params)
+
         # Snapshot the params for replay BEFORE ANDES gets a chance to
         # mutate the dict in-place — ``ss.add`` pops ``idx`` (and possibly
         # other identifier fields) out of the input dict during model
@@ -260,6 +296,15 @@ class ElementsMixin(CaseMixin):
         try:
             idx = ss.add(model, without_unit_params(model, params))
         except Exception as exc:  # noqa: BLE001
+            # The device is half on the System by now (its idx is counted, its params are
+            # not all there), and every later run would fail on that.
+            self._adopt_system(
+                self._build_system(self._edit_log),
+                edit_log=self._edit_log,
+                redo_log=self._redo_log,
+                disturbances=self._disturbance_log,
+                restored_events=self._restored_events,
+            )
             raise ElementValidationError(
                 f"ANDES rejected add({model!r}, ...): {_sanitize_message(str(exc))}"
             ) from exc
@@ -281,6 +326,89 @@ class ElementsMixin(CaseMixin):
                 "was found on read-back"
             )
         return entry
+
+    def _check_add(self, ss: Any, model: str, params: dict[str, Any]) -> None:
+        """Refuse the values of a new device that ANDES would take and fail on later.
+
+        Numbers sent as text become numbers, in place.
+        """
+        model_obj = getattr(ss, model, None)
+        declared = getattr(model_obj, "params", None)
+        if not isinstance(declared, dict):
+            return
+        for name, value in params.items():
+            param = declared.get(name)
+            if param is None or value is None:
+                continue
+            params[name] = self._checked_value(model, name, param, value)
+            self._require_unique(model, name, param, params[name], None)
+        if model == "ShuntSw":
+            _fill_blocks(params)
+            _require_even_blocks(params)
+        if model == "TimeSeries":
+            self._check_profile_path(params.get("path"))
+
+    @staticmethod
+    def _require_unique(
+        model: str, name: str, param: Any, value: Any, position: int | None
+    ) -> None:
+        """Refuse a second device on what ANDES takes one for (a governor's machine).
+
+        ``position`` is the device that is edited, which holds a value already.
+        """
+        get_property = getattr(param, "get_property", None)
+        if not callable(get_property) or not get_property("unique"):
+            return
+        held = list(getattr(param, "v", []))
+        if any(other == value for i, other in enumerate(held) if i != position):
+            raise ElementValidationError(
+                f"{value!r} already has a {model}, and ANDES takes one for each {name}: "
+                "delete that one first"
+            )
+
+    @staticmethod
+    def _checked_value(model: str, name: str, param: Any, value: Any) -> Any:
+        """``value`` as ``param`` takes it: a number for a numeric one, and for one that
+        holds a list the text of it, which has to be one ANDES can read."""
+        from andes.core.param import NumParam
+
+        if not isinstance(param, NumParam):
+            return value
+        convert = getattr(param, "iconvert", None)
+        if not callable(convert):
+            return _edit_number(model, name, value)
+        try:
+            held = convert(value)
+            if held is None or len(held) == 0:
+                raise ValueError("it is empty")
+            if name in _BLOCKS:
+                [float(item) for item in held]
+        except Exception as exc:  # noqa: BLE001 - whatever the text makes the converter raise
+            raise ElementValidationError(
+                f"{model} param {name!r} must be a list, such as {_LIST_EXAMPLE[name]}; got {value!r}"
+            ) from exc
+        return value
+
+    def _check_profile_path(self, path: Any) -> None:
+        """Refuse a ``TimeSeries`` whose file is not one of the workspace's: ANDES reads it."""
+        if path is None:
+            return
+        file = Path(str(path))
+        folder = self._case_path.parent if self._case_path is not None else self._workspace
+        if not file.is_absolute() and folder is not None:
+            file = folder / file
+        if self._workspace is not None:
+            try:
+                file.resolve().relative_to(self._workspace.resolve())
+            except (OSError, ValueError) as exc:
+                raise ElementValidationError(
+                    "the path of a TimeSeries must be a file of the workspace"
+                ) from exc
+        if not file.is_file():
+            raise ElementValidationError(
+                f"the file of the TimeSeries does not exist: {file.name!r}. Upload it first "
+                "with POST /sessions/{id}/profiles/upload"
+            )
 
     def edit_element(
         self, model: str, idx: int | str, params: dict[str, Any]
@@ -340,8 +468,6 @@ class ElementsMixin(CaseMixin):
 
         # Every value is checked before any is written, so a refused one leaves
         # the device as it was.
-        from andes.core.param import NumParam
-
         unit_values = checked_unit_params(model, params)
         writes: list[tuple[str, Any, Any]] = []
         for pname, value in without_unit_params(model, params).items():
@@ -358,9 +484,16 @@ class ElementsMixin(CaseMixin):
                 raise ElementValidationError(
                     f"param {pname!r} not editable on {model}"
                 )
-            if isinstance(param, NumParam):
-                value = _edit_number(model, pname, value)
-            writes.append((pname, param_v, value))
+            value = self._checked_value(model, pname, param, value)
+            self._require_unique(model, pname, param, value, i)
+            writes.append((pname, param, value))
+        if model == "TimeSeries":
+            self._check_profile_path(params.get("path"))
+        elif model == "ShuntSw":
+            held = {name: getattr(model_obj, name) for name in _BLOCKS}
+            _require_even_blocks(
+                {name: value_as_text(param, param.v[i]) for name, param in held.items()} | params
+            )
 
         if model == ESD1_MODEL:
             check_esd1_edit(ss, i, {pname: value for pname, _, value in writes})
@@ -368,12 +501,9 @@ class ElementsMixin(CaseMixin):
         self._require_room_in_edit_log()
         written: dict[str, Any] = dict(unit_values)
         try:
-            for pname, param_v, value in writes:
+            for pname, param, value in writes:
                 try:
-                    # ANDES service params expose .v as a numpy array — direct
-                    # element write is the documented way to alter a single
-                    # device's parameter.
-                    param_v[i] = value
+                    write_value(param, i, value)
                 except Exception as exc:  # noqa: BLE001
                     raise ElementValidationError(
                         f"ANDES rejected {model}.{pname}={value!r}: "
@@ -812,18 +942,26 @@ DELETE_DEPENDENTS_CAP = 25
 
 
 def _missing_mandatory(ss: Any, model: str, params: Mapping[str, Any]) -> list[str]:
-    """The params ANDES marks mandatory for ``model`` that ``params`` leaves out.
+    """The params ``model`` cannot do without that ``params`` leaves out.
 
     What ANDES's own ``add`` would refuse, found before it runs: a param flagged
-    ``mandatory`` whose value is absent, ``None`` or NaN.
+    ``mandatory`` whose value is absent, ``None`` or NaN. And what ANDES needs without
+    saying so (the buses of a line), which ``tensa.core.andes_models`` has as required:
+    without it ``setup()`` fails.
     """
     declared = getattr(getattr(ss, model, None), "params", None)
     if not isinstance(declared, dict):
         return []
+    known = ANDES_MODELS.get(model)
+    needed = {
+        param["name"]
+        for param in (known.params if known is not None else ())
+        if param.get("required") and param["name"] not in ("idx", "name")
+    }
     missing: list[str] = []
     for name, param in declared.items():
         get_property = getattr(param, "get_property", None)
-        if not callable(get_property) or not get_property("mandatory"):
+        if name not in needed and not (callable(get_property) and get_property("mandatory")):
             continue
         value = params.get(name)
         if value is None or (isinstance(value, float) and math.isnan(value)):
@@ -938,6 +1076,34 @@ def _validate_genrou_reactance_edit(
                 f"leaves {hi}={merged[hi]:g} <= {lo}={merged[lo]:g}. Change the "
                 "other reactances in the same edit, so the set stays in order."
             )
+
+
+def _fill_blocks(params: dict[str, Any]) -> None:
+    """Give a new ``ShuntSw`` the block lists the caller left out, in place: ANDES's own
+    defaults are single numbers, which do not go with lists of several blocks."""
+    given = next((params[name] for name in _BLOCKS if params.get(name) is not None), None)
+    count = 1 if given is None else len(_blocks(given))
+    for name in ("gs", "bs"):
+        if params.get(name) is None:
+            params[name] = str([0] * count)
+    if params.get("ns") is None:
+        params["ns"] = str([1] * count if given is not None else [0])
+
+
+def _blocks(value: Any) -> list[Any]:
+    """The items of one block list, given as text or as the number a list of one is."""
+    held = ast.literal_eval(value) if isinstance(value, str) else value
+    return list(held) if isinstance(held, list | tuple) else [held]
+
+
+def _require_even_blocks(params: Mapping[str, Any]) -> None:
+    """Refuse the block lists of a ``ShuntSw`` that are not equally long."""
+    lengths = {name: len(_blocks(params[name])) for name in _BLOCKS}
+    if len(set(lengths.values())) > 1:
+        told = ", ".join(f"{name} has {length}" for name, length in lengths.items())
+        raise ElementValidationError(
+            f"gs, bs and ns of a ShuntSw describe the same blocks and must be equally long: {told}"
+        )
 
 
 def _edit_number(model: str, name: str, value: Any) -> Any:

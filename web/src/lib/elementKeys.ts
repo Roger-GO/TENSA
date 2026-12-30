@@ -27,7 +27,14 @@ export interface KeyedElement {
 }
 
 export type ElementBucket =
-  'Buses' | 'Lines' | 'Transformers' | 'Generators' | 'Loads' | 'Shunts' | 'Controls';
+  | 'Buses'
+  | 'Lines'
+  | 'Transformers'
+  | 'Generators'
+  | 'Loads'
+  | 'Shunts'
+  | 'Controls'
+  | 'Other devices';
 
 function nodeOf(
   bucket: ElementBucket,
@@ -51,10 +58,11 @@ function nodeOf(
     case 'Shunts':
       return { target: { kind: 'shunt', idx }, nodeId: `shunt-${idx}` };
     case 'Controls':
+    case 'Other devices':
       return {
         target: {
           kind: 'controller',
-          subKind: subKindForControllerClass(entry.kind),
+          subKind: subKindForControllerClass(entry.kind, entry.group),
           modelClass: entry.kind,
           idx,
         },
@@ -75,6 +83,7 @@ export function elementsByKey(topology: TopologySummary | null): ReadonlyMap<str
     ['Loads', topology.loads],
     ['Shunts', topology.shunts],
     ['Controls', topology.controllers],
+    ['Other devices', topology.others],
   ];
   for (const [bucket, entries] of buckets) {
     for (const entry of entries ?? []) {

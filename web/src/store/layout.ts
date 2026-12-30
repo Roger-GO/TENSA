@@ -11,7 +11,15 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import type { JobKind } from '@/store/jobs';
 
 export type BottomDrawerTab =
-  'buses' | 'lines' | 'generators' | 'loads' | 'shunts' | 'machines' | 'exciters' | 'governors';
+  | 'buses'
+  | 'lines'
+  | 'generators'
+  | 'loads'
+  | 'shunts'
+  | 'machines'
+  | 'exciters'
+  | 'governors'
+  | 'others';
 
 export const BOTTOM_DRAWER_TABS: readonly BottomDrawerTab[] = [
   'buses',
@@ -22,6 +30,7 @@ export const BOTTOM_DRAWER_TABS: readonly BottomDrawerTab[] = [
   'machines',
   'exciters',
   'governors',
+  'others',
 ] as const;
 
 export type ResultsTab =

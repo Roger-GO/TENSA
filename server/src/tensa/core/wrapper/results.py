@@ -56,6 +56,9 @@ class TopologySnapshot:
     # case carries no entries for any of the seven Unit-8 model classes —
     # e.g., a stock IEEE 14 .raw without the .dyr addfile.
     controllers: list[TopologyEntry] = field(default_factory=list)
+    # Every other device of the case: motors, frequency and phase measurements, the DC
+    # network and its converters, jumpers, areas and what is worked out over them.
+    others: list[TopologyEntry] = field(default_factory=list)
     # System nominal frequency in Hz (``ss.config.freq``): the base a
     # per-unit rotor speed converts to Hz with. A RAW header or the ``_config``
     # of an xlsx / json file sets it; any other case has ANDES's default of 60.

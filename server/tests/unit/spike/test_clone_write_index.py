@@ -1,6 +1,6 @@
 """Unit 0 — schema + drift validation for the clone-write index.
 
-Validates ``docs/spikes/2026-05-29-clone-write-index.json`` against (a) its own
+Validates ``clone_write_index.json`` of ``tensa.core.clone_writers`` against (a) its own
 schema and (b) live ANDES: every editable param must exist on the model, and
 every ``dyr`` field_index must point at the named field in the model's
 ``psse-dyr.yaml`` inputs order. This is a drift guard — if ANDES renames a
@@ -17,19 +17,15 @@ import andes
 import pytest
 import yaml
 
+from tensa.core import clone_writers
+from tensa.core.dyr_columns import PSSE_COLUMNS
 from tensa.core.wrapper import _CONTROLLER_MODEL_NAMES, _PARAMS_BY_MODEL
-from tests._repo import REPO_ROOT
 
-_INDEX_PATH = os.path.join(REPO_ROOT, "docs", "spikes", "2026-05-29-clone-write-index.json")
+_INDEX_PATH = os.path.join(os.path.dirname(clone_writers.__file__), "clone_write_index.json")
 
 
 @pytest.fixture(scope="module")
 def index() -> dict:
-    if not os.path.exists(_INDEX_PATH):
-        pytest.skip(
-            "clone-write index artifact not present in this checkout "
-            f"({_INDEX_PATH})"
-        )
     with open(_INDEX_PATH, encoding="utf-8") as fh:
         return json.load(fh)
 
@@ -91,19 +87,28 @@ def test_dyr_field_index_matches_live_yaml(index: dict, dyr_yaml: dict) -> None:
             dyr = ops["dyr"]
             if dyr is None:
                 continue
+            if model in PSSE_COLUMNS:
+                # ANDES's yaml has these columns in another order than a PSS/E file.
+                assert ("BUS", "ID", *PSSE_COLUMNS[model])[dyr["field_index"]] == param
+                continue
             assert inputs[dyr["field_index"]] == dyr["field"], (
                 f"{model}.{param}: field_index {dyr['field_index']} is "
                 f"{inputs[dyr['field_index']]!r}, expected {dyr['field']!r}"
             )
 
 
-def test_coverage_meets_gate(index: dict) -> None:
-    # Counted over the models PSS/E has a .dyr record for. A model without one
-    # (PMU, REGCP1, TimeSeries, ESD1) is never in a .dyr file, so it has nothing
-    # to edit there and its params reach a case through xlsx alone.
-    with_record = [m for m in index["models"].values() if m["dyr"] is not None]
-    total = sum(len(m["params"]) for m in with_record)
-    dyr_ok = sum(1 for m in with_record for p in m["params"].values() if p["dyr"])
+def test_coverage_meets_gate(index: dict, dyr_yaml: dict) -> None:
+    # Counted over what a .dyr record of the model holds: a model without one (PMU,
+    # REGCP1, TimeSeries, ESD1), and what ANDES keeps beside a record (the status, the
+    # ratings, a gain of its own), reach a case through xlsx alone.
+    with_record = {name: m for name, m in index["models"].items() if m["dyr"] is not None}
+    total = sum(
+        1
+        for name, m in with_record.items()
+        for param in m["params"]
+        if dyr_yaml[name]["outputs"].get(param) is not None
+    )
+    dyr_ok = sum(1 for m in with_record.values() for p in m["params"].values() if p["dyr"])
     # xlsx is total; dyr must clear the spike's 80% gate.
     assert total > 0
     assert dyr_ok / total >= 0.80, f"dyr coverage {dyr_ok}/{total} below 80% gate"

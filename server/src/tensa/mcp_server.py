@@ -994,9 +994,11 @@ def compare_results(
 def add_element(session_id: str, model: str, params: dict[str, Any]) -> Any:
     """Add an element to the loaded case (pre-setup only).
 
-    model is a TENSA kind (Bus, Line, PQ, PV, Slack, Shunt, GENROU, ...);
-    params are its parameters (a reference to another device, "bus", "gen",
-    "syn", may be sent as "5" or 5). Under Sienna the subset is: a PQ or a
+    model is a TENSA kind (Bus, Line, PQ, PV, Slack, Shunt, GENROU, ...): any model
+    of ANDES, which describe_element lists by group. params are its parameters, which
+    describe_element lists too (a reference to another device, "bus", "gen",
+    "syn", may be sent as "5" or 5). The r, x and b of a Line are per unit of its Sn and
+    Vn1; left out, those are the system base and the voltage of bus1. Under Sienna the subset is: a PQ or a
     Shunt on a bus. The answer names the element created (model and idx)
     and the job that added it; read the topology for the case after it. Engines:
     andes, sienna.
@@ -1007,18 +1009,46 @@ def add_element(session_id: str, model: str, params: dict[str, Any]) -> Any:
 @mcp.tool()
 @_sized
 def describe_element(model: str | None = None) -> Any:
-    """List the parameters add_element and edit_element take for one model (Bus, Line, PQ,
-    PV, Slack, Shunt, GENROU, ...): whether each is required, its kind and its unit. Without
-    model, the names of the models. GET /sessions/<id>/models/<model>/doc (call_api) explains
-    each parameter and has its default. Needs no session. Engines: andes; under Sienna the
-    subset add_element names.
+    """The models add_element takes, and the parameters of one.
+
+    Without model: every ANDES model by group (Exciter, TurbineGov, Motor, DCLink, ...),
+    each with a line on what it is. With the name of a group: the models of that group.
+    With the name of a model (Bus, Line, PQ, GENROU, IEEET1, ...): its parameters,
+    the ones add_element cannot do without with "required" true. Each has what it is for
+    ("info"), its unit, the value it takes when it is left out ("default"), and for a
+    reference the group or model it names ("refers_to"): send the idx of a device of it.
+    GET /sessions/<id>/models/<model>/doc (call_api) has the equations. Needs no session.
+    Engines: andes; under Sienna the subset add_element names.
     """
-    models = _api("GET", "/topology/schema")["models"]
+    schema = _api("GET", "/topology/schema")
+    models, kinds = schema["models"], schema["kinds"]
+    groups: dict[str, dict[str, str]] = {}
+    for name, kind in kinds.items():
+        groups.setdefault(kind["group"], {})[name] = kind["info"] or ""
     if model is None:
-        return {"models": sorted(models)}
+        return {"groups": groups}
+    if model in groups and model not in models:
+        return {"group": model, "models": groups[model]}
     if model not in models:
-        raise _ToolError(f"no model {model!r} to add; the models are: {', '.join(sorted(models))}")
-    return {"model": model, "params": models[model]}
+        raise _ToolError(
+            f"no model {model!r} to add. The groups are: {', '.join(groups)}. "
+            f"The models are: {', '.join(sorted(models))}"
+        )
+
+    def told(meta: dict[str, Any]) -> dict[str, Any]:
+        """One parameter without what goes without saying."""
+        return {
+            name: value
+            for name, value in meta.items()
+            if name != "more" and value is not None
+        }
+
+    return {
+        "model": model,
+        "group": kinds[model]["group"],
+        "info": kinds[model]["info"],
+        "params": [told(meta) for meta in models[model]],
+    }
 
 
 @mcp.tool()

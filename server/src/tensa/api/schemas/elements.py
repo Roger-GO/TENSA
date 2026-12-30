@@ -107,14 +107,15 @@ class TopologyParamMeta(BaseModel):
             "``gen_idx`` a dropdown of existing static generators; "
             "``syn_idx`` a dropdown of existing synchronous machines "
             "(GENROU/GENCLS) for an exciter/governor's machine link; "
-            "``bool`` is a checkbox."
+            "``bool`` is a checkbox. A ``string`` with a ``refers_to`` names a device too, of "
+            "the group or model given there."
         ),
     )
     required: bool = Field(
         False,
         description=(
             "Whether the field is required when adding a new element. "
-            "Optional fields collapse under the form's ``Show advanced`` "
+            "Optional fields collapse under the form's ``More parameters`` "
             "disclosure."
         ),
     )
@@ -140,6 +141,44 @@ class TopologyParamMeta(BaseModel):
             "device without a value for one has none, and an empty text takes a value away."
         ),
     )
+    info: str | None = Field(
+        None, description="What ANDES says the parameter is. Null where it says nothing."
+    )
+    default: float | str | None = Field(
+        None,
+        description=(
+            "The value ANDES gives the parameter when it is left out. Null where it has "
+            "none. A line or a transformer added without ``Sn``, ``Vn1`` or ``Vn2`` gets the "
+            "MVA base of the system and the voltages of its buses in their place."
+        ),
+    )
+    refers_to: str | None = Field(
+        None,
+        description=(
+            "For a parameter that names another device: the group (``StaticGen``, "
+            "``Exciter``, ``RenGen``) or the model (``Node``, ``Area``) of ANDES the device "
+            "has to belong to. ``kinds`` gives the group of every model. ``<model>`` is the "
+            "``dev`` of a ``TimeSeries``, whose model is the one its ``model`` names. Null for "
+            "a parameter that names none."
+        ),
+    )
+    more: bool = Field(
+        False,
+        description=(
+            "``true`` for a parameter that is seldom set, which a form or a table keeps out "
+            "of sight until it is asked for."
+        ),
+    )
+
+
+class TopologyModelMeta(BaseModel):
+    """What one model is."""
+
+    group: str = Field(
+        ...,
+        description="The ANDES group of the model (``SynGen``, ``Exciter``, ``DCLink``).",
+    )
+    info: str | None = Field(None, description="One or two lines on the model, from ANDES.")
 
 
 class DeletedDisturbance(BaseModel):
@@ -266,4 +305,8 @@ class TopologySchema(BaseModel):
             "Mapping from ANDES model class name to ordered parameter "
             "metadata. Order is the rendering order in the form."
         ),
+    )
+    kinds: dict[str, TopologyModelMeta] = Field(
+        default_factory=dict,
+        description="The group of each model of ``models`` and what the model is.",
     )

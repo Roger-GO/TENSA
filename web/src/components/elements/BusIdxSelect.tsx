@@ -73,8 +73,9 @@ export function BusIdxSelect({
         className,
       )}
     >
-      <option value="" disabled>
-        Pick a bus…
+      {/* A param that can be left out can be emptied again. */}
+      <option value="" disabled={required !== false}>
+        {required === false ? 'None' : 'Pick a bus…'}
       </option>
       {buses.map((b) => {
         const idx = String(b.idx);

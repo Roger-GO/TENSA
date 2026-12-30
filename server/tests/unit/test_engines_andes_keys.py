@@ -739,10 +739,11 @@ def test_timed_events_and_bookkeeping_models_are_skipped() -> None:
         Bus=_model([1]),
         Toggle=_model([1], group="TimedEvent"),
         Summary=_model([1], group=""),
-        Area=_model([1], group=""),
+        Area=_model([1], group="Collection"),
     )
     book = assign_andes_keys(ss, None)
-    assert [entry.model for entry in book.entries()] == ["Bus"]
+    # An area is a device of the case like any other, and is found by its key.
+    assert [entry.model for entry in book.entries()] == ["Bus", "Area"]
 
 
 @pytest.mark.unit

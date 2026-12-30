@@ -122,6 +122,30 @@ def test_a_long_run_is_followed_stopped_and_leaves_the_session_free(
     assert [row["document"]["status"] for row in after["outcomes"]] == ["completed"] * 2
 
 
+def test_an_agent_finds_any_model_and_what_it_takes(agent: McpProgram) -> None:
+    """From the list of the groups to a device in the case, with nothing known before."""
+    groups = agent.call("describe_element")["groups"]
+    assert sum(len(models) for models in groups.values()) > 90
+    assert groups["Motor"]["Motor5"].startswith("Fifth-order")
+    assert set(agent.call("describe_element", model="Motor")["models"]) == {"Motor3", "Motor5"}
+    told = agent.call("describe_element", model="IEEEST")
+    params = {row["name"]: row for row in told["params"]}
+    assert params["avr"]["refers_to"] == "Exciter" and params["avr"]["required"]
+    assert params["KS"]["info"] and "default" in params["KS"]
+    assert "no model 'IEEESTT'" in agent.refusal("describe_element", model="IEEESTT")
+    session = agent.call("create_session")["session_id"]
+    try:
+        agent.call("start_blank_system", session_id=session)
+        agent.call("add_element", session_id=session, model="Bus",
+                   params={"idx": 1, "name": "A", "Vn": 110.0})  # fmt: skip
+        agent.call("add_element", session_id=session, model="Motor5",
+                   params={"idx": "M", "name": "Pump", "bus": 1, "Sn": 5.0})  # fmt: skip
+        others = agent.call("get_topology", session_id=session)["others"]
+        assert [(row["kind"], row["group"]) for row in others] == [("Motor5", "Motor")]
+    finally:
+        agent.call("close_session", session_id=session)
+
+
 def test_an_agent_builds_a_system_and_every_engine_solves_it(agent: McpProgram) -> None:
     session = agent.call("create_session")["session_id"]
     try:

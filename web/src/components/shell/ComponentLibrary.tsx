@@ -1,7 +1,9 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { ElementKindGlyph } from '@/components/elements/ElementKindGlyph';
+import { useTopologySchema } from '@/api/queries';
 import {
+  allElementKinds,
   ELEMENT_KINDS,
   groupElementKinds,
   searchElementKinds,
@@ -27,6 +29,10 @@ import { COMPONENT_DND_MIME } from './componentDnd';
  * group or one of the other words a kind is known under ("avr" finds the
  * exciters, "storage" the battery), so a model is found without knowing which
  * group it is in.
+ *
+ * The list opens with the common kinds. All models, a button over it, shows
+ * every other model ANDES has as well, each in its group (`allElementKinds`),
+ * and a search always looks through all of them.
  *
  * Each row is HTML5-draggable (``draggable=true`` + native ``onDragStart``);
  * the canvas (``SldCanvas``) consumes the drag via a matching ``onDrop``
@@ -79,10 +85,19 @@ export function ComponentLibrary({ className }: ComponentLibraryProps) {
   const caseLoading = useCaseStore((s) => s.loadingPath !== null);
   const showLeftSidebarTab = useLayoutStore((s) => s.showLeftSidebarTab);
   const [query, setQuery] = useState('');
-  const sections = useMemo(() => groupElementKinds(searchElementKinds(query)), [query]);
+  const [showAll, setShowAll] = useState(false);
+  const schema = useTopologySchema().data;
+  const everyKind = useMemo(() => allElementKinds(schema), [schema]);
+  const searching = query.trim() !== '';
+  const sections = useMemo(
+    () =>
+      groupElementKinds(
+        searching ? searchElementKinds(query, everyKind) : showAll ? everyKind : ELEMENT_KINDS,
+      ),
+    [searching, query, showAll, everyKind],
+  );
   const shownKinds = sections.flatMap((section) => section.kinds);
   const shown = shownKinds.length;
-  const searching = query.trim() !== '';
   // The one row Tab stops at: the row that last had the focus while the search
   // still shows it, and the first row otherwise.
   const [lastRow, setLastRow] = useState<string | null>(null);
@@ -217,6 +232,22 @@ export function ComponentLibrary({ className }: ComponentLibraryProps) {
             </Button>
           ) : null}
         </div>
+        {!searching && everyKind.length > ELEMENT_KINDS.length ? (
+          <div role="group" aria-label="Components shown" className="flex gap-1">
+            <ShownButton
+              label={`Common (${ELEMENT_KINDS.length})`}
+              pressed={!showAll}
+              onClick={() => setShowAll(false)}
+              testId="component-library-common"
+            />
+            <ShownButton
+              label={`All models (${everyKind.length})`}
+              pressed={showAll}
+              onClick={() => setShowAll(true)}
+              testId="component-library-all"
+            />
+          </div>
+        ) : null}
         {/* Always in the tree, so a screen reader hears the count change as it is typed. */}
         <p
           role="status"
@@ -225,7 +256,7 @@ export function ComponentLibrary({ className }: ComponentLibraryProps) {
             searching ? 'text-muted-foreground px-0.5 text-[11px] leading-none' : 'sr-only'
           }
         >
-          {searching ? `${shown} of ${ELEMENT_KINDS.length} components` : ''}
+          {searching ? `${shown} of ${everyKind.length} components` : ''}
         </p>
       </div>
 
@@ -275,6 +306,34 @@ export function ComponentLibrary({ className }: ComponentLibraryProps) {
         )}
       </div>
     </div>
+  );
+}
+
+interface ShownButtonProps {
+  label: string;
+  pressed: boolean;
+  onClick: () => void;
+  testId: string;
+}
+
+/** One of the two buttons that say how much of the list is shown. */
+function ShownButton({ label, pressed, onClick, testId }: ShownButtonProps) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      onClick={onClick}
+      data-testid={testId}
+      className={cn(
+        'rounded-[var(--radius-sm)] border px-2 py-0.5 text-[11px]',
+        'focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none',
+        pressed
+          ? 'border-primary bg-primary/10 text-foreground'
+          : 'border-border text-muted-foreground hover:text-foreground',
+      )}
+    >
+      {label}
+    </button>
   );
 }
 

@@ -47,6 +47,7 @@ import type {
   TopologySchema,
   TopologySummary,
 } from '@/api/types';
+import { isTerminalBus } from '@/components/elements/elementValues';
 import { generatingUnits } from '@/lib/generatingUnits';
 import {
   BAR_LENGTH,
@@ -201,9 +202,9 @@ export function nearestOnBar(box: Rect, toward: { x: number; y: number }): Point
 
 // ---- drafts -------------------------------------------------------------------
 
-/** The fields of a model that name a bus, in the order its form shows them. */
+/** The fields of a model that say which bus it is on, in the order its form shows them. */
 export function busFields(metas: readonly TopologyParamMeta[] | null | undefined): string[] {
-  return (metas ?? []).filter((m) => m.kind === 'bus_idx').map((m) => m.name);
+  return (metas ?? []).filter(isTerminalBus).map((m) => m.name);
 }
 
 /** Whether a component with the fields `metas` is connected to a bus at all. */

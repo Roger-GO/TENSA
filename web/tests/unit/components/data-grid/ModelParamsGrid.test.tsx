@@ -49,7 +49,12 @@ const toastMock = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/toast', () => ({ toast: toastMock }));
 
-import { ExcitersGrid, GovernorsGrid, MachinesGrid } from '@/components/data-grid/ModelParamsGrid';
+import {
+  ExcitersGrid,
+  GovernorsGrid,
+  MachinesGrid,
+  OtherModelsGrid,
+} from '@/components/data-grid/ModelParamsGrid';
 
 const TOPOLOGY: TopologySummary = {
   state: 'pre-setup',
@@ -180,13 +185,20 @@ describe('<MachinesGrid />', () => {
     expect(chips[1]).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('gives a GENROU every parameter the schema lists, in its order, with the unit in the heading', () => {
+  it('gives a GENROU the parameters the schema lists, in its order, with the unit in the heading', async () => {
+    const user = userEvent.setup();
     render(<MachinesGrid />);
     const schema = TOPOLOGY_SCHEMA.models.GENROU ?? [];
-    const expected = schema
-      .filter((m) => m.name !== 'idx' && m.name !== 'name')
-      .map((m) => (m.unit ? `${m.name} (${m.unit})` : m.name));
-    expect(headings()).toEqual(['idx', 'name', ...expected]);
+    const expected = (metas: typeof schema) =>
+      metas
+        .filter((m) => m.name !== 'idx' && m.name !== 'name')
+        .map((m) => (m.unit ? `${m.name} (${m.unit})` : m.name));
+    // The ones that are seldom set are columns once they are asked for.
+    expect(headings()).toEqual(['idx', 'name', ...expected(schema.filter((m) => !m.more))]);
+    expect(headings()).not.toContain('gammap');
+    await user.click(screen.getByTestId('machines-grid-more'));
+    expect(headings()).toEqual(['idx', 'name', ...expected(schema)]);
+    expect(headings()).toContain('gammap');
     expect(headings()).toContain('H (MWs/MVA)');
     expect(headings()).toContain('xd1 (pu)');
     expect(headings()).toContain('Td10 (s)');
@@ -582,5 +594,42 @@ describe('<GovernorsGrid />', () => {
       subKind: 'governor',
       modelClass: 'TGOV1',
     });
+  });
+});
+
+describe('<OtherModelsGrid />', () => {
+  const WITH_OTHERS: TopologySummary = {
+    ...TOPOLOGY,
+    others: [
+      { idx: 'M1', name: 'Pump', kind: 'Motor5', group: 'Motor', params: { bus: 1, Sn: 5 } },
+      { idx: 'A1', name: 'North', kind: 'Area', group: 'Collection', params: {} },
+    ],
+  };
+
+  it('holds what no other table has: a stabiliser, a motor, an area', async () => {
+    const user = userEvent.setup();
+    mockTopology = WITH_OTHERS;
+    render(<OtherModelsGrid />);
+    const chips = within(screen.getByRole('group', { name: 'Model' })).getAllByRole('button');
+    expect(chips.map((c) => c.textContent)).toEqual(['IEEEST 1', 'Motor5 1', 'Area 1']);
+    await user.click(screen.getByTestId('other-models-grid-model-Motor5'));
+    expect(cell('other-models', 'Motor5-M1', 'Sn')).toHaveTextContent('5');
+  });
+
+  it('selects a motor by its model, and writes to the case itself', async () => {
+    const user = userEvent.setup();
+    mockTopology = WITH_OTHERS;
+    // Edit mode changes a copy of the case, which is for the controllers.
+    useCaseStore.setState({ editMode: 'edit' });
+    render(<OtherModelsGrid />);
+    await user.click(screen.getByTestId('other-models-grid-model-Motor5'));
+    await user.click(screen.getByTestId('other-models-grid-row-Motor5-M1'));
+    expect(useCaseStore.getState().selectedElement).toMatchObject({
+      kind: 'controller',
+      modelClass: 'Motor5',
+      idx: 'M1',
+    });
+    await typeInto(user, cell('other-models', 'Motor5-M1', 'Sn'), '7');
+    expect(puts()).toEqual([['/sessions/s1/elements/Motor5/M1', { params: { Sn: 7 } }]]);
   });
 });

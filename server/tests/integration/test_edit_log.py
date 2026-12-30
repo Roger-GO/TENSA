@@ -278,7 +278,7 @@ def test_the_references_followed_are_the_ones_this_andes_declares() -> None:
     }
     # Declared by ANDES 2.0.0 as targets with no model or group of that name
     # behind them, so nothing can be deleted from under them.
-    assert nowhere == {"Region", "Owner", "COI2", "Synchronous"}
+    assert nowhere == {"Region", "Owner", "COI2"}
     assert ss.groups["TimedEvent"].models.keys() == {"Fault", "Toggle", "Alter"}
 
 

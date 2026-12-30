@@ -6,10 +6,12 @@
 import { describe, it, expect } from 'vitest';
 
 import {
+  allElementKinds,
   ELEMENT_KINDS,
   groupElementKinds,
   searchElementKinds,
 } from '@/components/elements/elementKinds';
+import { TOPOLOGY_SCHEMA } from '../../helpers/topologySchema';
 
 const values = (kinds: readonly { value: string }[]) => kinds.map((k) => k.value);
 
@@ -140,5 +142,32 @@ describe('searchElementKinds', () => {
 
   it('keeps nothing for a word no kind is known under', () => {
     expect(searchElementKinds('flux capacitor')).toEqual([]);
+  });
+});
+
+describe('every model the server lists', () => {
+  const all = allElementKinds(TOPOLOGY_SCHEMA);
+
+  it('has an entry in a group that says what it is, and the common kinds come first', () => {
+    expect(all.slice(0, ELEMENT_KINDS.length)).toEqual(ELEMENT_KINDS);
+    const models = new Set(all.map((k) => k.submitModel));
+    for (const model of Object.keys(TOPOLOGY_SCHEMA.models)) {
+      expect(models, model).toContain(model);
+    }
+    // A group of ANDES that has no place in the list would end up here.
+    expect(all.filter((k) => k.group === 'Other models')).toEqual([]);
+    for (const kind of all) expect(kind.description, kind.value).not.toBe('');
+  });
+
+  it('is found by its name, and by what kind of thing it is', () => {
+    for (const kind of all) {
+      expect(values(searchElementKinds(kind.value, all)), kind.value).toContain(kind.value);
+    }
+    expect(values(searchElementKinds('pss', all))).toEqual(['IEEEST', 'ST2CUT']);
+    expect(values(searchElementKinds('pitch', all))).toContain('WTPTA1');
+  });
+
+  it('is the common list alone while the schema is not in', () => {
+    expect(allElementKinds(undefined)).toBe(ELEMENT_KINDS);
   });
 });

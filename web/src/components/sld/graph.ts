@@ -1853,7 +1853,7 @@ function appendControllerNodes(
     // share a numeric idx. A bare `controller-<idx>` id would collide,
     // dropping one badge from the SLD and aliasing inspector lookups.
     const nodeId = `controller-${entry.kind}-${idx}`;
-    const subKind = subKindForControllerClass(entry.kind);
+    const subKind = subKindForControllerClass(entry.kind, entry.group);
     const parent = parentId !== null ? nodeById.get(parentId) : undefined;
     // A controller the layout places takes no slot in its parent's dock
     // stack, so the docked ones beside it close up.

@@ -5,8 +5,9 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
+from tensa.core.andes_models import group_of
 from tensa.core.wrapper import ParamValue
 
 
@@ -27,6 +28,14 @@ class TopologyEntry(BaseModel):
         description=(
             "ANDES model class name (e.g., ``Bus``, ``Line``, ``GENROU``, "
             "``PV``, ``Slack``, ``PQ``)."
+        ),
+    )
+    group: str | None = Field(
+        default=None,
+        description=(
+            "The ANDES group of the model (``Exciter``, ``TurbineGov``, ``RenGen``, "
+            "``Motor``), which says what the element is without a list of models. "
+            "``null`` for a model ANDES does not have."
         ),
     )
     params: dict[str, ParamValue] = Field(
@@ -61,6 +70,13 @@ class TopologyEntry(BaseModel):
             "``null`` for nested entries inside a ``TopologySummary``."
         ),
     )
+
+    @model_validator(mode="after")
+    def _with_group(self) -> TopologyEntry:
+        """The group follows from the model, whichever engine the entry comes from."""
+        if self.group is None:
+            self.group = group_of(self.kind)
+        return self
 
 
 class CaseEvent(BaseModel):
@@ -185,28 +201,42 @@ class TopologySummary(BaseModel):
     )
     loads: list[TopologyEntry] = Field(
         ...,
-        description="Load elements — both static (PQ) and dynamic (ZIP).",
+        description=(
+            "Load elements: the static ones (``PQ``) and the dynamic ones that take a "
+            "static load over in a time-domain run (``ZIP``, ``FLoad``)."
+        ),
     )
     shunts: list[TopologyEntry] = Field(
         default_factory=list,
         description=(
-            "Shunt elements (capacitors and reactors). Modeled as ANDES "
-            "``Shunt`` devices; rendered with the IEC 60617 shunt-cap or "
+            "Shunt elements (capacitors and reactors): ANDES's ``Shunt``, "
+            "``ShuntTD`` and the switched ``ShuntSw``; rendered with the IEC 60617 shunt-cap or "
             "shunt-reactor icon depending on the sign of ``b``."
         ),
     )
     controllers: list[TopologyEntry] = Field(
         default_factory=list,
         description=(
-            "Dynamic controller devices: exciters (``IEEEX1``, ``ESDC2A``, "
-            "``SEXS``), governors (``IEEEG1``, ``TGOV1``), the ``IEEEST`` "
-            "PSS, and the ``REGCA1`` renewable-converter model. Surfaces "
-            "the seven Unit-8 whitelist additions so the disturbance editor "
-            "can populate device pickers when the case includes them. An "
-            "``ESD1`` battery is listed here as well: like ``REGCA1`` it takes "
-            "over a static generator (its ``gen``) in a time-domain run. Empty "
+            "Dynamic devices that hang on a generating unit: exciters, "
+            "governors, stabilizers, voltage compensators and shafts of a "
+            "machine, and the converters, plant controls and wind turbine "
+            "parts of a renewable plant. A distributed resource "
+            "(``PVD1``, ``ESD1``, ``EV1``) is listed here as well: like ``REGCA1`` it "
+            "takes over a static generator (its ``gen``) in a time-domain run. "
+            "``PMU`` and ``TimeSeries`` devices are here too. ``group`` says which "
+            "of these an entry is. Empty "
             "for cases that carry no dynamics addfile (stock IEEE 14 .raw "
             "alone)."
+        ),
+    )
+    others: list[TopologyEntry] = Field(
+        default_factory=list,
+        description=(
+            "Every other device of the case: motors, frequency measurements and "
+            "phase-locked loops, the DC network (``Node``, ``R``, ``VSCShunt``), "
+            "jumpers, areas, and what is worked out over them (``ACE``, ``COI``). "
+            "The diagram does not draw them. A disturbance of the case is in "
+            "``events``, not here."
         ),
     )
     freq_hz: float | None = Field(

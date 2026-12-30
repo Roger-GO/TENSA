@@ -499,3 +499,33 @@ describe('unitRoleLabel', () => {
     ]);
   });
 });
+
+describe('models known by the group the server sends', () => {
+  it('puts an exciter no list of the app names on its machine', () => {
+    const { units, loose } = generatingUnits(
+      topologyOf(
+        [entry(1, 'Slack', { bus: 1 }), entry('G1', 'GENROU', { bus: 1, gen: 1 })],
+        [{ ...entry('X1', 'NEWEXC', { syn: 'G1' }), group: 'Exciter' }],
+      ),
+    );
+    expect(units.map(shape)).toEqual([
+      '1@1: Slack 1 generator 0, GENROU G1 machine 1, NEWEXC X1 exciter 2',
+    ]);
+    expect(loose).toEqual([]);
+  });
+
+  it('puts the protection of a distributed resource on the resource', () => {
+    const { units, loose } = generatingUnits(
+      topologyOf(
+        [entry(1, 'PV', { bus: 1 })],
+        [
+          { ...entry('D1', 'PVD1', { bus: 1, gen: 1 }), group: 'DG' },
+          { ...entry('P1', 'DGPRCT1', { dev: 'D1' }), group: 'DGProtection' },
+        ],
+      ),
+    );
+    expect(units).toHaveLength(1);
+    expect(units[0]?.members.map((m) => m.kind)).toEqual(['PV', 'PVD1', 'DGPRCT1']);
+    expect(loose).toEqual([]);
+  });
+});

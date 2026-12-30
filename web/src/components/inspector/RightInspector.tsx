@@ -3,7 +3,7 @@ import * as AccordionPrimitive from '@radix-ui/react-accordion';
 import { CursorIcon, EmptyState } from '@/components/ui/EmptyState';
 import { useCaseStore } from '@/store/case';
 import type { SelectedElement } from '@/store/case';
-import { controllerSubKindLabel } from '@/lib/controllers';
+import { deviceLabel } from '@/lib/controllers';
 import { midSentence } from '@/lib/midSentence';
 import { findTopologyEntry } from '@/lib/topology';
 import { useCurrentTopology } from '@/api/queries';
@@ -199,8 +199,8 @@ function titleCase(kind: SelectedElement['kind']): string {
  * sub-kind (e.g. "Exciter", "Governor") so the user reads the controller's
  * role rather than the generic "Controller"; static elements use the kind.
  */
-function headerKindLabel(selected: SelectedElement): string {
-  if (selected.kind === 'controller') return controllerSubKindLabel(selected.subKind);
+function headerKindLabel(selected: SelectedElement, group?: string | null): string {
+  if (selected.kind === 'controller') return deviceLabel(selected.subKind, group);
   return titleCase(selected.kind);
 }
 
@@ -327,7 +327,7 @@ export function RightInspector({ className }: RightInspectorProps) {
             'text-[9px] font-semibold tracking-[0.1em] uppercase',
           )}
         >
-          {headerKindLabel(selectedElement)}
+          {headerKindLabel(selectedElement, entry?.group)}
         </span>
         <p className="text-foreground truncate font-mono text-sm font-semibold">
           {headerName ?? selectedElement.idx}
@@ -341,7 +341,7 @@ export function RightInspector({ className }: RightInspectorProps) {
           <DeleteElementButton
             model={entry.kind}
             idx={String(entry.idx)}
-            kind={midSentence(headerKindLabel(selectedElement))}
+            kind={midSentence(headerKindLabel(selectedElement, entry?.group))}
             disabledReason={
               topology?.state !== 'pre-setup'
                 ? DELETE_LOCKED_BY_RUN

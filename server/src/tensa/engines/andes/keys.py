@@ -44,13 +44,17 @@ _STATIC_MODELS = frozenset(
     {"Bus", "Line", "PV", "Slack", "PQ", "Shunt", "ShuntSw", "ShuntTD"}
 )
 _EXCLUDED_MODELS = _STATIC_MODELS | frozenset(
-    {"Toggle", "Fault", "Alter", "Summary", "Area", "Output"}
+    {"Toggle", "Fault", "Alter", "Summary", "Output"}
 )
 
 # Reference chains to a static generator, followed in this order: a parameter
 # of this name points at the model the next step looks up.
 _REF_CHAIN: tuple[str, ...] = ("gen", "syn", "avr", "reg", "ree", "rego", "rea", "rep")
 _MAX_REF_STEPS = 8
+
+# Models whose ``dev`` names the converter they protect. The ``dev`` of any other model
+# (a ``TimeSeries``) is what it acts on, which it is no part of.
+_PROTECTIONS = frozenset({"DGPRCT1", "DGPRCTExt"})
 
 
 def _values(model: Any, name: str) -> list[Any]:
@@ -632,7 +636,8 @@ def _unit_of_device(
             return None
         reference: Any = None
         reference_param = ""
-        for param_name in _REF_CHAIN:
+        chain = ("dev",) if current_model_name in _PROTECTIONS else _REF_CHAIN
+        for param_name in chain:
             values = _values(current_model, param_name)
             if current_position < len(values):
                 candidate = values[current_position]

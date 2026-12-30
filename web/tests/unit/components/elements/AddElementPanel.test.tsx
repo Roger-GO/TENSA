@@ -143,7 +143,7 @@ describe('<AddElementPanel />', () => {
     expect(screen.getByTestId('field-Vn')).toBeInTheDocument();
     expect(screen.getByTestId('field-idx')).toBeInTheDocument();
     expect(screen.getByTestId('field-name')).toBeInTheDocument();
-    // Optional field is collapsed under "Show advanced".
+    // Optional field is collapsed under "More parameters".
     expect(screen.getByTestId('form-advanced-disclosure')).toBeInTheDocument();
   });
 
@@ -442,7 +442,7 @@ describe('<AddElementPanel />', () => {
     render(withQueryClient(<AddElementPanel />));
     await waitFor(() => screen.getByTestId('element-form-ESD1'));
     await user.selectOptions(screen.getByTestId('gen-idx-select'), 'PV_B');
-    await user.click(screen.getByText(/show advanced/i));
+    await user.click(screen.getByText(/^More parameters \(/));
     const soc = screen.getByTestId('field-SOCinit').querySelector('input')!;
     await user.type(soc, '1.5');
     // Said under the field before anything is sent, and by the server after.

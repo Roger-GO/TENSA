@@ -19,12 +19,13 @@ import { useUnitsStore } from '@/store/units';
 import { useCloneDiff, useCloneEdit, useCurrentTopology, useTopologySchema } from '@/api/queries';
 import type { CloneDiffPair, ParamValue, TopologyEntry, TopologyParamMeta } from '@/api/types';
 import type { SelectedElement } from '@/store/case';
-import { findTopologyEntry } from '@/lib/topology';
+import { findTopologyEntry, isUndrawnGroup } from '@/lib/topology';
 import { announceEdit } from '@/lib/announceEdit';
 import { cn } from '@/lib/cn';
 import { useDepsChanged } from '@/lib/useDepsChanged';
 import { entryBaseKv, formatDisplayed, unratedBusIdx, voltageDisplay } from '@/lib/units';
-import { systemBaseEquivalent } from '@/components/elements/elementHelp';
+import { branchBaseEquivalent, systemBaseEquivalent } from '@/components/elements/elementHelp';
+import { busRatedVoltage } from '@/components/elements/elementValues';
 import { runLockNotice } from '@/lib/runLock';
 import { UNDO } from '@/lib/undoWording';
 import { useReloadDiscardsEdits, useResetRunAction } from '@/lib/useResetRunAction';
@@ -133,8 +134,8 @@ function CloneEditField({ model, idx, param, value, streamingLock, diff }: Clone
       { sessionId, model, idx, param, value: next },
       {
         onSuccess: (resp) => {
-          // ``new_value`` is the post-setup read-back (may differ from the
-          // file value under per-unit normalisation) — surface it verbatim.
+          // ``new_value`` is what the server read back: show that, not what
+          // was typed.
           const applied = resp.new_value ?? next;
           setCommitted(applied);
           setDraft(String(applied));
@@ -290,6 +291,8 @@ interface PropertiesBodyProps {
   branchReading: BranchReading | null;
   /** The system base in MVA, for what a per-unit power is in MW; `null` when the case gives none. */
   baseMva: number | null;
+  /** The rated voltage of the `bus1` of a branch in kV, or `null`. */
+  busKv: number | null;
 }
 
 function PropertiesBody({
@@ -303,6 +306,7 @@ function PropertiesBody({
   busReading,
   branchReading,
   baseMva,
+  busKv,
 }: PropertiesBodyProps) {
   // Local optimistic mirror so an edited value is reflected immediately
   // without waiting for the topology re-fetch round-trip. It belongs to the
@@ -315,6 +319,7 @@ function PropertiesBody({
     values: Readonly<Record<string, ParamValue>>;
   }>({ source: null, values: EMPTY_OVERRIDES });
   const unitMode = useUnitsStore((s) => s.mode);
+  const [showMore, setShowMore] = useState(false);
   // The params changed since the case was opened, by an edit of the user's or
   // by one the app made with it (the Vn that goes with a device to another
   // bus): each is marked, where a notice that said so is gone in seconds.
@@ -338,10 +343,22 @@ function PropertiesBody({
   const absent = [...paramMetas.values()].filter(
     (meta) => editable && meta.group === 'operation' && !(meta.name in params),
   );
-  const entries: Array<[string, ParamValue]> = [
+  // The ones that are seldom set stay behind a button, but for one that is not
+  // what ANDES would take by itself, or that was changed here.
+  const isTuckedAway = (key: string, value: ParamValue): boolean => {
+    const meta = paramMetas.get(key);
+    if (meta?.more !== true || edited.has(key)) return false;
+    const fallback = meta.default ?? null;
+    return fallback === null ? value === '' : String(value) === String(fallback);
+  };
+  const allEntries: Array<[string, ParamValue]> = [
     ...Object.entries(params),
     ...absent.map((meta): [string, ParamValue] => [meta.name, '']),
   ];
+  const tuckedAway = allEntries.filter(([key, value]) => isTuckedAway(key, value)).length;
+  const entries = showMore
+    ? allEntries
+    : allEntries.filter(([key, value]) => !isTuckedAway(key, value));
   return (
     <dl
       data-testid="inspector-properties"
@@ -411,10 +428,15 @@ function PropertiesBody({
           const canEditThisField = editable && meta !== undefined && !isIdentifierField;
           // A power per unit of the system base, in the unit a user thinks in:
           // at rest too, since the value is typed in pu whatever the display units.
-          const equivalent = systemBaseEquivalent(entry.kind, key, value, { baseMva });
+          const equivalent =
+            systemBaseEquivalent(entry.kind, key, value, { baseMva }) ??
+            branchBaseEquivalent(entry.kind, key, params, { baseMva, busKv });
           return (
             <div key={key} className="contents">
-              <dt className="text-muted-foreground flex items-center gap-1 font-mono text-xs">
+              <dt
+                title={meta?.info ?? undefined}
+                className="text-muted-foreground flex items-center gap-1 font-mono text-xs"
+              >
                 {meta?.label ?? key}
                 {edited.has(key) ? (
                   <span
@@ -483,6 +505,24 @@ function PropertiesBody({
           );
         })
       )}
+      {tuckedAway > 0 ? (
+        <div className="col-span-2">
+          <button
+            type="button"
+            aria-expanded={showMore}
+            onClick={() => setShowMore((shown) => !shown)}
+            data-testid="inspector-more-params"
+            className={cn(
+              'text-muted-foreground hover:text-foreground text-[11px] underline underline-offset-2',
+              'focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none',
+            )}
+          >
+            {showMore
+              ? 'Hide the parameters left at their default'
+              : `More parameters (${tuckedAway}), left at their default`}
+          </button>
+        </div>
+      ) : null}
     </dl>
   );
 }
@@ -563,7 +603,9 @@ export function ElementFormFields({ className }: ElementFormFieldsProps) {
   // Clone diff (Unit 23) — gated inside the hook on cloneInitialized + a
   // non-empty (model, idx). For controllers the model is the ANDES class; for
   // static elements there is no clone editing, so we pass nulls (disabled).
-  const isController = selectedElement?.kind === 'controller';
+  // A device the diagram does not draw (a motor) is selected as a controller is,
+  // and changed as a bus is: Edit mode's copy of the case is not for it.
+  const isController = selectedElement?.kind === 'controller' && !isUndrawnGroup(entry?.group);
   const diffModel = isController && entry ? entry.kind : null;
   const diffIdx = isController && entry ? String(entry.idx) : null;
   const cloneDiff = useCloneDiff(diffModel, diffIdx);
@@ -667,6 +709,7 @@ export function ElementFormFields({ className }: ElementFormFieldsProps) {
         busReading={busReading}
         branchReading={branchReading}
         baseMva={topology?.base_mva ?? null}
+        busKv={busRatedVoltage(topology, String(entry?.params?.bus1 ?? ''))}
       />
     </div>
   );

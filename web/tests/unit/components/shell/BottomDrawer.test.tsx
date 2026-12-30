@@ -25,10 +25,10 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('System bar', () => {
-  it('starts with its name and has only the eight element tables', () => {
+  it('starts with its name and has only the nine element tables', () => {
     render(<BottomDrawer />, { wrapper });
     expect(screen.getByTestId('bottom-drawer-name')).toHaveTextContent('System');
-    expect(screen.getAllByRole('tab')).toHaveLength(8);
+    expect(screen.getAllByRole('tab')).toHaveLength(9);
     expect(screen.queryByTestId('bottom-drawer-tab-analysis')).toBeNull();
     expect(screen.queryByTestId('bottom-drawer-tab-violations')).toBeNull();
   });

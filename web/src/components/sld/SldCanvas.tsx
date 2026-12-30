@@ -1269,7 +1269,7 @@ function SldCanvasInner({
       );
       const name = draftName(draft, status);
       const attached = attachDraft(
-        draftKind(draft)?.label ?? draft.kind,
+        draftKind(draft).label,
         draftFields(draft, schema),
         status?.values ?? draft.values,
         bus,
