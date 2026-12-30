@@ -7,8 +7,10 @@ is not negative. Sigma is how far the bus is loaded in that plane and the distan
 parabola is what is left before the voltage collapses.
 
 VeraGrid takes ``sigma`` with a reference of 1 pu and without dividing by the no-load voltage,
-and its distance is a coordinate of the nearest point of the curve and not a distance. Both are
-put right here with the no-load voltages, from the admittances it embeds.
+and its distance is a coordinate of the nearest point of the curve and not a distance. Its series
+also stops short of the solved voltages, by up to 1e-3 pu with the classical embedding. Sigma is
+therefore worked out here from VeraGrid's solved voltages and the no-load voltages of the
+admittances it embeds, at the buses where its series comes to the same solution.
 """
 
 from __future__ import annotations
@@ -111,8 +113,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             v, source = complex(voltage[i]), complex(held[i])
             # VeraGrid's own is conj(v) (v - unit). Where it is not, its series did not settle.
             if abs(complex(given[i]) - v.conjugate() * (v - complex(unit[i]))) < _SETTLED:
-                own = complex(given[i]) + v.conjugate() * (complex(unit[i]) - source)
-                sigma = own / abs(source) ** 2
+                sigma = v.conjugate() * (v - source) / abs(source) ** 2
             else:
                 unsettled.append(key)
         rows.append(
