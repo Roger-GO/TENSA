@@ -1,1 +1,112 @@
 date,way,system,analysis,engines,done,result
+2026-12-30,mcp,WSCC 9 (opened),cpf,andes veragrid,yes,andes: Nose point at lambda=1.373277; veragrid: nose reached
+2026-12-30,mcp,WSCC 9 (opened),dcpf,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-30,mcp,WSCC 9 (opened),diagnostic,pandapower,yes,pandapower: diagnosed
+2026-12-30,mcp,WSCC 9 (opened),eig,andes veragrid,yes,andes: completed; veragrid: completed
+2026-12-30,mcp,WSCC 9 (opened),emt,veragrid,yes,veragrid: solved
+2026-12-30,mcp,WSCC 9 (opened),emt_eig,veragrid,yes,veragrid: solved
+2026-12-30,mcp,WSCC 9 (opened),harmonics,veragrid,yes,veragrid: solved
+2026-12-30,mcp,WSCC 9 (opened),inputs_analysis,veragrid,yes,veragrid: solved
+2026-12-30,mcp,WSCC 9 (opened),line_temperature,pandapower,no,"pandapower: refused, the weather model needs wind_m_s, wind_angle_deg, sun_w_m2"
+2026-12-30,mcp,WSCC 9 (opened),matrices,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-30,mcp,WSCC 9 (opened),opf_aims,pandapower,yes,pandapower: solved
+2026-12-30,mcp,WSCC 9 (opened),pflow,andes pandapower veragrid,yes,andes: completed; pandapower: completed; veragrid: completed
+2026-12-30,mcp,WSCC 9 (opened),pflow_3ph,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-30,mcp,WSCC 9 (opened),reliability,veragrid,yes,veragrid: solved
+2026-12-30,mcp,WSCC 9 (opened),se,andes pandapower veragrid,yes,andes: solved; pandapower: solved; veragrid: solved
+2026-12-30,mcp,WSCC 9 (opened),short_circuit,veragrid pandapower,partly,"veragrid: completed; pandapower: refused, the rated power factor is unknown for machines gen:1-1, gen:2-1, gen:3-1; rated_power_factor sets it for every"
+2026-12-30,mcp,WSCC 9 (opened),sigma,veragrid,yes,veragrid: solved
+2026-12-30,mcp,WSCC 9 (opened),stochastic_pflow,veragrid,yes,veragrid: solved
+2026-12-30,mcp,WSCC 9 (opened),tap_control,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-30,mcp,WSCC 9 (opened),tds,andes veragrid,yes,andes: completed; veragrid: completed
+2026-12-30,mcp,WSCC 9 (opened),topology,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-30,mcp,WSCC 9 (opened),unbalanced_fault,veragrid pandapower,partly,"veragrid: solved; pandapower: refused, the rated power factor is unknown for machines gen:1-1, gen:2-1, gen:3-1; rated_power_factor sets it for every"
+2026-12-30,mcp,WSCC 9 (opened),clustering,veragrid,yes,veragrid: solved
+2026-12-30,mcp,WSCC 9 (opened),equivalent,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-30,mcp,WSCC 9 (opened),pflow_3ph_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-30,mcp,WSCC 9 (opened),pflow_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-30,mcp,WSCC 9 (opened),protection,veragrid pandapower,partly,"veragrid: solved; pandapower: refused, the rated power factor is unknown for machines gen:1-1, gen:2-1, gen:3-1; rated_power_factor sets it for every"
+2026-12-30,mcp,WSCC 9 (opened),protection_sequence,veragrid,yes,veragrid: solved
+2026-12-30,mcp,WSCC 9 (opened),ring_down,veragrid,yes,veragrid: solved
+2026-12-30,mcp,RTS-24 (opened),candidate_investments,veragrid,yes,veragrid: solved
+2026-12-30,mcp,RTS-24 (opened),conductor_choice,veragrid,yes,veragrid: solved
+2026-12-30,mcp,RTS-24 (opened),contingency,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-30,mcp,RTS-24 (opened),cpf,andes veragrid,yes,andes: Nose point at lambda=0.474855; veragrid: nose reached
+2026-12-30,mcp,RTS-24 (opened),dcpf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-30,mcp,RTS-24 (opened),diagnostic,pandapower,yes,pandapower: diagnosed
+2026-12-30,mcp,RTS-24 (opened),expansion,pandapower,yes,pandapower: solved
+2026-12-30,mcp,RTS-24 (opened),inputs_analysis,veragrid,yes,veragrid: solved
+2026-12-30,mcp,RTS-24 (opened),investments,veragrid,yes,veragrid: solved
+2026-12-30,mcp,RTS-24 (opened),line_temperature,pandapower,no,"pandapower: refused, the weather model needs wind_m_s, wind_angle_deg, sun_w_m2"
+2026-12-30,mcp,RTS-24 (opened),matrices,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-30,mcp,RTS-24 (opened),nodal_capacity,veragrid,yes,veragrid: solved
+2026-12-30,mcp,RTS-24 (opened),opf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-30,mcp,RTS-24 (opened),opf_aims,pandapower,yes,pandapower: solved
+2026-12-30,mcp,RTS-24 (opened),optimal_transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-30,mcp,RTS-24 (opened),pflow,andes sienna pandapower veragrid,yes,andes: completed; sienna: completed; pandapower: completed; veragrid: completed
+2026-12-30,mcp,RTS-24 (opened),reliability,veragrid,yes,veragrid: solved
+2026-12-30,mcp,RTS-24 (opened),se,andes pandapower veragrid,yes,andes: solved; pandapower: solved; veragrid: solved
+2026-12-30,mcp,RTS-24 (opened),sigma,veragrid,yes,veragrid: solved
+2026-12-30,mcp,RTS-24 (opened),stochastic_pflow,veragrid,yes,veragrid: solved
+2026-12-30,mcp,RTS-24 (opened),switching,pandapower,yes,pandapower: solved
+2026-12-30,mcp,RTS-24 (opened),tap_control,pandapower veragrid,yes,pandapower: 5 of 5 taps are at their last position; veragrid: 5 of 5 taps are at their last position
+2026-12-30,mcp,RTS-24 (opened),topology,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-30,mcp,RTS-24 (opened),transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-30,mcp,RTS-24 (opened),cascade,veragrid,yes,"veragrid: the power flow after stage 1 has no solution, so the cascade"
+2026-12-30,mcp,RTS-24 (opened),clustering,veragrid,yes,veragrid: solved
+2026-12-30,mcp,RTS-24 (opened),contingency_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-30,mcp,RTS-24 (opened),equivalent,pandapower veragrid,no,"pandapower: refused, every reference bus must be kept for a Ward equivalent; missing bus:13; veragrid: refused, every reference bus must be kept for an equivalent; missing bus:13"
+2026-12-30,mcp,RTS-24 (opened),opf_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-30,mcp,RTS-24 (opened),optimal_transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-30,mcp,RTS-24 (opened),pflow_series,pandapower veragrid sienna,partly,"pandapower: solved; veragrid: solved; sienna: refused, TypeError: float() argument must be a string or a real number, not 'method'"
+2026-12-30,mcp,RTS-24 (opened),sddp,veragrid,yes,veragrid: converged
+2026-12-30,mcp,RTS-24 (opened),storage_dispatch,pandapower,yes,pandapower: solved
+2026-12-30,mcp,RTS-24 (opened),transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-30,mcp,RTS-24 (opened),uc,veragrid sienna,partly,"veragrid: solved; sienna: refused, the solver of this study, HiGHS, starts and stops units on straight cost curves only; these have a quadratic o"
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",candidate_investments,veragrid,yes,"veragrid: no branch is past its rating, so nothing needs to be built"
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",cascade,veragrid,yes,veragrid: nothing is overloaded any more
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",clustering,veragrid,yes,veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",conductor_choice,veragrid,yes,veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",contingency,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",contingency_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",cpf,andes veragrid,yes,andes: Nose point at lambda=1.373277; veragrid: nose reached
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",dcpf,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",diagnostic,pandapower,yes,pandapower: diagnosed
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",eig,andes veragrid,yes,andes: completed; veragrid: completed
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",emt,veragrid,yes,veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",emt_eig,veragrid,yes,veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",equivalent,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",expansion,pandapower,yes,pandapower: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",harmonics,veragrid,yes,veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",inputs_analysis,veragrid,yes,veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",investments,veragrid,yes,veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",line_temperature,pandapower,yes,pandapower: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",matrices,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",nodal_capacity,veragrid,yes,veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",opf,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",opf_aims,pandapower,yes,pandapower: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",opf_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",optimal_transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",optimal_transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",pflow,andes pandapower veragrid,yes,andes: completed; pandapower: completed; veragrid: completed
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",pflow_3ph,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",pflow_3ph_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",pflow_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",protection,veragrid pandapower,partly,"veragrid: solved; pandapower: refused, the rated power factor is unknown for machines gen:1-1, gen:2-1, gen:3-1; rated_power_factor sets it for every"
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",protection_sequence,veragrid,yes,veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",reliability,veragrid,yes,veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",ring_down,veragrid,yes,veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",sddp,veragrid,yes,veragrid: 1: Different control voltage set points; 2: Different contro
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",se,andes pandapower veragrid,yes,andes: solved; pandapower: solved; veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",short_circuit,veragrid pandapower,partly,"veragrid: completed; pandapower: refused, the rated power factor is unknown for machines gen:1-1, gen:2-1, gen:3-1; rated_power_factor sets it for every"
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",sigma,veragrid,yes,veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",stochastic_pflow,veragrid,yes,veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",storage_dispatch,pandapower,yes,pandapower: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",switching,pandapower,yes,pandapower: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",tap_control,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",tds,andes veragrid,yes,andes: completed; veragrid: completed
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",topology,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",uc,veragrid,yes,veragrid: solved
+2026-12-30,mcp,"WSCC 9 with costs, ratings and areas (built)",unbalanced_fault,veragrid pandapower,partly,"veragrid: solved; pandapower: refused, the rated power factor is unknown for machines gen:1-1, gen:2-1, gen:3-1; rated_power_factor sets it for every"
