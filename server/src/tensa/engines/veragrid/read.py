@@ -118,13 +118,32 @@ def _something(value: float) -> float:
 
 
 def _given(value: float) -> float | None:
-    """The value, or None for what VeraGrid writes where nothing was given."""
-    return None if abs(value) <= _NOTHING else float(value)
+    """The value, or None for what VeraGrid writes where nothing was given. A zero is a value."""
+    return None if 0.0 < abs(value) <= _NOTHING else float(value)
+
+
+def _stated(elm: Any, name: str, value: float) -> float | None:
+    """``value``, which was worked out from an attribute of a device, or None where the device
+    is at what VeraGrid writes there for nothing."""
+    held = getattr(elm, name, None)
+    return None if held is None or _given(float(held)) is None else value
 
 
 def _limit(value: float, scale: float = 1.0) -> float | None:
     """A limit in the document's unit, or None for VeraGrid's "no limit"."""
     return None if abs(value) >= _NO_LIMIT else float(value) * scale
+
+
+def _name(elm: Any, key: str) -> str | None:
+    """The name of a device, or None where it goes by its key, as one the case does not name."""
+    return str(elm.name) if elm.name and elm.name != key else None
+
+
+def _emergency(elm: Any, name: str, rate: float) -> float | None:
+    """An emergency rating in MVA, which VeraGrid holds as a share of the normal one, or None
+    for the share it gives a new branch."""
+    share, fresh = float(getattr(elm, name)), {"contingency_factor": 1.0, "protection_rating_factor": 1.4}
+    return None if share == fresh[name] or not rate else share * rate
 
 
 def _ordered(low: float | None, high: float | None) -> tuple[float | None, float | None]:
@@ -316,16 +335,11 @@ class _Reader:
         kept. Any other device gets the next free one.
         """
         taken = self.ids.setdefault((kind, tuple(sorted(ends))), set())
-        parts = re.split(r"[_-]", str(elm.code).strip())
-        if (
-            len(parts) == len(ends) + 1
-            and parts[:-1] == [str(end) for end in ends]
-            and 1 <= len(parts[-1]) <= 2
-            and parts[-1].isalnum()
-            and parts[-1] not in taken
-        ):
-            taken.add(parts[-1])
-            return parts[-1]
+        code = str(elm.code).strip()
+        found = re.fullmatch("[_-]".join(str(end) for end in ends) + r"[_-](\S+)", code)
+        if found is not None and found[1] not in taken:
+            taken.add(found[1])
+            return found[1]
         for spelling in _spellings():
             if spelling not in taken:
                 taken.add(spelling)
@@ -387,10 +401,7 @@ class _Reader:
         return None if bus is None else self.nodes.get(id(bus))
 
     def hold(self, elm: Any, volts: float, promotes: bool = True) -> None:
-        """A device in service that holds the voltage of its bus.
-
-        One that holds another bus is put to its own, which is the only one a record names.
-        """
+        """A device in service that holds the voltage of its bus, or of the one it names."""
         node = self.node(elm.bus)
         if node is None or not elm.active:
             return
@@ -398,8 +409,8 @@ class _Reader:
         away = self.node(getattr(elm, "control_bus", None))
         if away is not None and away is not node:
             self.say(
-                "These devices hold the voltage of another bus in VeraGrid; the case has each "
-                "hold its own bus at the same set point, so its power flow differs there",
+                "These devices hold the voltage of another bus. The case names that bus as the one "
+                "each regulates; an engine that has every unit hold its own bus differs there",
                 f"{elm.name} holds {bus_key(away.number)}",
             )
 
@@ -535,12 +546,15 @@ class _Reader:
                 continue
             bus = node.bus
             key = bus_key(node.number)
-            low, high = _ordered(_given(bus.Vmin), _given(bus.Vmax))
+            low, high = _ordered(
+                None if bus.Vmin <= _NOTHING else float(bus.Vmin),
+                None if bus.Vmax <= _NOTHING else _limit(bus.Vmax),
+            )
             kind: Literal["ref", "pv", "pq"] = "ref" if node.slack else "pv" if node.holds else "pq"
             self.document.buses.append(BusRecord(
                 key=key,
                 number=node.number,
-                name=str(bus.name),
+                name=_name(bus, key),
                 vn_kv=float(bus.Vnom) if bus.Vnom > 0.0 else None,
                 type=kind,
                 v_pu=float(bus.Vm0),
@@ -647,7 +661,15 @@ class _Reader:
         used = {
             "bus_from", "bus_to", "active", "rate", "R", "X", "B", "G", "angle_min", "angle_max",
             "reducible", "tap_module", "tap_phase", "vector_group_number", "HV", "LV", "Sn",
+            "monitor_loading",
         }
+        emergency: dict[str, Any] = {}
+        if hasattr(elm, "contingency_factor"):
+            emergency = {
+                "rate_b_mva": _emergency(elm, "contingency_factor", rate),
+                "rate_c_mva": _emergency(elm, "protection_rating_factor", rate),
+            }
+            used |= {"contingency_factor", "protection_rating_factor"} if rate else set()
         warm = getattr(elm, "temp_oper", None) != getattr(elm, "temp_base", None)
         if warm:
             used -= {"R"}
@@ -666,8 +688,8 @@ class _Reader:
             )
         if pi.plain and not _is_transformer(elm):
             self.document.lines.append(LineRecord(
-                key=key, ckt=ckt, name=elm.name or None, **_between(numbers),
-                r_pu=_given(pi.r), x_pu=pi.x, b_pu=_given(pi.b), rate_a_mva=rate,
+                key=key, ckt=ckt, name=_name(elm, key), **_between(numbers), **emergency,
+                r_pu=_stated(elm, "R", pi.r), x_pu=pi.x, b_pu=_stated(elm, "B", pi.b), rate_a_mva=rate,
                 angle_min_deg=low, angle_max_deg=high, in_service=in_service,
             ))
             group = "lines"
@@ -678,8 +700,9 @@ class _Reader:
             rate_mva = own if own > _NO_RATING_MVA and own < _NO_LIMIT else self.base
             onto = rate_mva / self.base / pi.vf**2
             self.document.transformers.append(TransformerRecord(
-                key=key, ckt=ckt, name=elm.name or None, **_between(numbers),
-                r_pu=_given(pi.r * onto), x_pu=pi.x * onto, b_pu=_given(pi.b / onto),
+                key=key, ckt=ckt, name=_name(elm, key), **_between(numbers), **emergency,
+                r_pu=_stated(elm, "R", pi.r * onto), x_pu=pi.x * onto,
+                b_pu=_stated(elm, "B", pi.b / onto),
                 rate_mva=rate_mva, vn_from_kv=pi.vf * vn[0], vn_to_kv=pi.vt * vn[1],
                 tap=pi.tap, shift_deg=math.degrees(pi.shift_rad), rate_a_mva=rate,
                 angle_min_deg=low, angle_max_deg=high, in_service=in_service,
@@ -781,7 +804,7 @@ class _Reader:
         ident = self.id_of("shunt", (number,), elm)
         key = shunt_key(number, ident)
         self.document.shunts.append(ShuntRecord(
-            key=key, bus=number, id=ident, name=elm.name or None, g_mw=_given(g_mw), b_mvar=_given(b_mvar),
+            key=key, bus=number, id=ident, name=_name(elm, key), g_mw=_given(g_mw), b_mvar=_given(b_mvar),
             in_service=in_service,
         ))
         return key
@@ -797,9 +820,12 @@ class _Reader:
         if not holds and values.get("q_mvar") is not None:
             values |= {"q_min_mvar": values["q_mvar"], "q_max_mvar": values["q_mvar"]}
         in_service = bool(values.pop("in_service", elm.active))
+        away = self.node(getattr(elm, "control_bus", None)) if holds else None
+        if away is not None and away.number != node.number:
+            values["regulated_bus"] = away.number
         self.units.append(_Unit(
             GeneratorRecord(
-                key=key, bus=node.number, id=ident, name=elm.name or None,
+                key=key, bus=node.number, id=ident, name=_name(elm, key),
                 in_service=in_service, **values,
             ), holds
         ))
@@ -831,7 +857,7 @@ class _Reader:
             q_low, q_high = _ordered(_limit(limits[0], scale), _limit(limits[1], scale))
             rating = _limit(elm.Snom, scale) or None
             onto = (rating or self.base) / self.base
-            r_machine, x_machine = _given(elm.R1), _given(elm.X1)
+            r_machine, x_machine = _given(elm.R1), _given(elm.X1) or None
             x_machine = None if x_machine is None else x_machine * onto
             keep = set(used)
             if not elm.use_reactive_power_curve:
@@ -876,6 +902,28 @@ class _Reader:
                     "energy, state of charge and efficiencies are in ext",
                     key,
                 )
+        self.settle_costs()
+
+    def settle_costs(self) -> None:
+        """Take the costs out again where no unit has another than VeraGrid gives a new one.
+
+        VeraGrid holds a cost of 1 $/MWh for a unit nobody gave a cost. In a grid where another
+        unit has one, that may be a price like any other, and it stays.
+        """
+        fresh = CostCurveRecord(
+            kind="polynomial", coefficients=[0.0, 1.0, 0.0], startup_usd=0.0, shutdown_usd=0.0
+        )
+        costed = [unit.record for unit in self.units if unit.record.op is not None]
+        if not costed or any(unit.op.cost != fresh for unit in costed if unit.op is not None):
+            return
+        for unit in costed:
+            assert unit.op is not None
+            unit.op.cost = None
+            if unit.op == GeneratorOp():
+                unit.op = None
+        self.say(
+            "Every unit has the cost VeraGrid gives a new one, 1 $/MWh, so the case states no costs"
+        )
 
     def operation(self, elm: Any, scale: float) -> GeneratorOp:
         """What a dispatch reads of a unit. VeraGrid divides the costs of a unit in kW as its
@@ -886,8 +934,8 @@ class _Reader:
             p_max_mw=high,
             ramp_up_mw_per_min=None if elm.ramp_up >= _NO_LIMIT else float(elm.ramp_up) / 60.0,
             ramp_down_mw_per_min=None if elm.ramp_down >= _NO_LIMIT else float(elm.ramp_down) / 60.0,
-            min_up_h=float(elm.min_time_up),
-            min_down_h=float(elm.min_time_down),
+            min_up_h=float(elm.min_time_up) or None,
+            min_down_h=float(elm.min_time_down) or None,
             cost=CostCurveRecord(
                 kind="polynomial",
                 coefficients=[float(elm.Cost2) * scale**2, float(elm.Cost) * scale, float(elm.Cost0)],
@@ -948,7 +996,7 @@ class _Reader:
             ident = self.id_of("load", (node.number,), elm)
             keys.append(load_key(node.number, ident))
             self.document.loads.append(LoadRecord(
-                key=keys[-1], bus=node.number, id=ident, name=elm.name or None,
+                key=keys[-1], bus=node.number, id=ident, name=_name(elm, keys[-1]),
                 p_mw=p_mw, q_mvar=q_mvar,
                 zip=None if fractions == _CONSTANT_POWER else fractions,
                 in_service=bool(elm.active),
