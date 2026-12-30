@@ -305,15 +305,14 @@ async def create_blank(
     request: Request,
     body: BlankSystemRequest | None = None,
 ) -> BlankSystemResponse:
-    # No body; size cap is moot but we still don't want a giant Content-Length
-    # to slip through.
     _enforce_body_size(request)
+    body = body or BlankSystemRequest()
     mgr = _manager(request)
     try:
         payload: Any = await mgr.invoke(
             session_id,
             "create_blank",
-            {"replace": body is not None and body.replace},
+            body.model_dump(),
         )
     except SessionExpiredError as exc:
         raise HTTPException(

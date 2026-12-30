@@ -525,10 +525,14 @@ def load_case(
 
 @mcp.tool()
 @_sized
-def start_blank_system(session_id: str, replace: bool = False) -> Any:
+def start_blank_system(
+    session_id: str, replace: bool = False, freq_hz: float = 60.0, base_mva: float = 100.0
+) -> Any:
     """Start an empty system in the session, to build a case with add_element.
 
     replace puts it in the place of a case that is open, whose unsaved edits are lost.
+    freq_hz is the rated frequency (50 or 60) and base_mva the power every per-unit value
+    of the network is on.
 
     Add the buses first, then what stands on them: a Slack (the reference), PV generators,
     PQ loads, Line for lines and transformers, Shunt, and for a time-domain run the
@@ -536,7 +540,11 @@ def start_blank_system(session_id: str, replace: bool = False) -> Any:
     describe_element gives the parameters of each. export_case writes the case to a file
     any engine reads. Engines: andes.
     """
-    return _api("POST", f"/sessions/{session_id}/blank", {"replace": replace})
+    return _api(
+        "POST",
+        f"/sessions/{session_id}/blank",
+        {"replace": replace, "freq_hz": freq_hz, "base_mva": base_mva},
+    )
 
 
 @mcp.tool()

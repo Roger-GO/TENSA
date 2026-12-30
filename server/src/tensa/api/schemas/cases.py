@@ -57,6 +57,12 @@ class BlankSystemRequest(BaseModel):
             "is a 409."
         ),
     )
+    freq_hz: float = Field(
+        default=60.0, gt=0, le=1000, description="The rated frequency of the system, in Hz."
+    )
+    base_mva: float = Field(
+        default=100.0, gt=0, le=1e6, description="The base power of the system, in MVA."
+    )
 
 
 class BlankSystemResponse(BaseModel):

@@ -577,7 +577,9 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         except OSError:  # one of the two does not exist
             return False
 
-    def create_blank(self, *, replace: bool = False) -> TopologySnapshot:
+    def create_blank(
+        self, *, replace: bool = False, freq_hz: float = 60.0, base_mva: float = 100.0
+    ) -> TopologySnapshot:
         """Create a brand-new empty ``andes.System()`` for this session.
 
         409s if a System is already loaded, unless ``replace`` says to put the new one in
@@ -593,7 +595,7 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         from tensa.engines.keys import KeyBook
         from tensa.engines.language.held import HeldCase
 
-        base = HeldCase(EMPTY_CASE)
+        base = HeldCase(EMPTY_CASE.model_copy(update={"freq_hz": freq_hz, "base_mva": base_mva}))
         self._case_path = None
         self._addfiles = None
         # A blank system has no file, so no identity, and a fresh book.
