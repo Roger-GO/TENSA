@@ -47,6 +47,7 @@ const ENGINES_LIST = {
       home: true,
       available: true,
       unavailable_reason: null,
+      slow_start: false,
       versions: {},
       formats: { read: [], write: [] },
       routines: ['pflow', 'tds', 'eig', 'cpf', 'se'],

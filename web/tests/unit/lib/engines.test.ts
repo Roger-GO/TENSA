@@ -26,6 +26,7 @@ function makeEngine(name: string, routines: string[]): EngineCapabilities {
     home: true,
     available: true,
     unavailable_reason: null,
+    slow_start: false,
     versions: {},
     formats: { read: [], write: [] },
     routines,

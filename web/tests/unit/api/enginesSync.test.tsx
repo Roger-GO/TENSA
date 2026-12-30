@@ -36,6 +36,7 @@ const ENGINES: EngineList = {
       home: true,
       available: true,
       unavailable_reason: null,
+      slow_start: false,
       versions: { andes: '2.0.0' },
       formats: { read: ['raw'], write: ['raw'] },
       routines: ['pflow', 'tds', 'eig', 'cpf', 'se'],

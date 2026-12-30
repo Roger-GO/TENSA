@@ -202,7 +202,7 @@ describe('AnalysisResultsPanel', () => {
     ).toBeDefined();
   });
 
-  it('says the engines agree where every value is within its tolerance, and keeps Show all', () => {
+  it('says in one line that the engines agree, with the numbers a click away', () => {
     const comparison = emptyComparison('veragrid');
     comparison.power_flow = {
       converged_reference: true,
@@ -223,18 +223,42 @@ describe('AnalysisResultsPanel', () => {
     };
     seed(runWith([outcome('andes'), outcome('veragrid')], [comparison]));
     render(<AnalysisResultsPanel />);
-    expect(screen.getByTestId('analysis-difference-none-veragrid')).toHaveTextContent(
-      /within (its|the) tolerance/,
+    expect(screen.getByTestId('analysis-differences')).not.toHaveAttribute('open');
+    expect(screen.getAllByText(/agree/)).toHaveLength(1);
+    expect(screen.getByTestId('analysis-difference-sentence')).toHaveTextContent(
+      'VeraGrid agrees with ANDES within the tolerances.',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
-    expect(screen.queryByTestId('analysis-difference-none-veragrid')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show all' })).toBeNull();
     // The quantity by its label, with its unit in a column.
     const row = screen.getByTestId('analysis-difference-table-veragrid-row-angle_rel|bus:9');
     expect(row).toHaveTextContent('Relative bus angle');
     expect(row).toHaveTextContent('rad');
     expect(row).not.toHaveTextContent('angle_rel');
-    fireEvent.click(screen.getByRole('button', { name: 'Show only outside the tolerances' }));
-    expect(screen.getByTestId('analysis-difference-none-veragrid')).toBeDefined();
+  });
+
+  it('keeps them open where the engines agree and something is in one of them only', () => {
+    const comparison = emptyComparison('veragrid');
+    comparison.power_flow = {
+      converged_reference: true,
+      converged_comparison: true,
+      rows: [
+        {
+          quantity: 'voltage',
+          key: 'bus:9',
+          unit: 'pu',
+          reference: 1,
+          value: 1,
+          diff: 0,
+          within_tolerance: true,
+          tolerance: 0.001,
+        },
+      ],
+      unmatched: { missing_in_comparison: ['bus:4'], missing_in_reference: [] },
+    };
+    seed(runWith([outcome('andes'), outcome('veragrid')], [comparison]));
+    render(<AnalysisResultsPanel />);
+    expect(screen.getByTestId('analysis-differences')).toHaveAttribute('open');
+    expect(screen.getByText('Only ANDES has 1 element.')).toBeInTheDocument();
   });
 
   it('says above the differences what the engines do not model alike', () => {

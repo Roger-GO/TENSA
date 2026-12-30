@@ -28,6 +28,7 @@ function siennaEngines(): EngineList {
     home: true,
     available: true,
     unavailable_reason: null,
+    slow_start: false,
     versions: {},
     formats: { read: ['psse-raw'], write: [] },
     routines: ['matrices', 'pflow', 'eig', 'tds'],

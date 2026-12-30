@@ -21,6 +21,14 @@ function percentText(part: number): string {
   return `${percent < 1e-9 ? percent : percent.toFixed(12).replace(/\.?0+$/, '')} %`;
 }
 
+/** Whether no number, row or answer of the two is apart by more than the solvers' tolerance. */
+export function agree(study: StudyComparison): boolean {
+  return (
+    study.quantities.every((entry) => relativeDifference(entry) <= AGREES_WITHIN) &&
+    study.only.reference.length + study.only.other.length + study.disagreements.length === 0
+  );
+}
+
 export function sentence(study: StudyComparison, other: string, base: string): string {
   const relative = study.quantities.map(relativeDifference);
   const worst = Math.max(0, ...relative);

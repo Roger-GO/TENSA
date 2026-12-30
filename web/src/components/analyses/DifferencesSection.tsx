@@ -1,4 +1,4 @@
-/** Inline differences from the first engine that ran, open by default. */
+/** Inline differences from the first engine that ran, open where there are any. */
 import { useState } from 'react';
 import type { DocumentComparison, AnalysisOutcome, AnalysisRoutine } from '@/api/analysisTypes';
 import type { TableRowDifferenceOut } from '@/api/queries/compare';
@@ -8,10 +8,10 @@ import { engineLabel } from '@/lib/engines';
 import { quantityLabel, unitText } from '@/lib/quantityLabels';
 import {
   differenceSentences,
+  isSettled,
   notComparedLines,
   outsideRows,
   valueRows,
-  verdictOf,
 } from './differences';
 import { cellText } from './tables';
 import { ResultsTds } from './ResultsTds';
@@ -59,22 +59,6 @@ const tableColumns = (base: string, other: string): ColumnConfig<TableRowDiffere
   },
 ];
 
-/** What stands where no row is outside its tolerance, or null where the rows say it. */
-function nothingOutside(comparison: DocumentComparison): string | null {
-  switch (verdictOf(comparison)) {
-    case 'agrees': {
-      const judged = [...valueRows(comparison), ...comparison.series];
-      return judged.some((row) => row.within_tolerance === null)
-        ? 'They agree: every value that has a tolerance is within it.'
-        : 'They agree: every value is within its tolerance.';
-    }
-    case 'no-tolerance':
-      return 'None of these quantities has a tolerance, so none is marked as different.';
-    default:
-      return null;
-  }
-}
-
 const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
 function ComparisonPart({
@@ -89,13 +73,14 @@ function ComparisonPart({
   const [showAll, setShowAll] = useState(false);
   const outside = outsideRows(comparison);
   const other = engineLabel(comparison.engine);
-  const tableRows = showAll ? valueRows(comparison) : outside.table;
-  const seriesRows = showAll ? comparison.series : outside.series;
-  const modeRows = showAll ? comparison.eigenvalues : outside.modes;
   const outsideCount = outside.table.length + outside.series.length + outside.modes.length;
+  // With none outside its tolerance there is nothing to single out.
+  const all = showAll || outsideCount === 0;
+  const tableRows = all ? valueRows(comparison) : outside.table;
+  const seriesRows = all ? comparison.series : outside.series;
+  const modeRows = all ? comparison.eigenvalues : outside.modes;
   const allCount =
     valueRows(comparison).length + comparison.series.length + comparison.eigenvalues.length;
-  const agreement = showAll ? null : nothingOutside(comparison);
   const modelNotes = comparison.model_notes ?? [];
   const unmatched: string[] = [];
   const sides = [
@@ -143,14 +128,6 @@ function ComparisonPart({
             ))}
           </ul>
         </div>
-      ) : null}
-      {agreement !== null ? (
-        <p
-          data-testid={`analysis-difference-none-${comparison.engine}`}
-          className="text-muted-foreground text-xs"
-        >
-          {agreement}
-        </p>
       ) : null}
       {tableRows.length > 0 ? (
         <DataGrid
@@ -309,7 +286,7 @@ function ComparisonPart({
           {error}
         </p>
       ))}
-      {showAll || allCount > outsideCount ? (
+      {outsideCount > 0 && allCount > outsideCount ? (
         <div>
           <Button
             type="button"
@@ -344,21 +321,36 @@ export function DifferencesSection({
   const base = ran[0];
   if (ran.length <= 1 || base === undefined || comparisons.length === 0) return null;
   const baseLabel = engineLabel(base.engine);
+  const sentences = differenceSentences(comparisons, base.engine);
+  // Engines that agree are told in one line, with the numbers a click away. The curves
+  // of a time-domain run are the comparison itself, and stay in view.
+  const settled = routine !== 'tds' && comparisons.every(isSettled);
   return (
-    <details open data-testid="analysis-differences" className="border-border rounded border p-2">
+    <details
+      open={!settled}
+      data-testid="analysis-differences"
+      className="border-border rounded border p-2"
+    >
       <summary className="text-foreground cursor-pointer text-sm font-semibold focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none">
         Differences
+        {settled ? (
+          <span className="ml-2 text-xs font-normal" data-testid="analysis-difference-sentence">
+            {sentences.join(' ')}
+          </span>
+        ) : null}
       </summary>
       <div className="mt-2 flex flex-col gap-3">
-        {differenceSentences(comparisons, base.engine).map((sentence) => (
-          <p
-            key={sentence}
-            className="text-foreground text-xs"
-            data-testid="analysis-difference-sentence"
-          >
-            {sentence}
-          </p>
-        ))}
+        {settled
+          ? null
+          : sentences.map((sentence) => (
+              <p
+                key={sentence}
+                className="text-foreground text-xs"
+                data-testid="analysis-difference-sentence"
+              >
+                {sentence}
+              </p>
+            ))}
         {comparisons.map((comparison) => (
           <ComparisonPart
             key={comparison.engine}

@@ -164,6 +164,36 @@ export function verdictOf(comparison: DocumentComparison): Verdict {
   return (comparison.matrix?.compared_entries ?? 0) > 0 ? 'agrees' : 'nothing-compared';
 }
 
+/**
+ * Whether the sentence that the engines agree is all there is to say of a comparison:
+ * nothing is in one of them only, was left out, or is modelled in two ways.
+ */
+export function isSettled(comparison: DocumentComparison): boolean {
+  const sides = [
+    comparison.power_flow?.unmatched,
+    comparison.opf?.unmatched,
+    comparison.short_circuit?.unmatched,
+    comparison.matrix?.unmatched_rows,
+    comparison.matrix?.unmatched_cols,
+  ];
+  return (
+    verdictOf(comparison) === 'agrees' &&
+    [
+      ...sides.flatMap((side) => [
+        ...(side?.missing_in_comparison ?? []),
+        ...(side?.missing_in_reference ?? []),
+      ]),
+      ...comparison.unmatched_series_reference,
+      ...comparison.unmatched_series_comparison,
+      ...comparison.unmatched_eigenvalues_reference,
+      ...comparison.unmatched_eigenvalues_comparison,
+      ...comparison.errors,
+      ...(comparison.model_notes ?? []),
+      ...notComparedLines(comparison),
+    ].length === 0
+  );
+}
+
 function sentenceOf(comparison: DocumentComparison, verdict: Verdict, base: string): string {
   const label = engineLabel(comparison.engine);
   switch (verdict) {

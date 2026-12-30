@@ -83,6 +83,7 @@ def engine_capabilities(name: str) -> dict[str, Any]:
             "home": True,
             "available": True,
             "unavailable_reason": None,
+            "slow_start": True,
             "versions": sienna_versions(),
             "formats": {"read": ["psse-raw", "psse-dyr", "matpower"], "write": []},
             "routines": ["matrices", "pflow", "eig", "tds", "dispatch", "uc", "sim"],

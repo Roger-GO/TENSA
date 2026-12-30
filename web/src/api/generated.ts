@@ -2851,6 +2851,18 @@ export interface components {
             waiting: string[];
         };
         /**
+         * BlankSystemRequest
+         * @description Request body for ``POST /sessions/{id}/blank``, which can be left out.
+         */
+        BlankSystemRequest: {
+            /**
+             * Replace
+             * @description Put the empty System in the place of the one that is open, as a load of another case does. Its edits that were not saved are lost. When false, an open System is a 409.
+             * @default false
+             */
+            replace: boolean;
+        };
+        /**
          * BlankSystemResponse
          * @description Response body for ``POST /sessions/{id}/blank`` (201).
          *
@@ -5488,6 +5500,12 @@ export interface components {
              * @description Why the engine cannot start a session, or null when it can.
              */
             unavailable_reason: string | null;
+            /**
+             * Slow Start
+             * @description Whether the engine takes minutes and gigabytes of memory to start (Sienna, which starts Julia), so that a client starts it for a run and not ahead of one.
+             * @default false
+             */
+            slow_start: boolean;
             /**
              * Versions
              * @description The versions the engine runs with, by package (``andes`` for the ANDES engine). Empty for an engine that is not available.
@@ -10094,6 +10112,16 @@ export interface components {
              * @description Display unit suffix (``kV``, ``pu``, ``MVA``, ``MWs/MVA``, ``rad``). Rendered inline next to numerical inputs.
              */
             unit?: string | null;
+            /**
+             * Label
+             * @description What the parameter is, for one that is TENSA's own and not ANDES's (``cost_c1`` is the energy cost). Null for an ANDES parameter.
+             */
+            label?: string | null;
+            /**
+             * Group
+             * @description ``operation`` for what a generator costs and how it may move, which the optimal power flow, the unit commitment and the planning studies read. A device without a value for one has none, and an empty text takes a value away.
+             */
+            group?: "operation" | null;
         };
         /**
          * TopologySchema
@@ -10294,6 +10322,12 @@ export interface components {
              */
             startup: number;
             /**
+             * Shutdown
+             * @description The shut-down cost over the horizon, in $.
+             * @default 0
+             */
+            shutdown: number;
+            /**
              * Fixed
              * @description The fixed cost over the horizon, in $.
              */
@@ -10344,6 +10378,12 @@ export interface components {
              * @description The generator's start-up cost over the horizon, in $.
              */
             startup: number;
+            /**
+             * Shutdown
+             * @description The generator's shut-down cost over the horizon, in $.
+             * @default 0
+             */
+            shutdown: number;
             /**
              * Fixed
              * @description The generator's fixed cost over the horizon, in $: the gencost constant term c0 ($/h) per committed period, times the period length in hours.
@@ -11991,7 +12031,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["BlankSystemRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             201: {
@@ -12011,7 +12055,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description A System is already loaded on this session; reload or open a fresh session first. */
+            /** @description A System is already loaded on this session and the request does not say to replace it. */
             409: {
                 headers: {
                     [name: string]: unknown;

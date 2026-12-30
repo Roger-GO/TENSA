@@ -9,7 +9,7 @@ import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
 import { engineLabel } from '@/lib/engines';
 import { midSentence } from '@/lib/midSentence';
 import { unitText } from '@/lib/quantityLabels';
-import { relativeDifference, sentence } from './differenceText';
+import { agree, relativeDifference, sentence } from './differenceText';
 import { StudyPlot } from './StudyPlot';
 import { studyShape, valueText } from './study';
 import { inFormWords } from './wording';
@@ -37,9 +37,12 @@ function EngineDifference({
   comparison: { engine, study },
   base,
   analysis,
+  told,
 }: {
   comparison: StudyEngineComparison;
   base: string;
+  /** Whether the line above has its sentence already. */
+  told: boolean;
   analysis: AnalysisReadiness | null;
 }) {
   const other = engineLabel(engine);
@@ -109,9 +112,11 @@ function EngineDifference({
       data-testid={`study-difference-${engine}`}
       className="flex flex-col gap-2"
     >
-      <p className="text-foreground text-xs" data-testid="study-difference-sentence">
-        {sentence(study, other, base)}
-      </p>
+      {told ? null : (
+        <p className="text-foreground text-xs" data-testid="study-difference-sentence">
+          {sentence(study, other, base)}
+        </p>
+      )}
       {study.quantities.length > 0 ? (
         <DataGrid
           columns={quantityColumns}
@@ -181,10 +186,26 @@ export function StudyDifferences({
   if (base === undefined || answers.length < 2) return null;
   const methods = answers.map(({ engine, answer }) => ({ engine, method: answer.method }));
   const oneMethod = new Set(methods.map(({ method }) => method)).size < 2;
+  // Engines that agree are told in one line, with the numbers a click away; curves laid
+  // over each other stay in view.
+  const settled = comparisons.length > 0 && comparisons.every(({ study }) => agree(study));
   return (
-    <details open data-testid="study-differences" className="border-border rounded border p-2">
+    <details
+      open={!settled || curves.length > 0}
+      data-testid="study-differences"
+      className="border-border rounded border p-2"
+    >
       <summary className="text-foreground cursor-pointer text-sm font-semibold focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none">
         Differences
+        {settled ? (
+          <span className="ml-2 text-xs font-normal" data-testid="study-difference-sentence">
+            {comparisons
+              .map(({ engine, study }) =>
+                sentence(study, engineLabel(engine), engineLabel(base.engine)),
+              )
+              .join(' ')}
+          </span>
+        ) : null}
       </summary>
       <div className="mt-2 flex flex-col gap-3">
         {comparisons.map((comparison) => (
@@ -193,6 +214,7 @@ export function StudyDifferences({
             comparison={comparison}
             base={engineLabel(base.engine)}
             analysis={analysis}
+            told={settled}
           />
         ))}
         {oneMethod ? null : (

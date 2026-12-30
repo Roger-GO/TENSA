@@ -299,17 +299,27 @@ export function installCommandIn(reason: string): string | null {
   return /pip install (?:"[^"]+"|'[^']+'|[^\s).,;]+)/.exec(reason)?.[0] ?? null;
 }
 
-/** The engines an analysis starts on: the ones chosen last, or the open session's. */
+/**
+ * The engines an analysis starts on: the ones chosen last, the open session's, or one
+ * that has been started, and one that is slow to start (`slow`) only where no other has
+ * the analysis.
+ */
 export function startingEngines(
   engines: readonly AnalysisEngine[],
   remembered: readonly string[] | undefined,
   sessionEngine: string | null,
+  started: readonly string[] = [],
+  slow: readonly string[] = [],
 ): string[] {
   const available = engines.filter((entry) => entry.available).map((entry) => entry.engine);
   const kept = (remembered ?? []).filter((engine) => available.includes(engine));
   if (remembered !== undefined && (kept.length > 0 || remembered.length === 0)) return kept;
   if (sessionEngine !== null && available.includes(sessionEngine)) return [sessionEngine];
-  return available.slice(0, 1);
+  const next =
+    available.find((engine) => started.includes(engine)) ??
+    available.find((engine) => !slow.includes(engine)) ??
+    available[0];
+  return next === undefined ? [] : [next];
 }
 
 /** The analyses under their groups, in the server's order, that hold every word typed. */

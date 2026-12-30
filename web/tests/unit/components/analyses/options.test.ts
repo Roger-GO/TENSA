@@ -122,6 +122,20 @@ describe('startingEngines', () => {
     expect(startingEngines(CONTINGENCY.engines, undefined, 'andes')).toEqual(['sienna']);
   });
 
+  it('takes one that has been started, and a slow one only where there is no other', () => {
+    const both = ['sienna', 'pandapower', 'veragrid'].map((engine) => engineOf(engine));
+    expect(startingEngines(both, undefined, 'andes', [], ['sienna'])).toEqual(['pandapower']);
+    expect(startingEngines(both, undefined, 'andes', ['veragrid'], ['sienna'])).toEqual([
+      'veragrid',
+    ]);
+    expect(startingEngines(both, undefined, 'andes', ['sienna'], ['sienna'])).toEqual(['sienna']);
+    expect(startingEngines(both, undefined, 'sienna', [], ['sienna'])).toEqual(['sienna']);
+    expect(startingEngines(both.slice(0, 1), undefined, 'andes', [], ['sienna'])).toEqual([
+      'sienna',
+    ]);
+    expect(startingEngines([], undefined, 'andes')).toEqual([]);
+  });
+
   it('keeps the last choice, without what is no longer installed, and an empty one', () => {
     expect(startingEngines(PFLOW.engines, ['pandapower', 'veragrid'], 'andes')).toEqual([
       'pandapower',

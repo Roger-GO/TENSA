@@ -19,6 +19,7 @@ import {
   locateZoom,
   middleOfDiagram,
   withinPane,
+  revealAdded,
 } from '@/components/sld/zoom';
 
 describe('isTooSmallToRead', () => {
@@ -251,5 +252,36 @@ describe('withinPane', () => {
 
   it('takes nothing as in view of a pane that has no size yet', () => {
     expect(withinPane([{ x: 0, y: 0 }], { left: 0, right: 0, top: 0, bottom: 0 })).toBe(false);
+  });
+});
+
+describe('what is added out of view', () => {
+  const pane = { left: 100, right: 900, top: 50, bottom: 650 };
+  const small = { width: 600, height: 400 };
+  const large = { width: 9000, height: 6000 };
+
+  it('leaves the view where it is for what stands in it, at its very edge as well', () => {
+    expect(revealAdded([{ x: 101, y: 51 }], pane, small, 1)).toBeNull();
+  });
+
+  it('fits a diagram that can then be read', () => {
+    expect(revealAdded([{ x: 901, y: 300 }], pane, small, 1)).toBe('fit');
+    // One end of a line is enough.
+    const ends = [
+      { x: 400, y: 300 },
+      { x: 400, y: 651 },
+    ];
+    expect(revealAdded(ends, pane, small, 1)).toBe('fit');
+  });
+
+  it('goes to the element in a diagram too large to be read whole, unless it is shown so', () => {
+    expect(revealAdded([{ x: 2000, y: 300 }], pane, large, 1)).toBe('centre');
+    expect(revealAdded([{ x: 2000, y: 300 }], pane, large, 0.01)).toBe('fit');
+  });
+
+  it('does nothing in a pane that is not on screen', () => {
+    expect(
+      revealAdded([{ x: 5, y: 5 }], { left: 0, right: 0, top: 0, bottom: 0 }, small, 1),
+    ).toBeNull();
   });
 });

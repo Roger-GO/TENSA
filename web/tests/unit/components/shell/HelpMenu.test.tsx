@@ -40,6 +40,7 @@ const ANDES_ENTRY = {
   name: 'andes',
   available: true,
   unavailable_reason: null,
+  slow_start: false,
   versions: { andes: '2.0.0' },
   formats: { read: [], write: [] },
   routines: ['pflow', 'tds', 'eig', 'cpf', 'se'],
@@ -51,6 +52,7 @@ const SIENNA_VERSIONED = {
   name: 'sienna',
   available: true,
   unavailable_reason: null,
+  slow_start: false,
   versions: {
     julia: '1.11.3',
     PowerSystems: '5.12.5',

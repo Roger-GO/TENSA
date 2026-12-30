@@ -68,6 +68,7 @@ function makeEngineWriting(name: string, write: string[]): EngineCapabilities {
     home: true,
     available: true,
     unavailable_reason: null,
+    slow_start: false,
     versions: {},
     formats: { read: [], write },
     routines: [],

@@ -50,9 +50,15 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
   const engineList = useSessionStore((s) => s.engines);
   const remembered = useAnalysesStore((s) => s.engines[routine]);
   const setEngines = useAnalysesStore((s) => s.setEngines);
+  const answered = useAnalysesStore((s) => s.answered.engines);
+  const slow = useMemo(
+    () =>
+      (engineList?.engines ?? []).filter((entry) => entry.slow_start).map((entry) => entry.name),
+    [engineList],
+  );
   const chosen = useMemo(
-    () => startingEngines(analysis.engines, remembered, sessionEngine),
-    [analysis.engines, remembered, sessionEngine],
+    () => startingEngines(analysis.engines, remembered, sessionEngine, answered, slow),
+    [analysis.engines, remembered, sessionEngine, answered, slow],
   );
   const live = runsLive(
     routine,
@@ -64,8 +70,11 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
     : undefined;
 
   const running = useAnalysesStore((s) => s.activity[routine]?.state === 'running');
-  const answered = useAnalysesStore((s) => s.answered.engines);
-  const cold = chosen.filter((engine) => !answered.includes(engine));
+  // One that is slow to start is started ahead of a run only for a user who chose it.
+  const cold = chosen.filter(
+    (engine) =>
+      !answered.includes(engine) && (!slow.includes(engine) || remembered?.includes(engine)),
+  );
   // A run in the open session needs no other worker, and a run that goes has started its own.
   useStartEngines(
     live !== undefined || running || analysis.missing.length > 0 || cold.length === 0 ? null : cold,

@@ -273,8 +273,33 @@ describe('several engines', () => {
     );
     const overlay = within(screen.getByTestId('study-difference-curves-voltage'));
     expect(screen.queryByTestId('study-methods')).toBeNull();
+    expect(screen.getByTestId('study-differences')).toHaveAttribute('open');
     expect(overlay.getByText('ANDES: bus:1|')).toBeInTheDocument();
     expect(overlay.getByText('VeraGrid: bus:1|6 4')).toBeInTheDocument();
+  });
+
+  it('says it in one line, closed, where there are no curves to lay over each other', () => {
+    const near = { ...study.quantities[1]!, largest: 1e-6, scale: 1 };
+    show(
+      CONTINGENCY,
+      [outcome('sienna', contingency(120)), outcome('pandapower', contingency(120))],
+      [
+        {
+          engine: 'pandapower',
+          study: {
+            ...study,
+            quantities: [near],
+            only: { reference: [], other: [] },
+            disagreements: [],
+          },
+        },
+      ],
+    );
+    expect(screen.getByTestId('study-differences')).not.toHaveAttribute('open');
+    expect(screen.getAllByTestId('study-difference-sentence')).toHaveLength(1);
+    expect(screen.getByTestId('study-difference-sentence')).toHaveTextContent(
+      'pandapower agrees with Sienna',
+    );
   });
 
   it('says how each engine worked it out where they did it in two ways', () => {

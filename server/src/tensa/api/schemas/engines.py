@@ -43,6 +43,13 @@ class EngineCapabilities(BaseModel):
         ...,
         description="Why the engine cannot start a session, or null when it can.",
     )
+    slow_start: bool = Field(
+        default=False,
+        description=(
+            "Whether the engine takes minutes and gigabytes of memory to start (Sienna, "
+            "which starts Julia), so that a client starts it for a run and not ahead of one."
+        ),
+    )
     versions: dict[str, str] = Field(
         ...,
         description=(
