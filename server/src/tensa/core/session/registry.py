@@ -10,7 +10,7 @@ import logging
 import os
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -25,6 +25,7 @@ from tensa.core.session_dirs import SESSIONS_DIRNAME, remove_tree, sweep_stale_s
 from tensa.core.worker import worker_main
 from tensa.core.worker_spawn import attach_kill_on_close_job, worker_spawn_env
 from tensa.engines import DEFAULT_ENGINE, engine_unavailable_reason, is_engine
+from tensa.engines.ops import READS
 
 log = logging.getLogger("tensa.session")
 
@@ -32,6 +33,40 @@ log = logging.getLogger("tensa.session")
 # reaping but more wakeups; larger = laggier reaping. 5 s is a fine balance for
 # a default 180 s idle timeout.
 IDLE_REAP_TICK = 5.0
+
+
+#: How long a request waits for the reads before it.
+READ_WAIT_SECONDS = 30.0
+
+
+def _take(sess: _Session) -> bool:
+    """Take the session, once the reads that hold it have been answered.
+
+    The page reads the case in several requests of its own whenever it changes, and what
+    the user or a script asks for meanwhile is not in conflict with them. False at once
+    when something else holds the session, and after ``READ_WAIT_SECONDS``.
+    """
+    asked = time.monotonic()
+    while not sess.lock.acquire(timeout=0.05):
+        waited = time.monotonic() - asked
+        # A request that has only just taken the session has not said yet what it is; a
+        # stream, which holds it for the whole of a run, never does.
+        if waited >= (0.5 if sess.answering is None else READ_WAIT_SECONDS):
+            return False
+        if sess.answering is not None and sess.answering not in READS:
+            return False
+    return True
+
+
+@contextlib.asynccontextmanager
+async def _held(sess: _Session) -> AsyncIterator[None]:
+    """The session's lock, on the event loop, which goes on with the rest while it waits."""
+    while not sess.lock.acquire(blocking=False):
+        await asyncio.sleep(0.02)
+    try:
+        yield
+    finally:
+        sess.lock.release()
 
 
 def _current_inflight_job(sess: _Session) -> JobRecord | None:
@@ -409,8 +444,8 @@ class RegistryMixin(JobsMixin):
         """Send an op to the session's worker and await the response.
 
         At most one in-flight invocation per session at a time (per-session
-        ``RLock``). The gate is now *non-blocking*: a second concurrent
-        request fails fast rather than queueing behind the in-flight op.
+        ``RLock``). A second concurrent request waits for a read (``READS`` of
+        ``engines/ops.py``) and fails fast behind any other op.
         Raises:
 
         - ``SessionExpiredError`` if the session was reaped or never existed, or
@@ -419,7 +454,7 @@ class RegistryMixin(JobsMixin):
           (Unit 18). Skip this check by passing ``bypass_sweep_gate=True``
           — only the sweep's own background-task path uses this escape.
         - ``SessionBusyError`` if another operation already holds the session
-          ``RLock`` (the non-blocking try-acquire failed). The routes layer
+          ``RLock`` and is no read, or a read that does not end. The routes layer
           maps this to 409. ``bypass_session_gate=True`` skips this fail-fast
           gate and acquires with a blocking wait instead (re-entrant on the
           same thread); it is reserved for future internal callers and is
@@ -444,14 +479,15 @@ class RegistryMixin(JobsMixin):
             # Non-blocking session gate (KTD-2a/2b). The RLock is acquired and
             # released on this executor thread (never the event loop), so it
             # provides true mutual exclusion between distinct concurrent
-            # invocations. A second request whose op is already in flight fails
-            # fast with SessionBusyError instead of blocking the executor.
+            # invocations. A second request waits for a read that is in flight (see
+            # ``_take``) and fails fast with SessionBusyError during anything else.
             # bypass_session_gate (see the docstring) takes a blocking acquire.
             if bypass_session_gate:
                 sess.lock.acquire()
-            elif not sess.lock.acquire(blocking=False):
+            elif not _take(sess):
                 raise SessionBusyError(current_job=_current_inflight_job(sess))
             sess.requests_in_flight += 1
+            sess.answering = op
             try:
                 sess.seq += 1
                 sess.last_active = time.monotonic()
@@ -483,6 +519,7 @@ class RegistryMixin(JobsMixin):
                 sess.requests_in_flight -= 1
                 sess.last_active = time.monotonic()
                 self._stamp_home_activity(sess)
+                sess.answering = None
                 sess.lock.release()
 
         if timeout is not None:
@@ -530,7 +567,7 @@ class RegistryMixin(JobsMixin):
         # Send the request from the executor (Pipe.send is sync); then loop
         # on Pipe.recv (also sync) on the executor for each frame, dispatching
         # callbacks back on the running loop.
-        with sess.lock:
+        async with _held(sess):
             sess.seq += 1
             sess.last_active = time.monotonic()
             self._stamp_home_activity(sess)

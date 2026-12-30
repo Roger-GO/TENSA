@@ -32,6 +32,8 @@ class _Session:
     # The home session that owns this worker, or None for a home session.
     home_id: str | None = None
     lock: threading.RLock = field(default_factory=threading.RLock)
+    # The op the worker is answering, for whoever finds the lock taken (``invoke``).
+    answering: str | None = None
     seq: int = 0
     last_active: float = field(default_factory=time.monotonic)
     # How many requests are waiting for the worker's reply. The idle reaper leaves

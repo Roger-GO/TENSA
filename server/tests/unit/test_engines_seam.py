@@ -510,3 +510,9 @@ def test_create_session_request_body_shapes() -> None:
         CreateSessionRequest.model_validate({"engine": "x"})
     with pytest.raises(ValidationError):
         CreateSessionRequest.model_validate({"session_id": "x"})
+
+
+def test_every_read_is_an_op_of_some_engine() -> None:
+    from tensa.engines.ops import READS
+
+    assert set().union(*ENGINE_OPS.values()) >= READS

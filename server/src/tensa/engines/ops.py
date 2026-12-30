@@ -14,6 +14,36 @@ DEFAULT_ENGINE: Final = "andes"
 ENGINE_NAMES: tuple[str, ...] = ("andes", "sienna", "pandapower", "veragrid")
 HOME_ENGINES: tuple[str, ...] = ("andes", "sienna")
 
+#: Ops that read the case and leave it as it is. A request that comes while one of them is
+#: answered waits for it, where one that comes during a run is told the session is busy.
+READS: Final = frozenset(
+    {
+        "topology",
+        "list_keys",
+        "operating_point",
+        "fidelity",
+        "list_disturbances",
+        "in_service_at",
+        "setpoint_target",
+        "alterable_params",
+        "supported_models",
+        "model_doc",
+        "list_dae_variables",
+        "list_tds_controllers",
+        "clone_diff",
+        "list_pmus",
+        "list_timeseries",
+        "list_snapshots",
+        "compute_connectivity",
+        "bus_admittance_matrix",
+        "network_matrix",
+        "eig_participation",
+        "eig_state_matrix",
+        "case_document",
+        "export_exchange",
+    }
+)
+
 ENGINE_OPS: dict[str, frozenset[str]] = {
     "andes": frozenset(
         {
