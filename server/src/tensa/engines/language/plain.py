@@ -38,6 +38,14 @@ _UNIT_GROUPS = frozenset(
 _NO_RECORD_GROUPS = frozenset(
     {"Motor", "ACShort", "Interface", "StaticACDC", "DCTopology", "DCLink"}
 )
+#: How the note on what the branches have to ground begins. An engine that takes it from the
+#: records takes the note out.
+BRANCH_SHUNTS_LEFT_OUT = (
+    "these branches have a conductance to ground (g, g1, g2) or unequal ends (b1, b2), "
+    "which are left out"
+)
+#: How the note on the switched shunts begins, for an engine that has their steps.
+SWITCHED_SHUNT_FIXED = "a switched shunt (ShuntSw) is a fixed one here"
 _SWITCHED_SHUNTS = ("ShuntTD", "ShuntSw")
 
 
@@ -165,7 +173,7 @@ def plain_document(
     if switched:
         held = "at the blocks the power flow left in" if blocks else "at its fixed part (g and b)"
         notes.append(
-            f"a switched shunt (ShuntSw) is a fixed one here, {held}, and its blocks and its "
+            f"{SWITCHED_SHUNT_FIXED}, {held}, and its blocks and its "
             "voltage control are left out: " + ", ".join(switched)
         )
 
@@ -175,10 +183,7 @@ def plain_document(
         _with_end_shunts(transformer, 1.0, None, None, beyond) for transformer in document.transformers
     ]
     if beyond:
-        notes.append(
-            "these branches have a conductance to ground (g, g1, g2) or unequal ends (b1, b2), "
-            "which are left out: " + ", ".join(beyond)
-        )
+        notes.append(f"{BRANCH_SHUNTS_LEFT_OUT}: " + ", ".join(beyond))
     if unused:
         notes.append(
             "these dynamic models are out of service (u = 0), or work for one that is, and are "
@@ -256,11 +261,17 @@ def _with_end_shunts[Branch: (LineRecord, TransformerRecord)](
             vn.get(record.from_bus),
         )
         factor = 1.0 / own
-    return record.model_copy(update={"b_pu": (record.b_pu or 0.0) + 2.0 * more["b1"] * factor})
+    # They are in the charging now, so they are not stated a second time.
+    rest = {name: value for name, value in record.more.items() if name not in ("b1", "b2")}
+    return record.model_copy(
+        update={"b_pu": (record.b_pu or 0.0) + 2.0 * more["b1"] * factor, "more": rest}
+    )
 
 
 def _as_number(value: Any) -> float | None:
     return float(value) if isinstance(value, int | float) else None
 
 
-__all__ = ["idle_devices", "plain_document", "unit_of"]
+__all__ = [
+    "BRANCH_SHUNTS_LEFT_OUT", "SWITCHED_SHUNT_FIXED", "idle_devices", "plain_document", "unit_of",
+]

@@ -42,8 +42,7 @@ _INFINITE = 1.0e9
 def attach_rms(grid: Any, load_model: str) -> list[str]:
     """Attach every RMS model VeraGrid needs and return what was changed.
 
-    A generator with equal reactive limits is imported as fixed-Q, so voltage
-    control is restored explicitly. Buses without models are initialised before
+    Buses without models are initialised before
     the branch, load and shunt templates are attached; omitting any of these
     steps can produce plausible but incorrect dynamics without an exception.
     """
@@ -66,8 +65,6 @@ def attach_rms(grid: Any, load_model: str) -> list[str]:
     from VeraGridEngine.Utils.Symbolic.templates_common_functions import set_rms_model
 
     factory = grid.var_factory
-    for generator in grid.get_generators():
-        generator.is_controlled = True
     for bus in grid.buses:
         if bus.rms_model.empty():
             initialize_bus_rms(bus, factory)
@@ -91,7 +88,6 @@ def attach_rms(grid: Any, load_model: str) -> list[str]:
 
     model_name = "ConstantImpedance" if load_model == "impedance" else "ConstantPower"
     return [
-        "Generator voltage control was restored after the PSS/E import.",
         f"Loads use VeraGrid's {model_name} RMS model.",
     ]
 

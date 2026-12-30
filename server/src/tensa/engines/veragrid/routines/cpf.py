@@ -38,7 +38,7 @@ def _logger_errors(logger: Any) -> list[str]:
     return [text for text in answer if text]
 
 
-def _base_injections(grid: Any, keys: KeyMap, result: Any) -> Any:
+def _base_injections(grid: Any, result: Any) -> Any:
     """The solved generation minus load at every bus, in MW and MVAr.
 
     Branch flows include the slack's solved output, unlike the scheduled generator data.
@@ -50,7 +50,7 @@ def _base_injections(grid: Any, keys: KeyMap, result: Any) -> Any:
         injections[place[id(branch.bus_from)]] += complex(result.Sf[i])
         injections[place[id(branch.bus_to)]] += complex(result.St[i])
     voltage = np.asarray(result.voltage)
-    for shunt in keys.shunts.values():
+    for shunt in grid.get_shunts():
         if shunt.active:
             i = place[id(shunt.bus)]
             injections[i] += abs(complex(voltage[i])) ** 2 * complex(
@@ -159,7 +159,7 @@ def _trace(grid: Any, keys: KeyMap, base: Any, reference_buses: set[int], direct
         ContinuationPowerFlowOptions,
     )
 
-    start = _base_injections(grid, keys, base) / float(grid.Sbase)
+    start = _base_injections(grid, base) / float(grid.Sbase)
     driver = ContinuationPowerFlowDriver(
         grid=grid,
         options=ContinuationPowerFlowOptions(
@@ -271,10 +271,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
 
     _exchange, document, _held_grid, _held_keys = state.require()
     grid, keys = state.fresh_grid()
-    controlled = {bus.number for bus in document.buses if bus.type in ("pv", "ref")}
     reference = {bus.number for bus in document.buses if bus.type == "ref"}
-    for unit in keys.generators.values():
-        unit.is_controlled = int(str(unit.bus.code)) in controlled
     holders = {key for key, unit in keys.generators.items() if unit.is_controlled}
     direction = str(options["direction"])
     enforce = bool(options["enforce_q_limits"])
