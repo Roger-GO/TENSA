@@ -388,7 +388,7 @@ def _drawn(net: Any, bus: int) -> float:
         current += factor * (power / at).conjugate() / 3.0
     behind, earth = net[_MACHINES].get(bus, (0.0j, 0.0j))
     given_up = behind.real * abs(negative) ** 2 + earth.real * abs(zero) ** 2
-    return 3.0 * (positive * current.conjugate()).real - given_up
+    return float(3.0 * (positive * current.conjugate()).real - given_up)
 
 
 def solve_three_phase(net: Any, options: dict[str, Any]) -> str | None:

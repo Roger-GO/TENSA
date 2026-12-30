@@ -314,8 +314,8 @@ export function CaseNav({ className }: CaseNavProps) {
             <>
               <p>
                 No case loaded. Pick a file from <span className="font-medium">Saved cases</span>{' '}
-                below, drop a case file anywhere in this window, start a blank system with a
-                component from the{' '}
+                below, drop a case file anywhere in this window, start a system of your own with{' '}
+                <span className="font-medium">New system</span> or a component from the{' '}
                 <button
                   type="button"
                   onClick={() => showLeftSidebarTab('components')}

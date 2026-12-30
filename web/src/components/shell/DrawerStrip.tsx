@@ -18,6 +18,8 @@ interface DrawerStripProps {
   onTabClick?: (tab: string) => void;
   testIdPrefix: string;
   ariaLabel: string;
+  /** Gives the bar the whole window. A bar that has it already leaves this out. */
+  onMaximize?: () => void;
 }
 
 /** Which ends of a scrolling row have more behind them. A pixel is what rounding can leave. */
@@ -87,6 +89,7 @@ export function DrawerStrip({
   onTabClick,
   testIdPrefix,
   ariaLabel,
+  onMaximize,
 }: DrawerStripProps) {
   const collapseLabel = collapsed ? `Open the ${name} bar` : `Collapse the ${name} bar to its tabs`;
   const listRef = useRef<HTMLDivElement>(null);
@@ -179,6 +182,33 @@ export function DrawerStrip({
           />
         </>
       ) : null}
+      {onMaximize === undefined ? null : (
+        <button
+          type="button"
+          data-testid={`${testIdPrefix}-maximize`}
+          aria-label={`Give the ${name} bar the whole window`}
+          title={`Give the ${name} bar the whole window`}
+          onClick={onMaximize}
+          className={cn(
+            'border-l-border inline-flex w-8 shrink-0 items-center justify-center border-l',
+            'text-muted-foreground hover:text-foreground hover:bg-muted/60',
+            'focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none',
+          )}
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="h-3.5 w-3.5"
+          >
+            <path d="M3 9V3h6M21 9V3h-6M3 15v6h6M21 15v6h-6" />
+          </svg>
+        </button>
+      )}
       <button
         type="button"
         data-testid={`${testIdPrefix}-collapse`}

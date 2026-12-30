@@ -106,6 +106,7 @@ export function ResultsDrawer({ className, alwaysOpen = false }: ResultsDrawerPr
   const activeTab = useLayoutStore((s) => s.activeResultsTab);
   const setActiveTab = useLayoutStore((s) => s.setActiveResultsTab);
   const setCollapsed = useLayoutStore((s) => s.setResultsCollapsed);
+  const setResultsViewActive = useLayoutStore((s) => s.setResultsViewActive);
   const showResultsTab = useLayoutStore((s) => s.showResultsTab);
 
   const select = (next: string) => {
@@ -128,6 +129,7 @@ export function ResultsDrawer({ className, alwaysOpen = false }: ResultsDrawerPr
         testIdPrefix="results-drawer"
         collapsed={collapsed}
         onToggle={() => setCollapsed(!storedCollapsed)}
+        onMaximize={alwaysOpen ? undefined : () => setResultsViewActive(true)}
         onTabClick={() => {
           if (storedCollapsed && !alwaysOpen) setCollapsed(false);
         }}

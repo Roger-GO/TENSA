@@ -131,6 +131,9 @@ export interface AnalysesState {
   setRoutine: (routine: AnalysisRoutine) => void;
   /** Open the Analysis tab, on `routine` when one is named. */
   openSetup: (routine?: AnalysisRoutine) => void;
+  /** Whether the list of analyses is open over the setup, which another tab does not change. */
+  listOpen: boolean;
+  setListOpen: (open: boolean) => void;
   /** The engines last chosen for an analysis, which the tab starts from. */
   engines: Partial<Record<AnalysisRoutine, string[]>>;
   setEngines: (routine: AnalysisRoutine, engines: string[]) => void;
@@ -181,6 +184,8 @@ export const useAnalysesStore = create<AnalysesState>((set, get) => ({
     if (routine !== undefined) set({ routine });
     useLayoutStore.getState().showRightSidebarTab('analysis');
   },
+  listOpen: true,
+  setListOpen: (listOpen) => set({ listOpen }),
   engines: {},
   setEngines: (routine, engines) => set((s) => ({ engines: { ...s.engines, [routine]: engines } })),
   forms: {},

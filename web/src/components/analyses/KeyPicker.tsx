@@ -113,42 +113,6 @@ export function KeyPicker({
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
     >
-      {value.length > 0 ? (
-        <ul aria-label={`Picked for ${label}`} className="flex flex-wrap gap-1">
-          {value.slice(0, CHIPS).map((key) => (
-            <li
-              key={key}
-              className="border-border bg-muted/40 flex max-w-full items-center gap-1 rounded border pl-1.5 text-xs"
-            >
-              <span className="truncate font-mono" title={elements.get(key)?.name}>
-                {key}
-              </span>
-              <button
-                type="button"
-                aria-label={`Remove ${key}`}
-                onClick={() => onChange(value.filter((entry) => entry !== key))}
-                className="text-muted-foreground hover:text-danger rounded px-1 focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none"
-              >
-                <span aria-hidden="true">×</span>
-              </button>
-            </li>
-          ))}
-          {value.length > CHIPS ? (
-            <li className="text-muted-foreground text-xs">and {value.length - CHIPS} more</li>
-          ) : null}
-          {value.length > 1 ? (
-            <li>
-              <button
-                type="button"
-                onClick={() => onChange([])}
-                className="text-muted-foreground hover:text-foreground rounded text-xs underline focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none"
-              >
-                Clear
-              </button>
-            </li>
-          ) : null}
-        </ul>
-      ) : null}
       <Input
         id={id}
         value={text}
@@ -228,6 +192,43 @@ export function KeyPicker({
         >
           Add all {found.length} that match
         </Button>
+      ) : null}
+      {/* Under the list: over it, each pick would push the next one from the pointer. */}
+      {value.length > 0 ? (
+        <ul aria-label={`Picked for ${label}`} className="flex flex-wrap gap-1">
+          {value.slice(0, CHIPS).map((key) => (
+            <li
+              key={key}
+              className="border-border bg-muted/40 flex max-w-full items-center gap-1 rounded border pl-1.5 text-xs"
+            >
+              <span className="truncate font-mono" title={elements.get(key)?.name}>
+                {key}
+              </span>
+              <button
+                type="button"
+                aria-label={`Remove ${key}`}
+                onClick={() => onChange(value.filter((entry) => entry !== key))}
+                className="text-muted-foreground hover:text-danger rounded px-1 focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none"
+              >
+                <span aria-hidden="true">×</span>
+              </button>
+            </li>
+          ))}
+          {value.length > CHIPS ? (
+            <li className="text-muted-foreground text-xs">and {value.length - CHIPS} more</li>
+          ) : null}
+          {value.length > 1 ? (
+            <li>
+              <button
+                type="button"
+                onClick={() => onChange([])}
+                className="text-muted-foreground hover:text-foreground rounded text-xs underline focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none"
+              >
+                Clear
+              </button>
+            </li>
+          ) : null}
+        </ul>
       ) : null}
     </div>
   );

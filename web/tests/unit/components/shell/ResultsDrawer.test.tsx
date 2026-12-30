@@ -63,6 +63,16 @@ afterEach(() => {
 });
 
 describe('Results bar', () => {
+  it('takes the whole window from its own strip, and offers it no more once it has it', async () => {
+    const { rerender } = render(<ResultsDrawer />, { wrapper });
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Give the Results bar the whole window' }),
+    );
+    expect(useLayoutStore.getState().resultsViewActive).toBe(true);
+    rerender(<ResultsDrawer alwaysOpen />);
+    expect(screen.queryByTestId('results-drawer-maximize')).toBeNull();
+  });
+
   it('starts with its name and all nine tabs', () => {
     render(<ResultsDrawer />, { wrapper });
     expect(screen.getByTestId('results-drawer-name')).toHaveTextContent('Results');

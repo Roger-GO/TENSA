@@ -2,7 +2,6 @@
  * The Analysis tab: every analysis, whether the case is ready for it, and the
  * setup of the picked one. This is the one place an analysis is run from.
  */
-import { useState } from 'react';
 import type { AnalysisRoutine } from '@/api/analysisTypes';
 import { useAnalyses } from '@/api/queries';
 import { Button } from '@/components/ui/button';
@@ -32,7 +31,8 @@ export function AnalysisPanel() {
     return run?.state === 'starting' || run?.state === 'streaming';
   });
   const picked = useAnalysesStore((s) => s.routine);
-  const [listOpen, setListOpen] = useState(true);
+  const listOpen = useAnalysesStore((s) => s.listOpen);
+  const setListOpen = useAnalysesStore((s) => s.setListOpen);
   const caseOpen = selection !== null && hasTopology;
   const list = useAnalyses(
     caseOpen && !busy,
@@ -84,7 +84,7 @@ export function AnalysisPanel() {
             size="sm"
             className="h-6 px-2"
             aria-expanded={listOpen}
-            onClick={() => setListOpen((open) => !open)}
+            onClick={() => setListOpen(!listOpen)}
           >
             {listOpen ? 'Hide list' : 'Show list'}
           </Button>

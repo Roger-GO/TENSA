@@ -114,7 +114,7 @@ describe('<CaseNav />', () => {
 
     const hint = screen.getByTestId('case-nav-empty');
     expect(hint).toHaveTextContent(
-      'No case loaded. Pick a file from Saved cases below, drop a case file anywhere in this window, start a blank system with a component from the Components tab, or look through the example cases.',
+      'No case loaded. Pick a file from Saved cases below, drop a case file anywhere in this window, start a system of your own with New system or a component from the Components tab, or look through the example cases.',
     );
     await user.click(within(hint).getByRole('button', { name: 'Components tab' }));
     expect(useLayoutStore.getState().leftSidebarTab).toBe('components');

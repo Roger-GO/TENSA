@@ -275,7 +275,7 @@ function CanvasSlot() {
           title="No case loaded"
           description={
             dropError ??
-            'Pick a case file in the Project tab of the left sidebar, drop one anywhere in this window, or click or drag a component from its Components tab to start a blank system.'
+            'Pick a case file in the Project tab of the left sidebar or drop one anywhere in this window. To build a system, press New system in the Project tab, or click or drag a component from the Components tab.'
           }
           action={{ label: 'Browse example cases', onClick: openExampleCases }}
           emptyStateKey="app-shell-no-case"
