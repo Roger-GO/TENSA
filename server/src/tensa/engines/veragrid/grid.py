@@ -1,17 +1,16 @@
-"""Build a VeraGrid grid from an exchange and name its devices by TENSA key."""
+"""The VeraGrid grid of an exchange, with its devices by TENSA key and its dynamic models."""
 
 from __future__ import annotations
 
-import math
 import re
 from pathlib import Path
 from typing import Any
 
 from tensa.core.errors import AndesAppError
-from tensa.engines.case_doc import CaseDocument, system_base, validate_case_document
-from tensa.engines.doc_raw import RAW_CHARGING, charging_shunts, on_system_base
+from tensa.engines.case_doc import DYNAMICS_NOTE, CaseDocument, validate_case_document
 from tensa.engines.file_numbers import numbered_for_files
-from tensa.engines.keys import bus_key, generator_key, load_key, shunt_key
+from tensa.engines.language.plain import BRANCH_SHUNTS_LEFT_OUT, SWITCHED_SHUNT_FIXED
+from tensa.engines.veragrid.build import NO_FREQUENCY, GridBuilder
 from tensa.engines.veragrid.keymap import KeyMap
 
 
@@ -96,315 +95,137 @@ def _units_left_out(logger: Any, dyr: str | None) -> dict[tuple[int, str], tuple
     return left
 
 
-def _number(code: object) -> int:
-    """The integer bus number held by a VeraGrid bus code."""
-    try:
-        return int(str(code).strip())
-    except ValueError as exc:
-        raise AndesAppError(f"VeraGrid returned a non-numeric bus code {code!r}") from exc
+def _attach_dynamics(document: CaseDocument, grid: Any, keys: KeyMap, dyr: str) -> list[str]:
+    """Give the units the dynamic models of a ``.dyr`` file, and answer what VeraGrid says of it.
 
-
-def _device_id(device: Any) -> str:
-    """The final id component of the code VeraGrid gives a PSS/E device."""
-    code = str(getattr(device, "code", "")).strip()
-    if not code:
-        raise AndesAppError(f"VeraGrid gave {device!r} no device id")
-    return code.replace("-", "_").split("_")[-1]
-
-
-def _put(mapping: dict[str, Any], key: str, device: Any) -> None:
-    if key in mapping:
-        raise AndesAppError(f"two VeraGrid devices have the key {key}")
-    mapping[key] = device
-
-
-def _check_document(document: CaseDocument, keys: KeyMap) -> None:
-    """Refuse a translation that lost an element, naming the first missing key."""
-    for key in [bus.key for bus in document.buses]:
-        if key not in keys.buses:
-            raise AndesAppError(f"the VeraGrid grid has no bus for document key {key}")
-    branch_records: list[Any] = [*document.lines, *document.transformers]
-    for record in branch_records:
-        if record.key not in keys.branches:
-            raise AndesAppError(f"the VeraGrid grid has no branch for document key {record.key}")
-    for kind, records, mapping in (
-        ("generator", document.generators, keys.generators),
-        ("load", document.loads, keys.loads),
-        ("shunt", document.shunts, keys.shunts),
-    ):
-        for record in records:
-            if record.key not in mapping:
-                raise AndesAppError(
-                    f"the VeraGrid grid has no {kind} for document key {record.key}"
-                )
-
-
-def _map_branches(document: CaseDocument, grid: Any, keys: KeyMap, *, in_order: bool) -> None:
-    """Match the branches by their ends and circuit, as the document's records give them.
-
-    A key is not read for this: it can name the two buses the other way round than the
-    record has them. A MATPOWER file names no circuit, and ``in_order`` takes the branches
-    between two buses in the order of the document, which is the order the file was written
-    in. So are two of one circuit, which some cases have. VeraGrid keeps lines and
-    transformers in lists of their own, so a device is first looked for among the records
-    of its kind.
+    VeraGrid puts the models of a unit together from its records as it reads them: which of two
+    limits holds, what a speed input is, how an exciter starts. Nothing but its reader of such
+    files does that, so the file is read, and its records are matched to the devices the grid
+    has already by the bus and the id. The rest of the source is what the reader asks of the
+    static data: the output, the rating and the source impedance of each machine, the voltage
+    each bus starts from, and the loads.
     """
-    records: list[tuple[Any, str]] = [(record, "Line") for record in document.lines]
-    records += [(record, "Transformer") for record in document.transformers]
-    waiting = dict(enumerate(records))
-    for branch in grid.get_branches():
-        ends = (_number(branch.bus_from.code), _number(branch.bus_to.code))
-        between = [
-            (type(branch).__name__.startswith(kind), -place)
-            for place, (record, kind) in waiting.items()
-            if (record.from_bus, record.to_bus) == ends
-        ]
-        found = between
-        if not in_order:
-            circuit = _device_id(branch)
-            found = [item for item in between if str(waiting[-item[1]][0].ckt).strip() == circuit]
-            if not found and len(between) == 1:
-                found = between
-        if not found:
-            raise AndesAppError(
-                f"VeraGrid has a branch from bus {ends[0]} to bus {ends[1]} the case does not have"
-            )
-        record, _kind = waiting.pop(-max(found)[1])
-        _put(keys.branches, record.key, branch)
+    from VeraGridEngine.basic_structures import Logger
+    from VeraGridEngine.IO.raw.auxiliary_to_veragrid import PsseAuxiliaryConverter
+    from VeraGridEngine.IO.raw.psse_circuit import PsseCircuit
+    from VeraGridEngine.IO.raw.versioned.v33.bus import RawBusV33
+    from VeraGridEngine.IO.raw.versioned.v33.generator import RawGeneratorV33
+    from VeraGridEngine.IO.raw.versioned.v33.load import RawLoadV33
 
-
-def _map_injections(
-    records: list[Any],
-    devices: list[Any],
-    mapping: dict[str, Any],
-    key_of: Any,
-    kind: str,
-    in_order: bool,
-) -> None:
-    """Match bus injections to the document's ids, allowing for per-bus renumbering.
-
-    VeraGrid can number devices sequentially on a bus instead of retaining the PSS/E id.
-    Its id is used when it agrees with the document. A single remaining device on the bus
-    is unambiguous otherwise; an ambiguous mismatch is refused rather than misnamed. A
-    MATPOWER file has no ids, and ``in_order`` takes the devices of a bus in the order of
-    the document, which is the order the file was written in.
-    """
-    for device in devices:
-        number = _number(device.bus.code)
-        parsed_key = None if in_order else key_of(number, _device_id(device))
-        candidates = [
-            record
-            for record in records
-            if record.bus == number and record.key not in mapping
-        ]
-        record = next((item for item in candidates if item.key == parsed_key), None)
-        if candidates and (in_order or (record is None and len(candidates) == 1)):
-            record = candidates[0]
-        if record is None:
-            named = "" if in_order else f" with device id {_device_id(device)!r}"
-            raise AndesAppError(
-                f"VeraGrid has a {kind} on bus {number}{named} that the case does not have"
-            )
-        _put(mapping, record.key, device)
-
-
-def _place_loads_and_shunts(document: CaseDocument, grid: Any, keys: KeyMap) -> list[str]:
-    """Put the loads and shunts of the case on a grid that was read from a MATPOWER file.
-
-    The file has one demand and one shunt a bus and nothing of what is out of service, so what
-    it gave is taken off again. An optimal power flow has loads of constant power: each takes
-    what it does at 1 pu.
-    """
-    from VeraGridEngine.Devices.Injections.load import Load
-    from VeraGridEngine.Devices.Injections.shunt import Shunt
-
-    for load in list(grid.get_loads()):
-        grid.delete_load(load)
-    for shunt in list(grid.get_shunts()):
-        grid.delete_shunt(shunt)
+    source = PsseCircuit()
+    source.REV, source.SBASE, source.BASFRQ = 33, float(grid.Sbase), float(grid.fBase)
+    records = {bus.number: bus for bus in document.buses}
+    for bus in document.buses:
+        place = RawBusV33()
+        place.I, place.NAME, place.BASKV = bus.number, bus.name or "", bus.vn_kv or 1.0
+        place.VM = 1.0 if bus.v_pu is None else bus.v_pu
+        place.VA = bus.angle_deg or 0.0
+        source.buses.append(place)
+    for load in document.loads:
+        device, drawn = keys.loads[load.key], RawLoadV33()
+        drawn.I, drawn.ID, drawn.STATUS = load.bus, str(load.id).strip(), int(load.in_service)
+        drawn.AREA, drawn.ZONE = records[load.bus].area or 1, records[load.bus].zone or 1
+        drawn.PL, drawn.QL = device.P, device.Q
+        drawn.IP, drawn.IQ, drawn.YP, drawn.YQ = device.Ir, -device.Ii, device.G, device.B
+        source.loads.append(drawn)
+    for unit in document.generators:
+        machine = RawGeneratorV33()
+        machine.I, machine.ID, machine.STAT = unit.bus, str(unit.id).strip(), int(unit.in_service)
+        machine.PG, machine.QG = unit.p_mw or 0.0, unit.q_mvar or 0.0
+        machine.MBASE = unit.mbase_mva or source.SBASE
+        machine.ZR = unit.r_source_pu or 0.0
+        # PSS/E's own value for a machine whose record leaves the reactance out.
+        machine.ZX = 1.0 if unit.x_source_pu is None else unit.x_source_pu
+        machine.RT, machine.XT = 0.0, 0.0
+        source.generators.append(machine)
+    source.read_auxiliary_file(dyr)
+    logger = Logger()
+    logger += source.auxiliary_logger
     buses = {bus.number: keys.buses[bus.key] for bus in document.buses}
-    depends = 0
-    for record in document.loads:
-        p_part = q_part = 1.0
-        if record.zip is not None:
-            p_part, q_part = sum(record.zip.p), sum(record.zip.q)
-            depends += record.in_service and any((*record.zip.p[:2], *record.zip.q[:2]))
-        device = Load(
-            name=record.key,
-            P=(record.p_mw or 0.0) * p_part,
-            Q=(record.q_mvar or 0.0) * q_part,
-            active=record.in_service,
-        )
-        _put(keys.loads, record.key, grid.add_load(bus=buses[record.bus], api_obj=device))
-    for held in document.shunts:
-        made = Shunt(
-            name=held.key, G=held.g_mw or 0.0, B=held.b_mvar or 0.0, active=held.in_service
-        )
-        _put(keys.shunts, held.key, grid.add_shunt(bus=buses[held.bus], api_obj=made))
-    if not depends:
-        return []
+    converter = PsseAuxiliaryConverter(source, grid, buses, logger)
+    branches: list[Any] = [*document.lines, *document.transformers]
+    for branch in branches:
+        ends = (branch.from_bus, branch.to_bus, str(branch.ckt).strip())
+        converter.branches.setdefault(ends, []).append(keys.branches[branch.key])
+    converter.convert()
+    errors = _logger_sentences(logger, "error")
+    if errors:
+        raise AndesAppError("VeraGrid refused the dynamic models: " + "; ".join(errors))
+    left_out = _units_left_out(logger, dyr)
+    for record in document.generators:
+        if (found := left_out.get((record.bus, str(record.id).strip()))) is not None:
+            models, reason = found
+            keys.left_out[record.key] = f"{', '.join(models)}: {reason}"
     return [
-        f"Loads that depend on the voltage: {depends}. The optimal power flow takes them as constant, "
-        "at what they take at 1 pu."
+        *(text for text in _logger_sentences(logger, "warning") if "DYR assembly" not in text),
+        *(
+            f"VeraGrid left out the dynamic models of {key} ({said})."
+            for key, said in keys.left_out.items()
+        ),
     ]
 
 
-def _drop_charging_shunts(document: CaseDocument, grid: Any) -> None:
-    """Take out the shunts that stand for the charging of transformers in the RAW file.
+def _of_the_case(
+    exchange: dict[str, Any], document: CaseDocument, *, dynamics: bool, steps: bool
+) -> list[str]:
+    """What the case itself says of what an engine is given of it.
 
-    VeraGrid has a place for that charging on the transformer, which
-    :func:`_hold_branches` fills.
+    The notes on the files of the exchange are left alone, since the grid is not read from
+    them, but for those on the dynamic models, which are. ``steps`` is whether the grid has the
+    steps of the switched shunts, of which the builder then says what there is to say.
     """
-    standing = {(bus, ident) for _key, bus, ident, _mvar, _on in charging_shunts(document)}
-    if not standing:
-        return
-    for shunt in list(grid.get_shunts()):
-        if (_number(shunt.bus.code), _device_id(shunt)) in standing:
-            grid.delete_shunt(shunt)
-
-
-def _hold_branches(document: CaseDocument, grid: Any, keys: KeyMap) -> None:
-    """Give every branch the impedance, charging, ratio and rating the case has.
-
-    VeraGrid makes a transformer of a line between two buses of different nominal
-    voltages, with a ratio of its own, and a RAW transformer record has no place for
-    charging. A phase shift is only checked: one that came in differently is refused.
-    """
-    buses = {bus.number: bus for bus in document.buses}
-    base_mva = system_base(document)
-    values: dict[str, tuple[Any, float, float, float]] = {
-        line.key: (line, 1.0, 1.0, 0.0) for line in document.lines
-    }
-    for record in document.transformers:
-        scale, ratio = on_system_base(record, buses, base_mva)
-        values[record.key] = (record, scale, ratio, record.shift_deg or 0.0)
-    for key, branch in list(keys.branches.items()):
-        held, scale, ratio, shift_deg = values[key]
-        if held.x_pu is None:
-            raise AndesAppError(f"branch {key} has no reactance in the case")
-        branch.R = (held.r_pu or 0.0) * scale
-        branch.X = held.x_pu * scale
-        branch.B = (held.b_pu or 0.0) / scale
-        branch.rate = held.rate_a_mva or 0.0
-        # VeraGrid's optimizations hold a watched branch to its rating, and no rating is a rating
-        # of 0 MVA to them.
-        branch.monitor_loading = bool(held.rate_a_mva)
-        if (
-            not hasattr(branch, "delete_virtual_taps")
-            and branch.bus_from.Vnom != branch.bus_to.Vnom
-        ):
-            # A line between buses of different nominal voltages has a ratio in VeraGrid,
-            # which only a transformer lets be set.
-            made = grid.convert_line_to_transformer(branch)
-            if made is None:
-                raise AndesAppError(f"VeraGrid cannot hold branch {key} between its buses")
-            made.code = branch.code
-            branch = keys.branches[key] = made
-        if hasattr(branch, "delete_virtual_taps"):
-            branch.delete_virtual_taps()
-            branch.tap_module = ratio
-            phase = float(branch.tap_phase)
-        else:
-            phase = 0.0
-            if abs(ratio - 1.0) > 1e-9:
-                raise AndesAppError(f"VeraGrid took branch {key} for a line; its ratio is {ratio:g}")
-        if abs(phase - math.radians(shift_deg)) > 1e-6:
-            raise AndesAppError(
-                f"VeraGrid read the phase shift of branch {key} as {math.degrees(phase):g} "
-                f"degrees; the case has {shift_deg:g}"
-            )
+    taken = (BRANCH_SHUNTS_LEFT_OUT, SWITCHED_SHUNT_FIXED) if steps else (BRANCH_SHUNTS_LEFT_OUT,)
+    own = [
+        note
+        for note in document.notes
+        if note != DYNAMICS_NOTE and not note.startswith(taken)
+    ]
+    return [*own, *(str(note) for note in exchange.get("dynamics_notes") or [] if dynamics)]
 
 
 def build_grid(
-    exchange: dict[str, Any], *, for_opf: bool = False
+    exchange: dict[str, Any], *, for_opf: bool = False, for_file: bool = False
 ) -> tuple[Any, KeyMap, list[str]]:
-    """Read the exchange into a new grid and check its identity against the document.
+    """The VeraGrid grid of the exchange's document, its devices by key, and what to say of it.
 
-    An OPF reads the MATPOWER file because that is where the exchange carries costs.
-    Other studies read PSS/E, with the dynamic file supplied through FileOpenOptions.
-    File-open errors are refusals rather than a partially identified grid.
+    One grid serves every study. An optimal power flow (``for_opf``) reads no dynamic models
+    and takes each load as constant. ``for_file`` is the grid of the ``.veragrid`` file, which
+    holds more than a study is given (see ``build.py``).
     """
     document = numbered_for_files(validate_case_document(exchange["document"]))
+    grid, keys, said = GridBuilder(document, for_file=for_file).build()
+    dyr = None if for_opf else exchange.get("dyr")
+    notes = _of_the_case(exchange, document, dynamics=not for_opf, steps=for_file)
+    if dyr:
+        notes.extend(_attach_dynamics(document, grid, keys, str(dyr)))
+    notes.extend(said)
     if for_opf:
-        filename = exchange.get("matpower")
-        if filename is None:
-            raise AndesAppError("this exchange has no MATPOWER file, so VeraGrid cannot run an OPF")
-        options = None
-    else:
-        filename = exchange.get("raw")
-        if filename is None:
-            raise AndesAppError("the exchange has no PSS/E raw file")
-        from VeraGridEngine.IO.file_open import FileOpenOptions
-
-        options = FileOpenOptions(psse_dyr_file=str(exchange.get("dyr") or ""))
-
-    from VeraGridEngine.IO.file_open import FileOpen
-
-    opener = FileOpen(str(filename), options=options)
-    grid = opener.open()
-    if grid is None:
-        raise AndesAppError(f"VeraGrid could not open {filename}")
-    errors = _logger_sentences(opener.logger, "error")
-    if errors:
-        raise AndesAppError("VeraGrid refused the case: " + "; ".join(errors))
-    # A tap that falls between two steps of a tap changer the case does not describe is
-    # kept as it is, and _hold_branches undoes what the other remark is about, so neither
-    # tells a user anything. Records of the .dyr file it left out are told by unit below.
-    remarks = [
-        text
-        for text in _logger_sentences(opener.logger, "warning")
-        if "tap position is not integer" not in text
-        and "DYR assembly" not in text
-        and "due to excessive nominal voltage difference" not in text
-    ]
-    # What the file read here leaves out, but for the charging, which _hold_branches puts
-    # back on the transformers.
-    left_out = exchange.get("matpower_notes" if for_opf else "notes", [])
-    notes = [*(note for note in left_out if not note.startswith(RAW_CHARGING)), *remarks]
-    without_models = {} if for_opf else _units_left_out(opener.logger, exchange.get("dyr"))
-
-    controlled_buses = {bus.number for bus in document.buses if bus.type in ("pv", "ref")}
-    for generator in grid.get_generators():
-        if _number(generator.bus.code) in controlled_buses:
-            # Equal reactive limits otherwise make VeraGrid treat the unit as fixed Q.
-            generator.is_controlled = True
-
-    if not for_opf:
-        _drop_charging_shunts(document, grid)
+        notes = [note for note in notes if not note.startswith(NO_FREQUENCY)]
+        notes.extend(_loads_at_nominal(keys))
+    elif not for_file:
         # An optimal power flow takes only the angle from its reference bus.
         drop_empty_references(grid)
-    keys = KeyMap()
-    held = {bus.number: bus.key for bus in document.buses}
-    for bus in grid.buses:
-        number = _number(bus.code)
-        _put(keys.buses, held.get(number, bus_key(number)), bus)
-        if bus.Vmax == 0.0:
-            # No limit, as the exchange writes it. VeraGrid holds every bus to a pair, and a
-            # study that reads the limits takes them from the case or the request.
-            bus.Vmin, bus.Vmax = 0.9, 1.1
-    _map_branches(document, grid, keys, in_order=for_opf)
-    _map_injections(document.generators, grid.get_generators(), keys.generators, generator_key, "generator", for_opf)
-    for record in document.generators:
-        if (found := without_models.get((record.bus, str(record.id).strip()))) is not None:
-            models, reason = found
-            keys.left_out[record.key] = f"{', '.join(models)}: {reason}"
-    notes.extend(
-        f"VeraGrid left out the dynamic models of {key} ({said})." for key, said in keys.left_out.items()
-    )
-    if for_opf:
-        notes.extend(_place_loads_and_shunts(document, grid, keys))
-    else:
-        _map_injections(document.loads, grid.get_loads(), keys.loads, load_key, "load", False)
-        _map_injections(document.shunts, grid.get_shunts(), keys.shunts, shunt_key, "shunt", False)
+    return grid, keys, list(dict.fromkeys(notes))
 
-    _check_document(document, keys)
-    _hold_branches(document, grid, keys)
-    conductance = sum(shunt.g_mw or 0.0 for shunt in document.shunts if shunt.in_service)
-    if conductance:
-        notes.append(
-            f"VeraGrid's DC power flow leaves out the {conductance:.4g} MW the shunts draw."
-        )
-    return grid, keys, notes
+
+def _loads_at_nominal(keys: KeyMap) -> list[str]:
+    """Make each load one of constant power, at what it takes at 1 pu, which is what a dispatch
+    serves."""
+    varying = 0
+    for load in keys.loads.values():
+        current, admittance = complex(load.Ir, -load.Ii), complex(load.G, -load.B)
+        if not current and not admittance:
+            continue
+        total = complex(load.P, load.Q) + current + admittance
+        load.P, load.Q = total.real, total.imag
+        load.Ir = load.Ii = load.G = load.B = 0.0
+        varying += 1
+    if not varying:
+        return []
+    return [
+        f"Loads that depend on the voltage: {varying}. The optimal power flow takes them as "
+        "constant, at what they take at 1 pu."
+    ]
 
 
 def drop_empty_references(grid: Any) -> list[Any]:

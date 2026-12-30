@@ -164,8 +164,12 @@ def test_veragrid_opens_its_file(
 ) -> None:
     import VeraGridEngine as vg
 
-    _of_this_file(_export(client, session, "veragrid", "out-vg.veragrid")["notes"])
+    notes = _export(client, session, "veragrid", "out-vg.veragrid")["notes"]
+    assert not any("RAW" in note for note in notes), notes
     grid = vg.open_file(str(workspace / "out-vg.veragrid"))
+    # The file holds the dynamic models, so no note says that it lacks them.
+    assert not any("dynamic models" in note for note in notes), notes
+    assert not any(unit.rms_model.empty() for unit in grid.generators)
     solved = vg.power_flow(grid, vg.PowerFlowOptions(tolerance=1e-8))
     assert solved.converged
     found = {

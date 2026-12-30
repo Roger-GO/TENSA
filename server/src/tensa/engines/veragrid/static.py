@@ -22,6 +22,7 @@ from tensa.engines.matrix_answer import (
 )
 from tensa.engines.reactive_split import split_evenly
 from tensa.engines.veragrid import cost_pieces as pieces
+from tensa.engines.veragrid.build import quadratic_curve
 from tensa.engines.veragrid.grid import drop_empty_references
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.sequence import no_fault_current, set_machines
@@ -128,13 +129,17 @@ def case_angles(grid: Any, document: CaseDocument, voltage: Any) -> list[float]:
         return i
 
     for branch in grid.get_branches():
-        if branch.active:
+        if branch.active and branch.bus_from.active and branch.bus_to.active:
             island[root(place[id(branch.bus_from)])] = root(place[id(branch.bus_to)])
     given = {
         str(bus.number): math.radians(bus.angle_deg or 0.0)
         for bus in document.buses
         if bus.type == "ref"
     }
+    for record in document.generators:
+        # The angle a unit holds goes before the one its bus happens to have.
+        if record.in_service and record.angle_set_deg is not None and str(record.bus) in given:
+            given[str(record.bus)] = math.radians(record.angle_set_deg)
     shift: dict[int, float] = {}
     for i, bus in enumerate(grid.buses):
         if str(bus.code) in given:
@@ -154,7 +159,7 @@ def _load_power(load: Any, size: float) -> complex:
     )
 
 
-def _shunt_powers(keys: KeyMap, magnitude: dict[int, float], *, dc: bool) -> dict[int, complex]:
+def _shunt_powers(grid: Any, magnitude: dict[int, float], *, dc: bool) -> dict[int, complex]:
     """What the shunts of each bus take, by the identity of the bus, in MW and MVAr.
 
     VeraGrid's DC power flow has no shunts, so none take anything there.
@@ -162,7 +167,8 @@ def _shunt_powers(keys: KeyMap, magnitude: dict[int, float], *, dc: bool) -> dic
     taken: dict[int, complex] = {}
     if dc:
         return taken
-    for shunt in keys.shunts.values():
+    # Those a branch has at one of its ends are in the grid and not among the keys.
+    for shunt in grid.get_shunts():
         if shunt.active:
             square = magnitude[id(shunt.bus)] ** 2
             taken[id(shunt.bus)] = taken.get(id(shunt.bus), 0j) + square * complex(
@@ -223,9 +229,19 @@ def _generator_outputs(
         if own_q is not None:
             reactive = [own_q[key] for key in unit_keys]
         else:
-            reactive = split_evenly(
-                generation[bus].imag, [float(records[key].q_mvar or 0.0) for key in unit_keys]
+            # A unit that holds no voltage gives what it is set to, and those that hold the
+            # voltage share the rest.
+            holding = [key for key in unit_keys if keys.generators[key].is_controlled]
+            shared = holding or unit_keys
+            fixed = {
+                key: float(keys.generators[key].Q) for key in unit_keys if key not in shared
+            }
+            split = split_evenly(
+                generation[bus].imag - sum(fixed.values()),
+                [float(records[key].q_mvar or 0.0) for key in shared],
             )
+            own = fixed | dict(zip(shared, split, strict=True))
+            reactive = [own[key] for key in unit_keys]
         for key, p, q in zip(unit_keys, active, reactive, strict=True):
             outputs[key] = {"p": p, "q": None if dc else q}
         totals["p"] += sum(active)
@@ -274,7 +290,7 @@ def _pflow_answer(
         id(bus): 1.0 if dc else abs(complex(voltage[i])) for i, bus in enumerate(grid.buses)
     }
     bus_keys = _positions(grid.buses, keys.buses)
-    shunts = _shunt_powers(keys, magnitude, dc=dc)
+    shunts = _shunt_powers(grid, magnitude, dc=dc)
     generation = _bus_generation(grid, keys, flows, shunts, magnitude)
     outputs, totals = _generator_outputs(
         keys, document, generation, magnitude, dc=dc, own_q=own_q
@@ -498,8 +514,8 @@ OVERLOAD_TIMES = 100.0
 def _put_costs(document: CaseDocument, keys: KeyMap) -> bool:
     """Give the generators the case's costs, and say whether any is quadratic.
 
-    VeraGrid's reader of MATPOWER files takes a cost of two coefficients for another curve.
-    A curve VeraGrid cannot hold is refused. The DC optimal power flow may leave load unserved
+    A curve VeraGrid cannot hold is refused, and so is a unit without one, which VeraGrid would
+    dispatch at the 1 $/MWh it gives a new unit. The DC optimal power flow may leave load unserved
     and overload a branch, each at a price; both are put above what any unit costs, or a dear
     unit would stand still while a branch is past its rating.
     """
@@ -507,19 +523,26 @@ def _put_costs(document: CaseDocument, keys: KeyMap) -> bool:
     dearest = 0.0
     for record in document.generators:
         cost = record.op.cost if record.op is not None else None
-        if not record.in_service or cost is None:
+        unit = keys.generators[record.key]
+        if not record.in_service:
             continue
-        if cost.kind != "polynomial" or len(cost.coefficients or []) > 3:
+        if cost is None:
+            if unit.active and unit.bus.active:
+                raise ElementValidationError(
+                    f"generator {record.key} is in service but has no cost, which an optimal "
+                    "power flow needs"
+                )
+            continue
+        curve = quadratic_curve(record)
+        if curve is None:
             raise AndesAppError(
                 f"generator {record.key} has a cost that is not a polynomial of degree 2 or "
                 "less, which is what VeraGrid's optimal power flow takes"
             )
-        coefficients = [0.0, 0.0, 0.0, *(cost.coefficients or [])][-3:]
-        unit = keys.generators[record.key]
-        unit.Cost2, unit.Cost, unit.Cost0 = coefficients
-        quadratic = quadratic or coefficients[0] != 0.0
+        unit.Cost2, unit.Cost, unit.Cost0 = curve
+        quadratic = quadratic or curve[0] != 0.0
         for limit in (record.op.p_min_mw, record.op.p_max_mw) if record.op is not None else ():
-            dearest = max(dearest, abs(2.0 * coefficients[0] * (limit or 0.0) + coefficients[1]))
+            dearest = max(dearest, abs(2.0 * curve[0] * (limit or 0.0) + curve[1]))
     unserved = max(_UNSERVED_USD_MWH, 10.0 * dearest)
     for load in keys.loads.values():
         load.Cost = unserved

@@ -9,6 +9,7 @@ import numpy as np
 
 from tensa.core.errors import AndesAppError, ElementValidationError
 from tensa.engines.routines import Answer
+from tensa.engines.veragrid.build import NO_LEAST_POWER, named
 from tensa.engines.veragrid.static import _positions
 
 _METHOD = (
@@ -53,7 +54,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         NodalCapacityOptions,
     )
 
-    _exchange, _document, _held_grid, _keys = state.require()
+    _exchange, document, _held_grid, _keys = state.require()
     grid, keys = state.fresh_grid()
     bus_keys = _positions(grid.buses, keys.buses)
     requested = options["buses"] or bus_keys
@@ -120,6 +121,12 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         if options["together"]
         else "Each bus is taken by itself, with nothing added at the others.",
     ]
+    least = [
+        unit.key for unit in document.generators
+        if unit.in_service and (unit.op is None or unit.op.p_min_mw is None)
+    ]
+    if least:
+        notes.append(f"{NO_LEAST_POWER}: {named(least)}.")
     if over > _OVER_MW:
         notes.append(
             f"The case has {over:.4g} MW over the ratings that no output of the units takes away. "
