@@ -157,6 +157,24 @@ async def test_an_unsafe_m_filename_is_refused_and_writes_nothing(
     assert sorted(p.name for p in (tmp_path / "ws").iterdir()) == ["ieee14_full.xlsx"]
 
 
+@pytest.mark.integration
+async def test_the_answer_says_what_the_file_does_not_hold(client: httpx.AsyncClient) -> None:
+    """The dialog shows it: the Messages log alone is not where a user who saves looks."""
+    session_id, _ = await _session_with(client, "ieee14_full.xlsx")
+
+    async def notes(format: str) -> list[str]:
+        saved = await client.post(
+            f"/api/sessions/{session_id}/save",
+            json={"filename": f"copy.{format}", "format": format},
+        )
+        assert saved.status_code == 201, saved.text
+        told: list[str] = saved.json()["dyr_notes"]
+        return told
+
+    assert await notes("xlsx") == []
+    assert any("GENROU (5)" in note for note in await notes("m"))
+
+
 async def _put_layout(client: httpx.AsyncClient, case: str, layout: dict[str, Any]) -> None:
     resp = await client.put("/api/workspace/layout", params={"case_path": case}, json=layout)
     assert resp.status_code == 204, resp.text

@@ -10,6 +10,7 @@ import pytest
 from tensa.core.errors import NoCaseLoadedError
 from tensa.core.wrapper import Wrapper
 from tensa.engines.andes.case_doc import build_case_document
+from tensa.engines.case_doc import DYNAMICS_NOTE
 
 
 def _kundur() -> Path:
@@ -192,7 +193,7 @@ def test_dynamics_records_of_a_dyr(tmp_path: Path) -> None:
         by_unit.setdefault(record.unit, set()).add(record.role)
     assert set(by_unit) == units
     assert all("machine" in roles for roles in by_unit.values())
-    assert any(note.startswith("dynamic model parameters") for note in document.notes)
+    assert DYNAMICS_NOTE in document.notes
     assert document.source is not None
     assert document.source.files == ["kundur.raw", "kundur_full.dyr"]
 
@@ -239,7 +240,7 @@ def test_dynamics_records_and_note(wrapper: Wrapper) -> None:
     # kundur.raw alone carries no dynamics; the document says so by absence.
     document = build_case_document(wrapper)
     assert document.dynamics == []
-    assert all("dynamic model parameters" not in note for note in document.notes)
+    assert DYNAMICS_NOTE not in document.notes
 
 
 def test_keys_equal_the_session_keys(wrapper: Wrapper) -> None:
@@ -267,6 +268,35 @@ def test_no_case_loaded(tmp_path: Path) -> None:
     w = Wrapper(workspace=str(tmp_path), session_id="t", owner_pid=None)
     with pytest.raises(NoCaseLoadedError, match="no case has been loaded"):
         build_case_document(w)
+
+
+def test_a_machine_rated_apart_from_its_static_generator_keeps_its_reactance(tmp_path: Path) -> None:
+    """The PJM case rates its machines at 200 and 300 MVA and their static generators at 100.
+    The reactances are on the machines' ratings; on 100 MVA every fault current came out at
+    a half and a third of what the machines give."""
+    import andes
+
+    case = tmp_path / "pjm5bus.xlsx"
+    case.write_bytes((Path(andes.__file__).parent / "cases" / "5bus" / "pjm5bus.xlsx").read_bytes())
+    w = Wrapper(workspace=str(tmp_path), session_id="t", owner_pid=None)
+    w.load_case(str(case))
+    ss = w._require_loaded()  # noqa: SLF001
+    of_machine = {
+        str(gen): (sn, xd1)
+        for gen, sn, xd1 in zip(ss.GENCLS.gen.v, ss.GENCLS.Sn.v, ss.GENCLS.xd1.v, strict=True)
+    }
+    assert {sn for sn, _ in of_machine.values()} == {200.0, 300.0}
+
+    def told() -> dict[str, tuple[float | None, float | None]]:
+        return {
+            str(entry.idx): (unit.mbase_mva, unit.x_subtransient_pu)
+            for unit in build_case_document(w).generators
+            if (entry := w.keys().entry_of(unit.key)) is not None
+        }
+
+    assert told() == of_machine
+    w.run_pflow()
+    assert told() == of_machine
 
 
 @pytest.mark.parametrize("name", ["5bus/pjm5bus.xlsx", "smib/SMIB.xlsx"])

@@ -744,7 +744,7 @@ def _handle_save_case(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     ):
         source = None
     carry_layout_sidecar(source, path, renumbered=args["format"] in ("raw", "m"))
-    return str(path)
+    return {"path": str(path), "notes": wrapper.save_notes}
 
 
 def _handle_undo_last_edit(wrapper: Wrapper, args: dict[str, Any]) -> Any:

@@ -121,7 +121,7 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
           ) : (
             <>
               {sessionEngine !== null &&
-              LIVE_SETUPS[routine] !== undefined &&
+              LIVE_SETUPS[routine]?.onDiagram &&
               analysis.engines.some((entry) => entry.engine === sessionEngine) ? (
                 <p
                   data-testid="analysis-not-on-diagram"

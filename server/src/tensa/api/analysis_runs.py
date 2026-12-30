@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import math
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol, cast
@@ -32,6 +32,8 @@ from tensa.engines.analyses import analysis
 from tensa.engines.andes.case_doc import CONVERTER_MODELS
 from tensa.engines.capabilities import engine_capabilities
 from tensa.engines.case_doc import CaseDocument
+from tensa.engines.doc_matpower import MATPOWER_HOLDS_NO
+from tensa.engines.doc_raw import RAW_HOLDS_NO
 from tensa.engines.exchange_names import (
     names_by_handle,
     names_in_file,
@@ -976,6 +978,17 @@ def _problem(exc: Exception) -> dict[str, Any]:
     }
 
 
+def notes_of_a_run(notes: Iterable[str]) -> list[str]:
+    """``notes``, each once, without what a file of the exchange has no place for.
+
+    An engine is given the rest beside that file: the dynamics in the ``.dyr``, the costs in
+    the ``.m``, the ids in the document, the events and the series in the request. Its result
+    has lost none of it.
+    """
+    beside = {*RAW_HOLDS_NO.values(), *MATPOWER_HOLDS_NO.values()}
+    return [note for note in dict.fromkeys(notes) if note not in beside]
+
+
 async def run_on_engine(
     manager: SessionManager,
     home_id: str,
@@ -1033,7 +1046,7 @@ async def run_on_engine(
         seconds=time.monotonic() - started,
         document=document,
         problem=problem,
-        notes=list(dict.fromkeys(notes)),
+        notes=notes_of_a_run(notes),
         model_notes=models,
     )
 

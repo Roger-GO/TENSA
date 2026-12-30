@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from tensa.api.analysis_runs import notes_of_a_run
 from tensa.engines.case_doc import (
     BusRecord,
     CaseDocument,
@@ -232,6 +233,26 @@ def test_the_exchange_invents_no_voltage_limits(tmp_path: Path) -> None:
     notes = write_raw_document(document, saved)
     assert read_psse_raw_facts(saved.read_text()).voltage_limits == {1: (0.95, 1.05), 2: (0.9, 1.1)}
     assert any("1 buses have no voltage limits" in note for note in notes)
+
+
+def test_the_exchange_says_nothing_is_lost_that_goes_beside_the_raw(tmp_path: Path) -> None:
+    """An engine is given the costs in the MATPOWER file, so an optimal power flow that used
+    them does not come back with the note that they were not written."""
+    document = _small_document()
+    document.generators[0].op = GeneratorOp(
+        p_min_mw=0.0,
+        p_max_mw=100.0,
+        cost=CostCurveRecord(kind="polynomial", coefficients=[0.0, 10.0]),
+    )
+    _, matpower, raw_notes, matpower_notes = write_common(document, tmp_path)
+    assert matpower is not None and "mpc.gencost" in matpower.read_text()
+    assert any("cost" in note for note in raw_notes)
+    assert notes_of_a_run([*raw_notes, "one", "one"]) == [
+        *(note for note in raw_notes if "cost" not in note),
+        "one",
+    ]
+    assert any("no circuit ids" in note for note in matpower_notes)
+    assert not any("no circuit ids" in note for note in notes_of_a_run(matpower_notes))
 
 
 def test_missing_reactance_names_key(tmp_path: Path) -> None:

@@ -9,21 +9,27 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
 
 from tensa.engines.case_doc import (
     BusRecord,
     CaseDocument,
     CaseDocumentError,
+    CostCurveRecord,
     TransformerRecord,
     system_base,
 )
 from tensa.engines.doc_raw import format_defaults, voltage_limits
 from tensa.engines.file_numbers import numbered_for_files, numbering_notes
 
-MATPOWER_HOLDS_NO_EVENTS = (
-    "A MATPOWER case holds no time-domain events; the case events are not written."
-)
+#: What a MATPOWER case has no place for, by the part of the case.
+MATPOWER_HOLDS_NO = {
+    "ids": "MATPOWER has no circuit ids or device ids; rows retain the document order.",
+    "dynamics": "A MATPOWER case holds no dynamic models; the dynamics are not written.",
+    "events": "A MATPOWER case holds no time-domain events; the case events are not written.",
+    "series": "A MATPOWER case holds no time series profiles; the series are not written.",
+}
 
 
 def _number(value: float | int) -> str:
@@ -67,6 +73,28 @@ def _transformer_values(
     ratio = (1.0 if transformer.tap is None else transformer.tap) * vn_from / bus_from * bus_to / vn_to
     charging = (transformer.b_pu or 0.0) / scale
     return ((transformer.r_pu or 0.0) * scale, transformer.x_pu * scale, charging, ratio)
+
+
+def gencost_rows(costs: Sequence[CostCurveRecord | None]) -> list[list[float]]:
+    """The ``mpc.gencost`` rows of generators with these costs, in their order.
+
+    The table has a row for each row of ``mpc.gen``, those out of service included, and all of
+    one length: that is what the format asks for.
+    """
+    rows: list[list[float]] = []
+    for cost in costs:
+        if cost is None:
+            rows.append([2, 0.0, 0.0, 1, 0.0])
+            continue
+        commitment = [cost.startup_usd or 0.0, cost.shutdown_usd or 0.0]
+        if cost.kind == "polynomial":
+            coefficients = cost.coefficients or [0.0]
+            rows.append([2, *commitment, len(coefficients), *coefficients])
+        else:
+            points = [coordinate for point in cost.points or [] for coordinate in point]
+            rows.append([1, *commitment, len(points) // 2, *points])
+    width = max((len(row) for row in rows), default=0)
+    return [[*row, *([0.0] * (width - len(row)))] for row in rows]
 
 
 def write_matpower_document(
@@ -141,7 +169,9 @@ def write_matpower_document(
                 int(generator.in_service),
                 op.p_max_mw if op is not None and op.p_max_mw is not None else 9999.0,
                 op.p_min_mw if op is not None and op.p_min_mw is not None else 0.0,
-                *([0.0] * 11),
+                *([0.0] * 6),
+                (op.ramp_up_mw_per_min or 0.0) if op is not None else 0.0,
+                *([0.0] * 4),
             ]
         )
     branch_rows: list[list[float | int]] = []
@@ -195,23 +225,12 @@ def write_matpower_document(
     ]
     active = [generator for generator in document.generators if generator.in_service]
     if all(generator.op is not None and generator.op.cost is not None for generator in active):
-        cost_rows: list[list[float | int]] = []
-        # One row per row of the gen table, those of generators out of service included,
-        # and all of one length: that is what the format asks for.
-        for generator in document.generators:
-            cost = generator.op.cost if generator.op is not None else None
-            if cost is None:
-                cost_rows.append([2, 0.0, 0.0, 1, 0.0])
-            elif cost.kind == "polynomial":
-                coefficients = cost.coefficients or [0.0]
-                cost_rows.append([2, 0.0, 0.0, len(coefficients), *coefficients])
-            else:
-                points = [coordinate for point in cost.points or [] for coordinate in point]
-                cost_rows.append([1, 0.0, 0.0, len(points) // 2, *points])
-        width = max((len(row) for row in cost_rows), default=0)
-        for row in cost_rows:
-            row.extend([0.0] * (width - len(row)))
-        output.extend(_matrix("gencost", cost_rows))
+        output.extend(
+            _matrix(
+                "gencost",
+                gencost_rows([g.op.cost if g.op is not None else None for g in document.generators]),
+            )
+        )
     elif active:
         notes.append("The MATPOWER gencost table is omitted because at least one in-service generator has no cost.")
 
@@ -222,15 +241,15 @@ def write_matpower_document(
             "MATPOWER holds one demand per bus, so the loads of these buses are added up: "
             + ", ".join(str(number) for number in shared)
         )
-    notes.append("MATPOWER has no circuit ids or device ids; rows retain the document order.")
+    notes.append(MATPOWER_HOLDS_NO["ids"])
     if document.dynamics:
-        notes.append("A MATPOWER case holds no dynamic models; the dynamics are not written.")
+        notes.append(MATPOWER_HOLDS_NO["dynamics"])
     if document.events:
-        notes.append(MATPOWER_HOLDS_NO_EVENTS)
+        notes.append(MATPOWER_HOLDS_NO["events"])
     if document.series is not None:
-        notes.append("A MATPOWER case holds no time series profiles; the series are not written.")
+        notes.append(MATPOWER_HOLDS_NO["series"])
     path.write_text("\n".join(output) + "\n", encoding="utf-8", newline="\n")
     return notes
 
 
-__all__ = ["write_matpower_document"]
+__all__ = ["gencost_rows", "write_matpower_document"]

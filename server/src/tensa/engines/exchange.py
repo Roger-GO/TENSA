@@ -116,11 +116,11 @@ def write_common(
     matpower_notes: list[str] = []
     matpower: Path | None = None
     if any(generator.op is not None and generator.op.cost is not None for generator in document.generators):
-        from tensa.engines.doc_matpower import MATPOWER_HOLDS_NO_EVENTS, write_matpower_document
+        from tensa.engines.doc_matpower import MATPOWER_HOLDS_NO, write_matpower_document
 
         matpower = directory / "exchange.m"
         matpower_notes = write_matpower_document(document, matpower, no_limit_as_zero=True)
-        matpower_notes = [note for note in matpower_notes if note != MATPOWER_HOLDS_NO_EVENTS]
+        matpower_notes = [note for note in matpower_notes if note != MATPOWER_HOLDS_NO["events"]]
     return raw, matpower, notes, matpower_notes
 
 

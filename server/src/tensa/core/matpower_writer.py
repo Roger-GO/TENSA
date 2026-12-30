@@ -57,8 +57,9 @@ Conventions of the output, all of which ``m2mpc`` reads back:
 - ``mpc.version = '2';`` and ``mpc.baseMVA = <value>;``.
 - ``mpc.bus``, ``mpc.gen``, ``mpc.branch`` sections, one row per device,
   each row ended by ``;``, in the column order ``m2mpc`` documents (bus:
-  13 columns; gen: 21, slack rows first, which is the order
-  ``system2mpc`` fills; branch: 17).
+  13 columns; gen: 21, in the order of the generators' numbers, or with the
+  slack rows first where an idx is not a number; branch: 17), and
+  ``mpc.gencost`` where every generator in service has a cost.
 - ``mpc.bus_name = {`` ... ``};`` with one quoted name per line, last,
   because ``m2mpc`` has no end for that section. A character of a name
   the reader cannot carry is written as ``_`` (``_bus_name_text``).
@@ -82,7 +83,11 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from andes.system import System
+
+    from tensa.engines.case_facts import GeneratorOpFact
 
 log = logging.getLogger("tensa.matpower_writer")
 
@@ -99,6 +104,10 @@ _BRANCH_COLUMNS = (
     "fbus  tbus  r  x  b  rateA  rateB  rateC  ratio  angle  status  "
     "angmin  angmax  Pf  Qf  Pt  Qt"
 )
+
+_GENCOST_COLUMNS = "model  startup  shutdown  n  c(n-1) ... c0, or p1  f1 ... pn  fn"
+# The column of ``gen`` with the ramp rate in MW per minute (``case_facts``).
+_RAMP_AGC = 16
 
 # The params ``system2mpc`` reads of each model it is given.
 _BUS_PARAMS = ("v0", "a0", "Vn", "vmax", "vmin")
@@ -339,17 +348,42 @@ def _notes(system: System, renumbered: bool, dropped: int, merged: list[Any]) ->
     return notes
 
 
-def write_matpower(system: System, path: str | Path) -> list[str]:
+def _generator_devices(system: System) -> list[tuple[str, Any]]:
+    """The model and idx of each row of ``system2mpc``'s ``gen``: the Slack first, then the PV."""
+    return [(name, idx) for name in ("Slack", "PV") for idx in getattr(system, name).idx.v]
+
+
+def _row_order(devices: list[tuple[str, Any]]) -> list[int]:
+    """The generator rows in the order of their numbers, where every idx is one.
+
+    ANDES numbers the generators of a ``.m`` by their rows, so a case that came from one
+    keeps its numbers.
+    """
+    if not all(_is_bus_number(idx) for _, idx in devices):
+        return list(range(len(devices)))
+    return sorted(range(len(devices)), key=lambda row: int(devices[row][1]))
+
+
+def write_matpower(
+    system: System,
+    path: str | Path,
+    unit_of: Callable[[str, Any], GeneratorOpFact | None] = lambda model, idx: None,
+) -> list[str]:
     """Write the System to a MATPOWER v2 ``.m`` file at ``path``.
 
     Returns notes on what the file does not hold of the System (empty when
     it holds all of it). Raises ``OSError`` if the file can't be written,
     ``KeyError`` for a device on a bus the System does not have, and
     whatever ``andes.io.matpower.system2mpc`` raises. The System is read,
-    never changed. The caller (``save_case``) writes into a temporary file
-    of the workspace, validates it and moves it onto the target.
+    never changed. ``unit_of`` gives the operations data of a generator, which
+    ANDES has no place for (``Wrapper.file_unit``): its cost and its ramp rate.
+    The caller (``save_case``) writes into a temporary file of the workspace,
+    validates it and moves it onto the target.
     """
     from andes.io.matpower import system2mpc
+
+    from tensa.engines.andes.case_doc import cost_of
+    from tensa.engines.doc_matpower import gencost_rows
 
     target = Path(path)
     numbers, renumbered = bus_numbers(system)
@@ -370,9 +404,30 @@ def write_matpower(system: System, path: str | Path) -> list[str]:
     ]
     output.extend(_section("bus", _BUS_COLUMNS, bus))
     output.append("")
-    output.extend(_section("gen", _GEN_COLUMNS, mpc["gen"]))
+    devices = _generator_devices(system)
+    order = _row_order(devices)
+    units = [unit_of(*devices[row]) for row in order]
+    gen = mpc["gen"][order]
+    gen[:, _RAMP_AGC] = [(unit.ramp_up_mw_per_min or 0.0) if unit else 0.0 for unit in units]
+    output.extend(_section("gen", _GEN_COLUMNS, gen))
     output.append("")
     output.extend(_section("branch", _BRANCH_COLUMNS, mpc["branch"]))
+
+    costs = [cost_of(unit) if unit else None for unit in units]
+    without = [
+        f"{model} {idx}"
+        for cost, row, (model, idx) in zip(costs, gen, (devices[r] for r in order), strict=True)
+        if cost is None and row[7]
+    ]
+    notes = _notes(system, renumbered, dropped, merged)
+    if not without and any(costs):
+        output.append("")
+        output.extend(_section("gencost", _GENCOST_COLUMNS, gencost_rows(costs)))
+    elif any(costs):
+        notes.append(
+            "the generation costs are not written, because a MATPOWER file has a cost for "
+            "every generator and these have none: " + ", ".join(without)
+        )
 
     if system.Bus.n > 0:
         output.append("")
@@ -383,4 +438,4 @@ def write_matpower(system: System, path: str | Path) -> list[str]:
 
     target.write_text("\n".join(output) + "\n", encoding="utf-8", newline="\n")
     log.info("wrote MATPOWER v2 file: %s (%d lines)", target, len(output))
-    return _notes(system, renumbered, dropped, merged)
+    return notes
