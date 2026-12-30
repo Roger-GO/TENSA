@@ -698,7 +698,7 @@ def test_a_unit_veragrid_cannot_take_is_refused_with_its_reason(tmp_path: Path) 
     with pytest.raises(AndesAppError) as refused:
         run_eig(grid, keys, load_model="impedance")
     said = str(refused.value)
-    assert "gen:3-1 (GENROU, EXDC2, TGOV1: " in said
+    assert "gen:3-1 (GENROU, TGOV1, EXDC2: " in said
     assert "saturation" in said
     assert "gen:1-1" not in said
 
