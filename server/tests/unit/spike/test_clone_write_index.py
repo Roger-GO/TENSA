@@ -18,6 +18,7 @@ import pytest
 import yaml
 
 from tensa.core import clone_writers
+from tensa.core.dyr_columns import PSSE_COLUMNS
 from tensa.core.wrapper import _CONTROLLER_MODEL_NAMES, _PARAMS_BY_MODEL
 
 _INDEX_PATH = os.path.join(os.path.dirname(clone_writers.__file__), "clone_write_index.json")
@@ -85,6 +86,10 @@ def test_dyr_field_index_matches_live_yaml(index: dict, dyr_yaml: dict) -> None:
         for param, ops in spec["params"].items():
             dyr = ops["dyr"]
             if dyr is None:
+                continue
+            if model in PSSE_COLUMNS:
+                # ANDES's yaml has these columns in another order than a PSS/E file.
+                assert ("BUS", "ID", *PSSE_COLUMNS[model])[dyr["field_index"]] == param
                 continue
             assert inputs[dyr["field_index"]] == dyr["field"], (
                 f"{model}.{param}: field_index {dyr['field_index']} is "

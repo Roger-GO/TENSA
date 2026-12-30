@@ -17,6 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tensa.api.app import make_app
+from tensa.core.andes_models import group_of
 from tensa.core.dyr_writer import write_dyr
 from tensa.core.errors import AndesAppError, ElementValidationError
 from tensa.core.wrapper import Wrapper
@@ -370,7 +371,7 @@ def test_a_model_of_an_opened_case_is_listed(
     held = Wrapper(workspace=tmp_path, session_id="opened")
     shutil.copy2(Path(andes.__file__).parent / "cases" / "kundur" / case, tmp_path / case)
     topology = held.load_case(tmp_path / case)
-    others = {(entry.kind, entry.group) for entry in topology.others}
+    others = {(entry.kind, group_of(entry.kind)) for entry in topology.others}
     assert set(listed.items()) <= others
     told = {
         (entry.kind, str(entry.idx))

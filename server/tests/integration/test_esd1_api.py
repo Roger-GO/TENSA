@@ -171,7 +171,7 @@ async def test_the_schema_offers_esd1_with_its_two_links_as_pickers(
     given = {"unit": None, "label": None, "group": None, "default": None, "more": False}
     assert esd1["bus"] == {
         "name": "bus", "kind": "bus_idx", "required": True, **given,
-        "info": "interface bus idx", "refers_to": "ACNode",
+        "info": "interface bus id", "refers_to": "ACNode",
     }
     assert esd1["gen"] == {
         "name": "gen", "kind": "gen_idx", "required": True, **given,

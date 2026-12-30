@@ -64,7 +64,7 @@ def test_the_value_read_back_is_the_one_that_was_written(kundur_wrapper: Wrapper
     w.init_clone()
     assert w.apply_clone_edit("TGOV1", "1", "R", 0.04)["new_value"] == pytest.approx(0.04)
     assert float(w._ss.TGOV1.R.v[0]) == pytest.approx(0.04 / 9)
-    governor = next(c for c in w.topology_summary().controllers if c.kind == "TGOV1")
+    governor = next(c for c in w.topology_snapshot().controllers if c.kind == "TGOV1")
     assert governor.params["R"] == pytest.approx(0.04)
 
 
