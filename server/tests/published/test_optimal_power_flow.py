@@ -2,9 +2,9 @@
 
 The costs of PGLib-OPF are to five figures, and so are those of MATPOWER to two decimals. The
 DC ones come from PowerModels, whose branch has the susceptance of its whole impedance and no
-ratio; the engines have 1 / (x ratio). So a published DC cost is first found again by the
-solver in ``_opf.py`` with PowerModels' branch, and the engines are held to the same solver with
-their own.
+ratio, as Sienna's has; pandapower and VeraGrid have 1 / (x ratio). So Sienna is held to every
+published DC cost itself. For the others it is first found again by the solver in ``_opf.py`` with
+PowerModels' branch, and they are held to the same solver with their own.
 """
 
 from __future__ import annotations
@@ -17,8 +17,8 @@ import numpy as np
 import pytest
 
 from tests.published._bench import CASES, Bench
-from tests.published._net import GS, PMAX, Net
-from tests.published._opf import ac_opf, costs, dc_opf
+from tests.published._net import GS, PMAX, RATIO, SHIFT, Net, R
+from tests.published._opf import Dispatch, ac_opf, costs, dc_opf
 from tests.published._run import EXAMPLES, andes_case, column, outcomes
 
 pytestmark = pytest.mark.integration
@@ -53,6 +53,17 @@ def _named(keys: list[str], values: Any) -> dict[str, float]:
     return dict(zip(keys, np.asarray(values, float).tolist(), strict=True))
 
 
+def _dc_best(engine: str, file: Path, notes: list[str]) -> Dispatch:
+    """The least DC cost on the engine's own branch, which Sienna has to say where it differs.
+    With a phase shifter in the case its branch is that of the others."""
+    net = Net(file)
+    if engine != "sienna" or net.branch[net.on][:, SHIFT].any():
+        return dc_opf(net)
+    other = bool(net.branch[net.on][:, R].any() or (net.branch[net.on][:, RATIO] % 1).any())
+    assert any("takes x / (r^2 + x^2) for a branch" in note for note in notes) == other, notes
+    return dc_opf(net, series=True)
+
+
 def _gap_of_pieces(net: Net, notes: list[str]) -> float:
     """What VeraGrid's straight pieces can cost more than the least, in $/h.
 
@@ -73,13 +84,13 @@ def test_pglib_dc_cost(bench: Bench, name: str) -> None:
     file, published, _ = PGLIB[name]
     assert dc_opf(Net(file), series=True).cost == pytest.approx(published, rel=_FIVE_FIGURES)
     net = Net(file)
-    least = dc_opf(net)
     bench.open(f"PGLib-OPF {name}", file)
-    same = abs(least.cost / published - 1) < _FIVE_FIGURES
     for engine, outcome in outcomes(bench, "opf").items():
         assert outcome["ran"], (engine, outcome["problem"])
         cost = outcome["document"]["tables"]["opf"]["objective_usd_h"]
         room = _gap_of_pieces(net, outcome["notes"]) if engine == "veragrid" else 0.0
+        least = _dc_best(engine, file, outcome["notes"])
+        same = abs(least.cost / published - 1) < _FIVE_FIGURES
         if same and not room:
             bench.check("opf", engine, "cost of the DC dispatch", cost, published,
                         unit="$/h", rel=_FIVE_FIGURES, source=_PGLIB)
@@ -209,7 +220,7 @@ def test_the_dc_dispatch_with_a_phase_shifter(bench: Bench) -> None:
                         unit="$/h", abs=_gap_of_pieces(net, outcome["notes"]), kind="independent",
                         source=_SLSQP)
             continue
-        best = dc_opf(net)
+        best = _dc_best(engine, CASES / "shifter7.m", outcome["notes"])
         bench.check("opf", engine, "cost of the DC dispatch", opf["objective_usd_h"], best.cost,
                     unit="$/h", abs=0.05, kind="independent", source=_SLSQP)
         bench.check("opf", engine, "DC dispatch", column(opf["generators"], "p_mw"),

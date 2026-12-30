@@ -39,6 +39,20 @@ def _matrices(net: Net) -> dict[str, Any]:
     }
 
 
+def _circuits(net: Net, row_key: str) -> list[int]:
+    """The branches in service one row stands for: Sienna has circuits in parallel as one."""
+    keys = net.branch_keys()
+    return [m for key in row_key.split("|") if net.on[m := keys.index(key)]]
+
+
+def _by_pair(engine: str, net: Net, kind: str, matrix: dict[str, Any], expected: Any) -> Any:
+    """What the rows of Sienna are held to: the flow factors of a pair together, its ends once,
+    and no row for a branch out of service."""
+    rows = [_circuits(net, key) for key in matrix["row_keys"]]
+    assert sorted(m for row in rows for m in row) == np.flatnonzero(net.on).tolist(), engine
+    return np.array([expected[row].sum(0) if kind == "ptdf" else expected[row[0]] for row in rows])
+
+
 def _bridges(net: Net) -> list[int]:
     """The branches in service that are the only way between their ends."""
     h = net.ptdf()
@@ -65,17 +79,45 @@ def test_a_matrix_is_what_the_case_data_give(bench: Bench, system: str, file: st
     engines = [e for e in bench.engines("matrices") if e in KINDS[kind].engines]
     for engine, tables in bench.run("matrices", engines, options={"kind": kind}).items():
         matrix = tables["matrix"]
-        assert sorted(matrix["row_keys"]) == sorted(rows) and sorted(matrix["col_keys"]) == sorted(names["bus"])
-        got = _dense(matrix)[np.ix_(
-            [matrix["row_keys"].index(k) for k in rows],
-            [matrix["col_keys"].index(k) for k in names["bus"]],
-        )]
+        assert sorted(matrix["col_keys"]) == sorted(names["bus"])
+        got = _dense(matrix)[:, [matrix["col_keys"].index(k) for k in names["bus"]]]
+        right, room = expected, 1e-7
+        if engine == "sienna" and kind in ("ptdf", "incidence"):
+            right = _by_pair(engine, net, kind, matrix, expected)
+        else:
+            assert sorted(matrix["row_keys"]) == sorted(rows)
+            got = got[[matrix["row_keys"].index(k) for k in rows]]
+        if engine == "sienna":
+            # PowerNetworkMatrices keeps the admittances in single precision, as a note says.
+            room = 6e-8 * 8 * max(1.0, float(np.abs(expected).max()))
         for part, take in (("", np.real), (", imaginary part", np.imag)):
             if part and not np.iscomplexobj(expected):
                 continue
             bench.check("matrices", engine, f"{kind}{part}", take(got).ravel().tolist(),
-                        take(expected).ravel().tolist(), abs=1e-7, kind="closed-form",
+                        take(right).ravel().tolist(), abs=room, kind="closed-form",
                         unit="pu", source=_SOURCE)
+
+
+def _losses_of_pairs(bench: Bench, file: str, net: Net, matrix: dict[str, Any], before: Any) -> None:
+    """Sienna's outage factors, whose column is the loss of all the circuits between two buses."""
+    rows = [_circuits(net, key) for key in matrix["row_keys"]]
+    assert matrix["row_keys"] == matrix["col_keys"]
+    factors = _dense(matrix)
+    flow = np.array([before[row].sum() for row in rows])
+    got, expected = [], []
+    for column_of, lost in enumerate(rows):
+        gone = Net(CASES / file)
+        gone.branch[:, SHIFT] = 0.0
+        gone.on[lost] = False
+        if lost[0] in _bridges(net):
+            assert np.isnan(factors[:, column_of]).any(), matrix["row_keys"][column_of]
+            continue
+        _angles, after = gone.dc()
+        others = [k for k in range(len(rows)) if k != column_of]
+        got += (flow + factors[:, column_of] * flow[column_of])[others].tolist()
+        expected += [after[rows[k]].sum() for k in others]
+    bench.check("matrices", "sienna", "flows after the loss of each pair of buses by the lodf", got,
+                expected, unit="MW", abs=1e-3, kind="closed-form", source=_SOURCE)
 
 
 @pytest.mark.parametrize(("system", "file"), SYSTEMS)
@@ -90,6 +132,9 @@ def test_outage_factors_give_the_flows_with_the_branch_gone(bench: Bench, system
     _angles, before = net.dc()
     for engine, tables in bench.run("matrices", options={"kind": "lodf"}).items():
         matrix = tables["matrix"]
+        if engine == "sienna":
+            _losses_of_pairs(bench, file, net, matrix, before)
+            continue
         order = [matrix["row_keys"].index(k) for k in keys]
         across = [matrix["col_keys"].index(k) for k in keys]
         factors = _dense(matrix)[np.ix_(order, across)]

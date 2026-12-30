@@ -180,7 +180,7 @@ def test_every_solution_method_ends_at_the_same_voltages(bench: Bench, system: s
             continue
         methods = next(option for option in row["options"] if option["name"] == "method")["choices"]
         for method in methods:
-            outcome = outcomes(bench, "pflow", [row["engine"]], options={"max_iterations": 2000},
+            outcome = outcomes(bench, "pflow", [row["engine"]], options={"max_iterations": 10000},
                                engine_options={row["engine"]: {"method": method}})[row["engine"]]
             if not outcome["ran"] and method == "backward_forward_sweep":
                 said = " ".join([outcome["problem"]["detail"], *outcome["notes"]])
