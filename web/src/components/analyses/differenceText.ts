@@ -1,5 +1,6 @@
 /** How far two engines' answers to a study are apart, in a sentence. */
 import type { StudyComparison } from '@/api/analysisTypes';
+import { coveredLead } from '@/lib/covered';
 
 type Quantity = StudyComparison['quantities'][number];
 
@@ -21,15 +22,24 @@ function percentText(part: number): string {
   return `${percent < 1e-9 ? percent : percent.toFixed(12).replace(/\.?0+$/, '')} %`;
 }
 
-/** Whether no number, row or answer of the two is apart by more than the solvers' tolerance. */
+/**
+ * Whether the two answered all that was asked and no number, row or answer of them is apart by
+ * more than the solvers' tolerance.
+ */
 export function agree(study: StudyComparison): boolean {
   return (
+    study.covered == null &&
     study.quantities.every((entry) => relativeDifference(entry) <= AGREES_WITHIN) &&
     study.only.reference.length + study.only.other.length + study.disagreements.length === 0
   );
 }
 
+/** What came of the comparison, after how much of the study it covers when that is not all. */
 export function sentence(study: StudyComparison, other: string, base: string): string {
+  return coveredLead(study.covered, base, other) + outcome(study, other, base);
+}
+
+function outcome(study: StudyComparison, other: string, base: string): string {
   const relative = study.quantities.map(relativeDifference);
   const worst = Math.max(0, ...relative);
   const differing = relative.filter((part) => part > AGREES_WITHIN).length;

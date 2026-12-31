@@ -6,6 +6,7 @@ import type {
   StudyEngineComparison,
 } from '@/api/analysisTypes';
 import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
+import { coveredShort } from '@/lib/covered';
 import { engineLabel } from '@/lib/engines';
 import { withNames } from '@/lib/keyNames';
 import { midSentence } from '@/lib/midSentence';
@@ -50,6 +51,7 @@ function EngineDifference({
 }) {
   const other = engineLabel(engine);
   const elements = useElementsByKey();
+  const part = coveredShort(study.covered);
   const quantityColumns: ColumnConfig<Quantity>[] = [
     {
       key: 'quantity',
@@ -59,8 +61,8 @@ function EngineDifference({
     },
     {
       key: 'largest',
-      label: 'Largest difference',
-      minWidth: 128,
+      label: part === null ? 'Largest difference' : `Largest difference, ${part}`,
+      minWidth: part === null ? 128 : 208,
       numeric: true,
       accessor: (row) => row.largest,
       format: valueText,

@@ -249,6 +249,29 @@ describe('several engines', () => {
     );
   });
 
+  it('says over the largest differences of how many steps they are', () => {
+    const covered = {
+      unit: 'h',
+      until: 5,
+      asked: 23,
+      reference_until: 23,
+      comparison_until: 5,
+      steps: 6,
+      of_steps: 24,
+    };
+    show(
+      CONTINGENCY,
+      [outcome('sienna', contingency(120)), outcome('pandapower', contingency(122.5))],
+      [{ engine: 'pandapower', study: { ...study, covered } }],
+    );
+    expect(screen.getByTestId('study-difference-sentence')).toHaveTextContent(
+      /^At the 6 of 24 steps that both answered, up to 5 h: pandapower differs/,
+    );
+    expect(
+      screen.getByRole('columnheader', { name: /Largest difference, 6 of 24 steps/ }),
+    ).toBeInTheDocument();
+  });
+
   it('says so when both answer the same, and lays their curves over each other', () => {
     const answer = answerOf('cpf', {
       curves: { voltage: { x: [0, 1], lines: { 'bus:1': [1, 0.8] } } },

@@ -21,6 +21,7 @@ from typing import Any, Literal
 
 from tensa.core.errors import AndesAppError, ElementValidationError
 from tensa.engines.case_doc import CaseDocument
+from tensa.engines.covered import Covered, covered_steps, covered_time
 from tensa.engines.zero_sequence import without_power_factor
 
 ColumnKind = Literal["key", "text", "number", "flag"]
@@ -1659,11 +1660,37 @@ def _place(mark: tuple[Any, ...]) -> str:
     return ", ".join(str(part) for part in mark if part not in (None, ""))
 
 
-def compare_answers(reference: Mapping[str, Any], other: Mapping[str, Any]) -> dict[str, Any]:
+def _covered(
+    item: Routine, reference: Mapping[str, Any], other: Mapping[str, Any], asked: float | None
+) -> dict[str, Any] | None:
+    """The least any curves over time cover of what was asked; ``None`` when all of it."""
+    found: list[Covered] = []
+    for declared in item.curves:
+        if declared.x != "Time":
+            continue
+        left, right = reference["curves"][declared.name], other["curves"][declared.name]
+        if declared.x_unit == "s":
+            pairs = [
+                ((left["x"], line), (right["x"], right["lines"][name]))
+                for name, line in left["lines"].items() if name in right["lines"]
+            ]
+            part = covered_time(pairs, asked, declared.x_unit)
+        else:
+            part = covered_steps(left, right, declared.x_unit)
+        if part is not None:
+            found.append(part)
+    return asdict(min(found, key=lambda part: part.until)) if found else None
+
+
+def compare_answers(
+    reference: Mapping[str, Any], other: Mapping[str, Any], asked_until: float | None = None
+) -> dict[str, Any]:
     """``other`` minus ``reference``, value by value, for two answers of one study.
 
     Rows are matched by the columns that tell them apart. A row only one of them has, and
-    a flag or a name the two give differently, is listed and never passed over.
+    a flag or a name the two give differently, is listed and never passed over. ``covered``
+    says over how much of the run or of the profile the two were compared, when that is not
+    all of it; ``asked_until`` is the end time that was asked for.
     """
     if reference["routine"] != other["routine"]:
         raise ElementValidationError("two answers of different studies cannot be compared")
@@ -1718,7 +1745,10 @@ def compare_answers(reference: Mapping[str, Any], other: Mapping[str, Any]) -> d
             for name, line in left["lines"].items() if name in right["lines"]
             for x, a, b in _on_common_axis(left["x"], line, right["x"], right["lines"][name])
         ])
-    return {"routine": item.routine, "quantities": quantities, "only": only, "disagreements": disagreements}
+    return {
+        "routine": item.routine, "quantities": quantities, "only": only, "disagreements": disagreements,
+        "covered": _covered(item, reference, other, asked_until),
+    }
 
 
 def _on_common_axis(

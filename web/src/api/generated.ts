@@ -3552,6 +3552,8 @@ export interface components {
              * @description When something is switched in the runs, in seconds, as the ``study`` of the documents says. The series are compared without the step each falls in, because what an engine has between two samples around a jump is not known.
              */
             events?: number[];
+            /** @description Set when the series were compared over less than the run that was asked for, as when one engine stopped early: every figure holds up to ``until`` only. */
+            covered?: components["schemas"]["CoveredOut"] | null;
         };
         /**
          * ComplexNumberModel
@@ -3772,6 +3774,47 @@ export interface components {
              * @description The shut-down cost, in $ (the gencost row's third column).
              */
             shutdown_usd?: number | null;
+        };
+        /**
+         * CoveredOut
+         * @description The part of a run that both engines have, when it is less than what was asked.
+         */
+        CoveredOut: {
+            /**
+             * Unit
+             * @description The unit of the times: ``s`` or ``h``.
+             */
+            unit: string;
+            /**
+             * Until
+             * @description The last instant both have a value at.
+             */
+            until: number;
+            /**
+             * Asked
+             * @description When the run was asked to end; the longer of the two where it is not known.
+             */
+            asked: number;
+            /**
+             * Reference Until
+             * @description The last instant the reference has a value at.
+             */
+            reference_until: number;
+            /**
+             * Comparison Until
+             * @description The last instant the comparison has a value at.
+             */
+            comparison_until: number;
+            /**
+             * Steps
+             * @description How many steps of a profile both answered; ``null`` for a run in time.
+             */
+            steps?: number | null;
+            /**
+             * Of Steps
+             * @description How many steps the profile has.
+             */
+            of_steps?: number | null;
         };
         /**
          * CpfGeneratorIncrease

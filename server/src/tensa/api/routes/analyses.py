@@ -36,6 +36,7 @@ from tensa.api.schemas import (
     AnalysisSoFarResponse,
     CaseChoice,
     CompareResponse,
+    CoveredOut,
     EnginesStartRequest,
     EnginesStartResponse,
     FillChoice,
@@ -553,6 +554,7 @@ def _comparison(
         unmatched_eigenvalues_comparison=result.unmatched_eigenvalues_comparison,
         errors=result.errors,
         events=result.events,
+        covered=None if result.covered is None else CoveredOut(**vars(result.covered)),
         opf=opf,
         short_circuit=short_circuit,
         matrix=matrix,
@@ -584,7 +586,9 @@ def _comparisons(
                 {
                     "engine": outcome.engine,
                     "study": compare_answers(
-                        reference.document.tables.study, outcome.document.tables.study
+                        reference.document.tables.study,
+                        outcome.document.tables.study,
+                        body.options.get("t_end"),
                     ),
                 }
             )

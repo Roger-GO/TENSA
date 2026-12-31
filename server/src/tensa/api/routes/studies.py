@@ -21,6 +21,7 @@ from tensa.api.routes.compare import _pair_out, _row_out, _series_out
 from tensa.api.routes.results_doc import _eig_result, _key_book, _pflow_result
 from tensa.api.schemas import (
     CompareResponse,
+    CoveredOut,
     NotComparableOut,
     PflowComparisonOut,
     ProblemDetails,
@@ -396,6 +397,7 @@ def _comparison_entry(
         unmatched_eigenvalues_comparison=result.unmatched_eigenvalues_comparison,
         errors=result.errors,
         events=result.events,
+        covered=None if result.covered is None else CoveredOut(**vars(result.covered)),
     )
     return {"engine": outcome.engine, **response.model_dump(mode="json")}
 

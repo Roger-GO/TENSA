@@ -4,6 +4,7 @@ import type { DocumentComparison, AnalysisOutcome, AnalysisRoutine } from '@/api
 import type { TableRowDifferenceOut } from '@/api/queries/compare';
 import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
 import { Button } from '@/components/ui/button';
+import { coveredShort } from '@/lib/covered';
 import type { KeyedElement } from '@/lib/elementKeys';
 import { engineLabel } from '@/lib/engines';
 import { withNames } from '@/lib/keyNames';
@@ -82,6 +83,8 @@ function ComparisonPart({
   const [showAll, setShowAll] = useState(false);
   const elements = useElementsByKey();
   const outside = outsideRows(comparison);
+  const part = coveredShort(comparison.covered);
+  const withinPart = (label: string) => (part === null ? label : `${label}, ${part}`);
   const other = engineLabel(comparison.engine);
   const outsideCount = outside.table.length + outside.series.length + outside.modes.length;
   // With none outside its tolerance there is nothing to single out.
@@ -167,8 +170,8 @@ function ComparisonPart({
             { key: 'unit', label: 'Unit', minWidth: 64, accessor: (row) => unitText(row.unit) },
             {
               key: 'max',
-              label: 'Largest difference',
-              minWidth: 120,
+              label: withinPart('Largest difference'),
+              minWidth: part === null ? 120 : 200,
               numeric: true,
               accessor: (row) => row.max_diff,
               format: cellText,
@@ -183,8 +186,8 @@ function ComparisonPart({
             },
             {
               key: 'rms',
-              label: 'RMS difference',
-              minWidth: 112,
+              label: withinPart('RMS difference'),
+              minWidth: part === null ? 112 : 176,
               numeric: true,
               accessor: (row) => row.rms_diff,
               format: cellText,

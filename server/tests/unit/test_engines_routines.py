@@ -252,3 +252,41 @@ def test_the_place_of_a_difference_leaves_out_what_a_row_has_no_value_for() -> N
 def test_a_flag_that_is_not_true_or_false_is_refused() -> None:
     with pytest.raises(ElementValidationError, match="together must be true or false"):
         check_options(routine("nodal_capacity"), {"together": "no"})
+
+
+def _profile(volts: list[float | None]) -> dict[str, Any]:
+    columns = [column.name for column in routine("pflow_series").tables[0].columns]
+    rows = [
+        dict.fromkeys(columns) | {"step": step, "solved": value is not None} for step, value in enumerate(volts)
+    ]
+    curve = {"x": [step * 0.5 for step in range(len(volts))], "lines": {"bus:1": volts}}
+    return finish(
+        routine("pflow_series"),
+        Answer("x", tables={"steps": rows}, curves={"voltage": curve, "flow": curve}),
+    )
+
+
+def test_a_comparison_of_a_profile_counts_the_steps_both_answered() -> None:
+    full = _profile([1.0, 1.0, 1.0, 1.0])
+    assert compare_answers(full, full)["covered"] is None
+    # The second has no answer at the third step.
+    gap = compare_answers(full, _profile([1.0, 1.0, None, 1.0]))["covered"]
+    assert (gap["steps"], gap["of_steps"], gap["until"], gap["unit"]) == (3, 4, 1.5, "h")
+    stopped = compare_answers(_profile([1.0, 1.0]), full)["covered"]
+    assert (stopped["steps"], stopped["of_steps"], stopped["until"]) == (2, 4, 0.5)
+    assert (stopped["reference_until"], stopped["comparison_until"]) == (0.5, 1.5)
+
+
+def test_a_comparison_of_waves_ends_where_the_shorter_one_does() -> None:
+    def waves(end: float) -> dict[str, Any]:
+        times = [k * 0.01 for k in range(round(end / 0.01) + 1)]
+        item = routine("emt")
+        curve = {"x": times, "lines": {"bus:1": [1.0] * len(times)}}
+        return finish(item, Answer("x", tables={t.name: [] for t in item.tables}, curves={"voltage": curve}))
+
+    assert compare_answers(waves(0.1), waves(0.1), 0.1)["covered"] is None
+    part = compare_answers(waves(0.1), waves(0.04), 0.1)["covered"]
+    assert part["until"] == pytest.approx(0.04) and part["asked"] == pytest.approx(0.1)
+    assert part["steps"] is None
+    # Asked for longer than either ran.
+    assert compare_answers(waves(0.1), waves(0.1), 0.2)["covered"]["asked"] == pytest.approx(0.2)

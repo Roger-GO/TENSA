@@ -271,7 +271,9 @@ Results:         POST /results/convert  (no session; body {"kind": "pflow"|"tds"
                  when a row is outside its tolerance), then per series the largest and time-weighted RMS difference over
                  the overlap of the time ranges with the swing of the reference, then the eigenvalues matched as modes;
                  differences are comparison minus reference, rad differences wrapped to [-pi, pi); unmatched keys and
-                 modes are listed, "not_comparable" holds the pairs that cannot be compared with the reason; 413 over
+                 modes are listed, "not_comparable" holds the pairs that cannot be compared with the reason; "covered"
+                 {"unit", "until", "asked", "reference_until", "comparison_until", "steps", "of_steps"} when they were
+                 compared over less than was asked, as when one engine stopped early, else null; 413 over
                  128 MiB, 422 for a document with problems (the detail names the side and each problem) or a unit mismatch)
                  POST /studies  (no session kept; body {"case": {"primary_path", "addfiles"}, "engines": ["andes",
                  "sienna"], "study": {"tensa_study": 1, "routine": "pflow"|"tds"|"eig"|"matrices"|"dispatch",

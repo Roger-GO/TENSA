@@ -28,6 +28,7 @@ import type {
 } from '@/api/queries/compare';
 import { ProblemDetailsError } from '@/api/client';
 import { cn } from '@/lib/cn';
+import { coveredLead, coveredShort } from '@/lib/covered';
 import {
   buildCompareRequest,
   DEFAULT_QUANTITY_TOLERANCES,
@@ -714,7 +715,15 @@ export function CompareView() {
             </section>
 
             <section data-testid="compare-view-series">
-              <h3 className="text-foreground text-xs font-semibold">Series</h3>
+              <h3 className="text-foreground text-xs font-semibold">
+                Series{data.covered == null ? '' : `, ${coveredShort(data.covered)}`}
+              </h3>
+              {data.covered == null ? null : (
+                <p data-testid="compare-view-covered" className="text-foreground text-xs">
+                  {coveredLead(data.covered, 'A', 'B')}every figure below is of that part of the
+                  run.
+                </p>
+              )}
               <DataGrid
                 columns={SERIES_COLUMNS}
                 rows={sortedSeries}

@@ -135,6 +135,8 @@ export interface StudyComparison {
   }[];
   only: { reference: string[]; other: string[] };
   disagreements: { quantity: string; at: string; reference: StudyValue; other: StudyValue }[];
+  /** How much of the study both answered, when that is not all of it. */
+  covered?: Schemas['CoveredOut'] | null;
 }
 
 /** A results document with the tables of every analysis. */

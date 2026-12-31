@@ -31,6 +31,7 @@ import {
   TDS_QUANTITIES,
 } from '@/components/analyses/tables';
 import { inFormWords } from '@/components/analyses/wording';
+import { coveredShort } from '@/lib/covered';
 import { engineLabel } from '@/lib/engines';
 import {
   formatReportTime,
@@ -114,6 +115,7 @@ function curveCharts(
 function documentDifferences(comparison: DocumentComparison, base: string): ReportBlock[] {
   const other = engineLabel(comparison.engine);
   const outside = outsideRows(comparison);
+  const part = coveredShort(comparison.covered);
   const models = comparison.model_notes ?? [];
   const blocks: ReportBlock[] = [];
   if (models.length > 0) {
@@ -152,7 +154,10 @@ function documentDifferences(comparison: DocumentComparison, base: string): Repo
         { label: 'Element' },
         { label: 'Unit' },
         { label: 'RMS difference', numeric: true },
-        { label: 'Largest difference', numeric: true },
+        {
+          label: part === null ? 'Largest difference' : `Largest difference, ${part}`,
+          numeric: true,
+        },
         { label: 'Largest at (s)', numeric: true },
         { label: `Moves over in ${base}`, numeric: true },
       ],

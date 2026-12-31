@@ -192,6 +192,42 @@ describe('AnalysisResultsPanel', () => {
     expect(screen.getByText('pip install tensa[veragrid]')).toBeDefined();
   });
 
+  it('says over the largest differences up to when they are of', () => {
+    const comparison = emptyComparison('veragrid');
+    comparison.series = [
+      {
+        quantity: 'voltage',
+        key: 'bus:1',
+        unit: 'pu',
+        samples: 5,
+        t_start: 0,
+        t_end: 3.2,
+        max_diff: 0.2,
+        max_diff_t: 1,
+        rms_diff: 0.1,
+        swing_ref: 0.3,
+        within_tolerance: false,
+        tolerance: 0.001,
+      },
+    ];
+    comparison.covered = {
+      unit: 's',
+      until: 3.2,
+      asked: 10,
+      reference_until: 10,
+      comparison_until: 3.2,
+      steps: null,
+      of_steps: null,
+    };
+    seed(runWith([outcome('andes'), outcome('veragrid')], [comparison]));
+    render(<AnalysisResultsPanel />);
+    expect(screen.getAllByTestId('analysis-difference-sentence')[0]).toHaveTextContent(
+      /^Up to 3.2 s of the 10 s asked for, where VeraGrid stopped: VeraGrid /,
+    );
+    for (const heading of ['Largest difference, up to 3.2 s', 'RMS difference, up to 3.2 s'])
+      expect(screen.getByRole('columnheader', { name: new RegExp(heading) })).toBeInTheDocument();
+  });
+
   it('puts differences above the engine tables and reveals all rows on request', () => {
     const comparison = emptyComparison('veragrid');
     comparison.power_flow = {
