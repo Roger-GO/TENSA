@@ -420,7 +420,8 @@ function GenericSetup({
           type="button"
           size="sm"
           data-testid="analysis-run"
-          className="self-start"
+          // A long name goes on in a second line, where the pane is narrow.
+          className="h-auto min-h-8 max-w-full self-start py-1 text-left whitespace-normal"
           disabled={held !== null || running}
           aria-describedby={held === null ? undefined : `${loadModelId}-held`}
           onClick={onRun}
