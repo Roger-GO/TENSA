@@ -131,7 +131,9 @@ def _choice_labels(choices: tuple[str, ...]) -> dict[str, str]:
 
 
 def _cell_out(column: Cell) -> AnalysisCell:
-    return AnalysisCell(**vars(column), choice_labels=_choice_labels(column.choices))
+    # What a column says of a result (``alarm``, ``none``) is not for a value that is asked for.
+    asked = {name: value for name, value in vars(column).items() if name in AnalysisCell.model_fields}
+    return AnalysisCell(**asked, choice_labels=_choice_labels(column.choices))
 
 
 def _areas(document: CaseDocument) -> list[CaseChoice]:

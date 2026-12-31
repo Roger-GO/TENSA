@@ -264,6 +264,12 @@ export function SaveSystemDialog({
           setNotes(lost);
           // Notes are there to be read, so the dialog then waits to be closed.
           if (lost.length > 0) return;
+          // The notice says where the system is now, and what the dialog says of a system
+          // with no file is no longer so.
+          if (resp.opened === true) {
+            setModalState(false);
+            return;
+          }
           cancelAutoClose.current = schedule(() => setModalState(false), 1200);
         },
         onError: (err) => {

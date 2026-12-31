@@ -474,6 +474,8 @@ describe('<SaveSystemDialog />', () => {
         addfiles: [],
       }),
     );
+    // The dialog spoke of a system with no file, so it does not stay.
+    expect(screen.queryByRole('dialog')).toBeNull();
     // No copy beside it, and nothing says that something else is being edited.
     expect(useCaseStore.getState().savedCopy).toBeNull();
     expect(success).toHaveBeenCalledWith('Saved as my-system.xlsx', {
