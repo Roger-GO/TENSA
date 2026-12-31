@@ -146,9 +146,10 @@ async def test_list_keys_unknown_session_is_404(client: httpx.AsyncClient) -> No
 async def test_list_keys_in_assignment_order_with_the_problems_noted(
     client: httpx.AsyncClient,
 ) -> None:
-    """WSCC 9 with a three-winding transformer: ANDES adds a star bus and three
-    lines the file does not name, which the assignment notes as one problem. The
-    keys come in assignment order: the buses first, in file order, then the lines."""
+    """WSCC 9 with a three-winding transformer: it is a star bus and three lines
+    the file does not name, which the assignment notes as one problem. The keys come
+    in assignment order: the buses first, in file order and the star bus under the
+    first number that is free after them, then the lines."""
     workspace = client._transport.app.state.workspace  # type: ignore[attr-defined]  # noqa: SLF001
     shutil.copy2(_bundled_cases_dir() / "wscc9" / "wscc9_3wxfr.raw", workspace)
     sid = await _session_with_case(client, "wscc9_3wxfr.raw")
@@ -171,7 +172,7 @@ async def test_list_keys_in_assignment_order_with_the_problems_noted(
     file_buses = [
         entry["key"] for entry in body["keys"][:bus_count] if entry["key"].startswith("bus:")
     ]
-    assert file_buses == [f"bus:{n}" for n in range(1, 10)]
+    assert file_buses == [f"bus:{n}" for n in range(1, 11)]
 
 
 @pytest.mark.integration

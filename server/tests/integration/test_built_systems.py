@@ -281,17 +281,19 @@ def test_a_device_the_other_engines_have_no_record_of_is_named(wrapper: Wrapper)
     wrapper.edit_element("Line", "L23", {"g1": 0.01})
     document = wrapper.case_document()
     notes = " ".join(document.notes)
-    assert "ShuntSw" in notes and "shunt:3-1" in notes and "Motor3 (1)" in notes
+    assert "switched shunts are fixed ones here" in notes
+    assert "shunt:3-1" in notes and "Motor3 (1)" in notes
     # The case holds all of them, and what a line has at one end more than at the other.
     assert {record.kind for record in document.devices} == {"ShuntSw", "Motor3"}
     assert {line.key: line.more for line in document.lines if line.more} == {"branch:2-3-1": {"g1": 0.01}}
     # Equal susceptances at both ends are part of the line's own.
     assert {line.key: line.b_pu for line in document.lines}["branch:1-2-1"] == pytest.approx(0.04)
     assert [shunt.b_mvar for shunt in document.shunts] == [pytest.approx(5.0)]
-    # Once a power flow has switched blocks in, the document has those too.
+    # A power flow switches blocks in for its own answer, and the case stays as it was given.
     assert wrapper.run_pflow().converged
     beff = float(wrapper._require_loaded().ShuntSw.beff.v[0])  # noqa: SLF001
-    assert wrapper.case_document().shunts[0].b_mvar == pytest.approx(100 * beff)
+    assert 100 * beff != pytest.approx(5.0)
+    assert wrapper.case_document() == document
 
 
 # ----- what is refused -----
@@ -300,12 +302,12 @@ def test_a_device_the_other_engines_have_no_record_of_is_named(wrapper: Wrapper)
 @pytest.mark.parametrize(
     ("model", "params", "said"),
     [
-        ("IEEET1", {"syn": "nobody"}, "names 'nobody', which is not in the system"),
+        ("IEEET1", {"syn": "nobody"}, "IEEET1.syn: the case has no SynGen 'nobody'"),
         ("IEEET1", {"syn": "M1", "KA": "high"}, "KA"),
         ("IEEET1", {"syn": "M1", "gain": 20}, "gain"),
         ("IEEET1", {}, "syn"),
         # ANDES gives neither of these references a target.
-        ("DGPRCT1", {"dev": "nobody", "busfreq": "f"}, "which is not in the system"),
+        ("DGPRCT1", {"dev": "nobody", "busfreq": "f"}, "DGPRCT1.dev: the case has no DG 'nobody'"),
         ("R", {"node1": "n1", "node2": "n2", "Vdcn1": 1, "Vdcn2": 1, "R": 1}, "node1"),
         ("ShuntSw", {"bus": 1, "Vn": 110, "bs": "0.1, 0.2; 3"}, "must be a list"),
         ("ShuntSw", {"bus": 1, "Vn": 110, "bs": "[0.1, 0.2]", "ns": "[1]"}, "equally long"),
@@ -376,8 +378,9 @@ def test_a_model_of_an_opened_case_is_listed(
     held = Wrapper(workspace=tmp_path, session_id="opened")
     shutil.copy2(Path(andes.__file__).parent / "cases" / "kundur" / case, tmp_path / case)
     topology = held.load_case(tmp_path / case)
-    others = {(entry.kind, group_of(entry.kind)) for entry in topology.others}
-    assert set(listed.items()) <= others
+    # A motor is among the loads of its bus, and a device of a direct-current network by itself.
+    beside = {(entry.kind, group_of(entry.kind)) for entry in (*topology.loads, *topology.others)}
+    assert set(listed.items()) <= beside
     told = {
         (entry.kind, str(entry.idx))
         for bucket in ("buses", "lines", "transformers", "generators", "loads", "shunts",
