@@ -32,6 +32,7 @@ from tensa.core.pflow_options import pflow_options_applied
 from tensa.core.wrapper.base import _sanitize_message
 from tensa.core.wrapper.beyond import is_beyond
 from tensa.core.wrapper.case import CaseMixin
+from tensa.core.wrapper.load_model import LoadModelMixin
 from tensa.core.wrapper.pflow import solve_pflow
 from tensa.engines.andes.stand_ins import STAND_INS
 from tensa.engines.language import kinds
@@ -42,7 +43,7 @@ if TYPE_CHECKING:
     from tensa.core.pflow_options import PflowSettings
 
 
-class EigMixin(CaseMixin):
+class EigMixin(LoadModelMixin, CaseMixin):
     """Eigenvalue analysis: the run, one mode's participation, the state matrix,
     and a sweep of one parameter (root loci data)."""
 

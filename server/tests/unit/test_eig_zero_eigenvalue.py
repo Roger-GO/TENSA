@@ -79,7 +79,7 @@ def _system(mu: list[complex], **eig: Any) -> SimpleNamespace:
     return SimpleNamespace(
         is_setup=True,
         PFlow=SimpleNamespace(converged=True),
-        TDS=SimpleNamespace(initialized=True),
+        TDS=SimpleNamespace(initialized=False),
         EIG=_Routine(run=lambda: True, mu=mu, **eig),
         dae=SimpleNamespace(x_name=[f"x{i}" for i in range(len(mu))]),
     )
