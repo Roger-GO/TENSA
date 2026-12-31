@@ -395,6 +395,15 @@ class AnalysisOutcome(BaseModel):
     )
 
 
+class EngineUnsolved(BaseModel):
+    """An engine that ran and found no solution."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    engine: str = Field(description="The engine's registry name.")
+    status: str = Field(description="What the engine says of it.")
+
+
 class AnalysisRunResponse(BaseModel):
     """The answer of POST /sessions/{id}/analyses."""
 
@@ -402,8 +411,11 @@ class AnalysisRunResponse(BaseModel):
 
     routine: str = Field(description="The routine that ran.")
     outcomes: list[AnalysisOutcome] = Field(description="One outcome per requested engine, in request order.")
+    unsolved: list[EngineUnsolved] = Field(
+        description="The engines that ran and found no solution. They are in no comparison."
+    )
     comparisons: list[dict[str, Any]] = Field(
-        description="Each running outcome after the first compared with the first that ran."
+        description="Each solution after the first compared with the first."
     )
 
 
@@ -421,6 +433,7 @@ __all__ = [
     "AnalysisListEntry",
     "AnalysisListResponse",
     "AnalysisMissing",
+    "EngineUnsolved",
     "FillPlace",
     "FillRequest",
     "FillResponse",

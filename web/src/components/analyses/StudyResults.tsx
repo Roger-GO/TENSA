@@ -1,11 +1,12 @@
 /** The answer of a study on one engine: its summary, its tables and its curves. */
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { AnalysisReadiness, StudyAnswer, StudyTable, StudyValue } from '@/api/analysisTypes';
 import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
 import { cn } from '@/lib/cn';
 import { selectKeyedElement, type KeyedElement } from '@/lib/elementKeys';
 import { withNames } from '@/lib/keyNames';
 import { useElementsByKey } from '@/lib/useElementsByKey';
+import { useKept } from '@/lib/useKept';
 import { elementColumn } from './elementColumn';
 import { KeyText } from './ElementLink';
 import { ONE_OF_TABLES } from './plotStyle';
@@ -39,7 +40,7 @@ function StudyTableView({
   elements: ReadonlyMap<string, KeyedElement>;
   testId: string;
 }) {
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useKept<string | null>(`${testId}:row`, null);
   const indexed = useMemo<IndexedRow[]>(
     () => rows.map((row, index) => ({ id: String(index), row })),
     [rows],

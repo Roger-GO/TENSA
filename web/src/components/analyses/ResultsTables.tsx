@@ -1,5 +1,5 @@
 /** The tabular results of one engine. */
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { AnalysisDocument, AnalysisRoutine } from '@/api/analysisTypes';
 import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
 import { Button } from '@/components/ui/button';
@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/Input';
 import { namedKey } from '@/lib/keyNames';
 import { midSentence } from '@/lib/midSentence';
 import { useElementsByKey } from '@/lib/useElementsByKey';
+import { useKept } from '@/lib/useKept';
 import { elementColumn } from './elementColumn';
 import { ONE_OF_TABLES, ONLY_TABLE } from './plotStyle';
 import {
@@ -138,14 +139,14 @@ function Tables({
 
 export function MatrixResult({ value, prefix }: { value: unknown; prefix: string }) {
   const elements = useElementsByKey();
-  const [typed, setTyped] = useState('');
+  const [typed, setTyped] = useKept(`${prefix}:matrix-filter`, '');
   const whole = useMemo(() => readMatrix(value), [value]);
   const matrix = useMemo(
     () => whole && matrixRowsWith(whole, typed, (key) => namedKey(key, elements)),
     [whole, typed, elements],
   );
-  const [rowStart, setRowStart] = useState(0);
-  const [columnStart, setColumnStart] = useState(0);
+  const [rowStart, setRowStart] = useKept(`${prefix}:matrix-row`, 0);
+  const [columnStart, setColumnStart] = useKept(`${prefix}:matrix-column`, 0);
   if (matrix === null || whole === null) {
     return <p className="text-muted-foreground text-xs">This result has no readable matrix.</p>;
   }

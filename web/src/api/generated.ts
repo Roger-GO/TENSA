@@ -2778,8 +2778,13 @@ export interface components {
              */
             outcomes: components["schemas"]["AnalysisOutcome"][];
             /**
+             * Unsolved
+             * @description The engines that ran and found no solution. They are in no comparison.
+             */
+            unsolved: components["schemas"]["EngineUnsolved"][];
+            /**
              * Comparisons
-             * @description Each running outcome after the first compared with the first that ran.
+             * @description Each solution after the first compared with the first.
              */
             comparisons: {
                 [key: string]: unknown;
@@ -2801,8 +2806,13 @@ export interface components {
              */
             outcomes: components["schemas"]["AnalysisOutcome"][];
             /**
+             * Unsolved
+             * @description The engines that ran and found no solution. They are in no comparison.
+             */
+            unsolved: components["schemas"]["EngineUnsolved"][];
+            /**
              * Comparisons
-             * @description Each running outcome after the first compared with the first that ran.
+             * @description Each solution after the first compared with the first.
              */
             comparisons: {
                 [key: string]: unknown;
@@ -5591,6 +5601,22 @@ export interface components {
             raw?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /**
+         * EngineUnsolved
+         * @description An engine that ran and found no solution.
+         */
+        EngineUnsolved: {
+            /**
+             * Engine
+             * @description The engine's registry name.
+             */
+            engine: string;
+            /**
+             * Status
+             * @description What the engine says of it.
+             */
+            status: string;
         };
         /**
          * EnginesStartRequest

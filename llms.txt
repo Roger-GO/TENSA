@@ -100,7 +100,9 @@ TENSA translates the case, so there is nothing to open again.
 2. POST /sessions/{id}/analyses            {"routine": "pflow", "engines": ["andes", "pandapower", "veragrid"],
                                              "options": {...}, "engine_options": {"veragrid": {...}}}
                                              → "outcomes", one per engine in the order asked: {engine, ran, seconds, document,
-                                             problem, notes}, and "comparisons" of each engine with the first that ran (empty with one
+                                             problem, notes}, "unsolved" ({engine, status} of each that ran and found no solution, which
+                                             is in no comparison), and "comparisons" of each engine with the first that has a
+                                             solution (empty with one
                                              engine or an analysis that is not comparable). One engine's failure is its own "problem"
                                              and hides no other answer. Elements are named by key in every engine. Results are in
                                              document.tables (pflow, eig, opf, short_circuit, matrix, or study with summary, tables and

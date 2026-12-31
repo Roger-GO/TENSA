@@ -62,6 +62,7 @@ import {
 import { List, type RowComponentProps } from 'react-window';
 import { clamp } from '@/lib/clamp';
 import { cn } from '@/lib/cn';
+import { useKept } from '@/lib/useKept';
 import { NOT_GIVEN, notGivenTitle } from '@/lib/notGiven';
 import { useDepsChanged } from '@/lib/useDepsChanged';
 import { toast } from '@/lib/toast';
@@ -95,6 +96,9 @@ const ROW_HEIGHT = 28;
 const FIRST_VIEWPORT_HEIGHT = 480;
 /** The most a windowed table takes in a container that sets it no height. */
 const MOST_VIEWPORT_HEIGHT = 'max(480px, 90vh)';
+
+/** A table in the order its rows came in. */
+const UNSORTED: SortState = { column: null, direction: 'none' };
 
 export type SortDirection = 'asc' | 'desc' | 'none';
 
@@ -134,6 +138,11 @@ export interface ColumnConfig<Row = unknown> {
    * columns than a narrow panel holds, so no heading is cut.
    */
   minWidth?: number;
+  /**
+   * Text that does not fit goes on in the next line, and the row grows with it. A table long
+   * enough to be windowed has rows of one height, and cuts it as any other.
+   */
+  wrap?: boolean;
   /** Defaults to ``true``; pass ``false`` to lock the column out of sort. */
   sortable?: boolean;
   /** Hover text for a cell, for a value that is short for more. */
@@ -323,6 +332,8 @@ interface RowShared<Row> {
   testId?: string;
   cells: CellView<Row> | null;
   notGiven?: CellNotGiven<Row>;
+  /** Whether a row may be higher than one line. */
+  rowsGrow: boolean;
 }
 
 interface VirtualRowData<Row> {
@@ -356,6 +367,7 @@ function GridRow<Row>({ row, index, style, shared }: GridRowProps<Row>) {
     testId,
     cells,
     notGiven,
+    rowsGrow,
   } = shared;
   const id = rowIdAccessor(row);
   const isSelected = selectedRowId === id;
@@ -421,7 +433,8 @@ function GridRow<Row>({ row, index, style, shared }: GridRowProps<Row>) {
             onClick={cells ? (e) => cells.onCellClick(index, c, e.shiftKey) : undefined}
             onDoubleClick={editable ? () => cells?.onCellDoubleClick(index, c) : undefined}
             className={cn(
-              'truncate px-2 py-1',
+              'px-2 py-1',
+              col.wrap === true && rowsGrow ? 'break-words' : 'truncate',
               col.numeric
                 ? 'text-foreground text-right font-mono tabular-nums'
                 : 'text-foreground font-mono',
@@ -484,8 +497,8 @@ export function DataGrid<Row>({
   editing,
   notGiven,
 }: DataGridProps<Row>) {
-  const [sort, setSort] = useState<SortState>({ column: null, direction: 'none' });
-  const [query, setQuery] = useState('');
+  const [sort, setSort] = useKept(`${testId ?? ''}:sort`, UNSORTED);
+  const [query, setQuery] = useKept(`${testId ?? ''}:filter`, '');
   // Keyboard-nav cursor. Separate from `selectedRowId` so the user can
   // scan rows without committing a selection; Enter writes the
   // selection. Tracked by index (rather than rowId) so a re-sort moves
@@ -578,9 +591,10 @@ export function DataGrid<Row>({
     setFocusedColIndex((prev) => clamp(prev, 0, Math.max(columns.length - 1, 0)));
   }
 
-  const onHeaderClick = useCallback((columnKey: string) => {
-    setSort((prev) => nextSortState(prev, columnKey));
-  }, []);
+  const onHeaderClick = useCallback(
+    (columnKey: string) => setSort(nextSortState(sort, columnKey)),
+    [setSort, sort],
+  );
 
   /** The block of cells selected, or `null` before the cursor has been put anywhere. */
   const currentRange = useCallback((): CellRange | null => {
@@ -935,7 +949,9 @@ export function DataGrid<Row>({
       }
     : null;
 
+  const useVirtualization = sortedRows.length > VIRTUALIZE_THRESHOLD;
   const shared: RowShared<Row> = {
+    rowsGrow: !useVirtualization,
     columns,
     rowIdAccessor,
     onRowClick,
@@ -1073,8 +1089,6 @@ export function DataGrid<Row>({
       ? columns.reduce((sum, col) => sum + (col.width ?? col.minWidth ?? 0), 0)
       : undefined;
 
-  const useVirtualization = sortedRows.length > VIRTUALIZE_THRESHOLD;
-
   const frame = (body: React.ReactNode) => (
     <div
       data-testid={testId}
@@ -1162,7 +1176,7 @@ export function DataGrid<Row>({
               key={rowIdAccessor(row)}
               row={row}
               index={index}
-              style={{ height: ROW_HEIGHT }}
+              style={{ minHeight: ROW_HEIGHT }}
               shared={shared}
             />
           ))}

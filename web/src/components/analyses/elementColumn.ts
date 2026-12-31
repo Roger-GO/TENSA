@@ -9,6 +9,12 @@ const CELL_ROOM_PX = 24;
 /** A name longer than this is cut, and read whole on hover. */
 const MOST_LETTERS = 64;
 
+/** The width that shows the longest of these texts whole, up to a length that is cut. */
+export function widthOf(texts: readonly string[]): number {
+  const letters = Math.max(0, ...texts.map((text) => text.length));
+  return Math.ceil(Math.min(letters, MOST_LETTERS) * LETTER_PX) + CELL_ROOM_PX;
+}
+
 /**
  * A column of keys with the names of their elements. It is never narrower than its longest
  * cell, so what tells two elements apart shows before a number column takes room to spare.

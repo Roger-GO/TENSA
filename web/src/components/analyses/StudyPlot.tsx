@@ -1,5 +1,5 @@
 /** One set of curves of a study: a plot with a line for each key, over one engine or several. */
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type uPlot from 'uplot';
 import type { StudyCurves } from '@/api/analysisTypes';
 import { UPlot } from '@/components/plots/UPlot';
@@ -10,6 +10,7 @@ import { useExportCaseName } from '@/components/export/useExportCaseName';
 import { engineLabel } from '@/lib/engines';
 import { withNames } from '@/lib/keyNames';
 import { useElementsByKey } from '@/lib/useElementsByKey';
+import { useKept } from '@/lib/useKept';
 import { useTheme } from '@/lib/useTheme';
 import { DASHES, MAX_LINES, STUDY_PLOT_BOX } from './plotStyle';
 import { columnLabel } from './study';
@@ -26,8 +27,8 @@ export function StudyPlot({
 }) {
   const names = useMemo(() => lineNames(answers, curves.name), [answers, curves.name]);
   const elements = useElementsByKey();
-  const [picked, setPicked] = useState<readonly string[] | null>(null);
-  const [filter, setFilter] = useState('');
+  const [picked, setPicked] = useKept<readonly string[] | null>(`${testId}:lines`, null);
+  const [filter, setFilter] = useKept(`${testId}:filter`, '');
   const caseName = useExportCaseName();
   const shown = useMemo(() => picked ?? names.slice(0, MAX_LINES), [names, picked]);
   const { resolvedTheme } = useTheme();

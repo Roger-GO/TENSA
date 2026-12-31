@@ -15,6 +15,7 @@ import {
 import { sentence } from '@/components/analyses/differenceText';
 import { differenceSentences, outsideRows } from '@/components/analyses/differences';
 import { endOf, endText, reasonOf } from '@/components/analyses/outcomeText';
+import { noSolutionLines, solvedOutcomes } from '@/components/analyses/noSolution';
 import { MAX_LINES } from '@/components/analyses/plotStyle';
 import { columnLabel, studyShape, studyText } from '@/components/analyses/study';
 import { lineNames, type EngineAnswer } from '@/components/analyses/studyCurves';
@@ -310,7 +311,7 @@ function engineBlocks(
 function reportOf(routine: AnalysisRoutine, run: AnalysisRun): ReportAnalysis {
   const { outcomes } = run.response;
   const { analysis } = run;
-  const answered = outcomes.filter((outcome) => outcome.ran && outcome.document !== null);
+  const answered = solvedOutcomes(run.response);
   const studies = answered.flatMap(({ engine, document }): EngineAnswer[] => {
     const answer = document?.tables?.study ?? null;
     return answer === null ? [] : [{ engine, answer }];
@@ -322,6 +323,9 @@ function reportOf(routine: AnalysisRoutine, run: AnalysisRun): ReportAnalysis {
     remarks: [
       ...outcomes.map(endText),
       ...run.waiting.map((engine) => `${engineLabel(engine)}: still running`),
+      ...(outcomes.length > 1
+        ? noSolutionLines(run.response, analysis).map((line) => line.text)
+        : []),
       ...(run.stale ? ['The case was edited after this run'] : []),
     ],
     blocks: [

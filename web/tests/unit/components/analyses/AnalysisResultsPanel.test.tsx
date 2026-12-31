@@ -407,6 +407,37 @@ describe('AnalysisResultsPanel', () => {
     expect(screen.getByTestId('analysis-results').className).toContain('[container-type:size]');
   });
 
+  it('keeps the elements and the quantity of a time-domain plot while the panel is elsewhere', () => {
+    const tds = outcome('andes');
+    const series = (quantity: string, of: string) =>
+      ({ quantity, of, unit: 'pu', t: [0, 1], y: [1, 1] }) as never;
+    tds.document = {
+      ...tds.document!,
+      series: [
+        series('voltage', 'bus:1'),
+        series('rotor_speed', 'gen:1-1'),
+        series('rotor_speed', 'gen:2-1'),
+      ],
+      tables: {},
+    };
+    useAnalysesStore.setState({
+      runs: {
+        tds: { ...runWith([tds]), response: { routine: 'tds', outcomes: [tds], comparisons: [] } },
+      },
+      shown: 'tds',
+    });
+    render(<AnalysisResultsPanel />);
+    fireEvent.change(screen.getByTestId('analysis-tds-quantity'), {
+      target: { value: 'rotor_speed' },
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Plot gen:2-1' }));
+    cleanup();
+    render(<AnalysisResultsPanel />);
+    expect(screen.getByTestId('analysis-tds-quantity')).toHaveValue('rotor_speed');
+    expect(screen.getByRole('checkbox', { name: 'Plot gen:1-1' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Plot gen:2-1' })).not.toBeChecked();
+  });
+
   it.each([
     ['failed', 'Sienna did not get through: the run ended at 1 s'],
     ['aborted', 'Sienna stopped: the run ended at 1 s'],

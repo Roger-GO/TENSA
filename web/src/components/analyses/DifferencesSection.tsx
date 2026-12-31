@@ -1,5 +1,4 @@
 /** Inline differences from the first engine that ran, open where there are any. */
-import { useState } from 'react';
 import type { DocumentComparison, AnalysisOutcome, AnalysisRoutine } from '@/api/analysisTypes';
 import type { TableRowDifferenceOut } from '@/api/queries/compare';
 import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
@@ -10,6 +9,7 @@ import { engineLabel } from '@/lib/engines';
 import { withNames } from '@/lib/keyNames';
 import { quantityLabel, unitText } from '@/lib/quantityLabels';
 import { useElementsByKey } from '@/lib/useElementsByKey';
+import { useKept } from '@/lib/useKept';
 import {
   differenceSentences,
   isSettled,
@@ -17,7 +17,7 @@ import {
   outsideRows,
   valueRows,
 } from './differences';
-import { elementColumn } from './elementColumn';
+import { elementColumn, widthOf } from './elementColumn';
 import { cellText } from './tables';
 import { ResultsTds } from './ResultsTds';
 
@@ -30,7 +30,7 @@ const tableColumns = (
   {
     key: 'quantity',
     label: 'Quantity',
-    minWidth: 104,
+    minWidth: widthOf(rows.map((row) => quantityLabel(row.quantity))),
     accessor: (row) => quantityLabel(row.quantity),
   },
   elementColumn({ key: 'key', label: 'Element' }, rows, (row) => row.key, elements),
@@ -80,7 +80,7 @@ function ComparisonPart({
   base: string;
   routine: AnalysisRoutine;
 }) {
-  const [showAll, setShowAll] = useState(false);
+  const [showAll, setShowAll] = useKept(`differences:${comparison.engine}:all`, false);
   const elements = useElementsByKey();
   const outside = outsideRows(comparison);
   const part = coveredShort(comparison.covered);
@@ -164,6 +164,7 @@ function ComparisonPart({
               key: 'quantity',
               label: 'Quantity',
               minWidth: 104,
+              wrap: true,
               accessor: (row) => quantityLabel(row.quantity),
             },
             elementColumn({ key: 'key', label: 'Element' }, seriesRows, (row) => row.key, elements),
@@ -303,12 +304,7 @@ function ComparisonPart({
       ))}
       {outsideCount > 0 && allCount > outsideCount ? (
         <div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => setShowAll((value) => !value)}
-          >
+          <Button type="button" variant="ghost" size="sm" onClick={() => setShowAll(!showAll)}>
             {showAll ? 'Show only outside the tolerances' : 'Show all'}
           </Button>
         </div>

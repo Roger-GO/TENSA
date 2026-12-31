@@ -187,6 +187,8 @@ export function isDocumentComparison(
 export interface RunAnalysisResponse {
   routine: AnalysisRoutine;
   outcomes: AnalysisOutcome[];
+  /** The engines that ran and found no solution, with what each says; in no comparison. */
+  unsolved?: { engine: string; status: string }[];
   comparisons: AnalysisComparison[];
 }
 

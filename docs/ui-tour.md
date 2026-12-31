@@ -206,7 +206,7 @@ When more than one result is of an earlier case, **Run all again** runs those an
 
 ### Answers from chosen engines
 
-The **Analyses** tab keeps the last answer of each analysis, and a menu at its top goes from one to another. **Run again** goes back to the setup. Closing the case or reloading the page clears these answers, so copy out what you want to keep.
+The **Analyses** tab keeps the last answer of each analysis, and a menu at its top goes from one to another. The lines picked for a chart, the filters and the order of a table stay with an answer until it is run again. An engine that found no solution is named above the differences, which then compare the engines that have one. **Run again** goes back to the setup. Closing the case or reloading the page clears these answers, so copy out what you want to keep.
 
 ![A fault on bus 4 of IEEE 14 run on ANDES and VeraGrid, with the Analysis tab on the right and the differences in the Results bar](img/ui-analyses.jpg)
 

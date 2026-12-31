@@ -39,6 +39,7 @@ from tensa.api.schemas import (
     CoveredOut,
     EnginesStartRequest,
     EnginesStartResponse,
+    EngineUnsolved,
     FillChoice,
     FillPlace,
     MatrixComparisonOut,
@@ -90,6 +91,7 @@ from tensa.engines.routines import (
 )
 from tensa.engines.routines import routine as study_routine
 from tensa.engines.study_doc import DISTURBANCE_KINDS
+from tensa.engines.unsolved import why_unsolved
 
 router = APIRouter()
 
@@ -564,6 +566,20 @@ def _comparison(
     return response.model_dump(mode="json")
 
 
+def _unsolved(outcomes: list[AnalysisOutcome]) -> list[EngineUnsolved]:
+    """The engines that ran and found no solution, each with what it says of it."""
+    reasons = [
+        (outcome.engine, why_unsolved(outcome.document))
+        for outcome in outcomes
+        if outcome.ran and outcome.document is not None
+    ]
+    return [
+        EngineUnsolved(engine=engine, status=reason)
+        for engine, reason in reasons
+        if reason is not None
+    ]
+
+
 def _comparisons(
     item: Analysis,
     outcomes: list[AnalysisOutcome],
@@ -571,9 +587,14 @@ def _comparisons(
     islands: Mapping[str, int],
     model_notes: Mapping[str, list[str]],
 ) -> list[dict[str, Any]]:
-    """The answers after the first compared with it, each with what the two engines model
-    otherwise than each other as far as TENSA knows it."""
-    ran = [outcome for outcome in outcomes if outcome.ran and outcome.document is not None]
+    """The solutions after the first compared with it, each with what the two engines model
+    otherwise than each other as far as TENSA knows it. An engine that found no solution is
+    in no comparison: ``_unsolved`` names it."""
+    ran = [
+        outcome
+        for outcome in outcomes
+        if outcome.ran and outcome.document is not None and why_unsolved(outcome.document) is None
+    ]
     if len(ran) < 2 or not item.comparable:
         return []
     reference = ran[0]
@@ -833,6 +854,7 @@ def _answer(
     answer = AnalysisRunResponse(
         routine=body.routine,
         outcomes=outcomes,
+        unsolved=_unsolved(outcomes),
         comparisons=_comparisons(
             item,
             outcomes,

@@ -1,5 +1,5 @@
 /** The time-domain plot, shared by one-engine results and the comparison. */
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type uPlot from 'uplot';
 import type { AnalysisOutcome } from '@/api/analysisTypes';
 import { UPlot } from '@/components/plots/UPlot';
@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/Input';
 import { engineLabel } from '@/lib/engines';
 import { namedKey } from '@/lib/keyNames';
 import { useElementsByKey } from '@/lib/useElementsByKey';
+import { useKept } from '@/lib/useKept';
 import { useTheme } from '@/lib/useTheme';
 import { buildComparisonPlot } from './differences';
 import { DASHES, PLOT_BOX } from './plotStyle';
@@ -18,6 +19,8 @@ import {
   TDS_QUANTITIES,
   type TdsQuantity,
 } from './tables';
+
+const NONE_PICKED: Partial<Record<TdsQuantity, string[]>> = {};
 
 export function ResultsTds({
   outcomes,
@@ -36,9 +39,10 @@ export function ResultsTds({
     [outcomes],
   );
   const byKey = useElementsByKey();
-  const [quantity, setQuantity] = useState<TdsQuantity>('voltage');
-  const [filter, setFilter] = useState('');
-  const [picked, setPicked] = useState<Partial<Record<TdsQuantity, string[]>>>({});
+  const mine = `${testId}:${documents.map(({ engine }) => engine).join('+')}`;
+  const [quantity, setQuantity] = useKept<TdsQuantity>(`${mine}:quantity`, 'voltage');
+  const [filter, setFilter] = useKept(`${mine}:filter`, '');
+  const [picked, setPicked] = useKept(`${mine}:lines`, NONE_PICKED);
   const elements = useMemo(
     () =>
       seriesElements(
@@ -100,7 +104,7 @@ export function ResultsTds({
       : current.length < 12
         ? [...current, element]
         : current;
-    setPicked((previous) => ({ ...previous, [quantity]: next }));
+    setPicked({ ...picked, [quantity]: next });
   };
 
   if (documents.length === 0) {

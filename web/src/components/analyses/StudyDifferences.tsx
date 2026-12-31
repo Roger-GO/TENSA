@@ -13,7 +13,7 @@ import { midSentence } from '@/lib/midSentence';
 import { unitText } from '@/lib/quantityLabels';
 import { useElementsByKey } from '@/lib/useElementsByKey';
 import { agree, relativeDifference, sentence } from './differenceText';
-import { elementColumn } from './elementColumn';
+import { elementColumn, widthOf } from './elementColumn';
 import { StudyPlot } from './StudyPlot';
 import { studyShape, valueText } from './study';
 import { inFormWords } from './wording';
@@ -57,6 +57,7 @@ function EngineDifference({
       key: 'quantity',
       label: 'Quantity',
       minWidth: 180,
+      wrap: true,
       accessor: (row) => quantityName(row.quantity, analysis),
     },
     {
@@ -105,7 +106,8 @@ function EngineDifference({
     {
       key: 'quantity',
       label: 'Quantity',
-      minWidth: 180,
+      // This list can be long, where rows are of one height: the name gets the room it needs.
+      minWidth: widthOf(study.disagreements.map((row) => quantityName(row.quantity, analysis))),
       accessor: (row) => quantityName(row.quantity, analysis),
     },
     elementColumn({ key: 'at', label: 'At' }, study.disagreements, (row) => row.at, elements),
