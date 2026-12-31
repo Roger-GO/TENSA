@@ -79,8 +79,13 @@ def _add_events(case: EmtCase, group: Any, times: tuple[float, float]) -> None:
 
 
 def _record(options: dict[str, Any], case: EmtCase) -> list[str]:
-    """The keys of the buses whose voltages are answered, in the order asked."""
-    asked = list(dict.fromkeys(options["record_buses"] or case.keys.buses))
+    """The keys of the buses whose voltages are answered, in the order asked.
+
+    With none asked it is every bus, the faulted one first: a plot of many buses starts with the
+    first few.
+    """
+    fault = [options["fault_bus"]] if options["fault_bus"] is not None else []
+    asked = list(dict.fromkeys(options["record_buses"] or [*fault, *case.keys.buses]))
     unknown = [key for key in asked if key not in case.keys.buses]
     if unknown:
         raise ElementValidationError(
