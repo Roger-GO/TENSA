@@ -46,8 +46,8 @@
     {"name": "Vn", "kind": "number", "unit": "kV", "default": 110, "info": "Rated voltage."},
     {"name": "p0", "kind": "number", "unit": "pu, system base", "default": 0, "info": "Active power the load draws."},
     {"name": "q0", "kind": "number", "unit": "pu, system base", "default": 0, "info": "Reactive power the load draws."},
-    {"name": "vmax", "kind": "number", "unit": "pu", "default": 1.2, "info": "Voltage above which the load is treated as a constant impedance."},
-    {"name": "vmin", "kind": "number", "unit": "pu", "default": 0.8, "info": "Voltage below which the load is treated as a constant impedance."},
+    {"name": "vmax", "kind": "number", "unit": "pu", "info": "Voltage above which the power flow of ANDES takes the load as a constant impedance. Empty for a load of constant power at any voltage."},
+    {"name": "vmin", "kind": "number", "unit": "pu", "info": "Voltage below which the power flow of ANDES takes the load as a constant impedance. Empty for a load of constant power at any voltage."},
     {"name": "owner", "kind": "number", "info": "owner idx"}
    ]
   },

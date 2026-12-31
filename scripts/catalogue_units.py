@@ -100,8 +100,8 @@ b | p.u. | | Magnetising susceptance.
 [PQ]
 p0 | p.u. | sP | Active power the load draws.
 q0 | p.u. | sP | Reactive power the load draws.
-vmax | p.u. | | Voltage above which the load is treated as a constant impedance.
-vmin | p.u. | | Voltage below which the load is treated as a constant impedance.
+vmax | p.u. | | Voltage above which the power flow of ANDES takes the load as a constant impedance. Empty for a load of constant power at any voltage.
+vmin | p.u. | | Voltage below which the power flow of ANDES takes the load as a constant impedance. Empty for a load of constant power at any voltage.
 
 [PV Slack]
 p0 | p.u. | sP | Active power set point.
