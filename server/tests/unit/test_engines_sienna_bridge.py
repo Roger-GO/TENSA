@@ -29,7 +29,7 @@ import pytest
 
 from tensa.core.errors import EngineUnavailableError, JuliaUnavailableError, SiennaError
 from tensa.engines.left_without import KEEPS_DOWN_TO
-from tensa.engines.sienna import environment
+from tensa.engines.sienna import compiled, environment
 from tensa.engines.sienna.bridge import JuliaBridge, JuliaHost
 
 # Every variable the bridge sets or removes before the import.
@@ -221,7 +221,7 @@ def test_start_sets_the_environment_before_the_import(stand_in: _StandIn, tmp_pa
         "PYTHON_JULIAPKG_OFFLINE": "yes",
         "PYTHON_JULIACALL_THREADS": "1",
         "PYTHON_JULIACALL_HANDLE_SIGNALS": "no",
-        "JULIA_LOAD_PATH": os.pathsep.join(("@", "@stdlib")),
+        "JULIA_LOAD_PATH": compiled.load_path(),
         **dict.fromkeys(_REMOVED),
     }
 
@@ -254,7 +254,9 @@ def test_start_prints_nothing_and_logs_what_was_printed(
     for line in ("[juliapkg] resolving", "[juliapkg] err line", "[juliapkg] including"):
         assert line in logged
     assert "Precompiling PowerSystems" in logged
-    assert all(r.levelno == logging.DEBUG for r in caplog.records if r.name == "tensa.sienna")
+    # That a module is compiled as it is used is the one thing a user is told.
+    told = [r for r in caplog.records if r.name == "tensa.sienna" and r.levelno > logging.DEBUG]
+    assert all("is compiled as it is used" in r.getMessage() for r in told)
 
 
 def test_start_includes_the_module_once(stand_in: _StandIn, tmp_path: Path) -> None:
@@ -575,7 +577,9 @@ def test_start_dynamics_prints_nothing_and_logs_what_was_printed(
     assert captured.err == ""
     logged = "\n".join(r.getMessage() for r in caplog.records if r.name == "tensa.sienna")
     assert "Precompiling PowerSimulationsDynamics" in logged
-    assert all(r.levelno == logging.DEBUG for r in caplog.records if r.name == "tensa.sienna")
+    # That a module is compiled as it is used is the one thing a user is told.
+    told = [r for r in caplog.records if r.name == "tensa.sienna" and r.levelno > logging.DEBUG]
+    assert all("is compiled as it is used" in r.getMessage() for r in told)
 
 
 def test_start_dynamics_include_failure_is_unavailable_with_first_line(

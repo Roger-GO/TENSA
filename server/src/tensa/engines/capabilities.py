@@ -106,6 +106,8 @@ def engine_capabilities(name: str) -> dict[str, Any]:
         # Imported lazily, as ``registry.engine_unavailable_reason`` imports the
         # environment check, so this module keeps importing nothing of an engine.
         # ``ext`` imports pydantic and the key helpers only, no Julia.
+        from tensa.engines.sienna.compiled import slow_reason
+        from tensa.engines.sienna.environment import sienna_project
         from tensa.engines.sienna.ext import INVERTER_PARAMETER_SETS
         from tensa.engines.sienna.manifest import sienna_versions
 
@@ -114,6 +116,7 @@ def engine_capabilities(name: str) -> dict[str, Any]:
             "available": True,
             "unavailable_reason": None,
             "slow_start": True,
+            "slow_reason": slow_reason(sienna_project()),
             "versions": sienna_versions(),
             "formats": _formats(name),
             "routines": ["matrices", "pflow", "eig", "tds", "dispatch", "uc", "sim"],

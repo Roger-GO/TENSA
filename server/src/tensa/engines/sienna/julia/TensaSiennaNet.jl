@@ -2,13 +2,13 @@
 # PowerNetworkMatrices (PNM), and the DC power flow, with PowerFlows (PF).
 # Included after TensaSienna.jl, and only when a session first asks for a
 # matrix or a DC power flow, so a session that only solves AC power flows
-# never builds one. It reaches the first module as Main.TensaSienna, which is
-# where both files live when the tests and the Python worker include them into
-# Main. The public functions answer a JSON string.
+# never builds one. It finds the first module beside itself: in Main, where the
+# tests include both files, or in the package that is compiled of them
+# (`compiled/`). The public functions answer a JSON string.
 
 module TensaSiennaNet
 
-import Main.TensaSienna as TS
+import ..TensaSienna as TS
 import Logging
 
 const PSY = TS.PSY

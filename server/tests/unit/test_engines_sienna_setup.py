@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import os
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -18,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from tensa.engines.sienna import environment, setup
+from tensa.engines.sienna import compiled, environment, setup
 
 pytestmark = pytest.mark.unit
 
@@ -43,6 +42,9 @@ def _juliacall_there_and_julia_matching(monkeypatch: pytest.MonkeyPatch) -> None
     resolved = setup.manifest_julia_version(PACKAGED_MANIFEST)
     assert resolved is not None
     monkeypatch.setattr(setup, "julia_version", lambda exe: (*resolved, 9))
+    # What compiles the engine's own modules afterwards has its tests in
+    # test_engines_sienna_compiled.py.
+    monkeypatch.setattr(setup, "compile_modules", lambda **_: True)
 
 
 def _recording(results: list[subprocess.CompletedProcess[str]]) -> tuple[Calls, Run]:
@@ -271,7 +273,7 @@ def test_the_steps_come_in_order_and_the_run_calls_are_exact(
     for kwargs in (install_kwargs, check_kwargs):
         env = kwargs["env"]
         assert env["JULIA_PKG_PRECOMPILE_AUTO"] == "0"
-        assert env["JULIA_LOAD_PATH"] == os.pathsep.join(("@", "@stdlib"))
+        assert env["JULIA_LOAD_PATH"] == compiled.load_path()
         assert env["TENSA_TEST_MARKER"] == "kept"
     assert (project / setup.STAMP).read_text(encoding="utf-8") == (
         setup.stamp_text(PACKAGED_MANIFEST) + "\n"
@@ -300,6 +302,28 @@ def test_each_step_is_announced_before_it_starts(tmp_path: Path) -> None:
     assert seen_at_run[0] == 3
     assert echoed[3].startswith("Checking that the engine's Julia modules load")
     assert seen_at_run[1] == 4
+
+
+def test_the_modules_are_compiled_once_the_environment_is_ready_unless_asked_not_to(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    compiled_in: list[Path] = []
+
+    def compile_modules(*, project: Path, **_: Any) -> bool:
+        # The engine can run by now, whatever comes of this step.
+        assert (project / setup.STAMP).is_file()
+        compiled_in.append(project)
+        return False
+
+    monkeypatch.setattr(setup, "compile_modules", compile_modules)
+    for name, asked in (("with", True), ("without", False)):
+        _, run = _ok()
+        project = tmp_path / name
+        setup.setup_sienna(
+            julia=JULIA, project=project, compile_image=asked, echo=lambda line: None, run=run
+        )
+        assert setup.is_ready(project, PACKAGED_MANIFEST)
+    assert compiled_in == [tmp_path / "with"]
 
 
 def test_an_existing_project_keeps_its_other_files(tmp_path: Path) -> None:

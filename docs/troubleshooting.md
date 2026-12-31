@@ -119,9 +119,11 @@ The **Analysis** tab shows the reason under Sienna in the setup of any analysis 
 
 The command exits with status 1 and its message names the step. A missing `juliacall` or Julia is reported before anything is written. A Julia of another major.minor version than the Manifest's is refused unless you run again with `--allow-julia-mismatch`. A failure of the install step prints Julia's own output above the error, and a failure of the module check quotes the first line of Julia's error. A failed run leaves no stamp, so the engine stays unavailable until a run succeeds.
 
-### The first analysis in Sienna takes a minute or two
+The last step, which compiles the engine's own Julia modules, is the exception: whatever fails there is printed as a warning and Sienna runs without it, slowly at first. Run the command again to try once more; what was compiled is kept.
 
-Julia starts with the first analysis a session runs in Sienna, and the first use of each Julia function compiles it: on a Windows laptop the start took 56 to 84 seconds and the first power flow 40 to 47 seconds. Later ones take under a second. This is expected and needs no action.
+### The first analysis in Sienna takes minutes
+
+Julia starts with the first analysis a session runs in Sienna, and loads its packages: 20 to 55 seconds on a Windows laptop, which needs no action. Two minutes or more means that the engine's own Julia modules are not compiled for this version of TENSA: Sienna was set up by an earlier version, or with `--no-compile`. The analysis page says so under the engine. Run `tensa warm-cache --engine sienna`, which takes 10 to 20 minutes once, and restart nothing: the next session uses what it made.
 
 ### A dispatch or unit commitment answers 422 on a PSS/E case
 

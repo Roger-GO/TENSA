@@ -22,10 +22,11 @@ GET /api/version and tensa --version say which version is running.
                                              every answer names the "engine" that ran. Name it when the choice matters. An engine
                                              without the operation is 409 (category engine_unsupported, "engines_with_op" lists those
                                              that have it), one that is not installed 409 with the reason. The first run of an engine
-                                             in a session waits while it starts, a minute or two for sienna (Julia).
+                                             in a session waits while it starts, under a minute for sienna (Julia), or minutes
+                                             where GET /engines gives it a slow_reason, which has the command that makes it quick.
                                              Disturbances belong to the session: added once, every engine's run goes through them.
 GET /engines                               → {"engines": [...]}  (every engine the server knows, available or not, each with
-                                             available, unavailable_reason, versions, formats it writes, routines, ops; no session needed)
+                                             available, unavailable_reason, slow_reason, versions, formats it writes, routines, ops; no session needed)
 2. POST /sessions/{id}/case                {"primary_path": "ieee14_full.xlsx"}  primary_path is RELATIVE to the server's --workspace dir (put a file there with POST /workspace/files; a fresh workspace already holds ieee14_full.xlsx, kundur_full.xlsx, wscc9.xlsx, ieee39_full.xlsx and npcc.xlsx; GET /examples lists more); formats: xlsx raw dyr json m; optional "addfiles": ["...dyr"]
 3. POST /sessions/{id}/disturbances        what happens in the next run: fault, toggle and alter by model and idx, or the kinds of a
                                              study by key (bus_fault, branch_trip, branch_close, gen_trip, load_step in MW and MVAr,
@@ -139,7 +140,8 @@ Sessions:        POST/GET /sessions · GET/DELETE /sessions/{id}
 Engines:         GET /engines  (what each engine can do, and whether it is installed)
                  Sienna needs pip install "tensa[sienna]", Julia 1.13 (on PATH or TENSA_JULIA) and a run of
                  tensa warm-cache --engine sienna, again after a TENSA upgrade; GET /engines' unavailable_reason
-                 says which is missing.
+                 says which is missing. The command compiles for 10 to 20 minutes at the end (--no-compile leaves that
+                 out, and the first run of each kind of analysis in a session then takes minutes).
 Case+topology:   POST /sessions/{id}/case · POST /sessions/{id}/reload · GET /sessions/{id}/topology
                  GET /sessions/{id}/topology/models/{model}/alterable_params · GET /sessions/{id}/connectivity
                  GET /sessions/{id}/ybus  (the bus admittance matrix ANDES builds from lines, transformers and

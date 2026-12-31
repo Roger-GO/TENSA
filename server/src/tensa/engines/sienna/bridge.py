@@ -20,23 +20,29 @@ the import, the environment decides what ``juliacall`` starts:
   and ``faulthandler`` keeps the crash signals; PythonCall needs Julia's own
   handlers only when Julia runs more than one thread, which it does not here.
   Julia must then be called from the worker's main thread only.
-- ``JULIA_LOAD_PATH`` is set to the active project and the standard library,
-  so nothing of the user's default Julia environment is loaded.
+- ``JULIA_LOAD_PATH`` is set to the active project, the engine's own compiled packages
+  (``compiled.py``) and the standard library, so nothing of the user's default Julia
+  environment is loaded.
 
 ``juliapkg`` prints ``[juliapkg]`` lines when it resolves, and a worker's
 streams must stay clean, so both Python streams are redirected for the import
 and what was printed is logged at debug level on ``tensa.sienna``. Julia
 writes to the process's file descriptors, which no Python redirect reaches, so
-the include of the module runs inside Julia's own ``redirect_stdio`` to a
-temporary file, whose text is logged the same way. What Julia itself might
+a module is loaded with Julia's own streams sent to a temporary file, whose text
+is logged the same way. What Julia itself might
 print while ``juliacall`` starts it (``using PythonCall``, which precompiles
 only when its cache is stale) is not caught: redirecting the descriptors there
 would bind Julia's ``stdout`` and ``stderr`` to the redirect target for the
 life of the process.
 
+A module comes from the compiled package that has it, made by ``tensa warm-cache
+--engine sienna`` (``compiled.py``), so what its calls run is native code already. Where
+there is none that fits, the module's file is included and Julia compiles each function
+as it is first called, which takes minutes and gives the same answers.
+
 ``juliacall`` is one Julia per process, so a second bridge in the same process
-shares the module the first included instead of including it again. The
-dynamics module (``TensaSiennaDyn.jl``) is included the same way, but only
+shares the module the first loaded instead of loading it again. The
+dynamics module (``TensaSiennaDyn.jl``) is loaded the same way, but only
 when a session first needs dynamics, so a session that only solves power flows
 never loads PowerSimulationsDynamics.
 
@@ -72,7 +78,7 @@ import numpy
 from tensa.core.errors import EngineUnavailableError, JuliaUnavailableError, SiennaError
 from tensa.core.messages import PathScrubber
 from tensa.engines.left_without import KEEPS_DOWN_TO
-from tensa.engines.sienna import environment
+from tensa.engines.sienna import compiled, environment
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -96,25 +102,28 @@ _FOREIGN_JULIACALL = (
     "PYTHON_JULIACALL_INIT",
 )
 
-# Includes the module with Julia's streams sent to a temporary file and answers
-# what was printed and the error, if any, as text. Used for every module.
+# Runs {work} with Julia's streams sent to a temporary file and answers
+# what was printed and the error, if any, as text. Every module is loaded through it.
 # Removing the file is best effort: on Windows another handle on it (a virus
 # scanner, a process started during the include that inherited the redirected
 # streams) makes `rm` fail with EBUSY even with `force`, which forgives only a
 # file that is not there. `tempname` has registered the path with Julia's own
 # cleanup, which removes it later or at exit, so a file left behind does not
-# fail the include.
-_INCLUDE = """\
-let path = tempname(), failure = nothing
+# fail the include. The streams are set and put back by hand: `open` and
+# `redirect_stdio` with a block are compiled for each block, a second or more each time.
+_QUIETLY = """\
+let path = tempname(), failure = nothing, streams = (stdout, stderr), io = open(path, "w")
     try
-        open(path, "w") do io
-            redirect_stdio(stdout=io, stderr=io) do
-                try
-                    include(raw"{module}")
-                catch err
-                    failure = sprint(showerror, err)
-                end
-            end
+        redirect_stdout(io)
+        redirect_stderr(io)
+        try
+            {work}
+        catch err
+            failure = sprint(showerror, err)
+        finally
+            redirect_stdout(streams[1])
+            redirect_stderr(streams[2])
+            close(io)
         end
         (read(path, String), failure)
     finally
@@ -122,6 +131,27 @@ let path = tempname(), failure = nothing
             rm(path; force=true)
         catch
         end
+    end
+end"""
+
+# Includes the file of a module.
+_INCLUDE = 'include(raw"{path}")'
+
+# Loads the compiled package that has a module, and gives its modules the names in Main they
+# have when their files are included. Julia compiles a package whose code on disk does not fit,
+# which takes minutes, so it is asked first and an answer of no is an error. A package whose
+# modules use those of another is of no use where that one was included from its files, since
+# the two would not be the same modules.
+_LOAD = """\
+let id = Base.PkgId(Base.UUID("{uuid}"), "{name}")
+    for needed in split("{needs}")
+        any(there -> there.name == needed, keys(Base.loaded_modules)) ||
+            error("$(needed) is not in use in this process")
+    end
+    Base.isprecompiled(id) || error("it does not fit this Julia and these packages")
+    package = Base.require(id)
+    for name in Symbol.(split("{modules}"))
+        Core.eval(Main, :(const $name = $(getfield(package, name))))
     end
 end"""
 
@@ -177,7 +207,7 @@ class JuliaHost:
     """The embedded Julia of one worker process, and one module of TENSA's in it.
 
     Nothing happens at construction. :meth:`start` finds Julia, sets the
-    environment ``juliacall`` reads, imports it and includes the module;
+    environment ``juliacall`` reads, imports it and loads the module;
     :meth:`_call` calls a function of it, and the JSON strings the modules
     answer are read by :meth:`_json`. ``scrub`` takes the server's paths out of
     a message the way the worker scrubs ANDES's messages; without one, a
@@ -217,11 +247,11 @@ class JuliaHost:
         return self._ts is not None
 
     def start(self) -> None:
-        """Start Julia and include the first module. Safe to call again.
+        """Start Julia and load the first module. Safe to call again.
 
         Raises :class:`EngineUnavailableError` when the environment check
         finds a reason Julia cannot start, or when the import of ``juliacall``
-        or the include of the module fails.
+        or the loading of the module fails.
         """
         if self.started:
             return
@@ -243,7 +273,7 @@ class JuliaHost:
                 import juliacall
 
                 jl = juliacall.Main
-                self._include(jl, self.module, self._module_path())
+                self._load(jl, self.module, self._module_path())
         except Exception as exc:
             self._log_printed(out.getvalue() + err.getvalue())
             text = self._scrub(str(exc))
@@ -262,28 +292,50 @@ class JuliaHost:
         self._ts = getattr(jl, self.module)
         self._julia_error = juliacall.JuliaError
 
-    def _include(self, jl: Any, module: str, path: Path) -> None:
-        """Include a module once in this process's Julia; a failure of the
-        include is a ``RuntimeError`` with Julia's message."""
+    def _load(self, jl: Any, module: str, path: Path) -> None:
+        """Bring a module into this process's Julia, once: from the image that ``tensa
+        warm-cache --engine sienna`` compiled, or from its file where there is no image that fits.
+        A failure of the include is a ``RuntimeError`` with Julia's message."""
         if bool(jl.seval(f"isdefined(Main, :{module})")):
             return
-        printed, failure = jl.seval(_INCLUDE.replace("{module}", str(path)))
-        self._log_printed(str(printed))
+        package, why = compiled.package_of(module, environment.sienna_project())
+        if package is not None:
+            work = (
+                _LOAD.replace("{uuid}", package.uuid)
+                .replace("{name}", package.name)
+                .replace("{needs}", " ".join(package.needs))
+                .replace("{modules}", " ".join(package.modules))
+            )
+            failure = self._quietly(jl, work)
+            if failure is None:
+                log.debug("%s was loaded from the compiled %s", module, package.name)
+                return
+            why = f"the compiled {package.name} was not used: {_first_line(failure, 'no reason')}"
+        log.info(
+            "%s is compiled as it is used, which takes minutes, because %s", module, self._scrub(why)
+        )
+        failure = self._quietly(jl, _INCLUDE.replace("{path}", str(path)))
         if failure is not None:
-            raise RuntimeError(str(failure))
+            raise RuntimeError(failure)
+
+    def _quietly(self, jl: Any, work: str) -> str | None:
+        """Run ``work`` in Julia, log what it prints, and answer its error."""
+        printed, failure = jl.seval(_QUIETLY.replace("{work}", work))
+        self._log_printed(str(printed))
+        return None if failure is None else str(failure)
 
     def _start_module(self, module: str, path: Path, what: str) -> Any:
-        """The Julia module ``module``, included the first time it is asked for.
+        """The Julia module ``module``, loaded the first time it is asked for.
 
         Starts Julia first when it is not started. Raises
-        :class:`EngineUnavailableError` when Julia cannot start or the include
+        :class:`EngineUnavailableError` when Julia cannot start or the loading
         fails; ``what`` names the module in the message.
         """
         self.start()
         out, err = io.StringIO(), io.StringIO()
         try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                self._include(self._jl, module, path)
+                self._load(self._jl, module, path)
         except Exception as exc:
             self._log_printed(out.getvalue() + err.getvalue())
             text = self._scrub(str(exc))
@@ -306,7 +358,7 @@ class JuliaHost:
         os.environ["PYTHON_JULIAPKG_OFFLINE"] = "yes"
         os.environ["PYTHON_JULIACALL_THREADS"] = "1"
         os.environ["PYTHON_JULIACALL_HANDLE_SIGNALS"] = "no"
-        os.environ["JULIA_LOAD_PATH"] = os.pathsep.join(("@", "@stdlib"))
+        os.environ["JULIA_LOAD_PATH"] = compiled.load_path()
 
     def _log_printed(self, text: str) -> None:
         """Log what ``juliapkg`` or Julia printed, a line at a time."""
@@ -360,8 +412,8 @@ class JuliaHost:
 class JuliaBridge(JuliaHost):
     """The Sienna engine's Julia: the engine's modules and their functions.
 
-    :meth:`start` includes the first module; the dynamics, network matrix and
-    operations modules are included the first time a session needs each.
+    :meth:`start` loads the first module; the dynamics, network matrix and
+    operations modules are loaded the first time a session needs each.
     """
 
     def __init__(self, scrub: Callable[[str], str] | None = None) -> None:

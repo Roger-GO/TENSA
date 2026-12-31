@@ -44,8 +44,15 @@ class EngineCapabilities(BaseModel):
     slow_start: bool = Field(
         default=False,
         description=(
-            "Whether the engine takes minutes and gigabytes of memory to start (Sienna, "
+            "Whether the engine takes long and gigabytes of memory to start (Sienna, "
             "which starts Julia), so that a client starts it for a run and not ahead of one."
+        ),
+    )
+    slow_reason: str | None = Field(
+        default=None,
+        description=(
+            "Why the first run of each kind takes minutes here where it need not, with the "
+            "command that makes it quick (Sienna without its compiled Julia modules), or null."
         ),
     )
     versions: dict[str, str] = Field(

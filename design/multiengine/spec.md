@@ -310,7 +310,7 @@ tensa/engines/
 - Per-step streaming: `execute!` builds its callback set from the `Simulation`'s `callbacks` vector, so a `DiscreteCallback` pushed there before `execute!` runs on every accepted step and can call `terminate!` (verified in the spike, section 5; it relies on a field, not on documented API, so a test pins it per PSID version). It calls the worker's `on_step`, which checks the abort flag. The adapter maps the state vector to quantities with PSID's own indices.
 - Small-signal: `small_signal_analysis(sim)` (used in the spike) gives the eigenvalues and the reduced Jacobian; damping, frequency and participation factors are computed by the code ANDES's results use (`core/wrapper/eig.py`), from the same matrices.
 - Julia environments: `dyn-ops` (PSID, PowerSimulations and the PowerFlows they pin) and `pf` (current PowerFlows) at least. The adapter records the versions it ran with in every result.
-- `tensa warm-cache --engine sienna` instantiates the environments and builds the system image; `tensa serve` starts it in the background like the ANDES code cache, and a run in Sienna waits for it with a progress message.
+- `tensa warm-cache --engine sienna` instantiates the environments and compiles the engine's own Julia modules into package images (decision 51). `tensa serve` never starts it, since it downloads.
 - Messages: Julia log records at warn and above go through the worker's `PathScrubber` into the session's message log.
 
 ## 10. Comparison

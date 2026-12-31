@@ -122,9 +122,12 @@ jobs:
 
       # The project's own command: copies the shipped project, instantiates and
       # precompiles it, checks that the engine's module loads and writes the
-      # stamp. It finds the julia that setup-julia put on PATH.
+      # stamp. It finds the julia that setup-julia put on PATH. Compiling the
+      # engine's own modules takes 10 to 20 minutes more, so one part does it,
+      # the one with the test that the compiled modules answer what the others
+      # do; the rest run the modules as an installation without them does.
       - name: Set up the Sienna environment
-        run: tensa warm-cache --engine sienna --project "$RUNNER_TEMP/sienna/dyn"
+        run: tensa warm-cache --engine sienna --project "$RUNNER_TEMP/sienna/dyn" ${{ matrix.part != 'others' && '--no-compile' || '' }}
 
       # The Julia module's own tests, from the repository root, against the ANDES
       # cases folder. The file exits non-zero when a test fails. It prints a line

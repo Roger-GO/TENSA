@@ -57,8 +57,8 @@ UI_LICENSES = "THIRD-PARTY-LICENSES.txt"
 WHEEL_EXAMPLES = "tensa/examples"
 SDIST_EXAMPLES = "src/tensa/examples"
 # The Sienna engine's Julia side: the environment ``tensa warm-cache --engine
-# sienna`` installs and the modules the worker loads (the static one, the
-# dynamics one and the network matrices one).
+# sienna`` installs, the modules the worker loads, and the packages the same
+# command compiles them in.
 SIENNA_FILES = (
     "engines/sienna/envs/dyn/Project.toml",
     "engines/sienna/envs/dyn/Manifest.toml",
@@ -68,6 +68,15 @@ SIENNA_FILES = (
     "engines/sienna/julia/TensaSiennaOps.jl",
     "engines/sienna/julia/TensaSiennaCase.jl",
     "engines/pandapower/julia/TensaPowerModels.jl",
+    "engines/sienna/julia/compiled/replay.jl",
+    "engines/sienna/julia/compiled/TensaCompiledCase/Project.toml",
+    "engines/sienna/julia/compiled/TensaCompiledCase/src/TensaCompiledCase.jl",
+    "engines/sienna/julia/compiled/TensaCompiledDyn/Project.toml",
+    "engines/sienna/julia/compiled/TensaCompiledDyn/src/TensaCompiledDyn.jl",
+    "engines/sienna/julia/compiled/TensaCompiledOps/Project.toml",
+    "engines/sienna/julia/compiled/TensaCompiledOps/src/TensaCompiledOps.jl",
+    "engines/sienna/julia/compiled/TensaCompiledPowerModels/Project.toml",
+    "engines/sienna/julia/compiled/TensaCompiledPowerModels/src/TensaCompiledPowerModels.jl",
 )
 
 

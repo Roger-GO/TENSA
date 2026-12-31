@@ -356,6 +356,30 @@ describe('the engines', () => {
     expect(screen.queryByTestId('analysis-tolerances')).toBeNull();
   });
 
+  it('says why the first run on a chosen engine is slow, with the command that makes it quick', async () => {
+    useSessionStore.setState({
+      engines: engineList(
+        engineEntry('andes'),
+        engineEntry('sienna', {
+          slow_start: true,
+          slow_reason: 'It takes minutes. Run: tensa warm-cache --engine sienna',
+        }),
+      ),
+    });
+    renderPanel();
+    await pick('contingency');
+    const box = screen.getByTestId('analysis-engine-sienna');
+    if (!(box as HTMLInputElement).checked) await userEvent.click(box);
+    expect(screen.getByTestId('analysis-engine-reason-sienna')).toHaveTextContent(
+      'It takes minutes.',
+    );
+    expect(
+      screen.getByRole('button', { name: 'Copy the setup command of Sienna' }),
+    ).toBeInTheDocument();
+    await userEvent.click(box);
+    expect(screen.queryByTestId('analysis-engine-reason-sienna')).toBeNull();
+  });
+
   it('holds the run with no engine chosen', async () => {
     renderPanel();
     await pick('contingency');

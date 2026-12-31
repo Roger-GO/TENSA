@@ -28,7 +28,7 @@
 
 module TensaSiennaCase
 
-import Main.TensaSienna as TS
+import ..TensaSienna as TS
 using Dates
 using JSON3
 using Logging

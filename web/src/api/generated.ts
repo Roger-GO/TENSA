@@ -5610,10 +5610,15 @@ export interface components {
             unavailable_reason: string | null;
             /**
              * Slow Start
-             * @description Whether the engine takes minutes and gigabytes of memory to start (Sienna, which starts Julia), so that a client starts it for a run and not ahead of one.
+             * @description Whether the engine takes long and gigabytes of memory to start (Sienna, which starts Julia), so that a client starts it for a run and not ahead of one.
              * @default false
              */
             slow_start: boolean;
+            /**
+             * Slow Reason
+             * @description Why the first run of each kind takes minutes here where it need not, with the command that makes it quick (Sienna without its compiled Julia modules), or null.
+             */
+            slow_reason?: string | null;
             /**
              * Versions
              * @description The versions the engine runs with, by package (``andes`` for the ANDES engine). Empty for an engine that is not available.

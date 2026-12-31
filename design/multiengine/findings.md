@@ -67,7 +67,7 @@ Size: S is a day or less, M a few days, L a week or more.
 | E59 | A machine asks for its rated power although the generator it belongs to has one. | Add machine, converter | Start from the rating of the generator, as the voltage starts from the bus. | S |
 | E60 | One machine form asks for the inertia H and the other for M, which is twice H. | Add machine | Ask for H everywhere and show M beside it. | S |
 | E61 | The columns of a table of outages are too narrow to tell the elements apart. | Contingency results | Wide enough for the name of the element. Planned as page3. | S |
-| E62 | The first run on Sienna took 161 s while the machine was busy, and the three other engines had answered after half a second. | Every comparison with Sienna | See F3. Until then say in the list of engines that the first run takes minutes. | S |
+| E62 | The first run on Sienna took 161 s while the machine was busy, and the three other engines had answered after half a second. | Every comparison with Sienna | Done, see F3. | S |
 | E63 | A converter form asks for the generator it stands for although the chosen bus has only one. | Add converter | Choose it, as for a machine. Planned as page3. | S |
 | E64 | Ticking an engine moves the list of engines, so the next click lands on something else. | Analysis pane | Keep what an engine still needs under the list. Planned as page3. | S |
 | E65 | A wind farm with its converter and no controls was offered the inertia of a classical machine. | Every dynamic analysis | Say which control is missing beside the converter. Being done with the maps to Sienna and VeraGrid. | M |
@@ -109,7 +109,7 @@ Size: S is a day or less, M a few days, L a week or more.
 | E101 | An analysis that was not started leaves the result of another one on screen, and the message says how many fields need a value without naming one. | Analysis panel | Name the field and put the cursor in it; say over the results which analysis they are of. | S |
 | E102 | An empty system shows a red line for each of its analyses, and a study that needs the network twice says so twice. | Analysis list | One sentence, "Add a bus first", in place of the list of needs. | S |
 | E103 | The forms of machines, exciters and governors show the names of the parameters as they are in a data sheet (syn, Sn, xd1) with no words beside them. | Add element | The name in words first and the symbol after it, as the bus and line forms have. | M |
-| E104 | The first dynamic study in Sienna took 180 s on a five-bus system and the second 20 s: Julia compiles the first time. | Sienna | A compiled image made at installation, or the compilation in the background once a case with dynamic models is open. | L |
+| E104 | The first dynamic study in Sienna took 180 s on a five-bus system and the second 20 s: Julia compiles the first time. | Sienna | Done, see F3. | L |
 | E105 | A run in which machines lose step ended with a word of failure in one engine and with no word in the others. | Time domain | Done in the server for every engine alike: the time and the units. The page shows it above the results. | S |
 | E106 | Sienna held a grid connection or a battery at 0 MW where the case lets it take power, and VeraGrid held the angles of two joined reference buses in a dispatch, which cost 5 % more on a small works. | Optimal power flow, unit commitment, operation over a day | Done: one rule for every engine (`one_reference.py`), and a unit goes down to its own lower limit. | M |
 | E107 | A network with two joined reference buses is solved by three engines, and Sienna refuses its power flow once it has started. | Power flow, dynamics | Done: said before the run, with the buses to change (see `needs.py`). | S |
@@ -147,7 +147,7 @@ Size: S is a day or less, M a few days, L a week or more.
 |---|---|---|---|---|
 | F1 | The first VeraGrid run of some studies takes 50 to 90 s, the next one 2 s. | Harmonics, sigma, continuation | Compile in the background once the case is open. | M |
 | F2 | Choosing an analysis that ANDES lacks preselects Sienna and starts Julia, which takes 2 to 3 GB. | Analysis tab | Preselect the lightest engine that has it, and start Julia only on a run. | S |
-| F3 | The first dynamic run in Sienna takes about 2.5 minutes, most of it Julia compiling, and the page says only that it is still running. | Time domain and eigenvalues in Sienna | Ship a compiled system image, or compile when the engine is picked. Say what is being waited for. | L |
+| F3 | The first dynamic run in Sienna takes about 2.5 minutes, most of it Julia compiling, and the page says only that it is still running. | Time domain and eigenvalues in Sienna | Done: `tensa warm-cache --engine sienna` compiles the engine's modules (decision 51), and the first run takes 20 to 55 s, most of it the start of Julia and the loading of its packages. | L |
 | F4 | The progress of an engine is one text for the whole run. | Every long run | Name the phase: reading, compiling, power flow, simulating, with the simulated time. | S |
 
 ## Easier to reach
