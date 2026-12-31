@@ -23,7 +23,7 @@ from tensa.core.unit_data import UnitKey, read_units
 from tensa.engines.andes.build import device_records, event_devices_of, with_the_rest
 from tensa.engines.andes.case_doc import LoadedSystem, network_document
 from tensa.engines.andes.events import EventDevice, events_of
-from tensa.engines.andes.files import with_units_that_hold_nothing
+from tensa.engines.andes.files import take_the_keys_of, with_units_that_hold_nothing
 from tensa.engines.andes.keys import assign_andes_keys
 from tensa.engines.angle_limits import AngleLimit, read_angle_limits
 from tensa.engines.case_doc import CaseDocument, DeviceRecord
@@ -218,6 +218,10 @@ def case_of_system(
     from tensa.core.wrapper.topology import snapshot_of
 
     identity = _identity_of(case_path)
+    saved = case_path is not None and case_path.suffix.lower() in (".xlsx", ".json")
+    if case_path is not None and saved:
+        book = book or KeyBook()
+        take_the_keys_of(ss, case_path, book)
     book = assign_andes_keys(ss, identity, book)
     loaded = LoadedSystem(
         ss=ss,
@@ -241,7 +245,7 @@ def case_of_system(
             if key is not None:
                 keys[(name, idx)] = key
                 handles[key] = (name, idx)
-    if case_path is not None and case_path.suffix.lower() in (".xlsx", ".json"):
+    if case_path is not None and saved:
         document = with_units_that_hold_nothing(document, case_path, handles)
     devices, loose = device_records(ss, keys)
     document = with_the_rest(document.model_copy(update={"devices": devices}), ss, handles)

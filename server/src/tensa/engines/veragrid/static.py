@@ -317,9 +317,15 @@ def _pflow_answer(
             summary[name] = None
     return {
         "bus_voltages": {
-            key: magnitude[id(bus)] for key, bus in zip(bus_keys, grid.buses, strict=True)
+            key: magnitude[id(bus)] for key, bus in zip(bus_keys, grid.buses, strict=True) if bus.active
         },
-        "bus_angles": dict(zip(bus_keys, case_angles(grid, document, voltage), strict=True)),
+        "bus_angles": {
+            key: angle
+            for key, bus, angle in zip(
+                bus_keys, grid.buses, case_angles(grid, document, voltage), strict=True
+            )
+            if bus.active
+        },
         "line_flows": flows,
         "generator_outputs": outputs,
         "load_consumption": loads,
