@@ -20,6 +20,7 @@ from tensa.core.errors import CaseLoadError
 from tensa.core.line_base import put_back_line_base
 from tensa.core.rated_voltage import buses_without_rated_voltage
 from tensa.core.unit_data import UnitKey, read_units
+from tensa.engines.andes.bases import published
 from tensa.engines.andes.build import device_records, event_devices_of, with_the_rest
 from tensa.engines.andes.case_doc import LoadedSystem, network_document
 from tensa.engines.andes.events import EventDevice, events_of
@@ -107,12 +108,15 @@ def read_with_andes(case_path: Path, addfiles: Sequence[Path] | None = None) -> 
     The dynamic data beside a PSS/E ``.raw`` are read by TENSA (``language/psse.py``), which
     keeps every model a record is of. ANDES's reader knows some forty, and gives an exciter it
     has no model for the constants of another without a word.
+
+    An xlsx or JSON file of ANDES has some constants on the base ANDES computes with, and they are
+    put on that of the published model (``bases.py``). A PSS/E record has them there already.
     """
     dynamics = [path for path in addfiles or () if path.suffix.lower() == ".dyr"]
-    if not dynamics or case_path.suffix.lower() != ".raw":
-        return case_of_system(load_system(case_path, addfiles), case_path, addfiles or ())
+    if not dynamics:
+        return case_of_system(published(load_system(case_path, addfiles)), case_path, addfiles or ())
     rest = [path for path in addfiles or () if path not in dynamics]
-    ss = load_system(case_path, rest)
+    ss = published(load_system(case_path, rest))
     return _with_records(ss, case_of_system(ss, case_path, addfiles or ()), dynamics)
 
 

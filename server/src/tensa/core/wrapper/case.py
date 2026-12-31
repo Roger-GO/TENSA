@@ -460,11 +460,17 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
             elif format == "xlsx":
                 from andes.io import xlsx
 
-                xlsx.write(ss, str(tmp_path), overwrite=True)
+                from tensa.engines.andes.bases import numbers_of_andes
+
+                with numbers_of_andes(ss):
+                    xlsx.write(ss, str(tmp_path), overwrite=True)
             elif format == "json":
                 from andes.io import json as andes_json
 
-                andes_json.write(ss, str(tmp_path), overwrite=True)
+                from tensa.engines.andes.bases import numbers_of_andes
+
+                with numbers_of_andes(ss):
+                    andes_json.write(ss, str(tmp_path), overwrite=True)
             elif format == "raw":
                 from tensa.engines.andes.case_doc import build_case_document
                 from tensa.engines.andes.exchange import at_operating_point

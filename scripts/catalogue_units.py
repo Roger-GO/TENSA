@@ -15,9 +15,9 @@ goes before what its group says, and that before ``[*]``. A line is
   what a reference or a text is, where the engine that defines it does not.
 * base: what a per-unit value is on, by the short names of ``BASES``. A kind ANDES has gets its
   base from what ANDES converts (``make_catalogue.andes_base``), so here it is only given for a
-  value ANDES does not convert because the model states it on that base. ``!machine``,
-  ``!turbine`` or ``!device`` is for a value that the published model has on that base and that
-  ANDES takes as written, on the system base: no base is stated, and the text says so.
+  value ANDES does not convert, or converts as something it is not. It is the base of the
+  published model, and ANDES is handed the number that acts as the value does
+  (``tensa/engines/andes/bases.py``, which says for each what ANDES makes of it).
 * what it is: a sentence. Empty keeps the text of the engine.
 
 Sources, in this order: what the engine states and computes (the models of ANDES 2.0, the block
@@ -46,14 +46,6 @@ BASES = {
     "dP": "device power", "dI": "device current",
     "sP": "system power", "sZ": "system impedance",
 }  # fmt: skip
-
-_AS_WRITTEN = "The published model has it on the {}. ANDES uses it as written, on the system base."
-#: What is added to the text of a value ANDES does not convert.
-NOT_CONVERTED = {
-    "!machine": _AS_WRITTEN.format("base of the machine"),
-    "!turbine": _AS_WRITTEN.format("base of the turbine"),
-    "!device": _AS_WRITTEN.format("base of the device"),
-}
 
 COMMON = """
 [*]
@@ -305,9 +297,9 @@ rr2 | p.u. | | Resistance of the second rotor cage.
 xr2 | p.u. | | Reactance of the second rotor cage.
 xm | p.u. | | Magnetising reactance.
 Hm | s | | Inertia constant of the motor and its load.
-c1 | p.u. | !machine | Part of the load torque that does not depend on the speed.
-c2 | p.u. | !machine | Part of the load torque in proportion to the speed.
-c3 | p.u. | !machine | Part of the load torque in proportion to the square of the speed.
+c1 | p.u. | mP | Part of the load torque that does not depend on the speed.
+c2 | p.u. | mP | Part of the load torque in proportion to the speed.
+c3 | p.u. | mP | Part of the load torque in proportion to the square of the speed.
 zb | - | | 1 when the machine can also work as a brake, 0 when it cannot.
 
 [SHAFT5]
@@ -417,8 +409,8 @@ KIM | p.u./s | | Integral gain of the inner field voltage regulator.
 
 [ESST3A ESST4B]
 KP | p.u. | | Gain of the supply from the terminal voltage.
-KI | p.u. | !machine | Gain of the supply from the terminal current.
-XL | p.u. | !machine | Reactance of the potential source.
+KI | p.u. | 1/mI | Gain of the supply from the terminal current.
+XL | p.u. | mZ | Reactance of the potential source.
 THETAP | deg | | Phase angle of the potential circuit.
 VGMAX | p.u. | | Highest output of the inner feedback.
 VMMAX | p.u. | | Highest output of the inner field voltage regulator.
@@ -430,7 +422,7 @@ TM | s | | Time constant of the inner field voltage regulator.
 
 [IEEET3]
 KP | p.u. | | Gain of the supply from the terminal voltage.
-KI | p.u. | !machine | Gain of the supply from the terminal current.
+KI | p.u. | 1/mI | Gain of the supply from the terminal current.
 
 [ESST1A]
 ILR | p.u. | | Generator field current at which its limiter starts to act.
@@ -653,11 +645,11 @@ T3 | s | | Lead time constant of the second lead-lag block.
 T4 | s | | Lag time constant of the second lead-lag block.
 T5 | s | | Time constant in the numerator of the washout.
 T6 | s | | Time constant in the denominator of the washout.
-KS | p.u. | | Gain of the stabiliser.
+KS | p.u. | | Gain of the stabiliser. A power at its input is per unit of the power of the machine.
 
 [ST2CUT IEE2ST]
-K1 | p.u. | | Gain on the first input signal.
-K2 | p.u. | | Gain on the second input signal.
+K1 | p.u. | | Gain on the first input signal. A power there is per unit of the power of the machine.
+K2 | p.u. | | Gain on the second input signal. A power there is per unit of the power of the machine.
 T1 | s | | Time constant of the filter on the first input signal.
 T2 | s | | Time constant of the filter on the second input signal.
 T3 | s | | Time constant in the numerator of the washout.
@@ -794,8 +786,8 @@ MAX5 | p.u. | | Highest output of the third stage.
 MIN5 | p.u. | | Lowest output of the third stage.
 
 [IEEEVC]
-rc | p.u. | !machine | Resistance that compensates the terminal voltage for the current of the machine.
-xc | p.u. | !machine | Reactance that compensates the terminal voltage for the current of the machine.
+rc | p.u. | mZ | Resistance that compensates the terminal voltage for the current of the machine.
+xc | p.u. | mZ | Reactance that compensates the terminal voltage for the current of the machine.
 
 [COMP]
 Xe | p.u. | mZ | Reactance that compensates the terminal voltage for the current of the machine.
@@ -835,12 +827,9 @@ pmin | p.u. | | Lowest power of the turbine.
 Dt | p.u. | | Damping of the turbine: the torque for a speed deviation of 1 p.u.
 dbL | p.u. | | Lower end of the deadband on the speed deviation.
 dbU | p.u. | | Upper end of the deadband on the speed deviation.
-At | p.u. | | Gain of the turbine.
-qNL | p.u. | | Flow at no load and rated head.
 Tw | s | | Water starting time.
 GMAX | p.u. | | Highest gate opening.
 GMIN | p.u. | | Lowest gate opening.
-VELM | p.u./s | | Highest speed of the gate, opening or closing.
 
 [TGOV1 TGOV1DB TGOV1N TGOV1NDB]
 T1 | s | | Time constant of the steam valve.
@@ -862,11 +851,19 @@ T1 | s | | Lead time constant of the governor.
 T2 | s | | Lag time constant of the governor.
 
 [HYGOV HYGOVDB]
+R | p.u. | | Permanent droop: the speed change that moves the gate by its full stroke.
+GMAX | p.u. | | Highest gate opening, in per unit of the full stroke.
+GMIN | p.u. | | Lowest gate opening, in per unit of the full stroke.
+VELM | p.u./s | | Highest speed of the gate, opening or closing, in full strokes a second.
+qNL | p.u. | | Flow at no load and rated head, in per unit of the flow at full gate.
+At | p.u. | tP | Gain of the turbine: the power for the flow above the one at no load.
 Tf | s | | Time constant of the filter.
-Tr | s | | Time constant of the temporary droop.
+Tr | s | | Time constant of the temporary droop. ANDES does not use it.
 Tg | s | | Time constant of the gate servomotor.
 
 [HYGOV4]
+At | p.u. | tP | Gain of the turbine: the power for the flow above the one at no load.
+qNL | p.u. | | Flow at no load and rated head, in per unit of the flow at full gate.
 Rperm | p.u. | | Permanent droop: the speed change that moves the gate by its full stroke.
 Rtemp | p.u. | | Temporary droop, which acts while the gate moves.
 UO | p.u./s | | Highest opening speed of the gate.
@@ -877,15 +874,15 @@ Tp | s | | Time constant of the pilot servomotor.
 Tg | s | | Time constant of the gate servomotor.
 Tr | s | | Time constant of the temporary droop.
 Dturb | p.u. | | Damping of the turbine: the torque for a speed deviation of 1 p.u.
-Hdam | p.u. | | Head at the dam, in per unit of the rated head. ANDES scales it with the rated power of the turbine over the system base, as it does a power.
+Hdam | p.u. | | Head at the dam, in per unit of the rated head.
 
 [IEEEG1]
 K | p.u. | | Gain of the governor, the inverse of the permanent droop.
 T1 | s | | Lag time constant of the governor.
 T2 | s | | Lead time constant of the governor.
 T3 | s | | Time constant of the valve servomotor.
-UO | p.u./s | !turbine | Highest opening speed of the valve.
-UC | p.u./s | !turbine | Highest closing speed of the valve, as a negative number.
+UO | p.u./s | tP | Highest opening speed of the valve.
+UC | p.u./s | tP | Highest closing speed of the valve, as a negative number.
 PMAX | p.u. | | Highest power of the turbine.
 PMIN | p.u. | | Lowest power of the turbine.
 T4 | s | | Time constant of the steam inlet.
@@ -908,7 +905,7 @@ T3 | s | | Time constant of the governor.
 T4 | s | | Time constant of the steam inlet.
 T5 | s | | Time constant of the reheater.
 T6 | s | | Time constant of the crossover pipe.
-K1 | p.u. | !turbine | Gain of the governor, the inverse of the permanent droop.
+K1 | p.u. | tP | Gain of the governor, the inverse of the permanent droop.
 K2 | - | | Share of the power that comes after the reheater.
 K3 | - | | Share of the reheated power that comes after the crossover pipe.
 PMAX | p.u. | | Highest power of the turbine.
@@ -1067,24 +1064,24 @@ LRMAX | p.u. | | Largest correction of the reference of the governor.
 RENEWABLES = """
 [REGCA1 REGCP1]
 Tg | s | | Time constant of the converter current control.
-Rrpwr | p.u./s | !machine | Highest rate at which the active current recovers after a voltage dip.
+Rrpwr | p.u./s | mI | Highest rate at which the active current recovers after a voltage dip.
 Brkpt | p.u. | | Voltage above which the active current is no longer limited by the low voltage logic.
 Zerox | p.u. | | Voltage below which the low voltage logic takes the active current to zero.
-Lvpl1 | p.u. | !machine | Limit of the active current at the voltage Brkpt.
+Lvpl1 | p.u. | mI | Limit of the active current at the voltage Brkpt.
 Volim | p.u. | | Terminal voltage above which the reactive current is cut back.
 Lvpnt1 | p.u. | | Voltage above which the active current is delivered in full.
 Lvpnt0 | p.u. | | Voltage below which no active current is delivered.
 Iolim | p.u. | | Lowest reactive current at a high terminal voltage.
 Tfltr | s | | Time constant of the voltage filter of the low voltage logic.
-Khv | p.u. | !machine | Gain that cuts back the reactive current at a high terminal voltage.
+Khv | p.u. | mI | Gain that cuts back the reactive current at a high terminal voltage.
 Iqrmax | p.u./s | | Highest rate at which the reactive current rises.
 Iqrmin | p.u./s | | Highest rate at which the reactive current falls, as a negative number.
 Accel | - | | Acceleration factor of the network solution, for the reactive current at a high voltage.
 
 [REGCV1 REGCV2]
 Tc | s | | Time constant of the switching of the converter.
-kw | p.u. | | Droop of the speed on the active power.
-kv | p.u. | | Droop of the voltage on the reactive power. ANDES scales it with the rated power over the system base, as it does a power.
+kw | p.u. | mP | Power for a speed deviation of 1 p.u., the inverse of the droop.
+kv | p.u. | 1/mP | Droop of the voltage on the reactive power.
 M | s | | Starting time of the virtual machine, twice its inertia constant H.
 D | p.u. | | Damping of the virtual machine: the power for a speed deviation of 1 p.u.
 ra | p.u. | | Resistance between the converter and the bus.
@@ -1095,10 +1092,10 @@ Kpvq | p.u. | | Proportional gain of the voltage controller in the q axis.
 Kivq | p.u./s | | Integral gain of the voltage controller in the q axis.
 
 [REGCV1]
-KpId | p.u. | | Proportional gain of the current controller in the d axis. ANDES scales it with the rated power over the system base, as it does a power.
-KiId | p.u./s | | Integral gain of the current controller in the d axis. ANDES scales it with the rated power over the system base, as it does a power.
-KpIq | p.u. | | Proportional gain of the current controller in the q axis. ANDES scales it with the rated power over the system base, as it does a power.
-KiIq | p.u./s | | Integral gain of the current controller in the q axis. ANDES scales it with the rated power over the system base, as it does a power.
+KpId | p.u. | 1/mI | Proportional gain of the current controller in the d axis.
+KiId | p.u./s | 1/mI | Integral gain of the current controller in the d axis.
+KpIq | p.u. | 1/mI | Proportional gain of the current controller in the q axis.
+KiIq | p.u./s | 1/mI | Integral gain of the current controller in the q axis.
 
 [REGCV2]
 Tiq | s | | Time constant of the current control in the q axis.
@@ -1111,14 +1108,13 @@ Vdip | p.u. | | Voltage below which the states of the controller are held.
 Tfrz | s | | Time for which the states are still held after the voltage has recovered.
 dwmax | rad/s | | Highest deviation of the frequency.
 dwmin | rad/s | | Lowest deviation of the frequency.
-wdrp | p.u. | !machine | Droop of the frequency on the active power.
-Qdrp | p.u. | !machine | Droop of the voltage on the reactive power.
+wdrp | p.u. | 1/mP | Droop of the frequency on the active power.
 Tr | s | | Time constant of the power transducers.
 Te | s | | Time constant of the output voltage of the converter.
-KPi | p.u. | !machine | Proportional gain of the current controller.
-KIi | p.u./s | !machine | Integral gain of the current controller.
-KPv | p.u. | !machine | Proportional gain of the voltage controller.
-KIv | p.u./s | !machine | Integral gain of the voltage controller.
+KPi | p.u. | 1/mI | Proportional gain of the current controller.
+KIi | p.u./s | 1/mI | Integral gain of the current controller.
+KPv | p.u. | mI | Proportional gain of the voltage controller.
+KIv | p.u./s | mI | Integral gain of the voltage controller.
 Pmax | p.u. | | Highest active power.
 Pmin | p.u. | | Lowest active power.
 KPplim | p.u. | | Proportional gain of the active power limiter.
@@ -1129,9 +1125,15 @@ KPqlim | p.u. | | Proportional gain of the reactive power limiter.
 KIqlim | p.u./s | | Integral gain of the reactive power limiter.
 Tpm | s | | Time constant of the power references.
 
+[REGF1 REGF2]
+Qdrp | p.u. | 1/mP | Droop of the voltage on the reactive power.
+
+[REGF3]
+Qdrp | p.u. | | Droop of the voltage on the reactive power: how far the voltage falls at the rated reactive power.
+
 [REGF2]
-mf | s | !machine | Inertia of the virtual machine.
-dd | p.u. | !machine | Damping of the virtual machine: the power for a frequency deviation of 1 p.u.
+mf | s | mP | Inertia of the virtual machine.
+dd | p.u. | mP | Damping of the virtual machine: the power for a frequency deviation of 1 p.u.
 
 [REECA1 REECA1E REECA1G REECB1]
 Vdip | p.u. | | Voltage below which extra reactive current is injected.
@@ -1139,19 +1141,19 @@ Vup | p.u. | | Voltage above which extra reactive current is absorbed.
 Trv | s | | Time constant of the filter on the measured voltage.
 dbd1 | p.u. | | Lower end of the deadband on the voltage error, 0 or negative.
 dbd2 | p.u. | | Upper end of the deadband on the voltage error, 0 or positive.
-Kqv | p.u. | !machine | Gain from the voltage error to the extra reactive current.
-Iqh1 | p.u. | !machine | Highest extra reactive current.
-Iql1 | p.u. | !machine | Lowest extra reactive current.
+Kqv | p.u. | mI | Gain from the voltage error to the extra reactive current.
+Iqh1 | p.u. | mI | Highest extra reactive current.
+Iql1 | p.u. | mI | Lowest extra reactive current.
 Vref0 | p.u. | | Voltage reference of the extra reactive current. The voltage at the start is used where it is 0.
 Tp | s | | Time constant of the filter on the measured active power.
 QMax | p.u. | | Highest reference of the reactive power control.
 QMin | p.u. | | Lowest reference of the reactive power control.
 VMAX | p.u. | | Highest reference of the voltage control.
 VMIN | p.u. | | Lowest reference of the voltage control.
-Kqp | p.u. | !machine | Proportional gain of the reactive power control.
-Kqi | p.u./s | !machine | Integral gain of the reactive power control.
-Kvp | p.u. | !machine | Proportional gain of the voltage control.
-Kvi | p.u./s | !machine | Integral gain of the voltage control.
+Kqp | p.u. | 1/mP | Proportional gain of the reactive power control.
+Kqi | p.u./s | 1/mP | Integral gain of the reactive power control.
+Kvp | p.u. | mI | Proportional gain of the voltage control.
+Kvi | p.u./s | mI | Integral gain of the voltage control.
 Tiq | s | | Time constant of the reactive current reference when the voltage control is off.
 dPmax | p.u./s | | Highest rate at which the active power reference rises.
 dPmin | p.u./s | | Highest rate at which the active power reference falls, as a negative number.
@@ -1161,7 +1163,7 @@ Imax | p.u. | | Highest current of the converter.
 Tpord | s | | Time constant of the filter on the active power reference.
 
 [REECA1 REECA1E REECA1G]
-Iqfrz | p.u. | !machine | Extra reactive current that is held for the time Thld after a voltage dip.
+Iqfrz | p.u. | mI | Extra reactive current that is held for the time Thld after a voltage dip.
 Thld | s | | Time for which the extra reactive current is held after a voltage dip. A negative value keeps it as during the dip for that long.
 Thld2 | s | | Time for which the limit of the active current is held after a voltage dip.
 Vref1 | p.u. | | Voltage reference of the inner control when VFLAG is 0.
@@ -1183,42 +1185,42 @@ Vp4 | p.u. | | Voltage of point 4 on the curve that limits the active current.
 Ip4 | p.u. | | Active current of point 4 on that curve.
 
 [REECA1E REECA1G]
-Kf | p.u. | | Gain from the frequency deviation to the active power reference. ANDES uses it on the system base.
+Kf | p.u. | mP | Gain from the frequency deviation to the active power reference.
 
 [REECA1E]
-Kdf | p.u. s | | Gain from the rate of change of the frequency to the active power reference. ANDES uses it on the system base.
+Kdf | p.u. s | mP | Gain from the rate of change of the frequency to the active power reference.
 
 [REPCA1]
 Tfltr | s | | Time constant of the filter on the measured voltage or reactive power.
-Kp | p.u. | !machine | Proportional gain of the voltage or reactive power control.
-Ki | p.u./s | !machine | Integral gain of the voltage or reactive power control.
+Kp | p.u. | | Proportional gain of the voltage or reactive power control. A reactive power is per unit of the power of the converter.
+Ki | p.u./s | | Integral gain of the voltage or reactive power control. A reactive power is per unit of the power of the converter.
 Tft | s | | Lead time constant of the reactive power command.
 Tfv | s | | Lag time constant of the reactive power command.
 Vfrz | p.u. | | Voltage below which the integral of the reactive power control is held.
-Rc | p.u. | !machine | Resistance that compensates the voltage for the current of the line.
-Xc | p.u. | !machine | Reactance that compensates the voltage for the current of the line.
-Kc | p.u. | !machine | Droop of the voltage on the reactive power of the plant.
-emax | p.u. | | Highest error of the voltage or reactive power control.
-emin | p.u. | | Lowest error of the voltage or reactive power control.
-dbd1 | p.u. | | Lower end of the deadband on the voltage or reactive power error.
-dbd2 | p.u. | | Upper end of the deadband on the voltage or reactive power error.
-Qmax | p.u. | !machine | Highest reactive power command.
-Qmin | p.u. | !machine | Lowest reactive power command.
+Rc | p.u. | mZ | Resistance that compensates the voltage for the current of the line.
+Xc | p.u. | mZ | Reactance that compensates the voltage for the current of the line.
+Kc | p.u. | 1/mP | Droop of the voltage on the reactive power of the plant.
+emax | p.u. | | Highest error of the voltage or reactive power control. A reactive power is per unit of the power of the converter.
+emin | p.u. | | Lowest error of the voltage or reactive power control. A reactive power is per unit of the power of the converter.
+dbd1 | p.u. | | Lower end of the deadband on the voltage or reactive power error. A reactive power is per unit of the power of the converter.
+dbd2 | p.u. | | Upper end of the deadband on the voltage or reactive power error. A reactive power is per unit of the power of the converter.
+Qmax | p.u. | | Highest reactive power command, or voltage command where the electrical control takes one. A reactive power is per unit of the power of the converter.
+Qmin | p.u. | | Lowest reactive power command, or voltage command where the electrical control takes one. A reactive power is per unit of the power of the converter.
 Kpg | p.u. | | Proportional gain of the active power control.
 Kig | p.u./s | | Integral gain of the active power control.
 Tp | s | | Time constant of the filter on the measured active power.
 fdbd1 | p.u. | | Lower end of the deadband on the frequency error.
 fdbd2 | p.u. | | Upper end of the deadband on the frequency error.
-femax | p.u. | !machine | Highest error of the active power control.
-femin | p.u. | !machine | Lowest error of the active power control.
-Pmax | p.u. | !machine | Highest active power command.
-Pmin | p.u. | !machine | Lowest active power command.
+femax | p.u. | mP | Highest error of the active power control.
+femin | p.u. | mP | Lowest error of the active power control.
+Pmax | p.u. | mP | Highest active power command.
+Pmin | p.u. | mP | Lowest active power command.
 Tg | s | | Time constant of the active power command.
-Ddn | p.u. | !machine | Power for a frequency error of 1 p.u. when the frequency is high, the inverse of the droop.
-Dup | p.u. | !machine | Power for a frequency error of 1 p.u. when the frequency is low, the inverse of the droop.
+Ddn | p.u. | mP | Power for a frequency error of 1 p.u. when the frequency is high, the inverse of the droop.
+Dup | p.u. | mP | Power for a frequency error of 1 p.u. when the frequency is low, the inverse of the droop.
 
 [WTARA1]
-Ka | p.u./deg | | Gain from the pitch angle to the mechanical power.
+Ka | p.u./deg | mP | Gain from the pitch angle to the mechanical power.
 theta0 | deg | | Pitch angle at the start.
 
 [WTARV1]
@@ -1245,9 +1247,9 @@ Dshaft | p.u. | | Damping of the shaft: the torque for a speed difference of 1 p
 [WTPTA1]
 Kiw | deg/p.u./s | | Integral gain from the speed error to the pitch angle.
 Kpw | deg/p.u. | | Proportional gain from the speed error to the pitch angle.
-Kic | deg/p.u./s | !machine | Integral gain from the power error to the pitch angle.
-Kpc | deg/p.u. | !machine | Proportional gain from the power error to the pitch angle.
-Kcc | p.u. | !machine | Gain with which the power error is added to the speed error.
+Kic | deg/p.u./s | 1/mP | Integral gain from the power error to the pitch angle.
+Kpc | deg/p.u. | 1/mP | Proportional gain from the power error to the pitch angle.
+Kcc | p.u. | 1/mP | Gain with which the power error is added to the speed error.
 Tp | s | | Time constant of the blades.
 thmax | deg | | Highest pitch angle.
 thmin | deg | | Lowest pitch angle.
@@ -1255,8 +1257,8 @@ dthmax | deg/s | | Highest rate at which the pitch angle rises.
 dthmin | deg/s | | Highest rate at which the pitch angle falls, as a negative number.
 
 [WTTQA1]
-Kip | p.u./s | !turbine | Integral gain of the torque control.
-Kpp | p.u. | !turbine | Proportional gain of the torque control.
+Kip | p.u./s | | Integral gain of the torque control. The torque is per unit of the rating of the turbine.
+Kpp | p.u. | | Proportional gain of the torque control. The torque is per unit of the rating of the turbine.
 Tp | s | | Time constant of the filter on the measured power.
 Twref | s | | Time constant of the speed reference.
 Temax | p.u. | | Highest torque.
@@ -1270,7 +1272,6 @@ sp3 | p.u. | | Speed of point 3 on that curve.
 p4 | p.u. | | Power of point 4 on the curve from the power to the speed reference.
 sp4 | p.u. | | Speed of point 4 on that curve.
 Tn | MVA | | Rated power of the turbine. The rated power of the converter is used where none is given.
-TRATE | MW | | Rated power of the turbine in the PSS/E record. ANDES does not use it.
 
 [PVD1 ESD1 EV1 EV2]
 xc | p.u. | | Reactance that compensates the voltage for the current of the device.
@@ -1401,8 +1402,6 @@ class Entry:
     #: Whether the line is about a number. One that is not only says what a name stands for.
     number: bool
     base: str | None
-    #: Whether the published base is one ANDES does not convert from.
-    as_written: bool
     help: str
 
 
@@ -1416,14 +1415,13 @@ def _entries() -> Iterable[tuple[str, Entry]]:
             owners = line.strip("[]").split()
             continue
         name, unit, base, text = (part.strip() for part in line.split("|"))
-        if base and base not in BASES and base not in NOT_CONVERTED:
+        if base and base not in BASES:
             raise SystemExit(f"{owners} {name} has the base {base!r}, which is nothing")
-        told = " ".join(part for part in (text, NOT_CONVERTED.get(base, "")) if part)
         for owner in owners:
             yield owner, Entry(
                 section=owner, name=name, number=unit != "~",
                 unit=None if unit in ("?", "~") else "" if unit == "-" else unit,
-                base=BASES.get(base), as_written=base in NOT_CONVERTED, help=told,
+                base=BASES.get(base), help=text,
             )  # fmt: skip
 
 
@@ -1444,4 +1442,4 @@ def entry_of(kind: str, group: str | None, name: str) -> Entry | None:
     return next((entry for entry in found if entry is not None), None)
 
 
-__all__ = ["BASES", "NOT_CONVERTED", "Entry", "entry_of", "tables"]
+__all__ = ["BASES", "Entry", "entry_of", "tables"]

@@ -4948,8 +4948,9 @@
     "KI": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "1 / machine current",
      "default": 0.1,
-     "help": "Gain of the supply from the terminal current. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Gain of the supply from the terminal current."
     },
     "VBMAX": {
      "type": "number",
@@ -4966,8 +4967,9 @@
     "XL": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine impedance",
      "default": 0.01,
-     "help": "Reactance of the potential source. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Reactance of the potential source."
     },
     "VGMAX": {
      "type": "number",
@@ -5125,8 +5127,9 @@
     "KI": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "1 / machine current",
      "default": 0.1,
-     "help": "Gain of the supply from the terminal current. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Gain of the supply from the terminal current."
     },
     "VBMAX": {
      "type": "number",
@@ -5143,8 +5146,9 @@
     "XL": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine impedance",
      "default": 0.01,
-     "help": "Reactance of the potential source. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Reactance of the potential source."
     },
     "THETAP": {
      "type": "number",
@@ -8975,37 +8979,32 @@
     "R": {
      "type": "number",
      "unit": "p.u.",
-     "per_unit_of": "1 / turbine power",
      "default": 0.05,
-     "help": "Permanent droop: the speed change that moves the output by its rated power."
+     "help": "Permanent droop: the speed change that moves the gate by its full stroke."
     },
     "r": {
      "type": "number",
      "unit": "p.u.",
-     "per_unit_of": "1 / turbine power",
      "default": 1,
      "help": "Temporary droop, which acts while the gate moves."
     },
     "GMAX": {
      "type": "number",
      "unit": "p.u.",
-     "per_unit_of": "turbine power",
      "default": 1.0,
-     "help": "Highest gate opening."
+     "help": "Highest gate opening, in per unit of the full stroke."
     },
     "GMIN": {
      "type": "number",
      "unit": "p.u.",
-     "per_unit_of": "turbine power",
      "default": 0.0,
-     "help": "Lowest gate opening."
+     "help": "Lowest gate opening, in per unit of the full stroke."
     },
     "VELM": {
      "type": "number",
      "unit": "p.u./s",
-     "per_unit_of": "turbine power",
      "default": 0.3,
-     "help": "Highest speed of the gate, opening or closing."
+     "help": "Highest speed of the gate, opening or closing, in full strokes a second."
     },
     "Tf": {
      "type": "number",
@@ -9017,7 +9016,7 @@
      "type": "number",
      "unit": "s",
      "default": 1,
-     "help": "Time constant of the temporary droop."
+     "help": "Time constant of the temporary droop. ANDES does not use it."
     },
     "Tg": {
      "type": "number",
@@ -9035,9 +9034,8 @@
     "qNL": {
      "type": "number",
      "unit": "p.u.",
-     "per_unit_of": "turbine power",
      "default": 0.1,
-     "help": "Flow at no load and rated head."
+     "help": "Flow at no load and rated head, in per unit of the flow at full gate."
     },
     "Tw": {
      "type": "number",
@@ -9048,8 +9046,9 @@
     "At": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "turbine power",
      "default": 1,
-     "help": "Gain of the turbine."
+     "help": "Gain of the turbine: the power for the flow above the one at no load."
     }
    },
    "engines": {
@@ -9271,42 +9270,36 @@
     "Rperm": {
      "type": "number",
      "unit": "p.u.",
-     "per_unit_of": "1 / turbine power",
      "default": 0.5,
      "help": "Permanent droop: the speed change that moves the gate by its full stroke."
     },
     "Rtemp": {
      "type": "number",
      "unit": "p.u.",
-     "per_unit_of": "1 / turbine power",
      "default": 1,
      "help": "Temporary droop, which acts while the gate moves."
     },
     "UO": {
      "type": "number",
      "unit": "p.u./s",
-     "per_unit_of": "turbine power",
      "default": 1,
      "help": "Highest opening speed of the gate."
     },
     "UC": {
      "type": "number",
      "unit": "p.u./s",
-     "per_unit_of": "turbine power",
      "default": 0,
      "help": "Highest closing speed of the gate, as a negative number."
     },
     "PMAX": {
      "type": "number",
      "unit": "p.u.",
-     "per_unit_of": "turbine power",
      "default": 1,
      "help": "Highest gate opening."
     },
     "PMIN": {
      "type": "number",
      "unit": "p.u.",
-     "per_unit_of": "turbine power",
      "default": 0,
      "help": "Lowest gate opening."
     },
@@ -9337,8 +9330,9 @@
     "At": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "turbine power",
      "default": 1,
-     "help": "Gain of the turbine."
+     "help": "Gain of the turbine: the power for the flow above the one at no load."
     },
     "Dturb": {
      "type": "number",
@@ -9351,14 +9345,13 @@
      "type": "number",
      "unit": "p.u.",
      "default": 1,
-     "help": "Head at the dam, in per unit of the rated head. ANDES scales it with the rated power of the turbine over the system base, as it does a power."
+     "help": "Head at the dam, in per unit of the rated head."
     },
     "qNL": {
      "type": "number",
      "unit": "p.u.",
-     "per_unit_of": "turbine power",
      "default": 0.1,
-     "help": "Flow at no load and rated head."
+     "help": "Flow at no load and rated head, in per unit of the flow at full gate."
     }
    },
    "engines": {
@@ -9418,37 +9411,32 @@
     "R": {
      "type": "number",
      "unit": "p.u.",
-     "per_unit_of": "1 / turbine power",
      "default": 0.05,
-     "help": "Permanent droop: the speed change that moves the output by its rated power."
+     "help": "Permanent droop: the speed change that moves the gate by its full stroke."
     },
     "r": {
      "type": "number",
      "unit": "p.u.",
-     "per_unit_of": "1 / turbine power",
      "default": 1,
      "help": "Temporary droop, which acts while the gate moves."
     },
     "GMAX": {
      "type": "number",
      "unit": "p.u.",
-     "per_unit_of": "turbine power",
      "default": 1.0,
-     "help": "Highest gate opening."
+     "help": "Highest gate opening, in per unit of the full stroke."
     },
     "GMIN": {
      "type": "number",
      "unit": "p.u.",
-     "per_unit_of": "turbine power",
      "default": 0.0,
-     "help": "Lowest gate opening."
+     "help": "Lowest gate opening, in per unit of the full stroke."
     },
     "VELM": {
      "type": "number",
      "unit": "p.u./s",
-     "per_unit_of": "turbine power",
      "default": 0.3,
-     "help": "Highest speed of the gate, opening or closing."
+     "help": "Highest speed of the gate, opening or closing, in full strokes a second."
     },
     "Tf": {
      "type": "number",
@@ -9460,7 +9448,7 @@
      "type": "number",
      "unit": "s",
      "default": 1,
-     "help": "Time constant of the temporary droop."
+     "help": "Time constant of the temporary droop. ANDES does not use it."
     },
     "Tg": {
      "type": "number",
@@ -9478,9 +9466,8 @@
     "qNL": {
      "type": "number",
      "unit": "p.u.",
-     "per_unit_of": "turbine power",
      "default": 0.1,
-     "help": "Flow at no load and rated head."
+     "help": "Flow at no load and rated head, in per unit of the flow at full gate."
     },
     "Tw": {
      "type": "number",
@@ -9491,8 +9478,9 @@
     "At": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "turbine power",
      "default": 1,
-     "help": "Gain of the turbine."
+     "help": "Gain of the turbine: the power for the flow above the one at no load."
     },
     "dbL": {
      "type": "number",
@@ -9581,13 +9569,13 @@
      "type": "number",
      "unit": "p.u.",
      "default": null,
-     "help": "Gain on the first input signal."
+     "help": "Gain on the first input signal. A power there is per unit of the power of the machine."
     },
     "K2": {
      "type": "number",
      "unit": "p.u.",
      "default": null,
-     "help": "Gain on the second input signal."
+     "help": "Gain on the second input signal. A power there is per unit of the power of the machine."
     },
     "T1": {
      "type": "number",
@@ -9768,14 +9756,16 @@
     "UO": {
      "type": "number",
      "unit": "p.u./s",
+     "per_unit_of": "turbine power",
      "default": 0.1,
-     "help": "Highest opening speed of the valve. The published model has it on the base of the turbine. ANDES uses it as written, on the system base."
+     "help": "Highest opening speed of the valve."
     },
     "UC": {
      "type": "number",
      "unit": "p.u./s",
+     "per_unit_of": "turbine power",
      "default": -0.1,
-     "help": "Highest closing speed of the valve, as a negative number. The published model has it on the base of the turbine. ANDES uses it as written, on the system base."
+     "help": "Highest closing speed of the valve, as a negative number."
     },
     "PMAX": {
      "type": "number",
@@ -10267,7 +10257,7 @@
      "type": "number",
      "unit": "p.u.",
      "default": 1,
-     "help": "Gain of the stabiliser."
+     "help": "Gain of the stabiliser. A power at its input is per unit of the power of the machine."
     },
     "LSMAX": {
      "type": "number",
@@ -10658,8 +10648,9 @@
     "KI": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "1 / machine current",
      "default": 0.1,
-     "help": "Gain of the supply from the terminal current. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Gain of the supply from the terminal current."
     }
    },
    "engines": {
@@ -10887,14 +10878,16 @@
     "rc": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine impedance",
      "default": 0.0,
-     "help": "Resistance that compensates the terminal voltage for the current of the machine. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Resistance that compensates the terminal voltage for the current of the machine."
     },
     "xc": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine impedance",
      "default": 0.0,
-     "help": "Reactance that compensates the terminal voltage for the current of the machine. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Reactance that compensates the terminal voltage for the current of the machine."
     }
    },
    "engines": {
@@ -11446,8 +11439,9 @@
     "K1": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "turbine power",
      "default": 0.02,
-     "help": "Gain of the governor, the inverse of the permanent droop. The published model has it on the base of the turbine. ANDES uses it as written, on the system base."
+     "help": "Gain of the governor, the inverse of the permanent droop."
     },
     "K2": {
      "type": "number",
@@ -13001,20 +12995,23 @@
     "c1": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine power",
      "default": 0.1,
-     "help": "Part of the load torque that does not depend on the speed. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Part of the load torque that does not depend on the speed."
     },
     "c2": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine power",
      "default": 0.02,
-     "help": "Part of the load torque in proportion to the speed. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Part of the load torque in proportion to the speed."
     },
     "c3": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine power",
      "default": 0.02,
-     "help": "Part of the load torque in proportion to the square of the speed. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Part of the load torque in proportion to the square of the speed."
     },
     "zb": {
      "type": "number",
@@ -13126,20 +13123,23 @@
     "c1": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine power",
      "default": 0.1,
-     "help": "Part of the load torque that does not depend on the speed. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Part of the load torque that does not depend on the speed."
     },
     "c2": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine power",
      "default": 0.02,
-     "help": "Part of the load torque in proportion to the speed. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Part of the load torque in proportion to the speed."
     },
     "c3": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine power",
      "default": 0.02,
-     "help": "Part of the load torque in proportion to the square of the speed. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Part of the load torque in proportion to the square of the speed."
     },
     "zb": {
      "type": "number",
@@ -15090,20 +15090,23 @@
     "Kqv": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": 1.0,
-     "help": "Gain from the voltage error to the extra reactive current. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Gain from the voltage error to the extra reactive current."
     },
     "Iqh1": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": 999.0,
-     "help": "Highest extra reactive current. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Highest extra reactive current."
     },
     "Iql1": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": -999.0,
-     "help": "Lowest extra reactive current. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Lowest extra reactive current."
     },
     "Vref0": {
      "type": "number",
@@ -15114,8 +15117,9 @@
     "Iqfrz": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": 0.0,
-     "help": "Extra reactive current that is held for the time Thld after a voltage dip. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Extra reactive current that is held for the time Thld after a voltage dip."
     },
     "Thld": {
      "type": "number",
@@ -15164,26 +15168,30 @@
     "Kqp": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "1 / machine power",
      "default": 1.0,
-     "help": "Proportional gain of the reactive power control. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Proportional gain of the reactive power control."
     },
     "Kqi": {
      "type": "number",
      "unit": "p.u./s",
+     "per_unit_of": "1 / machine power",
      "default": 0.1,
-     "help": "Integral gain of the reactive power control. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Integral gain of the reactive power control."
     },
     "Kvp": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": 1.0,
-     "help": "Proportional gain of the voltage control. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Proportional gain of the voltage control."
     },
     "Kvi": {
      "type": "number",
      "unit": "p.u./s",
+     "per_unit_of": "machine current",
      "default": 0.1,
-     "help": "Integral gain of the voltage control. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Integral gain of the voltage control."
     },
     "Vref1": {
      "type": "number",
@@ -15499,20 +15507,23 @@
     "Kqv": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": 1.0,
-     "help": "Gain from the voltage error to the extra reactive current. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Gain from the voltage error to the extra reactive current."
     },
     "Iqh1": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": 999.0,
-     "help": "Highest extra reactive current. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Highest extra reactive current."
     },
     "Iql1": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": -999.0,
-     "help": "Lowest extra reactive current. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Lowest extra reactive current."
     },
     "Vref0": {
      "type": "number",
@@ -15523,8 +15534,9 @@
     "Iqfrz": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": 0.0,
-     "help": "Extra reactive current that is held for the time Thld after a voltage dip. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Extra reactive current that is held for the time Thld after a voltage dip."
     },
     "Thld": {
      "type": "number",
@@ -15573,26 +15585,30 @@
     "Kqp": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "1 / machine power",
      "default": 1.0,
-     "help": "Proportional gain of the reactive power control. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Proportional gain of the reactive power control."
     },
     "Kqi": {
      "type": "number",
      "unit": "p.u./s",
+     "per_unit_of": "1 / machine power",
      "default": 0.1,
-     "help": "Integral gain of the reactive power control. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Integral gain of the reactive power control."
     },
     "Kvp": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": 1.0,
-     "help": "Proportional gain of the voltage control. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Proportional gain of the voltage control."
     },
     "Kvi": {
      "type": "number",
      "unit": "p.u./s",
+     "per_unit_of": "machine current",
      "default": 0.1,
-     "help": "Integral gain of the voltage control. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Integral gain of the voltage control."
     },
     "Vref1": {
      "type": "number",
@@ -15754,14 +15770,16 @@
     "Kf": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine power",
      "default": 0.0,
-     "help": "Gain from the frequency deviation to the active power reference. ANDES uses it on the system base."
+     "help": "Gain from the frequency deviation to the active power reference."
     },
     "Kdf": {
      "type": "number",
      "unit": "p.u. s",
+     "per_unit_of": "machine power",
      "default": 0.0,
-     "help": "Gain from the rate of change of the frequency to the active power reference. ANDES uses it on the system base."
+     "help": "Gain from the rate of change of the frequency to the active power reference."
     },
     "busroc": {
      "type": "reference",
@@ -15870,20 +15888,23 @@
     "Kqv": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": 1.0,
-     "help": "Gain from the voltage error to the extra reactive current. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Gain from the voltage error to the extra reactive current."
     },
     "Iqh1": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": 999.0,
-     "help": "Highest extra reactive current. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Highest extra reactive current."
     },
     "Iql1": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": -999.0,
-     "help": "Lowest extra reactive current. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Lowest extra reactive current."
     },
     "Vref0": {
      "type": "number",
@@ -15894,8 +15915,9 @@
     "Iqfrz": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": 0.0,
-     "help": "Extra reactive current that is held for the time Thld after a voltage dip. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Extra reactive current that is held for the time Thld after a voltage dip."
     },
     "Thld": {
      "type": "number",
@@ -15944,26 +15966,30 @@
     "Kqp": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "1 / machine power",
      "default": 1.0,
-     "help": "Proportional gain of the reactive power control. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Proportional gain of the reactive power control."
     },
     "Kqi": {
      "type": "number",
      "unit": "p.u./s",
+     "per_unit_of": "1 / machine power",
      "default": 0.1,
-     "help": "Integral gain of the reactive power control. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Integral gain of the reactive power control."
     },
     "Kvp": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": 1.0,
-     "help": "Proportional gain of the voltage control. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Proportional gain of the voltage control."
     },
     "Kvi": {
      "type": "number",
      "unit": "p.u./s",
+     "per_unit_of": "machine current",
      "default": 0.1,
-     "help": "Integral gain of the voltage control. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Integral gain of the voltage control."
     },
     "Vref1": {
      "type": "number",
@@ -16125,8 +16151,9 @@
     "Kf": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine power",
      "default": 0.0,
-     "help": "Gain from the frequency deviation to the active power reference. ANDES uses it on the system base."
+     "help": "Gain from the frequency deviation to the active power reference."
     },
     "sg": {
      "type": "reference",
@@ -16245,20 +16272,23 @@
     "Kqv": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": 1.0,
-     "help": "Gain from the voltage error to the extra reactive current. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Gain from the voltage error to the extra reactive current."
     },
     "Iqh1": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": 999.0,
-     "help": "Highest extra reactive current. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Highest extra reactive current."
     },
     "Iql1": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": -999.0,
-     "help": "Lowest extra reactive current. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Lowest extra reactive current."
     },
     "Vref0": {
      "type": "number",
@@ -16301,26 +16331,30 @@
     "Kqp": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "1 / machine power",
      "default": 1.0,
-     "help": "Proportional gain of the reactive power control. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Proportional gain of the reactive power control."
     },
     "Kqi": {
      "type": "number",
      "unit": "p.u./s",
+     "per_unit_of": "1 / machine power",
      "default": 0.1,
-     "help": "Integral gain of the reactive power control. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Integral gain of the reactive power control."
     },
     "Kvp": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": 1.0,
-     "help": "Proportional gain of the voltage control. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Proportional gain of the voltage control."
     },
     "Kvi": {
      "type": "number",
      "unit": "p.u./s",
+     "per_unit_of": "machine current",
      "default": 0.1,
-     "help": "Integral gain of the voltage control. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Integral gain of the voltage control."
     },
     "Tiq": {
      "type": "number",
@@ -16502,8 +16536,9 @@
     "Rrpwr": {
      "type": "number",
      "unit": "p.u./s",
+     "per_unit_of": "machine current",
      "default": 10.0,
-     "help": "Highest rate at which the active current recovers after a voltage dip. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Highest rate at which the active current recovers after a voltage dip."
     },
     "Brkpt": {
      "type": "number",
@@ -16526,8 +16561,9 @@
     "Lvpl1": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": 1.0,
-     "help": "Limit of the active current at the voltage Brkpt. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Limit of the active current at the voltage Brkpt."
     },
     "Volim": {
      "type": "number",
@@ -16563,8 +16599,9 @@
     "Khv": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": 0.7,
-     "help": "Gain that cuts back the reactive current at a high terminal voltage. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Gain that cuts back the reactive current at a high terminal voltage."
     },
     "Iqrmax": {
      "type": "number",
@@ -16689,8 +16726,9 @@
     "Rrpwr": {
      "type": "number",
      "unit": "p.u./s",
+     "per_unit_of": "machine current",
      "default": 10.0,
-     "help": "Highest rate at which the active current recovers after a voltage dip. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Highest rate at which the active current recovers after a voltage dip."
     },
     "Brkpt": {
      "type": "number",
@@ -16713,8 +16751,9 @@
     "Lvpl1": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": 1.0,
-     "help": "Limit of the active current at the voltage Brkpt. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Limit of the active current at the voltage Brkpt."
     },
     "Volim": {
      "type": "number",
@@ -16750,8 +16789,9 @@
     "Khv": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": 0.7,
-     "help": "Gain that cuts back the reactive current at a high terminal voltage. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Gain that cuts back the reactive current at a high terminal voltage."
     },
     "Iqrmax": {
      "type": "number",
@@ -16852,15 +16892,16 @@
     "kw": {
      "type": "number",
      "unit": "p.u.",
-     "per_unit_of": "1 / machine power",
+     "per_unit_of": "machine power",
      "default": 0.0,
-     "help": "Droop of the speed on the active power."
+     "help": "Power for a speed deviation of 1 p.u., the inverse of the droop."
     },
     "kv": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "1 / machine power",
      "default": 0,
-     "help": "Droop of the voltage on the reactive power. ANDES scales it with the rated power over the system base, as it does a power."
+     "help": "Droop of the voltage on the reactive power."
     },
     "M": {
      "type": "number",
@@ -16933,26 +16974,30 @@
     "KpId": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "1 / machine current",
      "default": 0.2,
-     "help": "Proportional gain of the current controller in the d axis. ANDES scales it with the rated power over the system base, as it does a power."
+     "help": "Proportional gain of the current controller in the d axis."
     },
     "KiId": {
      "type": "number",
      "unit": "p.u./s",
+     "per_unit_of": "1 / machine current",
      "default": 0.01,
-     "help": "Integral gain of the current controller in the d axis. ANDES scales it with the rated power over the system base, as it does a power."
+     "help": "Integral gain of the current controller in the d axis."
     },
     "KpIq": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "1 / machine current",
      "default": 0.2,
-     "help": "Proportional gain of the current controller in the q axis. ANDES scales it with the rated power over the system base, as it does a power."
+     "help": "Proportional gain of the current controller in the q axis."
     },
     "KiIq": {
      "type": "number",
      "unit": "p.u./s",
+     "per_unit_of": "1 / machine current",
      "default": 0.01,
-     "help": "Integral gain of the current controller in the q axis. ANDES scales it with the rated power over the system base, as it does a power."
+     "help": "Integral gain of the current controller in the q axis."
     }
    },
    "engines": {
@@ -17015,15 +17060,16 @@
     "kw": {
      "type": "number",
      "unit": "p.u.",
-     "per_unit_of": "1 / machine power",
+     "per_unit_of": "machine power",
      "default": 0.0,
-     "help": "Droop of the speed on the active power."
+     "help": "Power for a speed deviation of 1 p.u., the inverse of the droop."
     },
     "kv": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "1 / machine power",
      "default": 0,
-     "help": "Droop of the voltage on the reactive power. ANDES scales it with the rated power over the system base, as it does a power."
+     "help": "Droop of the voltage on the reactive power."
     },
     "M": {
      "type": "number",
@@ -17198,14 +17244,16 @@
     "wdrp": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "1 / machine power",
      "default": 0.033,
-     "help": "Droop of the frequency on the active power. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Droop of the frequency on the active power."
     },
     "Qdrp": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "1 / machine power",
      "default": 0.045,
-     "help": "Droop of the voltage on the reactive power. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Droop of the voltage on the reactive power."
     },
     "Tr": {
      "type": "number",
@@ -17222,26 +17270,30 @@
     "KPi": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "1 / machine current",
      "default": 0.5,
-     "help": "Proportional gain of the current controller. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Proportional gain of the current controller."
     },
     "KIi": {
      "type": "number",
      "unit": "p.u./s",
+     "per_unit_of": "1 / machine current",
      "default": 20.0,
-     "help": "Integral gain of the current controller. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Integral gain of the current controller."
     },
     "KPv": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": 3,
-     "help": "Proportional gain of the voltage controller. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Proportional gain of the voltage controller."
     },
     "KIv": {
      "type": "number",
      "unit": "p.u./s",
+     "per_unit_of": "machine current",
      "default": 10.0,
-     "help": "Integral gain of the voltage controller. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Integral gain of the voltage controller."
     },
     "Pmax": {
      "type": "number",
@@ -17406,14 +17458,16 @@
     "wdrp": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "1 / machine power",
      "default": 0.033,
-     "help": "Droop of the frequency on the active power. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Droop of the frequency on the active power."
     },
     "Qdrp": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "1 / machine power",
      "default": 0.045,
-     "help": "Droop of the voltage on the reactive power. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Droop of the voltage on the reactive power."
     },
     "Tr": {
      "type": "number",
@@ -17430,26 +17484,30 @@
     "KPi": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "1 / machine current",
      "default": 0.5,
-     "help": "Proportional gain of the current controller. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Proportional gain of the current controller."
     },
     "KIi": {
      "type": "number",
      "unit": "p.u./s",
+     "per_unit_of": "1 / machine current",
      "default": 20.0,
-     "help": "Integral gain of the current controller. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Integral gain of the current controller."
     },
     "KPv": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": 3,
-     "help": "Proportional gain of the voltage controller. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Proportional gain of the voltage controller."
     },
     "KIv": {
      "type": "number",
      "unit": "p.u./s",
+     "per_unit_of": "machine current",
      "default": 10.0,
-     "help": "Integral gain of the voltage controller. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Integral gain of the voltage controller."
     },
     "Pmax": {
      "type": "number",
@@ -17524,14 +17582,16 @@
     "mf": {
      "type": "number",
      "unit": "s",
+     "per_unit_of": "machine power",
      "default": 0.15,
-     "help": "Inertia of the virtual machine. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Inertia of the virtual machine."
     },
     "dd": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine power",
      "default": 0.11,
-     "help": "Damping of the virtual machine: the power for a frequency deviation of 1 p.u. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Damping of the virtual machine: the power for a frequency deviation of 1 p.u."
     },
     "pll": {
      "type": "reference",
@@ -17632,14 +17692,15 @@
     "wdrp": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "1 / machine power",
      "default": 0.033,
-     "help": "Droop of the frequency on the active power. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Droop of the frequency on the active power."
     },
     "Qdrp": {
      "type": "number",
      "unit": "p.u.",
      "default": 0.045,
-     "help": "Droop of the voltage on the reactive power. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Droop of the voltage on the reactive power: how far the voltage falls at the rated reactive power."
     },
     "Tr": {
      "type": "number",
@@ -17656,26 +17717,30 @@
     "KPi": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "1 / machine current",
      "default": 0.5,
-     "help": "Proportional gain of the current controller. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Proportional gain of the current controller."
     },
     "KIi": {
      "type": "number",
      "unit": "p.u./s",
+     "per_unit_of": "1 / machine current",
      "default": 20.0,
-     "help": "Integral gain of the current controller. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Integral gain of the current controller."
     },
     "KPv": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine current",
      "default": 3,
-     "help": "Proportional gain of the voltage controller. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Proportional gain of the voltage controller."
     },
     "KIv": {
      "type": "number",
      "unit": "p.u./s",
+     "per_unit_of": "machine current",
      "default": 10.0,
-     "help": "Integral gain of the voltage controller. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Integral gain of the voltage controller."
     },
     "Pmax": {
      "type": "number",
@@ -17853,13 +17918,13 @@
      "type": "number",
      "unit": "p.u.",
      "default": 1.0,
-     "help": "Proportional gain of the voltage or reactive power control. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Proportional gain of the voltage or reactive power control. A reactive power is per unit of the power of the converter."
     },
     "Ki": {
      "type": "number",
      "unit": "p.u./s",
      "default": 0.1,
-     "help": "Integral gain of the voltage or reactive power control. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Integral gain of the voltage or reactive power control. A reactive power is per unit of the power of the converter."
     },
     "Tft": {
      "type": "number",
@@ -17882,56 +17947,59 @@
     "Rc": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine impedance",
      "default": null,
-     "help": "Resistance that compensates the voltage for the current of the line. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Resistance that compensates the voltage for the current of the line."
     },
     "Xc": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine impedance",
      "default": null,
-     "help": "Reactance that compensates the voltage for the current of the line. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Reactance that compensates the voltage for the current of the line."
     },
     "Kc": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "1 / machine power",
      "default": 0.0,
-     "help": "Droop of the voltage on the reactive power of the plant. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Droop of the voltage on the reactive power of the plant."
     },
     "emax": {
      "type": "number",
      "unit": "p.u.",
      "default": 999,
-     "help": "Highest error of the voltage or reactive power control."
+     "help": "Highest error of the voltage or reactive power control. A reactive power is per unit of the power of the converter."
     },
     "emin": {
      "type": "number",
      "unit": "p.u.",
      "default": -999,
-     "help": "Lowest error of the voltage or reactive power control."
+     "help": "Lowest error of the voltage or reactive power control. A reactive power is per unit of the power of the converter."
     },
     "dbd1": {
      "type": "number",
      "unit": "p.u.",
      "default": -0.1,
-     "help": "Lower end of the deadband on the voltage or reactive power error."
+     "help": "Lower end of the deadband on the voltage or reactive power error. A reactive power is per unit of the power of the converter."
     },
     "dbd2": {
      "type": "number",
      "unit": "p.u.",
      "default": 0.1,
-     "help": "Upper end of the deadband on the voltage or reactive power error."
+     "help": "Upper end of the deadband on the voltage or reactive power error. A reactive power is per unit of the power of the converter."
     },
     "Qmax": {
      "type": "number",
      "unit": "p.u.",
      "default": 999.0,
-     "help": "Highest reactive power command. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Highest reactive power command, or voltage command where the electrical control takes one. A reactive power is per unit of the power of the converter."
     },
     "Qmin": {
      "type": "number",
      "unit": "p.u.",
      "default": -999.0,
-     "help": "Lowest reactive power command. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Lowest reactive power command, or voltage command where the electrical control takes one. A reactive power is per unit of the power of the converter."
     },
     "Kpg": {
      "type": "number",
@@ -17966,26 +18034,30 @@
     "femax": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine power",
      "default": 0.05,
-     "help": "Highest error of the active power control. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Highest error of the active power control."
     },
     "femin": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine power",
      "default": -0.05,
-     "help": "Lowest error of the active power control. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Lowest error of the active power control."
     },
     "Pmax": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine power",
      "default": 999,
-     "help": "Highest active power command. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Highest active power command."
     },
     "Pmin": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine power",
      "default": -999,
-     "help": "Lowest active power command. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Lowest active power command."
     },
     "Tg": {
      "type": "number",
@@ -17996,14 +18068,16 @@
     "Ddn": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine power",
      "default": 10,
-     "help": "Power for a frequency error of 1 p.u. when the frequency is high, the inverse of the droop. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Power for a frequency error of 1 p.u. when the frequency is high, the inverse of the droop."
     },
     "Dup": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "machine power",
      "default": 10,
-     "help": "Power for a frequency error of 1 p.u. when the frequency is low, the inverse of the droop. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Power for a frequency error of 1 p.u. when the frequency is low, the inverse of the droop."
     }
    },
    "engines": {
@@ -18700,13 +18774,13 @@
      "type": "number",
      "unit": "p.u.",
      "default": 1,
-     "help": "Gain on the first input signal."
+     "help": "Gain on the first input signal. A power there is per unit of the power of the machine."
     },
     "K2": {
      "type": "number",
      "unit": "p.u.",
      "default": 1,
-     "help": "Gain on the second input signal."
+     "help": "Gain on the second input signal. A power there is per unit of the power of the machine."
     },
     "T1": {
      "type": "number",
@@ -21554,6 +21628,7 @@
     "Ka": {
      "type": "number",
      "unit": "p.u./deg",
+     "per_unit_of": "machine power",
      "default": 1.0,
      "help": "Gain from the pitch angle to the mechanical power."
     },
@@ -21826,20 +21901,23 @@
     "Kic": {
      "type": "number",
      "unit": "deg/p.u./s",
+     "per_unit_of": "1 / machine power",
      "default": 0.1,
-     "help": "Integral gain from the power error to the pitch angle. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Integral gain from the power error to the pitch angle."
     },
     "Kpc": {
      "type": "number",
      "unit": "deg/p.u.",
+     "per_unit_of": "1 / machine power",
      "default": 0.0,
-     "help": "Proportional gain from the power error to the pitch angle. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Proportional gain from the power error to the pitch angle."
     },
     "Kcc": {
      "type": "number",
      "unit": "p.u.",
+     "per_unit_of": "1 / machine power",
      "default": 0.0,
-     "help": "Gain with which the power error is added to the speed error. The published model has it on the base of the machine. ANDES uses it as written, on the system base."
+     "help": "Gain with which the power error is added to the speed error."
     },
     "Tp": {
      "type": "number",
@@ -21931,13 +22009,13 @@
      "type": "number",
      "unit": "p.u./s",
      "default": 0.1,
-     "help": "Integral gain of the torque control. The published model has it on the base of the turbine. ANDES uses it as written, on the system base."
+     "help": "Integral gain of the torque control. The torque is per unit of the rating of the turbine."
     },
     "Kpp": {
      "type": "number",
      "unit": "p.u.",
      "default": 0.0,
-     "help": "Proportional gain of the torque control. The published model has it on the base of the turbine. ANDES uses it as written, on the system base."
+     "help": "Proportional gain of the torque control. The torque is per unit of the rating of the turbine."
     },
     "Tp": {
      "type": "number",
@@ -22029,12 +22107,6 @@
      "unit": "MVA",
      "default": null,
      "help": "Rated power of the turbine. The rated power of the converter is used where none is given."
-    },
-    "TRATE": {
-     "type": "number",
-     "unit": "MW",
-     "default": 0,
-     "help": "Rated power of the turbine in the PSS/E record. ANDES does not use it."
     }
    },
    "engines": {
@@ -22057,7 +22129,7 @@
     "sp3",
     "p4",
     "sp4",
-    "TRATE"
+    "Tn"
    ]
   },
   "WTTQAU1": {

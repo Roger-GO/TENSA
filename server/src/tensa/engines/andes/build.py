@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from tensa.engines.andes.bases import convert_at_setup
 from tensa.engines.andes.elements import (
     HELD_BY_FIELD,
     Record,
@@ -171,6 +172,9 @@ def build_system(
     part gets the power it draws at the voltage the document gives its bus, and a ``ZIP`` with
     the shares at that voltage, which is how ANDES starts a time-domain run from it.
 
+    Its parameters are those of the document, each on its own base. ``setup()`` converts them all
+    to the system base, those that ANDES has no conversion for too (``bases.py``).
+
     ``folder`` is where the data files the case names are (a ``TimeSeries``, a ``PLBVFU1``).
     """
     import andes  # heavy import, kept lazy
@@ -181,6 +185,7 @@ def build_system(
         ss.files.case_path = folder
     if document.freq_hz is not None:
         ss.config.freq = document.freq_hz
+    convert_at_setup(ss)
     built = BuiltSystem(ss)
     known = dict(handles or {})
     taken = {(model, idx) for model, idx in known.values()}

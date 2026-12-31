@@ -38,13 +38,8 @@ QUANTITIES = {
 }  # fmt: skip
 #: Groups whose elements are electrical machines or stand for one.
 MACHINES = {"SynGen", "RenGen", "Motor", "StaticGen"}
-#: Values ANDES multiplies by a ratio of powers although they are per unit of no such power: a
-#: head, a bias in MW, and gains whose ratio is the inverse. Their text says what ANDES does.
-SCALED_OTHERWISE = {
-    ("HYGOV4", "Hdam"), ("ACE", "bias"), ("ACEc", "bias"),
-    *((kind, "kv") for kind in ("REGCV1", "REGCV2")),
-    *(("REGCV1", name) for name in ("KpId", "KiId", "KpIq", "KiIq")),
-}  # fmt: skip
+#: A bias in MW, which ANDES multiplies by a ratio of powers.
+SCALED_OTHERWISE = {("ACE", "bias"), ("ACEc", "bias")}
 
 
 def andes_base(model: Any, name: str) -> str | None:
@@ -53,14 +48,17 @@ def andes_base(model: Any, name: str) -> str | None:
     ANDES multiplies a marked value by a ratio of the model's own ``Sn`` and the system base.
     ``Sn`` is the model's own number, or that of the machine it belongs to, or the rating
     of the turbine where one is given (``NumSelect``). A model without ``Sn`` takes the system
-    base, whatever its text says, and a DC element its own DC voltage and current.
+    base, whatever its text says, and a DC element its own DC voltage and current. What the
+    ANDES adapter converts itself has its base in ``catalogue_units.py``.
     """
     from andes.core.param import ExtParam
     from andes.core.service import NumSelect
 
+    from tensa.engines.andes.bases import QUANTITY
+
     param = model.params[name]
     quantity = next((text for key, text in QUANTITIES.items() if param.get_property(key)), None)
-    if quantity is None or (model.class_name, name) in SCALED_OTHERWISE:
+    if quantity is None or (model.class_name, name) in SCALED_OTHERWISE | QUANTITY.keys():
         return None
     if " DC " in quantity:
         return quantity.format("device")
@@ -180,6 +178,7 @@ def andes_records(kinds: dict[str, dict[str, Any]]) -> dict[str, list[Any]]:
         ("IEEEG1", "ID2"): {"unit": "syn2", "take": "id"},
         ("REPCA1", "BUS1"): {"branch": "line", "end": "from"},
         ("REPCA1", "BUS2"): {"branch": "line", "end": "to"},
+        ("WTTQA1", "TRATE"): "Tn",
         ("REPCA1", "CKTID"): {"branch": "line", "end": "circuit"},
     }
     records: dict[str, list[Any]] = {}
@@ -299,17 +298,13 @@ def describe(kinds: dict[str, dict[str, Any]]) -> list[str]:
                 unknown.append(f"{kind}.{name}")
             else:
                 param["unit"] = told.unit
-            if told.as_written:
-                if param.get("per_unit_of", "system").removeprefix("1 / ").split()[0] != "system":
-                    raise SystemExit(f"{kind}.{name} is converted by ANDES and the tables say it is not")
-                param.pop("per_unit_of", None)
-            elif told.base:
+            if told.base:
                 if param.get("per_unit_of", told.base) != told.base:
                     raise SystemExit(f"{kind}.{name} is per unit of {param['per_unit_of']}, not of {told.base}")
                 param["per_unit_of"] = told.base
             if told.help:
                 param["help"] = told.help
-            if "per_unit_of" in param and not param.get("unit", "p.u.").startswith(("p.u.", "s")):
+            if "per_unit_of" in param and not ("p.u." in (unit := param.get("unit", "p.u.")) or unit == "s"):
                 raise SystemExit(f"{kind}.{name} is in {param['unit']} and has a base")
     if stale := sorted(catalogue_units.tables().keys() - used):
         raise SystemExit(f"the tables speak of parameters no kind has: {stale}")

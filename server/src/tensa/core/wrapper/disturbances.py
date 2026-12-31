@@ -18,6 +18,7 @@ from tensa.core.wrapper.base import (
     held_text,
 )
 from tensa.core.wrapper.params import _ALTERABLE_SERVICES
+from tensa.engines.andes.bases import Ratings
 
 # The value the equations read where a governor's declared ``pref0`` is read by none.
 _POWER_REFERENCE_READ = {"IEEEG1": "tm012", "HYGOV": "q0", "HYGOVDB": "q0"}
@@ -202,8 +203,11 @@ class DisturbanceMixin(WrapperBase):
             if signal == "p_ref" and not _is_read(found, source):
                 source = _POWER_REFERENCE_READ.get(found.class_name, source)
                 if source == "q0":
-                    # The flow of a hydro turbine: the power is At (q0 - qNL).
-                    per_unit = 1.0 / float(found.At.v[list(found.idx.v).index(idx)])
+                    # The flow of a hydro turbine, per unit of its rating: the power is
+                    # At (q0 - qNL), and the reference is per unit of the system base.
+                    at = list(found.idx.v).index(idx)
+                    given = found.At.v if found.At.vin is None else found.At.vin
+                    per_unit = 1.0 / (float(given[at]) * Ratings(ss).in_a_run(found, "At", at))
             if not _is_read(found, source):
                 raise DisturbanceValidationError(
                     f"{key} has no reference {signal} to move: none of the equations of "
