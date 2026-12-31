@@ -392,6 +392,23 @@ function _constant_powers_in_place!(sys, units)
     return nothing
 end
 
+# PSID takes the speed the network turns at from a machine at the reference bus, and builds nothing
+# where none is there. The unit of that bus can be one that runs without its models. The largest
+# machine takes its place then: the angles are told from it, and nothing else depends on it.
+function _reference_at_a_machine!(sys)
+    is_reference(bus) = PSY.get_bustype(bus) in (PSY.ACBusTypes.REF, PSY.ACBusTypes.SLACK)
+    units = [(g, d) for (g, d) in _generators(sys) if d !== nothing || _psid_can_hold_static(g)]
+    any(u -> is_reference(PSY.get_bus(u[1])), units) && return nothing
+    turning = [(g, d) for (g, d) in units if d !== nothing && any(in(PSY.get_states(d)), (:ω, :ω_oc))]
+    isempty(turning) && return nothing
+    _, at = findmax(u -> PSY.get_base_power(u[1]), turning)
+    for bus in PSY.get_components(is_reference, PSY.ACBus, sys)
+        PSY.set_bustype!(bus, PSY.ACBusTypes.PQ)
+    end
+    PSY.set_bustype!(PSY.get_bus(turning[at][1]), PSY.ACBusTypes.REF)
+    return nothing
+end
+
 _stands_for_unit(l) = startswith(PSY.get_name(l), CONSTANT_POWER)
 
 # The loads of the copy that stand for units without a model, and the bus and id of each unit.
@@ -770,6 +787,7 @@ function _prepared_copy(s::TS.Session, load_model; for_modes = false, covered = 
     changed = _give_blocks_a_lag!(sys, !for_modes)
     loads = _apply_load_model!(sys, load_model)
     _constant_powers_in_place!(sys, constant)
+    _reference_at_a_machine!(sys)
     return sys, loads, changed
 end
 
@@ -1563,9 +1581,23 @@ end
 
 # A perturbation that installs a network matrix. PSID's `NetworkSwitch` does
 # the same, entry by entry of the full matrix.
+#
+# What the voltages become there is solved from where they are. Those of a short are no place to
+# look for the ones after it: beside a load of constant power the search ends at none, or at the
+# low voltage such a load has as well. So once the last short is cleared it starts from the
+# voltages the first one found, as it does in ANDES. `before` holds them, for all the states of a run.
 struct NetworkState <: PSID.Perturbation
     time::Float64
     ybus_rectangular::SparseMatrixCSC{Float32, Int}
+    faulted::Bool
+    before::Base.RefValue{Vector{Float64}}
+end
+
+# The places of the voltages the equations of the network settle at once. The voltage of a bus
+# with a line that is simulated follows from the past, and does not jump.
+function _settled_voltages(inputs)
+    mass = PSID.get_mass_matrix(inputs)
+    return [i for i in 1:(2 * PSID.get_bus_count(inputs)) if iszero(mass[i, i])]
 end
 
 function PSID.get_affect(::PSID.SimulationInputs, ::PSY.System, pert::NetworkState)
@@ -1574,6 +1606,13 @@ function PSID.get_affect(::PSID.SimulationInputs, ::PSY.System, pert::NetworkSta
         fill!(SparseArrays.nonzeros(live), 0.0f0)
         for (i, j, v) in zip(SparseArrays.findnz(pert.ybus_rectangular)...)
             live[i, j] = v
+        end
+        if pert.faulted
+            isempty(pert.before[]) && (pert.before[] = copy(integrator.u))
+        elseif !isempty(pert.before[])
+            at = _settled_voltages(integrator.p)
+            integrator.u[at] .= pert.before[][at]
+            empty!(pert.before[])
         end
         return nothing
     end
@@ -1600,10 +1639,11 @@ function _perturbations(checked, sys)
     err === nothing || return nothing, err
     if !isempty(states)
         _, lookup = PSID._get_ybus(sys)
+        before = Ref(Float64[])
         for state in states
             rect, now = _network_matrix(sys, state)
             now == lookup || return nothing, "the network at t = $(state.t) does not have the buses it starts with, so PSID cannot switch to it"
-            push!(out, (state.t, 0, 0, NetworkState(state.t, rect)))
+            push!(out, (state.t, 0, 0, NetworkState(state.t, rect, !isempty(state.faults), before)))
         end
     end
     for c in checked

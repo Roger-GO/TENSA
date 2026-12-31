@@ -144,7 +144,7 @@ SCENARIOS: tuple[Scenario, ...] = (
              waits=("pandapower",)),
     Scenario("rated-power-factor", "short_circuit",
              lambda document: with_operation_of(document, "gen:1-1", p_max_mw=95.0),
-             {"gen:1-1": {"p_max_mw": 68.0}}, waits=("pandapower",),
+             {"gen:1-1": {"rated_power_factor": 0.85}}, waits=("pandapower",),
              when="unless a rated power factor is given with the run"),
     Scenario("machine-reactance", "unbalanced_fault", _no_reactances, _each(_UNITS, _REACTANCE), _SEQUENCE),
     Scenario("machine-reactance", "pflow_3ph", _no_reactances, _each(_UNITS, _REACTANCE), _SEQUENCE,

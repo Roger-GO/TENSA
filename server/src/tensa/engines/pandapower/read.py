@@ -1341,11 +1341,12 @@ class _Reader:
 
     def _network_behind(self, row: Row) -> Row:
         """The impedance that gives the short-circuit power of an external grid at 1 pu, on the base
-        of the case, or nothing where the grid has none. IEC 60909 corrects no such impedance."""
+        of the unit, or nothing where the grid has none or the row says the machine behind it.
+        IEC 60909 corrects no such impedance."""
         power, ratio = _number(row, "s_sc_max_mva"), _or(_number(row, "rx_max"), 0.0)
-        if power is None or power <= 0.0 or ratio < 0.0:
+        if _given(row.get("xdss_pu")) or power is None or power <= 0.0 or ratio < 0.0:
             return {}
-        reactance = self.base / power / math.hypot(1.0, ratio)
+        reactance = (_number(row, "sn_mva") or self.base) / power / math.hypot(1.0, ratio)
         return {
             "x_subtransient_pu": reactance,
             "r_source_pu": ratio * reactance,
@@ -1382,7 +1383,7 @@ class _Reader:
                 angle_set_deg=_or(_number(row, "va_degree"), 0.0),
                 q_min_mvar=_number(row, "min_q_mvar"),
                 q_max_mvar=_number(row, "max_q_mvar"),
-                **(self._machine(row, bus) if _given(row.get("xdss_pu")) else self._network_behind(row)),
+                **(self._machine(row, bus) | self._network_behind(row)),
             )
             self._keep("ext_grid", index, row, [key])
         results = self._table("res_gen")

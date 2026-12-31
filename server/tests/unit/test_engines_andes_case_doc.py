@@ -313,9 +313,11 @@ def test_a_generator_has_the_rating_of_its_machine(tmp_path: Path, name: str) ->
         for model in (ss.GENCLS, ss.GENROU)
         for gen, sn, x in zip(model.gen.v, model.Sn.v, model.xd1.v, strict=True)
     }
+    # What the session runs has the rating of the machine on both, so this is read off the file.
+    file = andes.load(str(case), setup=False, no_output=True, default_config=True)
     static = {
         str(idx): float(sn)
-        for model in (ss.PV, ss.Slack)
+        for model in (file.PV, file.Slack)
         for idx, sn in zip(model.idx.v, model.Sn.v, strict=True)
     }
     assert any(ratings[idx][0] != static[idx] for idx in ratings)

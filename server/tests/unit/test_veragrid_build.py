@@ -19,6 +19,7 @@ pytest.importorskip("VeraGridEngine")
 from tensa.core.errors import AndesAppError, ElementValidationError
 from tensa.engines.case_doc import CaseDocument, validate_case_document
 from tensa.engines.file_numbers import numbered_for_files
+from tensa.engines.starting import starting_voltages
 from tensa.engines.veragrid.grid import build_grid
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.read import document_from_grid, read_veragrid_file
@@ -428,10 +429,14 @@ def test_a_file_gives_the_document_back(tmp_path: Path, seed: int, costs: bool) 
             assert after[key, name] == pytest.approx(value, rel=1e-9, abs=1e-12), (key, name)
     volts = {bus.number: bus.vn_kv for bus in document.buses}
     ends = {item.key: (item.from_bus, item.to_bus) for item in document.transformers}
+    starts = {f"bus:{number}": start for number, start in starting_voltages(document).items()}
     for (key, name), value in after.items():
         if (key, name) in before:
             continue
-        if name in _FILLED:
+        if name in ("v_pu", "angle_deg"):
+            # A file has a voltage for every bus: the one a power flow starts at.
+            assert value == pytest.approx(starts[key][name == "angle_deg"], abs=1e-9), (key, name)
+        elif name in _FILLED:
             assert value == pytest.approx(_FILLED[name], abs=1e-12), (key, name)
         elif name in ("vn_from_kv", "vn_to_kv"):
             assert value == pytest.approx(volts[ends[key][name == "vn_to_kv"]]), (key, name)
