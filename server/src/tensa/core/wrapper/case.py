@@ -477,6 +477,9 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
             if format in ("xlsx", "json"):
                 write_units(tmp_path, self.units())
                 write_angle_limits(tmp_path, self.angle_limits())
+                from tensa.engines.andes.files import write_the_rest
+
+                write_the_rest(tmp_path, self.held.document)
 
             # Validate the artifact BEFORE exposing it. A 0-byte or truncated
             # write must never become a "saved case".

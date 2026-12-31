@@ -65,7 +65,8 @@ _WORKS_FOR = {
 
 
 # ANDES's defaults for the active power limits of a generator, per unit of the system base.
-# A unit that has them was given no limits: 999 is a hundred thousand MW on 100 MVA.
+# A unit that has them was given no limits: 999 is a hundred thousand MW on 100 MVA. The same
+# number either way is what ANDES has for the reactive power of a unit with no limit.
 _NO_PMAX_PU = 999.0
 _NO_PMIN_PU = -1.0
 
@@ -601,8 +602,10 @@ def network_document(loaded: LoadedSystem) -> CaseDocument:
         device_id = generator_ids[str(entry.idx)]
         p0 = _number(entry.params.get("p0"))
         q0 = gen_q0.get(str(entry.idx))
-        qmin = _number(entry.params.get("qmin"))
-        qmax = _number(entry.params.get("qmax"))
+        qmin, qmax = (
+            None if limit is None or abs(limit) >= _NO_PMAX_PU else limit
+            for limit in (_number(entry.params.get(side)) for side in ("qmin", "qmax"))
+        )
         idx = str(entry.idx)
         p_min = _scaled(gen_pmin.get(idx), base_mva)
         p_max = _scaled(gen_pmax.get(idx), base_mva)

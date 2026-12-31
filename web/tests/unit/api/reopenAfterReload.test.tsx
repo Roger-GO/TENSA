@@ -10,7 +10,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
-import { QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 
@@ -24,6 +24,7 @@ vi.mock('@/store/editJournal', async () => {
 
 import { andesClient, TIMEOUTS } from '@/api/client';
 import { makeQueryClient } from '@/api/queries';
+import { replayEditsInto } from '@/api/restoreEdits';
 import { useReopenAfterReload } from '@/api/useReopenAfterReload';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
 import { toast } from '@/lib/toast';
@@ -242,6 +243,19 @@ describe('useReopenAfterReload', () => {
     expect(now.entries).toEqual(BUILD);
     expect(now).toMatchObject({ revision: 3, savedRevision: 1 });
     expect(hasUnsavedEdits()).toBe(true);
+  });
+
+  it('reads again what was read of the case while its edits were on their way', async () => {
+    const client = new QueryClient();
+    // What each analysis still needs is asked for as the case opens, before every edit is back.
+    const session = parseSessionId('s-new');
+    client.setQueryData(['analyses', session, 'ieee14.raw 2'], { analyses: [] });
+    client.setQueryData(['analyses', parseSessionId('s-other'), 'ieee14.raw 2'], { analyses: [] });
+    await replayEditsInto(session, client, BUILD);
+    const stale = (id: string) =>
+      client.getQueryState(['analyses', parseSessionId(id), 'ieee14.raw 2'])?.isInvalidated;
+    expect(stale('s-new')).toBe(true);
+    expect(stale('s-other')).toBe(false);
   });
 
   it('replays what it can of the edits an earlier version kept, and says what is left out', async () => {

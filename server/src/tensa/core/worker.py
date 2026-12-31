@@ -47,6 +47,7 @@ Wire protocol on the control Pipe (parent → worker):
     {"op": "reload_case", "args": {}, "seq": N}
     {"op": "topology", "args": {}, "seq": N}
     {"op": "alterable_params", "args": {"model": "Bus"}, "seq": N}
+    {"op": "hello", "args": {}, "seq": N}
     {"op": "shutdown", "args": {}, "seq": N}
 
 Wire protocol on the data Pipe (worker → parent):
@@ -558,8 +559,7 @@ def _install_strict_fs_audit_hook(
 def _run_eig_andes(wrapper: Any, args: dict[str, Any]) -> Any:
     """The ANDES ``run_eig`` handler: ``EIG.run()`` takes no public arguments,
     and ``load_model`` says what the loads are in it."""
-    wrapper.set_load_model(args.get("load_model"))
-    return wrapper.run_eig()
+    return wrapper.run_eig(load_model=args.get("load_model"))
 
 
 def _serialize_dataclass(obj: Any) -> Any:
@@ -890,8 +890,7 @@ def _handle_run_eig(wrapper: Wrapper, args: dict[str, Any]) -> Any:
 
     ``load_model`` says what the loads are in it (``impedance`` or ``power``).
     """
-    wrapper.set_load_model(args.get("load_model"))
-    return _serialize_dataclass(wrapper.run_eig())
+    return _serialize_dataclass(wrapper.run_eig(load_model=args.get("load_model")))
 
 
 def _handle_run_eig_sweep(wrapper: Wrapper, args: dict[str, Any]) -> Any:
@@ -2517,6 +2516,9 @@ def _serve_commands(
         seq = command.get("seq")
         args = command.get("args") or {}
 
+        if op == "hello":  # asked before a first command too long for a pipe with no reader
+            data.send({"type": "result", "seq": seq, "payload": None})
+            continue
         if op == "shutdown":
             with contextlib.suppress(BrokenPipeError, OSError):
                 data.send({"type": "result", "seq": seq, "payload": None})

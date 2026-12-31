@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 
 from tensa.core.errors import ElementValidationError
-from tensa.engines.outage_series import PAST_PCT, PAST_PU
+from tensa.engines.outage_series import PAST_PCT, PAST_PU, extremes
 from tensa.engines.pandapower.convert import branch_loadings
 from tensa.engines.pandapower.network import (
     BranchRow,
@@ -75,9 +75,7 @@ class _Reader:
         row["solved"] = True
         found: list[tuple[str, str, float, float]] = []
         loadings = branch_loadings(net, self.built, dc=self.dc)
-        if loadings:
-            worst = max(loadings, key=loadings.__getitem__)
-            row.update(max_loading_pct=loadings[worst], max_loading_key=worst)
+        row.update(extremes(list(loadings), list(loadings.values()), [], []))
         found.extend(
             (branch, "loading", value, self.limit)
             for branch, value in loadings.items()
@@ -86,15 +84,7 @@ class _Reader:
         if not self.dc:
             volts = net.res_bus["vm_pu"].reindex(self.numbers).to_numpy(dtype=float)
             supplied = np.flatnonzero(np.isfinite(volts))
-            if supplied.size:
-                lowest = supplied[np.argmin(volts[supplied])]
-                highest = supplied[np.argmax(volts[supplied])]
-                row.update(
-                    v_min_pu=float(volts[lowest]),
-                    v_min_key=self.bus_keys[lowest],
-                    v_max_pu=float(volts[highest]),
-                    v_max_key=self.bus_keys[highest],
-                )
+            row.update(extremes([], [], self.bus_keys, volts))
             for i in supplied:
                 if volts[i] < self.low[i] - PAST_PU:
                     found.append((self.bus_keys[i], "v_min", float(volts[i]), float(self.low[i])))

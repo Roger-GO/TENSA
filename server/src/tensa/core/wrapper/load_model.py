@@ -14,6 +14,9 @@ _WEIGHTS = {
     "power": {"p2p": 1.0, "p2i": 0.0, "p2z": 0.0, "q2q": 1.0, "q2i": 0.0, "q2z": 0.0},
 }
 
+#: Where a System keeps the weights it came with, once they are changed.
+_OWN = "_tensa_load_weights"
+
 #: What a change of a load's power acts on where the load is a constant impedance, and how much
 #: of it one of power is at the voltage ``v0`` the run starts from.
 _AS_IMPEDANCE = {"Ppf": "Req", "Qpf": "Xeq"}
@@ -50,22 +53,26 @@ class LoadModelMixin(WrapperBase):
     def set_load_model(self, load_model: str | None) -> None:
         """Make the loads constant impedance or constant power from the start of a run.
 
-        ``None`` leaves them as they are, which is constant impedance unless the System was
-        told otherwise. The choice stays with the System, so a run that carries on from
-        another keeps its loads; one that asks to change them on the way is refused, since
-        the loads would jump at the voltages the run has reached.
+        ``None`` is what the System came with, which is constant impedance: what an earlier
+        analysis asked for does not stay. A run that carries on from another keeps its loads
+        with ``None``; one that asks to change them on the way is refused, since the loads
+        would jump at the voltages the run has reached.
         """
-        if load_model is None:
-            return
-        if load_model not in _WEIGHTS:
+        if load_model is not None and load_model not in _WEIGHTS:
             raise TdsRequestError(
                 f"load_model {load_model!r} is not available with ANDES, which has "
                 + " and ".join(repr(name) for name in _WEIGHTS)
                 + ": its loads are PQ loads, with no parts of their own"
             )
         ss = self._require_loaded()
+        own: dict[str, float] | None = getattr(ss, _OWN, None)
+        if load_model is not None:
+            wanted = _WEIGHTS[load_model]
+        elif own is None or float(ss.dae.t) > 0.0:
+            return
+        else:
+            wanted = own
         config = ss.PQ.config
-        wanted = _WEIGHTS[load_model]
         if all(float(getattr(config, name)) == value for name, value in wanted.items()):
             return
         if float(ss.dae.t) > 0.0:
@@ -73,6 +80,8 @@ class LoadModelMixin(WrapperBase):
                 "the loads of a run cannot change their model on the way. Call reload with "
                 f"keep_edits=true and start the run again from 0 s with load_model {load_model!r}"
             )
+        if own is None:
+            setattr(ss, _OWN, {name: float(getattr(config, name)) for name in wanted})
         for name, value in wanted.items():
             setattr(config, name, value)
         if bool(getattr(ss.TDS, "initialized", False)):

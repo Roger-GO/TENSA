@@ -140,10 +140,15 @@ def _with_what_is_left_out(read: ReadCase, path: Path) -> ReadCase:
             else on_system_base(branch, buses, base)[0]
         )
         at_ends = {
-            "g1": ends.at_from.real, "b1": ends.at_from.imag, "g2": ends.at_to.real, "b2": ends.at_to.imag,
+            "g1": ends.at_from.real,
+            "b1": ends.at_from.imag,
+            "g2": ends.at_to.real,
+            "b2": ends.at_to.imag,
         }
         beside = {
-            name: number(branch.more.get(name)) + value * scale for name, value in at_ends.items() if value
+            name: number(branch.more.get(name)) + value * scale
+            for name, value in at_ends.items()
+            if value
         }
         found[branch.key] = branch.model_copy(update={"more": branch.more | beside})
     cancelled: list[str] = []
@@ -166,7 +171,9 @@ def _with_what_is_left_out(read: ReadCase, path: Path) -> ReadCase:
         ]
         found[load.key] = load.model_copy(
             update={
-                "p_mw": whole.real, "q_mvar": whole.imag, "zip": ZipFractions(p=split[0], q=split[1]),
+                "p_mw": whole.real,
+                "q_mvar": whole.imag,
+                "zip": ZipFractions(p=split[0], q=split[1]),
             }
         )
 
@@ -214,13 +221,32 @@ def _with_stated_limits(unit: GeneratorRecord) -> GeneratorRecord:
     return unit.model_copy(update=changed)
 
 
+def _with_fault_reactances(document: CaseDocument) -> CaseDocument:
+    """``document``, of a RAW file, with the reactance of a unit in a fault.
+
+    PSS/E has one for a unit, ZSOURCE, and takes it as the subtransient reactance in a fault. A
+    unit with dynamic data has those of its models. 1 pu is what the format puts where none is given.
+    """
+    modelled = {device.refs.get("gen") for device in document.devices}
+
+    def told(unit: GeneratorRecord) -> GeneratorRecord:
+        source = unit.x_source_pu
+        if unit.x_subtransient_pu is not None or unit.key in modelled or source in (None, 0.0, 1.0):
+            return unit
+        return unit.model_copy(update={"x_subtransient_pu": source})
+
+    return document.model_copy(update={"generators": [told(unit) for unit in document.generators]})
+
+
 def _with_what_it_states(read: ReadCase) -> ReadCase:
     """``read`` with no limit where its file has a number that stands for none, and no voltage
     held by a unit whose limits leave it no reactive power to hold one with."""
     document = read.held.document
     units = [_with_stated_limits(unit) for unit in document.generators]
     stated = without_fixed_set_points(document.model_copy(update={"generators": units}))
-    return ReadCase(open_case(stated, read.held.handles), read.book, read.identity)
+    held = open_case(stated, read.held.handles)
+    follow_keys(read.book, held)
+    return ReadCase(held, read.book, read.identity)
 
 
 def read_case_file(path: Path, addfiles: Sequence[Path] | None = None) -> ReadCase:
@@ -245,7 +271,11 @@ def read_case_file(path: Path, addfiles: Sequence[Path] | None = None) -> ReadCa
             found = read_with_andes(path, addfiles)
             if path.suffix.lower() not in (".raw", ".m"):
                 return found
-            return _with_what_it_states(_with_what_is_left_out(found, path))
+            whole = _with_what_it_states(_with_what_is_left_out(found, path))
+            if path.suffix.lower() != ".raw":
+                return whole
+            told = _with_fault_reactances(whole.held.document)
+            return ReadCase(open_case(told, whole.held.handles), whole.book, whole.identity)
         if addfiles:
             raise CaseLoadError(str(path), "a dynamic data file goes with a PSS/E .raw file only")
         held = open_case(read(path))

@@ -24,6 +24,7 @@ from tensa.core.wrapper.params import (
     ParamMeta,
 )
 from tensa.core.wrapper.results import ParamValue, TopologyEntry, TopologySnapshot
+from tensa.engines.andes.loads import loads_as_given
 from tensa.engines.language.element_fields import fields_of
 
 if TYPE_CHECKING:
@@ -66,6 +67,9 @@ class TopologyMixin(WrapperBase):
             unit = units.get((entry.kind, str(entry.idx)))
             if unit is not None:
                 entry.params.update(params_of(unit))
+        given = loads_as_given(self._ss)
+        for entry in snapshot.loads:
+            entry.params.update(given.get((entry.kind, str(entry.idx)), {}))
         book = self.keys()
         for entry in (
             *snapshot.buses,
@@ -126,6 +130,7 @@ class TopologyMixin(WrapperBase):
         unit = self.units().get((model, idx_str))
         if unit is not None:
             params.update(params_of(unit))
+        params.update(loads_as_given(ss).get((model, idx_str), {}))
         key = self.keys().key_of(model, idx_values[i])
         return TopologyEntry(
             idx=idx_values[i],
