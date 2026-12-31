@@ -495,6 +495,7 @@ def _generator_record(
         regulated_bus=params.get("busr"),
         q_min_mvar=_times(params.get("qmin"), base),
         q_max_mvar=_times(params.get("qmax"), base),
+        rated_power_factor=before.rated_power_factor if before is not None else None,
         op=op,
         in_service=in_service,
     )

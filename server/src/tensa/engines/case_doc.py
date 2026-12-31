@@ -256,6 +256,16 @@ class GeneratorRecord(BaseModel):
             "classical machine), per unit on mbase_mva; null for a generator with no machine."
         ),
     )
+    rated_power_factor: float | None = Field(
+        default=None,
+        gt=0.0,
+        le=1.0,
+        description=(
+            "The power factor on the machine's nameplate, by which IEC 60909 corrects its "
+            "impedance; 1 for a unit that stands for the network behind its bus, which takes no "
+            "correction."
+        ),
+    )
     op: GeneratorOp | None = Field(
         default=None,
         description=(

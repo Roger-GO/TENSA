@@ -11,6 +11,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+import numpy as np
+
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import (
     BusRecord,
@@ -234,18 +236,22 @@ def _machine_parameters(
     base_mva: float,
     *,
     short_circuit: bool,
+    corrected: bool,
 ) -> dict[str, float]:
     """Short-circuit parameters on pandapower's machine and ohmic bases.
 
     pandapower keeps one correction of IEC 60909 for a bus, the one of its last machine.
     For a short circuit each machine's own is put into its impedance instead, all but the
     voltage factor, and pandapower is told a power factor of 1, for which its correction is
-    that factor alone.
+    that factor alone. A factor the case gives a machine comes before the one of the request.
+    Without ``corrected`` every machine keeps its impedance.
     """
     reactance = generator.x_subtransient_pu
     if reactance is None:
         return {}
-    factor = rated_power_factor if rated_power_factor is not None else case_power_factor(generator)
+    factor = generator.rated_power_factor if corrected else 1.0
+    if factor is None:
+        factor = rated_power_factor if rated_power_factor is not None else case_power_factor(generator)
     mbase = generator.mbase_mva or base_mva
     voltage = bus.vn_kv or 0.0
     resistance = _value(generator.r_source_pu)
@@ -276,6 +282,7 @@ def _add_generator(
     balances: bool,
     short_circuit: bool,
     rated_power_factor: float | None,
+    corrected: bool,
 ) -> None:
     """Create one static generator, or one IEC machine in a short-circuit net.
 
@@ -298,7 +305,8 @@ def _add_generator(
             f"held at {vm_pu:g} pu."
         )
     machine = _machine_parameters(
-        generator, bus, rated_power_factor, built.base_mva, short_circuit=short_circuit
+        generator, bus, rated_power_factor, built.base_mva,
+        short_circuit=short_circuit, corrected=corrected,
     )
     common: dict[str, Any] = {
         "bus": generator.bus,
@@ -409,6 +417,22 @@ def _transformer_parameters(
     )
 
 
+def branch_places(built: BuiltNetwork, net: Any, arrays: Any) -> dict[str, int]:
+    """The row of each branch in the arrays pandapower solves, which leave out what is off."""
+    on = np.asarray(arrays["internal"]["branch_is"], dtype=bool)
+    places = np.cumsum(on) - 1
+    answer = {}
+    for table in ("line", "trafo"):
+        if not len(net[table]):
+            continue
+        start = net._pd2ppc_lookups["branch"][table][0]  # noqa: SLF001 - the only record of the order
+        row_of = {int(index): start + i for i, index in enumerate(net[table].index)}
+        for branch in built.branches:
+            if branch.table == table and on[row_of[branch.index]]:
+                answer[branch.key] = int(places[row_of[branch.index]])
+    return answer
+
+
 def _add_earth(built: BuiltNetwork, row: BranchRow, at_from: complex, at_to: complex) -> None:
     """Put what a branch has to earth at its two buses, and on its row for the flows."""
     import pandapower as pp
@@ -478,6 +502,7 @@ def build_network(
     *,
     short_circuit: bool = False,
     rated_power_factor: float | None = None,
+    corrected: bool = True,
 ) -> BuiltNetwork:
     """Build a pandapower net from ``document``.
 
@@ -485,6 +510,7 @@ def build_network(
     engines says too: per unit nothing depends on it. The short-circuit form refuses it,
     because its currents are in kA. In that form, generators without a subtransient
     reactance are omitted and named rather than being assigned an invented impedance.
+    ``corrected`` puts the correction of IEC 60909 into the impedances of the machines.
     """
     import pandapower as pp
 
@@ -512,7 +538,7 @@ def build_network(
     if short_circuit:
         if rated_power_factor is not None and not 0.0 < rated_power_factor <= 1.0:
             raise ElementValidationError("rated_power_factor must be greater than 0 and at most 1")
-        missing = without_power_factor(document) if rated_power_factor is None else []
+        missing = without_power_factor(document) if corrected and rated_power_factor is None else []
         if missing:
             shown = ", ".join(missing[:5])
             remainder = len(missing) - 5
@@ -520,15 +546,19 @@ def build_network(
                 shown += f" and {remainder} more"
             raise ElementValidationError(
                 "the rated power factor is unknown for machines "
-                f"{shown}; rated_power_factor sets it for every machine"
+                f"{shown}; rated_power_factor sets it for every machine without one"
             )
-        if rated_power_factor is not None:
-            built.notes.append(
-                "The IEC impedance correction uses the request's rated_power_factor for every machine."
+        uncertain = [
+            unit.key for unit in document.generators if has_reactance(unit) and unit.rated_power_factor is None
+        ]
+        if corrected and uncertain:
+            taken = (
+                "the request's rated_power_factor"
+                if rated_power_factor is not None
+                else "the largest active power over the rated power (p_max_mw / mbase_mva)"
             )
-        else:
             built.notes.append(
-                "The IEC impedance correction uses each machine's p_max_mw / mbase_mva as its rated power factor."
+                f"The IEC impedance correction takes {taken} as the rated power factor of {_some(uncertain)}."
             )
     # The reference buses first: the backward and forward sweep takes the first bus of the
     # network for the one it starts from.
@@ -678,6 +708,7 @@ def build_network(
             balances=generator.key in held.balance,
             short_circuit=short_circuit,
             rated_power_factor=rated_power_factor,
+            corrected=corrected,
         )
     if short_circuit:
         _share_correction(built)

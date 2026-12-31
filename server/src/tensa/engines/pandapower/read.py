@@ -83,11 +83,11 @@ HELD_COLUMNS: Final[dict[str, frozenset[str]]] = {
     "asymmetric_sgen": frozenset({"bus", "in_service", "sn_mva"}),
     "gen": frozenset(
         {"bus", "vm_pu", "sn_mva", "min_q_mvar", "max_q_mvar", "min_p_mw", "max_p_mw"}
-        | {"xdss_pu", "in_service"}
+        | {"xdss_pu", "cos_phi", "in_service"}
     ),
     "ext_grid": frozenset(
         {"bus", "vm_pu", "va_degree", "min_q_mvar", "max_q_mvar", "min_p_mw", "max_p_mw"}
-        | {"p_mw", "in_service"}
+        | {"p_mw", "in_service", "s_sc_max_mva", "rx_max"}
     ),
     "storage": frozenset({"bus", "in_service", "sn_mva"}),
     "shunt": frozenset({"bus", "in_service"}),
@@ -104,7 +104,7 @@ HELD_COLUMNS: Final[dict[str, frozenset[str]]] = {
 _OF_TENSA: Final = frozenset({"tensa_key", "tensa_id", "tensa_of"})
 #: Columns of one table TENSA writes in another as well, where pandapower has none.
 _LENT: Final[dict[str, frozenset[str]]] = {
-    "ext_grid": frozenset({"q_mvar", "sn_mva", "xdss_pu"}),
+    "ext_grid": frozenset({"q_mvar", "sn_mva", "xdss_pu", "cos_phi"}),
     "gen": frozenset({"q_mvar"}),
     "sgen": frozenset({"vm_pu"}),
     "storage": frozenset({"vm_pu", "xdss_pu"}),
@@ -1319,12 +1319,37 @@ class _Reader:
 
     def _machine(self, row: Row, bus: int) -> Row:
         """The rating of a machine and its source impedance, on that rating and its voltage."""
-        size, ohm = _number(row, "sn_mva"), _number(row, "rdss_ohm")
+        size, ohm, factor = (_number(row, name) for name in ("sn_mva", "rdss_ohm", "cos_phi"))
         kv = _or(_number(row, "vn_kv"), _or(self.buses[bus].vn_kv, 1.0))
         return {
             "mbase_mva": size,
             "x_subtransient_pu": _number(row, "xdss_pu"),
             "r_source_pu": ohm * size / kv**2 if ohm is not None and size else None,
+            "rated_power_factor": factor if factor is not None and 0.0 < factor <= 1.0 else None,
+        }
+
+    def _without_highest_loading(self) -> str:
+        """The tables of branches in which no row says how far it may be loaded."""
+        called = {"line": "lines", "trafo": "transformers", "trafo3w": "three-winding transformers"}
+        free = [
+            name
+            for table, name in called.items()
+            if (rows := self._table(table))
+            and not any(_given(row.get("max_loading_percent")) for row in rows.values())
+        ]
+        return " and ".join(free)
+
+    def _network_behind(self, row: Row) -> Row:
+        """The impedance that gives the short-circuit power of an external grid at 1 pu, on the base
+        of the case, or nothing where the grid has none. IEC 60909 corrects no such impedance."""
+        power, ratio = _number(row, "s_sc_max_mva"), _or(_number(row, "rx_max"), 0.0)
+        if power is None or power <= 0.0 or ratio < 0.0:
+            return {}
+        reactance = self.base / power / math.hypot(1.0, ratio)
+        return {
+            "x_subtransient_pu": reactance,
+            "r_source_pu": ratio * reactance,
+            "rated_power_factor": 1.0,
         }
 
     def read_generators(self) -> None:
@@ -1357,7 +1382,7 @@ class _Reader:
                 angle_set_deg=_or(_number(row, "va_degree"), 0.0),
                 q_min_mvar=_number(row, "min_q_mvar"),
                 q_max_mvar=_number(row, "max_q_mvar"),
-                **self._machine(row, bus),
+                **(self._machine(row, bus) if _given(row.get("xdss_pu")) else self._network_behind(row)),
             )
             self._keep("ext_grid", index, row, [key])
         results = self._table("res_gen")
@@ -1552,6 +1577,12 @@ class _Reader:
                 self._keep(table, index, row, names[:1] if curve is not None else [])
         if priced:
             self.notes.append("Costs are in euro in pandapower. The numbers are taken as they are.")
+            if free := self._without_highest_loading():
+                self.notes.append(
+                    f"The file gives no highest loading (max_loading_percent) for {free}, so an "
+                    "optimal power flow of pandapower itself loads them without a limit. Here it "
+                    "holds every branch to its rating."
+                )
         if no_place:
             self.notes.append(
                 f"Costs of these have no place in a case and are kept aside: {_some(no_place)}."

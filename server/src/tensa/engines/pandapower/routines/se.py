@@ -27,7 +27,7 @@ from tensa.engines.estimation import (
     estimation_answer,
     given_or_made,
 )
-from tensa.engines.pandapower.network import BuiltNetwork, follow_the_case
+from tensa.engines.pandapower.network import BuiltNetwork, branch_places, follow_the_case
 from tensa.engines.routines import Answer
 
 # The estimator of the study as pandapower's algorithm and the estimator inside it.
@@ -72,7 +72,7 @@ class _Network:
         self.keys = [""] * size
         for key, place in self.bus.items():
             self.keys[place] = key
-        self.branch = self._branches(eppci)
+        self.branch = branch_places(built, self.net, eppci)
         self.ybus, self.yf, self.yt = eppci.get_Y()
         self.free_angle = eppci.non_slack_bus_mask
 
@@ -118,7 +118,7 @@ class _Network:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # pandas on pandapower's use of it
             _net, _ppc, eppci = pp2eppci(net, v_start=None, delta_start=None, zero_injection=None)
-        places = self._branches(eppci)
+        places = branch_places(self.built, self.net, eppci)
         for branch in self.built.branches:
             if branch.key in places and branch.shunts:
                 # Its shunts are off here and stand in the branch, the first behind the ratio.
@@ -132,21 +132,6 @@ class _Network:
                     at[more] += 2.0 * (second - first)
         eppci["internal"].pop("Ybus", None)
         return eppci
-
-    def _branches(self, eppci: Any) -> dict[str, int]:
-        """The row of each branch in pandapower's arrays, which leave out what is off."""
-        on = np.asarray(eppci["internal"]["branch_is"], dtype=bool)
-        places = np.cumsum(on) - 1
-        answer = {}
-        for table in ("line", "trafo"):
-            if not len(self.net[table]):
-                continue
-            start = self.net._pd2ppc_lookups["branch"][table][0]  # noqa: SLF001
-            row_of = {int(index): start + i for i, index in enumerate(self.net[table].index)}
-            for branch in self.built.branches:
-                if branch.table == table and on[row_of[branch.index]]:
-                    answer[branch.key] = int(places[row_of[branch.index]])
-        return answer
 
     def supplied(self, key: str) -> bool:
         """Whether a bus is joined to a reference."""

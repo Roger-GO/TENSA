@@ -58,3 +58,39 @@ def test_andes_finds_the_voltages_pandapower_finds(name: str, tmp_path: Path) ->
             assert found[f"bus:{number}"] == pytest.approx(volts, abs=NETWORKS[name]), number
             compared += 1
     assert compared >= len(document.buses) // 2
+
+
+#: Networks with the short-circuit power of the grid that feeds them, and their fault levels.
+FED_BY_A_GRID = ("create_cigre_network_lv", "create_cigre_network_mv")
+
+
+@pytest.mark.parametrize("name", FED_BY_A_GRID)
+def test_a_fault_draws_what_pandapower_says_it_draws(name: str, tmp_path: Path) -> None:
+    """The grid is its short-circuit power and no machine, so nothing is asked of the user, and
+    a file TENSA writes has it for pandapower alone."""
+    import pandapower.networks as networks
+    import pandapower.shortcircuit as faults
+
+    from tensa.engines.pandapower.network import build_network
+    from tensa.engines.pandapower.runtime import _handle_run_short_circuit
+    from tensa.engines.pandapower.state import PandapowerState
+    from tensa.engines.pandapower.write import network_for_file
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        net = getattr(networks, name)()
+        pandapower.to_json(net, str(tmp_path / "network.json"))
+        faults.calc_sc(net, case="max")
+        own = {f"bus:{number}": ik for number, ik in net.res_bus_sc.ikss_ka.items()}
+        document = read_case_file(tmp_path / "network.json").held.document
+
+        state = PandapowerState(document=document, built=build_network(document))
+        found = {row["key"]: row["ik_ka"] for row in _handle_run_short_circuit(state, {})["buses"]}
+        again, _notes = network_for_file(document)
+        faults.calc_sc(again, case="max")
+
+    compared = [key for key in own if key in found]
+    assert len(compared) >= 15
+    assert [found[key] for key in compared] == pytest.approx([own[key] for key in compared], rel=1e-9)
+    written = {f"bus:{number}": ik for number, ik in again.res_bus_sc.ikss_ka.items()}
+    assert [written[key] for key in compared] == pytest.approx([own[key] for key in compared], rel=1e-6)

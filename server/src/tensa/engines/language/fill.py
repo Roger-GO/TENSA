@@ -65,7 +65,8 @@ class FillField:
     """One field that can be filled in, and what it can hold.
 
     ``column`` is the field of the workbook, where it is another one or on another sheet than
-    that of the element. ``above`` is a bound a value has to be over, ``least`` one it can be at.
+    that of the element. ``above`` is a bound a value has to be over, ``least`` and ``most`` are
+    the lowest and the highest it can be.
     ``base`` marks a value that others are per unit of: one that is given already cannot be
     replaced here, since they would change their meaning with it. A field with ``choices`` takes
     those alone, each with what giving it does.
@@ -77,6 +78,7 @@ class FillField:
     unit: str | None = None
     above: float | None = None
     least: float | None = None
+    most: float | None = None
     whole: bool = False
     nonzero: bool = False
     base: bool = False
@@ -125,6 +127,7 @@ _LISTED: dict[FilledKind, tuple[FillField, ...]] = {
         FillField("mbase_mva", above=0.0, base=True),
         FillField("r_source_pu", least=0.0),
         FillField("x_subtransient_pu", above=0.0),
+        FillField("rated_power_factor", above=0.0, most=1.0),
         _operation("p_min_mw", least=None),
         _operation("p_max_mw", least=None),
         _cost("cost_c1", "Cost of a MWh", "$/MWh"),
@@ -240,6 +243,8 @@ def _checked(item: FillField, value: Any) -> Any:
         raise ValueError(f"it has to be above {item.above:g}")
     if item.least is not None and value < item.least:
         raise ValueError(f"it cannot be below {item.least:g}")
+    if item.most is not None and value > item.most:
+        raise ValueError(f"it cannot be above {item.most:g}")
     if item.nonzero and value == 0.0:
         raise ValueError("it cannot be 0")
     return int(value) if item.whole else float(value)

@@ -281,6 +281,8 @@ def _of_machines(view: CaseView, name: str) -> list[tuple[GeneratorRecord, float
     return found
 
 
+_USUAL_POWER_FACTOR = Suggestion(0.85, "a usual value on the nameplate of a synchronous generator")
+
 #: The least short-circuit impedance of a transformer by its rated power, in percent
 #: (IEC 60076-5:2006, table 1): up to that many MVA, and what holds.
 _IEC_60076_5 = (
@@ -931,18 +933,15 @@ def _power_factor(view: CaseView) -> Missing | None:
     ]
     if not without:
         return None
-    why = "The rated power factor is the one over the other, and IEC 60909 corrects the machine by it."
-    places = []
-    for unit in without:
-        if not unit.mbase_mva and unit.key not in view.machines:
-            places.append(view.place(unit, "generator", "mbase_mva", why))
-        top = unit.op.p_max_mw if unit.op is not None else None
-        if top is None or top <= 0.0 or (unit.mbase_mva and top > unit.mbase_mva):
-            places.append(view.place(unit, "generator", "p_max_mw", why))
+    why = "IEC 60909 corrects the impedance of a machine by the power factor on its nameplate."
+    places = [
+        view.place(unit, "generator", "rated_power_factor", why, _USUAL_POWER_FACTOR) for unit in without
+    ]
     return _all(
         "rated-power-factor", "machine-impedance",
-        f"The rated power factor of these machines is not known: {_named(without)}. It follows from "
-        "their largest active power and their rated power, or can be given with the run.",
+        f"The rated power factor of these machines is not known: {_named(without)}. Without it, it is "
+        "their largest active power over their rated power, where the case has both. It can also be "
+        "given with the run.",
         places,
     )
 

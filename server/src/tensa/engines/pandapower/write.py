@@ -33,6 +33,7 @@ from tensa.engines.left_out import absent_as_zero, left_out, left_out_of_statics
 from tensa.engines.pandapower.network import BuiltNetwork, GeneratorRow, build_network
 from tensa.engines.pandapower.read import HELD_COLUMNS, WORKED_OUT_COLUMNS
 from tensa.engines.to_earth import switched_blocks
+from tensa.engines.zero_sequence import case_power_factor, has_reactance
 
 #: The parts of a case (``left_out``) the network has a column or a table for.
 _HOLDS: Final = frozenset(
@@ -244,9 +245,13 @@ def _put_machines(built: BuiltNetwork, notes: list[str]) -> None:
         if unit.r_source_pu is not None and base:
             values["rdss_ohm"] = unit.r_source_pu * (built.buses[unit.bus].vn_kv or 1.0) ** 2 / base
         given = {name: value for name, value in values.items() if value is not None}
+        if unit.rated_power_factor is not None:
+            given["cos_phi"] = unit.rated_power_factor
+        if row.table == "ext_grid" and has_reactance(unit) and base:
+            given |= _grid_strength(unit, base)
         for column, value in given.items():
             _put(built.net, row.table, column, {row.index: value})
-        if row.table != "ext_grid" and "cos_phi" in built.net[row.table]:
+        if unit.rated_power_factor is None and row.table != "ext_grid" and "cos_phi" in built.net[row.table]:
             factor = built.net[row.table].at[row.index, "cos_phi"]
             if factor is not None and factor == factor:
                 factors.append(unit.key)
@@ -260,6 +265,15 @@ def _put_machines(built: BuiltNetwork, notes: list[str]) -> None:
             f"The rated power factor (cos_phi) of {named(factors)} is the largest active power over the "
             "MVA base: the case has none, and pandapower's short circuit asks for it."
         )
+
+
+def _grid_strength(unit: GeneratorRecord, base: float) -> dict[str, float]:
+    """What pandapower's short circuit asks of an external grid: the short-circuit power of the
+    unit there, whose impedance IEC 60909 corrects by its power factor."""
+    x, r = float(unit.x_subtransient_pu or 0.0), float(unit.r_source_pu or 0.0)
+    factor = case_power_factor(unit)
+    corrected = 1.0 if factor is None else 1.0 / (1.0 + x * math.sqrt(max(1.0 - factor * factor, 0.0)))
+    return {"s_sc_max_mva": base / (math.hypot(r, x) * corrected), "rx_max": r / x}
 
 
 def _put_costs(built: BuiltNetwork, notes: list[str]) -> None:
