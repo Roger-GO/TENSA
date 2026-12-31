@@ -3010,17 +3010,33 @@ function SldCanvasInner({
   //
   // Commands of the palette and of the right-click menu; the registry reaches
   // the canvas through the bridge in ``store/sld.ts``.
-  // A fit shows the whole diagram clear of the minimap and the zoom controls
-  // (`fitPadding`), from the Fit View button of those controls as well.
+  // A fit shows the whole diagram clear of the minimap, the zoom controls and the
+  // legends (`fitPadding`), from the Fit View button of those controls as well.
+  const legendsRef = useRef<HTMLDivElement | null>(null);
+  // The last fit: until when the view moves for it, whether it was moved since, by the
+  // user or to an element, and how far down the legends came then.
+  const fitRef = useRef<{ until: number; moved: boolean; legend: number } | null>(null);
+  const onViewMoved = useCallback((event: unknown) => {
+    const fit = fitRef.current;
+    if (fit !== null && (event !== null || Date.now() > fit.until)) fit.moved = true;
+  }, []);
   const fitWithin = useCallback(
     (duration: number) => {
       const surface = canvasRef.current;
+      if (surface === null) {
+        void rf.fitView({ duration });
+        return;
+      }
       const bounds = rf.getNodesBounds(nodesRef.current);
-      const padding =
-        surface === null
-          ? undefined
-          : fitPadding({ width: surface.clientWidth, height: surface.clientHeight }, bounds);
-      void rf.fitView({ duration, ...(padding !== undefined ? { padding } : {}) });
+      const pane = { width: surface.clientWidth, height: surface.clientHeight };
+      const legend = cornerOf(legendsRef.current, surface);
+      const padding = fitPadding(pane, bounds, legend);
+      fitRef.current = {
+        until: Date.now() + duration + FIT_SETTLES_MS,
+        moved: false,
+        legend: legend?.height ?? 0,
+      };
+      void rf.fitView({ duration, padding });
     },
     [rf],
   );
@@ -3076,6 +3092,23 @@ function SldCanvasInner({
     };
   }, [nodes, sizes, fitWithin, rf]);
 
+  // The legends come with the first power flow, over a diagram that was fitted
+  // without them. It is fitted again when they come or grow, unless the view was
+  // moved since: then it is where the user wants it.
+  const drawn = coords !== null;
+  useEffect(() => {
+    const [legends, surface] = [legendsRef.current, canvasRef.current];
+    if (legends === null || surface === null || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      const fit = fitRef.current;
+      const height = cornerOf(legends, surface)?.height ?? 0;
+      if (fit !== null && !fit.moved && height > fit.legend) fitWithin(250);
+    });
+    observer.observe(legends);
+    return () => observer.disconnect();
+    // The legends have their place once the diagram is drawn, and not before.
+  }, [drawn, fitWithin]);
+
   // An element that is added in a form, by an agent or by Redo can come to stand
   // out of view, and so can everything when the diagram is laid out again for it.
   // The view then goes to what was added (`revealAdded`), or to the ends of a line
@@ -3121,7 +3154,6 @@ function SldCanvasInner({
   // the legends) would reach down onto the zoom controls of the bottom left
   // one: it stands beside their column then.
   const [shortPane, setShortPane] = useState(false);
-  const drawn = coords !== null;
   useEffect(() => {
     const surface = canvasRef.current;
     if (surface === null || typeof ResizeObserver === 'undefined') return;
@@ -4304,6 +4336,7 @@ function SldCanvasInner({
               onEdgeContextMenu={onEdgeContextMenu}
               onSelectionContextMenu={onSelectionContextMenu}
               fitView
+              onMove={onViewMoved}
               minZoom={MIN_ZOOM}
               ariaLabelConfig={locked ? ARIA_LABELS_LOCKED : ARIA_LABELS_UNLOCKED}
               // The padlock of the controls sets this in React Flow's own
@@ -4406,7 +4439,7 @@ function SldCanvasInner({
               />
               {/* Without the sentences under their rows where the pane is
                   short: whole, the lower one was cut off by the bottom of it. */}
-              <div className="flex w-[200px] flex-col gap-1.5">
+              <div ref={legendsRef} className="flex w-[200px] flex-col gap-1.5">
                 <SldVoltageLegend compact={shortPane} />
                 <SldLimitsLegend compact={shortPane} />
               </div>
@@ -4645,6 +4678,16 @@ const NO_SIZES: ReadonlyMap<string, NodeSize> = new Map();
 const NOT_MEASURED: NonNullable<Node['measured']> = {};
 const NO_IDS: readonly string[] = [];
 
+/** How far `element` reaches from the top left corner of `surface`, or `null` with nothing in it. */
+function cornerOf(
+  element: HTMLElement | null,
+  surface: HTMLElement,
+): { width: number; height: number } | null {
+  if (element === null) return null;
+  const [box, pane] = [element.getBoundingClientRect(), surface.getBoundingClientRect()];
+  return box.height === 0 ? null : { width: box.right - pane.left, height: box.bottom - pane.top };
+}
+
 /**
  * Whether `node` is the one that is selected: the element the inspector shows
  * (`element`, which names a bus by its node id), or the node the diagram's own
@@ -4660,6 +4703,9 @@ function isSelectedNode(
     nodeId === node.id
   );
 }
+
+/** How long after a fit was asked for, and has run, the view can still be on its way, in ms. */
+const FIT_SETTLES_MS = 1000;
 
 /** How long after an element was added its place in a new layout is waited for, in ms. */
 const REVEAL_MS = 3000;
