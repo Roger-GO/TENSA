@@ -91,6 +91,27 @@ def test_two_buses_have_the_sigma_of_their_equation(tmp_path: Path, embedding: s
     assert reference["distance"] == pytest.approx(0.25, abs=1e-12)
 
 
+@pytest.mark.parametrize("embedding", ["dpr", "classical"])
+@pytest.mark.parametrize("shares", [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.2, 0.3, 0.5)])
+def test_a_load_that_follows_the_voltage_counts_with_what_it_draws(
+    tmp_path: Path, embedding: str, shares: tuple[float, float, float]
+) -> None:
+    """The shares are those of constant impedance, constant current and constant power."""
+    document = _document(60.0, 25.0)
+    document["loads"][0]["zip"] = {"p": list(shares), "q": list(shares)}
+    v = 1.0 + 0j
+    for _ in range(200):
+        size = abs(v)
+        drawn = complex(0.6, 0.25) * (shares[0] * size**2 + shares[1] * size + shares[2])
+        v = SOURCE_PU - complex(R, X) * (drawn / v).conjugate()
+    answer = _run(_state(tmp_path, document), embedding=embedding)
+    assert answer["converged"], answer["status"]
+    row = _rows(answer)["bus:2"]
+    sigma = -complex(R, X) * drawn.conjugate() / SOURCE_PU**2
+    assert complex(row["sigma_re"], row["sigma_im"]) == pytest.approx(sigma, abs=1e-6)
+    assert any("depend on the voltage: 1" in note for note in answer["notes"])
+
+
 def test_the_distance_runs_out_where_the_load_can_grow_no_more(tmp_path: Path) -> None:
     # 1/4 + Re(sigma) - Im(sigma)^2 = 0 for the load k (120 + j50) MVA gives the largest k.
     sigma = -complex(R, X) * complex(1.2, -0.5) / SOURCE_PU**2

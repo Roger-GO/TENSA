@@ -211,6 +211,16 @@ def test_the_buses_asked_are_the_ones_answered(tmp_path: Path) -> None:
     ]
 
 
+def test_with_no_bus_asked_the_faulted_one_comes_first(tmp_path: Path) -> None:
+    result = answer(
+        _small(tmp_path), "emt", t_end=2e-3, step=1e-4,
+        fault_bus="bus:3", fault_start=5e-4, fault_end=1e-3,
+    )
+    assert list(result["curves"]["voltage"]["lines"]) == [
+        f"bus:{n}|{phase}" for n in (3, 1, 2) for phase in "abc"
+    ]
+
+
 @pytest.mark.parametrize(
     ("options", "sentence"),
     [

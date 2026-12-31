@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from tensa.engines.case_doc import DYNAMICS_NOTE, CaseDocument, validate_case_document
@@ -129,18 +129,25 @@ def draw_at_one_per_unit(grid: Any) -> tuple[list[Any], Callable[[], None]]:
     return drawn, back
 
 
-def _loads_at_nominal(keys: KeyMap) -> list[str]:
-    """Make each load one of constant power, at what it takes at 1 pu, which is what a dispatch
-    serves."""
+def loads_as_constant_power(loads: Iterable[Any], v_pu: Callable[[Any], float]) -> int:
+    """Make each load one of constant power, at what it takes at the voltage ``v_pu`` gives for
+    it, and answer how many depended on the voltage."""
     varying = 0
-    for load in keys.loads.values():
+    for load in loads:
         current, admittance = complex(load.Ir, -load.Ii), complex(load.G, -load.B)
         if not current and not admittance:
             continue
-        total = complex(load.P, load.Q) + current + admittance
+        v = v_pu(load)
+        total = complex(load.P, load.Q) + current * v + admittance * v**2
         load.P, load.Q = total.real, total.imag
         load.Ir = load.Ii = load.G = load.B = 0.0
         varying += 1
+    return varying
+
+
+def _loads_at_nominal(keys: KeyMap) -> list[str]:
+    """Make each load what a dispatch serves: constant power, at what it takes at 1 pu."""
+    varying = loads_as_constant_power(keys.loads.values(), lambda _load: 1.0)
     if not varying:
         return []
     return [

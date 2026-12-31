@@ -75,6 +75,16 @@ Size: S is a day or less, M a few days, L a week or more.
 | E67 | A wind farm takes three forms, one after the other, and each has to be found by its model name. | Building a system | One "wind farm" and one "solar plant" that add the converter and its controls with usual values, to change afterwards. | M |
 | E68 | The impedance, the rating and the nameplate of a transformer are in two parts of its form. | Add transformer | One part for the nameplate. | S |
 | E69 | Adding an element arranges the diagram again, so what was built moves away from where it was. | Building a system | See E51. | M |
+| E70 | When one engine finds no solution, the comparison says it differs by 100 % and lists every step as answered differently. | Every comparison | Say first that the engine found no solution and compare the others with each other. | S |
+| E71 | The forms of the continuation power flow and the state estimation change shape when a second engine is ticked, and the options are not the same ones. | Analysis pane | One form for one engine or several. | M |
+| E72 | Two quantities of one table can be cut to the same text ("Buses at the nose, volt..."). | Differences table | Wrap the name. | S |
+| E73 | The price of a unit is asked for in the pane of an analysis but the case is not marked as changed, so it is easy to close without saving it. | Filling what an analysis needs | Say beside the filled values that they are in the case and not yet in its file. | S |
+| E74 | Hiding the list of analyses and showing it again forgets what was searched for, so the row under the pointer is another analysis. | Analysis pane | Keep the search. | S |
+| E75 | Two engines that commit two units of the same bus, limits and cost the other way round are reported as differing by 49 % and answering six entries differently, though the cost is the same within 0.003 %. | Unit commitment, optimal power flow | Compare units that are alike as a group, and say that they are. | M |
+| E76 | A file put into the workspace folder by another program shows only after the page is loaded again. | Project tab | Read the folder again when the window gets the focus, and a button for it. | S |
+| E77 | A cascade that ends with no solution is shown as an analysis that did not converge. It is the answer: the network does not survive. | Cascading outages | Say "The network has no operating point after stage 4" and the load that was cut off until then. | S |
+| E78 | The equivalent has two choices named Ward, one for every engine and one for VeraGrid alone. | Network equivalent | One choice, with the ones an engine lacks greyed out. | S |
+| E79 | The areas chosen for one transfer analysis have to be chosen again for the next. | Transfer capacity | Carry fields of the same name and meaning over. | S |
 
 ## Faster
 
