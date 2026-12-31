@@ -86,6 +86,10 @@ function restoreResponse(layout: SidecarLayout | null): Response {
 describe('the layout travels with what is saved', () => {
   let fetchSpy: MockInstance<typeof fetch>;
 
+  /** The requests made, without the read of the disturbances a restored snapshot brought. */
+  const requests = () =>
+    fetchSpy.mock.calls.filter(([url]) => !String(url).endsWith('/disturbances'));
+
   beforeEach(() => {
     fetchSpy = vi.spyOn(globalThis as unknown as { fetch: typeof fetch }, 'fetch');
     useSessionStore.setState({ sessionId: SESSION });
@@ -408,7 +412,7 @@ describe('the layout travels with what is saved', () => {
         opts!.action!.onClick();
         expect(client.getQueryData(queryKeys.sidecar(CASE))).toEqual(drawnBefore);
         expect(useCaseStore.getState().dragOverrides).toEqual(dragged);
-        const [url, init] = fetchSpy.mock.calls[1]!;
+        const [url, init] = requests()[1]!;
         expect(String(url)).toContain('/workspace/layout?case_path=ieee14.raw');
         expect((init as RequestInit).method).toBe('PUT');
         expect(JSON.parse(String((init as RequestInit).body))).toEqual(drawnBefore);
@@ -468,7 +472,7 @@ describe('the layout travels with what is saved', () => {
         info.mock.calls[0]![1]!.action!.onClick();
 
         expect(useCaseStore.getState().dragOverrides).toEqual(dragged);
-        expect(fetchSpy).toHaveBeenCalledTimes(1); // the restore itself, nothing since
+        expect(requests()).toHaveLength(1); // the restore itself, nothing since
       });
 
       it('gives back the connector style that was chosen with the arrangement', async () => {
@@ -488,11 +492,9 @@ describe('the layout travels with what is saved', () => {
         info.mock.calls[0]![1]!.action!.onClick();
 
         expect(useCaseStore.getState().connectorStyle).toBe('elbow');
-        expect(JSON.parse(String((fetchSpy.mock.calls[1]![1] as RequestInit).body)).figure).toEqual(
-          {
-            connector_style: 'elbow',
-          },
-        );
+        expect(JSON.parse(String((requests()[1]![1] as RequestInit).body)).figure).toEqual({
+          connector_style: 'elbow',
+        });
       });
 
       it('gives back the control chains that were drawn out with the arrangement', async () => {
@@ -511,7 +513,7 @@ describe('the layout travels with what is saved', () => {
         info.mock.calls[0]![1]!.action!.onClick();
 
         expect(useCaseStore.getState().unitExpansion).toEqual({ '1': true });
-        expect(JSON.parse(String((fetchSpy.mock.calls[1]![1] as RequestInit).body)).units).toEqual({
+        expect(JSON.parse(String((requests()[1]![1] as RequestInit).body)).units).toEqual({
           '1': { expanded: true, bus: '1' },
         });
       });
@@ -532,7 +534,7 @@ describe('the layout travels with what is saved', () => {
         expect(useCaseStore.getState().dragOverrides).toEqual({});
         expect(client.getQueryData(queryKeys.sidecar(other))).toBeUndefined();
         // The file of the case the restore was made in still gets its layout back.
-        expect(String(fetchSpy.mock.calls[1]![0])).toContain('case_path=ieee14.raw');
+        expect(String(requests()[1]![0])).toContain('case_path=ieee14.raw');
         expect(client.getQueryData(queryKeys.sidecar(CASE))).toEqual(drawnBefore);
       });
 

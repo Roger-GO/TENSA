@@ -17,15 +17,13 @@ export interface AddPmuVars {
 }
 
 /**
- * ``POST /api/sessions/{id}/pmu`` — place a PMU at the given bus
- * pre-setup. On success: append the new entry to the PMU slice +
+ * ``POST /api/sessions/{id}/pmu`` — place a PMU at the given bus.
+ * On success: append the new entry to the PMU slice +
  * invalidate the listPmus query so any other consumer sees the
  * placement without an extra round-trip.
  *
  * Errors:
  *
- * - 409 — session committed; caller surfaces a "reload to recover"
- *   banner.
  * - 422 — bus does not exist OR ANDES rejected the add.
  */
 export function useAddPmu(): UseMutationResult<TopologyEntry, Error, AddPmuVars> {
@@ -98,7 +96,7 @@ export interface DeletePmuVars {
 }
 
 /**
- * ``DELETE /api/sessions/{id}/pmu/{idx}`` — remove a PMU pre-setup.
+ * ``DELETE /api/sessions/{id}/pmu/{idx}`` — remove a PMU.
  *
  * On success: drop the entry from the PMU slice + invalidate the
  * listPmus query so any other consumer sees the removal without
@@ -107,7 +105,6 @@ export interface DeletePmuVars {
  * Errors:
  *
  * - 404 — unknown PMU idx.
- * - 409 — session committed; caller must reload first.
  */
 export function useDeletePmu(): UseMutationResult<void, Error, DeletePmuVars> {
   const queryClient = useQueryClient();

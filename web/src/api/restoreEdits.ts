@@ -39,8 +39,7 @@ export async function recreateBlankSystem(
  * Replay ``entries`` into the replacement session, then bring the client in line
  * with what the session now holds: the journal is cut back to the entries that
  * were applied (a refused one ends the replay, and later entries would build on a
- * session that lacks it), the clone-on-write flags and stack depths come from the
- * last clone response, and the topology and clone-diff queries are refetched.
+ * session that lacks it), and the topology is read again.
  *
  * A replay that ends without an answer (the connection, a timeout, a page that
  * is going away) was not refused. The page goes on with what was applied, and
@@ -58,14 +57,7 @@ export async function replayEditsInto(
     if (outcome.error instanceof ProblemDetailsError) cut();
     else withoutKeeping(cut);
   }
-  const clone = outcome.clone;
-  useCaseStore.setState({
-    cloneInitialized: clone?.initialized ?? false,
-    cloneUndoDepth: clone?.undoDepth ?? 0,
-    cloneRedoDepth: clone?.redoDepth ?? 0,
-  });
   void queryClient.invalidateQueries({ queryKey: queryKeys.topology(sessionId) });
-  void queryClient.invalidateQueries({ queryKey: ['clone-diff', sessionId] });
   return outcome;
 }
 
@@ -83,8 +75,7 @@ function changeCount(n: number): string {
 
 /**
  * Tell the user how the replay went. Only the user's own work is counted (a reload
- * or Edit mode being switched on is not a change), and a replay with none says
- * nothing: the user lost nothing, so there is nothing to report.
+ * is not a change), and a replay with none says nothing: the user lost nothing, so there is nothing to report.
  *
  * ``target`` completes "replayed onto ...", and ``why`` says what made a replay
  * necessary: the session expired, or the page was reloaded. ``also`` is a sentence

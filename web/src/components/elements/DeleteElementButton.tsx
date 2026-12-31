@@ -34,13 +34,13 @@ import { UNDO } from '@/lib/undoWording';
 
 /**
  * DeleteElementButton — trash-icon button + Radix Dialog confirm cycle
- * for deleting an element of the pre-setup system, whether the case file
+ * for deleting an element of the open case, whether the case file
  * brought it or it was added since.
  *
  * Render placement: the header of the RightInspector, beside the element's
- * name, NOT per-row alongside EditElementButton. It deletes while the case
- * is not set up; once it is, the parent passes ``disabledReason`` and the
- * button stays in place, greyed out, with the reason as its hover text.
+ * name, NOT per-row alongside EditElementButton. While a run is
+ * under way the parent passes ``disabledReason`` and the button stays in
+ * place, greyed out, with the reason as its hover text.
  *
  * Dialog state machine (driven by the in-flight mutation + the latest
  * 422 body shape):
@@ -141,7 +141,7 @@ export interface DeleteElementButtonProps {
   /** What the element is called in the dialog text: "bus", "line", "exciter". */
   kind: string;
   /**
-   * Why the element cannot be deleted now (the case is set up for a run). The
+   * Why the element cannot be deleted now (a run is under way). The
    * button is then greyed out, says this on hover, and opens nothing.
    */
   disabledReason?: string;

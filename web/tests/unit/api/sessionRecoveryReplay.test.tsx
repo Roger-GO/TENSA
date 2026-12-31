@@ -16,7 +16,6 @@ import {
   makeQueryClient,
   __resetRecoveryDebounceForTests,
   useAnalyses,
-  useCloneDiff,
   useDaeVariables,
   useEigParticipation,
   useModelDoc,
@@ -93,19 +92,6 @@ describe('useSessionRecovery rebuilds edits from the journal', () => {
     }
     if (key.endsWith('/blank')) return jsonResponse({ topology: TOPOLOGY }, 201);
     if (key.endsWith('/case')) return jsonResponse(TOPOLOGY);
-    if (key.includes('/case/clone/params/')) {
-      return jsonResponse({
-        model: 'EXST1',
-        idx: '1',
-        param: 'KA',
-        new_value: 50,
-        undo_depth: 2,
-        redo_depth: 0,
-      });
-    }
-    if (key.endsWith('/case/clone')) {
-      return jsonResponse({ clone_dir: '/x', clone_files: [], already_initialized: false });
-    }
     return jsonResponse({});
   }
 
@@ -149,9 +135,6 @@ describe('useSessionRecovery rebuilds edits from the journal', () => {
     });
     useCaseStore.setState({
       selection: null,
-      cloneInitialized: false,
-      cloneUndoDepth: 0,
-      cloneRedoDepth: 0,
     });
     useEditJournalStore.getState().reset();
   });
@@ -338,49 +321,6 @@ describe('useSessionRecovery rebuilds edits from the journal', () => {
     expect(calls.filter((c) => c.endsWith('/elements'))).toHaveLength(1);
   });
 
-  it('brings the clone-on-write edits back and sets the stack depths from the replay', async () => {
-    useCaseStore.setState({
-      selection: FILE_CASE,
-      cloneInitialized: true,
-      cloneUndoDepth: 2,
-      cloneRedoDepth: 0,
-    });
-    record(
-      { op: 'clone-init' },
-      { op: 'clone-edit', model: 'EXST1', idx: '1', param: 'KA', value: 40 },
-      { op: 'clone-edit', model: 'EXST1', idx: '1', param: 'KA', value: 50 },
-    );
-
-    recover();
-    await recovered();
-
-    expect(calls).toEqual([
-      'POST /api/sessions',
-      'POST /api/sessions/sess-new/case',
-      'POST /api/sessions/sess-new/case/clone',
-      'PUT /api/sessions/sess-new/case/clone/params/EXST1/1/KA',
-      'PUT /api/sessions/sess-new/case/clone/params/EXST1/1/KA',
-    ]);
-    const state = useCaseStore.getState();
-    expect(state.cloneInitialized).toBe(true);
-    expect(state.cloneUndoDepth).toBe(2);
-    expect(state.cloneRedoDepth).toBe(0);
-    expect(infoSpy).not.toHaveBeenCalledWith('Unsaved edits lost', expect.anything());
-  });
-
-  it('says nothing about a replay that held no edits of the user, only bookkeeping', async () => {
-    useCaseStore.setState({ selection: FILE_CASE, cloneInitialized: true });
-    record({ op: 'clone-init' });
-
-    recover();
-    await recovered();
-
-    expect(calls).toContain('POST /api/sessions/sess-new/case/clone');
-    expect(successSpy).not.toHaveBeenCalled();
-    expect(warningSpy).not.toHaveBeenCalled();
-    expect(useCaseStore.getState().cloneInitialized).toBe(true);
-  });
-
   it('stops at an edit the substrate refuses, says how many came back, and cuts the journal', async () => {
     useCaseStore.setState({ selection: FILE_CASE });
     record(
@@ -490,7 +430,7 @@ describe('useSessionRecovery rebuilds edits from the journal', () => {
   });
 
   it('keeps every other read off the replacement session too', async () => {
-    useCaseStore.setState({ selection: FILE_CASE, cloneInitialized: true });
+    useCaseStore.setState({ selection: FILE_CASE });
     let before: string[] = [];
     answers['POST /api/sessions/sess-new/case'] = () => {
       before = calls.filter((call) => call.startsWith('GET /api/sessions/sess-new/'));
@@ -508,7 +448,6 @@ describe('useSessionRecovery rebuilds edits from the journal', () => {
         useModelDoc('GENROU');
         useReport('pflow', true);
         useEigParticipation(0);
-        useCloneDiff('GENROU', '1');
       },
       {
         wrapper: ({ children }: { children: ReactNode }) => (

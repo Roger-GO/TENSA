@@ -18,15 +18,8 @@
  * change what it is replaying.
  */
 import { andesClient, ProblemDetailsError, TIMEOUTS } from './client';
-import type { CloneEditResponse, SessionId } from './types';
+import type { SessionId } from './types';
 import type { JournalEntry } from '@/store/editJournal';
-
-/** Where the clone-on-write state stands after the replay, from its last response. */
-export interface ReplayedCloneState {
-  initialized: boolean;
-  undoDepth: number;
-  redoDepth: number;
-}
 
 export interface ReplayOutcome {
   /** How many entries were applied: all of them unless ``error`` is set. */
@@ -36,8 +29,6 @@ export interface ReplayOutcome {
   error: unknown;
   /** ``rev`` of the last entry applied, or ``null`` when none was. */
   appliedThroughRev: number | null;
-  /** The clone-on-write state, or ``null`` when no clone operation was replayed. */
-  clone: ReplayedCloneState | null;
 }
 
 /** How long to wait before each retry of a request the substrate found the session busy for. */
@@ -124,31 +115,6 @@ async function send(sessionId: SessionId, entry: JournalEntry): Promise<unknown>
       });
     case 'reload':
       return await andesClient.post(`${base}/reload`, { body: {}, timeoutMs: TIMEOUTS.caseLoad });
-    case 'clone-init':
-      return await andesClient.post(`${base}/case/clone`, {
-        body: {},
-        timeoutMs: TIMEOUTS.caseLoad,
-      });
-    case 'clone-edit':
-      return await andesClient.put<CloneEditResponse>(
-        `${base}/case/clone/params/${encodeURIComponent(entry.model)}/${encodeURIComponent(entry.idx)}/${encodeURIComponent(entry.param)}`,
-        { body: { value: entry.value }, timeoutMs: TIMEOUTS.caseLoad },
-      );
-    case 'clone-undo':
-      return await andesClient.post<CloneEditResponse>(`${base}/case/clone/undo`, {
-        body: {},
-        timeoutMs: TIMEOUTS.caseLoad,
-      });
-    case 'clone-redo':
-      return await andesClient.post<CloneEditResponse>(`${base}/case/clone/redo`, {
-        body: {},
-        timeoutMs: TIMEOUTS.caseLoad,
-      });
-    case 'clone-reset':
-      return await andesClient.post(`${base}/case/clone/reset`, {
-        body: {},
-        timeoutMs: TIMEOUTS.caseLoad,
-      });
   }
 }
 
@@ -166,34 +132,16 @@ export async function replayJournal(
     total: entries.length,
     error: null,
     appliedThroughRev: null,
-    clone: null,
   };
   for (const entry of entries) {
-    let response: unknown;
     try {
-      response = await retryWhileBusy(() => send(sessionId, entry), busyRetryDelaysMs);
+      await retryWhileBusy(() => send(sessionId, entry), busyRetryDelaysMs);
     } catch (err) {
       outcome.error = err;
       return outcome;
     }
     outcome.applied += 1;
     outcome.appliedThroughRev = entry.rev;
-    if (entry.op === 'clone-init') {
-      outcome.clone = { undoDepth: 0, redoDepth: 0, ...outcome.clone, initialized: true };
-    } else if (entry.op === 'clone-reset') {
-      outcome.clone = { initialized: false, undoDepth: 0, redoDepth: 0 };
-    } else if (
-      entry.op === 'clone-edit' ||
-      entry.op === 'clone-undo' ||
-      entry.op === 'clone-redo'
-    ) {
-      const depths = response as CloneEditResponse;
-      outcome.clone = {
-        initialized: true,
-        undoDepth: depths.undo_depth,
-        redoDepth: depths.redo_depth,
-      };
-    }
   }
   return outcome;
 }

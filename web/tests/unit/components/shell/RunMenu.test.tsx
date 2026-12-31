@@ -17,7 +17,7 @@
  *   greyed out with the reason, where it used to be left out.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
@@ -208,6 +208,9 @@ describe('<RunMenu /> — selection effects', () => {
   });
 
   it('selecting EIG flips activeRoutine + analyze.subMode + opens the Analyze sub-tab', async () => {
+    useCaseStore.setState({
+      selection: { primaryPath: parseWorkspacePath('ieee14.xlsx'), addfiles: [] },
+    });
     const user = userEvent.setup();
     render(withProviders(<RunMenu />));
     await user.click(screen.getByTestId('topbar-menu-run-trigger'));
@@ -271,18 +274,11 @@ describe('<RunMenu /> — the eigenvalue entry before it can run', () => {
     useCaseStore.setState({ selection: null });
   });
 
-  it('lists it greyed out with the reason before a power flow has converged', async () => {
+  it('can be chosen with no power flow before it, which is solved with it', async () => {
     MOCK_TOPOLOGY = DYNAMIC;
     usePflowStore.setState({ lastRun: null, isRunning: false, error: null });
-    const user = await openMenu();
-
-    const item = screen.getByTestId('topbar-menu-run-eig');
-    expect(item).toHaveTextContent('Run eigenvalue analysis (EIG)');
-    expect(item).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.getByTestId('topbar-menu-run-eig-reason')).toHaveTextContent(
-      'Run a power flow first: eigenvalues are of the solved operating point.',
-    );
-    // It keeps its place among the routines, and a press does nothing.
+    await openMenu();
+    // It keeps its place among the routines, and none of them is greyed out.
     const order = [...screen.getByTestId('topbar-menu-run-content').querySelectorAll('button')].map(
       (button) => button.getAttribute('data-testid'),
     );
@@ -291,13 +287,24 @@ describe('<RunMenu /> — the eigenvalue entry before it can run', () => {
       'topbar-menu-run-tds',
       'topbar-menu-run-eig',
     ]);
-    await user.click(item);
-    expect(useRunModeStore.getState().activeRoutine).toBe('pflow');
-    expect(screen.getByTestId('topbar-menu-run-content')).toBeInTheDocument();
-    // The other routines say why on a press, as before: they are not greyed.
-    for (const id of ['pflow', 'tds', 'cpf', 'se', 'sweep']) {
+    for (const id of ['pflow', 'tds', 'eig', 'cpf', 'se', 'sweep']) {
       expect(screen.getByTestId(`topbar-menu-run-${id}`)).not.toHaveAttribute('aria-disabled');
     }
+  });
+
+  it('takes a finished run off the plot and keeps it in the history', async () => {
+    MOCK_TOPOLOGY = DYNAMIC;
+    const user = await openMenu();
+    expect(screen.queryByTestId('topbar-menu-run-clear')).not.toBeInTheDocument();
+    act(() => useRunsStore.getState().startRun({ runId: 'r1', tf: 5, columnNames: ['Bus_1_v'] }));
+    expect(screen.queryByTestId('topbar-menu-run-clear')).not.toBeInTheDocument();
+    act(() => useRunsStore.getState().markRunDone('r1', 5, true));
+    const clear = screen.getByTestId('topbar-menu-run-clear');
+    expect(clear).toHaveTextContent('Clear run from view');
+    await user.click(clear);
+    expect(useRunsStore.getState().activeRunId).toBeNull();
+    expect(Object.keys(useRunsStore.getState().runs)).toEqual(['r1']);
+    act(() => useRunsStore.getState().clearRuns());
   });
 
   it('can be chosen once a power flow has converged', async () => {

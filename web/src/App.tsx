@@ -27,7 +27,6 @@ import { useSessionRecovery } from '@/api/useSessionRecovery';
 import { useEnginesSync } from '@/api/useEnginesSync';
 import { useSessionHeartbeat } from '@/api/useSessionHeartbeat';
 import { useReopenAfterReload } from '@/api/useReopenAfterReload';
-import { ResetRunHost } from '@/components/shell/ResetRunHost';
 import { useSessionRelease } from '@/api/useSessionRelease';
 import { useSessionMessagesSync } from '@/api/useSessionMessages';
 import { useUnsavedWorkGuard } from '@/lib/useUnsavedWorkGuard';
@@ -189,9 +188,6 @@ function AppInner({ children }: { children: React.ReactNode }) {
       {/* a11y: announce background job outcomes (done/failed/cancelled) to
           assistive tech regardless of whether the Activity panel is open. */}
       <JobAnnouncer />
-      {/* Reset run for the places that say a run has fixed the system and have
-          no component of their own to make the request from. */}
-      <ResetRunHost />
       {/* Case files dropped anywhere on the window are added to the workspace. */}
       <WorkspaceDropTarget />
     </>

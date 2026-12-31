@@ -89,10 +89,10 @@ On Windows the command is the `tensa.exe` in the environment's `Scripts` folder,
 | `get_response_metrics` | Runs a simulation and describes how each named variable responds: peak, nadir, settling time, overshoot, damping |
 | `get_operating_point` | Reads bus voltages and angles, line flows, generator outputs and load consumption |
 | `get_messages` | Reads what ANDES said while the commands ran: warnings and errors by default |
-| `run_eig` | Runs the small-signal eigenvalue analysis, after a converged power flow |
+| `run_eig` | Runs the small-signal eigenvalue analysis. ANDES solves the power flow first if there is none; Sienna needs `run_pflow` before it |
 | `get_keys` | Lists the key of every element (`bus:7`, `gen:1-1`), which names it the same way in every engine |
 | `describe_element` | Lists the models that can be added by group, or the parameters of one: what each is, its unit, its default, whether it is required and what a reference names |
-| `add_element` | Adds an element to the loaded case before the first run; a Sienna session adds a load or a shunt |
+| `add_element` | Adds an element to the loaded case; a Sienna session adds a load or a shunt |
 | `edit_element` | Changes parameters of one element; a Sienna session edits a load, a shunt, a generator's output and voltage, and whether a branch is in service |
 | `delete_element` | Deletes an element, with what depends on it if asked; a Sienna session deletes a load or a shunt |
 | `undo_last_edit` | Takes back the last add, edit or delete |
@@ -114,13 +114,13 @@ The server tells the client the usual order itself:
 3. `export_case` if the case is wanted in another engine's format.
 4. `close_session` when done.
 
-The tools `run_pflow`, `run_tds`, `run_eig` and `run_dispatch` run in the engine that holds the case instead. Disturbances for them come from `add_fault`, `add_toggle` or `add_alter`, before the first run. Each of these tools says which engines have it, and one the session's engine lacks is refused with a message that names those that do ([Engines](engines.md)).
+The tools `run_pflow`, `run_tds`, `run_eig` and `run_dispatch` run in the engine that holds the case instead. Disturbances for them come from `add_fault`, `add_toggle` or `add_alter`. Each of these tools says which engines have it, and one the session's engine lacks is refused with a message that names those that do ([Engines](engines.md)).
 
 No answer is longer than about 40,000 characters. A longer one comes shortened: its `cut` names each place that was, with the full length, and `read_result` reads any of them. The last eight answers are kept.
 
 An assistant can think, or wait for you, longer than the few minutes the server keeps an unused session. The MCP server therefore keeps the sessions it created open for an hour after their last use.
 
-After the first of those runs the session is committed, so `reload_case` comes before any further disturbance. A run that converged can still carry a warning, so after an odd result an assistant should call `get_messages`. The private server that `--workspace` starts keeps the default limit of four sessions, so close the ones you no longer need.
+The case can be changed after any of those runs, and the next run is of the changed case. A second time-domain run carries on from the end of the first with its disturbances still there, so `reload_case` with `keep_edits=true` comes before one that is to start at 0 s. A run that converged can still carry a warning, so after an odd result an assistant should call `get_messages`. The private server that `--workspace` starts keeps the default limit of four sessions, so close the ones you no longer need.
 
 A prompt only needs to name the case and the question, for example: "Load `ieee14_full.xlsx`, put a three-phase fault on bus 7 from 1 s to 1.1 s, run 5 seconds, and tell me the lowest generator speed and when it happens."
 
@@ -134,7 +134,7 @@ A prompt only needs to name the case and the question, for example: "Load `ieee1
 - Read what an analysis takes from `GET .../analyses`: the options, which of them are needed, their units and choices, the kinds of element each names, and the first keys of the case. A request that cannot run is refused before any engine starts, with what to send instead.
 - Prefer the batch `POST .../tds` to the WebSocket stream unless you need the data while the run goes. It returns everything in one response.
 - A converged run can carry warnings. `GET .../messages?level=warning` shows them.
-- Disturbances and element edits are refused once a run has committed the case. Reload first.
+- Change the case at any time. Send `POST .../reload?keep_edits=true` before a time-domain run that is to start at 0 s again: it keeps the edits and drops the disturbances and what the last run left. Without the query the edits go too.
 
 ## What an agent can do to your machine
 

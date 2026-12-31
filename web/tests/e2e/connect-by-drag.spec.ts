@@ -27,7 +27,7 @@
  *   reload the page and reopen the case -> the load is on bus 13 where it
  *   stood, the drafts are where they stood, on their buses and between
  *   them, and every line of the system and of a draft runs as it ran -> run
- *   a power flow -> the ring is off and says that a run has locked the system
+ *   a power flow -> the load is moved to bus 12 as before the run
  *
  *   and on copies of Kundur and WSCC 9: drafts dropped on buses, a line and
  *   a transformer drawn, a load moved to another bus and another dragged
@@ -463,24 +463,16 @@ test('a component is connected by a drop on a bus, a line drawn from bus to bus,
   expect(onATap(again.points.at(-1)!, now.nodes['14']!)).toBe(true);
   expect(now.edges['draft-line-draft-4']).toBeDefined();
 
-  // ---- Once a run has locked the system the ring is off, and says why --------
+  // ---- A run changes nothing of that: the load is moved after it ---------------
   await runPowerFlow(page);
   await expectClean(page);
   await node(page, 'load-PQ_9').click();
-  await expect(ring).toHaveAttribute('aria-disabled', 'true');
-  await expect(ring).toHaveAccessibleName(/not now\. A run has fixed the system\./);
-  await expect(page.getByTestId('sld-canvas-hint')).toContainText(
-    'It cannot be moved to another bus now, which is why the ring on its bar is greyed out.',
-  );
-  sent.length = 0;
+  await expect(ring).not.toHaveAttribute('aria-disabled', 'true');
   now = await settled(page);
   await dragTo(page, await ringAt(page), onBar(now, '12'));
-  // The notice says why, and has the way out on it.
-  const refused = toast(page, 'Not moved to another bus');
-  await expect(refused).toContainText('A run has fixed the system. Reset run lets you edit again');
-  await expect(refused.getByRole('button', { name: 'Reset run' })).toBeVisible();
-  expect(sent).toEqual([]);
-  expect((await drawing(page)).edges['stub-load-PQ_9']?.label).toMatch(/connection to bus 13$/);
+  await expect(toast(page, 'Load PQ_9 moved to bus 12')).toBeVisible();
+  now = await expectClean(page);
+  expect(now.edges['stub-load-PQ_9']?.label).toMatch(/connection to bus 12$/);
 });
 
 /** What is placed, drawn and moved on a copy of an example case before it is saved. */

@@ -542,14 +542,17 @@ describe('<MessagesPanel /> generators past a limit that no warning names', () =
     const user = userEvent.setup();
     fill([message({ seq: 1 })]);
     powerFlow(false);
-    power.readiness = { ready: false, disabledReason: 'Reset the run before running PF.' };
+    power.readiness = {
+      ready: false,
+      disabledReason: 'Wait for the time-domain run to finish, or stop it.',
+    };
     render(<MessagesPanel />);
 
     const run = screen.getByRole('button', { name: 'Run PF with Q limits enforced' });
     expect(run).toBeDisabled();
-    expect(run).toHaveAttribute('title', 'Reset the run before running PF.');
+    expect(run).toHaveAttribute('title', 'Wait for the time-domain run to finish, or stop it.');
     expect(screen.getByTestId('messages-qlimit-disabled')).toHaveTextContent(
-      'Run PF is not available: Reset the run before running PF.',
+      'Run PF is not available: Wait for the time-domain run to finish, or stop it.',
     );
     await user.click(run);
     expect(power.run).not.toHaveBeenCalled();

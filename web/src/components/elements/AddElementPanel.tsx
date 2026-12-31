@@ -38,8 +38,7 @@ import {
  *           under a line that names what was added and says the panel stays
  *           open. The form is back before the re-fetch is, and holds no
  *           generator chosen from the case as it was (`ElementForm`)
- *     422 → inline error, panel stays open
- *     409 → close + caller surfaces reset banner
+ *     a refusal → inline error, panel stays open
  *
  * Opened from a bus of the diagram ("Add element here"), the panel says which
  * bus and every form with a bus field opens on it (`addPanelBus`).
@@ -190,12 +189,6 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
         },
         onError: (err) => {
           if (err instanceof ProblemDetailsError) {
-            // 409 means the session was committed mid-flight — close
-            // the panel so the inspector's reset banner takes over.
-            if (err.status === 409) {
-              closeAddPanel();
-              return;
-            }
             setServerError(err.detail ?? err.title ?? 'Add rejected');
           } else {
             setServerError(err.message ?? 'Add failed');

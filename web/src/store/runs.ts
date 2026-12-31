@@ -41,8 +41,8 @@
  * retention policy provides the count cap.
  *
  * On ``removeRun`` (the History drawer's Delete) and ``clearFinishedRuns``
- * (its Clear runs): evict the run's buffers fully. The top bar's Reset run is
- * not one of them: it reloads the case and releases the active run
+ * (its Clear runs): evict the run's buffers fully. Clear run
+ * from view is not one of them: it releases the active run
  * (``clearActiveRun``), and the finished run stays for comparison.
  * On a fresh ``startRun`` while the retention limit would be exceeded:
  * evict the oldest completed run.
@@ -317,8 +317,8 @@ export interface RunsState {
 
   /**
    * Drop a run completely (frame buffers freed). Used by the History drawer's
-   * Delete on a row. Also clears the run from ``overlayRunIds`` if pinned. The
-   * top bar's Reset run does not call it: that keeps the run (see
+   * Delete on a row. Also clears the run from ``overlayRunIds`` if pinned. Clear
+   * run from view does not call it: that keeps the run (see
    * ``clearActiveRun``).
    */
   removeRun: (runId: string) => void;
@@ -328,10 +328,8 @@ export interface RunsState {
    * buffers, and keep a run that is still starting or streaming, and the active
    * run. The History drawer's Clear runs. A run still streaming is spared
    * because its stream keeps appending to it. The active run is spared because
-   * the Run buttons read "Reset run" while it is there: dropping it would turn
-   * them back into "Run TDS" over a System the run has already stepped, without
-   * the reload Reset run does. It is released by Reset run (``clearActiveRun``)
-   * and goes with the next Clear runs. Like every other removal, it leaves the
+   * it is the one on the plot and the diagram. It is released by the next run or
+   * by Clear run from view (``clearActiveRun``) and goes with the Clear runs after. Like every other removal, it leaves the
    * numbering alone (``runCount``).
    */
   clearFinishedRuns: () => void;

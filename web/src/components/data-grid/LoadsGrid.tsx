@@ -24,7 +24,7 @@
  *
  * The headings say which is which ("set-point", "solved"). With the display
  * units on Actual the only active power that can be typed is still ``p0`` in
- * per unit, beside a "P (MW)" that reads a dash before a run, and a user who
+ * per unit, beside a "P (MW)" that reads a dash before a power flow, and a user who
  * meant to set the active power had to guess which of the two to edit.
  */
 import { useMemo } from 'react';
@@ -58,7 +58,7 @@ const CONSUMPTION_TITLE =
   'What the load draws in the last power flow run. Shows a dash until power flow has run.';
 
 const SET_POINT_TITLE =
-  'Set-point the case gives, in per unit on the system base: multiply by the system MVA base for MW or MVAr. Type a value to change it before a run; power flow solves what the load draws beside it.';
+  'Set-point the case gives, in per unit on the system base: multiply by the system MVA base for MW or MVAr. Type a value to change it; power flow solves what the load draws beside it.';
 
 const COLUMNS: ColumnConfig<LoadRow>[] = [
   { key: 'idx', label: 'idx', minWidth: 72, accessor: (r) => r.idx },

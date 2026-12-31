@@ -19,11 +19,7 @@ export type YbusResponse = components['schemas']['YbusResponse'];
  *
  * **Manual trigger only.** Gating: ``enabled: false`` so the query never
  * auto-fires; the dialog calls ``query.refetch()`` from its "Read matrix"
- * button. Nothing is asked of the server until the user asks, because the
- * read has a side effect the dialog states first: ANDES builds the matrix
- * only on a System that is set up, so the wrapper sets it up first when it
- * is not, as the connectivity check does; after that no disturbance can be
- * added until the case is reloaded. No power flow is needed.
+ * button. No power flow is needed.
  *
  * No write-through to any store: the dialog consumes ``data`` directly.
  *

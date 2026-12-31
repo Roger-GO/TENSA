@@ -4,7 +4,7 @@
  *
  *   load Kundur -> the Disturbances list says when a run ends -> its link opens
  *   the TDS tab -> end time 2 s -> run -> Export plot as CSV ends at 2 s -> pin
- *   the run -> Reset run -> end time 3 s -> run -> the plot draws both, the new
+ *   the run -> end time 3 s -> run -> the plot draws both, the new
  *   one marked active under its own label -> Export plot holds the new run, to
  *   3 s -> reload -> the pin is back -> a third run is drawn beside it
  *
@@ -120,9 +120,7 @@ test('a run ends where it was told to, and is drawn beside the runs pinned befor
   await page.getByTestId(`history-run-row-pin-${firstRunId}`).click();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('history-drawer')).toBeHidden();
-  await page.getByTestId('run-tds-button').click();
-  await expect(page.getByTestId('run-tds-button')).toHaveText(/run tds/i, { timeout: 60_000 });
-  await openAnalysis(page, 'tds');
+  await expect(page.getByTestId('run-tds-button')).toHaveText('Run TDS');
   await page.getByLabel('End time (tf, s)').fill('3');
   await runTds(page, 3);
 

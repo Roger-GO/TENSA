@@ -11,12 +11,11 @@
  *   label back.
  * - "Pin to overlay" / "Unpin" — toggles ``overlayRunIds`` membership. The
  *   active run is plotted without it, so its button says what the pin keeps.
- * - "Delete" — drops the run from the runs slice (frees its buffers). Reset run
- *   in the top bar does not: it keeps the run, which then reads "earlier".
+ * - "Delete" — drops the run from the runs slice (frees its buffers).
  *
  * The row is visually distinct for the active run (bolder border); every other
- * run is marked "earlier", the badge a run takes on once Reset run, a case
- * change, a reload of the page or a newer run has released it.
+ * run is marked "earlier", the badge a run takes on once a newer run, Clear
+ * run from view, a case change or a reload of the page has released it.
  * Sweep progress (Unit 18) extends this row with a progress bar.
  */
 import { useRunsStore } from '@/store/runs';
@@ -178,7 +177,7 @@ export function HistoryRunRow({
             ) : isEarlier ? (
               <span
                 data-testid={`history-run-row-earlier-badge-${run.runId}`}
-                title="A newer run, Reset run, a case change or a reload of the page has released this run. Its results stay here until you delete them."
+                title="A newer run, Clear run from view, a case change or a reload of the page has taken this run off the plot. Its results stay here until you delete them."
                 className="text-muted-foreground text-[10px] font-medium"
               >
                 earlier
@@ -215,7 +214,7 @@ export function HistoryRunRow({
           isActive
             ? isOverlayPinned
               ? 'Unpin this run. It stays on the plot while it is the active run.'
-              : 'Keep this run on the plot after Reset run or the next run. The active run is plotted without a pin, beside the pinned runs.'
+              : 'Keep this run on the plot beside the next one. The active run is plotted without a pin, beside the pinned runs.'
             : isOverlayPinned
               ? 'Take this run off the plot'
               : 'Plot this run. Pin more than one to compare them on the same plot.'

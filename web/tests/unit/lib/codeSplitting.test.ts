@@ -102,7 +102,6 @@ const LAZY_MODULES = [
   // The Components tab of the left sidebar, fetched the first time its tab is
   // shown; what a drop target reads of it is in `componentDnd.ts`.
   'components/shell/ComponentLibrary.tsx',
-  'components/case/SaveAsCustomCaseDialog.tsx',
   'components/snapshot/SaveSnapshotDialog.tsx',
   'components/snapshot/LoadSnapshotDialog.tsx',
   'components/bundle/BundleExportDialog.tsx',

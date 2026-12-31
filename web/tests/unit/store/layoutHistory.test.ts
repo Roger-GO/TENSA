@@ -220,7 +220,6 @@ function entries(...ops: JournalOp[]): JournalEntry[] {
 
 const add: JournalOp = { op: 'add', model: 'Bus', params: {} };
 const edit: JournalOp = { op: 'edit', model: 'Bus', idx: '1', params: {} };
-const cloneEdit: JournalOp = { op: 'clone-edit', model: 'EXST1', idx: '1', param: 'KA', value: 1 };
 
 describe('liveEditRevisions', () => {
   it('names the newest edit that is still in effect', () => {
@@ -244,18 +243,6 @@ describe('liveEditRevisions', () => {
   it('has nothing left to redo after a new edit', () => {
     expect(liveEditRevisions(entries(add, { op: 'undo' }, edit))).toEqual({
       undoable: 3,
-      redoable: 0,
-    });
-  });
-
-  it('keeps the controller parameter edits apart, and takes the newer of the two histories', () => {
-    expect(liveEditRevisions(entries(add, cloneEdit))).toEqual({ undoable: 2, redoable: 0 });
-    expect(liveEditRevisions(entries(add, cloneEdit, { op: 'clone-undo' }))).toEqual({
-      undoable: 1,
-      redoable: 3,
-    });
-    expect(liveEditRevisions(entries(cloneEdit, { op: 'clone-reset' }))).toEqual({
-      undoable: 0,
       redoable: 0,
     });
   });

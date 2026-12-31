@@ -164,9 +164,20 @@ export function useReopenAfterReload(): void {
     // Put the journal back as the tab kept it, and its edits into the session.
     const restoreEdits = async (target: string, also?: string): Promise<void> => {
       if (journal === null || entries.length === 0) return;
-      useEditJournalStore.setState({ ...journal, entries: [...entries] });
+      const { incomplete: _, ...kept } = journal;
+      useEditJournalStore.setState({ ...kept, entries: [...entries] });
       const outcome = await replayEditsInto(sessionId, queryClient, entries);
       reportReplay(outcome, entries, target, RELOADED, also);
+    };
+
+    // Edit mode of an earlier version wrote controller parameters to a copy of the
+    // case, which there is none of now: those changes are left out, and said once.
+    const sayWhatWasLeftOut = (target: string): void => {
+      if (journal?.incomplete !== true) return;
+      toast.warning('Some edits could not be restored', {
+        description: `${RELOADED} The controller parameters changed in Edit mode of an earlier version of TENSA are not in ${target}. Change them again in the Inspector.`,
+        duration: 12_000,
+      });
     };
 
     useReloadedCaseStore.getState().setReopening(true);
@@ -196,6 +207,7 @@ export function useReopenAfterReload(): void {
           return;
         }
         await restoreEdits('a new blank system');
+        sayWhatWasLeftOut('the new system');
         return;
       }
 
@@ -247,6 +259,7 @@ export function useReopenAfterReload(): void {
       // By name: a copy saved under another name may sit beside it, and the
       // edits went into the case that was open, not into the copy.
       await restoreEdits(name, LAYOUT_KEPT);
+      sayWhatWasLeftOut(name);
     })().finally(() => useReloadedCaseStore.getState().setReopening(false));
     // ``loadCase`` is left out: the mutation object is new at every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps

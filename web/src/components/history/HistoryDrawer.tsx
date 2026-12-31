@@ -10,9 +10,9 @@
  * - "Delete" — drops the run from the runs slice.
  *
  * "Clear runs" drops every finished run at once (after a confirmation) and
- * leaves a run that is still streaming and the active run, which Reset run in
- * the top bar releases. Reset run drops none of them: a finished run stays
- * here, as an earlier run, until it is deleted. A reload of the page does not
+ * leaves a run that is still streaming and the active run, the one on the plot
+ * and the diagram. A finished run stays here, as an earlier run once another
+ * has started, until it is deleted. A reload of the page does not
  * drop them either (``store/resultsPersistence.ts``), so what is deleted here
  * is deleted from the browser's storage too.
  *
@@ -152,9 +152,7 @@ function HistoryDrawerInner() {
 
   // Runs Clear runs would delete: every one that has ended, bar the active
   // run. A run still streaming is kept, its stream is still adding to it. The
-  // active run is kept because the top bar reads Reset run for it, and dropping
-  // it would offer Run TDS over a System that run has already stepped, with no
-  // reload.
+  // active run is kept because it is the one on the plot and the diagram.
   const finishedCount = useMemo(
     () =>
       orderedRuns.filter(
@@ -213,7 +211,7 @@ function HistoryDrawerInner() {
       <DialogTitle>{isRunsView ? 'Run history' : 'Job history'}</DialogTitle>
       <DialogDescription>
         {isRunsView
-          ? `Rename a run with its pencil to name it in the plot legend too, pin runs to the multi-run overlay, or delete them to free memory (Clear runs deletes every finished run but the active one). Finished runs are kept in this browser, so they are still here after the page is reloaded: pin one to plot it. Reset run in the top bar reloads the case but keeps its run here as an earlier run: pin it and run again to compare the two. History holds up to ${retentionLimit} runs and a newer run pushes out the oldest finished one that is neither pinned nor named (Completed runs to keep, in the time-domain setup). The active run is always on the plot, beside the pinned runs when there are any, and it anchors the SLD animation.`
+          ? `Rename a run with its pencil to name it in the plot legend too, pin runs to the multi-run overlay, or delete them to free memory (Clear runs deletes every finished run but the active one). Finished runs are kept in this browser, so they are still here after the page is reloaded: pin one to plot it. Each new run keeps the one before it here as an earlier run: pin that one to compare the two. History holds up to ${retentionLimit} runs and a newer run pushes out the oldest finished one that is neither pinned nor named (Completed runs to keep, in the time-domain setup). The active run is always on the plot, beside the pinned runs when there are any, and it anchors the SLD animation.`
           : 'Every job kind in one chronological list. TDS runs keep their scrub + overlay controls on the Runs filter.'}
       </DialogDescription>
 
@@ -293,7 +291,7 @@ function HistoryDrawerInner() {
               size="sm"
               onClick={() => setConfirmingClear(true)}
               disabled={finishedCount === 0}
-              title="Delete every finished run from history and free its memory. The active run stays until Reset run in the top bar releases it."
+              title="Delete every finished run from history and free its memory. The active run stays: Clear run from view, in the Run menu, releases it."
               data-testid="history-drawer-clear-runs"
             >
               Clear runs
@@ -325,7 +323,7 @@ function HistoryDrawerInner() {
               <EmptyState
                 icon={<HistoryIcon />}
                 title="No runs yet"
-                description="Run a TDS to populate the history. A run stays here after Reset run in the top bar until you delete it."
+                description="Run a TDS to populate the history. A run stays here until you delete it."
                 action={{
                   label: 'Run TDS',
                   onClick: () => {

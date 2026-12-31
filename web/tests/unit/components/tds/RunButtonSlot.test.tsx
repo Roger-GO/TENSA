@@ -1,7 +1,7 @@
 /**
  * The run control of the page drawn in the setup of the analysis it runs: which run
- * it is follows the setup, and the way out of a run is in the top bar whatever the
- * Analysis tab shows.
+ * it is follows the setup, and the button that stops a run is in the top bar
+ * whatever the Analysis tab shows.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
@@ -78,12 +78,11 @@ describe('<RunButton slotted />', () => {
     expect(post.mock.calls[0]?.[0]).toContain('/abort');
   });
 
-  it('gives the system back from the top bar once a run has finished', async () => {
+  it('puts nothing in the top bar once a run has finished', () => {
     render(<Page setup="pf" />);
     startRun();
     act(() => useRunsStore.getState().markRunDone('run-1', 10, true));
-    expect(screen.queryByRole('button', { name: 'Stop run' })).toBeNull();
-    await userEvent.click(screen.getByTestId('top-bar-reset-run'));
-    expect(post.mock.calls[0]?.[0]).toContain('/reload');
+    expect(screen.getByTestId('top-bar')).toBeEmptyDOMElement();
+    expect(screen.getByTestId('run-pflow-button')).toBeInTheDocument();
   });
 });

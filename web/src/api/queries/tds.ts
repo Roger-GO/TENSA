@@ -1,6 +1,6 @@
 /**
  * The time-domain run's lifecycle around the stream (commit the disturbances, check
- * the initialisation, abort, reset) and the two requests on a run's signals that hold no session.
+ * the initialisation, abort, start afresh) and the two requests on a run's signals that hold no session.
  */
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { UseMutationResult } from '@tanstack/react-query';
@@ -16,15 +16,13 @@ import type {
   SessionId,
   TdsInitRequest,
   TdsInitResult,
-  TopologySummary,
 } from '@/api/types';
-import { useCaseStore } from '@/store/case';
 import { useDisturbanceStore } from '@/store/disturbance';
-import { useEditJournalStore } from '@/store/editJournal';
-import { usePflowStore } from '@/store/pflow';
 import { useRunsStore } from '@/store/runs';
+import { isBusyRefusal } from '@/api/replayJournal';
 import { queryKeys } from './keys';
 import { failJob, reconcileJobSuccess, registerJob } from './jobGlue';
+import { startAfresh } from './startAfresh';
 
 export interface CommitDisturbancesVars {
   sessionId: SessionId;
@@ -60,9 +58,11 @@ export function useCommitDisturbances(): UseMutationResult<
         { body, timeoutMs: TIMEOUTS.workspace },
       );
     },
-    onMutate: ({ disturbances }) => ({
-      jobId: registerJob('disturbance-commit', { count: disturbances.length }),
-    }),
+    onMutate: ({ disturbances }) => {
+      // Posted or posted in part, the session holds them until they are taken back.
+      useDisturbanceStore.getState().setLeftovers(true);
+      return { jobId: registerJob('disturbance-commit', { count: disturbances.length }) };
+    },
     onSuccess: (data, _vars, ctx) => {
       useDisturbanceStore.getState().markCommitted();
       if (ctx) reconcileJobSuccess(ctx.jobId, data);
@@ -114,10 +114,8 @@ export interface TdsInitVars {
  *
  * A quick check rather than a run, so no job is recorded. The result is
  * returned to the caller (the RunButton keeps it in local state and opens
- * the results dialog). The route leaves the System set up and initialised,
- * as a power flow leaves it set up: the topology query is invalidated as
- * ``useRunPflow`` invalidates it, so its ``state`` reads ``committed`` and
- * every place that says a run has fixed the system says so now.
+ * the results dialog). The route leaves the System initialised, which the
+ * next run would carry on from: that run starts afresh (``leftovers``).
  *
  * Errors propagate as ``ProblemDetailsError``; the caller renders a 422's
  * detail in the dialog.
@@ -137,49 +135,25 @@ export function useTdsInit(): UseMutationResult<TdsInitResult, Error, TdsInitVar
       );
     },
     onSuccess: (_data, { sessionId }) => {
+      useDisturbanceStore.getState().setLeftovers(true);
       void queryClient.invalidateQueries({ queryKey: queryKeys.topology(sessionId) });
     },
   });
 }
 
 /**
- * ``POST /sessions/{id}/reload`` wrapped for the v0.2 "Reset run" affordance.
- * Same wire endpoint as ``useReloadCase`` but with different post-success
- * cleanup tailored to the TDS run lifecycle:
- *
- * - Release the active run (``runs.clearActiveRun()``) so the Run buttons are
- *   free again, and keep every run, the one just finished included. Reset run
- *   throws away the System's state, which the reload did; the results are the
- *   researcher's to keep, compare with the next run, and delete from History
- *   when they want the memory back.
- * - Clear the disturbance commit flag (the substrate's reload threw away
- *   the committed disturbance list; the timeline editor's local list is
- *   preserved per the v0.2 plan's Open Questions decision so the user can
- *   retry without redefining everything).
- * - Invalidate topology + clear PF cache (mirrors ``useReloadCase`` because
- *   the underlying endpoint is the same).
+ * What a time-domain run asks for before it posts the list of disturbances: the case as it
+ * stands, at 0 s, without what an earlier run left in the session (``startAfresh``). Does
+ * nothing where no run left anything.
  */
-export function useResetRun(): UseMutationResult<TopologySummary, Error, SessionId> {
+export function useStartAfresh(): UseMutationResult<void, Error, SessionId> {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (sessionId: SessionId) => {
-      return await andesClient.post<TopologySummary>(
-        `/sessions/${encodeURIComponent(sessionId)}/reload`,
-        { body: {}, timeoutMs: TIMEOUTS.caseLoad },
-      );
-    },
-    onSuccess: (data, sessionId) => {
-      useEditJournalStore.getState().record({ op: 'reload' });
-      queryClient.setQueryData(queryKeys.topology(sessionId), data);
-      useCaseStore.getState().setTopology(data);
-      usePflowStore.getState().clearPflow();
-      useRunsStore.getState().clearActiveRun();
-      // Disturbance timeline list is preserved (per the plan's Open
-      // Questions decision); only the "committed against substrate" flag
-      // is reset so the next Run TDS re-commits the (possibly-edited)
-      // local list.
-      useDisturbanceStore.setState({ committed: false, dirty: true });
-    },
+    mutationFn: (sessionId: SessionId) => startAfresh(queryClient, sessionId),
+    // The reads that follow a run (the operating point, the topology) hold the session
+    // for a moment, and a run asked for right after the last one ended meets them.
+    retry: (failures, error) => isBusyRefusal(error) && failures < 5,
+    retryDelay: (attempt) => 150 * 2 ** attempt,
   });
 }
 

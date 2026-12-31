@@ -195,7 +195,7 @@ describe('TimeSeriesPlot', () => {
     expect(queryByTestId('time-series-plot-open-history')).toBeNull();
   });
 
-  it('points at the history when runs are kept but none is active, as after Reset run', () => {
+  it('points at the history when runs are kept but none is active, as after Clear run from view', () => {
     seedRun('r1', ['Bus_1_v']);
     useRunsStore.getState().markRunDone('r1', 1);
     useRunsStore.getState().clearActiveRun();
@@ -252,7 +252,7 @@ describe('TimeSeriesPlot', () => {
     expect(over.closest('[data-export-ignore]')).not.toBeNull();
   });
 
-  it('plots a pinned run when no run is active, as after Reset run or a reload of the page', () => {
+  it('plots a pinned run when no run is active, as after Clear run from view or a reload of the page', () => {
     seedRun('r1', ['Bus_1_v', 'Bus_5_v']);
     appendRows('r1', [0, 0.1, 0.2], { Bus_1_v: [1.0, 1.0, 1.0], Bus_5_v: [0.99, 0.98, 0.97] });
     useRunsStore.getState().markRunDone('r1', 0.2);
@@ -550,7 +550,7 @@ describe('TimeSeriesPlot — multi-run overlay (Unit 9 v2.0)', () => {
     expect(screen.getByTestId('run-legend-chip-r2')).toBeInTheDocument();
   });
 
-  it('goes back to the pinned runs once the active run is released, as by Reset run', () => {
+  it('goes back to the pinned runs once the active run is released, as by Clear run from view', () => {
     seedRun('r1', ['Bus_1_v']);
     appendRows('r1', [0, 1], { Bus_1_v: [1.0, 1.0] });
     seedRun('r2', ['Bus_1_v']);

@@ -129,15 +129,12 @@ export function AnalysisNeeds({
           : left > 0
             ? `${label} still needs ${valueCount(left)}.`
             : `${label} is not ready yet.`;
-        const reset = answer.reset
-          ? ' The results of the runs before are of the system as it was: run them again.'
-          : '';
         setTried(false);
         setRefused({});
         setFills(Object.fromEntries(Object.keys(sent).map((id) => [id, ''])));
-        setFilled({ at: caseRevisionNow(), text: `Filled in ${count}. ${after}${reset}` });
+        setFilled({ at: caseRevisionNow(), text: `Filled in ${count}. ${after}` });
         toast.success(`Filled in ${count}`, {
-          description: `${UNDO} takes ${answer.filled.length === 1 ? 'it' : 'them'} back. ${whereEditIsKept('system')}`,
+          description: `${UNDO} takes ${answer.filled.length === 1 ? 'it' : 'them'} back. ${whereEditIsKept()}`,
           duration: 9000,
         });
         // The fields go with what they were for, and the keyboard stays in the form.

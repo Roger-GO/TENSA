@@ -14,13 +14,13 @@ import {
 import { diagramLayoutForSave } from '@/lib/diagramLayout';
 import { toast } from '@/lib/toast';
 import { useCaseStore } from '@/store/case';
-import { useDisturbanceStore } from '@/store/disturbance';
 import { useEditJournalStore } from '@/store/editJournal';
 import { useLayoutHistoryStore } from '@/store/layoutHistory';
 import { useSessionStore } from '@/store/session';
 import { queryKeys, snapshotsKey } from './keys';
 import { useCaseReady } from './caseReady';
 import { failJob, reconcileJobSuccess, registerJob } from './jobGlue';
+import { adoptAfterTopologyRead } from './startAfresh';
 
 /** Sidecar-JSON shape echoed in save/restore/list responses. */
 export interface SnapshotMetadata {
@@ -260,11 +260,10 @@ export function useRestoreSnapshot(): UseMutationResult<
       // potentially stale. Invalidate the broad set rather than
       // hand-list each one — a snapshot restore is a rare operation
       // so the over-invalidation cost is fine.
-      void queryClient.invalidateQueries({ queryKey: queryKeys.topology(sessionId) });
+      // Reads the topology again, and then puts the disturbances it brought on the page's
+      // list.
+      adoptAfterTopologyRead(queryClient, sessionId);
       void queryClient.invalidateQueries({ queryKey: queryKeys.eig(sessionId) });
-      // Disturbance log is reset by the restore; tell the disturbance
-      // store to mark itself dirty so the next TDS run re-syncs.
-      useDisturbanceStore.setState({ committed: false, dirty: true });
       if (data.layout) applyRestoredLayout(queryClient, data.layout);
       if (ctx) reconcileJobSuccess(ctx.jobId, data);
     },

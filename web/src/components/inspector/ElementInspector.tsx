@@ -274,10 +274,9 @@ export function ElementInspector({ className }: ElementInspectorProps) {
   const entry = topology && selectedElement ? findTopologyEntry(topology, selectedElement) : null;
   const bases = useMemo(() => unitBasesOf(topology), [topology]);
 
-  const isPreSetup = topology?.state === 'pre-setup';
   // Edit affordances disabled mid-PF so the user can't fire a write
-  // while the substrate is mid-commit.
-  const editable = isPreSetup && !isPflowRunning;
+  // while the substrate is solving.
+  const editable = topology !== null && !isPflowRunning;
 
   // ---- empty branches --------------------------------------------------
   if (selection === null) {

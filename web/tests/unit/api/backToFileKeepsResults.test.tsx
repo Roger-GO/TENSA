@@ -1,16 +1,16 @@
 /**
- * Reset run reloads the case and releases the active run, and leaves the runs
- * themselves alone: a finished run stays for the researcher to compare with the
- * next one, under its own name and number, until it is deleted from History.
- * Importing a bundle replaces the System the same way, so it treats the runs the
- * same.
+ * Going back to the file replaces the system and leaves the results alone: the
+ * last run stays on the plot and the power flow on the diagram, marked as being
+ * of the case before, and every run stays under its own name and number until it
+ * is deleted from History. Importing a bundle opens another system, so it takes
+ * the last run off the plot and keeps the runs the same.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { makeQueryClient, useImportBundle, useResetRun } from '@/api/queries';
+import { makeQueryClient, useImportBundle, useReloadCase } from '@/api/queries';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
 import { useCaseStore } from '@/store/case';
 import { useDisturbanceStore } from '@/store/disturbance';
@@ -18,6 +18,7 @@ import { useEditJournalStore } from '@/store/editJournal';
 import { useJobsStore } from '@/store/jobs';
 import { usePflowStore } from '@/store/pflow';
 import { useRunsStore } from '@/store/runs';
+import { useStaleResultsStore } from '@/store/staleResults';
 
 const SESSION = parseSessionId('sess-1');
 
@@ -61,7 +62,7 @@ function seedFinishedRuns(): void {
   runs.addOverlayRun('r1');
 }
 
-describe('Reset run keeps the runs', () => {
+describe('Going back to the file keeps the results', () => {
   let fetchSpy: MockInstance<typeof fetch>;
 
   beforeEach(() => {
@@ -71,7 +72,8 @@ describe('Reset run keeps the runs', () => {
     });
     useEditJournalStore.getState().reset();
     useJobsStore.setState({ jobs: {}, dismissedJobIds: [] });
-    useDisturbanceStore.setState({ committed: true, dirty: false });
+    useDisturbanceStore.setState({ committed: true, dirty: false, leftovers: true });
+    useStaleResultsStore.setState({ stale: new Set() });
     fetchSpy = vi
       .spyOn(globalThis as unknown as { fetch: typeof fetch }, 'fetch')
       .mockImplementation(async () => jsonResponse(TOPOLOGY));
@@ -83,13 +85,13 @@ describe('Reset run keeps the runs', () => {
     useCaseStore.setState({ selection: null });
     useEditJournalStore.getState().reset();
     useJobsStore.setState({ jobs: {}, dismissedJobIds: [] });
-    useDisturbanceStore.setState({ committed: false, dirty: false });
+    useDisturbanceStore.setState({ committed: false, dirty: false, leftovers: false });
   });
 
-  it('releases the active run and leaves every run, name, pin and number in place', async () => {
+  it('leaves every run, name, pin and number in place, and the last one on the plot', async () => {
     seedFinishedRuns();
     expect(useRunsStore.getState().activeRunId).toBe('r2');
-    const { result } = renderHook(() => useResetRun(), { wrapper: wrapper() });
+    const { result } = renderHook(() => useReloadCase(), { wrapper: wrapper() });
 
     await act(async () => {
       await result.current.mutateAsync(SESSION);
@@ -97,7 +99,7 @@ describe('Reset run keeps the runs', () => {
     await waitFor(() => expect(result.current.isPending).toBe(false));
 
     const { runs, activeRunId, overlayRunIds, runCount } = useRunsStore.getState();
-    expect(activeRunId).toBeNull();
+    expect(activeRunId).toBe('r2');
     expect(Object.keys(runs)).toEqual(['r1', 'r2']);
     expect(runs.r1?.displayName).toBe('Base case');
     expect(runs.r1?.ordinal).toBe(1);
@@ -107,7 +109,7 @@ describe('Reset run keeps the runs', () => {
     expect(runCount).toBe(2);
   });
 
-  it('still reloads: the System is fresh, the PF result is gone and the faults can be re-committed', async () => {
+  it('reads the file and not the case with its edits, and marks what was computed before', async () => {
     seedFinishedRuns();
     usePflowStore.setState({
       lastRun: {
@@ -118,21 +120,24 @@ describe('Reset run keeps the runs', () => {
         bus_angles: { '1': 0 },
       } as never,
     });
-    const { result } = renderHook(() => useResetRun(), { wrapper: wrapper() });
+    const { result } = renderHook(() => useReloadCase(), { wrapper: wrapper() });
 
     await act(async () => {
       await result.current.mutateAsync(SESSION);
     });
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(String(fetchSpy.mock.calls[0]?.[0])).toContain('/sessions/sess-1/reload');
-    expect(usePflowStore.getState().lastRun).toBeNull();
-    expect(useDisturbanceStore.getState().committed).toBe(false);
+    expect(String(fetchSpy.mock.calls[0]?.[0])).toBe('/api/sessions/sess-1/reload');
+    expect(usePflowStore.getState().lastRun).not.toBeNull();
+    expect(useStaleResultsStore.getState().stale.has('pflow')).toBe(true);
+    expect(useStaleResultsStore.getState().stale.has('tds')).toBe(true);
+    // The list of disturbances is posted again with the next run, to a session without any.
+    expect(useDisturbanceStore.getState()).toMatchObject({ committed: false, leftovers: false });
   });
 
   it('numbers the next run after the ones it kept', async () => {
     seedFinishedRuns();
-    const { result } = renderHook(() => useResetRun(), { wrapper: wrapper() });
+    const { result } = renderHook(() => useReloadCase(), { wrapper: wrapper() });
     await act(async () => {
       await result.current.mutateAsync(SESSION);
     });
@@ -150,15 +155,15 @@ describe('Reset run keeps the runs', () => {
     fetchSpy.mockImplementation(async () =>
       jsonResponse({ title: 'Conflict', status: 409, detail: 'session is busy' }, 409),
     );
-    const { result } = renderHook(() => useResetRun(), { wrapper: wrapper() });
+    const { result } = renderHook(() => useReloadCase(), { wrapper: wrapper() });
 
     await act(async () => {
       await result.current.mutateAsync(SESSION).catch(() => undefined);
     });
 
-    // The reload did not happen, so the System still holds the run.
     expect(useRunsStore.getState().activeRunId).toBe('r2');
     expect(Object.keys(useRunsStore.getState().runs)).toEqual(['r1', 'r2']);
+    expect(useStaleResultsStore.getState().stale.size).toBe(0);
   });
 });
 

@@ -22,7 +22,7 @@ To have the app in a window of its own instead of a browser tab, run `tensa desk
 
 ## 2. Load a case
 
-In the left sidebar, under **Saved cases**, click `ieee14_full.xlsx`. The one-line diagram appears, the **Buses** table at the bottom lists the 14 buses, and the left sidebar shows the case with its state, `pre-setup`, which means nothing has run yet. The **Analysis** tab on the right says which analyses the case is ready for.
+In the left sidebar, under **Saved cases**, click `ieee14_full.xlsx`. The one-line diagram appears, the **Buses** table at the bottom lists the 14 buses, and the left sidebar shows the case with how many buses it has. The **Analysis** tab on the right says which analyses the case is ready for.
 
 The first case you load after installing can take about 10 seconds, and longer on a slow machine, while ANDES generates its code. Later loads are quick.
 
@@ -36,15 +36,15 @@ In the **Analysis** tab on the right, **Power flow** is already picked, with a b
 - The **Buses**, **Lines**, **Generators**, **Loads** and **Shunts** tabs of the **System** bar at the bottom hold the numbers.
 - The **Results** bar above it has a **Power flow** tab with the totals of the system, and a **Violations** tab that counts the limits the solution breaks and lists them. The bar starts out closed: click a tab to open it.
 
-The run has set the case up for simulation, so the left sidebar now says `committed`: the results are those of the case as it stands. You can still change the case, and the next run is of the changed one. [Concepts](concepts.md#changing-a-case-after-a-run) has the details.
+You can change the case now or at any later point: double-click a value in a table, or select an element and edit it in the **Properties** tab. The result stays, with a line over it that says it is of the case before your last change, and the next run is of the case as you left it. [Concepts](concepts.md#changing-a-case-after-a-run) has the details.
 
 To check the solution against another engine, tick **pandapower** or **VeraGrid** as well and click **Run power flow**. The differences open in the **Analyses** tab of the Results bar. An engine that is marked **not available** has to be installed first, as [Engines](engines.md#installing-an-engine) describes.
 
 ## 4. Add a fault and run a time-domain simulation
 
 1. In the list of the **Analysis** tab, under **Dynamics**, click **Time domain**. Leave only the engine marked **open session** ticked.
-2. Under **Disturbances**, click **Add disturbance**. Leave **Kind** on `Fault`, pick `4 - BUS4` as the bus, and click **Add**. The defaults apply a three-phase fault at 1 s and clear it at 1.1 s. The list says `Applied in the next time-domain run`, so it makes no difference that the power flow has already run.
-3. Click **Run TDS**. The default run lasts 10 s. The results stream in as the run goes, and the badge in the top bar ends at `Done at t=10.00`. When the run is over, the button beside the badge reads **Reset run**: it reloads the case so that you can change it and run again.
+2. Under **Disturbances**, click **Add disturbance**. Leave **Kind** on `Fault`, pick `4 - BUS4` as the bus, and click **Add**. The defaults apply a three-phase fault at 1 s and clear it at 1.1 s. The list says `Applied in the next time-domain run`.
+3. Click **Run TDS**. The default run lasts 10 s. The results stream in as the run goes, and the badge in the top bar ends at `Done at t=10.00`. To try something else, change the case or the disturbances and click **Run TDS** again. Every run starts at 0 s, and the earlier ones stay in the run history.
 
 The **Results** bar opens on its **Plot** tab: the bus voltages dip when the fault is applied and recover when it clears. The buttons above the plot switch it to bus angle, generator speed or generator angle. **Expand plot** (or `Ctrl+Shift+M`, `Cmd+Shift+M` on a Mac) gives the plot the whole window.
 

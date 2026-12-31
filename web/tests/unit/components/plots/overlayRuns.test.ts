@@ -37,7 +37,7 @@ describe('resolveOverlayRuns', () => {
     ]);
   });
 
-  it('draws the pinned runs alone once no run is active, as after Reset run or a reload', () => {
+  it('draws the pinned runs alone once no run is active, as after Clear run from view or a reload', () => {
     expect(
       resolveOverlayRuns(state(['a', 'b', 'c'], null, ['a', 'b'])).map((r) => r.runId),
     ).toEqual(['a', 'b']);

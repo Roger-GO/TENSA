@@ -30,6 +30,9 @@ import { parseSessionId } from '@/api/types';
 import { startBeatClock } from '../../helpers/beatClock';
 
 const fetchSpy = vi.fn();
+/** What was sent, without the read of the disturbances that follows a restore or an import. */
+const requests = () =>
+  fetchSpy.mock.calls.filter(([url]) => !String(url).endsWith('/disturbances'));
 const originalFetch = globalThis.fetch;
 
 function withQueryClient(ui: ReactNode) {
@@ -211,7 +214,7 @@ describe('<BundleImportDialog /> — happy path', () => {
 
     await user.click(screen.getByTestId('bundle-import-validate'));
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(requests()).toHaveLength(1));
     const [url, init] = fetchSpy.mock.calls[0]!;
     expect(String(url)).toContain('/api/sessions/test-session-id/bundle/import');
     expect((init as RequestInit).method).toBe('POST');
@@ -248,7 +251,7 @@ describe('<BundleImportDialog /> what the import replaced', () => {
     expect(selection?.primaryPath).toBe('ieee14.xlsx');
     const { replaced } = useEditJournalStore.getState();
     expect(replaced).toBe(true);
-    const target = saveInPlaceTarget(selection, { cloneInitialized: false, replaced });
+    const target = saveInPlaceTarget(selection, { replaced });
     expect(target.ok).toBe(false);
   });
 });
@@ -314,7 +317,7 @@ describe('<BundleImportDialog /> — auto-close beat', () => {
     const input = (await screen.findByTestId('bundle-import-file-input')) as HTMLInputElement;
     await user.upload(input, new File([new Uint8Array([0x50, 0x4b])], 'bundle.zip'));
     await user.click(screen.getByTestId('bundle-import-validate'));
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(requests()).toHaveLength(1));
 
     // Cancel is disabled while the import is in flight, Escape is not. Open it again.
     await user.keyboard('{Escape}');
@@ -378,7 +381,7 @@ describe('<BundleImportDialog /> — conflict path', () => {
     await user.click(screen.getByTestId('bundle-conflict-pick-workspace'));
     await user.click(screen.getByTestId('bundle-import-confirm-resolution'));
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(requests()).toHaveLength(2));
     // The second call's body is FormData; we inspect the FormData
     // entries by re-reading them off the mock's args.
     const secondCall = fetchSpy.mock.calls[1]!;

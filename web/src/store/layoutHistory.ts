@@ -202,61 +202,36 @@ export const useLayoutHistoryStore = create<LayoutHistoryState>((set, get) => ({
 /**
  * The revisions at which the newest edit still in effect was made, and at
  * which the edit last taken back was taken back; 0 for none. Read off the
- * journal by following what each entry does to the substrate's two histories
- * (the element edits before a run, and the controller parameter edits after
- * one): an undo takes the newest entry off the first stack and puts it on the
- * second, a redo the other way, a new edit empties the second.
+ * journal by following what each entry does to the substrate's history: an
+ * undo takes the newest entry off the first stack and puts it on the second,
+ * a redo the other way, a new edit empties the second.
  */
 export function liveEditRevisions(entries: readonly JournalEntry[]): {
   undoable: number;
   redoable: number;
 } {
-  const done: Record<'element' | 'clone', number[]> = { element: [], clone: [] };
-  const undone: Record<'element' | 'clone', number[]> = { element: [], clone: [] };
-  const back = (kind: 'element' | 'clone', rev: number): void => {
-    if (done[kind].pop() !== undefined) undone[kind].push(rev);
-  };
-  const forth = (kind: 'element' | 'clone', rev: number): void => {
-    if (undone[kind].pop() !== undefined) done[kind].push(rev);
-  };
+  const done: number[] = [];
+  let undone: number[] = [];
   for (const entry of entries) {
     switch (entry.op) {
       case 'add':
       case 'edit':
       case 'delete':
       case 'fill':
-        done.element.push(entry.rev);
-        undone.element = [];
+        done.push(entry.rev);
+        undone = [];
         break;
       case 'undo':
-        back('element', entry.rev);
+        if (done.pop() !== undefined) undone.push(entry.rev);
         break;
       case 'redo':
-        forth('element', entry.rev);
-        break;
-      case 'clone-edit':
-        done.clone.push(entry.rev);
-        undone.clone = [];
-        break;
-      case 'clone-undo':
-        back('clone', entry.rev);
-        break;
-      case 'clone-redo':
-        forth('clone', entry.rev);
-        break;
-      case 'clone-reset':
-        done.clone = [];
-        undone.clone = [];
+        if (undone.pop() !== undefined) done.push(entry.rev);
         break;
       default:
         break;
     }
   }
-  const top = (stack: number[]): number => stack[stack.length - 1] ?? 0;
-  return {
-    undoable: Math.max(top(done.element), top(done.clone)),
-    redoable: Math.max(top(undone.element), top(undone.clone)),
-  };
+  return { undoable: done[done.length - 1] ?? 0, redoable: undone[undone.length - 1] ?? 0 };
 }
 
 /** What `undoTarget` and `redoTarget` read of the edit journal. */
@@ -311,13 +286,7 @@ useCaseStore.subscribe((state) => {
   }
 });
 
-const NEW_EDITS: ReadonlySet<JournalEntry['op']> = new Set([
-  'add',
-  'edit',
-  'delete',
-  'fill',
-  'clone-edit',
-]);
+const NEW_EDITS: ReadonlySet<JournalEntry['op']> = new Set(['add', 'edit', 'delete', 'fill']);
 useEditJournalStore.subscribe((state, previous) => {
   if (state.revision === previous.revision) return;
   const newest = state.entries[state.entries.length - 1];

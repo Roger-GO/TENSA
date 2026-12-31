@@ -11,7 +11,6 @@ import { TdsInitResultDialog } from '@/components/tds/TdsInitResultDialog';
 import type { TdsInitResultDialogProps } from '@/components/tds/TdsInitResultDialog';
 import { ProblemDetailsError } from '@/api/client';
 import type { TdsInitResult } from '@/api/types';
-import { runLockNotice } from '@/lib/runLock';
 
 function makeResult(overrides: Partial<TdsInitResult> = {}): TdsInitResult {
   return {
@@ -40,17 +39,12 @@ function renderDialog(
       onOpenChange={() => undefined}
       result={result}
       error={error}
-      discardsEdits={false}
-      onResetRun={() => undefined}
-      resetting={false}
-      disturbancesListed={false}
       {...props}
     />,
   );
 }
 
-const CARRIES_ON =
-  'Run TDS carries on from this initialisation: its record starts at the first step, not at 0 s.';
+const STARTS_AFRESH = 'Run TDS initialises afresh and starts at 0 s.';
 
 describe('<TdsInitResultDialog />', () => {
   it('test_ok true with empty lists: verdict, counts, no tables, session note', () => {
@@ -65,9 +59,7 @@ describe('<TdsInitResultDialog />', () => {
     expect(screen.queryByTestId('tds-init-residuals')).not.toBeInTheDocument();
     expect(screen.queryByTestId('tds-init-truncated')).not.toBeInTheDocument();
     const note = screen.getByTestId('tds-init-session-note');
-    expect(note).toHaveTextContent(runLockNotice(false));
-    expect(note).toHaveTextContent(CARRIES_ON);
-    expect(note).not.toHaveTextContent('not converged');
+    expect(note.textContent).toBe(STARTS_AFRESH);
   });
 
   it('test_ok false with clamped and residuals: verdict counts the rows and both tables render', () => {
@@ -125,7 +117,7 @@ describe('<TdsInitResultDialog />', () => {
     ).toEqual(['e GENROU 2', '3.400e-5', 'd(e) = 0']);
     // The run that follows a failed check is reported as not converged.
     expect(screen.getByTestId('tds-init-session-note')).toHaveTextContent(
-      `${CARRIES_ON} Since the check failed, that run is reported as not converged.`,
+      `${STARTS_AFRESH} Since the check failed, that run is reported as not converged.`,
     );
   });
 
@@ -252,7 +244,6 @@ describe('<TdsInitResultDialog />', () => {
     expect(screen.queryByTestId('tds-init-clamped')).not.toBeInTheDocument();
     expect(screen.queryByTestId('tds-init-residuals')).not.toBeInTheDocument();
     expect(screen.queryByTestId('tds-init-session-note')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('tds-init-reset-run')).not.toBeInTheDocument();
   });
 
   it('a failure without a server detail shows its message in place of the verdict', () => {
@@ -261,29 +252,6 @@ describe('<TdsInitResultDialog />', () => {
       'The initialisation could not be checked: socket hang up',
     );
     expect(screen.queryByTestId('tds-init-verdict')).not.toBeInTheDocument();
-  });
-
-  it('the session note says what Reset run loses while it would lose edits', () => {
-    renderDialog(makeResult(), null, { discardsEdits: true });
-    expect(screen.getByTestId('tds-init-session-note')).toHaveTextContent(runLockNotice(true));
-  });
-
-  it('with disturbances listed, the next run reads the case again and initialises afresh', () => {
-    renderDialog(makeResult({ test_ok: false }), null, { disturbancesListed: true });
-    const note = screen.getByTestId('tds-init-session-note');
-    expect(note).toHaveTextContent(
-      'Run TDS reads the case again to add the listed disturbances, so it initialises afresh rather than from this check.',
-    );
-    expect(note).not.toHaveTextContent(CARRIES_ON);
-  });
-
-  it('Reset run beside the note closes the dialog and resets', async () => {
-    const onResetRun = vi.fn();
-    const onOpenChange = vi.fn();
-    renderDialog(makeResult(), null, { onResetRun, onOpenChange });
-    await userEvent.click(screen.getByTestId('tds-init-reset-run'));
-    expect(onOpenChange).toHaveBeenCalledWith(false);
-    expect(onResetRun).toHaveBeenCalledTimes(1);
   });
 
   it('Close and Escape close the dialog; the focus starts inside it', async () => {

@@ -7,16 +7,14 @@ import { deviceLabel } from '@/lib/controllers';
 import { midSentence } from '@/lib/midSentence';
 import { findTopologyEntry } from '@/lib/topology';
 import { useCurrentTopology } from '@/api/queries';
-import { usePflowStore } from '@/store/pflow';
 import { DeleteElementButton } from '@/components/elements/DeleteElementButton';
 import { draftCaseKey, useDrafts } from '@/store/drafts';
 import { useSldStore } from '@/store/sld';
 import { cn } from '@/lib/cn';
-import { RUN_LOCK } from '@/lib/runLock';
+import { useRunUnderWay } from '@/lib/runUnderWay';
 import { PropertiesAccordion } from './PropertiesAccordion';
 import { PlotsAccordion } from './PlotsAccordion';
 import { DisturbancesAccordion } from './DisturbancesAccordion';
-import { EditModeToggle } from './EditModeToggle';
 import { DraftInspector } from './DraftInspector';
 
 /**
@@ -44,14 +42,10 @@ import { DraftInspector } from './DraftInspector';
  * draft is filled in and added to the system by (``DraftInspector``).
  *
  * Header: small element-kind glyph + ``<Kind> <name>`` (or just
- * ``<Kind> <idx>`` when the topology hasn't resolved a name), the Edit/Run
- * switch, and the button that deletes the element. The delete works while
- * the case is not set up; after a run the button stays, greyed out, and says
- * that the run has to be reset first.
+ * ``<Kind> <idx>`` when the topology hasn't resolved a name), and the button
+ * that deletes the element. While a run is under way the button stays, greyed
+ * out, and says so.
  */
-
-const DELETE_LOCKED_BY_RUN = `${RUN_LOCK} Reset run, in the note below, lets you delete this element.`;
-const DELETE_LOCKED_BY_PF = 'A power flow is running. Wait for it to end.';
 
 const STORAGE_PREFIX = 'tensa:layout-v1:rightInspector:openSections';
 
@@ -286,7 +280,7 @@ export function RightInspector({ className }: RightInspectorProps) {
     writePersistedOpen(kind, filtered);
   };
 
-  const isPflowRunning = usePflowStore((s) => s.isRunning);
+  const runUnderWay = useRunUnderWay();
   const entry = useMemo(() => {
     if (!selectedElement || !topology) return null;
     // Shared lookup disambiguates controllers by (modelClass, idx).
@@ -334,23 +328,12 @@ export function RightInspector({ className }: RightInspectorProps) {
         <p className="text-foreground truncate font-mono text-sm font-semibold">
           {headerName ?? selectedElement.idx}
         </p>
-        {/* Edit/Run mode toggle (Unit 22) — pushed to the header's right edge.
-            Only meaningful for clone-editable controllers, but it mounts for
-            every selection so the mode is always discoverable; the per-param
-            inputs gate themselves on both the mode AND the element kind. */}
-        <EditModeToggle className="ml-auto" />
         {entry !== null ? (
           <DeleteElementButton
             model={entry.kind}
             idx={String(entry.idx)}
             kind={midSentence(headerKindLabel(selectedElement, entry?.group))}
-            disabledReason={
-              topology?.state !== 'pre-setup'
-                ? DELETE_LOCKED_BY_RUN
-                : isPflowRunning
-                  ? DELETE_LOCKED_BY_PF
-                  : undefined
-            }
+            disabledReason={runUnderWay ?? undefined}
           />
         ) : null}
       </header>

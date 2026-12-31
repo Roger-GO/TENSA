@@ -2,15 +2,14 @@
  * RunMenu — TopBar dropdown that starts a routine.
  *
  * An entry that says Run runs: it selects the routine and starts it, by the
- * check and the handler of that routine's own Run button (`runRoutine` in the
- * command registry). One that cannot run yet says why in a notice. The two
+ * check and the handler of that routine's own Run button (`startRoutine`). One that cannot run yet says why in a notice. The two
  * entries that end in an ellipsis (the parameter sweep, the QV curve of a
  * bus) need something picked first and open the place where that is done.
  *
  * Every routine is listed whatever the case holds. The eigenvalue analysis,
- * which needs a converged power flow of a case with dynamic-model data, is
- * greyed out until it has one, with the reason under its name: left out of
- * the menu, as it was, it read as a feature the app does not have.
+ * which needs a case with dynamic-model data, is greyed out for one with none,
+ * with the reason under its name: left out of the menu, it would read as a
+ * feature the app does not have.
  *
  * Unit 9 of the v2.0 polish plan refactored this file to derive its
  * items from the shared command registry (`useMenuCommands()`).
@@ -29,7 +28,8 @@
  *
  * Under the routines, Run history opens the History drawer on its runs. The
  * top bar's own History button is in the More menu on all but the widest
- * windows, and the Run menu is where someone looks for a run they made.
+ * windows, and the Run menu is where someone looks for a run they made. Clear
+ * run from view, beside it, is there while a finished run is on the plot.
  */
 import { useEffect, useState } from 'react';
 import { TopBarMenu, TopBarMenuItem, TopBarMenuLabel, TopBarMenuSeparator } from './TopBarMenu';
@@ -65,7 +65,10 @@ const TESTID_SUFFIX_BY_ID: Record<string, string> = {
 export function RunMenu() {
   const commands = useMenuCommands();
   // Abort run (Esc) is a run command but not a routine to pick.
-  const runCommands = commands.filter((c) => c.group === 'run' && c.id !== 'run.abort');
+  const runCommands = commands.filter(
+    (c) => c.group === 'run' && c.id !== 'run.abort' && c.id !== 'run.clear',
+  );
+  const clearRun = commands.find((c) => c.id === 'run.clear');
   const activeRoutine = useRunModeStore((s) => s.activeRoutine);
   const history = useRunHistory();
 
@@ -111,6 +114,15 @@ export function RunMenu() {
           );
         })}
         <TopBarMenuSeparator />
+        {clearRun === undefined ? null : (
+          <TopBarMenuItem
+            testId="topbar-menu-run-clear"
+            title={clearRun.description}
+            onClick={clearRun.action}
+          >
+            {clearRun.label}
+          </TopBarMenuItem>
+        )}
         <TopBarMenuItem
           testId="topbar-menu-run-history"
           title={RUN_HISTORY_HINT}

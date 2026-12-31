@@ -43,12 +43,6 @@ const KIND_LABELS: Partial<Record<JobKind, string>> = {
   'profile-upload': 'Upload profile',
   'profile-add': 'Add profile',
   'profile-delete': 'Delete profile',
-  'clone-init': 'Start parameter edits',
-  'clone-edit': 'Edit parameter',
-  'clone-undo': 'Undo parameter edit',
-  'clone-redo': 'Redo parameter edit',
-  'clone-save-as': 'Save parameter edits as case',
-  'clone-reset': 'Discard parameter edits',
 };
 
 export function kindLabel(kind: JobKind): string {

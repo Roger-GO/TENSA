@@ -112,7 +112,7 @@ describe('RunLegendChip', () => {
     expect(screen.queryByTestId('run-legend-active-earlier')).toBeNull();
   });
 
-  it('drops the mark once the run is released, as by Reset run', () => {
+  it('drops the mark once the run is taken off the plot, as by Clear run from view', () => {
     seedRun('r1');
     render(<RunLegendChip runId="r1" />);
     expect(screen.getByTestId('run-legend-active-r1')).toBeInTheDocument();
@@ -126,7 +126,7 @@ describe('RunLegendChip', () => {
     render(<RunLegendChip runId="r1" />);
     const name = screen.getByTestId('run-legend-name-r1');
     expect(name).toHaveAttribute('title', expect.stringContaining('Click to pin this run'));
-    expect(name).toHaveAttribute('title', expect.stringContaining('after Reset run'));
+    expect(name).toHaveAttribute('title', expect.stringContaining('beside the next run'));
 
     await user.click(name);
 

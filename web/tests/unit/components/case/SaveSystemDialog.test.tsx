@@ -124,7 +124,6 @@ beforeEach(() => {
     dragOverrides: {},
     diagramLayout: null,
     pendingDependents: [],
-    cloneInitialized: false,
     savedCopy: null,
   });
 });
@@ -959,22 +958,9 @@ describe('<SaveSystemDialog /> why Save asked for a name', () => {
     );
   });
 
-  it('says the parameter edits live in a copy when a clone exists', async () => {
-    useCaseStore.setState({
-      selection: { primaryPath: parseWorkspacePath('kundur_full.xlsx'), addfiles: [] },
-      cloneInitialized: true,
-    });
-    render(withQueryClient(<Owner />));
-    await userEvent.click(screen.getByTestId('save-system-button'));
-    expect(screen.getByTestId('save-system-why-new-file')).toHaveTextContent(
-      /Save parameter edits as case/,
-    );
-  });
-
   it('says nothing for a case Save can write back, which the user chose to save as anew', async () => {
     useCaseStore.setState({
       selection: { primaryPath: parseWorkspacePath('kundur_full.xlsx'), addfiles: [] },
-      cloneInitialized: false,
     });
     render(withQueryClient(<Owner />));
     await userEvent.click(screen.getByTestId('save-system-button'));
@@ -984,7 +970,6 @@ describe('<SaveSystemDialog /> why Save asked for a name', () => {
   it('says nothing for a system built here, which has no file for Save to write', async () => {
     useCaseStore.setState({
       selection: { primaryPath: null, addfiles: [], blank: true },
-      cloneInitialized: false,
     });
     render(withQueryClient(<Owner />));
     await userEvent.click(screen.getByTestId('save-system-button'));

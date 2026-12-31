@@ -281,18 +281,10 @@ describe('<Sweep />', () => {
     expect(sweepCalls(fetchSpy)).toHaveLength(0);
   });
 
-  it('disables Run sweep with the readiness reason of the eigenvalue routine without a power flow', () => {
-    render(withQueryClient(<Sweep />));
-    expect(screen.getByTestId('analyze-run-eig-sweep')).toBeDisabled();
-    expect(screen.getByTestId('analyze-run-eig-sweep-hint')).toHaveTextContent(
-      'Run the power flow first; EIG requires a converged operating point.',
-    );
-  });
-
-  it('enables Run sweep once a power flow has converged', () => {
-    usePflowStore.getState().setLastRun(FAKE_PFLOW_RESULT);
+  it('enables Run sweep with no power flow before it, which each point solves', () => {
     render(withQueryClient(<Sweep />));
     expect(screen.getByTestId('analyze-run-eig-sweep')).toBeEnabled();
+    expect(screen.queryByTestId('analyze-run-eig-sweep-hint')).not.toBeInTheDocument();
   });
 
   it('lists every model of the topology, then the devices and the alterable params of the one picked', async () => {

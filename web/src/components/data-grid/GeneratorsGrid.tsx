@@ -65,7 +65,7 @@ const Q_LIMIT_TITLE =
   'The reactive power limit the case sets. Power flow does not enforce it unless Enforce generator Q limits is ticked in the PF options, so Q can lie past it. A dash for a generator that is switched off, and until power flow has run.';
 
 const SET_POINT_TITLE =
-  'Set-point the case gives, in per unit on the system base (a static generator only). Type a value to change it before a run; power flow solves the output beside it.';
+  'Set-point the case gives, in per unit on the system base (a static generator only). Type a value to change it; power flow solves the output beside it.';
 
 /**
  * What a study that chooses the generation reads of a unit. A power flow uses none of it,

@@ -45,7 +45,7 @@
  *
  * A right-click on the diagram is where a first-time user looks for a way to add
  * to it, and the Component library is at the foot of the sidebar, below the fold
- * of a short window. While nothing can be added (a run has locked the system),
+ * of a short window. While nothing can be added (a run is under way),
  * the item is greyed out and says why.
  *
  * `SldCanvas` finds out what was right-clicked from React Flow's

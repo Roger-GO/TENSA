@@ -12,10 +12,7 @@
  * have different parameters and cannot share columns.
  *
  * The values are the case's own and can be changed in the table, like those of the
- * static tables, by the same route and with the same locks (see
- * ``useGridEditing``). A machine can be changed before a run only. An exciter or a
- * governor can also be changed after one with Edit mode on, which writes it to a copy
- * of the case file: the switch is in the bar.
+ * static tables, by the same route (``useGridEditing``).
  *
  * ANDES holds a GENROU's inertia as ``M`` (= 2H), and engineers think in ``H``, so
  * a GENROU has both columns: ``H`` is ``M`` over two, and typing one sets ``M``. A
@@ -36,7 +33,6 @@ import { finiteOrNull, isFiniteNumber } from '@/lib/finite';
 import { subKindForControllerClass } from '@/lib/controllers';
 import { groupOf, isMachine } from '@/lib/modelGroups';
 import { isUndrawnGroup } from '@/lib/topology';
-import { useEngineLacks } from '@/lib/useEngineLacks';
 import { useCaseStore } from '@/store/case';
 import { useSldStore } from '@/store/sld';
 
@@ -148,12 +144,11 @@ function settleInertia(
   );
 }
 
-const MACHINE_TARGET: GridEditTarget<ModelRow> = {
+const EDIT_TARGET: GridEditTarget<ModelRow> = {
   model: (r) => r.kind,
   idx: (r) => r.idx,
   settle: settleInertia,
 };
-const CONTROLLER_TARGET: GridEditTarget<ModelRow> = { ...MACHINE_TARGET, controllers: true };
 
 /**
  * A parameter the schema lists that the model has no attribute of: its value comes
@@ -289,13 +284,7 @@ export function ModelParamsGrid({ family, className }: ModelParamsGridProps) {
     [kind, schemaMetas, rows],
   );
 
-  // A device the diagram does not draw is changed like a bus: before a run, or
-  // after Reset run, and so is a model the engine has none of. Edit mode's copy
-  // of the case is for the controllers the engine runs.
-  const engineLacks = useEngineLacks();
-  const controllers =
-    spec.controllers && rows[0]?.undrawn !== true && !(kind !== null && engineLacks(kind));
-  const editing = useGridEditing(controllers ? CONTROLLER_TARGET : MACHINE_TARGET);
+  const editing = useGridEditing(EDIT_TARGET);
 
   const onRowClick = (id: string) => {
     const row = rows.find((r) => r.rowId === id);

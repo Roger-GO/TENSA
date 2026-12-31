@@ -45,6 +45,7 @@ import {
 import { parseSessionId } from '@/api/types';
 import { useSessionStore } from '@/store/session';
 import { useCaseStore } from '@/store/case';
+import { useDisturbanceStore } from '@/store/disturbance';
 import { useRecentCasesStore } from '@/store/recentCases';
 import { usePflowHistoryStore } from '@/store/pflowHistory';
 import { usePflowOptionsStore } from '@/store/pflowOptions';
@@ -360,7 +361,10 @@ describe('queries hooks', () => {
       has_tds: false,
     };
     const bodies = (): unknown[] =>
-      fetchSpy.mock.calls.map((c) => JSON.parse(String((c[1] as RequestInit).body)));
+      fetchSpy.mock.calls
+        // The disturbances the snapshot brought are read after a restore.
+        .filter((c) => !String(c[0]).endsWith('/disturbances'))
+        .map((c) => JSON.parse(String((c[1] as RequestInit).body)));
 
     // A fresh Response per call: a body can be read only once.
     fetchSpy.mockImplementation(() =>
@@ -1402,6 +1406,7 @@ describe('queries hooks', () => {
 
     function open() {
       useSessionStore.setState({ sessionId: session });
+      useDisturbanceStore.setState({ leftovers: false });
       useCaseStore.setState({
         selection: { primaryPath: 'ieee14.xlsx' as WorkspacePath, addfiles: [] },
       });
