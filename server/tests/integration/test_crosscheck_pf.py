@@ -1157,60 +1157,45 @@ def _branch_row(
     return [f, t, 0.01, 0.1, 0.0, 0.0, 0.0, 0.0, tap, shift, status, -360.0, 360.0]
 
 
-def test_andes_reads_a_branch_with_a_ratio_of_0_without_its_phase_shift(script: ModuleType) -> None:
-    """MATPOWER reads a ratio of 0 as 1 and applies the shift; ANDES's reader calls such a branch
-    a plain line and drops the shift. A branch with a ratio, or with a ratio of 1 and a shift, is a
-    transformer for both, and a branch with no shift has nothing to drop."""
-    branch = np.array(
-        [
-            _branch_row(1, 2, 0.0, 0.5),
-            _branch_row(2, 3, 0.0, 0.0),
-            _branch_row(3, 4, 1.02, 0.3),
-            _branch_row(4, 5, 1.0, 0.2),
-            _branch_row(5, 6, 0.0, -1.25, status=0.0),
-        ]
-    )
-    ppc = {"baseMVA": 100.0, "bus": [], "gen": [], "branch": branch}
-    held = script.andes_reads(ppc)
-    assert held["dropped_shifts"] == [[1, 2, 0.5], [5, 6, -1.25]]
-    assert list(held["branch"][:, 9]) == [0.0, 0.0, 0.3, 0.2, 0.0]
-    # Nothing else changes, and the case it was given is left as it was.
-    assert np.array_equal(held["branch"][:, [0, 1, 8, 10]], branch[:, [0, 1, 8, 10]])
-    assert list(branch[:, 9]) == [0.5, 0.0, 0.3, 0.2, -1.25]
-    assert script.andes_reads({**ppc, "branch": branch[1:4]})["dropped_shifts"] == []
-
-
-def test_the_effect_of_the_dropped_shifts_names_the_worst_bus_of_each_kind(
+def test_solve_of_a_matpower_file_keeps_the_shift_of_a_branch_with_a_ratio_of_0(
     script: ModuleType,
 ) -> None:
-    held = {"bus_voltage": {"1": 1.0, "2": 1.0}, "bus_angle": {"1": 0.0, "2": 5.0}}
-    kept = {"bus_voltage": {"1": 1.0002, "2": 0.9999}, "bus_angle": {"1": 0.1, "2": 5.4}}
-    effect = script._shift_effect(held, kept)  # noqa: SLF001
-    assert effect == {
-        "bus_voltage_pu": pytest.approx(2e-4),
-        "bus_voltage_bus": "1",
-        "bus_angle_deg": pytest.approx(0.4),
-        "bus_angle_bus": "2",
-    }
-    # The reference says which shifts it left out and how far the solution with them is.
-    result = {
-        "pandapower": "3.5.6",
-        "bus_voltage": held["bus_voltage"],
-        "bus_angle": held["bus_angle"],
-        "loss_mw": 1.0,
-        "slack_p_mw": 2.0,
-        "dropped_shifts": [[1, 2, 0.4]],
-        "shift_effect": effect,
-    }
-    checks = script._reference_checks(result, "case.m")  # noqa: SLF001
-    assert all("phase shift of 1 branches that have a ratio of 0 left out" in c["reference"] for c in checks)
-    assert all(
-        "differs from this one by at most 0.0002 pu in a bus voltage and 0.4 degrees in a bus angle"
-        in c["reference"]
-        for c in checks
+    """MATPOWER reads a ratio of 0 as 1 and applies the shift, and so does the network ``solve``
+    builds: the angle across such a branch moves by the shift."""
+    pytest.importorskip("pandapower")
+    bus = np.array(
+        [
+            [1, 3, 0, 0, 0, 0, 1, 1.0, 0, 110, 1, 1.1, 0.9],
+            [2, 1, 10, 0, 0, 0, 1, 1.0, 0, 110, 1, 1.1, 0.9],
+        ],
+        dtype=float,
     )
-    plain = script._reference_checks({**result, "dropped_shifts": []}, "case.m")  # noqa: SLF001
-    assert not any("phase shift" in c["reference"] for c in plain)
+    gen = np.array([[1, 0, 0, 100, -100, 1.0, 100, 1, 100, 0]], dtype=float)
+    angles = []
+    for shift in (0.0, 0.5):
+        ppc = {
+            "baseMVA": 100.0,
+            "bus": bus,
+            "gen": gen,
+            "branch": np.array([_branch_row(1, 2, 0.0, shift)]),
+        }
+        angles.append(script.solve_ppc(ppc)["bus_angle"]["2"])
+    assert angles[0] - angles[1] == pytest.approx(0.5, abs=1e-6)
+
+
+@pytest.mark.parametrize("name", ["case89pegase.m", "case1354pegase.m"])
+def test_the_dump_of_a_matpower_file_holds_the_shifts_tensa_applies(
+    script: ModuleType, name: str
+) -> None:
+    """``dump`` reads a ``.m`` file through TENSA's reader, so its network has every ratio and
+    phase shift of the file, a ratio of 0 being 1."""
+    system = script._tensa_system(_bundled(name))  # noqa: SLF001
+    system.setup()
+    held = script.dump_network(system)["branch"]
+    expected = sorted(
+        (round(row[8] or 1.0, 9), round(row[9], 6)) for row in _branch_rows(name)
+    )
+    assert sorted((round(row[8], 9), round(row[9], 6)) for row in held) == expected
 
 
 def _branch_rows(name: str) -> list[list[float]]:
@@ -1232,10 +1217,10 @@ def _branch_rows(name: str) -> list[list[float]]:
 def test_andes_drops_the_shifts_the_pegase_files_give_branches_with_a_ratio_of_0(
     name: str, shifts: list[float]
 ) -> None:
-    """The reason the references of the PEGASE cases leave six or fewer shifts out (the entries
-    say so): ANDES 2.0.0 holds a branch of the file with a ratio of 0 and a shift as a line with no
-    shift. If a later ANDES applies them, this fails, and the references and the caveats are
-    to be rewritten."""
+    """Why ``dump`` does not use ANDES's reader for a ``.m`` file, and TENSA puts the shifts back
+    when it opens one: ANDES 2.0.0 holds a branch of the file with a ratio of 0 and a shift as a
+    line with no shift. If a later ANDES applies them, this fails, and TENSA's reading
+    (``engines/open_file.py``) is to be looked at."""
     import andes
 
     rows = _branch_rows(name)
@@ -1309,14 +1294,15 @@ def test_the_stored_checks_of_the_pegase_89_and_activsg_2000_files_that_ship_are
 
 def _stored_mismatch(script: ModuleType, name: str) -> tuple[np.ndarray, dict[str, Any], Any]:
     """What the equations of the file's network leave unaccounted for, at each bus, in the state the
-    file stores (MW), with the network ANDES holds and the system."""
+    file stores (MW), with the network TENSA solves and the system."""
     import andes
 
     path = str(_bundled(name))
     stored = script.stored_solution(
         andes.load(path, setup=False, no_output=True, default_config=True)
     )
-    system = andes.load(path, setup=True, no_output=True, default_config=True)
+    system = script._tensa_system(_bundled(name))  # noqa: SLF001
+    system.setup()
     network = script.dump_network(system)
     for i, idx in enumerate(network["bus_idx"]):
         system.Bus.v.v[i] = stored["bus_voltage"][str(idx)]

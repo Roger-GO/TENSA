@@ -21,7 +21,8 @@ matpowercaseframes``; ``verify-env\\Scripts`` on Windows), and ANDES lives in TE
 work is in two steps that meet at a file:
 
 ``dump``   (TENSA's environment, needs ANDES) loads a case and writes the network ANDES holds
-           as a MATPOWER case in JSON: ``baseMVA``, ``bus``, ``gen`` and ``branch`` as rows of
+           for it (a ``.m`` or ``.raw`` file as TENSA opens it, which is what TENSA solves) as a
+           MATPOWER case in JSON: ``baseMVA``, ``bus``, ``gen`` and ``branch`` as rows of
            MATPOWER's columns, in the order of ``MATPOWER_BUS``, ``MATPOWER_GEN`` and
            ``MATPOWER_BRANCH`` below. ANDES values are read after ``setup``, per unit on the
            system base, the way its own power flow uses them. A model the power flow solves
@@ -145,12 +146,10 @@ Where the pandapower network differs from what ANDES solves:
 - The conductance a line shares and the conductance and susceptance ANDES holds at one end of a
   line go in as shunts on the end buses (divided by the tap squared on the from side), which
   is what the ANDES line equations say; the susceptance a line shares is the branch's own.
-- A MATPOWER branch with a ratio of 0 and a phase shift: MATPOWER takes the ratio as 1 and
-  applies the shift, ANDES 2.0.0's reader (``andes/io/matpower.py``) calls a branch a
-  transformer only when its ratio is not 0 (or is 1 with a shift) and drops the shift of any
-  other. ``solve`` of a ``.m`` file leaves those shifts out too, so that the reference is the
-  solution of the network ANDES holds, says which it left out, and gives how far the solution
-  with them is (``shift_effect``). The dump holds what ANDES holds, so it needs no such step.
+- A MATPOWER branch with a ratio of 0 and a phase shift is a transformer at ratio 1 with that
+  shift, as MATPOWER defines it. TENSA opens the file that way and ``solve`` of a ``.m`` file
+  keeps the shift. ANDES 2.0.0's own reader (``andes/io/matpower.py``) would drop it, so
+  ``dump`` reads a ``.m`` or ``.raw`` file through TENSA's reader and not through ANDES's.
 """
 
 # What the dump can be sure of: the models the power flow solves that it translates.
@@ -424,11 +423,29 @@ def _find_case(target: str) -> tuple[Path, str | None]:
     return cases / prov.path, example.id
 
 
+def _tensa_system(path: Path) -> Any:
+    """The ANDES ``System`` TENSA builds for a ``.m`` or ``.raw`` file, before ``setup``.
+
+    TENSA reads from such a file what ANDES's own reader leaves out or reads otherwise (the
+    phase shift of a branch whose ratio is 0, the ratio of a second winding), so the network it
+    solves is this one and not the one ``andes.load`` gives.
+    """
+    sys.path.insert(0, str(SERVER_SRC))
+    from tensa.engines.andes.build import build_system
+    from tensa.engines.open_file import read_case_file
+
+    held = read_case_file(path).held
+    return build_system(held.document, held.handles, str(path.parent)).system
+
+
 def cmd_dump(args: argparse.Namespace) -> int:
     import andes
 
     path, _ = _find_case(args.target)
-    system = andes.load(str(path), setup=False, no_output=True, default_config=True)
+    if path.suffix.lower() in (".m", ".raw"):
+        system = _tensa_system(path)
+    else:
+        system = andes.load(str(path), setup=False, no_output=True, default_config=True)
     system.setup()
     network = dump_network(system)
     network["source"] = path.name
@@ -552,15 +569,14 @@ STORED_BASES: dict[str, StoredBasis] = {
     # of the 89 buses: voltages to 1.6e-6 pu and angles to 0.002 degrees of pandapower's, and the
     # slack's power to 0.3 MW. At the three buses that hold a negative load behind a branch of one
     # bus (8581, 7526 and 2154, which are also the ends of the file's three phase shifters) the
-    # stored angle is 24.5, 10.2 and 8.8 degrees from the solution of the network as ANDES reads it
-    # (24.96, 10.41 and 8.93 from the one with the shifts) and the power left over at their
-    # neighbours is up to 3,000 MW, so their angles are left out of the check (the voltages there
+    # stored angle is 24.96, 10.41 and 8.93 degrees from the solution and the power left over at
+    # their neighbours is up to 3,000 MW, so their angles are left out of the check (the voltages there
     # agree to 1.4e-6 pu). The cause was not found.
     "pegase89": StoredBasis(
         origin=(
             "the voltages and angles of RTE's snapshot that the PEGASE 89-bus data was made from, "
             "as this file carries them to six decimals; a solution of the file's equations "
-            "except at the three buses 8581, 7526 and 2154, where the stored angle is 8.8 to 24.5 "
+            "except at the three buses 8581, 7526 and 2154, where the stored angle is 8.9 to 25 "
             "degrees from it (cause not found), so the angles of those three are left out"
         ),
         voltage=1e-5,
@@ -887,23 +903,6 @@ def _ppc_from_matpower_file(path: Path) -> dict[str, Any]:
         "gen": frames.gen.to_numpy(dtype=float),
         "branch": frames.branch.to_numpy(dtype=float),
     }
-
-
-def andes_reads(ppc: dict[str, Any]) -> dict[str, Any]:
-    """The case as ANDES's MATPOWER reader holds it (see ``MODELLING``): the phase shift of a
-    branch whose ratio is 0 is dropped, and ``dropped_shifts`` lists ``[from, to, degrees]``
-    of each one.
-
-    A branch with a ratio of 0 is the plain line of the format (MATPOWER reads the ratio as 1),
-    and a phase shifter that does not say its ratio is how RTE's PEGASE data gives one.
-    """
-    import numpy as np
-
-    branch = np.array(ppc["branch"], dtype=float)
-    dropping = (branch[:, 8] == 0.0) & (branch[:, 9] != 0.0)
-    dropped = [[int(r[0]), int(r[1]), float(r[9])] for r in branch[dropping]]
-    branch[dropping, 9] = 0.0
-    return {**ppc, "branch": branch, "dropped_shifts": dropped}
 
 
 def _raw_fields(line: str) -> list[str]:
@@ -1371,19 +1370,9 @@ def solve_ppc(
 
 def _reference_checks(result: dict[str, Any], source: str) -> list[dict[str, Any]]:
     """The checks of a reference file that a pandapower solution gives."""
-    held = ""
-    if result.get("dropped_shifts"):
-        effect = result["shift_effect"]
-        held = (
-            f", with the phase shift of {len(result['dropped_shifts'])} branches that have a "
-            "ratio of 0 left out, as ANDES's MATPOWER reader holds them (MATPOWER applies "
-            f"them, and the solution with them differs from this one by at most "
-            f"{effect['bus_voltage_pu']:.2g} pu in a bus voltage and "
-            f"{effect['bus_angle_deg']:.2g} degrees in a bus angle)"
-        )
     why = (
         f"pandapower {result['pandapower']}, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive "
-        f"limits not enforced) on {source}{held}; written by scripts/crosscheck_pf.py"
+        f"limits not enforced) on {source}; written by scripts/crosscheck_pf.py"
     )
     common = {
         "kind": "independent-solver",
@@ -1471,28 +1460,12 @@ def format_json(value: Any, indent: int = 0) -> str:
     return json.dumps(value)
 
 
-def _shift_effect(held: dict[str, Any], kept: dict[str, Any]) -> dict[str, Any]:
-    """How far the solution with the phase shifts kept is from the one without them: the
-    largest difference of a bus voltage (pu) and of a bus angle (degrees), and the bus of each."""
-    volts = {b: abs(held["bus_voltage"][b] - v) for b, v in kept["bus_voltage"].items()}
-    angles = {b: abs(held["bus_angle"][b] - a) for b, a in kept["bus_angle"].items()}
-    v_bus = max(volts, key=lambda b: volts[b])
-    a_bus = max(angles, key=lambda b: angles[b])
-    return {
-        "bus_voltage_pu": round(volts[v_bus], 9),
-        "bus_voltage_bus": v_bus,
-        "bus_angle_deg": round(angles[a_bus], 7),
-        "bus_angle_bus": a_bus,
-    }
-
-
 def cmd_solve(args: argparse.Namespace) -> int:
     source = Path(args.network)
     bus_idx = None
     suffix = source.suffix.lower()
     if suffix == ".m":
-        file_ppc = _ppc_from_matpower_file(source)
-        ppc = andes_reads(file_ppc)
+        ppc = _ppc_from_matpower_file(source)
         f_hz = 60.0
     elif suffix == ".raw":
         ppc = _ppc_from_raw_file(source)
@@ -1503,9 +1476,6 @@ def cmd_solve(args: argparse.Namespace) -> int:
         f_hz = float(network.get("f_hz", 60.0))
         bus_idx = network["bus_idx"]
     result = solve_ppc(ppc, f_hz, bus_idx)
-    if ppc.get("dropped_shifts"):
-        result["dropped_shifts"] = ppc["dropped_shifts"]
-        result["shift_effect"] = _shift_effect(result, solve_ppc(file_ppc, f_hz, bus_idx))
     if args.write:
         if not args.example:
             raise CrosscheckError("--write needs --example ID, the case the reference belongs to")

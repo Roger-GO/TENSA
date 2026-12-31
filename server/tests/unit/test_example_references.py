@@ -911,26 +911,19 @@ def _stored_bus_state(name: str) -> dict[str, tuple[float, float]]:
 
 
 
-def test_the_pegase_references_are_the_solution_of_the_network_as_andes_reads_it() -> None:
-    """The files give three and six branches a phase shift and a ratio of 0, which ANDES's reader
-    drops, so the solver's checks say they leave them out and by how much the solution with them
-    differs (the entries quote the same numbers)."""
-    for example_id, branches, volts, degrees in (
-        ("pegase89", 3, "0 pu", "0.43 degrees"),
-        ("pegase1354", 6, "6e-05 pu", "0.087 degrees"),
-    ):
+def test_the_pegase_references_are_the_solution_of_the_network_with_its_phase_shifts() -> None:
+    """The files give three and six branches a phase shift and a ratio of 0, which MATPOWER takes
+    as 1 and TENSA opens as phase shifters, so the solver's checks leave nothing of the file out."""
+    for example_id, branches in (("pegase89", 3), ("pegase1354", 6)):
         reference = load_reference(example_id)
         assert reference is not None
         solver = [c for c in reference.checks if c.kind == "independent-solver"]
         assert len(solver) == 4
         for check in solver:
-            assert f"phase shift of {branches} branches that have a ratio of 0 left out" in check.reference
-            assert f"by at most {volts} in a bus voltage and {degrees} in a bus angle" in check.reference
             assert "read by matpowercaseframes" in check.reference
-    # A file with no such branch says nothing of the kind.
-    plain = load_reference("activsg2000")
-    assert plain is not None
-    assert not any("phase shift" in c.reference for c in plain.checks)
+            assert "left out" not in check.reference
+        text = " ".join(_caveats(example_id))
+        assert f"with the {({3: 'three', 6: 'six'})[branches]} shifts" in text
 
 
 def test_the_pegase_89_stored_state_is_held_to_the_buses_that_are_a_solution() -> None:
@@ -959,14 +952,12 @@ def test_the_pegase_89_stored_state_is_held_to_the_buses_that_are_a_solution() -
     # The three leaves: the stored angle is far off the solution's, and the voltage is not.
     stored = _stored_bus_state("case89pegase.m")
     gaps = {k: abs(stored[k][1] - solved_a[k]) for k in ("8581", "7526", "2154")}
-    assert gaps["8581"] == pytest.approx(24.535, abs=5e-3)
-    assert gaps["7526"] == pytest.approx(10.231, abs=5e-3)
-    assert gaps["2154"] == pytest.approx(8.776, abs=5e-3)
-    # With the three phase shifts applied, as MATPOWER defines the network, each gap is the shift larger.
-    assert gaps["8581"] + 0.428 == pytest.approx(24.96, abs=5e-3)
+    assert gaps["8581"] == pytest.approx(24.963, abs=5e-3)
+    assert gaps["7526"] == pytest.approx(10.410, abs=5e-3)
+    assert gaps["2154"] == pytest.approx(8.929, abs=5e-3)
     assert all(abs(stored[k][0] - solved_v[k]) < 2e-6 for k in gaps)
     text = " ".join(_caveats("pegase89"))
-    assert "24.5, 10.2 and 8.8 degrees" in text and "24.96, 10.41 and 8.93" in text
+    assert "24.96, 10.41 and 8.93 degrees" in text
 
 
 def test_the_pegase_1354_stored_state_is_not_a_solution_and_no_check_rests_on_it() -> None:
@@ -979,10 +970,10 @@ def test_the_pegase_1354_stored_state_is_not_a_solution_and_no_check_rests_on_it
     stored = _stored_bus_state("case1354pegase.m")
     dv = {k: abs(stored[k][0] - solved_v[k]) for k in stored}
     da = {k: abs(stored[k][1] - solved_a[k]) for k in stored}
-    assert sum(1 for gap in dv.values() if gap > 1e-4) == 117
-    assert sum(1 for gap in da.values() if gap > 0.1) == 561
+    assert sum(1 for gap in dv.values() if gap > 1e-4) == 118
+    assert sum(1 for gap in da.values() if gap > 0.1) == 615
     assert max(dv.values()) == pytest.approx(0.004, abs=5e-4)
-    assert max(da.values()) == pytest.approx(5.5, abs=0.05)
+    assert max(da.values()) == pytest.approx(5.6, abs=0.05)
     text = (example_catalog.bundled_cases_dir() / "case1354pegase.m").read_text(encoding="utf-8")
     gens = matpower_rows(text, "gen")
     slack_stored = next(row[1] for row in gens if row[0] == 4231.0)
@@ -990,8 +981,8 @@ def test_the_pegase_1354_stored_state_is_not_a_solution_and_no_check_rests_on_it
     assert slack_stored == pytest.approx(2641.24)
     assert float(slack_stored) - float(slack_solved) == pytest.approx(30.0, abs=0.5)  # type: ignore[arg-type]
     text = " ".join(_caveats("pegase1354"))
-    assert "117 stored voltages are more than 1e-4 pu" in text and "21 buses" in text
-    assert "561 stored angles are more than 0.1 degrees" in text
+    assert "118 stored voltages are more than 1e-4 pu" in text and "21 buses" in text
+    assert "615 stored angles are more than 0.1 degrees" in text
 
 
 def test_the_activsg_2000_stored_state_is_held_to_the_gaps_it_has_and_the_entry_says_so() -> None:
