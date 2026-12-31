@@ -712,10 +712,10 @@ def _handle_go_through(wrapper: Wrapper, args: dict[str, Any]) -> Any:
 
 
 def _handle_list_disturbances(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    """The disturbances of the next run: ``specs`` as the disturbance route was given them, and
-    ``neutral``, all of them as disturbances of a study document."""
+    """The disturbances of the next run: ``specs`` each as it was given, and ``neutral``, all of
+    them as disturbances of a study document."""
     return {
-        "specs": [spec.model_dump() for spec in wrapper.list_disturbances()],
+        "specs": wrapper.disturbances_as_given(),
         "neutral": wrapper.told(),
     }
 

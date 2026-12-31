@@ -1,8 +1,8 @@
 """Disturbance management endpoints.
 
-- ``POST /sessions/{id}/disturbances`` accepts a list of FaultSpec /
-  ToggleSpec / AlterSpec, which act in the next run. After a run the ones
-  sent before are still there, so what the next run has is what the list says.
+- ``POST /sessions/{id}/disturbances`` accepts a list of disturbances, which act
+  in the next run. After a run the ones sent before are still there, so what the
+  next run has is what the list says.
 - ``DELETE /sessions/{id}/disturbances`` takes all of them off.
 - ``GET /sessions/{id}/disturbances`` lists the ones taken since the case was
   loaded, reloaded or cleared of them, as they were sent and in neutral form.
@@ -26,7 +26,7 @@ from tensa.api.schemas import (
     DisturbanceAck,
     ProblemDetails,
 )
-from tensa.core.disturbance import AlterSpec, FaultSpec, ToggleSpec
+from tensa.api.schemas.disturbances import GivenDisturbance, worker_form
 from tensa.core.session import (
     SessionExpiredError,
     SessionManager,
@@ -45,12 +45,10 @@ class ListDisturbancesResponse(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    disturbances: list[FaultSpec | ToggleSpec | AlterSpec] = Field(
+    disturbances: list[GivenDisturbance] = Field(
         ...,
         description=(
-            "Currently-recorded disturbance specs. Same shape as the "
-            "``POST /sessions/{id}/disturbances`` request body's "
-            "``disturbances`` field."
+            "The disturbances in the order they were added, each as it was sent."
         ),
     )
     neutral: list[dict[str, Any]] = Field(
@@ -110,10 +108,11 @@ async def add_disturbances(
             request_summary=body.model_dump(),
         ) as job_id:
             for spec in body.disturbances:
+                given = worker_form(spec)
                 idx = await mgr.invoke(
                     session_id,
                     "add_disturbance",
-                    {"spec": spec.model_dump()},
+                    given if "neutral" in given else {"spec": given},
                 )
                 accepted.append(DisturbanceAck(kind=spec.kind, idx=idx))
     except SessionExpiredError as exc:
@@ -124,21 +123,6 @@ async def add_disturbances(
     except WorkerError as exc:
         raise map_worker_error(exc) from exc
     return AddDisturbancesResponse(accepted=accepted, job_id=job_id)
-
-
-def _spec_from_dict(spec_dict: dict[str, Any]) -> FaultSpec | ToggleSpec | AlterSpec:
-    """Re-build a Pydantic disturbance spec from the worker's dict payload."""
-    kind = spec_dict.get("kind")
-    if kind == "fault":
-        return FaultSpec(**spec_dict)
-    if kind == "toggle":
-        return ToggleSpec(**spec_dict)
-    if kind == "alter":
-        return AlterSpec(**spec_dict)
-    raise HTTPException(
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        detail=f"worker returned a disturbance with unknown kind: {kind!r}",
-    )
 
 
 @router.delete(
@@ -176,7 +160,7 @@ async def clear_disturbances(session_id: str, request: Request) -> Response:
         "x-tensa-parity-deferred": "Recorded disturbances are mirrored in the disturbance-panel Zustand store and rehydrated from snapshot restore; the web client never re-reads them via this GET (read-back endpoint kept for API/agent parity).",
     },
     operation_id="listDisturbances",
-    summary="List the disturbance specs currently recorded on the session.",
+    summary="List the disturbances of the session.",
     response_model=ListDisturbancesResponse,
     responses={
         404: {"model": ProblemDetails, "description": "Session not found or already closed."},
@@ -201,5 +185,4 @@ async def list_disturbances(
     except WorkerError as exc:
         raise map_worker_error(exc) from exc
 
-    specs = [_spec_from_dict(item) for item in payload["specs"]]
-    return ListDisturbancesResponse(disturbances=specs, neutral=payload["neutral"])
+    return ListDisturbancesResponse(disturbances=payload["specs"], neutral=payload["neutral"])

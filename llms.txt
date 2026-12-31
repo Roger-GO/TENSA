@@ -27,7 +27,9 @@ GET /api/version and tensa --version say which version is running.
 GET /engines                               → {"engines": [...]}  (every engine the server knows, available or not, each with
                                              available, unavailable_reason, versions, formats it writes, routines, ops; no session needed)
 2. POST /sessions/{id}/case                {"primary_path": "ieee14_full.xlsx"}  primary_path is RELATIVE to the server's --workspace dir (put a file there with POST /workspace/files; a fresh workspace already holds ieee14_full.xlsx, kundur_full.xlsx, wscc9.xlsx, ieee39_full.xlsx and npcc.xlsx; GET /examples lists more); formats: xlsx raw dyr json m; optional "addfiles": ["...dyr"]
-3. POST /sessions/{id}/disturbances        faults, toggles and alters for the next run; DELETE takes them all off
+3. POST /sessions/{id}/disturbances        what happens in the next run: fault, toggle and alter by model and idx, or the kinds of a
+                                             study by key (bus_fault, branch_trip, branch_close, gen_trip, load_step in MW and MVAr,
+                                             setpoint, set); DELETE takes them all off
 4. POST /sessions/{id}/pflow               → converged flag + bus voltages; or POST /sessions/{id}/tds {"tf": 5.0} for time-domain (batch, synchronous)
                                              pflow also returns, per line, P/Q at both ends, the loss and the loading in % of rate_a (null when unrated),
                                              per generator, its Q limits in MVAr, and a "summary" (generation, load, shunts, losses, slack output)
