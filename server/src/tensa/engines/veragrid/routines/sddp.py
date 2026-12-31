@@ -174,6 +174,11 @@ def _put_horizon(grid: Any, keys: KeyMap, options: dict[str, Any], document: Cas
         load.P_prof = put(float(load.P) * loads[key])
         if options["not_served_usd_mwh"] is not None:
             load.Cost_prof = put(np.full_like(loads[key], float(options["not_served_usd_mwh"])))
+    for load in keys.drawn:
+        flat = np.ones((steps, len(scenarios)))
+        load.P_prof = put(float(load.P) * flat)
+        if options["not_served_usd_mwh"] is not None:
+            load.Cost_prof = put(float(options["not_served_usd_mwh"]) * flat)
     records = {record.key: record for record in document.generators}
     for key, factor in units.items():
         unit = keys.generators[key]
@@ -324,7 +329,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             "end_value_usd_mwh and cyclic both say what energy at the end is worth; give one"
         )
     _exchange, document, _grid, _keys = state.require()
-    grid, keys = state.fresh_grid(for_opf=True)
+    grid, keys = state.fresh_grid(for_opf=True, for_dc=True)
     _check_storage(options["storage"], keys)
     held = options["network"] == "dc"
     method = _METHOD.format(network="DC network" if held else "network without limits")

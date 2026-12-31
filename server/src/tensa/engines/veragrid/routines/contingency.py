@@ -13,7 +13,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     """Take each requested element out of the intact case and list what goes past a limit."""
     _exchange, document, _grid, _keys = state.require()
     outages = read_outages(document, options["outages"])
-    network = Outages(state)
+    network = Outages(state, dc=options["method"] == "dc")
     reader = OutageReader(network.branch_keys, network.flow.bus_keys, document, options)
     answers: dict[str, tuple[dict[str, Any], list[dict[str, Any]]]] = {}
     if options["method"] == "dc":

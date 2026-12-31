@@ -47,9 +47,9 @@ class VeraGridState:
             raise NoCaseLoadedError("no exchange has been loaded in this VeraGrid session")
         return self.exchange, self.document, self.grid, self.keys
 
-    def fresh_grid(self, *, for_opf: bool = False) -> tuple[Any, KeyMap]:
+    def fresh_grid(self, *, for_opf: bool = False, for_dc: bool = False) -> tuple[Any, KeyMap]:
         exchange, _document, _grid, _keys = self.require()
-        grid, keys, notes = build_grid(exchange, for_opf=for_opf)
+        grid, keys, notes = build_grid(exchange, for_opf=for_opf, for_dc=for_dc)
         self.notes = notes
         return grid, keys
 

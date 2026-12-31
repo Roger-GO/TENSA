@@ -96,6 +96,11 @@ class RepeatedPowerFlow:
         self._ratios = np.array(self.network.active_branch_data.tap_module, dtype=float)
         loads, units = self.network.load_data, self.network.generator_data
         self._powers = [np.array(part) for part in (loads.S, loads.I, loads.Y)]
+        # What a shunt draws is among the loads of a DC study and does not follow them.
+        drawn = {id(load) for load in keys.drawn}
+        self._own = np.array(
+            [id(load) not in drawn for load in grid.get_load_like_devices()], dtype=bool
+        )
         self._schedule = np.array(units.p, dtype=float)
         reference = {bus.number for bus in document.buses if bus.type == "ref"}
         self._follows = np.array(
@@ -147,7 +152,8 @@ class RepeatedPowerFlow:
         service with a positive output that is not on a reference bus."""
         self._scaled = (factor, generation_follows)
         loads = self.network.load_data
-        loads.S, loads.I, loads.Y = (part * factor for part in self._powers)
+        each = np.where(self._own, factor, 1.0)
+        loads.S, loads.I, loads.Y = (part * each for part in self._powers)
         scales = np.where(self._follows, factor, 1.0) if generation_follows else 1.0
         self.network.generator_data.p = self._schedule * scales
 
@@ -191,7 +197,7 @@ class RepeatedPowerFlow:
         loads = self.network.load_data
         power, current, admittance = (np.real(part) for part in (loads.S, loads.I, loads.Y))
         at = np.asarray(loads.bus_idx)
-        on = np.asarray(loads.active, dtype=bool) & (at >= 0)
+        on = np.asarray(loads.active, dtype=bool) & (at >= 0) & self._own
         size = np.ones(len(at)) if solved is None else np.abs(solved.voltage)[at]
         taken = np.where(size > 0.0, power + current * size + admittance * size**2, 0.0)
         return float(np.sum(taken[on]))

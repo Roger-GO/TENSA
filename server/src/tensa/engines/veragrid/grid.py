@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 
 from tensa.engines.case_doc import DYNAMICS_NOTE, CaseDocument, validate_case_document
@@ -62,12 +63,17 @@ def _of_the_case(document: CaseDocument, *, steps: bool) -> list[str]:
 
 
 def build_grid(
-    exchange: dict[str, Any], *, for_opf: bool = False, for_file: bool = False
+    exchange: dict[str, Any],
+    *,
+    for_opf: bool = False,
+    for_dc: bool = False,
+    for_file: bool = False,
 ) -> tuple[Any, KeyMap, list[str]]:
     """The VeraGrid grid of the exchange's document, its devices by key, and what to say of it.
 
     One grid serves every study. An optimal power flow (``for_opf``) reads no dynamic models
-    and takes each load as constant. ``for_file`` is the grid of the ``.veragrid`` file, which
+    and takes each load as constant. ``for_dc`` is a study with DC equations alone, whose shunts
+    draw what they do at 1 pu (``draw_at_one_per_unit``). ``for_file`` is the grid of the ``.veragrid`` file, which
     holds more than a study is given (see ``build.py``).
     """
     document = numbered_for_files(validate_case_document(exchange["document"]))
@@ -83,7 +89,44 @@ def build_grid(
     elif not for_file:
         # An optimal power flow takes only the angle from its reference bus.
         drop_empty_references(grid)
+    if for_dc:
+        keys.drawn, _back = draw_at_one_per_unit(grid)
     return grid, keys, list(dict.fromkeys(notes))
+
+
+def draw_at_one_per_unit(grid: Any) -> tuple[list[Any], Callable[[], None]]:
+    """Have everything on the grid draw what it does at 1 pu as constant power, which is what DC
+    equations have for every voltage: the shunts, and the loads that follow the voltage.
+
+    VeraGrid's DC equations take the constant power of the loads and nothing else. What a shunt
+    draws becomes a load at its bus. The answer is those loads, and what puts it all back.
+    """
+    import VeraGridEngine as vg
+
+    names = ("P", "Q", "Ir", "Ii", "G", "B")
+    before = [
+        (load, [float(getattr(load, name)) for name in names]) for load in grid.get_loads()
+    ]
+    shunts = [(shunt, float(shunt.G)) for shunt in grid.get_shunts() if shunt.active and shunt.G]
+    for load, (p, q, i_real, i_reactive, conductance, susceptance) in before:
+        load.P, load.Q = p + i_real + conductance, q - i_reactive - susceptance
+        load.Ir = load.Ii = load.G = load.B = 0.0
+    drawn = []
+    for shunt, mw in shunts:
+        shunt.G = 0.0
+        drawn.append(vg.Load(name=f"what {shunt.name} draws", P=mw))
+        grid.add_load(bus=shunt.bus, api_obj=drawn[-1])
+
+    def back() -> None:
+        for load in drawn:
+            grid.delete_injection_device(load)
+        for load, values in before:
+            for name, value in zip(names, values, strict=True):
+                setattr(load, name, value)
+        for shunt, mw in shunts:
+            shunt.G = mw
+
+    return drawn, back
 
 
 def _loads_at_nominal(keys: KeyMap) -> list[str]:
@@ -164,4 +207,4 @@ def splitting_branches(grid: Any) -> set[int]:
     }
 
 
-__all__ = ["build_grid", "drop_empty_references", "splitting_branches"]
+__all__ = ["build_grid", "draw_at_one_per_unit", "drop_empty_references", "splitting_branches"]

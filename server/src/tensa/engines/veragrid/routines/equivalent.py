@@ -58,8 +58,8 @@ class _Reduction:
 
     def __init__(self, state: Any, options: dict[str, Any]) -> None:
         _exchange, self.document, _grid, _keys = state.require()
-        self.grid, self.keys = state.fresh_grid()
         self.method = str(options["reduction"])
+        self.grid, self.keys = state.fresh_grid(for_dc=self.method not in ("ward", "di_shi"))
         self.notes: list[str] = list(state.notes)
         for key in options["keep"]:
             if key not in self.keys.buses:
@@ -377,7 +377,7 @@ class _Reduction:
             id(device)
             for key, device in [*self.keys.loads.items(), *self.keys.generators.items()]
             if key in self._at_home
-        }
+        } | self._drawn_at_home
         added: dict[str, complex] = {}
         for sign, devices in ((1.0, self.grid.get_loads()), (-1.0, self.grid.get_generators())):
             for device in devices:
@@ -395,6 +395,9 @@ class _Reduction:
             key
             for key, device in [*self.keys.loads.items(), *self.keys.generators.items()]
             if self.key_of[id(device.bus)] in kept
+        }
+        self._drawn_at_home = {
+            id(load) for load in self.keys.drawn if self.key_of[id(load.bus)] in kept
         }
 
     def _correct(self, into: dict[str, complex]) -> None:

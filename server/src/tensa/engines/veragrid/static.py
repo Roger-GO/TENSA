@@ -23,7 +23,7 @@ from tensa.engines.matrix_answer import (
 from tensa.engines.reactive_split import split_evenly
 from tensa.engines.veragrid import cost_pieces as pieces
 from tensa.engines.veragrid.build import quadratic_curve
-from tensa.engines.veragrid.grid import drop_empty_references
+from tensa.engines.veragrid.grid import draw_at_one_per_unit, drop_empty_references
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.sequence import no_fault_current, set_machines
 from tensa.engines.voltage_limits import opf_voltage_limits
@@ -162,17 +162,15 @@ def _load_power(load: Any, size: float) -> complex:
 def _shunt_powers(grid: Any, magnitude: dict[int, float], *, dc: bool) -> dict[int, complex]:
     """What the shunts of each bus take, by the identity of the bus, in MW and MVAr.
 
-    VeraGrid's DC power flow has no shunts, so none take anything there.
+    With DC equations every voltage is 1 pu and none has a reactive power.
     """
     taken: dict[int, complex] = {}
-    if dc:
-        return taken
     # Those a branch has at one of its ends are in the grid and not among the keys.
     for shunt in grid.get_shunts():
         if shunt.active:
             square = magnitude[id(shunt.bus)] ** 2
             taken[id(shunt.bus)] = taken.get(id(shunt.bus), 0j) + square * complex(
-                float(shunt.G), -float(shunt.B)
+                float(shunt.G), 0.0 if dc else -float(shunt.B)
             )
     return taken
 
@@ -290,7 +288,12 @@ def _pflow_answer(
         id(bus): 1.0 if dc else abs(complex(voltage[i])) for i, bus in enumerate(grid.buses)
     }
     bus_keys = _positions(grid.buses, keys.buses)
-    shunts = _shunt_powers(grid, magnitude, dc=dc)
+    # A dead bus has a voltage of 1 pu in the answer of the DC equations, and nothing is drawn there.
+    drawing = {
+        id(bus): size if abs(complex(voltage[i])) > 0.0 else 0.0
+        for i, (bus, size) in enumerate(zip(grid.buses, magnitude.values(), strict=True))
+    }
+    shunts = _shunt_powers(grid, drawing, dc=dc)
     generation = _bus_generation(grid, keys, flows, shunts, magnitude)
     outputs, totals = _generator_outputs(
         keys, document, generation, magnitude, dc=dc, own_q=own_q
@@ -472,7 +475,11 @@ def run_dcpf(grid: Any, keys: KeyMap, document: CaseDocument) -> dict[str, Any]:
     """
     import VeraGridEngine as vg
 
-    result = _solve(grid, vg.PowerFlowOptions(solver_type=vg.SolverType.Linear))
+    _drawn, back = draw_at_one_per_unit(grid)
+    try:
+        result = _solve(grid, vg.PowerFlowOptions(solver_type=vg.SolverType.Linear))
+    finally:
+        back()
     branch_keys = _positions(grid.get_branches(), keys.branches)
     flows: dict[str, Any] = {}
     for i, (key, branch) in enumerate(zip(branch_keys, grid.get_branches(), strict=True)):
@@ -544,7 +551,7 @@ def _put_costs(document: CaseDocument, keys: KeyMap) -> bool:
         for limit in (record.op.p_min_mw, record.op.p_max_mw) if record.op is not None else ():
             dearest = max(dearest, abs(2.0 * curve[0] * (limit or 0.0) + curve[1]))
     unserved = max(_UNSERVED_USD_MWH, 10.0 * dearest)
-    for load in keys.loads.values():
+    for load in (*keys.loads.values(), *keys.drawn):
         load.Cost = unserved
     for branch in keys.branches.values():
         branch.Cost = OVERLOAD_TIMES * unserved

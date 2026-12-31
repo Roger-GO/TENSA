@@ -125,8 +125,6 @@ class GridBuilder:
         if self.for_file:
             self.add_profiles()
             self.say_what_the_file_lacks()
-        else:
-            self.say_what_a_study_lacks()
         return self.grid, self.keys, self.notes()
 
     # Buses
@@ -780,12 +778,6 @@ class GridBuilder:
                 "field for. These are not written back to the file",
                 *sorted(kept),
             )
-
-    def say_what_a_study_lacks(self) -> None:
-        """What the DC power flow of VeraGrid leaves out of the grid it is given."""
-        conductance = sum(s.g_mw or 0.0 for s in self.document.shunts if s.in_service)
-        if conductance:
-            self.say(f"VeraGrid's DC power flow leaves out the {conductance:.4g} MW the shunts draw")
 
 
 def quadratic_curve(record: GeneratorRecord) -> tuple[float, float, float] | None:

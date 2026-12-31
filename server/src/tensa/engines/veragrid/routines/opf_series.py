@@ -180,7 +180,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         )
     if options["losses"] and not dc:
         raise ElementValidationError("losses needs network_model dc: the AC equations have them already")
-    grid, keys = state.fresh_grid(for_opf=True)
+    grid, keys = state.fresh_grid(for_opf=True, for_dc=dc)
     document = state.require()[1]
     units = priced_units(document, keys, "an optimal power flow")
     profile = [float(value) for value in options["load_profile"]]

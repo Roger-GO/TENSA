@@ -128,7 +128,7 @@ def solve_series(
     base = float(grid.Sbase)
     quadratic = _put_costs(document, keys)
     if unserved_usd_mwh is not None:
-        for load in keys.loads.values():
+        for load in (*keys.loads.values(), *keys.drawn):
             load.Cost = unserved_usd_mwh
     before: dict[Any, float] = {}  # what each bus is given before the first step
     starts: dict[str, float] = {}
@@ -150,7 +150,7 @@ def solve_series(
         starts[key] = output_before(record)
         before[unit.bus] = before.get(unit.bus, 0.0) + starts[key]
 
-    own_loads = list(keys.loads.values())
+    own_loads = [*keys.loads.values(), *keys.drawn]
     price = max([float(load.Cost) for load in own_loads] + [1.0])
     balance = []
     for bus, power in before.items():
@@ -169,11 +169,15 @@ def solve_series(
     )
     factors = np.array([0.0, *profile])
     demand: Any = np.zeros(steps + 1)
-    for load in own_loads:
+    for load in keys.loads.values():
         load.P_prof = float(load.P) * factors
         load.Q_prof = float(load.Q) * factors
         if load.active and load.bus.active:
             demand = demand + float(load.P) * factors
+    for load in keys.drawn:
+        # A shunt does not follow the load.
+        load.P_prof = float(load.P) * np.array([0.0] + [1.0] * steps)
+        load.Q_prof = np.zeros(steps + 1)
     for load, power in balance:
         load.P_prof = np.array([power] + [0.0] * steps)
     for key, record in units.items():
