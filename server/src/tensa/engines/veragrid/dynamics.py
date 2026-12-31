@@ -93,7 +93,10 @@ class _Record:
         keyword = "USRLOD" if schema.model_type.name.startswith("LOAD") else "USRMDL"
         name = f"{self.bus} '{keyword}' {self.ident} '{self.kind}'"
         # Some models of release 33 leave the number of integers out where they have none.
-        return [f"{name} {first} {integers} {rest}", *([] if integers else [f"{name} {first} {rest}"])]
+        return [
+            f"{name} {first} {integers} {rest}",
+            *([] if integers else [f"{name} {first} {rest}"]),
+        ]
 
 
 def _empty(version: int) -> Any:
@@ -279,7 +282,9 @@ def _choose_releases(document: CaseDocument, records: dict[int, _Record]) -> Non
         _give(probe, list(waiting.values()))
         probe.convert()
         refused = {
-            entry.line for entry in probe.entries if entry.status == PsseConversionStatus.UNSUPPORTED
+            entry.line
+            for entry in probe.entries
+            if entry.status == PsseConversionStatus.UNSUPPORTED
         }
         waiting = {
             line: record
@@ -382,13 +387,17 @@ def attach_dynamics(document: CaseDocument, grid: Any, keys: KeyMap) -> list[str
         _parse(one, line)
         if one.parsed is None:
             refuse(key, kind, one.unread)
-    records = {n: one for n, one in records.items() if on.get(one.device, one.device) not in refused}
+    records = {
+        n: one for n, one in records.items() if on.get(one.device, one.device) not in refused
+    }
     if records:
         _choose_releases(document, records)
         for one in records.values():
             if one.parsed is None:
                 refuse(one.device, one.kind, one.unread)
-        records = {n: one for n, one in records.items() if on.get(one.device, one.device) not in refused}
+        records = {
+            n: one for n, one in records.items() if on.get(one.device, one.device) not in refused
+        }
         notes += _convert(_converter(document, grid, keys), records, refuse)
     for place, whys in without.items():
         unit = keys.generators.get(place)
@@ -400,9 +409,9 @@ def attach_dynamics(document: CaseDocument, grid: Any, keys: KeyMap) -> list[str
     return notes
 
 
-def _each_once(model: Any) -> bool:
-    """Take out of ``model`` the parts it has twice, and answer whether every unknown then has
-    one equation.
+def _each_once(model: Any) -> str | None:
+    """Take out of ``model`` the parts it has twice, and say what is wrong where not every unknown
+    has one equation after that.
 
     The assembler puts some exciters into a unit a second time, with the same variables. The
     study then has more equations than unknowns, and its solver no answer to give.
@@ -421,7 +430,9 @@ def _each_once(model: Any) -> bool:
     blocks = model.get_all_blocks()
     unknown = [v.uid for block in blocks for v in (*block.state_vars, *block.algebraic_vars)]
     equations = sum(len(block.state_eqs) + len(block.algebraic_eqs) for block in blocks)
-    return len(set(unknown)) == equations
+    if (spare := len(set(unknown)) - equations) > 0:
+        return f"VeraGrid put it together with {spare} quantities that nothing gives a value"
+    return "VeraGrid put it together with an equation too many" if spare else None
 
 
 def _start_from_the_power_flow(model: Any) -> None:
@@ -442,6 +453,83 @@ def _start_from_the_power_flow(model: Any) -> None:
         }
 
 
+def _draws_what_it_says(model: Any) -> None:
+    """Turn the sign of the power a motor takes.
+
+    VeraGrid's network adds up what is given to a bus, also for a load, and its motors hand over
+    what they draw. A motor would feed the network with its load.
+    """
+    from VeraGridEngine.enumerations import VarPowerFlowReferenceType
+
+    for block in model.get_all_blocks():
+        ports = block.external_mapping
+        power = {
+            ports[kind].uid
+            for kind in (VarPowerFlowReferenceType.P, VarPowerFlowReferenceType.Q)
+            if kind in ports
+        }
+        for i, variable in enumerate(block.algebraic_vars):
+            if variable.uid in power:
+                block.algebraic_eqs[i] = block.algebraic_eqs[i].subs({variable: -variable})
+        for variable, value in block.init_eqs.items():
+            if variable.uid in power:
+                block.init_eqs[variable] = -value
+
+
+def _without_empty_constants(model: Any) -> None:
+    """Take out the constants a template lists without a value: those of another form of it, which
+    no equation has. VeraGrid does not start a study with one."""
+    for block in model.get_all_blocks():
+        for constant in [
+            name for name, value in block.event_dict.items() if getattr(value, "value", 0.0) is None
+        ]:
+            del block.event_dict[constant]
+
+
+def _turbine_at_its_speed(model: Any) -> None:
+    """Start a wind turbine at the speed its own control asks for at the power it gives.
+
+    VeraGrid starts every one at 1 pu, and the control then takes it to its speed, with the
+    power of the unit going up and down for it.
+    """
+    blocks = model.get_all_blocks()
+    asked = [
+        value
+        for block in blocks
+        for variable, value in block.init_eqs.items()
+        if variable.name.startswith("SpeedReferencePu")
+    ]
+    if len(asked) == 1:
+        for block in blocks:
+            for constant in block.event_dict:
+                if constant.name.startswith("InitialSpeedPu"):
+                    block.event_dict[constant] = asked[0]
+
+
+def _hold_open_inputs(models: list[Any]) -> None:
+    """Hold an input that nothing gives a value at what it is before anything happens.
+
+    The assembler leaves the reference of some regulators and the torque of some machines open:
+    it says what they start at and not what they are after that. Both stay as they are.
+    """
+    blocks = [block for model in models for block in model.get_all_blocks()]
+    given = {
+        variable.uid
+        for block in blocks
+        for kept in (block.state_vars, block.algebraic_vars, block.event_dict, block.mode_dict)
+        for variable in kept
+    }
+    # The network gives the voltage of the bus.
+    given |= {terminal.uid for block in blocks for terminal in block.external_mapping.values()}
+    for block in blocks:
+        for variable in block.in_vars:
+            start = next((v for k, v in block.init_eqs.items() if k.uid == variable.uid), None)
+            if variable.uid not in given and start is not None:
+                block.event_dict[variable] = start
+                block.init_eqs = {k: v for k, v in block.init_eqs.items() if k.uid != variable.uid}
+                given.add(variable.uid)
+
+
 def _convert(converter: Any, records: dict[int, _Record], refuse: Any) -> list[str]:
     """Have the models of ``records`` put together. ``refuse`` takes each that was not."""
     from VeraGridEngine.IO.raw.dyr_to_veragrid import validate_dynamic_parameters
@@ -459,24 +547,34 @@ def _convert(converter: Any, records: dict[int, _Record], refuse: Any) -> list[s
     except Exception as exc:  # noqa: BLE001 - whatever stops the assembler is said of the units it left
         failure = f"VeraGrid stopped on it with {type(exc).__name__} ({exc})"
     given = {host for entry in converter.entries for host in entry.target_ids}
-    unsolvable = set()
-    for device in (*converter.grid.get_generators(), *converter.grid.get_loads()):
-        if device.idtag in given:
-            _start_from_the_power_flow(device.rms_model)
-            if not _each_once(device.rms_model):
-                unsolvable.add(device.idtag)
+    unsolvable: dict[str, str] = {}
+    units, loads = (
+        [device for device in devices if device.idtag in given]
+        for devices in (converter.grid.get_generators(), converter.grid.get_loads())
+    )
+    for device in (*units, *loads):
+        _start_from_the_power_flow(device.rms_model)
+        _without_empty_constants(device.rms_model)
+        if wrong := _each_once(device.rms_model):
+            unsolvable[device.idtag] = wrong
+    for unit in units:
+        _turbine_at_its_speed(unit.rms_model)
+    for load in loads:
+        _draws_what_it_says(load.rms_model)
+    _hold_open_inputs([device.rms_model for device in (*units, *loads)])
     told = {entry.line: entry for entry in converter.entries if entry.line in records}
     alike: dict[str, list[str]] = {}
     for line, record in records.items():
         entry = told.get(line)
         if entry is None or entry.status != PsseConversionStatus.CONVERTED:
-            said = record.unread or (_NOT_READ.sub("", entry.message) if entry is not None else failure)
+            said = record.unread or (
+                _NOT_READ.sub("", entry.message) if entry is not None else failure
+            )
             refuse(record.device, record.kind, said or "VeraGrid did not take it")
             continue
-        if any(host in unsolvable for host in entry.target_ids):
-            refuse(
-                record.device, record.kind, "VeraGrid put it together with an equation too many"
-            )
+        wrong = next((unsolvable[host] for host in entry.target_ids if host in unsolvable), None)
+        if wrong:
+            refuse(record.device, record.kind, wrong)
             continue
         _first, _, otherwise = entry.message.partition("; ")
         if otherwise:

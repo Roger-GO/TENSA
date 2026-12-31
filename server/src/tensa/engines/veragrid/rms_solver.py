@@ -138,7 +138,11 @@ def stops_of(state: Any, slope: Any) -> tuple[Any, Any, Any] | None:
     """
     if getattr(slope, "op", None) != "*":
         return None
-    steps = [node.arg for node in _nodes(slope.right) if getattr(node, "op", None) == "heaviside"]
+    steps = [
+        node.arg
+        for node in _nodes(slope.right)
+        if getattr(node, "op", None) == "heaviside"
+    ]
     gaps = [
         arg
         for arg in steps
@@ -187,6 +191,15 @@ class _Stops:
     def apply_residual(self, residual: Any, x: Any, previous: Any, h: float, time: float) -> None:
         if not self._started:
             self._leave_out_what_starts_outside(previous, time)
+        values, fixed = self._rows.problem.variable_parameters_values, self._rows.fixed_values
+        if any(
+            row.lower(x, values, fixed, time, time) > row.upper(x, values, fixed, time, time)
+            for row in self._rows.rows
+        ):
+            # A limit that follows the voltage crosses the other one where Newton has gone too
+            # far. VeraGrid ends the study there. With no residual it tries the step in another way.
+            residual[:] = np.nan
+            return
         self._rows.apply_residual(residual, x, *self._from(previous, h), time)
 
     def apply_jacobian(self, matrix: Any, x: Any, previous: Any, h: float, time: float) -> Any:
