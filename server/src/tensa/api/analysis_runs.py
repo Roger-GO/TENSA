@@ -588,13 +588,7 @@ async def _document_for_run(
         return document, notes
     if request.routine == "opf":
         dispatch = _sienna_opf_wire(payload) if engine == "sienna" else payload
-        try:
-            return opf_document(dispatch, engine=block, study=study), notes
-        except ResultsDocError as exc:
-            why = too_little_power(CaseDocument.model_validate(exchange["document"]))
-            if why is None:
-                raise
-            raise ResultsDocError(why) from exc
+        return opf_document(dispatch, engine=block, study=study), notes
     if request.routine == "short_circuit":
         return short_circuit_document(payload, engine=block, study=study), notes
     if request.routine == "matrices":
@@ -756,6 +750,12 @@ async def run_on_engine(
         }
     except Exception as exc:  # noqa: BLE001 - one engine's failure is an outcome beside the others
         problem = _problem(exc)
+        if request.routine == "opf":
+            # Each engine says that it found no solution in words of its own, and none says why.
+            asked = {**request.options, **request.engine_options.get(engine, {})}
+            alone = asked.get("network_model") != "copper_plate"
+            why = too_little_power(CaseDocument.model_validate(exchange["document"])) if alone else None
+            problem |= {"detail": f"{why} ({problem['detail']})"} if why else {}
     return EngineAnalysisOutcome(
         engine=engine,
         ran=document is not None,
