@@ -686,7 +686,7 @@ def _phase_shifter(view: CaseView) -> Missing | None:
         return None
     return Missing(
         "network",
-        f"Sienna's network model for this study has no phase shifter, which the case has in service: "
+        "Sienna's ptdf network model has no phase shifter, which the case has in service: "
         f"{_named(shifters)}.",
         "phase-shifter",
     )
@@ -1058,7 +1058,7 @@ RULES: tuple[Rule, ...] = (
     Rule(_cost_shape(True), _DISPATCH, _VERAGRID),
     Rule(_mixed_costs, frozenset({"opf", "opf_series"}), _PANDAPOWER),
     Rule(_crossed_limits, _DISPATCH | {"opf_aims", "expansion"}, _PANDAPOWER),
-    Rule(_phase_shifter, frozenset({"uc", "sim"}), _SIENNA, "with a network model other than copper_plate"),
+    Rule(_phase_shifter, frozenset({"uc", "sim"}), _SIENNA, "with the ptdf network model"),
     Rule(_voltage_limits, frozenset({"opf", "opf_series"}), when=_AC),
     Rule(_voltage_limits, frozenset({"opf_aims"}), when="with AC equations"),
     Rule(_impedance, _FAULTS),
