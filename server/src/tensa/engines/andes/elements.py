@@ -53,11 +53,9 @@ NO_PMAX_PU = 999.0
 NO_PMIN_PU = -1.0
 #: The frequency of a system that says none, which is also ANDES's.
 DEFAULT_FREQ_HZ = 60.0
-_MACHINE_VALUES = ("ra", "xd1", "xd2", "Sn", "Vn")
-
-#: The ones a machine has of its unit and its bus where the case gives it none (``build.py``),
-#: and not the constant ANDES has for them.
-_OF_THE_UNIT = frozenset({"ra", "Sn", "Vn"})
+#: What a machine has of its unit and its bus where the case gives it none (``build.py``), and
+#: not the constant ANDES has for it.
+_MACHINE_VALUES = ("ra", "Sn", "Vn")
 
 
 @dataclass(frozen=True)
@@ -510,6 +508,20 @@ def _generator_record(
     return record.model_copy(update={"more": more | _apart(params, said)})
 
 
+def fault_reactance_of(machine: DeviceRecord) -> float | None:
+    """The reactance ``machine`` has in the first moment of a fault, per unit on its own base.
+
+    It is the subtransient one, and the transient one of a kind that has none, such as a
+    classical machine. PSS/E's kinds spell the two with a capital.
+    """
+    known = kinds()[machine.kind]["params"]
+    name = next((name for name in ("xd2", "Xd2", "xd1", "Xd1") if name in known), None)
+    if name is None:
+        return None
+    value = machine.params.get(name, known[name].get("default"))
+    return float(value) if isinstance(value, int | float) else None
+
+
 def source_of(
     static: Mapping[str, Any], machine: DeviceRecord | None, bus_vn: float | None
 ) -> dict[str, float | None]:
@@ -521,19 +533,17 @@ def source_of(
     """
     values: dict[str, float] = {}
     classical = False
+    inner: float | None = None
     if machine is not None:
-        known = kinds()[machine.kind]["params"]
         classical = machine.kind == "GENCLS"
+        inner = fault_reactance_of(machine)
         for name in _MACHINE_VALUES:
             value = machine.params.get(name)
-            if value is None and name not in _OF_THE_UNIT:
-                value = known.get(name, {}).get("default")
             if isinstance(value, int | float):
                 values[name] = float(value)
     mbase = values.get("Sn") or static.get("Sn")
     machine_z = on_unit_base(values.get("Sn"), values.get("Vn"), mbase, bus_vn)
     static_z = on_unit_base(static.get("Sn"), static.get("Vn"), mbase, bus_vn)
-    inner = values.get("xd1" if classical else "xd2")
     x_subtransient = _times(inner, machine_z)
     return {
         "mbase_mva": mbase,

@@ -141,6 +141,8 @@ Size: S is a day or less, M a few days, L a week or more.
 | E133 | A pandapower file with no highest loading runs without branch limits in pandapower and with them in TENSA, and the costs differ. | Optimal power flow | Done: said when the file is opened. To add: a choice to run without the ratings. | S |
 | E134 | A load of constant power has no solution beside a short that takes nearly all the voltage. ANDES and Sienna then end the run and said only that the simulation did not converge. | Time domain | Done: the answer names the fault and the loads, and says to run them as constant impedance. To add: a button that does it. | S |
 | E135 | A battery the case has (`ESD1`) is not among the storage the storage dispatch and the multi-stage dispatch offer; a battery at each bus, sized from the load, is. | Dispatch with storage, multi-stage dispatch | To decide: the generator that carries the battery is in the dispatch already, so the row has to take its place there. |
+| E136 | A unit whose machine is not a GENROU or a GENCLS (a GENSAL, a GENROE) was asked for a subtransient reactance the machine already gives. | Short circuit, protection, EMT, three-phase | Done: a unit takes the reactance of its machine, whatever its kind. |
+| E137 | The list of common kinds has no salient-pole machine and no hydro governor, so a hydro plant means the list of all 160 kinds. | Add element | Put GENSAL and HYGOV among the common kinds. |
 
 ## Faster
 
