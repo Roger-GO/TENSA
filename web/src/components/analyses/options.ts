@@ -284,9 +284,9 @@ export function pastedRows(text: string, columns: readonly OptionColumn[]): RowD
     });
 }
 
-/** `machine-impedance` as it is read: machine impedance. */
+/** `machine-impedance` as it is read: machine impedance. The group `dynamics` is of models. */
 export function needLabel(need: string): string {
-  return need.replaceAll('-', ' ');
+  return need === 'dynamics' ? 'dynamic models' : need.replaceAll('-', ' ');
 }
 
 /** Whether the case is ready for an analysis and an engine here can run it. */
@@ -319,9 +319,32 @@ export function installCommandIn(reason: string): string | null {
 }
 
 /**
+ * What each engine of an analysis needs that the case does not have and the other engines do
+ * without, in the server's words. One that is needed only with an option is not among them.
+ */
+export function unmetNeeds(analysis: AnalysisReadiness): Map<string, string> {
+  const needs = new Map<string, string>();
+  for (const need of analysis.conditional) {
+    if (need.when !== '') continue;
+    for (const engine of need.engines) if (!needs.has(engine)) needs.set(engine, need.detail);
+  }
+  return needs;
+}
+
+/** The engines chosen on another case, without those that wait for something in this one. */
+export function withoutWaiting(
+  chosen: readonly string[] | undefined,
+  waiting: ReadonlyMap<string, string>,
+): readonly string[] | undefined {
+  const able = chosen?.filter((engine) => !waiting.has(engine));
+  return able?.length === 0 && chosen?.length !== 0 ? undefined : able;
+}
+
+/**
  * The engines an analysis starts on: the ones chosen last, the open session's, or one
  * that has been started, and one that is slow to start (`slow`) only where no other has
- * the analysis.
+ * the analysis. One that waits for something the case lacks (`waiting`) is taken only where
+ * they all do.
  */
 export function startingEngines(
   engines: readonly AnalysisEngine[],
@@ -329,15 +352,18 @@ export function startingEngines(
   sessionEngine: string | null,
   started: readonly string[] = [],
   slow: readonly string[] = [],
+  waiting: ReadonlyMap<string, string> = new Map(),
 ): string[] {
   const available = engines.filter((entry) => entry.available).map((entry) => entry.engine);
   const kept = (remembered ?? []).filter((engine) => available.includes(engine));
   if (remembered !== undefined && (kept.length > 0 || remembered.length === 0)) return kept;
-  if (sessionEngine !== null && available.includes(sessionEngine)) return [sessionEngine];
+  const able = available.filter((engine) => !waiting.has(engine));
+  const from = able.length > 0 ? able : available;
+  if (sessionEngine !== null && from.includes(sessionEngine)) return [sessionEngine];
   const next =
-    available.find((engine) => started.includes(engine)) ??
-    available.find((engine) => !slow.includes(engine)) ??
-    available[0];
+    from.find((engine) => started.includes(engine)) ??
+    from.find((engine) => !slow.includes(engine)) ??
+    from[0];
   return next === undefined ? [] : [next];
 }
 
@@ -365,4 +391,32 @@ export function groupedAnalyses(
     else list.push(analysis);
   }
   return [...groups].map(([group, list]) => ({ group, analyses: list }));
+}
+
+/** How well a label answers what was typed: 0 is the label itself, and more is worse. */
+function distance(label: string, typed: string): number {
+  if (label === typed) return 0;
+  if (label.startsWith(typed)) return 1;
+  if (label.split(/[^\p{L}\p{N}]+/u).includes(typed)) return 2;
+  if (label.includes(typed)) return 3;
+  return typed.split(' ').every((word) => label.includes(word)) ? 4 : 5;
+}
+
+/**
+ * The analysis a search is most likely for, among those it found: the one of that name before
+ * one whose name begins with it, and one that only mentions it last. The first of equals, and
+ * none for an empty search.
+ */
+export function bestMatch(
+  found: readonly AnalysisReadiness[],
+  search: string,
+): AnalysisReadiness | undefined {
+  const typed = search.toLowerCase().trim().split(/\s+/).join(' ');
+  if (typed === '') return undefined;
+  let best: { analysis: AnalysisReadiness; away: number } | undefined;
+  for (const analysis of found) {
+    const away = distance(analysis.label.toLowerCase(), typed);
+    if (best === undefined || away < best.away) best = { analysis, away };
+  }
+  return best?.analysis;
 }

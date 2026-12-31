@@ -34,7 +34,7 @@
  * enabling the new case's Run buttons). Tests that exercise cascade
  * behavior should `import './'` to ensure the wiring is live.
  */
-import { useCaseStore } from './case';
+import { isSameSystem, useCaseStore } from './case';
 import { useSessionStore } from './session';
 import { usePflowStore } from './pflow';
 import { usePflowHistoryStore } from './pflowHistory';
@@ -145,7 +145,11 @@ export function wireStoreCascade(): void {
   let prevSelection = useCaseStore.getState().selection;
   useCaseStore.subscribe((state) => {
     const next = state.selection;
-    if (prevSelection !== next) {
+    if (prevSelection !== next && isSameSystem(state, prevSelection)) {
+      // The first save of a system built here: it has a file now, and everything that was
+      // worked out for it stands.
+      useReloadedCaseStore.getState().follow(next);
+    } else if (prevSelection !== next) {
       useAnalysesStore.getState().clear();
       usePflowStore.getState().clearPflow();
       usePflowOptionsStore.getState().resetForNewCase();

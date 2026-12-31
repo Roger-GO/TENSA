@@ -1,11 +1,15 @@
 /** Inline differences from the first engine that ran, open where there are any. */
-import { useState } from 'react';
 import type { DocumentComparison, AnalysisOutcome, AnalysisRoutine } from '@/api/analysisTypes';
 import type { TableRowDifferenceOut } from '@/api/queries/compare';
 import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
 import { Button } from '@/components/ui/button';
+import { coveredShort } from '@/lib/covered';
+import type { KeyedElement } from '@/lib/elementKeys';
 import { engineLabel } from '@/lib/engines';
+import { withNames } from '@/lib/keyNames';
 import { quantityLabel, unitText } from '@/lib/quantityLabels';
+import { useElementsByKey } from '@/lib/useElementsByKey';
+import { useKept } from '@/lib/useKept';
 import {
   differenceSentences,
   isSettled,
@@ -13,17 +17,23 @@ import {
   outsideRows,
   valueRows,
 } from './differences';
+import { elementColumn, widthOf } from './elementColumn';
 import { cellText } from './tables';
 import { ResultsTds } from './ResultsTds';
 
-const tableColumns = (base: string, other: string): ColumnConfig<TableRowDifferenceOut>[] => [
+const tableColumns = (
+  base: string,
+  other: string,
+  rows: readonly TableRowDifferenceOut[],
+  elements: ReadonlyMap<string, KeyedElement>,
+): ColumnConfig<TableRowDifferenceOut>[] => [
   {
     key: 'quantity',
     label: 'Quantity',
-    minWidth: 104,
+    minWidth: widthOf(rows.map((row) => quantityLabel(row.quantity))),
     accessor: (row) => quantityLabel(row.quantity),
   },
-  { key: 'key', label: 'Element', minWidth: 112, accessor: (row) => row.key },
+  elementColumn({ key: 'key', label: 'Element' }, rows, (row) => row.key, elements),
   { key: 'unit', label: 'Unit', minWidth: 64, accessor: (row) => unitText(row.unit) },
   {
     key: 'base',
@@ -70,8 +80,11 @@ function ComparisonPart({
   base: string;
   routine: AnalysisRoutine;
 }) {
-  const [showAll, setShowAll] = useState(false);
+  const [showAll, setShowAll] = useKept(`differences:${comparison.engine}:all`, false);
+  const elements = useElementsByKey();
   const outside = outsideRows(comparison);
+  const part = coveredShort(comparison.covered);
+  const withinPart = (label: string) => (part === null ? label : `${label}, ${part}`);
   const other = engineLabel(comparison.engine);
   const outsideCount = outside.table.length + outside.series.length + outside.modes.length;
   // With none outside its tolerance there is nothing to single out.
@@ -133,7 +146,7 @@ function ComparisonPart({
       ) : null}
       {tableRows.length > 0 ? (
         <DataGrid
-          columns={tableColumns(base, other)}
+          columns={tableColumns(base, other, tableRows, elements)}
           rows={tableRows}
           rowIdAccessor={(row) => `${row.quantity}|${row.key}`}
           emptyState="No table differences."
@@ -151,14 +164,15 @@ function ComparisonPart({
               key: 'quantity',
               label: 'Quantity',
               minWidth: 104,
+              wrap: true,
               accessor: (row) => quantityLabel(row.quantity),
             },
-            { key: 'key', label: 'Element', minWidth: 112, accessor: (row) => row.key },
+            elementColumn({ key: 'key', label: 'Element' }, seriesRows, (row) => row.key, elements),
             { key: 'unit', label: 'Unit', minWidth: 64, accessor: (row) => unitText(row.unit) },
             {
               key: 'max',
-              label: 'Largest difference',
-              minWidth: 120,
+              label: withinPart('Largest difference'),
+              minWidth: part === null ? 120 : 200,
               numeric: true,
               accessor: (row) => row.max_diff,
               format: cellText,
@@ -173,8 +187,8 @@ function ComparisonPart({
             },
             {
               key: 'rms',
-              label: 'RMS difference',
-              minWidth: 112,
+              label: withinPart('RMS difference'),
+              minWidth: part === null ? 112 : 176,
               numeric: true,
               accessor: (row) => row.rms_diff,
               format: cellText,
@@ -275,7 +289,7 @@ function ComparisonPart({
       ))}
       {notComparedLines(comparison).map((line) => (
         <p key={line} className="text-muted-foreground text-xs">
-          {line}
+          {withNames(line, elements)}
         </p>
       ))}
       {[
@@ -290,12 +304,7 @@ function ComparisonPart({
       ))}
       {outsideCount > 0 && allCount > outsideCount ? (
         <div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => setShowAll((value) => !value)}
-          >
+          <Button type="button" variant="ghost" size="sm" onClick={() => setShowAll(!showAll)}>
             {showAll ? 'Show only outside the tolerances' : 'Show all'}
           </Button>
         </div>
@@ -319,11 +328,14 @@ export function DifferencesSection({
   outcomes: readonly AnalysisOutcome[];
   comparisons: readonly DocumentComparison[];
 }) {
+  const elements = useElementsByKey();
   const ran = outcomes.filter((outcome) => outcome.ran && outcome.document !== null);
   const base = ran[0];
   if (ran.length <= 1 || base === undefined || comparisons.length === 0) return null;
   const baseLabel = engineLabel(base.engine);
-  const sentences = differenceSentences(comparisons, base.engine);
+  const sentences = differenceSentences(comparisons, base.engine).map((sentence) =>
+    withNames(sentence, elements),
+  );
   // Engines that agree are told in one line, with the numbers a click away. The curves
   // of a time-domain run are the comparison itself, and stay in view.
   const settled = routine !== 'tds' && comparisons.every(isSettled);

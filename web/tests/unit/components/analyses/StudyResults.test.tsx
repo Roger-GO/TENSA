@@ -9,10 +9,11 @@ import type {
   StudyComparison,
 } from '@/api/analysisTypes';
 import { AnalysisResultsPanel } from '@/components/analyses/AnalysisResultsPanel';
+import { useKeptStore } from '@/lib/useKept';
 import { useAnalysesStore } from '@/store/analyses';
 import { useCaseStore } from '@/store/case';
 import { useSldStore } from '@/store/sld';
-import { CONTINGENCY, CPF, RING, answerOf } from '../../helpers/analyses';
+import { CONTINGENCY, CPF, RING, answerOf, column } from '../../helpers/analyses';
 
 vi.mock('@/api/queries', () => ({}));
 vi.mock('@/components/plots/UPlot', () => ({
@@ -46,6 +47,7 @@ function show(
   analysis: AnalysisReadiness | null,
   outcomes: AnalysisOutcome[],
   studies: { engine: string; study: StudyComparison }[] = [],
+  unsolved: { engine: string; status: string }[] = [],
 ) {
   const routine = outcomes[0]!.document!.tables!.study!.routine;
   useAnalysesStore.getState().setRun(
@@ -58,7 +60,7 @@ function show(
       disturbances: null,
       tolerances: {},
     },
-    { routine, outcomes, comparisons: studies },
+    { routine, outcomes, comparisons: studies, unsolved },
     analysis,
   );
   render(<AnalysisResultsPanel />);
@@ -180,7 +182,7 @@ describe('the curves', () => {
   it('draws them all while they are few, with no picker', () => {
     show(CPF, [outcome('andes', answerOf('cpf', { curves: curves(1) }))]);
     // The nose turns back, so its one line is drawn in two pieces.
-    expect(screen.getAllByText('bus:1|')).toHaveLength(2);
+    expect(screen.getAllByText('North (bus:1)|')).toHaveLength(2);
     expect(screen.queryByRole('group', { name: /to plot/ })).toBeNull();
   });
 
@@ -188,13 +190,13 @@ describe('the curves', () => {
     show(CPF, [outcome('andes', answerOf('cpf', { curves: curves(20) }))]);
     expect(screen.getByText('12 of 20 lines drawn, up to 12 at once.')).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'bus:15' })).toBeDisabled();
-    await userEvent.click(screen.getByRole('checkbox', { name: 'bus:1' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'North (bus:1)' }));
     await userEvent.type(
       screen.getByRole('textbox', { name: 'Filter the lines of Voltage against loading' }),
       'bus:15',
     );
     await userEvent.click(screen.getByRole('checkbox', { name: 'bus:15' }));
-    expect(screen.queryAllByText('bus:1|')).toHaveLength(0);
+    expect(screen.queryAllByText('North (bus:1)|')).toHaveLength(0);
     expect(screen.getAllByText('bus:15|')).toHaveLength(2);
   });
 });
@@ -228,6 +230,79 @@ describe('several engines', () => {
     disagreements: [{ quantity: 'summary.secure', at: '', reference: false, other: true }],
   };
 
+  it('shows an outage that leaves load dark as plainly as one past a limit', () => {
+    const analysis = {
+      ...CONTINGENCY,
+      summary: [
+        { ...column('with_load_lost', 'Outages that leave load without supply'), alarm: true },
+        { ...column('with_violations', 'Outages past a limit'), alarm: true },
+      ],
+      tables: [
+        {
+          name: 'outages',
+          label: 'Outages',
+          by: ['key'],
+          columns: [
+            column('key', 'Taken out', 'key'),
+            {
+              ...column('load_lost_mw', 'Load without supply', 'number', 'MW'),
+              alarm: true,
+              none: 'depends on the engine',
+            },
+            { ...column('violations', 'Violations', 'number', '1'), alarm: true },
+          ],
+        },
+      ],
+    };
+    const answer = answerOf('contingency', {
+      summary: { with_load_lost: 1, with_violations: 0 },
+      tables: {
+        outages: [
+          { key: 'branch:1-2-1', load_lost_mw: 12.5, violations: 0 },
+          { key: 'branch:2-3-1', load_lost_mw: 0, violations: 2 },
+          { key: 'gen:1-1', load_lost_mw: null, violations: 0 },
+        ],
+      },
+    });
+    show(analysis, [outcome('sienna', answer)]);
+    const grid = 'study-contingency-sienna-table-outages';
+    const cell = (row: number, name: string) => screen.getByTestId(`${grid}-cell-${row}-${name}`);
+    expect(cell(0, 'load_lost_mw')).toHaveTextContent('12.5');
+    expect(cell(0, 'load_lost_mw')).toHaveClass('text-danger');
+    expect(cell(1, 'violations')).toHaveClass('text-danger');
+    expect(cell(1, 'load_lost_mw')).toHaveTextContent('0');
+    expect(cell(1, 'load_lost_mw')).not.toHaveClass('text-danger');
+    // Which unit takes over is the engine's: no number, and not zero.
+    expect(cell(2, 'load_lost_mw')).toHaveTextContent('depends on the engine');
+    expect(screen.getByTestId('study-contingency-sienna-summary-with_load_lost')).toHaveClass(
+      'text-danger',
+    );
+    expect(screen.getByTestId('study-contingency-sienna-summary-with_violations')).not.toHaveClass(
+      'text-danger',
+    );
+  });
+
+  it('says that nothing was found where a list of findings is empty', () => {
+    const empty = 'No check of the data found anything that is likely to be wrong.';
+    const found = {
+      name: 'findings',
+      label: 'Findings',
+      by: ['key'],
+      columns: [column('key', 'Key', 'key')],
+    };
+    const analysis = { ...CONTINGENCY, summary: [], tables: [{ ...found, empty }] };
+    const none = answerOf('contingency', { tables: { findings: [] } });
+    show(analysis, [outcome('sienna', none)]);
+    const id = 'study-contingency-sienna-table-findings';
+    expect(screen.getByTestId(`${id}-nothing`)).toHaveTextContent(`Nothing was found. ${empty}`);
+    expect(screen.queryByTestId(id)).toBeNull();
+    cleanup();
+
+    // An analysis that came to no end looked at nothing.
+    show(analysis, [outcome('sienna', { ...none, converged: false })]);
+    expect(screen.queryByTestId(`${id}-nothing`)).toBeNull();
+  });
+
   it('says where the second differs, above the answers of both', async () => {
     show(
       CONTINGENCY,
@@ -247,6 +322,120 @@ describe('several engines', () => {
     expect(screen.getByTestId('study-contingency-pandapower-table-outages')).toHaveTextContent(
       '122.5',
     );
+  });
+
+  it('names first the engine that found no solution, and compares the others', () => {
+    const none = answerOf('contingency', { converged: false, status: 'the base case diverges' });
+    const unsolved = [{ engine: 'sienna', status: 'the base case diverges' }];
+    show(
+      CONTINGENCY,
+      [
+        outcome('sienna', none),
+        outcome('andes', contingency(120)),
+        outcome('pandapower', contingency(122.5)),
+      ],
+      [{ engine: 'pandapower', study }],
+      unsolved,
+    );
+    expect(screen.getByTestId('analysis-failures').textContent).toBe(
+      'Sienna found no solution: the base case diverges. It is left out of the comparison.',
+    );
+    // The first that has a solution is what the other is compared with.
+    expect(screen.getByTestId('study-difference-sentence')).toHaveTextContent(
+      /^pandapower differs from ANDES/,
+    );
+    cleanup();
+
+    show(CONTINGENCY, [outcome('andes', contingency(120)), outcome('sienna', none)], [], unsolved);
+    expect(screen.getByTestId('analysis-failures').textContent).toBe(
+      'Sienna found no solution: the base case diverges. Only ANDES has a solution, so nothing is compared.',
+    );
+    expect(screen.queryByTestId('study-differences')).toBeNull();
+  });
+
+  it('writes the name of a quantity whole', () => {
+    show(
+      CONTINGENCY,
+      [outcome('sienna', contingency(120)), outcome('pandapower', contingency(122.5))],
+      [{ engine: 'pandapower', study }],
+    );
+    const name = within(screen.getByTestId('study-difference-quantities-pandapower')).getByText(
+      'Outages, highest loading',
+    );
+    expect(name).not.toHaveClass('truncate');
+    expect(name).toHaveClass('break-words');
+  });
+
+  it('keeps what was set in a result while the panel is elsewhere, and not in the next', async () => {
+    const user = userEvent.setup();
+    const names = Array.from({ length: 14 }, (_, index) => `bus:9|${index + 1}`);
+    const wave = { x: [0, 1], lines: Object.fromEntries(names.map((name) => [name, [1, 2]])) };
+    const answers = () =>
+      ['andes', 'veragrid'].map((engine) =>
+        outcome(engine, answerOf('cpf', { curves: { voltage: wave } })),
+      );
+    show(CPF, answers());
+    await user.click(screen.getByTestId('analysis-engine-tab-veragrid'));
+    const chart = () => within(screen.getByTestId('study-cpf-veragrid-curves-voltage'));
+    const box = (name: string) => chart().getByRole('checkbox', { name });
+    await user.click(box('bus:9|1'));
+    await user.click(box('bus:9|14'));
+    await user.type(chart().getByRole('textbox'), '9|1');
+
+    // The view over the whole window draws another panel, and the diagram a third.
+    cleanup();
+    render(<AnalysisResultsPanel />);
+    expect(chart().getByRole('textbox')).toHaveValue('9|1');
+    expect(box('bus:9|1')).not.toBeChecked();
+    expect(box('bus:9|14')).toBeChecked();
+
+    // Run again, it is another result, which begins as every one does.
+    cleanup();
+    show(CPF, answers());
+    await user.click(screen.getByTestId('analysis-engine-tab-veragrid'));
+    expect(chart().getByRole('textbox')).toHaveValue('');
+    // What was set in the one before is not held any longer.
+    expect(Object.keys(useKeptStore.getState().views)).toHaveLength(1);
+    expect(box('bus:9|1')).toBeChecked();
+  });
+
+  it('keeps the filter and the order of a table while the panel is elsewhere', async () => {
+    const user = userEvent.setup();
+    show(CONTINGENCY, [outcome('sienna', contingency(120)), outcome('andes', contingency(9))]);
+    const table = () => within(screen.getByTestId('study-contingency-sienna-table-outages'));
+    await user.click(table().getAllByRole('columnheader')[0]!.querySelector('button')!);
+    const order = () =>
+      table()
+        .getAllByRole('columnheader')
+        .map((header) => header.getAttribute('aria-sort'));
+    const sorted = order();
+    expect(sorted).toContain('ascending');
+    cleanup();
+    render(<AnalysisResultsPanel />);
+    expect(order()).toEqual(sorted);
+  });
+
+  it('says over the largest differences of how many steps they are', () => {
+    const covered = {
+      unit: 'h',
+      until: 5,
+      asked: 23,
+      reference_until: 23,
+      comparison_until: 5,
+      steps: 6,
+      of_steps: 24,
+    };
+    show(
+      CONTINGENCY,
+      [outcome('sienna', contingency(120)), outcome('pandapower', contingency(122.5))],
+      [{ engine: 'pandapower', study: { ...study, covered } }],
+    );
+    expect(screen.getByTestId('study-difference-sentence')).toHaveTextContent(
+      /^At the 6 of 24 steps that both answered, up to 5 h: pandapower differs/,
+    );
+    expect(
+      screen.getByRole('columnheader', { name: /Largest difference, 6 of 24 steps/ }),
+    ).toBeInTheDocument();
   });
 
   it('says so when both answer the same, and lays their curves over each other', () => {
@@ -274,8 +463,8 @@ describe('several engines', () => {
     const overlay = within(screen.getByTestId('study-difference-curves-voltage'));
     expect(screen.queryByTestId('study-methods')).toBeNull();
     expect(screen.getByTestId('study-differences')).toHaveAttribute('open');
-    expect(overlay.getByText('ANDES: bus:1|')).toBeInTheDocument();
-    expect(overlay.getByText('VeraGrid: bus:1|6 4')).toBeInTheDocument();
+    expect(overlay.getByText('ANDES: North (bus:1)|')).toBeInTheDocument();
+    expect(overlay.getByText('VeraGrid: North (bus:1)|6 4')).toBeInTheDocument();
   });
 
   it('says it in one line, closed, where there are no curves to lay over each other', () => {

@@ -24,7 +24,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useRunReadiness } from '@/lib/useRunReadiness';
 import { __resetCascadeForTests, wireStoreCascade } from '@/store';
 import { useAnalyzeStore } from '@/store/analyze';
+import { hasEditsNotInFile, useEditJournalStore } from '@/store/editJournal';
+import { useLayoutHistoryStore } from '@/store/layoutHistory';
 import { useMessagesStore } from '@/store/messages';
+import { readOpenCaseMark } from '@/store/reloadedCase';
+import { useSldStore } from '@/store/sld';
+import { saveInPlaceTarget } from '@/lib/saveInPlace';
 import { useCaseStore } from '@/store/case';
 import { blankFaultSpec, useDisturbanceStore } from '@/store/disturbance';
 import { usePflowStore } from '@/store/pflow';
@@ -125,6 +130,40 @@ describe('store cascade — case change', () => {
     expect(useAnalyzeStore.getState().eigSweepResult).toBeNull();
     expect(useAnalyzeStore.getState().seMeasurementsCount).toBeNull();
     expect(useRunsStore.getState().activeRunId).toBeNull();
+  });
+
+  it('keeps everything of a system built here when its first save gives it a file', () => {
+    seedResults();
+    useCaseStore.getState().setCase({ primaryPath: null, addfiles: [], blank: true });
+    usePflowStore.getState().setLastRun(PF);
+    useAnalyzeStore.getState().setEigResult(EIG);
+    useDisturbanceStore.getState().addDisturbance({ ...blankFaultSpec(), bus_idx: 7 });
+    useEditJournalStore.getState().record({ op: 'undo' });
+    useLayoutHistoryStore.setState({ past: [{} as never] });
+    useSldStore.setState({ pickedNodeIds: ['1'], pickedCount: 1 });
+
+    useEditJournalStore.getState().markOpenedAsSaved();
+    useCaseStore.getState().openSavedFile(parseWorkspacePath('feeder.xlsx'));
+
+    expect(usePflowStore.getState().lastRun).toBe(PF);
+    expect(useAnalyzeStore.getState().eigResult).toBe(EIG);
+    expect(useDisturbanceStore.getState().disturbances).toHaveLength(1);
+    expect(useLayoutHistoryStore.getState().past).toHaveLength(1);
+    expect(useSldStore.getState().pickedNodeIds).toEqual(['1']);
+    // Nothing is left to save, and Save has a file to write to.
+    expect(hasEditsNotInFile()).toBe(false);
+    expect(saveInPlaceTarget(useCaseStore.getState().selection, { replaced: false })).toEqual({
+      ok: true,
+      filename: 'feeder.xlsx',
+      format: 'xlsx',
+    });
+    // A reload of the page opens the file again, not a blank system.
+    expect(readOpenCaseMark()?.primaryPath).toBe('feeder.xlsx');
+
+    // The next case is another one, even opened from here.
+    useCaseStore.getState().setCase(caseOf('ieee14.raw'));
+    expect(usePflowStore.getState().lastRun).toBeNull();
+    expect(useLayoutHistoryStore.getState().past).toHaveLength(0);
   });
 
   it('puts the power-flow options back to the defaults, so a setting made for one case does not follow to the next', () => {

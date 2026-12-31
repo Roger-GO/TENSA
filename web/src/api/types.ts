@@ -79,6 +79,10 @@ export interface TopologySchema {
   models: Record<string, TopologyParamMeta[]>;
   /** The ANDES group of each model and a line on it. */
   kinds?: Record<string, components['schemas']['TopologyModelMeta']>;
+  /** The elements of the network in TENSA's own words, by kind (`components/elements/formFields`). */
+  fields?: Record<string, ElementFieldMeta[]>;
+  /** The ways of giving the impedance of a line and of a transformer. */
+  given_as?: Record<string, components['schemas']['GivenAsMeta'][]>;
 }
 export type VersionInfo = components['schemas']['VersionInfo'];
 /** What one engine of `GET /engines` can do: routines, formats, versions. */
@@ -88,7 +92,16 @@ export type EngineList = components['schemas']['EngineList'];
 type ServedParamMeta = components['schemas']['TopologyParamMeta'];
 /** `more` is left out for a parameter that is shown from the start. */
 export type TopologyParamMeta = Omit<ServedParamMeta, 'more'> &
-  Partial<Pick<ServedParamMeta, 'more'>>;
+  Partial<Pick<ServedParamMeta, 'more'>> & {
+    /** Only for a field in TENSA's words: the parameter it is kept in, or `null`. */
+    param?: string | null;
+    /** The ways of giving an impedance the field belongs to; none for one that is always asked. */
+    given_as?: string[];
+  };
+type ServedFieldMeta = components['schemas']['ElementFieldMeta'];
+/** One field of an element of the network, in TENSA's words: the same shape, with a label. */
+export type ElementFieldMeta = Omit<ServedFieldMeta, 'more'> &
+  Partial<Pick<ServedFieldMeta, 'more'>>;
 export type SaveCaseRequest = components['schemas']['SaveCaseRequest'];
 export type SaveCaseResponse = components['schemas']['SaveCaseResponse'];
 export type GeneratorOutput = components['schemas']['GeneratorOutput'];

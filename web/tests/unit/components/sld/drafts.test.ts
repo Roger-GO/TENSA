@@ -53,54 +53,56 @@ describe('what a draft still lacks', () => {
   it('is everything required that a form of its kind opens without', () => {
     const status = draftStatus(draft('PV'), TOPOLOGY_SCHEMA, IEEE14);
     expect(status?.ready).toBe(false);
-    expect(status?.missing).toEqual(['bus', 'Sn', 'Vn', 'p0', 'v0']);
+    expect(status?.missing).toEqual(['bus', 'active power']);
     expect(status?.refused).toEqual([]);
-    // The idx is the next free one of the case, and a generator is named after it.
-    expect(status?.values).toMatchObject({ idx: '6', name: '6' });
-    expect(draftSummary(status)).toBe('Missing bus, Sn, Vn, p0 and v0');
-    expect(draftName(draft('PV'), status)).toBe('PV generator 6');
+    // The idx is the next free one of the case; the name is asked for, and is empty.
+    expect(status?.values).toMatchObject({ idx: '6', name: '', v_set_pu: 1 });
+    expect(draftSummary(status)).toBe('Missing bus and active power');
+    expect(draftName(draft('PV'), status)).toBe('Generator 6');
   });
 
   it('is nothing once every required field is given, and the values are the ones to send', () => {
     const status = draftStatus(
-      draft('PV', { bus: '4', Sn: '100', Vn: '69', p0: '0.4', v0: '1.02' }),
+      draft('PV', { bus: '4', p_mw: '40', v_set_pu: '1.02' }),
       TOPOLOGY_SCHEMA,
       IEEE14,
     );
     expect(status).toMatchObject({ ready: true, missing: [], refused: [] });
     expect(status?.params).toMatchObject({
       idx: '6',
-      name: '6',
       bus: '4',
-      Sn: 100,
-      Vn: 69,
-      p0: 0.4,
-      v0: 1.02,
+      p_mw: 40,
+      v_set_pu: 1.02,
     });
     expect(draftSummary(status)).toBe('Ready to add');
   });
 
   it('names a value that cannot be used apart from one that is missing', () => {
     const status = draftStatus(
-      draft('PQ', { idx: 'PQ_1', bus: '99', Vn: 'abc' }),
+      draft('PQ', { idx: 'PQ_1', bus: '99', p_mw: 'abc' }),
       TOPOLOGY_SCHEMA,
       IEEE14,
     );
-    // The name is the idx until one is given, so it is not among what is missing.
-    expect(status?.missing).toEqual(['p0', 'q0']);
+    // A name can be left out, so it is not among what is missing.
+    expect(status?.missing).toEqual(['reactive power']);
     // An idx the case has, a bus it does not, a number that is not one.
-    expect(status?.refused).toEqual(['idx', 'bus', 'Vn']);
-    expect(draftSummary(status)).toBe('Missing p0 and q0; check idx, bus and Vn');
+    expect(status?.refused).toEqual(['bus', 'active power', 'ID']);
+    expect(draftSummary(status)).toBe('Missing reactive power; check bus, active power and ID');
   });
 
   it('sends what the kind itself sets: a transformer keeps its nominal tap', () => {
     const status = draftStatus(
-      draft('Transformer2W', { name: 'T9', bus1: '1', bus2: '2', r: '0', x: '0.1' }),
+      draft('Transformer2W', {
+        from_bus: '1',
+        to_bus: '2',
+        rate_mva: '20',
+        vk_percent: '8',
+      }),
       TOPOLOGY_SCHEMA,
       IEEE14,
     );
     expect(status?.ready).toBe(true);
-    expect(status?.params).toMatchObject({ tap: 1, bus1: '1', bus2: '2' });
+    expect(status?.params).toMatchObject({ tap: 1, trans: 1, from_bus: '1', to_bus: '2' });
   });
 
   it('is not known while the schema is not in, or for a kind the app has no form for', () => {
@@ -119,9 +121,9 @@ describe('the idx each draft opens with', () => {
     expect(reserved.get('draft-2')).toEqual(['PQ_12']);
     expect(reserved.get('draft-3')).toEqual(['PQ_12', 'PQ_13']);
     expect(draftRows(loads, TOPOLOGY_SCHEMA, IEEE14).map((row) => row.name)).toEqual([
-      'PQ load PQ_12',
-      'PQ load PQ_13',
-      'PQ load PQ_14',
+      'Load PQ_12',
+      'Load PQ_13',
+      'Load PQ_14',
     ]);
   });
 
@@ -129,8 +131,8 @@ describe('the idx each draft opens with', () => {
     const loads = [draft('PQ'), draft('PQ', { idx: 'PQ_12' }, 'draft-2')];
     expect(draftReservedIdxs(loads, IEEE14).get('draft-1')).toEqual(['PQ_12']);
     expect(draftRows(loads, TOPOLOGY_SCHEMA, IEEE14).map((row) => row.name)).toEqual([
-      'PQ load PQ_13',
-      'PQ load PQ_12',
+      'Load PQ_13',
+      'Load PQ_12',
     ]);
   });
 
@@ -147,15 +149,15 @@ describe('the idx each draft opens with', () => {
     // Any name can be a model of the server, so it is numbered as one of its own.
     expect(reserved.get('draft-4')).toEqual([]);
     const names = draftRows(mixed, TOPOLOGY_SCHEMA, IEEE14).map((row) => row.name);
-    expect(names.slice(0, 2)).toEqual(['Line Line_21', 'Transformer (2W) Line_22']);
+    expect(names.slice(0, 2)).toEqual(['Line Line_21', 'Transformer Line_22']);
   });
 
   it('proposes none to a draft whose idx was emptied, and reserves none for it', () => {
     const loads = [draft('PQ', { idx: '' }), draft('PQ', {}, 'draft-2')];
     expect(draftReservedIdxs(loads, IEEE14).get('draft-2')).toEqual([]);
     const [first, second] = draftRows(loads, TOPOLOGY_SCHEMA, IEEE14);
-    expect(first?.summary).toMatch(/^Missing idx/);
-    expect(second?.name).toBe('PQ load PQ_12');
+    expect(first?.name).toBe('Load');
+    expect(second?.name).toBe('Load PQ_12');
   });
 
   it('is what the status of a draft is worked out with', () => {
@@ -172,34 +174,46 @@ describe('a draft that was given its bus', () => {
     buses: IEEE14.buses.map((bus) => ({ ...bus, params: { Vn: busVn(String(bus.idx)) } })),
   };
 
-  it('takes its rated voltage from that bus, so the bus is all a load on the diagram needs besides its power', () => {
-    // The rating of bus 9 had to be looked up in the Buses table and typed.
-    const status = draftStatus(draft('PQ', { bus: '9' }), TOPOLOGY_SCHEMA, RATED);
+  it('takes its rated voltage from that bus, for a model that has one of its own', () => {
+    const status = draftStatus(draft('GENCLS', { bus: '9' }), TOPOLOGY_SCHEMA, RATED);
     expect(status?.values.Vn).toBe(138);
-    expect(status?.missing).toEqual(['p0', 'q0']);
-    // It goes with the bus the draft is put on next.
-    const moved = draftStatus(draft('PQ', { bus: '2' }), TOPOLOGY_SCHEMA, RATED);
+    // It goes with the bus the draft is put on next, and stays where one was typed.
+    const moved = draftStatus(draft('GENCLS', { bus: '2' }), TOPOLOGY_SCHEMA, RATED);
     expect(moved?.values.Vn).toBe(69);
+    const typed = draftStatus(draft('GENCLS', { bus: '9', Vn: '13.8' }), TOPOLOGY_SCHEMA, RATED);
+    expect(typed?.values.Vn).toBe('13.8');
+    const unrated = draftStatus(draft('GENCLS', { bus: '9' }), TOPOLOGY_SCHEMA, IEEE14);
+    expect(unrated?.missing).toContain('Vn');
   });
 
-  it('keeps a rating that was typed, whatever the bus', () => {
-    const status = draftStatus(draft('PQ', { bus: '9', Vn: '13.8' }), TOPOLOGY_SCHEMA, RATED);
-    expect(status?.values.Vn).toBe('13.8');
-  });
-
-  it('still asks for the rating on a bus the case gives none for', () => {
+  it('asks nothing but its power of a load: the voltage is that of the bus', () => {
     const status = draftStatus(draft('PQ', { bus: '9' }), TOPOLOGY_SCHEMA, IEEE14);
-    expect(status?.missing).toEqual(['Vn', 'p0', 'q0']);
+    expect(status?.missing).toEqual(['active power', 'reactive power']);
+  });
+});
+
+describe('a draft a browser kept from before the forms had words of their own', () => {
+  it('opens with its values in the units of today', () => {
+    const load = draft('PQ', { bus: '4', Vn: '69', p0: '0.333', q0: '-0.05' });
+    const status = draftStatus(load, TOPOLOGY_SCHEMA, { ...IEEE14, base_mva: 100 });
+    expect(status?.ready).toBe(true);
+    expect(status?.params).toMatchObject({ bus: '4', p_mw: 33.3, q_mvar: -5 });
+    expect(status?.params).not.toHaveProperty('p0');
+  });
+
+  it('keeps the two buses of a line, its impedance per unit, and what was typed since', () => {
+    const line = draft('Line', { bus1: '1', bus2: '2', r: '0.01', x: '0.1', from_bus: '3' });
+    const status = draftStatus(line, TOPOLOGY_SCHEMA, IEEE14);
+    expect(status?.values).toMatchObject({ from_bus: '3', to_bus: '2', r_pu: '0.01', x_pu: '0.1' });
+    expect(status?.values.given_as).toBe('pu');
+    expect(status?.ready).toBe(true);
   });
 });
 
 describe('the rows of the list of drafts', () => {
   it('say of each draft what it is, whether it can be added, and what it lacks', () => {
     const rows = draftRows(
-      [
-        draft('PV', { bus: '4', Sn: '100', Vn: '69', p0: '0.4', v0: '1.02' }),
-        draft('Bus', {}, 'draft-2'),
-      ],
+      [draft('PV', { bus: '4', p_mw: '40', v_set_pu: '1.02' }), draft('Bus', {}, 'draft-2')],
       TOPOLOGY_SCHEMA,
       IEEE14,
     );
@@ -208,7 +222,7 @@ describe('the rows of the list of drafts', () => {
         id: 'draft-1',
         kind: 'PV',
         modelGroup: 'StaticGen',
-        name: 'PV generator 6',
+        name: 'Generator 6',
         ready: true,
         summary: 'Ready to add',
       },
@@ -218,7 +232,7 @@ describe('the rows of the list of drafts', () => {
         modelGroup: 'ACNode',
         name: 'Bus 15',
         ready: false,
-        summary: 'Missing Vn',
+        summary: 'Missing base voltage',
       },
     ]);
   });
@@ -229,7 +243,7 @@ describe('the rows of the list of drafts', () => {
         id: 'draft-1',
         kind: 'PV',
         modelGroup: 'StaticGen',
-        name: 'PV generator',
+        name: 'Generator',
         ready: false,
         summary: 'Checking',
       },
@@ -248,7 +262,7 @@ describe('what the diagram draws for a draft', () => {
     expect(nodes[0]).toMatchObject({
       initialWidth: DRAFT_NODE_SIZE.width,
       initialHeight: DRAFT_NODE_SIZE.height,
-      ariaLabel: 'Draft PV generator 6: Missing bus, Sn, Vn, p0 and v0',
+      ariaLabel: 'Draft Generator 6: Missing bus and active power',
       data: { draft: true, idx: 'draft-1', kind: 'PV', caption: 'PV 6', ready: false },
     });
     expect(nodes[0]?.data.parentBus).toBeUndefined();
@@ -281,7 +295,7 @@ describe('what the diagram draws for a draft', () => {
   });
 
   it('draws a line that names both its buses as the branch it will be, in the place of its symbol', () => {
-    const { nodes, edges } = graphOf([draft('Line', { bus1: '6', bus2: '8' })]);
+    const { nodes, edges } = graphOf([draft('Line', { from_bus: '6', to_bus: '8' })]);
     expect(nodes).toEqual([]);
     expect(edges).toHaveLength(1);
     expect(edges[0]).toMatchObject({
@@ -293,15 +307,15 @@ describe('what the diagram draws for a draft', () => {
     });
     expect(edges[0]?.ariaLabel).toMatch(/, bus 6 to bus 8$/);
     // A transformer is drawn with its symbol.
-    const trafo = graphOf([draft('Transformer2W', { bus1: '6', bus2: '8' })]).edges[0];
+    const trafo = graphOf([draft('Transformer2W', { from_bus: '6', to_bus: '8' })]).edges[0];
     expect(trafo).toMatchObject({ type: 'transformer', data: { winding: '2w' } });
   });
 
   it('keeps a line that names one bus, or the same bus twice, as a symbol', () => {
     const held: DraftElement['values'][] = [
-      { bus1: '6' },
-      { bus1: '6', bus2: '6' },
-      { bus1: '6', bus2: '99' },
+      { from_bus: '6' },
+      { from_bus: '6', to_bus: '6' },
+      { from_bus: '6', to_bus: '99' },
     ];
     for (const values of held) {
       const { nodes, edges } = graphOf([draft('Line', values)]);
@@ -318,7 +332,7 @@ describe('what the diagram draws for a draft', () => {
       [1400, -40],
       [1400, 0],
     ];
-    const drafts = [draft('Line', { bus1: '6', bus2: '8' })];
+    const drafts = [draft('Line', { from_bus: '6', to_bus: '8' })];
     const here = { source: { ...BUS_POSITIONS.get('6')! }, target: { ...BUS_POSITIONS.get('8')! } };
     const kept = graphOf(drafts, { [id]: { points, anchors: here } }).edges[0];
     expect(kept).toMatchObject({ type: 'routed', data: { bendPoints: points, bendAnchors: here } });
@@ -342,7 +356,7 @@ describe('what the diagram draws for a draft', () => {
       [1416, -56],
       [1416, 0],
     ];
-    const drafts = [draft('Line', { bus1: '6', bus2: '8' })];
+    const drafts = [draft('Line', { from_bus: '6', to_bus: '8' })];
     const here = { source: { ...BUS_POSITIONS.get('6')! }, target: { ...BUS_POSITIONS.get('8')! } };
     const graph = (
       routes: Parameters<typeof draftGraph>[1]['routes'],
@@ -399,7 +413,7 @@ describe('what the diagram draws for a draft', () => {
     const drafted = graphOf([
       draft('PV'),
       draft('PQ', { bus: '4' }, 'draft-2'),
-      draft('Line', { bus1: '6', bus2: '8' }, 'draft-3'),
+      draft('Line', { from_bus: '6', to_bus: '8' }, 'draft-3'),
     ]);
     const withDrafts = {
       nodes: [...base.nodes, ...drafted.nodes],

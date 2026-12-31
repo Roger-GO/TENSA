@@ -166,6 +166,34 @@ describe('the list', () => {
     expect(screen.getByText('No analysis matches.')).toBeInTheDocument();
   });
 
+  it('brings the best match of a search into view, and Enter picks it', async () => {
+    const shown: string[] = [];
+    const scroll = vi.fn(function (this: HTMLElement) {
+      shown.push(this.dataset.routine ?? '');
+    });
+    const before = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scroll;
+    const user = userEvent.setup();
+    renderPanel();
+    await screen.findByTestId('analysis-option-contingency');
+    const box = screen.getByRole('searchbox', { name: 'Search analyses' });
+    // Three analyses of the power flow group come before it.
+    await user.type(box, 'contingency analysis');
+    expect(shown.at(-1)).toBe('contingency');
+    expect(screen.getByTestId('analysis-option-contingency')).toHaveAttribute('data-best', 'true');
+    expect(box).toHaveAccessibleDescription('Enter picks Contingency analysis.');
+    // The one that is picked is found as well, and gives way to the better match.
+    await user.click(screen.getByTestId('analysis-option-contingency'));
+    act(() => useAnalysesStore.getState().setRoutine('pflow_series'));
+    await user.clear(box);
+    await user.type(box, 'power flow');
+    expect(shown.at(-1)).toBe('pflow');
+    await user.clear(box);
+    await user.type(box, 'over time{Enter}');
+    expect(useAnalysesStore.getState().routine).toBe('pflow_series');
+    HTMLElement.prototype.scrollIntoView = before;
+  });
+
   it('sets up the picked analysis while the list is on its way', async () => {
     let answer: (value: unknown) => void = () => undefined;
     get.mockImplementation(() => new Promise((resolve) => (answer = resolve as never)));
@@ -457,6 +485,7 @@ describe('the options', () => {
   });
 
   it('takes rows from the case, and shows what was worked out', async () => {
+    openCase('andes', { ...RING, loads: RING.loads.map((load) => ({ ...load, name: 'Mill' })) });
     const shares = THREE_PHASE.options[0]!;
     const offered = { ...shares, from_case: 'Every load, split evenly.', rows_of: ['load'] };
     serve([{ ...THREE_PHASE, options: [offered] }]);
@@ -478,6 +507,48 @@ describe('the options', () => {
     expect(await screen.findByText('Split evenly.')).toBeInTheDocument();
     await user.click(runButton());
     expect(sent().options).toEqual({ load_shares: [row] });
+    // It is there now, so there is nothing to add, until it is taken out again.
+    const fromCase = screen.getByRole('group', { name: /^Rows from the case/ });
+    expect(within(fromCase).queryByRole('button', { name: /^Add/ })).toBeNull();
+    // A row says the name of its element, and the key after it.
+    expect(screen.getByRole('group', { name: /^Row 1 of/ })).toHaveTextContent(
+      /^1\. Mill \(load:3-1\)/,
+    );
+    expect(screen.getByText('All of these are in the table.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Remove row 1/ }));
+    expect(screen.getByRole('button', { name: 'Add all 1' })).toBeInTheDocument();
+  });
+
+  it('adds no row from the case a second time where a row goes by a name', async () => {
+    const named = {
+      ...THREE_PHASE.options[0]!,
+      from_case: 'A light and a heavy conductor.',
+      rows_of: [],
+      columns: [
+        {
+          ...THREE_PHASE.options[0]!.columns[1]!,
+          name: 'name',
+          label: 'Name',
+          kind: 'text' as const,
+        },
+      ],
+    };
+    serve([{ ...THREE_PHASE, options: [named] }]);
+    let made = [{ name: 'light' }];
+    post.mockImplementation(async () => ({ rows: made, notes: [] }) as never);
+    const user = userEvent.setup();
+    renderPanel();
+    await pick('pflow_3ph');
+    const fromCase = await screen.findByRole('group', { name: /^Rows from the case/ });
+    await user.click(within(fromCase).getByRole('button', { name: 'Add these rows' }));
+    expect(await screen.findByText('All of these are in the table.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Remove row 1/ }));
+    await user.click(screen.getByRole('button', { name: 'Add a row' }));
+    await user.type(screen.getByRole('textbox', { name: /^Name/ }), 'heavy');
+    made = [{ name: 'light' }, { name: 'heavy' }];
+    await user.click(within(fromCase).getByRole('button', { name: 'Add these rows' }));
+    expect(await screen.findByRole('group', { name: /^Row 2 of/ })).toHaveTextContent('light');
+    expect(screen.queryByRole('group', { name: /^Row 3 of/ })).toBeNull();
   });
 
   it('asks for a field that a choice needs only while that choice is made', async () => {

@@ -168,7 +168,7 @@ describe('<AlterSpecForm />', () => {
     });
   });
 
-  it('shows the Ppf/Qpf hint for PQ loads only', () => {
+  it('shows the Ppf/Qpf hint for Loads only', () => {
     const { rerender } = render(
       withQueryClient(
         <AlterSpecForm spec={{ ...blankAlterSpec(), model: 'PQ' }} onChange={() => {}} />,

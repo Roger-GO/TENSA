@@ -15,8 +15,9 @@ import {
 import { sentence } from '@/components/analyses/differenceText';
 import { differenceSentences, outsideRows } from '@/components/analyses/differences';
 import { endOf, endText, reasonOf } from '@/components/analyses/outcomeText';
+import { noSolutionLines, solvedOutcomes } from '@/components/analyses/noSolution';
 import { MAX_LINES } from '@/components/analyses/plotStyle';
-import { columnLabel, studyShape, valueText } from '@/components/analyses/study';
+import { columnLabel, studyShape, studyText } from '@/components/analyses/study';
 import { lineNames, type EngineAnswer } from '@/components/analyses/studyCurves';
 import {
   cellText,
@@ -31,6 +32,7 @@ import {
   TDS_QUANTITIES,
 } from '@/components/analyses/tables';
 import { inFormWords } from '@/components/analyses/wording';
+import { coveredShort } from '@/lib/covered';
 import { engineLabel } from '@/lib/engines';
 import {
   formatReportTime,
@@ -114,6 +116,7 @@ function curveCharts(
 function documentDifferences(comparison: DocumentComparison, base: string): ReportBlock[] {
   const other = engineLabel(comparison.engine);
   const outside = outsideRows(comparison);
+  const part = coveredShort(comparison.covered);
   const models = comparison.model_notes ?? [];
   const blocks: ReportBlock[] = [];
   if (models.length > 0) {
@@ -152,7 +155,10 @@ function documentDifferences(comparison: DocumentComparison, base: string): Repo
         { label: 'Element' },
         { label: 'Unit' },
         { label: 'RMS difference', numeric: true },
-        { label: 'Largest difference', numeric: true },
+        {
+          label: part === null ? 'Largest difference' : `Largest difference, ${part}`,
+          numeric: true,
+        },
         { label: 'Largest at (s)', numeric: true },
         { label: `Moves over in ${base}`, numeric: true },
       ],
@@ -223,7 +229,7 @@ function studyBlocks(answer: StudyAnswer, analysis: AnalysisReadiness | null): R
             columns: [{ label: 'Quantity' }, { label: 'Value', numeric: true }],
             rows: summary.map((column) => [
               columnLabel(column),
-              valueText(answer.summary[column.name] ?? null) || 'not given',
+              studyText(column, answer.summary[column.name]) || 'not given',
             ]),
           },
         ]),
@@ -231,7 +237,7 @@ function studyBlocks(answer: StudyAnswer, analysis: AnalysisReadiness | null): R
       const rows = answer.tables[table.name] ?? [];
       // A column this engine gives nothing for takes no room on paper.
       const columns = table.columns.filter((column) =>
-        rows.some((row) => (row[column.name] ?? null) !== null),
+        rows.some((row) => studyText(column, row[column.name]) !== ''),
       );
       return {
         kind: 'table',
@@ -240,7 +246,7 @@ function studyBlocks(answer: StudyAnswer, analysis: AnalysisReadiness | null): R
           label: columnLabel(column),
           numeric: column.kind === 'number',
         })),
-        rows: rows.map((row) => columns.map((column) => valueText(row[column.name] ?? null))),
+        rows: rows.map((row) => columns.map((column) => studyText(column, row[column.name]))),
       };
     }),
   ];
@@ -275,8 +281,10 @@ function engineBlocks(
   const study = document?.tables?.study ?? null;
   const notes = [...new Set([...outcome.notes, ...(study?.notes ?? [])])];
   const blocks: ReportBlock[] = [];
-  if (!outcome.ran || outcome.problem !== null) blocks.push(text(reasonOf(outcome, analysis)));
-  else if (document === null) blocks.push(text('This engine returned no results.'));
+  if (!outcome.ran || outcome.problem !== null) {
+    const reason = reasonOf(outcome, analysis);
+    blocks.push(text(`${reason.text} ${reason.after}`.trim()));
+  } else if (document === null) blocks.push(text('This engine returned no results.'));
   else if (study !== null) blocks.push(...studyBlocks(study, analysis));
   else if (routine === 'matrices') blocks.push(...matrixBlocks(document.tables?.matrix));
   else {
@@ -305,7 +313,7 @@ function engineBlocks(
 function reportOf(routine: AnalysisRoutine, run: AnalysisRun): ReportAnalysis {
   const { outcomes } = run.response;
   const { analysis } = run;
-  const answered = outcomes.filter((outcome) => outcome.ran && outcome.document !== null);
+  const answered = solvedOutcomes(run.response);
   const studies = answered.flatMap(({ engine, document }): EngineAnswer[] => {
     const answer = document?.tables?.study ?? null;
     return answer === null ? [] : [{ engine, answer }];
@@ -317,6 +325,9 @@ function reportOf(routine: AnalysisRoutine, run: AnalysisRun): ReportAnalysis {
     remarks: [
       ...outcomes.map(endText),
       ...run.waiting.map((engine) => `${engineLabel(engine)}: still running`),
+      ...(outcomes.length > 1
+        ? noSolutionLines(run.response, analysis).map((line) => line.text)
+        : []),
       ...(run.stale ? ['The case was edited after this run'] : []),
     ],
     blocks: [

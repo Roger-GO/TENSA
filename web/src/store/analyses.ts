@@ -146,6 +146,8 @@ export interface AnalysesState {
   setListOpen: (open: boolean) => void;
   /** The engines last chosen for an analysis, which the tab starts from. */
   engines: Partial<Record<AnalysisRoutine, string[]>>;
+  /** The analyses whose engines were chosen on a case that was open before this one. */
+  carried: readonly AnalysisRoutine[];
   setEngines: (routine: AnalysisRoutine, engines: string[]) => void;
   forms: Partial<Record<AnalysisRoutine, AnalysisForm>>;
   setForm: (routine: AnalysisRoutine, change: Partial<AnalysisForm>) => void;
@@ -203,7 +205,12 @@ export const useAnalysesStore = create<AnalysesState>((set, get) => ({
   listOpen: true,
   setListOpen: (listOpen) => set({ listOpen }),
   engines: {},
-  setEngines: (routine, engines) => set((s) => ({ engines: { ...s.engines, [routine]: engines } })),
+  carried: [],
+  setEngines: (routine, engines) =>
+    set((s) => ({
+      engines: { ...s.engines, [routine]: engines },
+      carried: s.carried.filter((one) => one !== routine),
+    })),
   forms: {},
   setForm: (routine, change) =>
     set((s) => ({
@@ -329,5 +336,13 @@ export const useAnalysesStore = create<AnalysesState>((set, get) => ({
       ),
     }));
   },
-  clear: () => set({ runs: {}, shown: null, forms: {}, fills: {}, activity: {} }),
+  clear: () =>
+    set((s) => ({
+      runs: {},
+      shown: null,
+      forms: {},
+      fills: {},
+      activity: {},
+      carried: Object.keys(s.engines) as AnalysisRoutine[],
+    })),
 }));

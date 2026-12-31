@@ -108,13 +108,13 @@ describe('drafts that were deleted', () => {
 
   it('are one step of the history, which hands them back on undo and again on redo', () => {
     history().record('move bus 1', at(0));
-    history().record('delete draft PQ load PQ_12', NOTHING, null, {
+    history().record('delete draft Load PQ_12', NOTHING, null, {
       caseKey: 'ieee14.raw',
       deleted: [draft('draft-1')],
     });
     const back = history().undo(at(10));
     expect(back).toMatchObject({
-      label: 'delete draft PQ load PQ_12',
+      label: 'delete draft Load PQ_12',
       drafts: { caseKey: 'ieee14.raw', deleted: [draft('draft-1')] },
     });
     // The step Redo takes carries them too: it deletes them again.
@@ -126,7 +126,7 @@ describe('drafts that were deleted', () => {
   });
 
   it('are deleted again by Redo under the ids they came back with', () => {
-    history().record('delete draft PQ load PQ_12', NOTHING, null, {
+    history().record('delete draft Load PQ_12', NOTHING, null, {
       caseKey: 'ieee14.raw',
       deleted: [draft('draft-1')],
     });
@@ -143,7 +143,7 @@ describe('drafts that were deleted', () => {
   });
 
   it('leave no step once the notice of the delete has put them back, wherever the step is', () => {
-    const deleted = history().record('delete draft PQ load PQ_12', NOTHING, null, {
+    const deleted = history().record('delete draft Load PQ_12', NOTHING, null, {
       caseKey: 'ieee14.raw',
       deleted: [draft('draft-1')],
     });

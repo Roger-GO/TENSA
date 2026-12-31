@@ -1,20 +1,27 @@
 /** The answer of a study on one engine: its summary, its tables and its curves. */
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { AnalysisReadiness, StudyAnswer, StudyTable, StudyValue } from '@/api/analysisTypes';
 import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
+import { cn } from '@/lib/cn';
 import { selectKeyedElement, type KeyedElement } from '@/lib/elementKeys';
+import { withNames } from '@/lib/keyNames';
 import { useElementsByKey } from '@/lib/useElementsByKey';
+import { useKept } from '@/lib/useKept';
+import { elementColumn } from './elementColumn';
 import { KeyText } from './ElementLink';
 import { ONE_OF_TABLES } from './plotStyle';
 import { StudyPlot } from './StudyPlot';
 import { inFormWords } from './wording';
-import { columnLabel, studyShape, valueText } from './study';
+import { columnLabel, isAlarm, studyShape, studyText, valueText } from './study';
 
 type Row = Record<string, StudyValue>;
 interface IndexedRow {
   id: string;
   row: Row;
 }
+
+/** The longest text one column of the summary holds without breaking it over several lines. */
+const ONE_COLUMN = 28;
 
 /** What a cell sorts and filters by. A flag reads as its word. */
 function cell(value: StudyValue | undefined): string | number | null {
@@ -26,33 +33,51 @@ function StudyTableView({
   table,
   rows,
   elements,
+  solved,
   testId,
 }: {
   table: StudyTable;
   rows: readonly Row[];
   elements: ReadonlyMap<string, KeyedElement>;
+  /** Whether the analysis came to an end, so that an empty table is an answer. */
+  solved: boolean;
   testId: string;
 }) {
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useKept<string | null>(`${testId}:row`, null);
   const indexed = useMemo<IndexedRow[]>(
     () => rows.map((row, index) => ({ id: String(index), row })),
     [rows],
   );
   // A column this engine gives nothing for is named under the table, not drawn empty.
   const empty = table.columns.filter(
-    (column) => rows.length > 0 && rows.every((row) => (row[column.name] ?? null) === null),
+    (column) => rows.length > 0 && rows.every((row) => studyText(column, row[column.name]) === ''),
   );
   const columns = table.columns
     .filter((column) => !empty.includes(column))
     .map((column): ColumnConfig<IndexedRow> => {
       const label = columnLabel(column);
+      if (column.kind === 'key') {
+        return elementColumn(
+          { key: column.name, label },
+          indexed,
+          ({ row }) => {
+            const value = row[column.name] ?? null;
+            return value === null ? null : String(value);
+          },
+          elements,
+        );
+      }
       return {
         key: column.name,
         label,
         minWidth: Math.max(80, Math.min(200, label.length * 7 + 24)),
         numeric: column.kind === 'number',
-        accessor: ({ row }) => cell(row[column.name]),
-        format: valueText,
+        accessor: ({ row }) => {
+          const value = cell(row[column.name]);
+          return typeof value === 'string' ? withNames(value, elements) : value;
+        },
+        format: (value) => (value === null ? (column.none ?? '') : valueText(value)),
+        alarm: ({ row }) => isAlarm(column, row[column.name]),
       };
     });
   const elementsOf = (row: Row): KeyedElement[] =>
@@ -72,28 +97,34 @@ function StudyTableView({
           {rows.length} {rows.length === 1 ? 'row' : 'rows'}
         </span>
       </h4>
-      <DataGrid
-        columns={columns}
-        rows={indexed}
-        rowIdAccessor={(row) => row.id}
-        emptyState="This table has no rows."
-        testId={testId}
-        ariaLabel={table.label}
-        filterable
-        copyable
-        exportPanel={testId}
-        className={ONE_OF_TABLES}
-        {...(namesElements
-          ? {
-              selectedRowId: picked,
-              onRowClick: (id: string) => {
-                setPicked(id);
-                const first = elementsOf(rows[Number(id)] ?? {})[0];
-                if (first !== undefined) selectKeyedElement(first);
-              },
-            }
-          : {})}
-      />
+      {rows.length === 0 && solved && table.empty != null ? (
+        <p className="text-foreground text-xs" data-testid={`${testId}-nothing`}>
+          Nothing was found. {table.empty}
+        </p>
+      ) : (
+        <DataGrid
+          columns={columns}
+          rows={indexed}
+          rowIdAccessor={(row) => row.id}
+          emptyState="This table has no rows."
+          testId={testId}
+          ariaLabel={table.label}
+          filterable
+          copyable
+          exportPanel={testId}
+          className={ONE_OF_TABLES}
+          {...(namesElements
+            ? {
+                selectedRowId: picked,
+                onRowClick: (id: string) => {
+                  setPicked(id);
+                  const first = elementsOf(rows[Number(id)] ?? {})[0];
+                  if (first !== undefined) selectKeyedElement(first);
+                },
+              }
+            : {})}
+        />
+      )}
       {pickedElements.length > 1 ? (
         <p className="text-muted-foreground flex flex-wrap gap-2 text-xs">
           <span>Elements of the picked row:</span>
@@ -138,7 +169,7 @@ export function StudyResults({
         className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-4 gap-y-2 text-xs"
       >
         {answer.method !== '' ? (
-          <div>
+          <div className="col-span-full">
             <dt className="text-muted-foreground">Method</dt>
             <dd className="text-foreground">{inFormWords(answer.method, analysis)}</dd>
           </div>
@@ -146,18 +177,28 @@ export function StudyResults({
         {shape.summary.map((column) => {
           const value = answer.summary[column.name] ?? null;
           return (
-            <div key={column.name}>
+            <div
+              key={column.name}
+              className={
+                typeof value === 'string' && value.length > ONE_COLUMN ? 'col-span-full' : undefined
+              }
+            >
               <dt className="text-muted-foreground">{columnLabel(column)}</dt>
               <dd
-                className="text-foreground font-medium break-words"
+                className={cn(
+                  'font-medium break-words',
+                  isAlarm(column, value) ? 'text-danger' : 'text-foreground',
+                )}
                 data-testid={`study-${prefix}-summary-${column.name}`}
               >
                 {value === null ? (
-                  <span className="text-muted-foreground font-normal">not given</span>
+                  <span className="text-muted-foreground font-normal">
+                    {studyText(column, value) || 'not given'}
+                  </span>
                 ) : column.kind === 'key' && typeof value === 'string' ? (
                   <KeyText value={value} elements={elements} />
                 ) : (
-                  valueText(value)
+                  withNames(valueText(value), elements)
                 )}
               </dd>
             </div>
@@ -178,6 +219,7 @@ export function StudyResults({
           table={table}
           rows={answer.tables[table.name] ?? []}
           elements={elements}
+          solved={answer.converged}
           testId={`study-${prefix}-table-${table.name}`}
         />
       ))}

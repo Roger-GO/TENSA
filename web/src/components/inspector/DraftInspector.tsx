@@ -3,6 +3,7 @@ import { ProblemDetailsError } from '@/api/client';
 import { useAddElement, useCurrentTopology, useTopologySchema } from '@/api/queries';
 import type { ParamValue } from '@/api/types';
 import { ElementForm } from '@/components/elements/ElementForm';
+import { heldInOwnWords } from '@/components/elements/formFields';
 import { ElementKindGlyph } from '@/components/elements/ElementKindGlyph';
 import { deleteDraft, deselectDraft } from '@/components/sld/draftActions';
 import { selectAdded } from '@/components/sld/selectAdded';
@@ -10,6 +11,7 @@ import {
   DRAFT_NODE_SIZE,
   addedNodeId,
   draftDefaults,
+  draftFields,
   draftKind,
   draftModelGroup,
   draftName,
@@ -74,6 +76,11 @@ export function DraftInspector({ draft, caseKey, className }: DraftInspectorProp
     [drafts, topology, draft.id],
   );
   const status = draftStatus(draft, schema.data, topology, reservedIdxs);
+  const baseMva = topology?.base_mva ?? null;
+  const held = useMemo(
+    () => heldInOwnWords(draftFields(draft, schema.data) ?? [], draft.values, baseMva),
+    [draft, schema.data, baseMva],
+  );
   const name = draftName(draft, status);
   const blockedReason = sessionId === null ? 'The server session is not ready yet.' : runUnderWay;
 
@@ -221,7 +228,7 @@ export function DraftInspector({ draft, caseKey, className }: DraftInspectorProp
           kindHint={kind.value}
           defaultParams={defaults}
           live
-          heldValues={draft.values}
+          heldValues={held}
           reservedIdxs={reservedIdxs}
           onFieldsChange={onFieldsChange}
           submitLabel="Add to system"

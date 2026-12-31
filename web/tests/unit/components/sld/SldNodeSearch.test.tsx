@@ -207,7 +207,7 @@ describe('SldNodeSearch and drafts', () => {
       {
         id: 'draft-1',
         type: 'draft',
-        data: { idx: 'draft-1', name: 'PV generator 6', kind: 'PV' },
+        data: { idx: 'draft-1', name: 'Generator 6', kind: 'PV' },
         position: { x: 0, y: 0 },
       },
     ];

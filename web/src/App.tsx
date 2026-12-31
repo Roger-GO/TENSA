@@ -19,7 +19,6 @@ import { SldLayoutSkeleton } from '@/components/sld/SldLayoutSkeleton';
 import { BottomDrawer } from '@/components/shell/BottomDrawer';
 import { ResultsDrawer } from '@/components/shell/ResultsDrawer';
 import { RightSidebar } from '@/components/shell/RightSidebar';
-import { ResultsView } from '@/components/shell/ResultsView';
 import { EmptyState, FolderIcon } from '@/components/ui/EmptyState';
 import { KeptResultsNote } from '@/components/history/KeptResultsNote';
 import { makeQueryClient, wireGlobalErrorRecovery } from '@/api/queries';
@@ -51,7 +50,7 @@ import { useNetworkMatrixStore } from '@/store/networkMatrix';
 import { useModelDocStore } from '@/store/modelDoc';
 import { CompareViewHost } from '@/components/compare/CompareViewHost';
 import { ComponentDropZone } from '@/components/sld/ComponentDropZone';
-import { LazyMount } from '@/components/ui/Lazy';
+import { LazyMount, LoadingPanel } from '@/components/ui/Lazy';
 import { lazyNamed } from '@/lib/lazyNamed';
 
 // Code split out of the first load: the diagram (React Flow and the layout
@@ -60,6 +59,8 @@ import { lazyNamed } from '@/lib/lazyNamed';
 // Add element panel when an element is first added, and the snapshot and Example
 // cases dialogs when one is first opened.
 const SldCanvas = lazyNamed(() => import('@/components/sld/SldCanvas'), 'SldCanvas');
+// The results over the whole window, for whoever opens them that way.
+const ResultsView = lazyNamed(() => import('@/components/shell/ResultsView'), 'ResultsView');
 const AddElementPanel = lazyNamed(
   () => import('@/components/elements/AddElementPanel'),
   'AddElementPanel',
@@ -441,7 +442,11 @@ export function App() {
           rightInspector={<RightSidebar />}
           bottomDrawer={<BottomDrawer />}
           resultsDrawer={<ResultsDrawer />}
-          resultsView={<ResultsView />}
+          resultsView={
+            <Suspense fallback={<LoadingPanel />}>
+              <ResultsView />
+            </Suspense>
+          }
           dockOverlay={
             <>
               <AddElementDock />

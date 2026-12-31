@@ -59,9 +59,9 @@ describe('ELEMENT_KINDS', () => {
     const description = (value: string) =>
       ELEMENT_KINDS.find((k) => k.value === value)?.description ?? '';
     for (const value of ['GENROU', 'GENCLS', 'ESD1']) {
-      expect(description(value)).toContain('Needs a PV or Slack generator on its bus.');
+      expect(description(value)).toContain('Needs a generator on its bus.');
     }
-    expect(description('ZIP')).toContain('Needs that PQ load.');
+    expect(description('ZIP')).toContain('Needs that load.');
     for (const value of ['IEEEX1', 'ESDC2A', 'EXST1', 'SEXS']) {
       expect(description(value)).toContain('Regulates the voltage of a machine.');
     }
@@ -171,5 +171,24 @@ describe('every model the server lists', () => {
 
   it('is the common list alone while the schema is not in', () => {
     expect(allElementKinds(undefined)).toBe(ELEMENT_KINDS);
+  });
+});
+
+describe('the order of what a search finds', () => {
+  const kind = (label: string, info = '') => ({
+    ...ELEMENT_KINDS[0]!,
+    label,
+    value: label,
+    keywords: [],
+    info,
+  });
+
+  it('puts the kind called what was typed first, then what starts with it', () => {
+    const kinds = [kind('Toggle', 'Switches a line.'), kind('LineRating'), kind('Line')];
+    expect(searchElementKinds('line', kinds).map((k) => k.label)).toEqual([
+      'Line',
+      'LineRating',
+      'Toggle',
+    ]);
   });
 });

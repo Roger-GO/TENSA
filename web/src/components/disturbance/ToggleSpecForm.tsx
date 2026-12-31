@@ -27,9 +27,9 @@ import { useNumberText } from './useNumberText';
 /** The parts of the network, which are offered whatever the case holds. */
 const NETWORK_MODELS: ReadonlyArray<{ value: string; label: string }> = [
   { value: 'Line', label: 'Line' },
-  { value: 'PV', label: 'PV generator' },
-  { value: 'Slack', label: 'Slack generator' },
-  { value: 'PQ', label: 'PQ load' },
+  { value: 'PV', label: 'Generator' },
+  { value: 'Slack', label: 'Grid or reference generator' },
+  { value: 'PQ', label: 'Load' },
   { value: 'ZIP', label: 'ZIP load' },
   { value: 'Shunt', label: 'Shunt' },
 ];

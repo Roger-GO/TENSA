@@ -20,29 +20,23 @@
  *
  * P / Q are what the load draws (MW / MVAr) from the last converged power
  * flow, the same figures the diagram and the inspector print, and read
- * ``—`` until power flow has run. The case's own ``p0`` / ``q0`` stand beside
- * them as what they are, per-unit set-points on the system base: labelled MW
- * they read 9.670 where the diagram showed 967.0 MW (Kundur). They can be
- * changed in the table, before the case has been run.
- *
- * The headings say which is which ("set-point", "solved"). With the display
- * units on Actual the only active power that can be typed is still ``p0`` in
- * per unit, beside a "P (MW)" that reads a dash before a power flow, and a user who
- * meant to set the active power had to guess which of the two to edit.
+ * ``—`` until power flow has run. What the case gives stands before them, in
+ * the same units and under the words the forms have for it, and can be changed
+ * in the table; the headings of the others say "solved".
  */
 import { useMemo } from 'react';
 import { DataGrid, type ColumnConfig } from './DataGrid';
-import { formatParamValue } from './gridCells';
 import { useGridEditing, type GridEditTarget } from './useGridEditing';
 import type { TopologyEntry } from '@/api/types';
-import { useCurrentTopology, useNotGiven } from '@/api/queries';
+import { useCurrentTopology } from '@/api/queries';
 import { dependenceOf, loadOfRecord, recordsByLoad } from '@/lib/loadDependence';
 import { groupOf } from '@/lib/modelGroups';
 import { loadBusIdx } from '@/lib/topology';
 import { usePflowStore } from '@/store/pflow';
 import { useSldStore } from '@/store/sld';
 import { useCaseStore } from '@/store/case';
-import { paramNumber, paramString } from './entryParams';
+import { paramString } from './entryParams';
+import { lacksField, useFieldColumns, type FieldColumn } from './fieldColumns';
 import { finiteOrNull } from '@/lib/finite';
 
 interface LoadRow {
@@ -53,8 +47,6 @@ interface LoadRow {
   /** The model of the load (`PQ`, `ZIP`, a motor that stands for one). */
   kind: string;
   bus: string | null;
-  p0: number | null;
-  q0: number | null;
   p: number | null;
   q: number | null;
   status: string;
@@ -65,33 +57,15 @@ interface LoadRow {
 const CONSUMPTION_TITLE =
   'What the load draws in the last power flow run. Shows a dash until power flow has run.';
 
-const SET_POINT_TITLE =
-  'Set-point the case gives, in per unit on the system base: multiply by the system MVA base for MW or MVAr. Type a value to change it; power flow solves what the load draws beside it.';
+const SET_POINT_NOTE =
+  'Type a value to change it; a power flow solves what the load draws, in the columns beside it.';
 
-const COLUMNS: ColumnConfig<LoadRow>[] = [
+const columnsFor = (field: FieldColumn): ColumnConfig<LoadRow>[] => [
   { key: 'idx', label: 'idx', minWidth: 72, accessor: (r) => r.idx },
   { key: 'name', label: 'name', minWidth: 96, accessor: (r) => r.name },
   { key: 'bus', label: 'bus', minWidth: 56, accessor: (r) => r.bus },
-  {
-    key: 'p0',
-    label: 'p0 set-point (pu)',
-    title: `Active power set-point. ${SET_POINT_TITLE}`,
-    minWidth: 148,
-    numeric: true,
-    format: formatParamValue,
-    accessor: (r) => r.p0,
-    edit: { param: 'p0' },
-  },
-  {
-    key: 'q0',
-    label: 'q0 set-point (pu)',
-    title: `Reactive power set-point. ${SET_POINT_TITLE}`,
-    minWidth: 148,
-    numeric: true,
-    format: formatParamValue,
-    accessor: (r) => r.q0,
-    edit: { param: 'q0' },
-  },
+  field('p_mw', { note: SET_POINT_NOTE }),
+  field('q_mvar', { note: SET_POINT_NOTE }),
   {
     key: 'p',
     label: 'P solved (MW)',
@@ -147,7 +121,8 @@ export function LoadsGrid({ className }: LoadsGridProps) {
   const selectedNodeId = useSldStore((s) => s.selectedNodeId);
   const setSelectedElement = useCaseStore((s) => s.setSelectedElement);
   const editing = useGridEditing(EDIT_TARGET);
-  const notGiven = useNotGiven();
+  const field = useFieldColumns('PQ');
+  const columns = useMemo(() => columnsFor(field), [field]);
 
   const rows = useMemo<LoadRow[]>(() => {
     if (!topology) return [];
@@ -165,8 +140,6 @@ export function LoadsGrid({ className }: LoadsGridProps) {
         name: load.name,
         kind: load.kind,
         bus: loadBusIdx(load, topology.loads),
-        p0: paramNumber(load, 'p0'),
-        q0: paramNumber(load, 'q0'),
         p: finiteOrNull(row?.p),
         q: finiteOrNull(row?.q),
         status: paramString(load, 'u') === '0' ? 'off' : 'online',
@@ -194,7 +167,7 @@ export function LoadsGrid({ className }: LoadsGridProps) {
 
   return (
     <DataGrid
-      columns={COLUMNS}
+      columns={columns}
       rows={rows}
       rowIdAccessor={(r) => r.rowId}
       onRowClick={onRowClick}
@@ -206,7 +179,9 @@ export function LoadsGrid({ className }: LoadsGridProps) {
       filterable
       copyable
       editing={editing}
-      notGiven={(row, column) => notGiven(row.entry, column.edit?.param ?? column.key)}
+      notGiven={(row, column) =>
+        column.edit !== undefined && lacksField(row.entry, column.edit.param)
+      }
       className={className}
     />
   );

@@ -337,6 +337,22 @@ class MatrixComparisonOut(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
 
+class CoveredOut(BaseModel):
+    """The part of a run that both engines have, when it is less than what was asked."""
+
+    unit: str = Field(..., description="The unit of the times: ``s`` or ``h``.")
+    until: float = Field(..., description="The last instant both have a value at.")
+    asked: float = Field(
+        ..., description="When the run was asked to end; the longer of the two where it is not known."
+    )
+    reference_until: float = Field(..., description="The last instant the reference has a value at.")
+    comparison_until: float = Field(..., description="The last instant the comparison has a value at.")
+    steps: int | None = Field(
+        default=None, description="How many steps of a profile both answered; ``null`` for a run in time."
+    )
+    of_steps: int | None = Field(default=None, description="How many steps the profile has.")
+
+
 class CompareResponse(BaseModel):
     """Response body for ``POST /compare``: power flow first, then series, then
     eigenvalues."""
@@ -403,5 +419,12 @@ class CompareResponse(BaseModel):
             "When each unit that trips in the runs goes, in seconds, by its key. Its series are "
             "compared until then: what a machine does off the network is not a result of the "
             "case, and each engine gives something else for it."
+        ),
+    )
+    covered: CoveredOut | None = Field(
+        default=None,
+        description=(
+            "Set when the series were compared over less than the run that was asked for, as "
+            "when one engine stopped early: every figure holds up to ``until`` only."
         ),
     )

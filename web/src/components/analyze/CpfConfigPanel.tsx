@@ -25,7 +25,7 @@ import { CpfDirectionEditor } from './CpfDirectionEditor';
  * What a run can be asked for sits in the open, because each of these
  * changes what the curve means:
  *
- * - **What grows**: loads and generation together (ANDES's default), the
+ * - **What grows**: loads and generation together (the choice it opens with), the
  *   loads alone, generation alone, or a custom direction, whose two tables
  *   (``CpfDirectionEditor``) appear when it is chosen.
  * - **Generator Q limits**: the parent passes the switch (``limitsSwitch``),
@@ -320,7 +320,7 @@ export function CpfConfigPanel({
 
       <fieldset className="flex flex-col gap-1.5" data-testid="cpf-config-direction">
         <legend className="text-muted-foreground text-xs font-medium">What grows with λ</legend>
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(15rem,1fr))] items-start gap-x-4 gap-y-1">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(15rem,100%),1fr))] items-start gap-x-4 gap-y-1">
           {CPF_DIRECTIONS.map((opt) => {
             const id = `cpf-config-direction-${opt.value}`;
             const checked = direction === opt.value;
@@ -364,12 +364,12 @@ export function CpfConfigPanel({
         ) : null}
       </fieldset>
 
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(15rem,1fr))] items-start gap-x-4 gap-y-1">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(15rem,100%),1fr))] items-start gap-x-4 gap-y-1">
         {limitsSwitch}
 
         <fieldset className="flex flex-col gap-1.5" data-testid="cpf-config-stop-at">
           <legend className="text-muted-foreground text-xs font-medium">Where to stop</legend>
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(15rem,1fr))] items-start gap-x-4 gap-y-1">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(15rem,100%),1fr))] items-start gap-x-4 gap-y-1">
             {(
               [
                 {
@@ -483,7 +483,7 @@ export function CpfConfigPanel({
               value={maxIterText}
               onChange={setMaxIterText}
               error={showErrors ? errors.maxIter : undefined}
-              hint="The most steps one run may take (max_iter in the API). A run that gets there before it is done stops short and says so; raise this to go further. Blank is ANDES's default, 500."
+              hint="The most steps one run may take (max_iter in the API). A run that gets there before it is done stops short and says so; raise this to go further. Blank is 500."
               placeholder="default"
             />
 
@@ -491,7 +491,7 @@ export function CpfConfigPanel({
               <legend className="text-muted-foreground text-xs font-medium">
                 Parameterization (optional)
               </legend>
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(15rem,1fr))] items-start gap-x-4 gap-y-1">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(15rem,100%),1fr))] items-start gap-x-4 gap-y-1">
                 {CPF_PARAMETERIZATIONS.map((opt) => {
                   const id = `cpf-config-parameterization-${opt.value}`;
                   const checked = parameterization === opt.value;
@@ -559,7 +559,7 @@ export function CpfConfigPanel({
               value={tolText}
               onChange={setTolText}
               error={showErrors ? errors.tol : undefined}
-              hint="The corrector's tolerance on the mismatch, in pu (tol in the API, ANDES CPF.config.tol). At most 1e-4: a looser one moves the nose. Blank keeps the case's setting, ANDES's default being 1e-6."
+              hint="The corrector's tolerance on the mismatch, in pu (tol in the API, ANDES CPF.config.tol). At most 1e-4: a looser one moves the nose. Blank keeps what the case sets, or 1e-6."
               placeholder="default"
             />
 
@@ -569,7 +569,7 @@ export function CpfConfigPanel({
               value={correctorMaxIterText}
               onChange={setCorrectorMaxIterText}
               error={showErrors ? errors.correctorMaxIter : undefined}
-              hint="The Newton iterations the corrector takes per continuation step (corrector_max_iter in the API, ANDES CPF.config.max_iter). At least 2: fewer calls the nose too early. Blank keeps the case's setting, ANDES's default being 20."
+              hint="The Newton iterations the corrector takes per continuation step (corrector_max_iter in the API, ANDES CPF.config.max_iter). At least 2: fewer calls the nose too early. Blank keeps what the case sets, or 20."
               placeholder="default"
             />
 
@@ -579,7 +579,7 @@ export function CpfConfigPanel({
               value={stepMinText}
               onChange={setStepMinText}
               error={showErrors ? errors.stepMin : undefined}
-              hint="The smallest continuation step (step_min in the API, ANDES CPF.config.step_min). Not above the maximum step. Blank keeps the case's setting, ANDES's default being 1e-4."
+              hint="The smallest continuation step (step_min in the API, ANDES CPF.config.step_min). Not above the maximum step. Blank keeps what the case sets, or 1e-4."
               placeholder="default"
             />
 
@@ -589,7 +589,7 @@ export function CpfConfigPanel({
               value={stepMaxText}
               onChange={setStepMaxText}
               error={showErrors ? errors.stepMax : undefined}
-              hint="The largest step the routine grows its adaptive step to (step_max in the API, ANDES CPF.config.step_max): smaller draws the curve with more points. Blank keeps the case's setting, ANDES's default being 0.5."
+              hint="The largest step the routine grows its adaptive step to (step_max in the API, ANDES CPF.config.step_max): smaller draws the curve with more points. Blank keeps what the case sets, or 0.5."
               placeholder="default"
             />
           </div>

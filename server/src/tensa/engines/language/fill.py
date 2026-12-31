@@ -141,7 +141,7 @@ FIELDS: Mapping[FilledKind, Mapping[str, FillField]] = {
 }
 
 #: The fields ``with_operation`` knows by the names of the API's edits.
-_BY_EDIT_NAME = {
+EDIT_NAME_OF = {
     "cost_c2": "cost_c2", "cost_c1": "cost_c1", "cost_c0": "cost_c0",
     "ramp_up_mw_per_min": "ramp_up", "ramp_down_mw_per_min": "ramp_down",
     "min_up_h": "min_up", "min_down_h": "min_down",
@@ -368,7 +368,7 @@ class _Filling:
                 initial_p_mw=record.p_mw, initial_status="on" if record.in_service else "off"
             )
             record = record.model_copy(update={"op": op.model_copy(update=limits)})
-        operation = {edit: fields[name] for name, edit in _BY_EDIT_NAME.items() if name in fields}
+        operation = {edit: fields[name] for name, edit in EDIT_NAME_OF.items() if name in fields}
         record = with_operation(record, operation)
         for name in ("startup_usd", "shutdown_usd"):
             if name in fields and value_of(record, name) is None:
@@ -464,6 +464,7 @@ class _Filling:
 
 __all__ = [
     "CLASSICAL",
+    "EDIT_NAME_OF",
     "FIELDS",
     "SYSTEM_KEY",
     "FieldText",

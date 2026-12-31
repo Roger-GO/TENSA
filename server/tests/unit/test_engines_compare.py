@@ -919,3 +919,33 @@ def test_the_events_are_those_of_the_study() -> None:
     assert result.series[0].max_diff == 0.0
     plain = ComparisonInput.from_document(document("andes", fine).model_copy(update={"study": None}))
     assert compare_documents(plain, plain, tolerances={}).events == []
+
+
+def _run(engine: str, t_end: float, asked: float | None, value: float = 1.0) -> ComparisonInput:
+    times = [i / 10 for i in range(round(t_end * 10) + 1)]
+    return ComparisonInput.from_document(
+        ResultsDocument(
+            tensa_results=1,
+            engine=EngineBlock(name=engine),
+            study=None if asked is None else {"options": {"t_end": asked}},
+            status="completed",
+            series=[Series(quantity="voltage", of="bus:1", unit="pu", t=times, y=[value] * len(times))],
+        )
+    )
+
+
+def test_a_comparison_says_up_to_when_it_holds() -> None:
+    whole = compare_documents(_run("andes", 10.0, 10.0), _run("veragrid", 10.0, 10.0), tolerances={})
+    assert whole.covered is None
+    early = compare_documents(_run("andes", 10.0, 10.0), _run("veragrid", 3.2, 10.0), tolerances={}).covered
+    assert early is not None
+    assert (early.unit, early.until, early.asked) == ("s", 3.2, 10.0)
+    assert (early.reference_until, early.comparison_until) == (10.0, 3.2)
+    # Both ended early at one instant: they agree on all they have, which is not what was asked.
+    both = compare_documents(_run("andes", 3.0, 10.0), _run("veragrid", 3.0, 10.0), tolerances={}).covered
+    assert both is not None and (both.until, both.asked) == (3.0, 10.0)
+    # A document that does not say what was asked: the longer of the two tells.
+    unknown = compare_documents(_run("andes", 5.0, None), _run("veragrid", 3.0, None), tolerances={}).covered
+    assert unknown is not None and (unknown.until, unknown.asked) == (3.0, 5.0)
+    # The last sample of a run at another step is not an early end.
+    assert compare_documents(_run("andes", 10.0, 10.0), _run("veragrid", 9.9, 10.0), tolerances={}).covered is None

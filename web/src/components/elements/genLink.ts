@@ -185,12 +185,12 @@ export function linkWarnings(
     const elsewhere = gens.some((g) => g.bus !== null)
       ? ', or pick a bus that names its generator'
       : '';
-    warnings.bus = `Bus ${values.bus} has no PV or Slack generator. Add one there first (Kind: PV generator)${elsewhere}.`;
+    warnings.bus = `Bus ${values.bus} has no generator. Add one there first (Kind: Generator)${elsewhere}.`;
   }
   const gen = gens.find((g) => g.idx === values.gen);
   if (gen !== undefined && gen.takenBy.length > 0) {
     const takes = gen.takenBy.length === 1 ? 'takes' : 'take';
-    warnings.gen = `${namesOf(gen.takenBy)} already ${takes} over ${generatorLabel(gen)}. Devices on one static generator have to share it: their gammap must add up to 1, and their gammaq, or the time-domain run does not initialize. The simple way out is a PV generator for this one alone: add it (Kind: PV generator) and pick it here.`;
+    warnings.gen = `${namesOf(gen.takenBy)} already ${takes} over ${generatorLabel(gen)}. Devices on one static generator have to share it: their gammap must add up to 1, and their gammaq, or the time-domain run does not initialize. The simple way out is a generator for this one alone: add it (Kind: Generator) and pick it here.`;
   }
   return warnings;
 }

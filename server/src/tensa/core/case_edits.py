@@ -1049,6 +1049,7 @@ def entry_of(held: HeldCase, key: str, ratings: Ratings | None = None) -> Topolo
     """An element as the topology has it, from the case alone. A param the case does not give is
     not among its ``params``."""
     from tensa.core.wrapper.results import TopologyEntry
+    from tensa.engines.language.element_fields import fields_of
     from tensa.engines.language.held import params_with_idx
 
     record = held.records[key]
@@ -1076,6 +1077,7 @@ def entry_of(held: HeldCase, key: str, ratings: Ratings | None = None) -> Topolo
             (ratings or Ratings(held.document)).of(record) if isinstance(record, DeviceRecord) else {},
         ),
         key=key,
+        fields=fields_of(record),
     )
 
 

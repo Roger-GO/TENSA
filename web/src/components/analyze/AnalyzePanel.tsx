@@ -771,8 +771,8 @@ export function SeSetup({ className }: { className?: string }) {
             </span>
           ) : (
             <span id="se-tol-hint" className="text-muted-foreground text-[10px] leading-snug">
-              Convergence tolerance on the state correction for this run. Leave blank to keep the
-              case setting (ANDES default 1e-4).
+              Convergence tolerance on the state correction for this run. Leave blank for what the
+              case sets, or 1e-4.
             </span>
           )}
         </div>
@@ -802,8 +802,7 @@ export function SeSetup({ className }: { className?: string }) {
             </span>
           ) : (
             <span id="se-max-iter-hint" className="text-muted-foreground text-[10px] leading-snug">
-              Maximum iterations for this run. Leave blank to keep the case setting (ANDES default
-              100).
+              Maximum iterations for this run. Leave blank for what the case sets, or 100.
             </span>
           )}
         </div>

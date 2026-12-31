@@ -98,6 +98,24 @@ export function readMatrix(value: unknown): MatrixTable | null {
   return { kind, rowKeys, columnKeys, values };
 }
 
+/** The rows of a matrix whose key, or the name it is called by, has every word typed. */
+export function matrixRowsWith(
+  matrix: MatrixTable,
+  typed: string,
+  called: (key: string) => string,
+): MatrixTable {
+  const words = typed.trim().toLowerCase().split(/\s+/);
+  const kept = matrix.rowKeys.flatMap((key, index) => {
+    const text = `${key} ${called(key)}`.toLowerCase();
+    return words.every((word) => text.includes(word)) ? [index] : [];
+  });
+  return {
+    ...matrix,
+    rowKeys: kept.map((index) => matrix.rowKeys[index]!),
+    values: kept.map((index) => matrix.values[index]!),
+  };
+}
+
 /** One visible window of a matrix, with the first column holding the row key. */
 export function matrixWindow(
   matrix: MatrixTable,
@@ -192,6 +210,8 @@ export interface ResultColumn {
   label: string;
   numeric: boolean;
   minWidth: number;
+  /** Whether it holds the keys of elements, which have names of their own. */
+  element?: true;
 }
 
 export interface ResultTable {
@@ -201,7 +221,13 @@ export interface ResultTable {
   rows: TableRow[];
 }
 
-const KEY: ResultColumn = { key: 'key', label: 'Key', numeric: false, minWidth: 120 };
+const KEY: ResultColumn = {
+  key: 'key',
+  label: 'Key',
+  numeric: false,
+  minWidth: 120,
+  element: true,
+};
 
 const number = (key: string, label: string, minWidth = 88): ResultColumn => ({
   key,
@@ -266,7 +292,7 @@ export function resultTables(
           }))
           .sort((a, b) => a.damping_pct - b.damping_pct || b.re - a.re),
         columns: [
-          { ...KEY, label: 'Mode', minWidth: 64 },
+          { key: 'key', label: 'Mode', numeric: false, minWidth: 64 },
           number('re', 'Real (1/s)'),
           number('im', 'Imaginary (1/s)'),
           number('frequency_hz', 'Frequency (Hz)', 112),

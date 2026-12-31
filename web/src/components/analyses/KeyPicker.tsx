@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/Input';
 import { cn } from '@/lib/cn';
 import { elementsOfKinds, kindsInWords, type KeyedElement } from '@/lib/elementKeys';
+import { namedKey, nameOfKey } from '@/lib/keyNames';
 
 /** How many matches the list draws, and how many picked keys are drawn as chips. */
 const SHOWN = 50;
@@ -201,8 +202,9 @@ export function KeyPicker({
               key={key}
               className="border-border bg-muted/40 flex max-w-full items-center gap-1 rounded border pl-1.5 text-xs"
             >
-              <span className="truncate font-mono" title={elements.get(key)?.name}>
-                {key}
+              <span className="truncate" title={namedKey(key, elements)}>
+                {nameOfKey(key, elements) === '' ? null : `${nameOfKey(key, elements)} `}
+                <span className="text-muted-foreground font-mono">{key}</span>
               </span>
               <button
                 type="button"

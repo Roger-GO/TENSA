@@ -109,11 +109,11 @@ describe('deleting drafts', () => {
     add(CASE, 'PV', { x: 1, y: 2 }, { bus: '4' });
     add(CASE, 'PQ', { x: 3, y: 4 });
     selectDraft('draft-1');
-    deleteDraft(CASE, 'draft-1', 'PV generator 6');
+    deleteDraft(CASE, 'draft-1', 'Generator 6');
     expect(drafts()[CASE]?.map((d) => d.id)).toEqual(['draft-2']);
     expect(useSldStore.getState().selectedNodeId).toBeNull();
     const [title, options] = info.mock.calls[0]!;
-    expect(title).toBe('Draft deleted: PV generator 6');
+    expect(title).toBe('Draft deleted: Generator 6');
     // Long enough to read and reach, and it names the way back that stays.
     expect(options).toMatchObject({
       description:
@@ -124,7 +124,7 @@ describe('deleting drafts', () => {
     // The delete is one step of the history Undo goes back through.
     const step = useLayoutHistoryStore.getState().past.at(-1);
     expect(step).toMatchObject({
-      label: 'delete draft PV generator 6',
+      label: 'delete draft Generator 6',
       drafts: { caseKey: CASE, deleted: [{ id: 'draft-1', kind: 'PV', values: { bus: '4' } }] },
     });
     (options as { action: { onClick: () => void } }).action.onClick();
@@ -142,7 +142,7 @@ describe('deleting drafts', () => {
     const info = vi.spyOn(toast, 'info');
     const { add } = useDraftsStore.getState();
     add(CASE, 'PV', { x: 1, y: 2 }, { bus: '4' });
-    deleteDraft(CASE, 'draft-1', 'PV generator 6');
+    deleteDraft(CASE, 'draft-1', 'Generator 6');
     // The next drop gets the number that was just freed.
     expect(add(CASE, 'PQ', { x: 9, y: 9 })?.id).toBe('draft-1');
     const [, options] = info.mock.calls[0]!;
@@ -157,7 +157,7 @@ describe('deleting drafts', () => {
     const info = vi.spyOn(toast, 'info');
     const { add } = useDraftsStore.getState();
     add(CASE, 'PV', { x: 1, y: 2 }, { bus: '4' });
-    deleteDraft(CASE, 'draft-1', 'PV generator 6');
+    deleteDraft(CASE, 'draft-1', 'Generator 6');
     // Ctrl+Z, as the canvas takes the step back: the draft is there again,
     // and its step waits for a Redo.
     const step = useLayoutHistoryStore.getState().undo({ positions: {}, routes: {} })!;

@@ -79,7 +79,7 @@ export const ELEMENT_KINDS: readonly ElementKind[] = [
   },
   {
     value: 'Transformer2W',
-    label: 'Transformer (2W)',
+    label: 'Transformer',
     group: 'Transformers',
     submitModel: 'Line',
     defaultParams: { tap: 1, trans: 1 },
@@ -88,7 +88,7 @@ export const ELEMENT_KINDS: readonly ElementKind[] = [
   },
   {
     value: 'PV',
-    label: 'PV generator',
+    label: 'Generator',
     group: 'Generators',
     submitModel: 'PV',
     description: 'Holds its active power and its bus voltage in the power flow.',
@@ -96,7 +96,7 @@ export const ELEMENT_KINDS: readonly ElementKind[] = [
   },
   {
     value: 'Slack',
-    label: 'Slack generator',
+    label: 'Grid or reference generator',
     group: 'Generators',
     submitModel: 'Slack',
     description: 'The reference: holds the voltage and angle of its bus and balances the system.',
@@ -107,8 +107,7 @@ export const ELEMENT_KINDS: readonly ElementKind[] = [
     label: 'GENROU (synchronous)',
     group: 'Generators',
     submitModel: 'GENROU',
-    description:
-      'Round-rotor machine for time-domain runs. Needs a PV or Slack generator on its bus.',
+    description: 'Round-rotor machine for time-domain runs. Needs a generator on its bus.',
     keywords: ['machine', 'dynamic', 'round rotor', 'syngen', 'tds'],
   },
   {
@@ -116,8 +115,7 @@ export const ELEMENT_KINDS: readonly ElementKind[] = [
     label: 'GENCLS (classic)',
     group: 'Generators',
     submitModel: 'GENCLS',
-    description:
-      'Classical machine for time-domain runs. Needs a PV or Slack generator on its bus.',
+    description: 'Classical machine for time-domain runs. Needs a generator on its bus.',
     keywords: ['machine', 'dynamic', 'classical', 'synchronous', 'syngen', 'tds'],
   },
   // Dynamic controllers attach to a synchronous machine of any model via
@@ -188,12 +186,12 @@ export const ELEMENT_KINDS: readonly ElementKind[] = [
     label: 'ESD1 battery',
     group: 'Storage',
     submitModel: 'ESD1',
-    description: 'Battery for time-domain runs. Needs a PV or Slack generator on its bus.',
+    description: 'Battery for time-domain runs. Needs a generator on its bus.',
     keywords: ['bess', 'energy', 'converter', 'inverter', 'dynamic', 'tds'],
   },
   {
     value: 'PQ',
-    label: 'PQ load',
+    label: 'Load',
     group: 'Loads',
     submitModel: 'PQ',
     description: 'Draws a constant active and reactive power.',
@@ -204,7 +202,7 @@ export const ELEMENT_KINDS: readonly ElementKind[] = [
     label: 'ZIP load',
     group: 'Loads',
     submitModel: 'ZIP',
-    description: 'Makes a PQ load follow the voltage in time-domain runs. Needs that PQ load.',
+    description: 'Makes a load follow the voltage in time-domain runs. Needs that load.',
     keywords: ['demand', 'polynomial', 'impedance', 'current', 'dynamic', 'tds'],
   },
   {
@@ -248,7 +246,7 @@ const GROUPS: Readonly<Record<string, GroupInfo>> = {
   SynGen: {
     group: 'Generators',
     keywords: ['machine', 'dynamic', 'synchronous', 'tds'],
-    what: 'A synchronous machine for time-domain runs. Needs a PV or Slack generator on its bus.',
+    what: 'A synchronous machine for time-domain runs. Needs a generator on its bus.',
   },
   Exciter: {
     group: 'Exciters',
@@ -293,7 +291,7 @@ const GROUPS: Readonly<Record<string, GroupInfo>> = {
   RenGen: {
     group: 'Converters and plant controls',
     keywords: ['renewable', 'inverter', 'solar', 'wind', 'ibr', 'regc', 'dynamic', 'tds'],
-    what: 'The converter of a wind, solar or storage plant. Needs a PV or Slack generator on its bus.',
+    what: 'The converter of a wind, solar or storage plant. Needs a generator on its bus.',
   },
   RenExciter: {
     group: 'Converters and plant controls',
@@ -333,7 +331,7 @@ const GROUPS: Readonly<Record<string, GroupInfo>> = {
   DG: {
     group: 'Distributed resources',
     keywords: ['der', 'inverter', 'solar', 'pv', 'battery', 'storage', 'ev', 'dynamic', 'tds'],
-    what: 'A distributed resource. Needs a PV or Slack generator on its bus.',
+    what: 'A distributed resource. Needs a generator on its bus.',
   },
   DGProtection: {
     group: 'Distributed resources',
@@ -463,6 +461,9 @@ export function groupElementKinds(kinds: readonly ElementKind[]): ElementKindSec
  * searched: most of them name a bus or a generator, so a search for "bus" would
  * keep nearly everything. What the server says of a further model is, since its
  * name alone does not say that HYGOV is a hydro turbine's.
+ *
+ * What is called just what was typed comes first, then what starts with it, then
+ * the rest, each in the order it came.
  */
 export function searchElementKinds(
   query: string,
@@ -473,10 +474,17 @@ export function searchElementKinds(
     .split(/\s+/)
     .filter((word) => word !== '');
   if (words.length === 0) return kinds;
-  return kinds.filter((kind) => {
+  const typed = words.join(' ');
+  const rank = (kind: ElementKind) => {
+    const called = [kind.label.toLowerCase(), kind.value.toLowerCase()];
+    if (called.includes(typed)) return 0;
+    return called.some((name) => name.startsWith(typed)) ? 1 : 2;
+  };
+  const found = kinds.filter((kind) => {
     const haystack = [kind.label, kind.value, kind.group, ...kind.keywords, kind.info ?? '']
       .join('\n')
       .toLowerCase();
     return words.every((word) => haystack.includes(word));
   });
+  return found.sort((a, b) => rank(a) - rank(b));
 }

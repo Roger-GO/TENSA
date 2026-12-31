@@ -105,6 +105,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from numpy.typing import NDArray
 
+from tensa.engines.covered import Covered, covered_time
 from tensa.engines.frames import unwrap_angle
 from tensa.engines.keys import in_order, named
 
@@ -668,6 +669,13 @@ def match_eigenvalues(
     return pairs, unmatched_ref, unmatched_new
 
 
+def _asked_until(study: Mapping[str, object] | None) -> float | None:
+    """The end time a study asked for, where it says one."""
+    options = (study or {}).get("options")
+    end = options.get("t_end") if isinstance(options, Mapping) else None
+    return float(end) if isinstance(end, int | float) and math.isfinite(end) else None
+
+
 def _events_of(study: Mapping[str, object] | None) -> tuple[float, ...]:
     """When the disturbances of a study act, each instant once."""
     acting = (study or {}).get("disturbances")
@@ -716,6 +724,8 @@ class ComparisonInput:
     events: tuple[float, ...] = ()
     #: When each unit that trips in the run goes, in seconds, by its key.
     trips: Mapping[str, float] = field(default_factory=dict)
+    #: When the run was asked to end, in seconds; ``None`` where the study does not say.
+    asked_until: float | None = None
 
     @classmethod
     def from_document(cls, doc: ResultsDocument) -> ComparisonInput:
@@ -734,6 +744,7 @@ class ComparisonInput:
             matrix=doc.tables.matrix,
             events=_events_of(doc.study),
             trips=_trips_of(doc.study),
+            asked_until=_asked_until(doc.study),
         )
 
 
@@ -839,6 +850,8 @@ class ComparisonResult:
     events: list[float] = field(default_factory=list)
     #: When each unit that tripped went. Its series were compared until then.
     tripped: dict[str, float] = field(default_factory=dict)
+    #: The part of the run the series were compared over; ``None`` when that is all of it.
+    covered: Covered | None = None
 
 
 def _pflow_mappings(
@@ -1364,4 +1377,14 @@ def compare_documents(
         matrix=matrix,
         events=events if series_rows else [],
         tripped=trips if series_rows else {},
+        covered=covered_time(
+            [
+                (
+                    (ref_series[row.quantity, row.key].t, ref_series[row.quantity, row.key].y),
+                    (new_series[row.quantity, row.key].t, new_series[row.quantity, row.key].y),
+                )
+                for row in series_rows
+            ],
+            max((asked for side in (reference, comparison) if (asked := side.asked_until)), default=None),
+        ),
     )

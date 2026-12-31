@@ -10,7 +10,9 @@
  */
 import type { StudyAnswer, StudyCurves } from '@/api/analysisTypes';
 import { recordsToCsv } from '@/components/export/exportToCsv';
+import type { KeyedElement } from '@/lib/elementKeys';
 import { engineLabel } from '@/lib/engines';
+import { namesIn } from '@/lib/keyNames';
 import { columnLabel } from './study';
 
 export interface EngineAnswer {
@@ -106,14 +108,20 @@ export function studyPlotData(
 }
 
 /** Every line of the curves, drawn or not, on the points each engine gave it at. */
-export function curvesCsv(curves: StudyCurves, answers: readonly EngineAnswer[]): Blob {
+export function curvesCsv(
+  curves: StudyCurves,
+  answers: readonly EngineAnswer[],
+  elements: ReadonlyMap<string, KeyedElement>,
+): Blob {
   const several = answers.length > 1;
+  const named = lineNames(answers, curves.name).some((line) => namesIn(line, elements) !== '');
   const rows = answers.flatMap(({ engine, answer }) => {
     const held = answer.curves[curves.name];
     if (held === undefined) return [];
     return Object.entries(held.lines).flatMap(([line, values]) =>
       held.x.map((x, index) => [
         ...(several ? [engineLabel(engine)] : []),
+        ...(named ? [namesIn(line, elements)] : []),
         line,
         x,
         values[index] ?? null,
@@ -123,6 +131,7 @@ export function curvesCsv(curves: StudyCurves, answers: readonly EngineAnswer[])
   return recordsToCsv({
     columns: [
       ...(several ? ['Engine'] : []),
+      ...(named ? ['Name'] : []),
       'Line',
       columnLabel({ label: curves.x, unit: curves.x_unit }),
       columnLabel(curves),

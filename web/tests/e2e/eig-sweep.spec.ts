@@ -8,7 +8,7 @@
  *   answered, a table row per value with its unstable modes counted from the
  *   answer, and a legend that names the parameter and its range -> 201 points
  *   are refused in the form and nothing is sent -> a parameter the server does
- *   not sweep (a PQ load's Ppf, which the picker lists because a disturbance
+ *   not sweep (a load's Ppf, which the picker lists because a disturbance
  *   can alter it) is refused with the server's own reason
  *
  * It drives the real UI against a real `tensa serve` (see `playwright.config.ts`).
@@ -152,7 +152,7 @@ test('a parameter sweep draws the root locus the server answered', async ({ page
   expect(sent).toHaveLength(1);
 
   // ---- a parameter the server does not sweep: its reason is shown ------------
-  // A PQ load's Ppf is a service a disturbance can alter, which the picker lists
+  // A Load's Ppf is a service a disturbance can alter, which the picker lists
   // with the parameters; the sweep takes parameters only.
   await page.getByTestId('eig-sweep-model').selectOption('PQ');
   const loads = await choices(page, 'eig-sweep-idx');

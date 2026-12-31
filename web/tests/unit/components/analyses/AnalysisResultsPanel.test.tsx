@@ -1,4 +1,5 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AnalysisOutcome, RunAnalysisRequest } from '@/api/analysisTypes';
 import type { DocumentComparison } from '@/api/analysisTypes';
@@ -192,6 +193,42 @@ describe('AnalysisResultsPanel', () => {
     expect(screen.getByText('pip install tensa[veragrid]')).toBeDefined();
   });
 
+  it('says over the largest differences up to when they are of', () => {
+    const comparison = emptyComparison('veragrid');
+    comparison.series = [
+      {
+        quantity: 'voltage',
+        key: 'bus:1',
+        unit: 'pu',
+        samples: 5,
+        t_start: 0,
+        t_end: 3.2,
+        max_diff: 0.2,
+        max_diff_t: 1,
+        rms_diff: 0.1,
+        swing_ref: 0.3,
+        within_tolerance: false,
+        tolerance: 0.001,
+      },
+    ];
+    comparison.covered = {
+      unit: 's',
+      until: 3.2,
+      asked: 10,
+      reference_until: 10,
+      comparison_until: 3.2,
+      steps: null,
+      of_steps: null,
+    };
+    seed(runWith([outcome('andes'), outcome('veragrid')], [comparison]));
+    render(<AnalysisResultsPanel />);
+    expect(screen.getAllByTestId('analysis-difference-sentence')[0]).toHaveTextContent(
+      /^Up to 3.2 s of the 10 s asked for, where VeraGrid stopped: VeraGrid /,
+    );
+    for (const heading of ['Largest difference, up to 3.2 s', 'RMS difference, up to 3.2 s'])
+      expect(screen.getByRole('columnheader', { name: new RegExp(heading) })).toBeInTheDocument();
+  });
+
   it('puts differences above the engine tables and reveals all rows on request', () => {
     const comparison = emptyComparison('veragrid');
     comparison.power_flow = {
@@ -352,6 +389,23 @@ describe('AnalysisResultsPanel', () => {
     expect(failure).not.toHaveTextContent('on_unsupported');
   });
 
+  it('says a long reason of one engine of several in a sentence, with the rest behind More', async () => {
+    const values = Array.from({ length: 9 }, (_, at) => `REPCA1 K${at} = 1 (it takes 0)`);
+    const problem = {
+      detail: `Wind (gen:5-1) has values VeraGrid does not take: ${values.join(', ')}`,
+      category: 'CaseLoadError',
+    };
+    seed(runWith([outcome('andes'), outcome('veragrid', { ran: false, document: null, problem })]));
+    render(<AnalysisResultsPanel />);
+    const failures = screen.getByTestId('analysis-failures');
+    expect(failures.querySelector('p')!.textContent).toBe(
+      'VeraGrid failed: Wind (gen:5-1) has values VeraGrid does not take.',
+    );
+    expect(screen.queryByText(values[8]!)).toBeNull();
+    await userEvent.click(within(failures).getByRole('button', { name: 'More about VeraGrid' }));
+    expect(screen.getByText(values[8]!)).toBeInTheDocument();
+  });
+
   it('says what a unit lacks beside its models, and does not call them models Sienna lacks', () => {
     const why = 'Harbour wind has a converter (REGCA1) and no plant control; Sienna needs REPCA1';
     seed(
@@ -390,6 +444,37 @@ describe('AnalysisResultsPanel', () => {
     // jsdom lays nothing out: the plot is sized in units of the view, which is their box.
     expect(screen.getByTestId('analysis-tds-plot').className).toContain('cqh');
     expect(screen.getByTestId('analysis-results').className).toContain('[container-type:size]');
+  });
+
+  it('keeps the elements and the quantity of a time-domain plot while the panel is elsewhere', () => {
+    const tds = outcome('andes');
+    const series = (quantity: string, of: string) =>
+      ({ quantity, of, unit: 'pu', t: [0, 1], y: [1, 1] }) as never;
+    tds.document = {
+      ...tds.document!,
+      series: [
+        series('voltage', 'bus:1'),
+        series('rotor_speed', 'gen:1-1'),
+        series('rotor_speed', 'gen:2-1'),
+      ],
+      tables: {},
+    };
+    useAnalysesStore.setState({
+      runs: {
+        tds: { ...runWith([tds]), response: { routine: 'tds', outcomes: [tds], comparisons: [] } },
+      },
+      shown: 'tds',
+    });
+    render(<AnalysisResultsPanel />);
+    fireEvent.change(screen.getByTestId('analysis-tds-quantity'), {
+      target: { value: 'rotor_speed' },
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Plot gen:2-1' }));
+    cleanup();
+    render(<AnalysisResultsPanel />);
+    expect(screen.getByTestId('analysis-tds-quantity')).toHaveValue('rotor_speed');
+    expect(screen.getByRole('checkbox', { name: 'Plot gen:1-1' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Plot gen:2-1' })).not.toBeChecked();
   });
 
   it.each([

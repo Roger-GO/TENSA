@@ -70,6 +70,15 @@ class TopologyEntry(BaseModel):
             "built away from the key book."
         ),
     )
+    fields: dict[str, ParamValue] = Field(
+        default_factory=dict,
+        description=(
+            "What the case gives of an element of the network, by the case's own names and "
+            "units (``p_mw``, ``vn_kv``, ``r_pu``): ``fields`` of ``GET /topology/schema`` "
+            "says what each is. A field the case does not give is not there. Empty for any "
+            "other element."
+        ),
+    )
     job_id: str | None = Field(
         default=None,
         description=(

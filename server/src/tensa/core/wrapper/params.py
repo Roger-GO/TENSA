@@ -321,11 +321,12 @@ _SHOWN_FIRST: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("gen", "gen_idx", required=True),
         ParamMeta("Sn", "number", required=True),
         ParamMeta("Vn", "number", required=True),
-        # GENCLS's inertia parameter is ``M`` (ANDES GENCLS has no ``H`` — it
-        # was silently dropped before). Mark it required so the machine gets a
-        # real inertia instead of a default.
-        ParamMeta("M", "number", required=True),
+        # Asked for as ``H`` like the GENROU's. ANDES holds ``M`` (= 2H), which
+        # ``in_model_terms`` writes. Required, so the machine gets a real inertia
+        # instead of a default.
+        ParamMeta("H", "number", required=True, unit="s, machine base"),
         ParamMeta("D", "number"),
+        ParamMeta("M", "number"),
         ParamMeta("ra", "number"),
         ParamMeta("xl", "number"),
         ParamMeta("xd1", "number"),

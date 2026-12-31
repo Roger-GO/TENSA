@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen } from '@testing-library/react';
 import { renderWithQuery as render } from '../../helpers/gridQuery';
+import { withFields } from '../../helpers/withFields';
 import userEvent from '@testing-library/user-event';
 
 import { useCaseStore } from '@/store/case';
@@ -21,7 +22,7 @@ import type { PflowResult, TopologySummary } from '@/api/types';
 let mockTopology: TopologySummary | null = null;
 vi.mock('@/api/queries', async () => {
   const actual = await vi.importActual<typeof import('@/api/queries')>('@/api/queries');
-  return { ...actual, useCurrentTopology: () => mockTopology };
+  return { ...actual, useCurrentTopology: () => mockTopology && withFields(mockTopology) };
 });
 
 import { LinesGrid } from '@/components/data-grid/LinesGrid';
@@ -113,7 +114,7 @@ function cells(rowId: string, ...keys: string[]): (string | null)[] {
 }
 
 const ENDS = ['p_from', 'q_from', 'p_to', 'q_to', 'loss'];
-const RATING = ['rate_a', 'loading', 'loading_check'];
+const RATING = ['rate_a_mva', 'loading', 'loading_check'];
 
 describe('<LinesGrid /> both ends, loss and loading', () => {
   it('reads the power at both ends and the loss from the PF result', () => {
@@ -158,17 +159,17 @@ describe('<LinesGrid /> rating', () => {
   const RATED: TopologySummary = {
     ...TOPOLOGY,
     lines: [
-      { idx: 'L1', name: 'Line1-2', kind: 'Line', params: { bus1: 1, bus2: 2, rate_a: 10 } },
-      { idx: 'L2', name: 'Line2-3', kind: 'Line', params: { bus1: 2, bus2: 3, rate_a: 0 } },
+      { idx: 'L1', name: 'Line1-2', kind: 'Line', params: { bus1: 1, bus2: 2, rate_a: 10, u: 1 } },
+      { idx: 'L2', name: 'Line2-3', kind: 'Line', params: { bus1: 2, bus2: 3, rate_a: 0, u: 1 } },
     ],
   };
 
-  it("shows the case's rating before a power flow, and a dash for a rating of 0", () => {
+  it("shows the case's rating before a power flow, and no rating where it gives 0", () => {
     mockTopology = RATED;
     render(<LinesGrid />);
     // rating, loading, check: only the rating is there until a run solves the case.
     expect(cells('line-L1', ...RATING)).toEqual(['10', '—', '—']);
-    expect(cells('line-L2', ...RATING)).toEqual(['—', '—', '—']);
+    expect(cells('line-L2', ...RATING)).toEqual(['not given', '—', '—']);
   });
 
   it('shows the rating of the case as it is now, whatever the last run was judged on', () => {
@@ -178,7 +179,7 @@ describe('<LinesGrid /> rating', () => {
     // The run had 100 and none for the second. Showing those would look as if a rating
     // typed after the run had not been taken.
     expect(cells('line-L1', ...RATING)).toEqual(['10', '112.400', 'Over rating']);
-    expect(cells('line-L2', 'rate_a')).toEqual(['—']);
+    expect(cells('line-L2', 'rate_a_mva')).toEqual(['not given']);
   });
 });
 
@@ -204,7 +205,12 @@ describe('<LinesGrid /> table', () => {
     };
     render(<LinesGrid />);
     // Three decimals would show the resistance as 0.000.
-    expect(cells('line-L1', 'r', 'x', 'b', 'u')).toEqual(['0.00043', '0.0281', '0.04', '1']);
-    expect(cells('line-L2', 'r', 'x', 'b', 'u')).toEqual(['—', '—', '—', '—']);
+    expect(cells('line-L1', 'r_pu', 'x_pu', 'b_pu', 'u')).toEqual([
+      '0.00043',
+      '0.0281',
+      '0.04',
+      '1',
+    ]);
+    expect(cells('line-L2', 'r_pu', 'x_pu', 'b_pu', 'u')).toEqual(['—', '—', '—', '—']);
   });
 });

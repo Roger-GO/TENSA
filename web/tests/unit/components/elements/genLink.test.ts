@@ -62,7 +62,7 @@ function gen(idx: string): StaticGenerator {
 }
 
 describe('staticGenerators', () => {
-  it('lists the PV and Slack generators with their bus, and no machine', () => {
+  it('lists the PV and Grid or reference generators with their bus, and no machine', () => {
     expect(GENS.map((g) => [g.idx, g.kind, g.bus])).toEqual([
       ['2', 'PV', '2'],
       ['PV_B', 'PV', '3'],
@@ -225,13 +225,13 @@ describe('linkWarnings', () => {
     const warnings = linkWarnings({ bus: '5', gen: '' }, GENS);
     expect(Object.keys(warnings)).toEqual(['bus']);
     expect(warnings.bus).toBe(
-      'Bus 5 has no PV or Slack generator. Add one there first (Kind: PV generator), or pick a bus that names its generator.',
+      'Bus 5 has no generator. Add one there first (Kind: Generator), or pick a bus that names its generator.',
     );
   });
 
   it('does not point at other buses when no bus has a generator', () => {
     expect(linkWarnings({ bus: '5', gen: '' }, []).bus).toBe(
-      'Bus 5 has no PV or Slack generator. Add one there first (Kind: PV generator).',
+      'Bus 5 has no generator. Add one there first (Kind: Generator).',
     );
   });
 
@@ -241,7 +241,7 @@ describe('linkWarnings', () => {
     expect(warnings.gen).toContain('GENROU_2 already takes over PV 2.');
     expect(warnings.gen).toContain('their gammap must add up to 1');
     expect(warnings.gen).toContain('the time-domain run does not initialize');
-    expect(warnings.gen).toContain('add it (Kind: PV generator) and pick it here');
+    expect(warnings.gen).toContain('add it (Kind: Generator) and pick it here');
   });
 
   it('counts the devices on a shared generator in the plural', () => {

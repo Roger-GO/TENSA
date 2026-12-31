@@ -32,7 +32,7 @@
  * the system empties the redo stack, as a new arrangement does.
  */
 import { create } from 'zustand';
-import { useCaseStore } from './case';
+import { isSameSystem, useCaseStore } from './case';
 import type { DragOverrides, RouteOverrides } from './case';
 import { useEditJournalStore } from './editJournal';
 import type { JournalEntry } from './editJournal';
@@ -278,11 +278,12 @@ export function redoTarget(
 // Another case (or none) starts a fresh history, and a new edit to the
 // system leaves nothing to redo. Wired here, as the journal wires its own
 // reset, so it holds wherever the history is in use.
-let wiredSelection: unknown = useCaseStore.getState().selection;
+let wiredSelection = useCaseStore.getState().selection;
 useCaseStore.subscribe((state) => {
   if (state.selection !== wiredSelection) {
+    const same = isSameSystem(state, wiredSelection);
     wiredSelection = state.selection;
-    useLayoutHistoryStore.getState().clear();
+    if (!same) useLayoutHistoryStore.getState().clear();
   }
 });
 

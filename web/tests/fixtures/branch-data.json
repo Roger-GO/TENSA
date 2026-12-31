@@ -1,0 +1,40 @@
+{
+  "lines": [
+    {
+      "data": { "length_km": 3.2, "r_ohm_per_km": 0.2, "x_ohm_per_km": 0.35, "c_uf_per_km": 0.01 },
+      "vn_kv": 12.47,
+      "base_mva": 100,
+      "freq_hz": 60,
+      "per_unit": {
+        "r_pu": 0.41157318060538556,
+        "x_pu": 0.7202530660594245,
+        "b_pu": 0.000018759186626557484
+      }
+    },
+    {
+      "data": { "r_ohm": 1.5, "x_ohm": 4 },
+      "vn_kv": 110,
+      "base_mva": 50,
+      "freq_hz": 50,
+      "per_unit": { "r_pu": 0.006198347107438017, "x_pu": 0.01652892561983471 }
+    }
+  ],
+  "transformers": [
+    {
+      "data": { "vk_percent": 6, "pk_kw": 40 },
+      "rate_mva": 5,
+      "per_unit": { "r_pu": 0.008, "x_pu": 0.05946427498927402 }
+    },
+    { "data": { "vk_percent": 10 }, "rate_mva": 25, "per_unit": { "r_pu": 0, "x_pu": 0.1 } },
+    {
+      "data": { "vk_percent": 5 },
+      "rate_mva": 1,
+      "r_pu": 0.03,
+      "per_unit": { "r_pu": 0.03, "x_pu": 0.04 }
+    }
+  ],
+  "refused_transformers": [
+    { "data": { "vk_percent": 6, "pk_kw": 400 }, "rate_mva": 5 },
+    { "data": { "pk_kw": 40 }, "rate_mva": 5 }
+  ]
+}

@@ -6,10 +6,14 @@ import type {
   StudyEngineComparison,
 } from '@/api/analysisTypes';
 import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
+import { coveredShort } from '@/lib/covered';
 import { engineLabel } from '@/lib/engines';
+import { withNames } from '@/lib/keyNames';
 import { midSentence } from '@/lib/midSentence';
 import { unitText } from '@/lib/quantityLabels';
+import { useElementsByKey } from '@/lib/useElementsByKey';
 import { agree, relativeDifference, sentence } from './differenceText';
+import { elementColumn, widthOf } from './elementColumn';
 import { StudyPlot } from './StudyPlot';
 import { studyShape, valueText } from './study';
 import { inFormWords } from './wording';
@@ -46,17 +50,20 @@ function EngineDifference({
   analysis: AnalysisReadiness | null;
 }) {
   const other = engineLabel(engine);
+  const elements = useElementsByKey();
+  const part = coveredShort(study.covered);
   const quantityColumns: ColumnConfig<Quantity>[] = [
     {
       key: 'quantity',
       label: 'Quantity',
       minWidth: 180,
+      wrap: true,
       accessor: (row) => quantityName(row.quantity, analysis),
     },
     {
       key: 'largest',
-      label: 'Largest difference',
-      minWidth: 128,
+      label: part === null ? 'Largest difference' : `Largest difference, ${part}`,
+      minWidth: part === null ? 128 : 208,
       numeric: true,
       accessor: (row) => row.largest,
       format: valueText,
@@ -84,7 +91,7 @@ function EngineDifference({
       minWidth: 64,
       accessor: (row) => unitText(row.unit),
     },
-    { key: 'at', label: 'Largest at', minWidth: 140, accessor: (row) => row.at },
+    elementColumn({ key: 'at', label: 'Largest at' }, study.quantities, (row) => row.at, elements),
     {
       key: 'compared',
       label: 'Values compared',
@@ -99,10 +106,11 @@ function EngineDifference({
     {
       key: 'quantity',
       label: 'Quantity',
-      minWidth: 180,
+      // This list can be long, where rows are of one height: the name gets the room it needs.
+      minWidth: widthOf(study.disagreements.map((row) => quantityName(row.quantity, analysis))),
       accessor: (row) => quantityName(row.quantity, analysis),
     },
-    { key: 'at', label: 'At', minWidth: 140, accessor: (row) => row.at },
+    elementColumn({ key: 'at', label: 'At' }, study.disagreements, (row) => row.at, elements),
     { key: 'base', label: base, minWidth: 112, accessor: (row) => text(row.reference) },
     { key: 'other', label: other, minWidth: 112, accessor: (row) => text(row.other) },
   ];
@@ -158,7 +166,7 @@ function EngineDifference({
             </summary>
             <ul className="max-h-40 overflow-auto pl-4">
               {rows.map((row) => (
-                <li key={row}>{row}</li>
+                <li key={row}>{withNames(row, elements)}</li>
               ))}
             </ul>
           </details>

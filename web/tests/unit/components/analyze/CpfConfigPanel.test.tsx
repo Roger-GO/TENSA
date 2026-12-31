@@ -120,7 +120,7 @@ describe('<CpfConfigPanel />', () => {
       /does not shorten a long run\. Blank is its default, 0\.1\./,
     );
     expect(screen.getByLabelText('Max steps (optional)')).toHaveAccessibleDescription(
-      /raise this to go further\. Blank is ANDES's default, 500\./,
+      /raise this to go further\. Blank is 500\./,
     );
   });
 

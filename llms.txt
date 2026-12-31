@@ -83,7 +83,9 @@ runs on any engine that has it: TENSA translates the case, so there is nothing t
 2. POST /sessions/{id}/analyses            {"routine": "pflow", "engines": ["andes", "pandapower", "veragrid"],
                                              "options": {...}, "engine_options": {"veragrid": {...}}}
                                              → "outcomes", one per engine in the order asked: {engine, ran, seconds, document,
-                                             problem, notes}, and "comparisons" of each engine with the first that ran (empty with one
+                                             problem, notes}, "unsolved" ({engine, status} of each that ran and found no solution, which
+                                             is in no comparison), and "comparisons" of each engine with the first that has a
+                                             solution (empty with one
                                              engine or an analysis that is not comparable). One engine's failure is its own "problem"
                                              and hides no other answer. Elements are named by key in every engine. Results are in
                                              document.tables (pflow, eig, opf, short_circuit, matrix, or study with summary, tables and
@@ -258,7 +260,9 @@ Results:         POST /results/convert  (no session; body {"kind": "pflow"|"tds"
                  when a row is outside its tolerance), then per series the largest and time-weighted RMS difference over
                  the overlap of the time ranges with the swing of the reference, then the eigenvalues matched as modes;
                  differences are comparison minus reference, rad differences wrapped to [-pi, pi); unmatched keys and
-                 modes are listed, "not_comparable" holds the pairs that cannot be compared with the reason; 413 over
+                 modes are listed, "not_comparable" holds the pairs that cannot be compared with the reason; "covered"
+                 {"unit", "until", "asked", "reference_until", "comparison_until", "steps", "of_steps"} when they were
+                 compared over less than was asked, as when one engine stopped early, else null; 413 over
                  128 MiB, 422 for a document with problems (the detail names the side and each problem) or a unit mismatch)
                  POST /studies  (no session kept; body {"case": {"primary_path", "addfiles"}, "engines": ["andes",
                  "sienna"], "study": {"tensa_study": 1, "routine": "pflow"|"tds"|"eig"|"matrices"|"dispatch",
@@ -292,15 +296,22 @@ Disturbances:    POST/GET /sessions/{id}/disturbances
   AlterSpec:  {"kind":"alter","model":"PQ","dev_idx":"PQ_1","src":"p0","t":1.0,"method":"*","amount":1.2}
               (change parameter at t; method one of + - * / =; use alterable_params to discover valid src names)
 Elements:        GET /topology/schema ("models": every model ANDES can hold but events and output lists, each param with kind, unit,
-                 required, default, info and refers_to, the group or model a reference names; "kinds": the group of each model) · POST /sessions/{id}/elements (add)
+                 required, default, info and refers_to, the group or model a reference names; "kinds": the group of each model;
+                 "fields": what TENSA calls the values of a network element, in MW, kV and pu) · POST /sessions/{id}/elements (add)
                  PUT /sessions/{id}/elements/{model}/{idx} (edit) · DELETE /sessions/{id}/elements/{model}/{idx}[?cascade=true]
                  (delete any element, one the case file brought included; the file is not written. 422 with "dependents" and
                  "disturbances" when other elements name it or disturbances act on it: delete those first, or send cascade=true to
                  delete them with it. The 200 body is the topology plus "deleted" and "disturbances", what went)
+                 A network element takes the names of "fields" in an add and an edit, and gives them back as "fields" in the
+                 topology: {"model":"Load","params":{"name":"Mill","bus":"2","p_mw":3.2,"q_mvar":1.1}}. The names "called" lists work as
+                 models (Load, Generator, Grid, Transformer). A line can be given by its length: {"model":"Line","params":{"from_bus":"2",
+                 "to_bus":"3","length_km":2,"r_ohm_per_km":0.2,"x_ohm_per_km":0.35,"c_uf_per_km":0.01}} or whole with r_ohm, x_ohm, c_uf;
+                 a transformer by its nameplate: {"model":"Transformer","params":{"from_bus":"1","to_bus":"2","rate_mva":5,"vk_percent":6,
+                 "pk_kw":40}}. The case keeps r_pu, x_pu and b_pu. The names of the ANDES model (p0, Vn, bus1) work as before
                  POST /sessions/{id}/undo-last-edit · POST /sessions/{id}/redo-edit (take back / put back the last add, edit or delete;
                  the topology's "undo" and "redo" name the edit each would act on, null when there is none; a delete put back takes
                  what it took the first time, and is refused with 422 and the list if anything else has come to depend on the element)
-                 POST /sessions/{id}/blank (start empty system) · POST /sessions/{id}/save (write case file; format xlsx, json, raw or m;
+                 POST /sessions/{id}/blank (start empty system) · POST /sessions/{id}/save (write case file; the first save of a system started blank makes the file the open case, "opened": true; format tensa, xlsx, json, raw or m;
                  raw also writes <name>.dyr beside it when the case has dynamic models, named in dyr_filename, so any engine
                  can open the pair; a model PSS/E has no record for is skipped and named in the notes
                  (m is MATPOWER v2: power-flow data only, no dynamics, string bus idxes renumbered, bus area and zone written as zero,

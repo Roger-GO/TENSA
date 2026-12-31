@@ -136,11 +136,12 @@ describe('Results bar', () => {
     expect(screen.getByTestId('results-drawer-tab-content-plot')).not.toHaveClass('overflow-auto');
   });
 
-  it('counts violations beside their tab', () => {
+  it('counts violations beside their tab', async () => {
     mockTopology = LIMITS_TOPOLOGY;
     usePflowStore.setState({ lastRun: limitsPflow(), lastSolved: limitsPflow() });
     render(<ResultsDrawer />, { wrapper });
-    expect(screen.getByTestId('violations-tab-count')).toHaveTextContent('4');
+    // Loaded with the first result there is to judge.
+    expect(await screen.findByTestId('violations-tab-count')).toHaveTextContent('4');
     expect(screen.getByTestId('results-drawer-tab-violations')).toContainElement(
       screen.getByTestId('violations-tab-count'),
     );

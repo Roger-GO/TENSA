@@ -6,6 +6,7 @@ import { ClampedText } from '@/components/ui/ClampedText';
 import { engineLabel } from '@/lib/engines';
 import { toast } from '@/lib/toast';
 import { installCommandIn, onlyInSession } from './options';
+import { ShortText } from './ShortText';
 
 async function copyCommand(command: string): Promise<void> {
   try {
@@ -20,11 +21,14 @@ export function EngineChoice({
   engines,
   chosen,
   sessionEngine,
+  waiting,
   onChange,
 }: {
   engines: readonly AnalysisEngine[];
   chosen: readonly string[];
   sessionEngine: string | null;
+  /** What an engine needs that the case does not have, by its name. */
+  waiting: ReadonlyMap<string, string>;
   onChange: (engines: string[]) => void;
 }) {
   const id = useId();
@@ -38,6 +42,7 @@ export function EngineChoice({
         const { engine, available: installed, reason } = entry;
         const command = installed || reason === null ? null : installCommandIn(reason);
         const describe = `${id}-${engine}`;
+        const need = installed && !chosen.includes(engine) ? waiting.get(engine) : undefined;
         return (
           <div key={engine} className="flex min-w-0 flex-col gap-0.5">
             <div className="flex items-center gap-2 text-xs">
@@ -73,6 +78,16 @@ export function EngineChoice({
                       : ''}
               </span>
             </div>
+            {need !== undefined ? (
+              <div className="text-muted-foreground ml-5 min-w-0 text-[11px]">
+                <ShortText
+                  lead="Left out: "
+                  text={need}
+                  testId={`analysis-engine-left-out-${engine}`}
+                  moreLabel={`Why ${engineLabel(engine)} is left out`}
+                />
+              </div>
+            ) : null}
             {!installed && reason !== null ? (
               <div className="text-muted-foreground ml-5 flex min-w-0 items-center gap-1 text-[11px]">
                 <ClampedText

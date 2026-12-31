@@ -216,6 +216,7 @@ import {
   TARGET_HANDLE,
   type UnitNodeData,
 } from './graph';
+import { placesForNewBuses } from './busPlace';
 import {
   BAR_LENGTH,
   BAR_THICKNESS,
@@ -539,6 +540,7 @@ function SldCanvasInner({
   } | null>(null);
   const [showLargeBanner, setShowLargeBanner] = useState<boolean>(false);
   const [showDriftBanner, setShowDriftBanner] = useState<boolean>(false);
+  const edited = useEditJournalStore((s) => s.revision > 0);
   // The lock button of the controls was pressed: React Flow refuses drags and
   // selection until it is pressed again. The toolbar says so in place of the
   // hint, which would promise a drag that does nothing.
@@ -590,7 +592,8 @@ function SldCanvasInner({
     setCoords(merged.coords);
     setCoordsTopology(topology);
     setCoordsSource({ layout: baseSidecar, auto: autoCoords });
-    setShowDriftBanner(merged.hasDrift);
+    // What was added or deleted here is no drift of the file: nothing else moves for it.
+    setShowDriftBanner(merged.hasDrift && !edited);
     // >30-bus banner: only when there's no curated layout AND no
     // stored sidecar AND the case is large.
     const isLarge =
@@ -1883,6 +1886,123 @@ function SldCanvasInner({
     draftsUnread,
   ]);
 
+  // ---- The diagram holds still while the system is edited -------------------
+  //
+  // Only Tidy, a re-layout and the hands of the user move what has a place. An
+  // element that is added or deleted changes the shape of the graph, and with
+  // it what the automatic arrangement would make of the whole of it, so as an
+  // edit is made (the edit journal counts them, before the new topology is
+  // asked for) everything that is drawn is kept where it stands, as if it had
+  // been put there (`dragOverrides`, `routeOverrides`). Nothing is written for
+  // that, and it is no step for Undo: nothing moved. `stoodRef` remembers
+  // where the nodes of this case stood, so that one an Undo brings back comes
+  // back to its place.
+  const stoodRef = useRef<{ caseKey: string | null; at: Map<string, { x: number; y: number }> }>({
+    caseKey: null,
+    at: new Map(),
+  });
+  // The new buses there was no room for in view, until the diagram is fitted to show them.
+  const toShowRef = useRef<string[]>([]);
+  const topologyNow = useLatest(topology);
+  const caseKeyNow = useLatest(caseKey);
+  useEffect(
+    () =>
+      useEditJournalStore.subscribe((state, before) => {
+        if (state.revision === before.revision) return;
+        const [last, graph] = [hungRef.current, baseGraphRef.current];
+        // The diagram as it was at rest, of this system and this case.
+        if (graph === null || last.topology === null) return;
+        if (last.topology !== topologyNow.current || last.caseKey !== caseKeyNow.current) return;
+        const drawn = nodesRef.current.filter((n) => n.type !== DRAFT_NODE_TYPE);
+        if (stoodRef.current.caseKey !== last.caseKey) {
+          stoodRef.current = { caseKey: last.caseKey, at: new Map() };
+        }
+        for (const n of drawn) stoodRef.current.at.set(n.id, { ...n.position });
+        const { positions, routes } = arrangementOf(
+          drawn,
+          graph.edges.filter((edge) => draftIdOf(edge) === null),
+        );
+        const { dragOverrides: moved, routeOverrides: routed } = useCaseStore.getState();
+        useCaseStore.getState().setArrangement({
+          dragOverrides: { ...positions, ...moved },
+          routeOverrides: {
+            ...Object.fromEntries(Object.entries(routes).filter(([, route]) => route !== null)),
+            ...routed,
+          },
+        });
+      }),
+    [topologyNow, caseKeyNow],
+  );
+  // What an edit brought gets its place before it is first drawn: an element
+  // that was there before, the one it had; a new bus, free ground in view
+  // (`placesForNewBuses`). A new device stands by its bus, where `buildGraph`
+  // finds room. The first bus of a system has nothing to keep clear of.
+  useEffect(() => {
+    const last = hungRef.current;
+    if (last.topology === null || last.topology === topology || last.caseKey !== caseKey) return;
+    if (useEditJournalStore.getState().revision === last.revision) return;
+    const before = nodeIdsOf(last.topology);
+    const arrived = [...nodeIdsOf(topology)].filter((id) => !before.has(id));
+    const drawn = nodesRef.current;
+    const bars = new Map(
+      drawn
+        .filter((n) => n.type === 'bus' && before.has(n.id))
+        .map((n) => [n.id, middleOfBar(n.position)]),
+    );
+    if (arrived.length === 0 || bars.size === 0) return;
+    const { dragOverrides: held } = useCaseStore.getState();
+    const { place, placements: given } = useDraftsStore.getState();
+    const buses = new Set(topology.buses.map((bus) => String(bus.idx)));
+    const added: string[] = [];
+    const back: DragOverrides = {};
+    for (const id of arrived) {
+      if (held[id] !== undefined || given[id] !== undefined) continue;
+      const stood = stoodRef.current.caseKey === caseKey ? stoodRef.current.at.get(id) : undefined;
+      if (stood !== undefined && buses.has(id)) place(id, middleOfBar(stood));
+      else if (stood !== undefined) back[id] = stood;
+      else if (buses.has(id) && storedSidecar?.coordinates[id] === undefined) added.push(id);
+    }
+    if (Object.keys(back).length > 0) setDragOverrides({ ...held, ...back });
+    if (added.length === 0) return;
+    const pane = canvasRef.current?.querySelector('.react-flow')?.getBoundingClientRect();
+    const inDiagram = ({ left, top, right, bottom }: DOMRect): Rect => {
+      const from = rf.screenToFlowPosition({ x: left, y: top });
+      const to = rf.screenToFlowPosition({ x: right, y: bottom });
+      return { left: from.x, top: from.y, right: to.x, bottom: to.y };
+    };
+    let view: Rect | null = null;
+    if (pane !== undefined && pane.width > 0 && pane.height > 0) {
+      view = inDiagram(pane);
+    }
+    const over = [...document.querySelectorAll(HIDES_THE_DIAGRAM)].map((panel) =>
+      inDiagram(panel.getBoundingClientRect()),
+    );
+    const places = placesForNewBuses(added, topology, {
+      bars,
+      boxes: drawn
+        .filter((n) => n.type !== 'bus')
+        .map((n) => boxOf(n, drawnRef.current.sizes.get(n.id)))
+        .concat(
+          drawn
+            .filter((n) => n.type === 'bus')
+            .map(({ id, position: { x, y } }) => {
+              const bar = drawnRef.current.connections.bars.get(id);
+              return {
+                left: x + (bar?.start ?? 0),
+                right: x + (bar?.end ?? BAR_LENGTH),
+                top: y,
+                bottom: y + BAR_THICKNESS,
+              };
+            }),
+        ),
+      lines: [...drawnRef.current.connections.routes.values()].map((route) => route.points),
+      view,
+      over,
+    });
+    for (const [id, at] of places.at) place(id, at);
+    if (places.outOfView) toShowRef.current = [...places.at.keys()];
+  }, [topology, caseKey, storedSidecar, setDragOverrides, rf]);
+
   // A generator, load or shunt of the system that came to be on another bus
   // (the end of its connector was dragged there, or an Undo took that back)
   // is held to what a draft that is given its bus is held to: where its
@@ -2926,6 +3046,14 @@ function SldCanvasInner({
     [rf],
   );
   const fitView = useCallback(() => fitWithin(250), [fitWithin]);
+  // A new bus that found no room in view: the diagram is shown whole, with it.
+  useEffect(() => {
+    if (toShowRef.current.length === 0) return;
+    const drawn = new Set(nodes.map((n) => n.id));
+    if (!toShowRef.current.every((id) => drawn.has(id))) return;
+    toShowRef.current = [];
+    fitWithin(250);
+  }, [nodes, fitWithin]);
   // React Flow fits a diagram when it first draws it, to the edges of the
   // pane. Once every node has been measured it is fitted again, clear of
   // what floats over the corners.
@@ -4623,6 +4751,40 @@ function withMeasuredSizes(
   return next ?? held;
 }
 
+/** What stands over a part of the diagram: its own panels, and the form elements are added from. */
+const HIDES_THE_DIAGRAM = [
+  '.react-flow__minimap',
+  '.react-flow__controls',
+  '[data-testid="sld-voltage-legend"]',
+  '[data-testid="sld-limits-legend"]',
+  '[data-testid="add-element-panel"]',
+].join(', ');
+
+/** The ids of the nodes a system is drawn with, controllers apart. */
+function nodeIdsOf(topology: TopologySummary): Set<string> {
+  const ids = new Set(topology.buses.map((bus) => String(bus.idx)));
+  for (const entry of topology.generators ?? []) ids.add(`generator-${String(entry.idx)}`);
+  for (const entry of topology.loads ?? []) ids.add(`load-${String(entry.idx)}`);
+  for (const entry of topology.shunts ?? []) ids.add(`shunt-${String(entry.idx)}`);
+  return ids;
+}
+
+/** The box of a node, as measured or, before that, as it is taken to be. */
+function boxOf(node: Node, size: NodeSize | undefined): Rect {
+  const { x, y } = node.position;
+  return {
+    left: x,
+    top: y,
+    right: x + (size?.width ?? node.initialWidth ?? 0),
+    bottom: y + (size?.height ?? node.initialHeight ?? 0),
+  };
+}
+
+/** The middle of the bar of a bus whose node stands at `position`. */
+function middleOfBar({ x, y }: { x: number; y: number }): { x: number; y: number } {
+  return { x: x + BAR_LENGTH / 2, y: y + BAR_THICKNESS / 2 };
+}
+
 /** Where every node that can be moved stands, by node id: the form the drags are kept in. */
 function positionsOf(nodes: readonly Node[]): DragOverrides {
   const positions: DragOverrides = {};
@@ -4774,7 +4936,7 @@ function routeNameOf(edge: Pick<Edge, 'id' | 'type' | 'data'>): string {
 
 /**
  * What a device or a draft is called where it is connected to a bus:
- * `load PQ_3`, `generator 2`, `draft PQ load 12`. Many cases name their
+ * `load PQ_3`, `generator 2`, `draft load 12`. Many cases name their
  * devices by a number, which says nothing without what it is a number of.
  */
 function wiredName(node: Pick<Node, 'id' | 'type' | 'data'>): string {

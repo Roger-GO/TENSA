@@ -217,9 +217,9 @@ describe('<ToggleSpecForm /> with restricted targets', () => {
       .map((o) => o.textContent);
     expect(labels).toEqual([
       'Line',
-      'PV generator',
-      'Slack generator',
-      'PQ load',
+      'Generator',
+      'Grid or reference generator',
+      'Load',
       'ZIP load',
       'Shunt',
       'ESAC6A (exciter)',

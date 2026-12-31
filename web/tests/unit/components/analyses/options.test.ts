@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  bestMatch,
   groupedAnalyses,
   installCommandIn,
   pastedRows,
@@ -8,6 +9,8 @@ import {
   readinessText,
   shortNumber,
   startingEngines,
+  unmetNeeds,
+  withoutWaiting,
 } from '@/components/analyses/options';
 import {
   ANALYSES,
@@ -141,12 +144,69 @@ describe('startingEngines', () => {
     expect(startingEngines([], undefined, 'andes')).toEqual([]);
   });
 
+  it('leaves out one that waits for something the case lacks, unless they all do', () => {
+    const both = ['andes', 'veragrid'].map((engine) => engineOf(engine));
+    const lacks = new Map([['andes', 'It needs a cost.']]);
+    expect(startingEngines(both, undefined, 'andes', ['andes'], [], lacks)).toEqual(['veragrid']);
+    const all = new Map([...lacks, ['veragrid', 'It needs a limit.']]);
+    expect(startingEngines(both, undefined, 'andes', [], [], all)).toEqual(['andes']);
+    // One that was ticked on this case stays: its form is what takes what it needs.
+    expect(startingEngines(both, ['andes'], 'andes', [], [], lacks)).toEqual(['andes']);
+  });
+
+  it('takes a choice of another case without what waits for something in this one', () => {
+    const lacks = new Map([['andes', 'It needs a cost.']]);
+    expect(withoutWaiting(['andes', 'veragrid'], lacks)).toEqual(['veragrid']);
+    expect(withoutWaiting(['andes'], lacks)).toBeUndefined();
+    expect(withoutWaiting([], lacks)).toEqual([]);
+    expect(withoutWaiting(undefined, lacks)).toBeUndefined();
+  });
+
+  it('reads what an engine needs by itself, and not what comes with an option', () => {
+    const need = {
+      id: 'n',
+      need: 'costs',
+      detail: 'It needs a cost.',
+      when: '',
+      engines: ['andes'],
+    };
+    const other = { ...need, id: 'm', when: 'with an AC network', engines: ['veragrid'] };
+    const analysis = { ...PFLOW, conditional: [need, other] as never };
+    expect([...unmetNeeds(analysis)]).toEqual([['andes', 'It needs a cost.']]);
+  });
+
   it('keeps the last choice, without what is no longer installed, and an empty one', () => {
     expect(startingEngines(PFLOW.engines, ['pandapower', 'veragrid'], 'andes')).toEqual([
       'pandapower',
     ]);
     expect(startingEngines(PFLOW.engines, ['veragrid'], 'andes')).toEqual(['andes']);
     expect(startingEngines(PFLOW.engines, [], 'andes')).toEqual([]);
+  });
+});
+
+describe('bestMatch', () => {
+  const named = (...labels: string[]) =>
+    labels.map((label) => ({ ...PFLOW, label, routine: label as never }));
+  const best = (search: string, ...labels: string[]) => bestMatch(named(...labels), search)?.label;
+
+  it('takes the name itself before one that begins with it, wherever they stand', () => {
+    expect(
+      best('power flow', 'Optimal power flow', 'Power flow over time', 'Three-phase', 'Power flow'),
+    ).toBe('Power flow');
+    expect(best('  Power  FLOW ', 'Optimal power flow', 'Power flow')).toBe('Power flow');
+  });
+
+  it('takes a name that begins with what is typed before one that has it inside', () => {
+    expect(best('fault', 'Unbalanced fault', 'Fault level')).toBe('Fault level');
+    // A word of the name before a part of a word.
+    expect(best('eig', 'Reweighing', 'Modes, eig')).toBe('Modes, eig');
+    expect(best('flow optimal', 'Something else', 'Optimal power flow')).toBe('Optimal power flow');
+  });
+
+  it('is the first found where only the description has it, and none for no search', () => {
+    expect(best('losses', 'One', 'Two')).toBe('One');
+    expect(best(' ', 'One')).toBeUndefined();
+    expect(best('one')).toBeUndefined();
   });
 });
 

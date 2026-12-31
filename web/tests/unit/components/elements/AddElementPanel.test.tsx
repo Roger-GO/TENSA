@@ -165,7 +165,7 @@ describe('<AddElementPanel />', () => {
     });
     render(withQueryClient(<AddElementPanel />));
     const form = await screen.findByTestId('element-form-Line');
-    expect(within(form).getByTestId('element-form-title')).toHaveTextContent('Transformer (2W)');
+    expect(within(form).getByTestId('element-form-title')).toHaveTextContent('Transformer');
     expect(screen.getByTestId('field-help-x')).toHaveTextContent('0.05 to 0.15 on the rating');
     await user.selectOptions(
       within(screen.getByTestId('field-bus1')).getByTestId('bus-idx-select'),
@@ -183,7 +183,7 @@ describe('<AddElementPanel />', () => {
       await user.clear(input);
       await user.type(input, value);
     }
-    await user.click(screen.getByRole('button', { name: 'Add Transformer (2W)' }));
+    await user.click(screen.getByRole('button', { name: 'Add Transformer' }));
     await waitFor(() => expect(postSpy).toHaveBeenCalled());
     expect(postSpy.mock.calls[0]?.[1]).toMatchObject({
       model: 'Line',
@@ -239,12 +239,12 @@ describe('<AddElementPanel />', () => {
     expect(screen.queryByTestId('add-element-success')).toBeNull();
     await user.selectOptions(screen.getByTestId('bus-idx-select'), '4');
     await user.type(screen.getByTestId('field-p0').querySelector('input')!, '0.4');
-    await user.click(screen.getByRole('button', { name: /add pv/i }));
+    await user.click(screen.getByRole('button', { name: /add generator/i }));
 
     const confirmation = await screen.findByTestId('add-element-success');
     expect(confirmation).toHaveAttribute('role', 'status');
     expect(confirmation).toHaveTextContent(
-      'Added PV generator PV_1 on bus 4. The panel stays open for the next element: pick another Kind above, or close the panel when you are done.',
+      'Added Generator PV_1 on bus 4. The panel stays open for the next element: pick another Kind above, or close the panel when you are done.',
     );
     // It stays while another kind is picked: it is what the panel last did.
     await user.selectOptions(screen.getByTestId('add-element-kind'), 'Bus');
@@ -311,8 +311,8 @@ describe('<AddElementPanel />', () => {
   });
 
   it.each([
-    ['PQ', 'PQ load', 'PQ'],
-    ['Transformer2W', 'Transformer (2W)', 'Line'],
+    ['PQ', 'Load', 'PQ'],
+    ['Transformer2W', 'Transformer', 'Line'],
     ['ESD1', 'ESD1 battery', 'ESD1'],
   ])(
     'opens on the model a row of the palette names (%s), with the picker on it and its form shown',
@@ -332,9 +332,9 @@ describe('<AddElementPanel />', () => {
   // ---- families, which a caller may name instead of a model ---------------
 
   it.each([
-    ['Generator', 'PV', 'PV generator', 'PV'],
-    ['Load', 'PQ', 'PQ load', 'PQ'],
-    ['Transformer', 'Transformer2W', 'Transformer (2W)', 'Line'],
+    ['Generator', 'PV', 'Generator', 'PV'],
+    ['Load', 'PQ', 'Load', 'PQ'],
+    ['Transformer', 'Transformer2W', 'Transformer', 'Line'],
     ['Battery', 'ESD1', 'ESD1 battery', 'ESD1'],
   ])(
     'opens the %s tile on its most common model, with the picker on it and its form shown',
@@ -599,7 +599,7 @@ describe('<AddElementPanel />', () => {
     await waitFor(() => screen.getByTestId('element-form-PQ'));
     await user.type(screen.getByTestId('field-name').querySelector('input')!, 'LOAD5');
     await user.type(screen.getByTestId('field-p0').querySelector('input')!, '0.1');
-    await user.click(screen.getByRole('button', { name: /add pq/i }));
+    await user.click(screen.getByRole('button', { name: /add load/i }));
     await screen.findByTestId('add-element-success');
     expect(postSpy.mock.calls[0]?.[1]).toMatchObject({ model: 'PQ', params: { bus: '5' } });
     expect(screen.getByTestId('bus-idx-select')).toHaveValue('5');
@@ -648,7 +648,7 @@ describe('<AddElementPanel />', () => {
     render(withQueryClient(<AddElementPanel />));
     await waitFor(() => screen.getByTestId('element-form-ESD1'));
     await user.selectOptions(screen.getByTestId('bus-idx-select'), '5');
-    await user.click(screen.getByRole('button', { name: 'Add a PV generator on bus 5' }));
+    await user.click(screen.getByRole('button', { name: 'Add a generator on bus 5' }));
 
     await waitFor(() => screen.getByTestId('element-form-PV'));
     expect(useCaseStore.getState().addPanelKind).toBe('PV');
@@ -657,7 +657,7 @@ describe('<AddElementPanel />', () => {
     // Named after its idx: the set-point is all the short form asks for.
     expect(screen.getByTestId('field-name').querySelector('input')).toHaveValue('7');
     await user.type(screen.getByTestId('field-p0').querySelector('input')!, '0');
-    await user.click(screen.getByRole('button', { name: /add pv/i }));
+    await user.click(screen.getByRole('button', { name: /add generator/i }));
     await waitFor(() => expect(postSpy).toHaveBeenCalled());
     expect(postSpy.mock.calls[0]?.[1]).toEqual({
       model: 'PV',

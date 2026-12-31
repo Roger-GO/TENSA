@@ -42,7 +42,7 @@ describe('<GenIdxSelect />', () => {
     MOCK_TOPOLOGY = topology([{ idx: 'GENROU_1', name: 'GENROU_1', kind: 'GENROU', params: {} }]);
     render(<GenIdxSelect value="" onChange={() => {}} />);
     expect(screen.getByTestId('gen-idx-select')).toBeDisabled();
-    expect(screen.getByText('Add a PV or Slack generator first.')).toBeInTheDocument();
+    expect(screen.getByText('Add a generator first.')).toBeInTheDocument();
   });
 
   it('lists the static generators with their bus and what already uses them', () => {

@@ -5,6 +5,9 @@
  * Enter and the arrow keys go up and down a column, a block copied from a spreadsheet is
  * pasted from the cell it is pasted in, a column takes one value for all its rows, and a
  * suggestion is a button that says where the value comes from.
+ *
+ * Where the panel is too narrow for all the columns, a value has a row of its own under its
+ * element, so that none is out of sight.
  */
 import { useId, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import type { FillPlace } from '@/api/analysisTypes';
@@ -12,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/Input';
 import { cn } from '@/lib/cn';
 import { selectKeyedElement, type KeyedElement } from '@/lib/elementKeys';
+import { useWidth } from '@/lib/useWidth';
 import { shortNumber, unitSuffix } from './options';
 import {
   isBlock,
@@ -24,12 +28,19 @@ import {
   textForAll,
   valueCount,
   type FillDrafts,
+  type NeedColumn,
   type NeedRow,
   type NeedTable,
 } from './needs';
 
 /** The rows drawn at once. A value for all and a paste reach the others too. */
 const ROWS_AT_ONCE = 50;
+
+/** What the names and a column of values take, spacing included. */
+const NAMES_PX = 128;
+const COLUMN_PX = 96;
+
+const HEADING = 'text-muted-foreground text-left text-[11px] font-medium';
 
 const LINK =
   'text-primary max-w-28 rounded text-left break-words underline focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none';
@@ -53,6 +64,9 @@ export function NeedTableForm({
 }) {
   const id = useId();
   const tableRef = useRef<HTMLTableElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const width = useWidth(boxRef);
+  const stacked = width > 0 && width < NAMES_PX + table.columns.length * COLUMN_PX;
   const [limit, setLimit] = useState(ROWS_AT_ONCE);
   const [left, setLeft] = useState(0);
   // The cell last typed in of each column, whose value `for all` takes.
@@ -78,7 +92,8 @@ export function NeedTableForm({
     const step = by !== 0 ? by : event.key === 'Enter' && !event.ctrlKey && !event.metaKey ? 1 : 0;
     if (step === 0) return;
     event.preventDefault();
-    for (let at = row + step; at >= 0 && at < rows.length; at += step) {
+    const lines = stacked ? rows.length * table.columns.length : rows.length;
+    for (let at = row + step; at >= 0 && at < lines; at += step) {
       const cell = tableRef.current?.querySelector<HTMLInputElement>(
         `input[data-row="${at}"][data-column="${column}"]`,
       );
@@ -98,92 +113,131 @@ export function NeedTableForm({
     setLeft(pasted.left);
   };
 
+  const forAllButton = (column: NeedColumn, className = '') => {
+    const text = forAll(column.field);
+    const numbers = table.rows.filter((row) => row.places.get(column.field)?.choice === null);
+    if (numbers.length < 2) return null;
+    return (
+      <button
+        type="button"
+        disabled={text === ''}
+        aria-label={
+          text === ''
+            ? `Use one value for all: ${column.label}`
+            : `Use ${text} for all ${numbers.length}: ${column.label}`
+        }
+        onClick={() => change(textForAll(table, column.field, text))}
+        className={cn(
+          'text-primary rounded text-left font-normal underline focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none disabled:no-underline disabled:opacity-60',
+          className,
+        )}
+      >
+        {text === '' ? 'Use for all' : `Use ${text} for all`}
+      </button>
+    );
+  };
+  /** The cell of a value; `line` is the row it is on, as the arrow keys count them. */
+  const cell = (at: number, across: number, line: number, place: FillPlace) => (
+    <PlaceCell
+      id={`${id}-${at}-${across}`}
+      place={place}
+      row={line}
+      column={stacked ? 0 : across}
+      text={drafts[placeId(place)] ?? ''}
+      error={errors[placeId(place)]}
+      onChange={(text) => {
+        setLast((now) => ({ ...now, [place.field]: placeId(place) }));
+        change({ [placeId(place)]: text });
+      }}
+      onKeyDown={(event) => go(event, line, stacked ? 0 : across)}
+      onPaste={(event) => paste(event, at, across)}
+    />
+  );
+  const heading = (column: NeedColumn) => `${column.label}${unitSuffix(column.unit)}`;
+
   return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <div className="min-w-0 overflow-x-auto">
-        <table ref={tableRef} className="border-separate border-spacing-x-2 border-spacing-y-1">
-          <thead>
-            <tr className="align-bottom">
-              <th
-                scope="col"
-                className="bg-background text-muted-foreground sticky left-0 text-left text-[11px] font-medium"
-              >
-                {kindHeading(table.kind)}
-              </th>
-              {table.columns.map((column) => {
-                const text = forAll(column.field);
-                const numbers = table.rows.filter(
-                  (row) => row.places.get(column.field)?.choice === null,
-                );
-                return (
-                  <th
-                    key={column.field}
-                    scope="col"
-                    className="text-muted-foreground min-w-20 text-left text-[11px] font-medium"
-                  >
-                    <span id={`${id}-${column.field}`}>
-                      {column.label}
-                      {unitSuffix(column.unit)}
-                    </span>
-                    {numbers.length > 1 ? (
-                      <button
-                        type="button"
-                        disabled={text === ''}
-                        aria-label={
-                          text === ''
-                            ? `Use one value for all: ${column.label}`
-                            : `Use ${text} for all ${numbers.length}: ${column.label}`
-                        }
-                        onClick={() => change(textForAll(table, column.field, text))}
-                        className="text-primary block rounded font-normal underline focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none disabled:no-underline disabled:opacity-60"
-                      >
-                        {text === '' ? 'Use for all' : `Use ${text} for all`}
-                      </button>
-                    ) : null}
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, at) => (
-              <tr key={row.key} className="align-top">
-                <th
-                  scope="row"
-                  className="bg-background sticky left-0 pt-1 text-left text-[11px] font-normal"
-                >
+    <div ref={boxRef} className="flex min-w-0 flex-col gap-1">
+      {stacked ? (
+        <table
+          ref={tableRef}
+          data-testid="need-table-stacked"
+          className="w-full border-separate border-spacing-y-1"
+        >
+          {rows.map((row, at) => (
+            <tbody key={row.key}>
+              <tr>
+                <th scope="rowgroup" colSpan={2} className="pt-1 text-left text-[11px] font-medium">
                   <ElementName row={row} element={elements.get(row.key)} />
                 </th>
-                {table.columns.map((column, across) => {
-                  const place = row.places.get(column.field);
-                  return (
-                    <td key={column.field}>
-                      {place === undefined ? (
-                        <span className="text-muted-foreground text-[11px]">given</span>
-                      ) : (
-                        <PlaceCell
-                          id={`${id}-${at}-${across}`}
-                          place={place}
-                          row={at}
-                          column={across}
-                          text={drafts[placeId(place)] ?? ''}
-                          error={errors[placeId(place)]}
-                          onChange={(text) => {
-                            setLast((now) => ({ ...now, [column.field]: placeId(place) }));
-                            change({ [placeId(place)]: text });
-                          }}
-                          onKeyDown={(event) => go(event, at, across)}
-                          onPaste={(event) => paste(event, at, across)}
-                        />
-                      )}
-                    </td>
-                  );
-                })}
               </tr>
-            ))}
-          </tbody>
+              {table.columns.map((column, across) => {
+                const place = row.places.get(column.field);
+                if (place === undefined) return null;
+                return (
+                  <tr key={column.field} className="align-top">
+                    <th scope="row" className={cn(HEADING, 'pt-1.5 pr-2 pl-2')}>
+                      {heading(column)}
+                    </th>
+                    <td>{cell(at, across, at * table.columns.length + across, place)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          ))}
         </table>
-      </div>
+      ) : (
+        <div className="min-w-0 overflow-x-auto">
+          <table ref={tableRef} className="border-separate border-spacing-x-2 border-spacing-y-1">
+            <thead>
+              <tr className="align-bottom">
+                <th scope="col" className={cn(HEADING, 'bg-background sticky left-0')}>
+                  {kindHeading(table.kind)}
+                </th>
+                {table.columns.map((column) => (
+                  <th key={column.field} scope="col" className={cn(HEADING, 'max-w-24 min-w-20')}>
+                    <span>{heading(column)}</span>
+                    {forAllButton(column, 'block')}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, at) => (
+                <tr key={row.key} className="align-top">
+                  <th
+                    scope="row"
+                    className="bg-background sticky left-0 pt-1 text-left text-[11px] font-normal"
+                  >
+                    <ElementName row={row} element={elements.get(row.key)} />
+                  </th>
+                  {table.columns.map((column, across) => {
+                    const place = row.places.get(column.field);
+                    return (
+                      <td key={column.field}>
+                        {place === undefined ? (
+                          <span className="text-muted-foreground text-[11px]">given</span>
+                        ) : (
+                          cell(at, across, at, place)
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {/* Over the columns there is no room for it: a value for all goes with its name here. */}
+      {stacked
+        ? table.columns
+            .filter((column) => forAll(column.field) !== '' && forAllButton(column) !== null)
+            .map((column) => (
+              <p key={column.field} className="text-muted-foreground text-[11px]">
+                {column.label}: {forAllButton(column)}
+              </p>
+            ))
+        : null}
       {table.rows.length > rows.length ? (
         <Button
           type="button"

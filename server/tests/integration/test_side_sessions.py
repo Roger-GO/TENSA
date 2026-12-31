@@ -46,9 +46,7 @@ async def test_concurrent_first_calls_make_one_side_session(
 ) -> None:
     session_id = await manager.create_session()
 
-    sides = await asyncio.gather(
-        *(manager.side_session(session_id, "andes") for _ in range(6))
-    )
+    sides = await asyncio.gather(*(manager.side_session(session_id, "andes") for _ in range(6)))
 
     assert len({side.session_id for side in sides}) == 1
     assert all(side is sides[0] for side in sides)
@@ -151,5 +149,21 @@ async def test_room_is_made_by_closing_an_idle_side_session_and_never_a_busy_one
         second = await mgr.side_session(second_open, "andes")
         assert second.session_id != first.session_id
         assert not mgr.is_alive(first.session_id)
+    finally:
+        await mgr.shutdown()
+
+
+@pytest.mark.integration
+async def test_two_that_start_at_once_each_close_an_idle_one() -> None:
+    mgr = SessionManager(max_sessions=4, idle_timeout=180.0, max_side_sessions=2)
+    await mgr.start()
+    try:
+        homes = [await mgr.create_session("andes") for _ in range(4)]
+        idle = [await mgr.side_session(home, "andes") for home in homes[:2]]
+
+        started = await asyncio.gather(*(mgr.side_session(home, "andes") for home in homes[2:]))
+
+        assert all(mgr.is_alive(side.session_id) for side in started)
+        assert not any(mgr.is_alive(side.session_id) for side in idle)
     finally:
         await mgr.shutdown()

@@ -295,6 +295,7 @@ describe('<SaveSystemDialog /> — the name, Enter, and which file is edited aft
   });
 
   it('says the case file is not changed and that its layout saves by itself', async () => {
+    useCaseStore.setState({ selection: WSCC9 });
     const user = userEvent.setup();
     render(withQueryClient(<Owner />));
     await user.click(screen.getByTestId('save-system-button'));
@@ -448,6 +449,42 @@ describe('<SaveSystemDialog />', () => {
     // The system that is open keeps its own.
     expect(useDraftsStore.getState().byCase[BLANK_CASE_KEY]).toHaveLength(1);
     useDraftsStore.setState({ byCase: {} });
+  });
+
+  it('goes on with the file the first save of a system built here wrote', async () => {
+    const success = vi.spyOn(toast, 'success').mockImplementation(() => 'id' as never);
+    const user = userEvent.setup();
+    useCaseStore.setState({ selection: { primaryPath: null, addfiles: [], blank: true } });
+    useDraftsStore.setState({
+      byCase: {
+        [BLANK_CASE_KEY]: [
+          { id: 'draft-1', kind: 'PQ', position: { x: 10, y: 20 }, values: { bus: '1' } },
+        ],
+      },
+    });
+    nextPost = () =>
+      Promise.resolve({ filename: 'my-system.xlsx', bytes_written: 1024, opened: true });
+    render(withQueryClient(<Owner />));
+    await user.click(screen.getByTestId('save-system-button'));
+    expect(screen.getByText(/That file is then the case you have open/)).toBeInTheDocument();
+    await user.click(screen.getByTestId('save-confirm'));
+    await waitFor(() =>
+      expect(useCaseStore.getState().selection).toEqual({
+        primaryPath: 'my-system.xlsx',
+        addfiles: [],
+      }),
+    );
+    // The dialog spoke of a system with no file, so it does not stay.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // No copy beside it, and nothing says that something else is being edited.
+    expect(useCaseStore.getState().savedCopy).toBeNull();
+    expect(success).toHaveBeenCalledWith('Saved as my-system.xlsx', {
+      description: 'It is the case you have open now, and Save writes to it.',
+    });
+    // What was drafted on the diagram is on it still.
+    expect(useDraftsStore.getState().byCase['my-system.xlsx']).toHaveLength(1);
+    useDraftsStore.setState({ byCase: {} });
+    success.mockRestore();
   });
 
   it('skips the sidecar write entirely when no diagram has been drawn', async () => {

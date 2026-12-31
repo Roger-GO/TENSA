@@ -172,7 +172,7 @@ describe('<ComponentLibrary />', () => {
   it('names each row "Add <kind>" and describes it by its line', () => {
     openCase();
     render(<ComponentLibrary />);
-    expect(screen.getByRole('button', { name: 'Add PV generator' })).toBe(row('PV'));
+    expect(screen.getByRole('button', { name: 'Add Generator' })).toBe(row('PV'));
     expect(row('PV')).toHaveAccessibleDescription(
       'Holds its active power and its bus voltage in the power flow.',
     );
@@ -241,7 +241,8 @@ describe('<ComponentLibrary /> search', () => {
     expect(shownKinds()).toEqual(['ESD1']);
     await user.clear(search());
     await user.type(search(), 'gen');
-    expect(shownKinds()).toEqual(['PV', 'Slack', 'GENROU', 'GENCLS']);
+    // A name that begins with it before one that has it further on.
+    expect(shownKinds()).toEqual(['PV', 'GENROU', 'GENCLS', 'Slack']);
     await user.type(search(), ' classic');
     expect(shownKinds()).toEqual(['GENCLS']);
   });

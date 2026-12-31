@@ -1988,12 +1988,12 @@ export interface components {
         AddElementRequest: {
             /**
              * Model
-             * @description ANDES model class name. It must be one of the buildable models listed by ``GET /api/topology/schema`` (buses, lines, generators, loads, shunts, exciters, governors, the ``ESD1`` battery, and other controllers). Unknown models are rejected with 422.
+             * @description The kind of element: ``Bus``, ``Line``, ``Transformer``, ``Load``, ``Generator``, ``Grid`` (the reference generator) or ``Shunt``, or an ANDES model class name. It must be one of the buildable models listed by ``GET /api/topology/schema`` (buses, lines, generators, loads, shunts, exciters, governors, the ``ESD1`` battery, and other controllers). Unknown models are rejected with 422.
              */
             model: string;
             /**
              * Params
-             * @description Flat dict of model parameters. Keys are validated against the per-model whitelist; values pass through to ``ss.add()``. A reference to another device (``bus``, ``gen``, ``syn``) may be sent as text or as a number: it is matched to the idx the case holds. A request that leaves out a parameter ANDES has no default for is rejected with 422 and adds nothing. Required keys vary per model — query ``GET /api/topology/schema`` for the live form metadata.
+             * @description Flat dict of model parameters. An element of the network takes the fields of the case (``p_mw``, ``vn_kv``, ``length_km``: ``fields`` of the schema) as well as the names of its model (``p0``, ``Vn``). Keys are validated against the per-model whitelist; values pass through to ``ss.add()``. A reference to another device (``bus``, ``gen``, ``syn``) may be sent as text or as a number: it is matched to the idx the case holds. A request that leaves out a parameter ANDES has no default for is rejected with 422 and adds nothing. Required keys vary per model — query ``GET /api/topology/schema`` for the live form metadata.
              */
             params: {
                 [key: string]: number | string | boolean;
@@ -2778,8 +2778,13 @@ export interface components {
              */
             outcomes: components["schemas"]["AnalysisOutcome"][];
             /**
+             * Unsolved
+             * @description The engines that ran and found no solution. They are in no comparison.
+             */
+            unsolved: components["schemas"]["EngineUnsolved"][];
+            /**
              * Comparisons
-             * @description Each running outcome after the first compared with the first that ran.
+             * @description Each solution after the first compared with the first.
              */
             comparisons: {
                 [key: string]: unknown;
@@ -2801,8 +2806,13 @@ export interface components {
              */
             outcomes: components["schemas"]["AnalysisOutcome"][];
             /**
+             * Unsolved
+             * @description The engines that ran and found no solution. They are in no comparison.
+             */
+            unsolved: components["schemas"]["EngineUnsolved"][];
+            /**
              * Comparisons
-             * @description Each running outcome after the first compared with the first that ran.
+             * @description Each solution after the first compared with the first.
              */
             comparisons: {
                 [key: string]: unknown;
@@ -3552,6 +3562,8 @@ export interface components {
              * @description When something is switched in the runs, in seconds, as the ``study`` of the documents says. The series are compared without the step each falls in, because what an engine has between two samples around a jump is not known.
              */
             events?: number[];
+            /** @description Set when the series were compared over less than the run that was asked for, as when one engine stopped early: every figure holds up to ``until`` only. */
+            covered?: components["schemas"]["CoveredOut"] | null;
         };
         /**
          * ComplexNumberModel
@@ -3772,6 +3784,47 @@ export interface components {
              * @description The shut-down cost, in $ (the gencost row's third column).
              */
             shutdown_usd?: number | null;
+        };
+        /**
+         * CoveredOut
+         * @description The part of a run that both engines have, when it is less than what was asked.
+         */
+        CoveredOut: {
+            /**
+             * Unit
+             * @description The unit of the times: ``s`` or ``h``.
+             */
+            unit: string;
+            /**
+             * Until
+             * @description The last instant both have a value at.
+             */
+            until: number;
+            /**
+             * Asked
+             * @description When the run was asked to end; the longer of the two where it is not known.
+             */
+            asked: number;
+            /**
+             * Reference Until
+             * @description The last instant the reference has a value at.
+             */
+            reference_until: number;
+            /**
+             * Comparison Until
+             * @description The last instant the comparison has a value at.
+             */
+            comparison_until: number;
+            /**
+             * Steps
+             * @description How many steps of a profile both answered; ``null`` for a run in time.
+             */
+            steps?: number | null;
+            /**
+             * Of Steps
+             * @description How many steps the profile has.
+             */
+            of_steps?: number | null;
         };
         /**
          * CpfGeneratorIncrease
@@ -4989,7 +5042,7 @@ export interface components {
         EditElementRequest: {
             /**
              * Params
-             * @description Subset of model parameters to overwrite. Each key must be in the per-model whitelist; ``idx`` / ``name`` are explicitly rejected (create a new element instead).
+             * @description Subset of model parameters to overwrite. An element of the network takes the fields of the case (``p_mw``) as an add does. Each key must be in the per-model whitelist; ``idx`` / ``name`` are explicitly rejected (create a new element instead).
              */
             params: {
                 [key: string]: number | string | boolean;
@@ -5338,6 +5391,75 @@ export interface components {
             job_id?: string | null;
         };
         /**
+         * ElementFieldMeta
+         * @description One field of an element of the network, in TENSA's own words and units.
+         */
+        ElementFieldMeta: {
+            /**
+             * Name
+             * @description The name the case has for it (``p_mw``).
+             */
+            name: string;
+            /**
+             * Kind
+             * @description Form-input kind. ``string`` and ``number`` map to text/number inputs; ``bus_idx`` renders as a dropdown of existing buses; ``gen_idx`` a dropdown of existing static generators; ``syn_idx`` a dropdown of existing synchronous machines (GENROU/GENCLS) for an exciter/governor's machine link; ``bool`` is a checkbox. A ``string`` with a ``refers_to`` names a device too, of the group or model given there.
+             * @enum {string}
+             */
+            kind: "string" | "number" | "bus_idx" | "gen_idx" | "syn_idx" | "bool";
+            /**
+             * Required
+             * @description Whether the field is required when adding a new element. Optional fields collapse under the form's ``More parameters`` disclosure.
+             * @default false
+             */
+            required: boolean;
+            /**
+             * Unit
+             * @description Display unit suffix (``kV``, ``pu``, ``MVA``, ``s, machine base``, ``rad``). Rendered inline next to numerical inputs.
+             */
+            unit?: string | null;
+            /**
+             * Label
+             * @description What it is, in plain words (``Active power``).
+             */
+            label: string;
+            /**
+             * Group
+             * @description ``operation`` for what a generator costs and how it may move, which the optimal power flow, the unit commitment and the planning studies read. A device without a value for one has none, and an empty text takes a value away.
+             */
+            group?: "operation" | null;
+            /**
+             * Info
+             * @description A line on what to give. Null where there is none.
+             */
+            info?: string | null;
+            /**
+             * Default
+             * @description What is taken where it is left out. Null where nothing is.
+             */
+            default?: number | string | null;
+            /**
+             * Refers To
+             * @description For a parameter that names another device: the group (``StaticGen``, ``Exciter``, ``RenGen``) or the model (``Node``, ``Area``) of ANDES the device has to belong to. ``kinds`` gives the group of every model. ``<model>`` is the ``dev`` of a ``TimeSeries``, whose model is the one its ``model`` names. Null for a parameter that names none.
+             */
+            refers_to?: string | null;
+            /**
+             * More
+             * @description ``true`` for a parameter that is seldom set, which a form or a table keeps out of sight until it is asked for.
+             * @default false
+             */
+            more: boolean;
+            /**
+             * Param
+             * @description The parameter of ``models`` it is kept in (``p0``). Null where it is none.
+             */
+            param?: string | null;
+            /**
+             * Given As
+             * @description For the impedance of a branch: the ways of giving it (``given_as`` of the schema) the field belongs to. It is asked for, and required, only with one of them.
+             */
+            given_as?: string[];
+        };
+        /**
          * EngineBlock
          * @description The engine that produced the result and the versions it ran with.
          */
@@ -5481,6 +5603,22 @@ export interface components {
             } | null;
         };
         /**
+         * EngineUnsolved
+         * @description An engine that ran and found no solution.
+         */
+        EngineUnsolved: {
+            /**
+             * Engine
+             * @description The engine's registry name.
+             */
+            engine: string;
+            /**
+             * Status
+             * @description What the engine says of it.
+             */
+            status: string;
+        };
+        /**
          * EnginesStartRequest
          * @description The body of POST /sessions/{id}/analyses/engines.
          */
@@ -5563,6 +5701,11 @@ export interface components {
              * @description What the case has of what the analyses need: the ``network``, ``dynamics`` (models of its machines), ``costs`` of generation, ``limits`` of the active power of its generators, ``machine-impedance`` for faults, ``every-machine`` when all generators in service have a dynamic model, ``every-impedance`` when all of them and all branches have a reactance above zero, ``ratings`` of its branches and ``areas`` (two or more). Empty for an entry of kind ``external``.
              */
             holds?: ("network" | "dynamics" | "costs" | "limits" | "machine-impedance" | "every-machine" | "every-impedance" | "ratings" | "areas")[];
+            /**
+             * Not Ready For
+             * @description Analyses (by routine) that wait although the case has that data, because the only engine that has them does not take the values of one of its models.
+             */
+            not_ready_for?: string[];
             /**
              * Default
              * @description Whether the case is put in an empty workspace when the server starts.
@@ -6281,6 +6424,22 @@ export interface components {
              * @default true
              */
             in_service: boolean;
+        };
+        /**
+         * GivenAsMeta
+         * @description A way to give the impedance of a line or a transformer.
+         */
+        GivenAsMeta: {
+            /**
+             * Name
+             * @description Its name in ``given_as`` of a field.
+             */
+            name: string;
+            /**
+             * Label
+             * @description What a form calls it.
+             */
+            label: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -8348,6 +8507,12 @@ export interface components {
              */
             dyr_notes?: string[];
             /**
+             * Opened
+             * @description Whether the file is the open case from now on: true for the first save of a system that was built from scratch, in a format that holds all of it (``tensa``, or ``xlsx`` and ``json`` when nothing was left out). A reload then goes back to the file and its edits are no longer undone. False when the file is a copy beside the open case.
+             * @default false
+             */
+            opened: boolean;
+            /**
              * Job Id
              * @description Job-registry id mirroring the case-save routine (kind ``case-save``). ``null`` on legacy responses.
              */
@@ -9513,7 +9678,7 @@ export interface components {
             damping_ratio?: number;
             /**
              * Max Mode Distance
-             * @description The largest distance in 1/s at which two eigenvalues count as one mode.
+             * @description The largest distance in 1/s at which two eigenvalues count as one mode; a tenth of the size of the reference's where that is more.
              */
             max_mode_distance?: number;
         };
@@ -10202,7 +10367,7 @@ export interface components {
             damping_ratio?: number;
             /**
              * Max Mode Distance
-             * @description The largest distance in the complex plane, in 1/s, at which two eigenvalues still count as one mode.
+             * @description The largest distance in the complex plane, in 1/s, at which two eigenvalues still count as one mode; a tenth of the size of the reference's where that is more.
              */
             max_mode_distance?: number;
         };
@@ -10243,6 +10408,13 @@ export interface components {
              * @description The element's key: a string that names it the same way in every engine that loads the case (``bus:7``, ``branch:7-8-1``, ``gen:1-1``, ``gen:1-1/exciter``), built from the case by the rule of section 4 of ``design/multiengine/spec.md``. ``idx`` stays the engine's own handle. ``null`` where the entry was built away from the key book.
              */
             key?: string | null;
+            /**
+             * Fields
+             * @description What the case gives of an element of the network, by the case's own names and units (``p_mw``, ``vn_kv``, ``r_pu``): ``fields`` of ``GET /topology/schema`` says what each is. A field the case does not give is not there. Empty for any other element.
+             */
+            fields?: {
+                [key: string]: number | string | boolean;
+            };
             /**
              * Job Id
              * @description Job-registry id mirroring the mutation that produced this entry. Populated only when this ``TopologyEntry`` is the top-level response of an edit / PMU-add / profile-add routine; ``null`` for nested entries inside a ``TopologySummary``.
@@ -10357,6 +10529,27 @@ export interface components {
              */
             kinds?: {
                 [key: string]: components["schemas"]["TopologyModelMeta"];
+            };
+            /**
+             * Fields
+             * @description The elements of the network in TENSA's own words, by kind (``Bus``, ``Line``, ``Transformer``, ``PQ`` a load, ``PV`` a generator, ``Slack`` the grid or reference generator, ``Shunt``), in the order a form asks for them. An add and an edit take these names as they take those of ``models``.
+             */
+            fields?: {
+                [key: string]: components["schemas"]["ElementFieldMeta"][];
+            };
+            /**
+             * Given As
+             * @description The ways of giving the impedance of a ``Line`` and of a ``Transformer``.
+             */
+            given_as?: {
+                [key: string]: components["schemas"]["GivenAsMeta"][];
+            };
+            /**
+             * Called
+             * @description What a person calls a kind of ``fields``, in lower case, to its name there (``load`` to ``PQ``). An add takes either.
+             */
+            called?: {
+                [key: string]: string;
             };
         };
         /**

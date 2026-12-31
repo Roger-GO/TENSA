@@ -14,7 +14,7 @@ const ROWS: DraftRow[] = [
     id: 'draft-1',
     kind: 'PV',
     modelGroup: 'StaticGen',
-    name: 'PV generator 6',
+    name: 'Generator 6',
     ready: true,
     summary: 'Ready to add',
   },
@@ -81,7 +81,7 @@ describe('<SldDraftsIndicator />', () => {
     expect(list).toHaveTextContent('Drafts: not in the system yet');
     const rows = within(list).getAllByRole('listitem');
     expect(rows.map((row) => row.textContent)).toEqual([
-      expect.stringContaining('PV generator 6Ready to add'),
+      expect.stringContaining('Generator 6Ready to add'),
       expect.stringContaining('Bus 15Incomplete. Missing name and Vn'),
       expect.stringContaining('Line Line_21Incomplete. Missing r and x'),
     ]);

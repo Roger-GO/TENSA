@@ -1327,9 +1327,9 @@ async def test_the_parameters_the_builder_lists_are_the_models_own() -> None:
     from tensa.core.wrapper import _PARAMS_BY_MODEL
 
     ss = andes.System(no_output=True, default_config=True)
-    # ``H`` is the inertia constant the GENROU form asks for; ``add_element``
+    # ``H`` is the inertia constant the forms of a machine ask for; ``add_element``
     # hands ANDES ``M``.
-    renamed = {("GENROU", "H")}
+    renamed = {("GENROU", "H"), ("GENCLS", "H")}
     # The costs, ramps and minimum times of a unit are TENSA's to keep: ANDES has none.
     ours = {(model_name, name) for model_name in UNIT_MODELS for name in UNIT_PARAMS}
     assert ours <= {(name, meta.name) for name, metas in _PARAMS_BY_MODEL.items() for meta in metas}

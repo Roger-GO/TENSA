@@ -3,6 +3,7 @@ import type { DocumentComparison, AnalysisDocument } from '@/api/analysisTypes';
 import {
   buildComparisonPlot,
   differenceSentences,
+  isSettled,
   notComparedLines,
   outsideRows,
 } from '@/components/analyses/differences';
@@ -55,6 +56,34 @@ describe('analysis differences', () => {
     expect(differenceSentences([same, { ...same, engine: 'pandapower' }], 'andes')).toEqual([
       'pandapower and VeraGrid agree with ANDES within the tolerances.',
     ]);
+  });
+
+  it('begins with how far a comparison goes when an engine stopped early', () => {
+    const early = {
+      unit: 's',
+      until: 3.2,
+      asked: 10,
+      reference_until: 10,
+      comparison_until: 3.2,
+      steps: null,
+      of_steps: null,
+    };
+    const whole = comparison({ power_flow: pflow() });
+    const part = comparison({ engine: 'sienna', power_flow: pflow(), covered: early });
+    expect(differenceSentences([whole, part], 'andes')).toEqual([
+      'Up to 3.2 s of the 10 s asked for, where Sienna stopped: Sienna agrees with ANDES within the tolerances.',
+      'VeraGrid agrees with ANDES within the tolerances.',
+    ]);
+    expect(isSettled(whole)).toBe(true);
+    // Agreement over a third of the run is not agreement on the run.
+    expect(isSettled(part)).toBe(false);
+    const both = comparison({
+      power_flow: pflow({ rows: [{ ...row, diff: 0.1, within_tolerance: false }] }),
+      covered: { ...early, reference_until: 3.2 },
+    });
+    expect(differenceSentences([both], 'andes')[0]).toMatch(
+      /^Up to 3\.2 s of the 10 s asked for, where ANDES and VeraGrid stopped: VeraGrid differs from ANDES at 1 of 1 element/,
+    );
   });
 
   it('does not call a comparison settled whose modes are mostly in one engine only', () => {

@@ -227,10 +227,8 @@ test('frequency control on a case without a battery: the tab leads to one, step 
   const panel = page.getByTestId('add-element-panel');
   await expect(panel.getByTestId('element-form-ESD1')).toBeVisible();
   await expect(panel.getByTestId('field-En').locator('input')).toHaveValue('100');
-  await panel.getByTestId('bus-idx-select').selectOption(String(BATTERY_BUS));
-  await expect(panel.getByTestId('field-warning-bus')).toContainText(
-    'Bus 4 has no PV or Slack generator.',
-  );
+  await panel.getByTestId('field-bus').locator('select').selectOption(String(BATTERY_BUS));
+  await expect(panel.getByTestId('field-warning-bus')).toContainText('Bus 4 has no generator.');
   // An add that cannot go says which field stops it, where the page can be read.
   await panel.getByRole('button', { name: 'Add ESD1' }).click();
   await expect(panel.getByTestId('form-problems')).toHaveText(
@@ -239,28 +237,26 @@ test('frequency control on a case without a battery: the tab leads to one, step 
   await expect(panel.getByTestId('gen-idx-select')).toBeFocused();
 
   // ---- the generator it needs, on that bus -----------------------------------
-  await panel.getByRole('button', { name: 'Add a PV generator on bus 4' }).click();
+  await panel.getByRole('button', { name: 'Add a generator on bus 4' }).click();
   await expect(panel.getByTestId('element-form-PV')).toBeVisible();
   await expect(panel.getByTestId('add-element-seed-bus')).toContainText('Adding on bus BUS4');
-  await expect(panel.getByTestId('bus-idx-select')).toHaveValue(String(BATTERY_BUS));
-  await panel.getByRole('button', { name: 'Add PV' }).click();
+  await expect(panel.getByTestId('field-bus').locator('select')).toHaveValue(String(BATTERY_BUS));
+  await panel.getByRole('button', { name: 'Add Generator' }).click();
   await expect(panel.getByTestId('form-problems')).toHaveText(
-    'Nothing was added: Sn, p0 and v0 are required and empty.',
+    'Nothing was added: active power is required and empty.',
   );
-  await expect(panel.getByTestId('field-Sn').locator('input')).toBeFocused();
-  await panel.getByTestId('field-Sn').locator('input').fill('100');
-  await panel.getByTestId('field-Vn').locator('input').fill('69');
-  await panel.getByTestId('field-p0').locator('input').fill('0');
-  await panel.getByTestId('field-v0').locator('input').fill('1.02');
+  await expect(panel.getByTestId('field-p_mw').locator('input')).toBeFocused();
+  await panel.getByTestId('field-p_mw').locator('input').fill('0');
+  await panel.getByTestId('field-v_set_pu').locator('input').fill('1.02');
   await expect(panel.getByTestId('form-problems')).toHaveCount(0);
-  await panel.getByRole('button', { name: 'Add PV' }).click();
+  await panel.getByRole('button', { name: 'Add Generator' }).click();
   await expect(panel.getByTestId('add-element-success')).toContainText(
-    'Added PV generator 6 on bus 4. The panel stays open for the next element',
+    'Added Generator 6 on bus 4. The panel stays open for the next element',
   );
 
   // ---- back to the battery: the bus and its new generator are chosen ---------
   await page.getByTestId('add-element-kind').selectOption('ESD1');
-  await expect(panel.getByTestId('bus-idx-select')).toHaveValue(String(BATTERY_BUS));
+  await expect(panel.getByTestId('field-bus').locator('select')).toHaveValue(String(BATTERY_BUS));
   // The form follows the case, which has the new generator a moment after the add.
   await expect(panel.getByTestId('gen-idx-select')).toHaveValue('6');
   await expect(panel.getByTestId('field-note-gen')).toHaveText(
@@ -275,7 +271,7 @@ test('frequency control on a case without a battery: the tab leads to one, step 
   // A second battery on PV 6 would have to share it, so the form does not open
   // with it again: another click on Add adds nothing.
   await expect(panel.getByTestId('field-idx').locator('input')).toHaveValue('ESD1_2');
-  await expect(panel.getByTestId('bus-idx-select')).toHaveValue(String(BATTERY_BUS));
+  await expect(panel.getByTestId('field-bus').locator('select')).toHaveValue(String(BATTERY_BUS));
   await expect(panel.getByTestId('gen-idx-select')).toHaveValue('');
   await panel.getByRole('button', { name: 'Add ESD1' }).click();
   await expect(panel.getByTestId('form-problems')).toHaveText(
@@ -283,6 +279,8 @@ test('frequency control on a case without a battery: the tab leads to one, step 
   );
   await page.getByTestId('add-element-close').click();
   await expect(panel).toHaveCount(0);
+  // What was added is picked, and its values are shown; the run is in the other tab.
+  await page.getByRole('tab', { name: 'Analysis' }).click();
 
   // ---- the tab now has a device to command -----------------------------------
   await page.getByTestId('tds-controllers-add').click();

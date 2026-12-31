@@ -414,11 +414,16 @@ describe('menu for a line or transformer', () => {
     expect(within(menu).getByTestId('sld-context-menu-title')).toHaveTextContent(/^Transformer /);
   });
 
-  it('Inspect selects the line (a transformer as a transformer)', async () => {
+  it('Inspect selects the line', async () => {
     await openMenu(BRANCH);
     await userEvent.click(screen.getByTestId('sld-context-inspect'));
     expect(useCaseStore.getState().selectedElement).toEqual({ kind: 'line', idx: '5' });
-    cleanup();
+  });
+
+  it('Inspect selects a transformer as a transformer', async () => {
+    const { lines } = TOPOLOGY;
+    const five = lines.filter((line) => String(line.idx) === '5');
+    useCaseStore.setState({ topology: { ...TOPOLOGY, lines: [], transformers: five } });
     await openMenu({ ...BRANCH, transformer: true });
     await userEvent.click(screen.getByTestId('sld-context-inspect'));
     expect(useCaseStore.getState().selectedElement).toEqual({ kind: 'transformer', idx: '5' });
@@ -840,7 +845,7 @@ describe('menu for a draft', () => {
   const DRAFT: SldContextTarget = {
     kind: 'draft',
     id: 'draft-1',
-    name: 'PQ load PQ_3',
+    name: 'Load PQ_3',
     nodeId: 'draft-1',
   };
 
@@ -857,9 +862,7 @@ describe('menu for a draft', () => {
 
   it('is titled with the draft, and offers its form, a move by the keys, and its deletion', async () => {
     const menu = await openMenu(DRAFT);
-    expect(within(menu).getByTestId('sld-context-menu-title')).toHaveTextContent(
-      'Draft PQ load PQ_3',
-    );
+    expect(within(menu).getByTestId('sld-context-menu-title')).toHaveTextContent('Draft Load PQ_3');
     expect(within(menu).getByTestId('sld-context-edit-draft')).toHaveTextContent(
       'Edit in the Properties tab',
     );
@@ -896,7 +899,7 @@ describe('menu for a draft', () => {
     await userEvent.click(screen.getByTestId('sld-context-delete-draft'));
     expect(useDraftsStore.getState().byCase[CASE]).toBeUndefined();
     expect(info).toHaveBeenCalledWith(
-      'Draft deleted: PQ load PQ_3',
+      'Draft deleted: Load PQ_3',
       expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) }),
     );
   });
