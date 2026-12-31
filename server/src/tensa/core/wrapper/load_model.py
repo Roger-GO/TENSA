@@ -65,7 +65,6 @@ class LoadModelMixin(WrapperBase):
                 + ": its loads are PQ loads, with no parts of their own"
             )
         ss = self._require_loaded()
-        config = ss.PQ.config
         own: dict[str, float] | None = getattr(ss, _OWN, None)
         if load_model is not None:
             wanted = _WEIGHTS[load_model]
@@ -73,6 +72,7 @@ class LoadModelMixin(WrapperBase):
             return
         else:
             wanted = own
+        config = ss.PQ.config
         if all(float(getattr(config, name)) == value for name, value in wanted.items()):
             return
         if float(ss.dae.t) > 0.0:

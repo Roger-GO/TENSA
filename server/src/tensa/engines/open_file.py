@@ -140,10 +140,15 @@ def _with_what_is_left_out(read: ReadCase, path: Path) -> ReadCase:
             else on_system_base(branch, buses, base)[0]
         )
         at_ends = {
-            "g1": ends.at_from.real, "b1": ends.at_from.imag, "g2": ends.at_to.real, "b2": ends.at_to.imag,
+            "g1": ends.at_from.real,
+            "b1": ends.at_from.imag,
+            "g2": ends.at_to.real,
+            "b2": ends.at_to.imag,
         }
         beside = {
-            name: number(branch.more.get(name)) + value * scale for name, value in at_ends.items() if value
+            name: number(branch.more.get(name)) + value * scale
+            for name, value in at_ends.items()
+            if value
         }
         found[branch.key] = branch.model_copy(update={"more": branch.more | beside})
     cancelled: list[str] = []
@@ -166,7 +171,9 @@ def _with_what_is_left_out(read: ReadCase, path: Path) -> ReadCase:
         ]
         found[load.key] = load.model_copy(
             update={
-                "p_mw": whole.real, "q_mvar": whole.imag, "zip": ZipFractions(p=split[0], q=split[1]),
+                "p_mw": whole.real,
+                "q_mvar": whole.imag,
+                "zip": ZipFractions(p=split[0], q=split[1]),
             }
         )
 
@@ -237,7 +244,9 @@ def _with_what_it_states(read: ReadCase) -> ReadCase:
     document = read.held.document
     units = [_with_stated_limits(unit) for unit in document.generators]
     stated = without_fixed_set_points(document.model_copy(update={"generators": units}))
-    return ReadCase(open_case(stated, read.held.handles), read.book, read.identity)
+    held = open_case(stated, read.held.handles)
+    follow_keys(read.book, held)
+    return ReadCase(held, read.book, read.identity)
 
 
 def read_case_file(path: Path, addfiles: Sequence[Path] | None = None) -> ReadCase:

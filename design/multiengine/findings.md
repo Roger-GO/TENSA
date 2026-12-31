@@ -63,6 +63,11 @@ Size: S is a day or less, M a few days, L a week or more.
 | E55 | When one engine stops early the page still reads "agrees within the tolerances", without saying up to when. | Comparison of time-domain runs | Say up to which time the two were compared. Planned as page3. | S |
 | E56 | An outage that leaves the whole load without supply was listed as solved with no violations. | Contingency analysis | Done: the load and the buses each outage leaves without supply are in the table. A next step is to sort by them and to draw them on the diagram. | S |
 | E57 | A dispatch with no solution says "did not converge", and nothing says which limit stands in the way. | Optimal power flow | Name the limits that cannot all be kept, from the solution of the relaxed problem. | M |
+| E58 | Searching the 160 kinds finds the match, and it stays inside a closed list that still shows the kind chosen before. | Add element | List what was found under the search box, with one press or Enter to take it. | S |
+| E59 | A machine asks for its rated power although the generator it belongs to has one. | Add machine, converter | Start from the rating of the generator, as the voltage starts from the bus. | S |
+| E60 | One machine form asks for the inertia H and the other for M, which is twice H. | Add machine | Ask for H everywhere and show M beside it. | S |
+| E61 | The columns of a table of outages are too narrow to tell the elements apart. | Contingency results | Wide enough for the name of the element. Planned as page3. | S |
+| E62 | The first run on Sienna took 161 s while the machine was busy, and the three other engines had answered after half a second. | Every comparison with Sienna | See F3. Until then say in the list of engines that the first run takes minutes. | S |
 
 ## Faster
 
