@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from tensa.core.errors import ElementValidationError, SiennaError
+from tensa.core.open_case import OpenCase
 from tensa.engines.case_doc import validate_case_document
 from tensa.engines.keys import KeyBook, KeyEntry
 from tensa.engines.routines import run_routine
@@ -21,6 +22,7 @@ from tensa.engines.sienna.dispatch import dispatch_result
 from tensa.engines.sienna.operations import check_case
 from tensa.engines.sienna.sim import sim_result
 from tensa.engines.sienna.uc import uc_result
+from tests._sienna import as_it_stands
 
 # Unit A at bus 1 gives 50 to 200 MW and costs 500 $ to start, unit B at bus 2 up to 200 MW. A
 # third unit, beside B, is off. The three reactances are equal and the line 1-3 takes 60 MVA.
@@ -343,7 +345,9 @@ def julia(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
         (folder / f"{name}.m").write_text(text, encoding="utf-8")
         bridge = {"bridge": opened[0]._require_bridge()} if opened else {}
         state = SiennaState(workspace=str(folder), session_id=name, owner_pid=None, **bridge)
-        state.load_case(folder / f"{name}.m")
+        case = OpenCase(workspace=folder)
+        case.load_case(folder / f"{name}.m")
+        as_it_stands(case, state)
         opened.append(state)
         return state
 
