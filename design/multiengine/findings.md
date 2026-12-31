@@ -126,6 +126,7 @@ Size: S is a day or less, M a few days, L a week or more.
 | E118 | The form of a battery speaks of `p0` and `v0` of its generator and tells the user to keep the rating at the system base, which is how one engine works. Its lists are wider than the panel and give it a scroll bar. | Add an element | Ask for the power in MW on the battery's own rating and convert. Cut long names in a list to its width. | S |
 | E119 | After another group is chosen the Kind list still offers the kind picked before, from the old group. The battery is only under Storage, where nobody who looks under Distributed resources finds it. | Add an element | Empty the kind with the group; list the battery in both. | S |
 | E120 | The legend covers a part of the diagram of a small system. | Diagram | Keep room for it when the diagram is fitted, as for the zoom buttons. | S |
+| E121 | After the page was loaded again, a system built by hand came back whole and yet every analysis said it needs a network: the first reading of the needs began before the edits were back, and its answer stayed. | Reload of the page | Done: a reading that is still on its way when the edits are back is dropped and made again. | S |
 
 ## Faster
 

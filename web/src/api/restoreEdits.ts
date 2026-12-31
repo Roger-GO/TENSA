@@ -4,7 +4,7 @@
  * result into the stores and the query cache. The journal and the replay are
  * documented in ``store/editJournal.ts`` and ``replayJournal.ts``.
  */
-import type { QueryClient } from '@tanstack/react-query';
+import type { Query, QueryClient } from '@tanstack/react-query';
 import { andesClient, ProblemDetailsError, TIMEOUTS } from './client';
 import { queryKeys } from './queries';
 import { replayJournal, retryWhileBusy } from './replayJournal';
@@ -63,10 +63,11 @@ export async function replayEditsInto(
     else withoutKeeping(cut);
   }
   // What was read of the session while the edits were on their way (the topology, what each
-  // analysis still needs) is of a case that had only some of them.
-  void queryClient.invalidateQueries({
-    predicate: (query) => query.queryKey.includes(sessionId),
-  });
+  // analysis still needs) is of a case that had only some of them. A first read that is still on
+  // its way is dropped: it is not started again by itself, and its answer would stay.
+  const ofSession = { predicate: (query: Query) => query.queryKey.includes(sessionId) };
+  await queryClient.cancelQueries(ofSession);
+  void queryClient.invalidateQueries(ofSession);
   return outcome;
 }
 
