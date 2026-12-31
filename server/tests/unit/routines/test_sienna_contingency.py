@@ -302,6 +302,7 @@ def test_powerflows_and_pandapower_agree_on_ieee14(tmp_path: Path) -> None:
     state = SiennaState(workspace=str(tmp_path), session_id="contingency", owner_pid=None)
     try:
         state.load_document(validate_case_document(exchange["document"]))
+        before = state._require_bridge().topology(state._session)
     except EngineUnavailableError as exc:
         pytest.skip(str(exc))
     runtime = pandapower_runtime()
@@ -330,4 +331,4 @@ def test_powerflows_and_pandapower_agree_on_ieee14(tmp_path: Path) -> None:
             "sienna", state, {"routine": "contingency", "options": {"outages": [row["key"]]}})
         assert alone["tables"]["outages"][0]["max_loading_pct"] == pytest.approx(
             row["max_loading_pct"], abs=1e-6)
-    assert state.topology().lines[0].params["u"] == 1
+    assert state._require_bridge().topology(state._session) == before

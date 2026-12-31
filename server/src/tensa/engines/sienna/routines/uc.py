@@ -94,7 +94,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             lines[record.key] = power
 
     unserved_mwh = sum(
-        max(load - sum(line[step] for line in lines.values()), 0.0) * step_h
+        max(load + result.total_shunt_mw - sum(line[step] for line in lines.values()), 0.0) * step_h
         for step, load in enumerate(result.total_load_mw)
     )
     if unserved_mwh < 1e-6 * step_h * max(1.0, *result.total_load_mw):

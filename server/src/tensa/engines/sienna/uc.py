@@ -85,6 +85,8 @@ class UcResult:
     expressions: list[str]
     keys: dict[str, dict[str, str]]
     notes: list[str]
+    #: What the shunts draw at 1 pu in every period, which the units give beside the loads.
+    total_shunt_mw: float = 0.0
 
 
 def check_uc_request(
@@ -259,4 +261,5 @@ def uc_result(payload: dict[str, Any], book: KeyBook) -> UcResult:
         expressions=[_text(name) for name in payload.get("expressions", [])],
         keys={"generator": generator_keys},
         notes=notes,
+        total_shunt_mw=_float(payload.get("total_shunt_mw", 0.0)),
     )

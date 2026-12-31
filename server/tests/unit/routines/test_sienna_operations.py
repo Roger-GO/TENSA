@@ -351,7 +351,7 @@ def test_dispatch_by_hand(julia: Any) -> None:
     """The line 1-3 carries (2 A + B) / 3 and is full at A = 80 MW, B = 20 MW. One MW more at bus
     3 takes two more of B and one less of A: 2 * 30 - 13.2 = 46.8 $/MWh. At 60 MW A is alone."""
     state = julia(CURVED)
-    before = state.topology()
+    before = state._require_bridge().topology(state._session)
     answer = _real(state, "opf_series", load_profile=[1.0, 0.6, 5.0])
     first, second, third = answer["tables"]["steps"]
     assert first["cost_usd_h"] == pytest.approx(0.02 * 6400 + 800 + 7 + 600 + 3, abs=1e-3)
@@ -366,7 +366,7 @@ def test_dispatch_by_hand(julia: Any) -> None:
     prices = answer["curves"]["price"]["lines"]
     assert [prices[f"bus:{n}"][0] for n in (1, 2, 3)] == pytest.approx([13.2, 30.0, 46.8], abs=1e-4)
     assert [prices[f"bus:{n}"][1] for n in (1, 2, 3)] == pytest.approx([12.4] * 3, abs=1e-4)
-    assert state.topology() == before
+    assert state._require_bridge().topology(state._session) == before
 
 
 @pytest.mark.sienna
@@ -493,3 +493,35 @@ def test_a_day_by_hand(julia: Any) -> None:
                                                       abs=1e-3)
     late = _real(state, "sim", load_profile=[1.0] * 90 + [5.0] * 6)
     assert late["converged"] is False
+
+
+@pytest.mark.sienna
+@pytest.mark.parametrize("network_model", ["copper_plate", "dc"])
+def test_a_shunt_draws_its_power_whatever_the_load_is(network_model: str, julia: Any) -> None:
+    """The units give the load of each step and the 2 MW of the shunt, which the load profile
+    does not move and which is no load that could go unserved."""
+    bus = "  3  1  100.0  30.0  0  0"
+    assert bus in CURVED
+    state = julia(CURVED.replace(bus, "  3  1  100.0  30.0  2.0  0"))
+
+    def given(rows: list[dict[str, Any]], step: str) -> list[float]:
+        return [sum(row["p_mw"] for row in rows if row[step] == n) for n in range(1 + max(r[step] for r in rows))]
+
+    profile = [0.6, 0.8, 1.0, 0.7]
+    drawn = [100.0 * factor + 2.0 for factor in profile]
+    if network_model == "dc":
+        series = _real(state, "opf_series", load_profile=profile)
+        assert [row["load_mw"] for row in series["tables"]["steps"]] == pytest.approx([d - 2.0 for d in drawn])
+        lines = series["curves"]["dispatch"]["lines"].values()
+        assert [sum(line[n] for line in lines) for n in range(4)] == pytest.approx(drawn, abs=1e-4)
+    committed = _real(state, "uc", load_profile=profile, network_model=network_model)
+    assert given(committed["tables"]["units"], "step") == pytest.approx(drawn, abs=1e-4)
+    assert committed["summary"]["unserved_mwh"] == 0.0
+    assert any("the shunts draw 2.0 MW at 1 pu in every period" in note for note in committed["notes"])
+    # Each quarter of an hour has a load of its own, so the two stages have series of their own.
+    day = _real(state, "sim", network_model=network_model,
+                load_profile=[factor + step for factor in profile * 6 for step in (-0.02, 0.0, 0.01, 0.01)])
+    assert given(day["tables"]["commitment"], "hour") == pytest.approx(drawn * 6, abs=1e-4)
+    quarters = [sum(line[n] for line in day["curves"]["real_time"]["lines"].values()) for n in range(96)]
+    assert quarters == pytest.approx([d + s for d in drawn * 6 for s in (-2.0, 0.0, 1.0, 1.0)], abs=1e-4)
+    assert day["summary"]["unserved_mwh"] == pytest.approx(0.0, abs=1e-4)

@@ -105,11 +105,6 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             price[key].append(result.prices_usd_mwh.get(key))
         notes += [note for note in said(result.notes) if note not in notes]
 
-    if network_model == "ac" and reasons and any(s.in_service for s in document.shunts):
-        notes.append(
-            "PowerSimulations' AC model leaves the shunts of the buses out, and a step without a "
-            "solution can have one with them."
-        )
     if not costs:
         status = f"no step has a solution ({reasons[0]})"
     elif reasons:

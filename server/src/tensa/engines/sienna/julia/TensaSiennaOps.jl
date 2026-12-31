@@ -563,18 +563,6 @@ function _network_as_modelled!(sys, network)
     return added
 end
 
-# What a study over several periods says of the conductance of the shunts, which it is without:
-# the load profile it makes of each load would move them as well.
-function _shunts_left_out(sys)
-    drawn = sum(
-        real(PSY.get_Y(c)) for T in (PSY.FixedAdmittance, PSY.SwitchedAdmittance)
-        for c in PSY.get_components(PSY.get_available, T, sys) if !TS._adapter_shunt(c); init = 0.0,
-    ) * PSY.get_base_power(sys)
-    drawn == 0.0 && return Dict{String, Any}[]
-    text = "the shunts draw $(round(drawn; digits = 4)) MW at 1 pu, which is no part of this study: it balances the loads alone"
-    return [Dict{String, Any}("level" => "warning", "text" => text)]
-end
-
 # In a linear network, which has every voltage at 1 pu, a shunt is a load of its conductance.
 # What a branch loses to earth is no part of it, as the losses in its series part are none.
 # The names of the loads added.
@@ -593,6 +581,27 @@ function _shunts_as_loads!(sys)
         push!(names, name)
     end
     return names
+end
+
+# What the loads of a copy draw at a load factor of 1 and what the ones that stand for its shunts
+# (`shunts`, by name) draw at every hour, in MW.
+function _drawn_mw(sys, shunts)
+    base_mva = PSY.get_base_power(sys)
+    of_loads, of_shunts = 0.0, 0.0
+    PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
+        for T in (PSY.PowerLoad, PSY.StandardLoad), l in PSY.get_components(PSY.get_available, T, sys)
+            p_mw = PSY.get_max_active_power(l) * base_mva
+            PSY.get_name(l) in shunts ? (of_shunts += p_mw) : (of_loads += p_mw)
+        end
+    end
+    return of_loads, of_shunts
+end
+
+# What a study over several periods says of the shunts, which its load profile leaves alone.
+function _said_of_shunts(drawn_mw)
+    drawn_mw == 0.0 && return Dict{String, Any}[]
+    text = "the shunts draw $(round(drawn_mw; digits = 4)) MW at 1 pu in every period, which the units give beside the loads"
+    return [Dict{String, Any}("level" => "info", "text" => text)]
 end
 
 # Make every load of parts of a copy one of a power, which is all the AC model of
@@ -1014,20 +1023,8 @@ function _dispatch_json(
     parameters = [String(name) for name in PSI.list_parameter_names(res)]
     expressions = [String(name) for name in PSI.list_expression_names(res)]
 
-    total_load_mw = 0.0
-    PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
-        for T in (PSY.PowerLoad, PSY.StandardLoad)
-            for l in PSY.get_components(T, sys)
-                PSY.get_available(l) || continue
-                p_mw = PSY.get_max_active_power(l) * base_mva
-                if PSY.get_name(l) in shunt_loads
-                    total_shunt_mw += p_mw
-                else
-                    total_load_mw += p_mw
-                end
-            end
-        end
-    end
+    total_load_mw, of_shunt_loads = _drawn_mw(sys, shunt_loads)
+    total_shunt_mw += of_shunt_loads
 
     # Copper plate, DC and PTDF are lossless: what is dispatched is the load,
     # unless a slack variable made up the difference (reported in slacks). The
@@ -1219,6 +1216,7 @@ function _uc_json(
     sys = _copy_without_series(s)
     network = _with_shifters(sys, network)
     _network_as_modelled!(sys, network)
+    shunt_loads = _shunts_as_loads!(sys)
     base_mva = PSY.get_base_power(sys)
     costs = _costs_by_name(sys)
     step_h = resolution_min / 60
@@ -1253,12 +1251,13 @@ function _uc_json(
 
     # The load profile, through the operations data's own mechanism: every
     # load of the case listed with the request's factors, one forecast window
-    # over the whole profile.
+    # over the whole profile. What a shunt draws does not go with the load.
     resolution = Second(resolution_min * 60)
     loads = Any[]
     for T in (PSY.PowerLoad, PSY.StandardLoad)
         for l in PSY.get_components(T, sys)
-            push!(loads, Dict("name" => PSY.get_name(l), "factors" => factors))
+            name = PSY.get_name(l)
+            push!(loads, Dict("name" => name, "factors" => name in shunt_loads ? ones(n) : factors))
         end
     end
     payload = Dict(
@@ -1317,7 +1316,6 @@ function _uc_json(
         Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (joinpath(s.scratch, "x"),))) for
         (l, t) in logger.records
     ]
-    append!(notes, _shunts_left_out(s.sys))
 
     objective = PSI.get_objective_value(res)
 
@@ -1393,15 +1391,8 @@ function _uc_json(
     parameters = [String(name) for name in PSI.list_parameter_names(res)]
     expressions = [String(name) for name in PSI.list_expression_names(res)]
 
-    base_load_mw = 0.0
-    PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
-        for T in (PSY.PowerLoad, PSY.StandardLoad)
-            for l in PSY.get_components(T, sys)
-                PSY.get_available(l) || continue
-                base_load_mw += PSY.get_max_active_power(l) * base_mva
-            end
-        end
-    end
+    base_load_mw, shunt_mw = _drawn_mw(sys, shunt_loads)
+    append!(notes, _said_of_shunts(shunt_mw))
     total_load_mw = [base_load_mw * factors[t] for t in 1:n]
 
     # The dispatch must meet the load in every period, unless a slack
@@ -1412,11 +1403,12 @@ function _uc_json(
     end
     for t in 1:n
         dispatched = sum(row.p_mw[t] for row in generators)
-        if abs(dispatched - total_load_mw[t]) > 1e-6 * max(1.0, total_load_mw[t]) &&
+        if abs(dispatched - total_load_mw[t] - shunt_mw) > 1e-6 * max(1.0, total_load_mw[t]) &&
            get(slack_by_period, periods[t], 0.0) == 0.0
             throw(ErrorException(
                 "unit commitment did not meet the load in period $(t): " *
-                "$(dispatched) MW dispatched for $(total_load_mw[t]) MW of load",
+                "$(dispatched) MW dispatched for $(total_load_mw[t]) MW of load and " *
+                "$(shunt_mw) MW drawn by the shunts",
             ))
         end
     end
@@ -1439,6 +1431,7 @@ function _uc_json(
             total = cost_total,
         ),
         total_load_mw = total_load_mw,
+        total_shunt_mw = shunt_mw,
         generators = generators,
         slacks = slacks,
         parameters = parameters,
@@ -1587,6 +1580,7 @@ function _sim_json(
     sys = _copy_without_series(s)
     network = _with_shifters(sys, network)
     _network_as_modelled!(sys, network)
+    shunt_loads = _shunts_as_loads!(sys)
     base_mva = PSY.get_base_power(sys)
     costs = _costs_by_name(sys)
 
@@ -1615,7 +1609,8 @@ function _sim_json(
     # and the real-time stage's 15-minute
     # series (the 96 steps and three more, the last repeated, so the one-hour
     # window that starts at 23:45 is whole). Both are scaled by the load's
-    # max_active_power, and each is turned into forecasts at its own
+    # max_active_power (what a shunt draws does not go with the load, so its
+    # factors are 1), and each is turned into forecasts at its own
     # resolution and interval; a model names the resolution it reads.
     t0 = DateTime("2026-01-01T00:00:00")
     day = [sum(load_profile[(4 * h - 3):(4 * h)]) / 4 for h in 1:24]
@@ -1624,7 +1619,8 @@ function _sim_json(
     for T in (PSY.PowerLoad, PSY.StandardLoad)
         for l in collect(PSY.get_components(T, sys))
             for (step, values) in ((Hour(1), hourly), (Minute(15), quarter))
-                data = PSY.TimeSeries.TimeArray(t0 .+ step .* (0:(length(values) - 1)), values)
+                drawn = PSY.get_name(l) in shunt_loads ? ones(length(values)) : values
+                data = PSY.TimeSeries.TimeArray(t0 .+ step .* (0:(length(values) - 1)), drawn)
                 PSY.add_time_series!(sys, l, PSY.SingleTimeSeries(;
                     name = "max_active_power",
                     data = data,
@@ -1735,17 +1731,9 @@ function _sim_json(
         Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (joinpath(s.scratch, "x"),))) for
         (l, t) in logger.records
     ]
-    append!(notes, _shunts_left_out(s.sys))
 
-    base_load_mw = 0.0
-    PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
-        for T in (PSY.PowerLoad, PSY.StandardLoad)
-            for l in PSY.get_components(T, sys)
-                PSY.get_available(l) || continue
-                base_load_mw += PSY.get_max_active_power(l) * base_mva
-            end
-        end
-    end
+    base_load_mw, shunt_mw = _drawn_mw(sys, shunt_loads)
+    append!(notes, _said_of_shunts(shunt_mw))
 
     # The realized series of one variable of one stage, keyed by component
     # name: a vector of one value per step of the day. `read_realized_variable`
@@ -1815,26 +1803,26 @@ function _sim_json(
     end
     names = sort(collect(keys(p_da)))
     for t in 1:24
-        load = base_load_mw * sum(load_profile[(4 * t - 3):(4 * t)]) / 4
+        load = base_load_mw * sum(load_profile[(4 * t - 3):(4 * t)]) / 4 + shunt_mw
         dispatched = sum(get(p_da, name, zeros(24))[t] for name in names)
         stamp = string(t0 + Hour(t - 1))
         if abs(dispatched - load) > 1e-6 * max(1.0, load) &&
            get(slack_by_time, stamp, 0.0) == 0.0
             throw(ErrorException(
                 "DA did not meet the load at $(stamp): $(dispatched) MW " *
-                "dispatched for $(load) MW of load",
+                "dispatched for $(load) MW of load and shunts",
             ))
         end
     end
     for t in 1:96
-        load = base_load_mw * load_profile[t]
+        load = base_load_mw * load_profile[t] + shunt_mw
         dispatched = sum(get(p_rt, name, zeros(96))[t] for name in keys(p_rt))
         stamp = string(t0 + Minute(15) * (t - 1))
         if abs(dispatched - load) > 1e-6 * max(1.0, load) &&
            get(slack_by_time, stamp, 0.0) == 0.0
             throw(ErrorException(
                 "RT did not meet the load at $(stamp): $(dispatched) MW " *
-                "dispatched for $(load) MW of load",
+                "dispatched for $(load) MW of load and shunts",
             ))
         end
     end
