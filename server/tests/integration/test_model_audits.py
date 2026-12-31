@@ -137,7 +137,11 @@ _MEASURED: Final = {
     "gencls": Measured(9.262e-7, 7.16e-4, 1.294e-3, 3.696e-6, 1.799e-6, 8.64e-9, 1.32e-12),
     "esst1a": Measured(6.001e-6, 7.83e-4, 7.663e-3, 3.941e-5, 7.555e-6, 1.10e-7, 5.63e-8),
     "sexs": Measured(1.926e-7, 2.62e-4, 7.343e-4, 2.168e-6, 1.694e-7, 1.28e-8, 7.17e-9),
-    "ieeest": Measured(1.752e-7, 2.52e-4, 6.941e-4, 7.469e-7, 2.070e-7, 1.28e-8, 7.17e-9),
+    # Both filters of the benchmark's stabiliser are switched off, and Sienna's equations need a lag
+    # in each (_give_blocks_a_lag! in TensaSiennaDyn.jl, which says so in the notes): 1e-5 s for the
+    # modes and twice 1e-4 s for a run. That is the whole of the difference in the mode: a lag of
+    # 1e-5 s in the first filter of ANDES's own model moves it by 1.87e-6 Hz, half of it.
+    "ieeest": Measured(7.073e-7, 1.02e-3, 6.941e-4, 8.656e-6, 5.205e-7, 3.760e-6, 5.381e-7),
     # The converter chain's one machine stands for the infinite bus and swings
     # by 8.8e-6 pu, so its share of the swing is held at the step error over
     # that swing; the case has no electromechanical mode.
