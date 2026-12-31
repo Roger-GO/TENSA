@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 from dataclasses import dataclass, field
 
 from tensa.engines.identity import (
@@ -195,8 +196,9 @@ class CaseFacts:
     reads as a constant power. ``load_buses`` are the buses of type 1, whose units give a fixed
     power and hold no voltage: ANDES has every unit hold one. ``shifts_of_no_ratio`` holds the
     phase shift, in degrees, of the MATPOWER branches that have one and a ratio of 0, which
-    MATPOWER takes as 1 and ANDES as a line. A MATPOWER case has a single ratio per branch and
-    gives no ``notes``.
+    MATPOWER takes as 1 and ANDES as a line. ``bus_names`` and ``machine_bases`` (MVA, by bus and
+    id) are those of a MATPOWER file, which ANDES's reader leaves out. A MATPOWER case has a
+    single ratio per branch and gives no ``notes``.
     """
 
     v_setpoints: dict[int, float]
@@ -213,6 +215,8 @@ class CaseFacts:
     load_parts: tuple[LoadPartsFact, ...] = ()
     load_buses: frozenset[int] = frozenset()
     shifts_of_no_ratio: dict[tuple[int, int, str], float] = field(default_factory=dict)
+    bus_names: dict[int, str] = field(default_factory=dict)
+    machine_bases: dict[tuple[int, str], float] = field(default_factory=dict)
     notes: tuple[str, ...] = ()
 
 
@@ -608,11 +612,14 @@ def read_matpower_facts(text: str, *, one_of_two: bool = False) -> CaseFacts:
 
     # Read generator operations data
     generator_ops: list[GeneratorOpFact] = []
+    machine_bases: dict[tuple[int, str], float] = {}
     gen_ordinals: dict[int, int] = {}
     for i, row in enumerate(gen_rows):
         bus = int(row[0])
         gen_ordinals[bus] = gen_ordinals.get(bus, 0) + 1
         gen_id = str(gen_ordinals[bus])
+        if len(row) > 6 and math.isfinite(row[6]) and row[6] > 0.0:
+            machine_bases[(bus, gen_id)] = row[6]
 
         # PMIN is column 10 (index 9), PMAX is column 9 (index 8)
         p_min_mw = row[9] if len(row) > 9 else None
@@ -679,7 +686,28 @@ def read_matpower_facts(text: str, *, one_of_two: bool = False) -> CaseFacts:
         angle_limits=angle_limits,
         shifts_of_no_ratio=shifts_of_no_ratio,
         load_buses=frozenset(int(row[0]) for row in bus_rows if len(row) > 1 and row[1] == 1.0),
+        bus_names=_matpower_bus_names(text, [int(row[0]) for row in bus_rows]),
+        machine_bases=machine_bases,
     )
+
+
+_BUS_NAMES = re.compile(r"^[ \t]*mpc\.bus_name\s*=\s*\{(.*?)^[ \t]*\}", re.DOTALL | re.MULTILINE)
+_QUOTED = re.compile(r"'((?:[^'\n]|'')*)'")
+
+
+def _matpower_bus_names(text: str, buses: list[int]) -> dict[int, str]:
+    """The names of ``mpc.bus_name``, a cell array with one string for each row of ``mpc.bus``.
+
+    A table with another number of names than there are buses names none of them.
+    """
+    table = _BUS_NAMES.search(text)
+    if table is None:
+        return {}
+    rows = [line for line in table[1].splitlines() if not line.lstrip().startswith("%")]
+    names = [found.replace("''", "'").strip() for found in _QUOTED.findall("\n".join(rows))]
+    if len(names) != len(buses):
+        return {}
+    return {bus: name for bus, name in zip(buses, names, strict=True) if name}
 
 
 def read_case_facts(path: str | os.PathLike[str], *, one_of_two: bool = False) -> CaseFacts:

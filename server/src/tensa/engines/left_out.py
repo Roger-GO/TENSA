@@ -58,6 +58,15 @@ def _switches_on_or_off_at_a_cost(unit: GeneratorRecord) -> bool:
     return cost is not None and bool(cost.startup_usd or cost.shutdown_usd)
 
 
+def starts_from_another_state(unit: GeneratorRecord) -> bool:
+    """Whether a commitment starts the unit from what its schedule in the case does not say."""
+    op = _op(unit)
+    if op.initial_status is not None and (op.initial_status == "on") != unit.in_service:
+        return True
+    given = op.initial_p_mw
+    return given is not None and unit.in_service and abs(given - (unit.p_mw or 0.0)) > 1e-6
+
+
 #: Each part: its name, what the sentence calls it, and the keys of the elements that have it.
 _PARTS: Final[tuple[tuple[str, str, Callable[[CaseDocument], list[str]]], ...]] = (
     (
@@ -129,6 +138,16 @@ _PARTS: Final[tuple[tuple[str, str, Callable[[CaseDocument], list[str]]], ...]] 
         lambda d: _keys(
             d.generators, lambda r: r.x_subtransient_pu not in (None, r.x_source_pu)
         ),
+    ),
+    (
+        "unit_angle",
+        "the angle generators at a reference bus hold",
+        lambda d: _keys(d.generators, lambda r: bool(r.angle_set_deg)),
+    ),
+    (
+        "state_before",
+        "the state and the output a unit commitment starts generators from",
+        lambda d: _keys(d.generators, starts_from_another_state),
     ),
     ("costs", "the cost curves of generators", lambda d: _keys(d.generators, lambda r: _cost(r) is not None)),
     (

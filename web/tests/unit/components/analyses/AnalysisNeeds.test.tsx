@@ -129,7 +129,7 @@ beforeEach(() => {
   });
   useAnalysesStore.getState().clear();
   useAnalysesStore.setState({ routine: 'opf', engines: { opf: ['pandapower'] } });
-  useSessionStore.setState({ sessionId: 'sess-1' as never, engine: 'andes', engines: null });
+  useSessionStore.setState({ sessionId: 'sess-1' as never });
   useCaseStore.setState({
     selection: { primaryPath: 'ring.xlsx' as never, addfiles: [] },
     topology: RING,
@@ -140,7 +140,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   useCaseStore.setState({ selection: null, topology: null });
-  useSessionStore.setState({ sessionId: null, engine: null });
+  useSessionStore.setState({ sessionId: null });
 });
 
 describe('the form', () => {

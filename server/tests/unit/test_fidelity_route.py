@@ -48,8 +48,8 @@ def _seed_session(client: httpx.AsyncClient, session_id: str, engine: str) -> No
     """Put a session record of ``engine`` into the app's manager, with no
     worker behind it (the tests monkeypatch ``invoke`` before it is called).
 
-    The route reads only ``.engine`` off the record once ``invoke`` has
-    answered, so a stand-in with that attribute is enough; the manager's own
+    A calculation reads whether the session is closed and which engine its process
+    is, and writes which one ran, so a stand-in with those is enough; the manager's own
     record type is built only by the real spawn path. The fixture clears the
     seeded records before shutdown, which would close them as real sessions.
     """
@@ -60,6 +60,8 @@ def _seed_session(client: httpx.AsyncClient, session_id: str, engine: str) -> No
         def __init__(self, sid: str, engine_name: str) -> None:
             self.session_id = sid
             self.engine = engine_name
+            self.closed = False
+            self.ran: dict[str, str] = {}
 
     manager._sessions[session_id] = _Record(session_id, engine)  # type: ignore[assignment]
 
@@ -75,7 +77,7 @@ def _stub_invoke(
     manager: SessionManager = app.state.session_manager
     calls: list[tuple[str, str, dict[str, Any]]] = []
 
-    async def invoke(session_id: str, op: str, args: dict[str, Any]) -> Any:
+    async def invoke(session_id: str, op: str, args: dict[str, Any], **_waits: Any) -> Any:
         calls.append((session_id, op, args))
         if error is not None:
             raise error

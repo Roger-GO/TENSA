@@ -46,9 +46,11 @@ import {
   type JobStatus,
 } from '@/store/jobs';
 import { useLayoutStore, ACTIVITY_PANEL_TABS, type ActivityPanelTab } from '@/store/layout';
+import { useAnalysesStore } from '@/store/analyses';
 import { useSessionStore } from '@/store/session';
 import { useCancelJob, useRunPflow, useEigRun, useSeRun, useReloadCase } from '@/api/queries';
 import type { SeRunVars } from '@/api/queries';
+import type { AnalysisRoutine } from '@/api/analysisTypes';
 import type { SessionId } from '@/api/types';
 import { kindLabel } from '@/components/shell/jobLabels';
 import { RunHistoryButton } from '@/components/history/RunHistoryButton';
@@ -279,14 +281,28 @@ export function ActivityPanel() {
 
   const retryFor = (job: JobRecord): (() => void) | undefined => {
     if (sessionId === null) return undefined;
+    // The engine of the run that failed is chosen again, so the retry and the form agree.
+    const onItsEngine = (routine: AnalysisRoutine) => {
+      const { engine } = job.request_summary;
+      if (typeof engine === 'string') useAnalysesStore.getState().setEngines(routine, [engine]);
+    };
     switch (job.kind) {
       case 'pflow':
-        return () => runPflow.mutate(sessionId);
+        return () => {
+          onItsEngine('pflow');
+          runPflow.mutate(sessionId);
+        };
       case 'eig':
-        return () => runEig.mutate(sessionId);
+        return () => {
+          onItsEngine('eig');
+          runEig.mutate(sessionId);
+        };
       case 'se':
         // A retry repeats the run that failed, options and all.
-        return () => runSe.mutate(seRunVarsOf(sessionId, job.request_summary));
+        return () => {
+          onItsEngine('se');
+          runSe.mutate(seRunVarsOf(sessionId, job.request_summary));
+        };
       case 'case-reload':
         return () => reloadCase.mutate(sessionId);
       default:

@@ -58,12 +58,14 @@ def _start(engine: str, settings: dict[str, Any]) -> dict[str, Any]:
 
 
 def _power_flow(engine: str, args: dict[str, Any]) -> dict[str, Any]:
-    if engine in ("pandapower", "veragrid"):
-        for name in _OF_THE_ANDES_SOLVER:
-            if args.get(name):
-                raise PflowRequestError(
-                    f"the power flow of {ENGINE_LABELS[engine]} does not take {name}"
-                )
+    not_taken = (
+        _OF_THE_ANDES_SOLVER if engine in ("pandapower", "veragrid") else ("distributed_slack",)
+    )
+    for name in not_taken:
+        if args.get(name):
+            raise PflowRequestError(
+                f"the power flow of {ENGINE_LABELS[engine]} does not take {name}"
+            )
     if args.get("method") in _CALLED_NEWTON:
         return args | {"method": _NEWTON[engine]}
     return args

@@ -1,9 +1,9 @@
-import { openSessionAnalysis } from '@/lib/selectRoutine';
+import { openAnalysis } from '@/lib/selectRoutine';
 import { useLayoutStore } from '@/store/layout';
 
 /** Open the analysis setup in the right sidebar for the next power flow. */
 export function openPflowPanel(): void {
-  openSessionAnalysis('pflow');
+  openAnalysis('pflow');
 }
 
 /** Open the power flow results, where kept power flows are compared. */

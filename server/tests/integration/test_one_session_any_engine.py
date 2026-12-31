@@ -236,3 +236,25 @@ def test_an_engine_that_does_not_stream_says_so(client: TestClient, engine: str)
         ws.send_text(json.dumps({"type": "start_tds", "tf": 0.4, "engine": engine}))
         refused = json.loads(ws.receive_text())
     assert refused["type"] == "error" and "batch" in refused["reason"], refused
+
+
+@pytest.mark.parametrize("engine", [_with("andes"), *BESIDE_ANDES])
+def test_a_run_on_several_engines_gives_each_answer_as_its_own_route_does(
+    client: TestClient, engine: str
+) -> None:
+    path = _session(client, "kundur.raw", "machines.dyr")
+    for routine in ("pflow", "eig"):
+        body = {"routine": routine, "engines": [engine]}
+        [outcome] = _ok(client.post(f"{path}/analyses", json=body))["outcomes"]
+        assert outcome["problem"] is None
+        alone = _ok(client.post(f"{path}/{routine}", json={"engine": engine}))
+        both = outcome["result"]
+        assert both.keys() == alone.keys()
+        assert both["engine"] == engine
+        if routine == "pflow":
+            assert both["bus_voltages"] == pytest.approx(alone["bus_voltages"], abs=1e-6)
+            assert both["line_flows"].keys() == alone["line_flows"].keys()
+            assert both["keys"] == alone["keys"]
+        else:
+            assert both["mode_count"] == alone["mode_count"]
+            assert both["state_names"] == alone["state_names"]

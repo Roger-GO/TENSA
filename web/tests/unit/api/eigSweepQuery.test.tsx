@@ -32,6 +32,7 @@ function makeWrapper() {
 }
 
 const SWEEP_RESULT: EigSweepResponse = {
+  engine: 'andes',
   model: 'GENROU',
   idx: '1',
   param: 'M',

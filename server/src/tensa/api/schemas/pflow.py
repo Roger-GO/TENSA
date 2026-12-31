@@ -476,6 +476,14 @@ class PflowOptions(BaseModel):
             "default is on. Left out, the case's own setting stands."
         ),
     )
+    distributed_slack: bool | None = Field(
+        default=None,
+        description=(
+            "Let every generator in service cover a part of the losses, not the one at the "
+            "reference bus alone. pandapower and VeraGrid take it; ANDES and Sienna refuse "
+            "``true`` with 422."
+        ),
+    )
 
 
 class PflowRunRequest(PflowOptions, RunsInAnEngine):

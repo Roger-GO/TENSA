@@ -43,6 +43,7 @@ function target(extra: Partial<TdsControllerTarget> = {}): TdsControllerTarget {
 
 function catalogue(extra: Partial<TdsControllerCatalogue> = {}): TdsControllerCatalogue {
   return {
+    engine: 'andes',
     types: ['droop', 'ffr'],
     coi_available: true,
     freq_hz: 60,

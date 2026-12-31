@@ -14,6 +14,7 @@ import type { PflowResult } from '@/api/types';
 
 function pflow(converged: boolean): PflowResult {
   return {
+    engine: 'andes',
     run_id: parseRunId('pf-1'),
     converged,
     iterations: 3,

@@ -1,8 +1,8 @@
 /**
  * The scheduled disturbances in the form every engine reads.
  *
- * The list of the page is made for the open session: it names a device by its
- * model and idx. An analysis on several engines takes the neutral kinds instead
+ * The list of the page names a device by its model and idx, as the diagram and the
+ * tables do. A study takes the neutral kinds
  * (`bus_fault`, `branch_trip`, `gen_trip`, ...), which name elements by key.
  * What has no such kind is said in a sentence and never left out.
  */

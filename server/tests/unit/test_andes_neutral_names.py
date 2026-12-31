@@ -8,9 +8,12 @@ and held to the functions. Key books are built the way
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
+from tensa.core.worker import _neutral_stream_columns
 from tensa.engines.frames import angle_rel, rotor_angle_rel
 from tensa.engines.keys import KeyBook, KeyEntry
 from tensa.engines.series_names import (
@@ -52,6 +55,19 @@ def test_dae_var_of_the_second_machine() -> None:
     assert state_name_andes("delta GENROU 2", _book()) == "state|gen:2-1/machine#delta"
 
 
+def test_an_idx_with_spaces_keeps_its_variables() -> None:
+    book = _book()
+    book.assign(KeyEntry("gen:7-1/machine", "dynamic", "GENROU", "North unit 1", "engine"))
+    assert state_name_andes("omega GENROU North unit 1", book) == "state|gen:7-1/machine#omega"
+
+
+def test_each_machine_of_one_unit_has_series_of_its_own() -> None:
+    book = _book()
+    book.assign(KeyEntry("gen:1-1/machine", "dynamic", "GENROU", 3, "engine"))
+    names = [neutral_name_andes(f"Gen_{idx}_omega", book) for idx in (1, 3)]
+    assert names == ["rotor_speed|gen:1-1", "rotor_speed|gen:1-1/machine~2"]
+
+
 def test_dae_var_of_a_device_the_book_does_not_key_is_none() -> None:
     book = _book()
     # GENROU 99 is no device of the case; the caller refuses the request with
@@ -62,18 +78,11 @@ def test_dae_var_of_a_device_the_book_does_not_key_is_none() -> None:
     assert state_name_andes("omega GENROU", book) is None
 
 
-def test_unknown_device_refused_with_its_name() -> None:
-    # The worker's refusal names the columns it cannot rename; the unit test
-    # holds the wording's shape on the helper the worker uses.
-    unnamed = [
-        name
-        for name in ("omega GENROU 99", "vf EXST1 3")
-        if state_name_andes(name, _book()) is None
-    ]
-    assert unnamed == ["omega GENROU 99", "vf EXST1 3"]
-    message = f"no neutral name for variable(s) {unnamed!r}"
-    assert "omega GENROU 99" in message
-    assert "vf EXST1 3" in message
+def test_a_variable_of_a_device_with_no_key_keeps_its_name() -> None:
+    names = ["omega GENROU 1", "f BusFreq 99"]
+    wrapper = SimpleNamespace(keys=_book)
+    renamed, _ = _neutral_stream_columns(wrapper, None, [], names, names)  # type: ignore[arg-type]
+    assert renamed == ["state|gen:1-1/machine#omega", "f BusFreq 99"]
 
 
 def test_build_state_name_as_the_worker_spells_it() -> None:

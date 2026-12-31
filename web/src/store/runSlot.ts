@@ -1,5 +1,5 @@
 /**
- * Where the run control of the open session is drawn.
+ * Where the run control of the power flow and the time-domain run is drawn.
  *
  * `RunButton` owns the power flow and the streamed time-domain run, and with the
  * run its connection, so it is mounted once for as long as the page lives. Its

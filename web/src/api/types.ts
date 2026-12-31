@@ -254,6 +254,8 @@ export interface ParticipationFactor {
  * users know the dynamic state has been initialised as a side effect.
  */
 export interface EigResult {
+  /** The engine that ran. */
+  engine: string;
   eigenvalues: ComplexNumber[];
   damping_ratios: number[];
   frequencies_hz: number[];
@@ -343,6 +345,8 @@ export type EigSweepResponse = components['schemas']['EigSweepResponse'];
  * before they existed does not have them; the server always sends them.
  */
 export interface CpfResult {
+  /** The engine that ran. */
+  engine: string;
   lambdas: number[];
   voltages_per_bus: Record<string, number[]>;
   bus_idxes: string[];
@@ -414,6 +418,8 @@ export type CpfDirection = NonNullable<CpfRunRequest['direction']>;
  * sends them.
  */
 export interface SeResult {
+  /** The engine that ran. */
+  engine: string;
   converged: boolean;
   iterations: number;
   mismatch: number;

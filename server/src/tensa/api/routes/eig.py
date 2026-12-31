@@ -381,15 +381,17 @@ async def run_eig(
         engine=body.engine,
         leave_out_unsupported=body.leave_out_unsupported,
     )
-    payload = payload_dict(ran, "run_eig")
+    return eig_answer(payload_dict(ran, "run_eig"), ran.engine, job_id)
 
-    eigenvalues = [
-        ComplexNumberModel(real=float(z["real"]), imag=float(z["imag"]))
-        for z in payload.get("eigenvalues") or []
-    ]
+
+def eig_answer(payload: dict[str, Any], engine: str, job_id: str | None = None) -> EigResultResponse:
+    """A worker's eigenvalue analysis on the wire, for this route and ``/analyses``."""
     return EigResultResponse(
-        engine=ran.engine,
-        eigenvalues=eigenvalues,
+        engine=engine,
+        eigenvalues=[
+            ComplexNumberModel(real=float(z["real"]), imag=float(z["imag"]))
+            for z in payload.get("eigenvalues") or []
+        ],
         damping_ratios=[float(d) for d in payload.get("damping_ratios") or []],
         frequencies_hz=[float(f) for f in payload.get("frequencies_hz") or []],
         mode_count=int(payload.get("mode_count", 0)),

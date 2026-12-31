@@ -294,15 +294,6 @@ export function canRun(analysis: AnalysisReadiness): boolean {
   return analysis.ready && analysis.engines.some((entry) => entry.available);
 }
 
-/**
- * Whether an engine runs an analysis in the open session alone: it can be chosen
- * (`withSessionEngine`), and the reason the server gave is why it cannot be run
- * beside another engine.
- */
-export function onlyInSession(entry: AnalysisEngine): boolean {
-  return entry.available && entry.reason !== null;
-}
-
 /** Whether an analysis can run now, in a few words. */
 export function readinessText(analysis: AnalysisReadiness): string {
   if (!analysis.engines.some((entry) => entry.available)) return 'Not available';
@@ -316,55 +307,6 @@ export function readinessText(analysis: AnalysisReadiness): string {
 /** The command that installs an engine, out of the sentence that says it is missing. */
 export function installCommandIn(reason: string): string | null {
   return /pip install (?:"[^"]+"|'[^']+'|[^\s).,;]+)/.exec(reason)?.[0] ?? null;
-}
-
-/**
- * What each engine of an analysis needs that the case does not have and the other engines do
- * without, in the server's words. One that is needed only with an option is not among them.
- */
-export function unmetNeeds(analysis: AnalysisReadiness): Map<string, string> {
-  const needs = new Map<string, string>();
-  for (const need of analysis.conditional) {
-    if (need.when !== '') continue;
-    for (const engine of need.engines) if (!needs.has(engine)) needs.set(engine, need.detail);
-  }
-  return needs;
-}
-
-/** The engines chosen on another case, without those that wait for something in this one. */
-export function withoutWaiting(
-  chosen: readonly string[] | undefined,
-  waiting: ReadonlyMap<string, string>,
-): readonly string[] | undefined {
-  const able = chosen?.filter((engine) => !waiting.has(engine));
-  return able?.length === 0 && chosen?.length !== 0 ? undefined : able;
-}
-
-/**
- * The engines an analysis starts on: the ones chosen last, the open session's, or one
- * that has been started, and one that is slow to start (`slow`) only where no other has
- * the analysis. One that waits for something the case lacks (`waiting`) is taken only where
- * they all do.
- */
-export function startingEngines(
-  engines: readonly AnalysisEngine[],
-  remembered: readonly string[] | undefined,
-  sessionEngine: string | null,
-  started: readonly string[] = [],
-  slow: readonly string[] = [],
-  waiting: ReadonlyMap<string, string> = new Map(),
-): string[] {
-  const available = engines.filter((entry) => entry.available).map((entry) => entry.engine);
-  const kept = (remembered ?? []).filter((engine) => available.includes(engine));
-  if (remembered !== undefined && (kept.length > 0 || remembered.length === 0)) return kept;
-  const able = available.filter((engine) => !waiting.has(engine));
-  const from = able.length > 0 ? able : available;
-  if (sessionEngine !== null && from.includes(sessionEngine)) return [sessionEngine];
-  const next =
-    from.find((engine) => started.includes(engine)) ??
-    from.find((engine) => !slow.includes(engine)) ??
-    from[0];
-  return next === undefined ? [] : [next];
 }
 
 /** The analyses under their groups, in the server's order, that hold every word typed. */

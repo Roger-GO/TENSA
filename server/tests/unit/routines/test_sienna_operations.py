@@ -417,7 +417,11 @@ def test_commitment_by_hand(julia: Any) -> None:
           for key in ("gen:1-1", "gen:2-1", "gen:2-2")}
     assert on == {"gen:1-1": [False, True, True, False], "gen:2-1": [True, False, False, True],
                   "gen:2-2": [False] * 4}
-    assert _real(state, "uc", load_profile=[0.4, 5.0])["converged"] is False
+    # The two units give 400 MW between them and the last hour asks for 500.
+    short = _real(state, "uc", load_profile=[0.4, 5.0], network_model="copper_plate")
+    assert short["converged"] is True
+    assert short["summary"]["unserved_mwh"] == pytest.approx(100.0, abs=1e-3)
+    assert any("100 MWh of load are not served" in note and "at hour 1" in note for note in short["notes"])
 
 
 @pytest.mark.sienna
@@ -506,7 +510,9 @@ def test_a_day_by_hand(julia: Any) -> None:
     assert curve["lines"]["gen:1-1"] == pytest.approx([0] * 4 + [120] * 4 + [150] * 4 + [0] * 84,
                                                       abs=1e-3)
     late = _real(state, "sim", load_profile=[1.0] * 90 + [5.0] * 6)
-    assert late["converged"] is False
+    # From 22:30 on 500 MW are asked of units that give 400: six quarters of 100 MW.
+    assert late["converged"] is True
+    assert late["summary"]["unserved_mwh"] == pytest.approx(150.0, abs=1e-3)
 
 
 @pytest.mark.sienna

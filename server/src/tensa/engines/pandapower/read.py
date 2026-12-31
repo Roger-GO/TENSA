@@ -1351,6 +1351,7 @@ class _Reader:
                 if _given(solved.get("q_mvar"))
                 else _number(row, "q_mvar"),
                 v_set_pu=voltage,
+                angle_set_deg=_or(_number(row, "va_degree"), 0.0),
                 q_min_mvar=_number(row, "min_q_mvar"),
                 q_max_mvar=_number(row, "max_q_mvar"),
                 **self._machine(row, bus),

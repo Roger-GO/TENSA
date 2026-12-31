@@ -4,8 +4,8 @@
  * "Run power flow" recovery that EIG / CPF / SE offer while no converged
  * operating point exists.
  *
- * Success toasts the iteration count, and whatever the run used that is not
- * ANDES's default (flat start, enforced Q limits, a different tolerance),
+ * Success toasts the iteration count, and what the run was asked beyond the plain one
+ * (flat start, enforced Q limits, a different tolerance),
  * and under it what a first-time user cannot know: that the result is kept
  * for comparison, and under which name. A non-converged run is a 200 that the
  * ``ConvergenceErrorPanel`` shows from the pflow slice, so it gets no toast,
@@ -13,6 +13,8 @@
  */
 import { useRunPflow } from '@/api/queries';
 import { ProblemDetailsError, ServerError } from '@/api/client';
+import { chosenEnginesNow, runsAsStudy } from '@/lib/chosenEngines';
+import { startRoutine } from '@/lib/startRoutine';
 import { useSessionStore } from '@/store/session';
 import { toast } from '@/lib/toast';
 import { pflowSuccessMessage } from '@/lib/pflowOptions';
@@ -33,6 +35,11 @@ export function usePflowRunAction(): () => void {
 
   return () => {
     if (!sessionId) return;
+    // Set to run on several engines: that form has the options, and compares the results.
+    if (runsAsStudy('pflow', chosenEnginesNow('pflow'), useSessionStore.getState().engines)) {
+      startRoutine('pflow');
+      return;
+    }
     runPflow.mutate(sessionId, {
       onSuccess: (data) => {
         if (data.converged) {

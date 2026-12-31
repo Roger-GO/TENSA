@@ -1,15 +1,17 @@
 /**
- * The analyses the open session runs itself.
+ * The analyses that have a form and a run of their own on one engine.
  *
- * The open session has a case set up on one engine, and what it runs shows in the
- * tables, in the plot as it goes and, for some, on the diagram. These are the forms:
- * one is used when the open session's engine is the only one chosen. With another
- * engine or several, the form drawn from the option list is used instead.
+ * Their results show in the tables, in the plot as they come and, for some, on the
+ * diagram. The form of one is used when the engine chosen for it has the routine and is
+ * the only one chosen, and offers what that engine takes. With several engines, or one
+ * that answers the analysis only as a study, the form is drawn from the option list.
  */
 import { Suspense, type ReactNode } from 'react';
 import type { AnalysisReadiness, AnalysisRoutine } from '@/api/analysisTypes';
+import type { EngineList } from '@/api/types';
 import { ScheduledDisturbances } from '@/components/disturbance/ScheduledDisturbances';
 import { LoadingPanel } from '@/components/ui/Lazy';
+import { enginesWithRoutine, runEngineOf } from '@/lib/chosenEngines';
 import { lazyNamed } from '@/lib/lazyNamed';
 import { RunFooter } from './RunFooter';
 import { RunSlot } from './RunSlot';
@@ -29,21 +31,18 @@ const SeSetup = lazyNamed(() => import('@/components/analyze/AnalyzePanel'), 'Se
 /** A form whose code may still be on its way; the run control beside it does not wait. */
 const fetched = (form: ReactNode) => <Suspense fallback={<LoadingPanel />}>{form}</Suspense>;
 
-interface LiveSetup {
+interface RoutineSetup {
   label: string;
   group: string;
   description: string;
-  /** Whether the diagram draws the result; the others show in the Results bar alone. */
-  onDiagram: boolean;
   setup: () => ReactNode;
 }
 
-export const LIVE_SETUPS: Readonly<Partial<Record<AnalysisRoutine, LiveSetup>>> = {
+export const ROUTINE_SETUPS: Readonly<Partial<Record<AnalysisRoutine, RoutineSetup>>> = {
   pflow: {
     label: 'Power flow',
     group: 'Power flow',
     description: 'The voltages and flows of the case in steady state.',
-    onDiagram: true,
     setup: () => (
       <div className="flex flex-col gap-3 p-3">
         <RunFooter>
@@ -57,14 +56,12 @@ export const LIVE_SETUPS: Readonly<Partial<Record<AnalysisRoutine, LiveSetup>>> 
     label: 'Eigenvalues',
     group: 'Dynamics',
     description: 'The modes of the case around its operating point, with their damping.',
-    onDiagram: false,
     setup: () => fetched(<EigSetup />),
   },
   tds: {
     label: 'Time domain',
     group: 'Dynamics',
     description: 'The case stepped through time after a disturbance.',
-    onDiagram: true,
     setup: () => (
       <div className="flex flex-col gap-3 pt-3">
         <RunFooter>
@@ -82,7 +79,6 @@ export const LIVE_SETUPS: Readonly<Partial<Record<AnalysisRoutine, LiveSetup>>> 
     label: 'Continuation power flow',
     group: 'Voltage stability',
     description: 'How far the load can grow before the voltage collapses.',
-    onDiagram: false,
     setup: () =>
       fetched(
         <div className="flex flex-col gap-3 pt-3">
@@ -95,83 +91,53 @@ export const LIVE_SETUPS: Readonly<Partial<Record<AnalysisRoutine, LiveSetup>>> 
     label: 'State estimation',
     group: 'Data',
     description: 'The most likely state of the case from its measurements.',
-    onDiagram: false,
     setup: () => fetched(<SeSetup />),
   },
 };
 
-/** Whether the open session runs this analysis itself for the engines chosen. */
-export function runsLive(
+/** The form an analysis has of its own for the engines chosen, where they are one that runs it. */
+export function routineSetupFor(
   routine: AnalysisRoutine,
-  engines: readonly string[],
-  sessionEngine: string | null,
-  sessionRoutines: readonly string[] | null,
-): boolean {
-  return (
-    LIVE_SETUPS[routine] !== undefined &&
-    engines.length === 1 &&
-    engines[0] === sessionEngine &&
-    (sessionRoutines === null || sessionRoutines.includes(routine))
-  );
+  chosen: readonly string[],
+  engines: EngineList | null | undefined,
+): RoutineSetup | undefined {
+  return runEngineOf(routine, chosen, engines) === null ? undefined : ROUTINE_SETUPS[routine];
 }
 
 /**
- * The server's list with what the open session runs itself added: the list says
- * which engines run an analysis on a copy of the case, and the engine of the open
- * session can have one it runs only there. That one can be chosen, by itself.
+ * The analyses with a form of their own, for when the server's list of analyses cannot
+ * be read: the list of engines says who runs them.
  */
-export function withSessionEngine(
-  analyses: readonly AnalysisReadiness[],
-  sessionEngine: string | null,
-  sessionRoutines: readonly string[] | null,
-): AnalysisReadiness[] {
-  return analyses.map((analysis) =>
-    sessionEngine !== null &&
-    runsLive(analysis.routine, [sessionEngine], sessionEngine, sessionRoutines)
-      ? {
-          ...analysis,
-          engines: analysis.engines.map((entry) =>
-            entry.engine === sessionEngine ? { ...entry, available: true } : entry,
-          ),
-        }
-      : analysis,
-  );
-}
-
-/**
- * The analyses of the open session alone, for when the server's list of analyses
- * cannot be read: what the session runs itself needs nothing of that list.
- */
-export function sessionAnalyses(
-  sessionEngine: string | null,
-  sessionRoutines: readonly string[] | null,
-): AnalysisReadiness[] {
-  if (sessionEngine === null) return [];
-  return Object.entries(LIVE_SETUPS).flatMap(([routine, live]) =>
-    live === undefined || (sessionRoutines !== null && !sessionRoutines.includes(routine))
-      ? []
-      : [
-          {
-            routine,
-            label: live.label,
-            group: live.group,
-            description: live.description,
-            study: false,
-            ready: true,
-            missing: [],
-            conditional: [],
-            assumed: [],
-            comparable: false,
-            options: [],
-            takes: [],
-            result: '',
-            engines: [
-              { engine: sessionEngine, available: true, reason: null, options: [], choices: {} },
-            ],
-            summary: [],
-            tables: [],
-            curves: [],
-          },
-        ],
-  );
+export function analysesWithSetups(engines: EngineList | null | undefined): AnalysisReadiness[] {
+  return Object.entries(ROUTINE_SETUPS).flatMap(([routine, own]) => {
+    const able = enginesWithRoutine(engines, routine);
+    if (own === undefined || able.length === 0) return [];
+    return [
+      {
+        routine,
+        label: own.label,
+        group: own.group,
+        description: own.description,
+        study: false,
+        ready: true,
+        missing: [],
+        conditional: [],
+        assumed: [],
+        comparable: false,
+        options: [],
+        takes: [],
+        result: '',
+        engines: able.map((engine) => ({
+          engine,
+          available: true,
+          reason: null,
+          options: [],
+          choices: {},
+        })),
+        summary: [],
+        tables: [],
+        curves: [],
+      },
+    ];
+  });
 }

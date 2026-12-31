@@ -33,6 +33,7 @@ function resetAnalyzeStore() {
 }
 
 const SE_RESULT: SeResult = {
+  engine: 'andes',
   converged: true,
   iterations: 3,
   mismatch: 12.345,
@@ -43,6 +44,7 @@ const SE_RESULT: SeResult = {
 };
 
 const EMPTY_RESULT: SeResult = {
+  engine: 'andes',
   converged: true,
   iterations: 0,
   mismatch: 0,

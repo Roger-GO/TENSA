@@ -15,17 +15,18 @@ import { useAnalysesStore } from '@/store/analyses';
 import { useCaseStore } from '@/store/case';
 import { useDisturbanceStore } from '@/store/disturbance';
 import { useRunSlotStore } from '@/store/runSlot';
+import { useRunModeStore } from '@/store/runMode';
 import { useSessionStore } from '@/store/session';
 import {
   ANALYSES,
   CONTINGENCY,
-  PFLOW,
   RING,
   THREE_PHASE,
   answerOf,
   engineOf,
   option,
 } from '../../helpers/analyses';
+import { engineEntry, engineList } from '../../helpers/engines';
 
 const get = vi.spyOn(andesClient, 'get');
 const del = vi.spyOn(andesClient, 'delete');
@@ -45,8 +46,15 @@ function serve(analyses: readonly AnalysisReadiness[] | Error) {
   });
 }
 
-function openCase(engine = 'andes', topology: TopologySummary = RING) {
-  useSessionStore.setState({ sessionId: 'sess-1' as never, engine, engines: null });
+/** ANDES has the five of its own; the other two have what they are listed for as studies. */
+const ENGINES = engineList(
+  engineEntry('andes', { routines: ['pflow', 'tds', 'eig', 'cpf', 'se'] }),
+  engineEntry('pandapower', { routines: [] }),
+  engineEntry('sienna', { routines: [] }),
+);
+
+function openCase(topology: TopologySummary = RING) {
+  useSessionStore.setState({ sessionId: 'sess-1' as never, engines: ENGINES });
   useCaseStore.setState({
     selection: { primaryPath: 'ring.xlsx' as never, addfiles: [] },
     topology,
@@ -92,21 +100,19 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   useCaseStore.setState({ selection: null, topology: null });
-  useSessionStore.setState({ sessionId: null, engine: null });
+  useSessionStore.setState({ sessionId: null, engines: null });
 });
 
 describe('engines started ahead of a run', () => {
-  const started = () => sentTo('/analyses/engines').map(([, options]) => options?.body);
+  const started = () =>
+    sentTo('/analyses/engines').map(([, options]) => options?.body as { engines: string[] });
 
-  it('starts none for a run in the open session, and all once another is chosen', async () => {
+  it('starts the engine a run is set to, and another once it is chosen', async () => {
     renderPanel();
     await screen.findByTestId('analysis-option-pflow');
-    await new Promise((resolve) => setTimeout(resolve, 1300));
-    expect(started()).toEqual([]);
+    await waitFor(() => expect(started()).toEqual([{ engines: ['andes'] }]), { timeout: 4000 });
     await userEvent.click(screen.getByRole('checkbox', { name: /pandapower/ }));
-    await waitFor(() => expect(started()).toEqual([{ engines: ['andes', 'pandapower'] }]), {
-      timeout: 4000,
-    });
+    await waitFor(() => expect(started()[1]?.engines).toContain('pandapower'), { timeout: 4000 });
   });
 
   it('does not start again what has answered in this session', async () => {
@@ -117,18 +123,6 @@ describe('engines started ahead of a run', () => {
     await waitFor(() => expect(started()).toEqual([{ engines: ['pandapower'] }]), {
       timeout: 4000,
     });
-  });
-});
-
-describe('where the results are', () => {
-  it('says that a run on several engines leaves the diagram as it is', async () => {
-    renderPanel();
-    await screen.findByTestId('analysis-option-pflow');
-    expect(screen.queryByTestId('analysis-not-on-diagram')).toBeNull();
-    await userEvent.click(screen.getByRole('checkbox', { name: /pandapower/ }));
-    expect(screen.getByTestId('analysis-not-on-diagram')).toHaveTextContent(
-      'Choose ANDES alone to have them there too.',
-    );
   });
 });
 
@@ -222,7 +216,7 @@ describe('the list', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('offers what the open session runs when the list cannot be read, and tries again', async () => {
+  it('offers what the engines have of their own when the list cannot be read, and tries again', async () => {
     serve(new Error('offline'));
     renderPanel();
     expect(await screen.findByRole('alert')).toHaveTextContent('could not be read');
@@ -258,34 +252,32 @@ describe('the engines', () => {
     expect(screen.getByTestId('analysis-engine-pandapower')).toBeChecked();
   });
 
-  it('runs the form of the open session for its engine alone', async () => {
+  it('has the form of the analysis where the one engine chosen has the routine', async () => {
     renderPanel();
     await screen.findByTestId('analysis-option-contingency');
-    expect(screen.getByTestId('analysis-live-setup')).toBeInTheDocument();
+    expect(screen.getByTestId('analysis-own-setup')).toBeInTheDocument();
     // The one run control of the page is drawn in the setup.
     expect(useRunSlotStore.getState()).toMatchObject({ mode: 'pf' });
     expect(screen.queryByTestId('pflow-options-run')).toBeNull();
     await userEvent.click(screen.getByTestId('analysis-engine-pandapower'));
-    expect(screen.queryByTestId('analysis-live-setup')).toBeNull();
+    expect(screen.queryByTestId('analysis-own-setup')).toBeNull();
     expect(useRunSlotStore.getState()).toMatchObject({ mode: null, element: null });
     expect(runButton()).toBeEnabled();
+    // Alone, this one has it as a study, and the form is the one of the list.
+    await userEvent.click(screen.getByTestId('analysis-engine-andes'));
+    expect(screen.queryByTestId('analysis-own-setup')).toBeNull();
+    await userEvent.click(runButton());
+    expect(sent()).toMatchObject({ routine: 'pflow', engines: ['pandapower'] });
   });
 
-  it.each([
-    ['pflow', true],
-    ['tds', true],
-    ['eig', false],
-    ['cpf', false],
-    ['se', false],
-  ] as const)('says whether the results of %s show on the diagram: %s', async (routine, does) => {
-    serve([{ ...PFLOW, routine, engines: [engineOf('andes')] } as AnalysisReadiness]);
-    useAnalysesStore.setState({ routine });
+  it('starts what is set up here for a command that says Run, once', async () => {
     renderPanel();
-    const setup = await screen.findByTestId('analysis-live-setup');
-    expect(setup).toHaveTextContent('Runs in the open session');
-    const onDiagram = /show on the diagram/;
-    if (does) expect(setup).toHaveTextContent(onDiagram);
-    else expect(setup).not.toHaveTextContent(onDiagram);
+    await screen.findByTestId('analysis-option-contingency');
+    await userEvent.click(screen.getByTestId('analysis-engine-pandapower'));
+    act(() => useRunModeStore.getState().requestRun('pflow'));
+    await waitFor(() => expect(sentTo('/analyses')).toHaveLength(1));
+    expect(sent()).toMatchObject({ routine: 'pflow', engines: ['andes', 'pandapower'] });
+    expect(useRunModeStore.getState().runRequest).toBeNull();
   });
 
   it('has the options of one engine, and tolerances, only while they count', async () => {
@@ -356,44 +348,6 @@ describe('the engines', () => {
     await userEvent.click(screen.getByTestId('analysis-engine-sienna'));
     expect(runButton()).toBeDisabled();
     expect(runButton()).toHaveAccessibleDescription('Choose an engine to run it on.');
-  });
-});
-
-describe('what the open session runs by itself', () => {
-  const SE: AnalysisReadiness = {
-    ...PFLOW,
-    routine: 'se',
-    label: 'State estimation',
-    engines: [
-      {
-        engine: 'andes',
-        available: false,
-        reason: 'This study is not part of this version yet.',
-        options: [],
-      },
-      { engine: 'pandapower', available: true, reason: null, options: [] },
-    ],
-  };
-
-  it('is offered for its engine alone, and held beside another', async () => {
-    serve([SE]);
-    renderPanel();
-    await pick('se');
-    expect(screen.getByTestId('analysis-engine-andes')).toBeChecked();
-    expect(screen.getByTestId('analysis-live-setup')).toBeInTheDocument();
-    await userEvent.click(screen.getByTestId('analysis-engine-pandapower'));
-    expect(runButton()).toBeDisabled();
-    expect(runButton()).toHaveAccessibleDescription(/ANDES runs this in the open session only/);
-    await userEvent.click(screen.getByTestId('analysis-engine-andes'));
-    expect(runButton()).toBeEnabled();
-  });
-
-  it('is not offered for the engine of another session', async () => {
-    openCase('pandapower');
-    serve([SE]);
-    renderPanel();
-    await pick('se');
-    expect(screen.getByTestId('analysis-engine-andes')).toBeDisabled();
   });
 });
 
@@ -485,7 +439,7 @@ describe('the options', () => {
   });
 
   it('takes rows from the case, and shows what was worked out', async () => {
-    openCase('andes', { ...RING, loads: RING.loads.map((load) => ({ ...load, name: 'Mill' })) });
+    openCase({ ...RING, loads: RING.loads.map((load) => ({ ...load, name: 'Mill' })) });
     const shares = THREE_PHASE.options[0]!;
     const offered = { ...shares, from_case: 'Every load, split evenly.', rows_of: ['load'] };
     serve([{ ...THREE_PHASE, options: [offered] }]);
@@ -650,7 +604,7 @@ describe('a time-domain run on chosen engines', () => {
   const trip = { source: 'case', kind: 'toggle', t: 2, model: 'Line', dev_idx: 'Line_2' };
 
   it('sends the scheduled disturbances by key, with or without the events of the case', async () => {
-    openCase('andes', { ...RING, events: [trip as unknown as CaseEvent] });
+    openCase({ ...RING, events: [trip as unknown as CaseEvent] });
     useDisturbanceStore.getState().addDisturbance({
       kind: 'fault',
       bus_idx: '2',
@@ -775,7 +729,7 @@ describe('a run', () => {
     expect(useAnalysesStore.getState().runs).toEqual({});
   });
 
-  it('keeps Run, and the run control of the open session, at the foot of the tab', async () => {
+  it('keeps Run at the foot of the tab, whichever form is over it', async () => {
     renderPanel();
     await pick('contingency');
     expect(screen.getByTestId('analysis-run-footer')).toContainElement(runButton());

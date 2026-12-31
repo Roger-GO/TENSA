@@ -17,6 +17,7 @@ import type { EigSweepResponse } from '@/api/types';
 
 describe('eigSweepResultToCsv', () => {
   const result: EigSweepResponse = {
+    engine: 'andes',
     model: 'GENROU',
     idx: '1',
     param: 'M',
@@ -61,6 +62,7 @@ describe('eigSweepResultToCsv', () => {
 
 describe('eigResultToCsv', () => {
   const result: EigResult = {
+    engine: 'andes',
     eigenvalues: [
       { real: -0.1, imag: 2.0 },
       { real: -0.5, imag: 0 },
@@ -117,6 +119,7 @@ describe('participationToCsv', () => {
 
 describe('cpfResultToCsv', () => {
   const pv: CpfResult = {
+    engine: 'andes',
     lambdas: [0, 0.5, 1],
     voltages_per_bus: { '1': [1.06, 1.05, 1.0], '2': [1.04, 1.02, 0.9] },
     bus_idxes: ['1', '2'],
@@ -143,6 +146,7 @@ describe('cpfResultToCsv', () => {
 
   it('names the first column q_injection for a QV curve', async () => {
     const qv: CpfResult = {
+      engine: 'andes',
       lambdas: [0, 2],
       voltages_per_bus: { '5': [1, 0.8] },
       bus_idxes: ['5'],
@@ -272,6 +276,7 @@ describe('cpfResultToCsv', () => {
 
 describe('cpfGeneratorsToCsv', () => {
   const result: CpfResult = {
+    engine: 'andes',
     lambdas: [0, 0.5],
     voltages_per_bus: { '1': [1.06, 1.05] },
     bus_idxes: ['1'],
@@ -318,6 +323,7 @@ describe('cpfGeneratorsToCsv', () => {
 describe('seResidualsToCsv', () => {
   it('writes each residual with whether it was flagged', async () => {
     const result: SeResult = {
+      engine: 'andes',
       converged: true,
       iterations: 3,
       mismatch: 12.345,
@@ -338,6 +344,7 @@ describe('seResidualsToCsv', () => {
 
   it('says which estimator ran, with what, and what the bad-data test found', async () => {
     const base: SeResult = {
+      engine: 'andes',
       converged: true,
       iterations: 4,
       mismatch: 31.5,

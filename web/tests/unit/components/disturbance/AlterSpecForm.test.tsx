@@ -13,7 +13,6 @@ import type { ReactNode } from 'react';
 import { AlterSpecForm } from '@/components/disturbance/AlterSpecForm';
 import { blankAlterSpec } from '@/store/disturbance';
 import type { AlterSpec, TopologySummary } from '@/api/types';
-import { useSessionStore } from '@/store/session';
 import { TOPOLOGY_SCHEMA } from '../../helpers/topologySchema';
 
 let MOCK_TOPOLOGY: TopologySummary | null = null;
@@ -42,7 +41,6 @@ function withQueryClient(ui: ReactNode) {
 
 beforeEach(() => {
   useAlterableParamsMock.mockClear();
-  useSessionStore.setState({ engine: null });
   MOCK_ALTER_PARAMS = {
     data: { model: 'PQ', params: ['p0', 'q0'] },
     isLoading: false,
@@ -335,23 +333,18 @@ describe('<AlterSpecForm />', () => {
     expect(options).toEqual(['ESD1_1']);
   });
 
-  it('asks for no params of a model the engine lacks, and says that it lacks it', () => {
+  it('takes a model whatever engine has it, since a change is the case’s and no engine’s', () => {
     MOCK_TOPOLOGY = {
       ...(MOCK_TOPOLOGY as TopologySummary),
       controllers: [{ idx: 'PSS2A_1', name: 'PSS', kind: 'PSS2A', group: 'PSS', params: {} }],
     };
-    useSessionStore.setState({ engine: 'andes' });
     render(
       withQueryClient(
         <AlterSpecForm spec={{ ...blankAlterSpec(), model: 'PSS2A' }} onChange={() => {}} />,
       ),
     );
-    expect(useAlterableParamsMock).toHaveBeenCalledWith(null);
-    expect(useAlterableParamsMock).not.toHaveBeenCalledWith('PSS2A');
-    expect(screen.getByRole('option', { name: 'PSS2A (PSS)' })).toBeDisabled();
-    expect(screen.getByTestId('alter-model-lacked')).toHaveTextContent(
-      'ANDES has no model named PSS2A, so its runs cannot act on it.',
-    );
+    expect(useAlterableParamsMock).toHaveBeenCalledWith('PSS2A');
+    expect(screen.getByRole('option', { name: 'PSS2A (PSS)' })).toBeEnabled();
   });
 
   it('flags missing src as required', async () => {

@@ -15,7 +15,7 @@ import { draftCaseKey, draftKeyOfPath, useDraftsStore } from '@/store/drafts';
 import { useEditJournalStore } from '@/store/editJournal';
 import { ProblemDetailsError } from '@/api/client';
 import { cn } from '@/lib/cn';
-import { engineSaveFormats } from '@/lib/engines';
+import { SAVE_FORMATS } from '@/lib/engines';
 import type { SaveFormat } from '@/lib/engines';
 import { EXPORT_CASE_COMMAND } from '@/lib/exportWording';
 import { midSentence } from '@/lib/midSentence';
@@ -119,10 +119,6 @@ export function SaveSystemDialog({
   onExport,
 }: SaveSystemDialogProps) {
   const sessionId = useSessionStore((s) => s.sessionId);
-  const engine = useSessionStore((s) => s.engine);
-  // Store mirror of the engines query (kept in sync by `useEnginesSync`), so
-  // the dialog stays a pure store reader — no query side effects.
-  const engines = useSessionStore((s) => s.engines);
   const saveMutation = useSaveCase();
   // Writes the diagram's layout beside the case file (reading it at click time).
   const writeSidecarAlongside = useWriteLayoutSidecar();
@@ -139,11 +135,6 @@ export function SaveSystemDialog({
   const [success, setSuccess] = useState<string | null>(null);
   /** What the server says the file just written does not hold as the system has it. */
   const [notes, setNotes] = useState<readonly string[]>([]);
-  // The formats the engine of the session writes, in the dialog's order. The
-  // format in use is derived from the state and this list (render stays
-  // pure): a selection the list no longer offers moves to the first offered.
-  const offered = engineSaveFormats(engines, engine);
-  const used = offered.includes(format) ? format : offered[0];
   // The note under the m radio, which describes it while it is shown.
   const noteMId = useId();
   // Each opening starts on the name made from the case open now, and without
@@ -202,12 +193,12 @@ export function SaveSystemDialog({
       : null;
 
   const submit = () => {
-    if (!sessionId || saveMutation.isPending || used === undefined) return;
+    if (!sessionId || saveMutation.isPending) return;
     setError(null);
     setSuccess(null);
     setNotes([]);
-    const targetName = ensureExtension(filename.trim(), used);
-    if (targetName === EXT_BY_FORMAT[used]) {
+    const targetName = ensureExtension(filename.trim(), format);
+    if (targetName === EXT_BY_FORMAT[format]) {
       setError('Pick a non-empty filename.');
       return;
     }
@@ -215,7 +206,7 @@ export function SaveSystemDialog({
     saveMutation.mutate(
       {
         sessionId,
-        body: { filename: targetName, format: used, overwrite },
+        body: { filename: targetName, format: format, overwrite },
       },
       {
         onSuccess: (resp) => {
@@ -342,42 +333,32 @@ export function SaveSystemDialog({
                 />
                 <span className="text-muted-foreground text-[10px]">
                   Will save as{' '}
-                  <code>
-                    {used === undefined
-                      ? filename || NAME_OF_A_NEW_SYSTEM
-                      : ensureExtension(filename || NAME_OF_A_NEW_SYSTEM, used)}
-                  </code>
-                  . Enter saves.
+                  <code>{ensureExtension(filename || NAME_OF_A_NEW_SYSTEM, format)}</code>. Enter
+                  saves.
                 </span>
               </label>
               <fieldset className="flex flex-col gap-2">
                 <legend className="text-muted-foreground text-xs font-medium">Format</legend>
-                {offered.length === 0 ? (
-                  <p data-testid="save-format-none" className="text-muted-foreground text-[10px]">
-                    This engine cannot write a case file.
-                  </p>
-                ) : (
-                  offered.map((offeredFormat) => (
-                    <label key={offeredFormat} className="flex items-center gap-2 text-sm">
-                      <input
-                        type="radio"
-                        name="save-format"
-                        data-testid={`save-format-${offeredFormat}`}
-                        checked={used === offeredFormat}
-                        onChange={() => setFormat(offeredFormat)}
-                        disabled={saveMutation.isPending}
-                        aria-describedby={
-                          offeredFormat === 'm' && used === 'm' ? noteMId : undefined
-                        }
-                      />
-                      <span>
-                        <strong>{FORMAT_LABEL[offeredFormat]}</strong>:{' '}
-                        {FORMAT_DESCRIPTION[offeredFormat]}
-                      </span>
-                    </label>
-                  ))
-                )}
-                {used === 'm' ? (
+                {SAVE_FORMATS.map((offeredFormat) => (
+                  <label key={offeredFormat} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="radio"
+                      name="save-format"
+                      data-testid={`save-format-${offeredFormat}`}
+                      checked={format === offeredFormat}
+                      onChange={() => setFormat(offeredFormat)}
+                      disabled={saveMutation.isPending}
+                      aria-describedby={
+                        offeredFormat === 'm' && format === 'm' ? noteMId : undefined
+                      }
+                    />
+                    <span>
+                      <strong>{FORMAT_LABEL[offeredFormat]}</strong>:{' '}
+                      {FORMAT_DESCRIPTION[offeredFormat]}
+                    </span>
+                  </label>
+                ))}
+                {format === 'm' ? (
                   <p
                     id={noteMId}
                     data-testid="save-format-note-m"
@@ -462,7 +443,7 @@ export function SaveSystemDialog({
                 type="submit"
                 variant="primary"
                 size="sm"
-                disabled={saveMutation.isPending || used === undefined}
+                disabled={saveMutation.isPending}
                 data-testid="save-confirm"
               >
                 {saveMutation.isPending ? 'Saving…' : 'Save'}

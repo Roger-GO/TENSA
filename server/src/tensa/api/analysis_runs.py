@@ -11,13 +11,15 @@ from __future__ import annotations
 import asyncio
 import math
 import time
+import uuid
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol, cast
+from typing import Any, Literal, NamedTuple, Protocol, cast
 
 from fastapi import HTTPException, status
 
 from tensa.api.error_mapping import map_worker_error
+from tensa.api.routes.eig import eig_answer
 from tensa.api.routes.pflow import _result_from_payload
 from tensa.api.routes.results_doc import _eig_result, _key_book, _pflow_result
 from tensa.api.schemas.keys import KeyEntrySchema
@@ -25,7 +27,7 @@ from tensa.api.schemas.tds import TdsTraces, TdsTraceSeries
 from tensa.core.errors import ElementValidationError, EngineUnavailableError
 from tensa.core.pflow_options import MAX_ITERATIONS_MAX
 from tensa.core.session import SessionExpiredError, SessionManager, WorkerError
-from tensa.core.session.calculate import refuse_left_out, refuse_unfit
+from tensa.core.session.calculate import by_the_ids_of_the_case, refuse_left_out, refuse_unfit
 from tensa.core.session.side import SideSessionsFullError
 from tensa.core.stream import decode_batch
 from tensa.engines import routine_unavailable
@@ -34,6 +36,7 @@ from tensa.engines.angle_limits import angle_limit_notes
 from tensa.engines.capabilities import engine_capabilities
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.fidelity import model_notes
+from tensa.engines.needs import too_little_power
 from tensa.engines.ops import ENGINE_LABELS, engines_with_op
 from tensa.engines.results_doc import (
     EngineBlock,
@@ -79,6 +82,16 @@ class EngineAnalysisOutcome:
     notes: list[str]
     #: What of the notes is about the engine's models of the case, for a comparison.
     model_notes: list[str] = field(default_factory=list)
+    #: The answer as the engine's own route gives it, where it has one the page shows.
+    result: dict[str, Any] | None = None
+
+
+class _Answered(NamedTuple):
+    """What one engine answered: its document, what to say of it, and its own route's answer."""
+
+    document: ResultsDocument
+    notes: list[str]
+    result: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -518,7 +531,7 @@ async def _document_for_run(
     request: AnalysisRequestLike,
     exchange: dict[str, Any],
     side: Any,
-) -> tuple[ResultsDocument, list[str]]:
+) -> _Answered:
     """Run the mapped op and turn its answer into the neutral document."""
     op, args = operation_args(
         engine,
@@ -565,9 +578,16 @@ async def _document_for_run(
         wire = pflow_wire(payload)
         if not wire["converged"]:
             raise ResultsDocError(_why_no_power_flow(payload, wire))
-        return pflow_document(_pflow_result(wire), engine=block, study=study), notes
+        document = pflow_document(_pflow_result(wire), engine=block, study=study)
+        if request.routine != "pflow":
+            return _Answered(document, notes)
+        named = by_the_ids_of_the_case(dict(payload), exchange["held"]["handles"])
+        own = _result_from_payload(named, run_id=uuid.uuid4().hex, engine=engine)
+        return _Answered(document, notes, own.model_dump(mode="json"))
     if request.routine == "eig":
-        return eig_document(_eig_result(dict(payload)), engine=block, study=study), notes
+        document = eig_document(_eig_result(dict(payload)), engine=block, study=study)
+        result = eig_answer(dict(payload), engine)
+        return _Answered(document, notes, result.model_dump(mode="json"))
     if request.routine == "tds":
         book = None
         if engine == "andes":
@@ -584,19 +604,19 @@ async def _document_for_run(
         )
         notes.extend(document_notes)
         notes.extend(f"{item.name}: {item.reason}" for item in skipped)
-        return document, notes
+        return _Answered(document, notes)
     if request.routine == "opf":
         dispatch = _sienna_opf_wire(payload) if engine == "sienna" else payload
-        return opf_document(dispatch, engine=block, study=study), notes
+        return _Answered(opf_document(dispatch, engine=block, study=study), notes)
     if request.routine == "short_circuit":
-        return short_circuit_document(payload, engine=block, study=study), notes
+        return _Answered(short_circuit_document(payload, engine=block, study=study), notes)
     if request.routine == "matrices":
         document = matrix_document(payload, engine=block, study=study)
-        return document, [*notes, *_without_factors(document)]
+        return _Answered(document, [*notes, *_without_factors(document)])
     # A study keeps its notes in its table too.
     unused = _unused_notes(request.routine, side)
     payload = {**payload, "notes": notes_of_a_run(payload.get("notes") or [], unused)}
-    return study_document(payload, engine=block, study=study), notes
+    return _Answered(study_document(payload, engine=block, study=study), notes)
 
 
 def _limits_not_held(
@@ -699,6 +719,7 @@ async def run_on_engine(
     models: list[str] = []
     side: Any = None
     document: ResultsDocument | None = None
+    result: dict[str, Any] | None = None
     problem: dict[str, Any] | None = None
     try:
         unavailable = routine_unavailable(engine, request.routine)
@@ -725,7 +746,8 @@ async def run_on_engine(
             )
             if uses_models and not leave_out:
                 refuse_left_out(side)
-            document, said = await _document_for_run(manager, engine, request, exchange, side)
+            answered = await _document_for_run(manager, engine, request, exchange, side)
+            document, said, result = answered
             said.extend(_limits_not_held(engine, request, exchange))
             models = await _model_notes(manager, engine, request, side)
             ended_early = document.status != "completed"
@@ -741,6 +763,12 @@ async def run_on_engine(
         }
     except Exception as exc:  # noqa: BLE001 - one engine's failure is an outcome beside the others
         problem = _problem(exc)
+        if request.routine == "opf":
+            # Each engine says that it found no solution in words of its own, and none says why.
+            asked = {**request.options, **request.engine_options.get(engine, {})}
+            alone = asked.get("network_model") != "copper_plate"
+            why = too_little_power(CaseDocument.model_validate(exchange["document"])) if alone else None
+            problem |= {"detail": f"{why} ({problem['detail']})"} if why else {}
     return EngineAnalysisOutcome(
         engine=engine,
         ran=document is not None,
@@ -749,6 +777,7 @@ async def run_on_engine(
         problem=problem,
         notes=notes_of_a_run(notes, [] if side is None else _unused_notes(request.routine, side)),
         model_notes=models,
+        result=result,
     )
 
 

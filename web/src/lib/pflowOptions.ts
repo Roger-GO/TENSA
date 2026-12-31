@@ -6,8 +6,8 @@
  * are the server's (`PflowRunRequest`), so an input the form accepts is one the
  * request is not refused for.
  *
- * A number left blank is `null`: the run keeps the case's own setting, which is
- * ANDES's default (1e-6, 25 iterations) unless the case file says otherwise. A
+ * A number left blank is `null`: the run keeps the case's own setting, or the
+ * engine's where the case file has none (1e-6 and 25 iterations in ANDES). A
  * checkbox that has not been touched is `null` as well, so a case that asks for
  * something itself (a `_config` that turns Q limits on) is not overruled by an
  * untouched form; once it is touched it is sent whichever way it points, so such a
@@ -15,10 +15,11 @@
  * count, line search) follow the same rule.
  */
 import type { PflowRunRequest, PflowSettings } from '@/api/types';
+import type { PflowField } from '@/lib/engines';
 
 /**
  * The solver a power flow can run with: one of the engine's published `method`
- * values (`NR`, `dishonest`, `NK` for ANDES; `ac`, `dc`, `ptdf-dc` for Sienna),
+ * values (`GET /engines` lists them),
  * as a string so a new engine's list needs no client change.
  */
 export type PflowMethod = string;
@@ -39,6 +40,8 @@ export interface PflowOptions {
   nFactorize: number | null;
   /** The backtracking line search, or `null` for the case's own. */
   linesearch: boolean | null;
+  /** Share what the slack takes up among the generators, or `null` for the engine's own. */
+  distributedSlack: boolean | null;
 }
 
 /** What the case itself sets for the two switches; `null` until a run has shown it. */
@@ -55,6 +58,7 @@ export const DEFAULT_PFLOW_OPTIONS: PflowOptions = {
   method: null,
   nFactorize: null,
   linesearch: null,
+  distributedSlack: null,
 };
 
 /** ANDES's own defaults, for placeholders and for judging what is "non-default". */
@@ -84,25 +88,44 @@ export function isDefaultPflowOptions(options: PflowOptions): boolean {
     options.enforceQLimits === null &&
     options.method === null &&
     options.nFactorize === null &&
-    options.linesearch === null
+    options.linesearch === null &&
+    options.distributedSlack === null
   );
 }
 
+/** What an engine takes of the settings of a power flow. */
+export interface TakenPflowSettings {
+  /** Its solvers, or null where they are not known. */
+  methods: readonly string[] | null;
+  takes: (field: PflowField) => boolean;
+}
+
 /**
- * The request body: only what has been set; the rest stays the case's own. A DC
- * method is solved directly and the server refuses a tolerance or an iteration
- * limit with it, so the body leaves them out.
+ * The request body: only what has been set and the engine takes; the rest stays the case's
+ * own. A setting of another engine is kept in the form for when that one is chosen again,
+ * and is not sent, since the server refuses it. A DC method is solved directly and the
+ * server refuses a tolerance or an iteration limit with it, so the body leaves them out.
  */
-export function pflowRequestBody(options: PflowOptions): PflowRunRequest {
+export function pflowRequestBody(
+  options: PflowOptions,
+  { methods, takes }: TakenPflowSettings,
+): PflowRunRequest {
+  const method =
+    options.method !== null && (methods?.includes(options.method) ?? true) ? options.method : null;
   const body: PflowRunRequest = {};
   if (options.tolerance !== null) body.tolerance = options.tolerance;
   if (options.maxIterations !== null) body.max_iterations = options.maxIterations;
-  if (options.flatStart !== null) body.flat_start = options.flatStart;
-  if (options.enforceQLimits !== null) body.enforce_q_limits = options.enforceQLimits;
-  if (options.method !== null) body.method = options.method;
-  if (options.nFactorize !== null) body.n_factorize = options.nFactorize;
-  if (options.linesearch !== null) body.linesearch = options.linesearch;
-  if (dcIgnores(options.method)) {
+  if (options.flatStart !== null && takes('flat_start')) body.flat_start = options.flatStart;
+  if (options.enforceQLimits !== null && takes('enforce_q_limits')) {
+    body.enforce_q_limits = options.enforceQLimits;
+  }
+  if (options.distributedSlack !== null && takes('distributed_slack')) {
+    body.distributed_slack = options.distributedSlack;
+  }
+  if (method !== null) body.method = method;
+  if (options.nFactorize !== null && takes('n_factorize')) body.n_factorize = options.nFactorize;
+  if (options.linesearch !== null && takes('linesearch')) body.linesearch = options.linesearch;
+  if (dcIgnores(method)) {
     delete body.tolerance;
     delete body.max_iterations;
   }
@@ -372,25 +395,29 @@ function powerOfTenAbove(value: number): number {
  * - Switching Q-limit enforcement off, when it was on: generators flipping between
  *   PV and PQ is a common reason a solution does not settle. The change is an
  *   explicit "off", which also overrides a case that turns the limits on itself.
+ *
+ * An engine that does not report its settings (`null`) leaves what the form asked for,
+ * `options`. A change of a setting the engine does not take is not offered.
  */
-export function pflowRetries(run: {
-  iterations: number;
-  mismatch: number;
-  settings: PflowSettings;
-}): PflowRetry[] {
-  const { settings } = run;
+export function pflowRetries(
+  run: { iterations: number; mismatch: number; settings?: PflowSettings | null },
+  options: PflowOptions,
+  takes: (field: PflowField) => boolean,
+): PflowRetry[] {
+  const limit = run.settings?.max_iterations ?? options.maxIterations;
+  const tolerance = run.settings?.tolerance ?? options.tolerance;
   const retries: PflowRetry[] = [];
   const maxIterations = PFLOW_LIMITS.maxIterationsMax;
-  if (run.iterations > settings.max_iterations && settings.max_iterations < maxIterations) {
-    const next = Math.min(maxIterations, Math.max(50, settings.max_iterations * 2));
+  if (limit !== null && run.iterations > limit && limit < maxIterations) {
+    const next = Math.min(maxIterations, Math.max(50, limit * 2));
     retries.push({
       id: 'more-iterations',
       label: `Retry with ${next} iterations`,
-      hint: `The solver stopped at its limit of ${settings.max_iterations} iterations. Allow it more.`,
+      hint: `The solver stopped at its limit of ${limit} iterations. Allow it more.`,
       changes: { maxIterations: next },
     });
   }
-  if (!settings.flat_start) {
+  if (!(run.settings?.flat_start ?? options.flatStart ?? false) && takes('flat_start')) {
     retries.push({
       id: 'flat-start',
       label: 'Retry from a flat start',
@@ -398,16 +425,19 @@ export function pflowRetries(run: {
       changes: { flatStart: true },
     });
   }
-  if (Number.isFinite(run.mismatch) && run.mismatch > settings.tolerance && run.mismatch <= 1e-3) {
+  if (run.mismatch > (tolerance ?? 0) && run.mismatch <= 1e-3) {
     const next = Math.min(PFLOW_LIMITS.toleranceMax, powerOfTenAbove(run.mismatch));
     retries.push({
       id: 'looser-tolerance',
       label: `Retry at tolerance ${formatTolerance(next)}`,
-      hint: `The mismatch got down to ${run.mismatch.toExponential(2)}, close to the tolerance of ${formatTolerance(settings.tolerance)}. Accepting up to ${formatTolerance(next)} is a less exact solution.`,
+      hint: `The mismatch got down to ${run.mismatch.toExponential(2)}${tolerance === null ? '' : `, close to the tolerance of ${formatTolerance(tolerance)}`}. Accepting up to ${formatTolerance(next)} is a less exact solution.`,
       changes: { tolerance: next },
     });
   }
-  if (settings.enforce_q_limits) {
+  if (
+    (run.settings?.enforce_q_limits ?? options.enforceQLimits ?? false) &&
+    takes('enforce_q_limits')
+  ) {
     retries.push({
       id: 'no-q-limits',
       label: 'Retry without Q limits',
@@ -416,24 +446,4 @@ export function pflowRetries(run: {
     });
   }
   return retries;
-}
-
-/**
- * The settings of a run for the retry rules: what the server reported, or, from a
- * server that reports none, what the options form holds over ANDES's defaults.
- */
-export function settingsOrAssumed(
-  settings: PflowSettings | null | undefined,
-  options: PflowOptions,
-): PflowSettings {
-  if (settings !== null && settings !== undefined) return settings;
-  return {
-    tolerance: options.tolerance ?? ANDES_PFLOW_DEFAULTS.tolerance,
-    max_iterations: options.maxIterations ?? ANDES_PFLOW_DEFAULTS.maxIterations,
-    flat_start: options.flatStart ?? false,
-    enforce_q_limits: options.enforceQLimits ?? false,
-    method: options.method ?? ANDES_PFLOW_DEFAULTS.method,
-    n_factorize: options.nFactorize ?? ANDES_PFLOW_DEFAULTS.nFactorize,
-    linesearch: options.linesearch ?? ANDES_PFLOW_DEFAULTS.linesearch,
-  };
 }

@@ -30,6 +30,7 @@ function snapshot(
     takenAt: 1_000 * ordinal,
     caseName: 'ieee14',
     result: {
+      engine: 'andes',
       run_id: parseRunId(id),
       converged: true,
       iterations: 3,

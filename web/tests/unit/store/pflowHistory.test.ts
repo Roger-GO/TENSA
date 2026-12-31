@@ -16,6 +16,7 @@ import {
 
 function result(id: string, overrides: Partial<PflowResult> = {}): PflowResult {
   return {
+    engine: 'andes',
     run_id: parseRunId(id),
     converged: true,
     iterations: 3,

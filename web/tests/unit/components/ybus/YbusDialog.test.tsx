@@ -50,6 +50,7 @@ function queryOf(overrides: Record<string, unknown>): void {
  * ``1`` must keep bus 1 and not bus 10.
  */
 const MATRIX: YbusResponse = {
+  engine: 'andes',
   n_bus: 3,
   base_mva: 100,
   bus_idx: ['10', '1', '9'],
@@ -68,6 +69,7 @@ const MATRIX: YbusResponse = {
 function wideMatrix(count: number): YbusResponse {
   const n = 200;
   return {
+    engine: 'andes',
     n_bus: n,
     base_mva: 100,
     bus_idx: Array.from({ length: n }, (_, i) => String(1001 + i)),

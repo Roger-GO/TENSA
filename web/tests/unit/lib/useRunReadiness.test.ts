@@ -52,43 +52,16 @@ import { useSessionStore } from '@/store/session';
 import { useSweepStore } from '@/store/sweep';
 import { useRunsStore } from '@/store/runs';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
-import type { EigResult, EngineList, PflowResult } from '@/api/types';
+import type { EigResult, PflowResult } from '@/api/types';
+import { useAnalysesStore } from '@/store/analyses';
+import { engineEntry, engineList, forgetEngines } from '../helpers/engines';
 
 const ALL_ROUTINES: RunRoutine[] = ['pflow', 'tds', 'eig', 'cpf', 'se', 'sweep'];
 
-const ANDES_ONLY: EngineList = {
-  engines: [
-    {
-      name: 'andes',
-      home: true,
-      available: true,
-      unavailable_reason: null,
-      slow_start: false,
-      versions: {},
-      formats: { read: [], write: [] },
-      routines: ['pflow', 'tds', 'eig', 'cpf', 'se'],
-      ops: [],
-      editing: true,
-    },
-  ],
-};
-
-const SIENNA_PFLOW_ONLY: EngineList = {
-  engines: [
-    {
-      name: 'sienna',
-      home: true,
-      available: true,
-      unavailable_reason: null,
-      slow_start: false,
-      versions: {},
-      formats: { read: [], write: [] },
-      routines: ['pflow'],
-      ops: [],
-      editing: false,
-    },
-  ],
-};
+const ANDES_ONLY = engineList(
+  engineEntry('andes', { routines: ['pflow', 'tds', 'eig', 'cpf', 'se'] }),
+);
+const SIENNA_PFLOW_ONLY = engineList(engineEntry('sienna', { routines: ['pflow'] }));
 
 /**
  * Mount `useRunReadiness`. The hook is a pure store reader, so no provider
@@ -102,7 +75,6 @@ function renderReadiness(routine: RunRoutine) {
 function resetStores(): void {
   useSessionStore.setState({
     sessionId: null,
-    engine: null,
     engines: null,
     recoveryInProgress: false,
     recoveryFailed: false,
@@ -159,6 +131,7 @@ function seedReadyBaseline(): void {
 }
 
 const FAKE_PFLOW_OK: PflowResult = {
+  engine: 'andes',
   run_id: 'pf-1',
   converged: true,
   iterations: 4,
@@ -176,6 +149,7 @@ const FAKE_PFLOW_BAD: PflowResult = {
 };
 
 const EIG_AFTER_RUN: EigResult = {
+  engine: 'andes',
   eigenvalues: [{ real: -0.1, imag: 1.0 }],
   damping_ratios: [0.1],
   frequencies_hz: [0.159],
@@ -529,82 +503,53 @@ describe('useRunReadiness — SE measurement gate', () => {
 });
 
 describe('useRunReadiness — engine gate', () => {
-  it('a routine the engine lacks is not ready, with the reason', () => {
+  afterEach(forgetEngines);
+  beforeEach(() => {
     seedReadyBaseline();
-    useSessionStore.getState().setEngine('sienna');
+    useCaseStore.setState({ topology: TOPOLOGY_WITH_CONTROLLER });
+  });
+
+  it('a routine no engine here has is not ready, with the reason', () => {
     useSessionStore.getState().setEngines(SIENNA_PFLOW_ONLY);
-    usePflowStore.setState({ lastRun: FAKE_PFLOW_OK, isRunning: false, error: null });
-    useCaseStore.setState({ topology: TOPOLOGY_WITH_CONTROLLER });
-    const { result } = renderReadiness('tds');
-    expect(result.current.ready).toBe(false);
-    expect(result.current.disabledReason).toBe(
-      'Time-domain simulation is not available with the Sienna engine.',
-    );
-  });
-
-  it('does not fire when the engines list is not loaded (engineRoutines null)', () => {
-    seedReadyBaseline();
-    useSessionStore.getState().setEngine('sienna');
-    useCaseStore.setState({ topology: TOPOLOGY_WITH_CONTROLLER });
-    const { result } = renderReadiness('tds');
-    expect(result.current.ready).toBe(true);
-  });
-
-  it('does not fire when the list does not name the engine', () => {
-    seedReadyBaseline();
-    useSessionStore.getState().setEngine('psse');
-    useSessionStore.getState().setEngines(ANDES_ONLY);
-    useCaseStore.setState({ topology: TOPOLOGY_WITH_CONTROLLER });
-    const { result } = renderReadiness('tds');
-    expect(result.current.ready).toBe(true);
-  });
-
-  it('does not fire when the engine lists the routine', () => {
-    seedReadyBaseline();
-    useSessionStore.getState().setEngine('andes');
-    useSessionStore.getState().setEngines(ANDES_ONLY);
-    useCaseStore.setState({ topology: TOPOLOGY_WITH_CONTROLLER });
-    const { result } = renderReadiness('tds');
-    expect(result.current.ready).toBe(true);
-  });
-
-  it('sweep is never gated by it', () => {
-    seedReadyBaseline();
-    useSessionStore.getState().setEngine('sienna');
-    useSessionStore.getState().setEngines(SIENNA_PFLOW_ONLY);
-    const { result } = renderReadiness('sweep');
-    expect(result.current.ready).toBe(true);
-  });
-
-  it('comes after the "no case" reason', () => {
-    useSessionStore.getState().setEngine('sienna');
-    useSessionStore.getState().setEngines(SIENNA_PFLOW_ONLY);
-    const { result } = renderReadiness('tds');
-    expect(result.current.disabledReason).toBe('No case loaded.');
-  });
-
-  it('runReadinessNow reads the engines list from the store', () => {
-    seedReadyBaseline();
-    useSessionStore.getState().setEngine('sienna');
-    useSessionStore.getState().setEngines(SIENNA_PFLOW_ONLY);
-    useCaseStore.setState({ topology: TOPOLOGY_WITH_CONTROLLER });
-    expect(runReadinessNow('tds')).toMatchObject({
+    expect(renderReadiness('tds').result.current).toMatchObject({
       ready: false,
-      disabledReason: 'Time-domain simulation is not available with the Sienna engine.',
+      disabledReason: 'No engine here runs time-domain simulation.',
     });
-  });
-
-  it('runReadinessNow applies the gate with no hook mounted', () => {
-    seedReadyBaseline();
-    useSessionStore.getState().setEngine('sienna');
-    useSessionStore.getState().setEngines(SIENNA_PFLOW_ONLY);
-    useCaseStore.setState({ topology: TOPOLOGY_WITH_CONTROLLER });
-    // No renderHook here: the non-hook reader sees the same store.
     expect(runReadinessNow('eig')).toMatchObject({
       ready: false,
-      disabledReason: 'Eigenvalue analysis is not available with the Sienna engine.',
+      disabledReason: 'No engine here runs eigenvalue analysis.',
     });
     expect(runReadinessNow('pflow').ready).toBe(true);
+  });
+
+  it('a routine with no engine chosen for it says that one has to be', () => {
+    useSessionStore.getState().setEngines(ANDES_ONLY);
+    useAnalysesStore.setState({ engines: { tds: [] } });
+    expect(renderReadiness('tds').result.current).toMatchObject({
+      ready: false,
+      disabledReason: 'Choose an engine for it first.',
+    });
+    expect(runReadinessNow('tds').disabledReason).toBe('Choose an engine for it first.');
+    expect(runReadinessNow('eig').ready).toBe(true);
+  });
+
+  it('is ready with one that was chosen though it has the analysis as a study only', () => {
+    useSessionStore.getState().setEngines(SIENNA_PFLOW_ONLY);
+    useAnalysesStore.setState({ engines: { cpf: ['sienna'] } });
+    expect(renderReadiness('cpf').result.current.ready).toBe(true);
+  });
+
+  it('does not fire while the engines are not known, nor where one has the routine', () => {
+    expect(renderReadiness('tds').result.current.ready).toBe(true);
+    useSessionStore.getState().setEngines(ANDES_ONLY);
+    expect(renderReadiness('tds').result.current.ready).toBe(true);
+  });
+
+  it('leaves a sweep alone, and comes after the "no case" reason', () => {
+    useSessionStore.getState().setEngines(SIENNA_PFLOW_ONLY);
+    expect(renderReadiness('sweep').result.current.ready).toBe(true);
+    useCaseStore.setState({ selection: null });
+    expect(renderReadiness('tds').result.current.disabledReason).toBe('No case loaded.');
   });
 });
 

@@ -1,6 +1,6 @@
 /**
- * The eigenvalue-run hook: it posts to `/sessions/{id}/eig`, with the load
- * model in the body only when one is given (a Sienna session's choice), and
+ * The eigenvalue-run hook: it posts to `/sessions/{id}/eig`, with the load model in
+ * the body only when one is given, and
  * takes a bare session id as every caller without one does.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

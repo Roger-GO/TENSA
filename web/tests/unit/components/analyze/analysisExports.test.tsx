@@ -57,6 +57,7 @@ import {
 } from '../../helpers/downloads';
 
 const EIG: EigResult = {
+  engine: 'andes',
   eigenvalues: [
     { real: -0.1, imag: 2.0 }, // poorly damped: shown under the default filter
     { real: -0.5, imag: 0.0 }, // well damped: hidden by it
@@ -71,6 +72,7 @@ const EIG: EigResult = {
 };
 
 const CPF: CpfResult = {
+  engine: 'andes',
   lambdas: [0, 0.5, 1],
   voltages_per_bus: { '1': [1.06, 1.05, 1.0], '2': [1.04, 1.02, 0.9] },
   bus_idxes: ['1', '2'],
@@ -82,6 +84,7 @@ const CPF: CpfResult = {
 };
 
 const SE: SeResult = {
+  engine: 'andes',
   converged: true,
   iterations: 3,
   mismatch: 12.345,

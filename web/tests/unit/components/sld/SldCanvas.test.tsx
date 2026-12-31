@@ -837,6 +837,7 @@ describe('SldCanvas', () => {
   });
 
   const PF_ROWS = {
+    engine: 'andes',
     run_id: parseRunId('pf-1'),
     converged: true,
     iterations: 3,

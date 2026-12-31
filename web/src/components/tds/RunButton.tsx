@@ -29,19 +29,21 @@ import { usePflowStore } from '@/store/pflow';
 import { disturbanceTime, useDisturbanceStore } from '@/store/disturbance';
 import { useLayoutStore } from '@/store/layout';
 import { useRunsStore } from '@/store/runs';
-import { MAX_TDS_DAE_VARS, useUiStore } from '@/store/ui';
+import { useUiStore } from '@/store/ui';
 import { RunStream } from '@/streaming/RunStream';
-import type { RunStreamError, TdsIntegratorWire, VarGroup } from '@/streaming/RunStream';
+import type { RunStreamError, VarGroup } from '@/streaming/RunStream';
 import { buildRunStreamWsUrl } from '@/streaming/wsUrl';
 import { useRunReadiness, type RunRoutine } from '@/lib/useRunReadiness';
 import { PFLOW_UNDER_WAY, TDS_UNDER_WAY } from '@/lib/runUnderWay';
 import { useRequestedRun } from '@/lib/useRequestedRun';
+import { engineForOpNow, runsAsStudy, useChosenEngines } from '@/lib/chosenEngines';
+import { leavesOutUnsupportedNow } from '@/lib/leaveOutUnsupported';
 import { reportAbortError } from '@/lib/abortRun';
 import { describeError } from '@/lib/describeError';
 import { toast } from '@/lib/toast';
 import { unitBasesOf } from '@/lib/units';
 import { describeScenario } from '@/lib/runLabel';
-import { runDaeVars } from '@/lib/runDaeVars';
+import { tdsArgsNow } from '@/lib/tdsRequest';
 import { stemOf } from '@/lib/paths';
 import { cn } from '@/lib/cn';
 
@@ -211,22 +213,6 @@ export function RunButton({
   const sessionId = useSessionStore((s) => s.sessionId);
   const isPfRunning = usePflowStore((s) => s.isRunning);
   const hasDisturbances = useDisturbanceStore((s) => s.disturbances.length > 0);
-  // TDS args are owned by ``TdsConfigPanel`` (Unit 8) and live in
-  // ``useUiStore``. Props remain as test-only overrides.
-  const tdsConfig = useUiStore((s) => s.tdsConfig);
-  // Unit 16/17: integrator preset + adaptive tolerance overrides. The
-  // ``-auto`` / ``-manual`` suffix is a UI-side distinction; the wire
-  // value is the suffix-stripped name. Manual mode exposes the inputs in
-  // TdsConfigPanel; Auto uses the same defaults.
-  const tdsIntegrator = useUiStore((s) => s.tdsIntegrator);
-  const tdsToleranceOverrides = useUiStore((s) => s.tdsToleranceOverrides);
-  // Unit 14: free-form ``tds_config_overrides`` dict from the TDS
-  // Advanced key-value editor. Empty by default → no overrides forwarded.
-  const tdsConfigOverridesCustom = useUiStore((s) => s.tdsConfigOverrides);
-  // The load model an engine that takes one (Sienna) is asked for. Null sends
-  // no field, leaving the choice to the server.
-  const tdsLoadModel = useUiStore((s) => s.tdsLoadModel);
-
   // Active-run handle (if any) — drives the Run / Stop label switch.
   const activeRunId = useRunsStore((s) => s.activeRunId);
   const activeRun = useRunsStore((s) =>
@@ -387,64 +373,12 @@ export function RunButton({
     streamRef.current?.dispose();
     streamRef.current = null;
 
-    const tf = defaultTf ?? tdsConfig.tf;
-    const vars = defaultVars ?? tdsConfig.vars;
-    // ``h`` is special: ``null`` from the store means "use the ANDES
-    // default step" → omit from the wire payload entirely. The
-    // ``defaultH`` prop overrides only when explicitly set.
-    const h = defaultH !== undefined ? defaultH : (tdsConfig.h ?? undefined);
-    // Unit 17: derive wire-side integrator + override payload from the
-    // UI-side preset. The two fixed-step integrators ship only the
-    // integrator key; the variable-step presets (Auto / Manual) ship the
-    // overrides too: the user's last-edited Manual values are preserved
-    // in the store and re-used in Auto mode (the inputs are hidden but
-    // the values stick). Manual mode adds ``min_step`` only when it is
-    // above 0: 0 means "not set" and lets the server keep the case's own
-    // floor. ``h`` goes as before whatever the integrator; the
-    // variable-step ones ignore it on the server.
-    const wireIntegrator: TdsIntegratorWire =
-      tdsIntegrator === 'trapezoidal' || tdsIntegrator === 'backeuler'
-        ? tdsIntegrator
-        : tdsIntegrator === 'trap_adapt-auto' || tdsIntegrator === 'trap_adapt-manual'
-          ? 'trap_adapt'
-          : 'qndf';
-    // Base overrides: the structured rtol/atol/max_step preset
-    // (variable-step modes only). Unit 14 then merges the free-form
-    // editor dict on top (the editor wins on key collisions). An empty
-    // editor + a fixed-step integrator → ``undefined`` so the wire stays
-    // minimal and behaviour is unchanged for the default path.
-    const isFixedStep = tdsIntegrator === 'trapezoidal' || tdsIntegrator === 'backeuler';
-    const isManualPreset = tdsIntegrator === 'trap_adapt-manual' || tdsIntegrator === 'qndf-manual';
-    const baseOverrides: Record<string, number> | undefined = isFixedStep
-      ? undefined
-      : {
-          rtol: tdsToleranceOverrides.rtol,
-          atol: tdsToleranceOverrides.atol,
-          max_step: tdsToleranceOverrides.maxStep,
-          ...(isManualPreset && tdsToleranceOverrides.minStep > 0
-            ? { min_step: tdsToleranceOverrides.minStep }
-            : {}),
-        };
-    const hasCustomOverrides = Object.keys(tdsConfigOverridesCustom).length > 0;
-    const tdsConfigOverrides =
-      baseOverrides === undefined && !hasCustomOverrides
-        ? undefined
-        : { ...(baseOverrides ?? {}), ...tdsConfigOverridesCustom };
-    // The frequency controllers set in the TDS tab go with the run, and so do
-    // the variables that show each one at work on its device (the command it
-    // received, its current, its state of charge), after the user's own picks.
-    const controllers = tdsConfig.controllers;
-    const daeVars = runDaeVars(tdsConfig.daeVars, controllers, MAX_TDS_DAE_VARS);
-    const tdsArgs = {
-      tf,
-      vars,
-      ...(daeVars.length === 0 ? {} : { daeVars }),
-      ...(controllers.length === 0 ? {} : { controllers: controllers.map((c) => c.spec) }),
-      ...(h === undefined ? {} : { h }),
-      integrator: wireIntegrator,
-      ...(tdsConfigOverrides === undefined ? {} : { tdsConfigOverrides }),
-      ...(tdsLoadModel === null ? {} : { loadModel: tdsLoadModel }),
-    };
+    const tdsArgs = tdsArgsNow({
+      ...(defaultTf === undefined ? {} : { tf: defaultTf }),
+      ...(defaultH === undefined ? {} : { h: defaultH }),
+      ...(defaultVars === undefined ? {} : { vars: defaultVars }),
+    });
+    const { controllers, maxRateHz } = useUiStore.getState().tdsConfig;
 
     const scenario = describeScenario(disturbances.map((d) => d.spec));
     // When the system is first disturbed, by what is scheduled here or by an
@@ -469,7 +403,7 @@ export function RunButton({
       // Which case the run is of, so an export of it says so after another
       // case is opened. A system with no file behind it has no name to keep.
       ...(casePath === null ? {} : { caseName: stemOf(casePath) }),
-      maxRateHz: tdsConfig.maxRateHz,
+      maxRateHz,
       onStart: () => {
         // ``RunStream`` already populated the runs slice via
         // ``startRun``. What is left is to show the run where it is plotted,
@@ -556,7 +490,10 @@ export function RunButton({
     setTdsInitResult(null);
     setTdsInitError(null);
     tdsInit.mutate(
-      { sessionId },
+      {
+        sessionId,
+        leaveOutUnsupported: leavesOutUnsupportedNow('tds', engineForOpNow('tds', 'init_tds')),
+      },
       {
         onSuccess: (data) => {
           setTdsInitResult(data);
@@ -614,8 +551,16 @@ export function RunButton({
   // "Run power flow (PF)" and "Run time-domain simulation (TDS)" in the Run
   // menu and the palette: the button goes to that mode and the run starts as
   // by a click on it. The command has checked that the routine can run; what
-  // only this button knows (a run under way) is said here.
-  useRequestedRun(['pflow', 'tds'], (routine) => {
+  // only this button knows (a run under way) is said here. A routine that is set to run as a
+  // study is not this button's: the form on screen starts it.
+  const engines = useSessionStore((s) => s.engines);
+  const pflowEngines = useChosenEngines('pflow');
+  const tdsEngines = useChosenEngines('tds');
+  const ownRoutines: RunRoutine[] = [
+    ...(runsAsStudy('pflow', pflowEngines, engines) ? [] : (['pflow'] as const)),
+    ...(runsAsStudy('tds', tdsEngines, engines) ? [] : (['tds'] as const)),
+  ];
+  useRequestedRun(ownRoutines, (routine) => {
     if (isPfRunning || isTdsRunning || tdsStarting || tdsInit.isPending) {
       toast.info('A run is already in progress', {
         description: 'Wait for it to finish, or stop it with the Run button, and ask again.',

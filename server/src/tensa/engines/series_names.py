@@ -68,6 +68,7 @@ __all__ = [
     "parse_name",
     "parse_state_name",
     "state_name_andes",
+    "unit_key_of_machine",
 ]
 
 SEPARATOR = "|"
@@ -232,11 +233,11 @@ _QUANTITY_OF: dict[tuple[str, str], str] = {
 # The ANDES model whose ``key_of`` answers each prefix's key. ``Load`` columns
 # come from the ``load_pq`` group, which covers only the ``PQ`` model
 # (``pq_idx_values_from_system``). ``Gen`` has no entry: see
-# :func:`_unit_key_of_machine`.
+# :func:`unit_key_of_machine`.
 _MODEL_OF: dict[str, str] = {"Bus": "Bus", "Line": "Line", "Load": "PQ"}
 
 
-def _unit_key_of_machine(book: KeyBook, idx: str) -> str | None:
+def unit_key_of_machine(book: KeyBook, idx: str) -> str | None:
     """The unit key of the SynGen member whose idx string is ``idx``, or
     ``None``.
 
@@ -258,6 +259,9 @@ def _unit_key_of_machine(book: KeyBook, idx: str) -> str | None:
         head, separator, _role = entry.key.partition("/")
         if separator and _role.split(":", 1)[0] == "machine":
             return head
+        # A second machine on the unit (``machine~2``) has series of its own.
+        if separator and _role.startswith("machine~"):
+            return entry.key
     return None
 
 
@@ -279,10 +283,7 @@ def neutral_name_andes(column: str, book: KeyBook) -> str | None:
     quantity = _QUANTITY_OF.get((prefix, suffix))
     if quantity is None:
         return None
-    if prefix == "Gen":
-        key = _unit_key_of_machine(book, idx)
-    else:
-        key = book.key_of(_MODEL_OF[prefix], idx)
+    key = unit_key_of_machine(book, idx) if prefix == "Gen" else book.key_of(_MODEL_OF[prefix], idx)
     if key is None:
         return None
     return build_name(quantity, key)
@@ -301,10 +302,10 @@ def state_name_andes(name: str, book: KeyBook) -> str | None:
     ``tensa.core.dae_vars``). The key of the device the variable belongs to is
     ``book.key_of(model, idx)``, and the neutral name is
     ``state|<key>#<variable>`` (:func:`build_state_name`). Returns ``None``
-    for a name that does not split into three parts and for a device the book
+    for a name without the three parts and for a device the book
     does not key.
     """
-    parts = name.split(" ")
+    parts = name.split(" ", 2)  # an idx may hold spaces
     if len(parts) != 3 or not all(parts):
         return None
     variable, model, idx = parts

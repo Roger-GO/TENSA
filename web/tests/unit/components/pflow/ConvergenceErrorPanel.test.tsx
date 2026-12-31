@@ -30,6 +30,7 @@ function makeWrapper() {
 
 function makeNonConvergedResult(overrides: Partial<PflowResult> = {}): PflowResult {
   return {
+    engine: 'andes',
     run_id: parseRunId('run-1'),
     converged: false,
     iterations: 30,
@@ -377,8 +378,8 @@ describe('<ConvergenceErrorPanel /> adjusted retries', () => {
     expect(details).toHaveTextContent(/Inspect bus voltages and adjust the case/);
   });
 
-  it('works from a server that reports no settings, taking the options form at its word', () => {
-    usePflowOptionsStore.getState().setOptions({ flatStart: true });
+  it('works from an engine that reports no settings, taking the options form at its word', () => {
+    usePflowOptionsStore.getState().setOptions({ flatStart: true, maxIterations: 25 });
     usePflowStore.setState({
       lastRun: makeNonConvergedResult({ iterations: 26, mismatch: 0.4 }),
       isRunning: false,
