@@ -25,7 +25,12 @@ from tensa.engines.veragrid import cost_pieces as pieces
 from tensa.engines.veragrid.build import quadratic_curve
 from tensa.engines.veragrid.grid import draw_at_one_per_unit, drop_empty_references
 from tensa.engines.veragrid.keymap import KeyMap
-from tensa.engines.veragrid.sequence import no_fault_current, set_machines
+from tensa.engines.veragrid.sequence import (
+    LOADS_IN_A_FAULT,
+    add_companions,
+    no_fault_current,
+    set_machines,
+)
 from tensa.engines.voltage_limits import opf_voltage_limits
 from tensa.engines.zero_sequence import POWER_FLOW_FAULT, UNFED, fed_buses
 
@@ -197,6 +202,17 @@ def _bus_generation(
     return total
 
 
+def _over(
+    shared: list[str], total: float, given: dict[str, float], wanted: dict[str, float]
+) -> list[float]:
+    """The output of each unit of a bus that gives ``total``: as ``given`` for those that are not
+    ``shared``, and the rest over the others, ``wanted`` and an equal part of what is left."""
+    fixed = {key: value for key, value in given.items() if key not in shared}
+    split = split_evenly(total - sum(fixed.values()), [wanted[key] for key in shared])
+    own = fixed | dict(zip(shared, split, strict=True))
+    return [own[key] for key in given]
+
+
 def _generator_outputs(
     keys: KeyMap,
     document: CaseDocument,
@@ -208,7 +224,8 @@ def _generator_outputs(
 ) -> tuple[dict[str, Any], dict[str, float]]:
     """Each unit's output: the bus's total over its units, by ``reactive_split``'s rule.
 
-    Away from a reference bus a unit's active power is its scheduled one. ``own_q`` is
+    A unit that holds no voltage gives what it is set to, and those that hold the voltage of its
+    bus share the rest. Away from a reference bus every active power is the scheduled one. ``own_q`` is
     VeraGrid's own reactive power of every unit, for a run that holds them to their
     limits.
     """
@@ -222,31 +239,32 @@ def _generator_outputs(
     totals = {"p": 0.0, "q": 0.0, "slack_p": 0.0, "slack_q": 0.0}
     for bus, unit_keys in at_bus.items():
         is_reference = _number(keys.generators[unit_keys[0]].bus) in reference
-        scheduled = [float(keys.generators[key].P) for key in unit_keys]
-        active = split_evenly(generation[bus].real, scheduled) if is_reference else scheduled
+        holding = [key for key in unit_keys if keys.generators[key].is_controlled]
+        shared = holding or unit_keys
+
+        scheduled = {key: float(keys.generators[key].P) for key in unit_keys}
+        active = (
+            _over(shared, generation[bus].real, scheduled, scheduled)
+            if is_reference
+            else [*scheduled.values()]
+        )
         if own_q is not None:
             reactive = [own_q[key] for key in unit_keys]
         else:
-            # A unit that holds no voltage gives what it is set to, and those that hold the
-            # voltage share the rest.
-            holding = [key for key in unit_keys if keys.generators[key].is_controlled]
-            shared = holding or unit_keys
-            fixed = {
-                key: float(keys.generators[key].Q) for key in unit_keys if key not in shared
-            }
-            split = split_evenly(
-                generation[bus].imag - sum(fixed.values()),
-                [float(records[key].q_mvar or 0.0) for key in shared],
+            reactive = _over(
+                shared,
+                generation[bus].imag,
+                {key: float(keys.generators[key].Q) for key in unit_keys},
+                {key: float(records[key].q_mvar or 0.0) for key in unit_keys},
             )
-            own = fixed | dict(zip(shared, split, strict=True))
-            reactive = [own[key] for key in unit_keys]
         for key, p, q in zip(unit_keys, active, reactive, strict=True):
             outputs[key] = {"p": p, "q": None if dc else q}
         totals["p"] += sum(active)
         totals["q"] += sum(reactive)
         if is_reference:
-            totals["slack_p"] += sum(active)
-            totals["slack_q"] += sum(reactive)
+            meeting = [key in shared for key in unit_keys]
+            totals["slack_p"] += sum(p for p, meets in zip(active, meeting, strict=True) if meets)
+            totals["slack_q"] += sum(q for q, meets in zip(reactive, meeting, strict=True) if meets)
     answer: dict[str, Any] = {}
     for key, unit in keys.generators.items():
         output = outputs.get(key, {"p": 0.0, "q": None if dc else 0.0})
@@ -764,6 +782,7 @@ def fault_driver(
     )
 
     set_machines(document, keys, None, float(grid.Sbase))
+    add_companions(grid, [keys.buses[key] for key in buses if keys.buses[key].active])
     options = newton_options()
     solved = vg.power_flow(grid, options)
     if not solved.converged:
@@ -826,10 +845,10 @@ def run_short_circuit(
     fed = fed_buses(document)
     numbers = {bus.key: bus.number for bus in document.buses}
     live = [key for key in selected if numbers[key] in fed]
-    results = solve_faults(
+    driver = fault_driver(
         grid, keys, document, live, r_fault_pu=r_fault_pu, x_fault_pu=x_fault_pu
     )
-    if results is None:
+    if driver is None:
         return {
             "converged": False,
             "fault_type": "three_phase",
@@ -840,7 +859,7 @@ def run_short_circuit(
             "message": "the power flow before the fault did not converge, so there is no "
             "fault current",
         }
-    currents = np.abs(np.asarray(results.ICurrent))
+    currents = np.abs(np.asarray(driver.results.ICurrent))
     position = {id(bus): i for i, bus in enumerate(grid.buses)}
     answers: list[dict[str, Any]] = []
     for key in selected:
@@ -865,6 +884,7 @@ def run_short_circuit(
         "buses": answers,
         "notes": [
             POWER_FLOW_FAULT,
+            LOADS_IN_A_FAULT,
             *no_fault_current(document),
             *([] if len(live) == len(selected) else [UNFED]),
         ],

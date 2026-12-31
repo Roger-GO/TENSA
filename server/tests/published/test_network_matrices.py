@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from tests.published._bench import CASES, Bench
-from tests.published._net import GS, RATE, SHIFT, Net
+from tests.published._net import RATE, SHIFT, Net
 from tests.published._run import column, outcomes
 
 pytestmark = pytest.mark.integration
@@ -187,8 +187,6 @@ def test_every_outage_is_the_power_flow_without_the_branch(
         study = outcome["document"]["tables"]["study"]
         rows = {row["key"]: row for row in study["tables"]["outages"]}
         net = Net(CASES / file)
-        if dc and any("leaves out" in note and "the shunts draw" in note for note in outcome["notes"]):
-            net.bus[:, GS] = 0.0
         loading, volts, over = {}, {}, {}
         for m, key in enumerate(keys):
             if not whole.on[m]:

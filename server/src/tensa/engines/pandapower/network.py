@@ -63,6 +63,8 @@ class GeneratorRow:
     q_mvar: float
     is_ref: bool
     in_service: bool
+    #: Whether it holds a voltage; any other gives the power it is set to.
+    holds: bool = True
 
 
 @dataclass
@@ -351,6 +353,7 @@ def _add_generator(
         q_mvar=q_mvar,
         is_ref=is_ref,
         in_service=generator.in_service,
+        holds=volts is not None,
     )
     built.generators.append(row)
 

@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 
 from tests.published._bench import CASES, Bench
-from tests.published._net import GS, PMAX, RATIO, SHIFT, Net, R
+from tests.published._net import PMAX, RATIO, SHIFT, Net, R
 from tests.published._opf import Dispatch, ac_opf, costs, dc_opf
 from tests.published._run import EXAMPLES, andes_case, column, outcomes
 
@@ -212,8 +212,6 @@ def test_the_dc_dispatch_with_a_phase_shifter(bench: Bench) -> None:
         net = Net(CASES / "shifter7.m")
         opf = outcome["document"]["tables"]["opf"]
         if engine == "veragrid":
-            assert any("leaves out the 1.5 MW the shunts draw" in note for note in outcome["notes"])
-            net.bus[:, GS] = 0.0
             least = dc_opf(net).cost
             assert opf["objective_usd_h"] >= least - 1e-6
             bench.check("opf", engine, "cost of the DC dispatch", opf["objective_usd_h"], least,

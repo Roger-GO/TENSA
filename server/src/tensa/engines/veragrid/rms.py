@@ -27,7 +27,7 @@ from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.series_names import build_name
 from tensa.engines.veragrid.keymap import KeyMap
-from tensa.engines.veragrid.rms_solver import prepared
+from tensa.engines.veragrid.rms_solver import prepared, shared_parts
 from tensa.engines.veragrid.rotor import rotor_of
 from tensa.engines.veragrid.static import case_angles, newton_options
 from tensa.engines.zero_sequence import named
@@ -240,7 +240,8 @@ def run_eig(grid: Any, keys: KeyMap, *, load_model: str) -> dict[str, Any]:
             sss_options=RmsSmallSignalStabilityOptions(),
             pf_results=pf_results,
         )
-        driver.run()
+        with shared_parts():
+            driver.run()
     except Exception as exc:  # noqa: BLE001 - VeraGrid reports model errors in its logger
         errors = _logger_errors(driver) if driver is not None else []
         reason = "; ".join(errors) if errors else str(exc)
@@ -942,7 +943,8 @@ def run_tds(
         watcher = threading.Thread(target=watch_abort, name="veragrid-rms-abort", daemon=True)
         watcher.start()
     try:
-        driver.run()
+        with shared_parts():
+            driver.run()
     finally:
         stop_watcher.set()
         if watcher is not None:

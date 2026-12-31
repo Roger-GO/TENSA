@@ -33,7 +33,9 @@ solved again here with whole corrections, and its voltages are looked at as thos
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import numpy as np
@@ -52,13 +54,80 @@ _WHOLE_PU = 0.5
 """With every bus above this the network is taken to be whole."""
 
 
+def _parts(expression: Any) -> list[Any]:
+    """The expressions an expression is made of directly."""
+    names = ("left", "right", "operand", "arg", "arg1", "arg2")
+    parts = (getattr(expression, name, None) for name in names)
+    return [part for part in parts if part is not None and not isinstance(part, str)]
+
+
 def _nodes(expression: Any) -> Iterator[Any]:
-    """An expression and every one inside it."""
-    yield expression
-    for name in ("left", "right", "operand", "arg", "arg1", "arg2"):
-        part = getattr(expression, name, None)
-        if part is not None and not isinstance(part, str):
-            yield from _nodes(part)
+    """An expression and every one inside it, once each however often it is used, with the parts
+    of one before the one itself."""
+    seen: set[int] = set()
+    waiting = [(expression, False)]
+    while waiting:
+        node, open_ = waiting.pop()
+        if open_:
+            yield node
+        elif id(node) not in seen:
+            seen.add(id(node))
+            waiting.append((node, True))
+            waiting += [(part, False) for part in reversed(_parts(node))]
+
+
+@contextmanager
+def shared_parts() -> Iterator[None]:
+    """Have the limits of the states compiled by ``_with_shared_parts`` in a study."""
+    from VeraGridEngine.Simulations.Rms.numerical import state_limit_residual as rows
+
+    own = rows.ProceduralExpressionCompiler
+    rows.ProceduralExpressionCompiler = _with_shared_parts(own)
+    try:
+        yield
+    finally:
+        rows.ProceduralExpressionCompiler = own
+
+
+def _with_shared_parts(compiler: type) -> type:
+    """VeraGrid's compiler of an expression, with what the expression uses several times worked
+    out once.
+
+    VeraGrid writes a part out wherever it is used. The slope of a state behind a few selectors
+    (the exciters of 2016 have such) is then a line of over a million characters, which takes
+    an hour to compile.
+    """
+    from numba import njit, types
+    from VeraGridEngine.Utils.Symbolic.jit_compiler import compile_to_file
+    from VeraGridEngine.Utils.Symbolic.symbolic import Const, Var, expression2numba
+
+    class Compiler(compiler):  # type: ignore[misc]
+        def compile(self, expression: Any) -> Any:
+            nodes = list(_nodes(expression))
+            leaves = {node.uid: self.render(node) for node in nodes if isinstance(node, Var)}
+            uses = Counter(id(part) for node in nodes for part in _parts(node))
+            named: dict[int, str] = {}
+            lines = []
+            for node in nodes:
+                if uses[id(node)] > 1 and not isinstance(node, Var | Const):
+                    text = expression2numba(node, leaves, 0, named)
+                    named[id(node)] = f"part_{len(named)}"
+                    lines.append(f"    {named[id(node)]} = {text}\n")
+            source = (
+                "def procedural_expression(states, runtime_values, fixed_values, sample_time, "
+                "target_time):\n"
+                + "".join(lines)
+                + f"    return float({expression2numba(expression, leaves, 0, named)})"
+            )
+            if source not in self._kernel_cache:
+                vector = types.float64[::1]
+                shape = types.float64(vector, vector, vector, types.float64, types.float64)
+                self._kernel_cache[source] = njit(shape, cache=True, fastmath=False)(
+                    compile_to_file(source, "procedural_expression")
+                )
+            return self._kernel_cache[source]
+
+    return Compiler
 
 
 def stops_of(state: Any, slope: Any) -> tuple[Any, Any, Any] | None:
@@ -86,12 +155,10 @@ class _Stops:
     """VeraGrid's rows for the states on a limit, for either rule of a step."""
 
     def __init__(self, solver: Any, problem: Any) -> None:
-        from VeraGridEngine.Simulations.Rms.numerical.state_limit_residual import (
-            StateLimitResidual,
-        )
+        from VeraGridEngine.Simulations.Rms.numerical import state_limit_residual as rows
 
         self._solver = solver
-        self._rows = StateLimitResidual(problem)
+        self._rows = rows.StateLimitResidual(problem)
         self._started = False
 
     def _leave_out_what_starts_outside(self, x: Any, time: float) -> None:
@@ -237,4 +304,4 @@ def prepared(solver: Any, events: Iterable[float] = ()) -> Any:
     return solver
 
 
-__all__ = ["prepared", "stops_of"]
+__all__ = ["prepared", "shared_parts", "stops_of"]
