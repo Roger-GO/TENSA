@@ -48,7 +48,7 @@ from tensa.engines.results_doc import (
     study_document,
     tds_document,
 )
-from tensa.engines.sienna.dyr_models import lacking_devices, refusal
+from tensa.engines.sienna.dyr_models import ASKED, lacking_devices, refusal
 from tensa.engines.study_doc import Disturbance, StudyDocError, StudyDocument
 
 #: A bound for a worker that never answers. A study of a large system is let run,
@@ -653,7 +653,7 @@ def refuse_lacking_models(
         return
     lacking = lacking_devices(CaseDocument.model_validate(exchange["document"]))
     if lacking:
-        raise WorkerError("UnsupportedModelsError", refusal(lacking), extra={"unsupported": lacking})
+        raise WorkerError("UnsupportedModelsError", refusal(lacking, ASKED), extra={"unsupported": lacking})
 
 
 async def load_side_case(
