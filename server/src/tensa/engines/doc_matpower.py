@@ -27,6 +27,7 @@ from tensa.engines.case_doc import (
 from tensa.engines.doc_raw import format_defaults, on_system_base, set_points, voltage_limits
 from tensa.engines.file_numbers import numbered_for_files, numbering_notes
 from tensa.engines.keys import named
+from tensa.engines.language.holding import fixed_beside
 from tensa.engines.left_out import absent_as_zero, dynamic_kinds, left_out
 from tensa.engines.to_earth import branch_to_earth, has_more_than_charging, line_scale
 
@@ -263,16 +264,19 @@ def write_matpower_document(
         )
 
     gen_rows: list[list[float | int]] = []
-    voltages = set_points(document)
+    voltages, stated = set_points(document), fixed_beside(document)
     for generator in document.generators:
         op = generator.op
+        q_max, q_min = generator.q_max_mvar, generator.q_min_mvar
+        if generator.key in stated:
+            q_max = q_min = stated[generator.key]
         gen_rows.append(
             [
                 generator.bus,
                 generator.p_mw or 0.0,
                 generator.q_mvar or 0.0,
-                generator.q_max_mvar if generator.q_max_mvar is not None else 9999.0,
-                generator.q_min_mvar if generator.q_min_mvar is not None else -9999.0,
+                q_max if q_max is not None else 9999.0,
+                q_min if q_min is not None else -9999.0,
                 voltages.get(generator.key, 1.0),
                 generator.mbase_mva if generator.mbase_mva is not None else base_mva,
                 int(generator.in_service),
@@ -352,6 +356,12 @@ def write_matpower_document(
         )
     notes.append(MATPOWER_HOLDS_NO["ids"])
     notes += _named_losses(document, base_mva)
+    if stated:
+        notes.append(
+            f"These units hold no voltage and another on their bus does: {named(list(stated))}. A "
+            "MATPOWER file says so by two reactive limits at the set value, so it does not have the "
+            "limits of the case."
+        )
     if document.events:
         notes.append(MATPOWER_HOLDS_NO["events"])
     if document.series is not None:

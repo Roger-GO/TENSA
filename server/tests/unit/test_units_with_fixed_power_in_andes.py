@@ -28,9 +28,7 @@ def _set_points(document: CaseDocument) -> list[float]:
 
 def test_it_is_no_reference_at_the_bus_of_one() -> None:
     document = whole_system(0)
-    (free,) = [
-        unit.key for unit in document.generators if unit.bus == 10 and unit.v_set_pu is None
-    ]
+    (free,) = [unit.key for unit in document.generators if unit.bus == 10 and unit.v_set_pu is None]
     handles = open_case(document).handles
     assert handles[free][0] == "PV"
     assert handles["gen:10-1"][0] == "Slack"
@@ -91,3 +89,27 @@ def test_a_file_of_andes_gives_back_what_the_case_says(form: str, tmp_path: Path
     after = read_case_file(path).held.document
     assert [bus.type for bus in after.buses] == [bus.type for bus in before.buses]
     assert _set_points(after) == pytest.approx(_set_points(before))
+
+
+@pytest.mark.parametrize("form", ["raw", "m"])
+def test_a_file_with_it_at_the_bus_of_a_reference_makes_it_no_reference(
+    form: str, tmp_path: Path
+) -> None:
+    """ANDES reads every unit of that bus as a Slack, which would hold its angle through a run."""
+    from tensa.core.wrapper import Wrapper
+    from tensa.engines.open_file import read_case_file
+
+    document = whole_system(0)
+    path = tmp_path / f"out.{form}"
+    wrapper = Wrapper(workspace=tmp_path)
+    wrapper.load_document(document)
+    wrapper.save_case(form, str(path))  # type: ignore[arg-type]
+    read = read_case_file(path)
+    (free,) = [u.key for u in read.held.document.generators if u.bus == 10 and u.v_set_pu is None]
+    assert read.held.handles[free][0] == "PV"
+    assert read.book.entry_of(free).model == "PV"  # type: ignore[union-attr]
+    again = Wrapper(workspace=tmp_path)
+    again.load_case(path)
+    given = {unit.bus: unit.q_mvar for unit in document.generators if unit.key == "gen:10-WIND1"}
+    found = again.run_pflow().generator_outputs[str(read.held.handles[free][1])]
+    assert found.q == pytest.approx(given[10])
