@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Hashable, Sequence
 from pathlib import Path
 
 from tensa.engines.angle_limits import branches_of
@@ -26,14 +26,18 @@ from tensa.engines.case_doc import (
 )
 from tensa.engines.doc_raw import format_defaults, on_system_base, set_points, voltage_limits
 from tensa.engines.file_numbers import numbered_for_files, numbering_notes
-from tensa.engines.keys import named
+from tensa.engines.keys import in_order, named
 from tensa.engines.language.holding import fixed_beside
 from tensa.engines.left_out import absent_as_zero, dynamic_kinds, left_out
 from tensa.engines.to_earth import branch_to_earth, has_more_than_charging, line_scale
 
 #: What a MATPOWER case has no place for, by the part of the case.
 MATPOWER_HOLDS_NO = {
-    "ids": "MATPOWER has no circuit ids or device ids; rows retain the document order.",
+    "ids": (
+        "MATPOWER has no circuit ids or device ids. Its rows are in the order of the case, with "
+        "parallel branches and the units of one bus in the order of their ids, which a reader "
+        "numbers 1, 2 and so on."
+    ),
     "dynamics": "A MATPOWER case holds no dynamic models; the dynamics are not written.",
     "events": "A MATPOWER case holds no time-domain events; the case events are not written.",
     "series": "A MATPOWER case holds no time series profiles; the series are not written.",
@@ -98,6 +102,18 @@ def _transformer_values(
     ratio = (1.0 if transformer.tap is None else transformer.tap) * vn_from / bus_from * bus_to / vn_to
     charging = (transformer.b_pu or 0.0) / scale
     return ((transformer.r_pu or 0.0) * scale, transformer.x_pu * scale, charging, ratio)
+
+
+def _by_id[T](records: Sequence[T], place: Callable[[T], Hashable], own: Callable[[T], str]) -> list[T]:
+    """``records`` with those of one place in the order of their ids, on the rows these had."""
+    rows: dict[Hashable, list[int]] = {}
+    for row, record in enumerate(records):
+        rows.setdefault(place(record), []).append(row)
+    ordered = list(records)
+    for at in rows.values():
+        for row, record in zip(at, sorted((records[row] for row in at), key=lambda r: in_order(own(r))), strict=True):
+            ordered[row] = record
+    return ordered
 
 
 def _names(document: CaseDocument) -> list[str]:
@@ -265,7 +281,8 @@ def write_matpower_document(
 
     gen_rows: list[list[float | int]] = []
     voltages, stated = set_points(document), fixed_beside(document)
-    for generator in document.generators:
+    generators = _by_id(document.generators, lambda unit: unit.bus, lambda unit: unit.id)
+    for generator in generators:
         op = generator.op
         q_max, q_min = generator.q_max_mvar, generator.q_min_mvar
         if generator.key in stated:
@@ -287,40 +304,42 @@ def write_matpower_document(
                 *([0.0] * 4),
             ]
         )
-    branch_rows: list[list[float | int]] = []
+    rows_of: dict[str, list[float | int]] = {}
     for line in document.lines:
         if line.x_pu is None:
             raise CaseDocumentError(f"line {line.key} has no reactance")
-        branch_rows.append(
-            [
-                line.from_bus,
-                line.to_bus,
-                line.r_pu or 0.0,
-                line.x_pu,
-                line.b_pu or 0.0,
-                *_ratings(line),
-                0.0,
-                0.0,
-                int(line.in_service),
-                *_angle_limits(line),
-            ]
-        )
+        rows_of[line.key] = [
+            line.from_bus,
+            line.to_bus,
+            line.r_pu or 0.0,
+            line.x_pu,
+            line.b_pu or 0.0,
+            *_ratings(line),
+            0.0,
+            0.0,
+            int(line.in_service),
+            *_angle_limits(line),
+        ]
     for transformer in document.transformers:
         resistance, reactance, charging, ratio = _transformer_values(transformer, buses, base_mva)
-        branch_rows.append(
-            [
-                transformer.from_bus,
-                transformer.to_bus,
-                resistance,
-                reactance,
-                charging,
-                *_ratings(transformer),
-                ratio,
-                transformer.shift_deg or 0.0,
-                int(transformer.in_service),
-                *_angle_limits(transformer),
-            ]
-        )
+        rows_of[transformer.key] = [
+            transformer.from_bus,
+            transformer.to_bus,
+            resistance,
+            reactance,
+            charging,
+            *_ratings(transformer),
+            ratio,
+            transformer.shift_deg or 0.0,
+            int(transformer.in_service),
+            *_angle_limits(transformer),
+        ]
+    every: list[LineRecord | TransformerRecord] = [*document.lines, *document.transformers]
+    branches = _by_id(
+        every,
+        lambda branch: frozenset((branch.from_bus, branch.to_bus)),
+        lambda branch: branch.ckt,
+    )
 
     output = [
         f"function mpc = {_identifier(name or path.stem)}",
@@ -328,7 +347,7 @@ def write_matpower_document(
         f"mpc.baseMVA = {_number(base_mva)};",
         *_matrix("bus", bus_rows),
         *_matrix("gen", gen_rows),
-        *_matrix("branch", branch_rows),
+        *_matrix("branch", [rows_of[branch.key] for branch in branches]),
         *_names(document),
     ]
     active = [generator for generator in document.generators if generator.in_service]
@@ -336,7 +355,7 @@ def write_matpower_document(
         output.extend(
             _matrix(
                 "gencost",
-                gencost_rows([g.op.cost if g.op is not None else None for g in document.generators]),
+                gencost_rows([g.op.cost if g.op is not None else None for g in generators]),
             )
         )
     elif active:
