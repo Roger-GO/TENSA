@@ -245,7 +245,7 @@ async def test_get_disturbances_empty_on_fresh_session(
         f"/api/sessions/{sid}/disturbances",
     )
     assert resp.status_code == 200, resp.text
-    assert resp.json() == {"disturbances": []}
+    assert resp.json() == {"disturbances": [], "neutral": []}
 
 
 @pytest.mark.integration
