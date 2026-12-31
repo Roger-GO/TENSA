@@ -168,3 +168,10 @@ def test_too_large_maps_to_422_with_no_recovery() -> None:
     assert http.status_code == 422
     assert isinstance(http.detail, dict)
     assert http.detail["recovery"] is None
+
+
+@pytest.mark.unit
+def test_a_line_of_no_impedance_has_the_admittance_the_power_flow_gives_it() -> None:
+    """ANDES takes a reactance of zero as 1e-8 pu, and its equations add 1e-8 to r and to x."""
+    got = _matrix(_two_buses(r=0.0, x=0.0, b=0.0).bus_admittance_matrix())
+    assert got["10", "20"] == pytest.approx(-1 / complex(1e-8, 2e-8), rel=1e-9)

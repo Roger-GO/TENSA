@@ -25,7 +25,14 @@ a multiplier of zero, which rounding leaves near the square root of the machine 
 mode this fast would decay in a tenth of a nanosecond, where a circuit of lumped elements
 means nothing."""
 _ZERO = 1e-6
-"""An eigenvalue below this, in 1/s, is the rounding of a zero one at this step."""
+"""An eigenvalue below this, in 1/s, is the rounding of a zero one at this step, and so is
+the imaginary part of one: two equal modes come out as a pair that hardly turns."""
+
+
+def _settled(value: complex) -> complex:
+    """``value`` without the rounding that reads as a mode, or as a swing, that is not there."""
+    value = _settle_zero(value, _ZERO)
+    return complex(value.real, 0.0) if abs(value.imag) < _ZERO else value
 
 
 def run(state: Any, options: dict[str, Any]) -> Answer:
@@ -71,7 +78,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
 
     multipliers = np.asarray(driver.results.multipliers, dtype=complex)
     kept = multipliers[np.abs(multipliers) > _NO_MODE]
-    values = [_settle_zero(complex(v), _ZERO) for v in (1.0 - 1.0 / kept) / _STEP]
+    values = [_settled(complex(v)) for v in (1.0 - 1.0 / kept) / _STEP]
     values.sort(key=lambda value: (-round(value.real, 6), abs(value.imag), -value.imag))
     modes = [
         {

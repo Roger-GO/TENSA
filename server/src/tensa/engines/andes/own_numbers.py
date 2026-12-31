@@ -13,7 +13,8 @@ so a table or a file has the numbers of the case.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import numpy as np
@@ -42,4 +43,20 @@ def take_out(ss: Any) -> None:
         ss.PQ.params[own].v[ss.PQ.idx2uid(idx)] = _NEVER[own]
 
 
-__all__ = ["ADDED", "note_loads", "take_out"]
+@contextmanager
+def impedances_of_the_equations(ss: Any) -> Iterator[None]:
+    """Let ``ss`` hold the impedances its power flow solves with, for as long as this lasts.
+
+    ``System.build_ybus()`` divides by ``r`` and ``x`` as they are held and adds nothing, so it
+    would read what ``take_out`` took off, and a line of no impedance would have no admittance."""
+    line = ss.Line
+    held = line.r.v, line.x.v
+    if line.n:
+        line.r.v, line.x.v = (np.array(values, dtype=float) + ADDED for values in held)
+    try:
+        yield
+    finally:
+        line.r.v, line.x.v = held
+
+
+__all__ = ["ADDED", "impedances_of_the_equations", "note_loads", "take_out"]

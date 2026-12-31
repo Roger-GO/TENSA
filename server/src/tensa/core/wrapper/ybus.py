@@ -7,6 +7,7 @@ from tensa.core.open_lines import ends_out_of_service_count
 from tensa.core.wrapper.base import WrapperBase
 from tensa.core.wrapper.results import YbusEntry, YbusResult
 from tensa.core.wrapper.topology import _system_base_mva
+from tensa.engines.andes.own_numbers import impedances_of_the_equations
 
 # The most nonzero entries one answer carries. A network has a few nonzeros per
 # bus (its diagonal and one pair per branch), so this is a case of over a hundred
@@ -43,7 +44,7 @@ class YbusMixin(WrapperBase):
         for model in ss.models.values():
             if model.n and hasattr(model, "beff"):
                 _ = model.beff.v
-        with ends_out_of_service_count(ss):
+        with impedances_of_the_equations(ss), ends_out_of_service_count(ss):
             ybus = ss.build_ybus()
         triplets = [
             (int(row), int(col), complex(value))
