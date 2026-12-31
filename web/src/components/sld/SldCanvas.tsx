@@ -526,6 +526,31 @@ function SldCanvasInner({
   // click). The hook only resolves inside a `<ReactFlowProvider />`,
   // which `SldCanvas` mounts above this component.
   const rf = useReactFlow();
+  // The last fit: until when the view moves for it, whether it was moved since, by the
+  // user or to an element, how large the pane was and how far down the legends came then.
+  const fitRef = useRef<{
+    until: number;
+    moved: boolean;
+    legend: number;
+    pane: { width: number; height: number };
+  } | null>(null);
+  // Every way the page takes the view somewhere but a fit. A pick also changes the line
+  // above the diagram, and with it the height of the pane: said here and not read off
+  // the moves, the view is not fitted again under a pointer that is on its way.
+  const goTo = useCallback<typeof rf.setCenter>(
+    (...where) => {
+      if (fitRef.current !== null) fitRef.current.moved = true;
+      return rf.setCenter(...where);
+    },
+    [rf],
+  );
+  const zoomTo = useCallback<typeof rf.zoomTo>(
+    (...level) => {
+      if (fitRef.current !== null) fitRef.current.moved = true;
+      return rf.zoomTo(...level);
+    },
+    [rf],
+  );
   // ⌘/ (Cmd-/) opens the search popover. `enableOnFormTags` so the
   // binding still fires when the inspector's filter input or the
   // canvas-toolbar buttons have focus — same escape hatch the global
@@ -2074,7 +2099,7 @@ function SldCanvasInner({
           pane,
         )
       ) {
-        void rf.setCenter(at.x + width / 2, at.y + height / 2, {
+        void goTo(at.x + width / 2, at.y + height / 2, {
           zoom: rf.getZoom(),
           duration: 250,
         });
@@ -2087,6 +2112,7 @@ function SldCanvasInner({
       setDragOverrides({ ...useCaseStore.getState().dragOverrides, ...moves });
     }
   }, [
+    goTo,
     nodes,
     baseGraph,
     dragging,
@@ -2585,7 +2611,7 @@ function SldCanvasInner({
     if (!node && !line) return;
     const currentZoom = rf.getZoom();
     const centre = node ? centreOf(node, sizes.get(node.id)) : routeMidpoint(line!.points);
-    rf.setCenter(centre.x, centre.y, {
+    goTo(centre.x, centre.y, {
       zoom: useSldStore.getState().selectedOnDiagram ? currentZoom : locateZoom(currentZoom),
       duration: 250,
     });
@@ -2990,7 +3016,7 @@ function SldCanvasInner({
         const corners = [position, { x: position.x + width, y: position.y + height }];
         const onScreen = corners.map((corner) => rf.flowToScreenPosition(corner));
         if (pane !== undefined && !withinPane(onScreen, pane)) {
-          void rf.setCenter(position.x + width / 2, position.y + height / 2, {
+          void goTo(position.x + width / 2, position.y + height / 2, {
             zoom: rf.getZoom(),
             duration: 250,
           });
@@ -2998,7 +3024,7 @@ function SldCanvasInner({
       }
       return draft;
     },
-    [caseKey, rf, schema, topology, connectDraft],
+    [caseKey, rf, goTo, schema, topology, connectDraft],
   );
   /**
    * The bus under the pointer of `e`, within the reach a drop is aimed with:
@@ -3109,14 +3135,6 @@ function SldCanvasInner({
   // A fit shows the whole diagram clear of the minimap, the zoom controls and the
   // legends (`fitPadding`), from the Fit View button of those controls as well.
   const legendsRef = useRef<HTMLDivElement | null>(null);
-  // The last fit: until when the view moves for it, whether it was moved since, by the
-  // user or to an element, how large the pane was and how far down the legends came then.
-  const fitRef = useRef<{
-    until: number;
-    moved: boolean;
-    legend: number;
-    pane: { width: number; height: number };
-  } | null>(null);
   const onViewMoved = useCallback((event: unknown) => {
     const fit = fitRef.current;
     if (fit !== null && (event !== null || Date.now() > fit.until)) fit.moved = true;
@@ -3248,9 +3266,9 @@ function SldCanvasInner({
     if (way === 'fit') fitWithin(250);
     else if (way === 'centre') {
       const at = middles[0]!;
-      void rf.setCenter(at.x, at.y, { zoom: locateZoom(zoom), duration: 250 });
+      void goTo(at.x, at.y, { zoom: locateZoom(zoom), duration: 250 });
     }
-  }, [nodes, edges, sizes, dragging, fitWithin, rf]);
+  }, [nodes, edges, sizes, dragging, fitWithin, rf, goTo]);
 
   // In a short pane what floats over the top left corner (the draw buttons,
   // the legends) would reach down onto the zoom controls of the bottom left
@@ -3297,13 +3315,13 @@ function SldCanvasInner({
           };
         }),
       );
-      if (to === null) void rf.zoomTo(FULL_ZOOM, { duration: 250 });
-      else void rf.setCenter(to.x, to.y, { zoom: FULL_ZOOM, duration: 250 });
+      if (to === null) void zoomTo(FULL_ZOOM, { duration: 250 });
+      else void goTo(to.x, to.y, { zoom: FULL_ZOOM, duration: 250 });
       return;
     }
     const centre = centreOf(node, sizes.get(node.id));
-    void rf.setCenter(centre.x, centre.y, { zoom: FULL_ZOOM, duration: 250 });
-  }, [rf, sizes, drawnNodeIdOf]);
+    void goTo(centre.x, centre.y, { zoom: FULL_ZOOM, duration: 250 });
+  }, [goTo, zoomTo, sizes, drawnNodeIdOf]);
 
   // Forget where things were put: the drags of this visit (``dragOverrides``),
   // the control chains drawn out in it, and the layout saved beside the case.
@@ -3698,9 +3716,9 @@ function SldCanvasInner({
         );
       if (shown) return;
       const middle = routeMidpoint(points);
-      void rf.setCenter(middle.x, middle.y, { zoom: locateZoom(zoom), duration: 250 });
+      void goTo(middle.x, middle.y, { zoom: locateZoom(zoom), duration: 250 });
     },
-    [locked, tidying, rf],
+    [locked, tidying, rf, goTo],
   );
   // The same line given back to the automatic routing, as Reset route on its bar does.
   const resetRouteOf = useCallback(
@@ -4163,7 +4181,7 @@ function SldCanvasInner({
         setSelectedElement({ kind: 'line', idx: String(idx) });
         useSldStore.getState().clearSelectedNodeId();
         const middle = routeMidpoint(route.points);
-        void rf.setCenter(middle.x, middle.y, { zoom, duration: 250 });
+        void goTo(middle.x, middle.y, { zoom, duration: 250 });
         return;
       }
       const node = nodesRef.current.find((n) => n.id === row.id);
@@ -4171,9 +4189,9 @@ function SldCanvasInner({
       setRouteEditId(null);
       selectNode(node);
       const centre = centreOf(node, sizes.get(node.id));
-      void rf.setCenter(centre.x, centre.y, { zoom, duration: 250 });
+      void goTo(centre.x, centre.y, { zoom, duration: 250 });
     },
-    [rf, selectNode, setSelectedElement, sizes, locked, tidying],
+    [rf, goTo, selectNode, setSelectedElement, sizes, locked, tidying],
   );
   // The choices are settings of the diagram and are kept like the connector
   // style: in the store for this visit, in the layout every save sends, and

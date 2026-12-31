@@ -94,7 +94,7 @@ import { useCaseStore } from '@/store/case';
 import { useLayoutStore } from '@/store/layout';
 import { usePflowStore } from '@/store/pflow';
 import { useSessionStore } from '@/store/session';
-import { useSldStore } from '@/store/sld';
+import { __requestSldCommand, useSldStore } from '@/store/sld';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
 import type { PflowResult, SidecarLayout, TopologyEntry, TopologySummary } from '@/api/types';
 
@@ -513,10 +513,21 @@ describe('a diagram that opens too small to read under the bottom drawer', () =>
       await resize(0, 0);
       await resize(1500, 600);
       expect(fitViewSpy).toHaveBeenCalledTimes(2);
+      // An element that is picked right after a fit takes the view to it, and the line
+      // above the diagram has another height for it: the view stays with the element.
+      act(() => useSldStore.getState().setSelectedNodeId('load-PQ'));
+      act(() => drawn.onMove?.(null));
+      await resize(1500, 598);
+      expect(fitViewSpy).toHaveBeenCalledTimes(2);
+      // Fitted again when it is asked for, and then again with the pane.
+      act(() => __requestSldCommand('fit-view'));
+      expect(fitViewSpy).toHaveBeenCalledTimes(3);
+      await resize(1500, 600);
+      expect(fitViewSpy).toHaveBeenCalledTimes(4);
       // Once the user has zoomed or panned, the view is theirs.
       act(() => drawn.onMove?.(new MouseEvent('mousemove')));
       await resize(900, 500);
-      expect(fitViewSpy).toHaveBeenCalledTimes(2);
+      expect(fitViewSpy).toHaveBeenCalledTimes(4);
     } finally {
       vi.unstubAllGlobals();
     }
