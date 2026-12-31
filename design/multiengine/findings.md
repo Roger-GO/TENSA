@@ -143,6 +143,10 @@ Size: S is a day or less, M a few days, L a week or more.
 | E135 | A battery the case has (`ESD1`) is not among the storage the storage dispatch and the multi-stage dispatch offer; a battery at each bus, sized from the load, is. | Dispatch with storage, multi-stage dispatch | To decide: the generator that carries the battery is in the dispatch already, so the row has to take its place there. |
 | E136 | A unit whose machine is not a GENROU or a GENCLS (a GENSAL, a GENROE) was asked for a subtransient reactance the machine already gives. | Short circuit, protection, EMT, three-phase | Done: a unit takes the reactance of its machine, whatever its kind. |
 | E137 | The list of common kinds has no salient-pole machine and no hydro governor, so a hydro plant means the list of all 160 kinds. | Add element | Put GENSAL and HYGOV among the common kinds. |
+| E138 | A file format that needs a number for every unit wrote 0 for the unit that meets the balance, so on opening it again two units of a plant shared the balance and the modes changed. | Export to PSS/E, MATPOWER, pandapower, VeraGrid | Done: the file has what the unit gives in the power flow, and the export says so. |
+| E139 | An exciter at its usual values was refused by VeraGrid, because its default was a text in the list of kinds. | Dynamics in VeraGrid | Done: the default of a number is a number. |
+| E140 | Two engines can give short-circuit currents 20 % apart, since one follows IEC 60909 and one puts the fault on the power flow. The page says it in the notes under the table. | Short circuit, protection | Say it in one line above the comparison, and offer the same method in both where an engine has it. |
+| E141 | A required choice that has one sensible answer is left empty: the faulted bus of a protection run, the buses to keep, the first element out. | Protection, equivalent, cascade | Offer the element picked on the diagram. |
 
 ## Faster
 
