@@ -101,6 +101,9 @@ Size: S is a day or less, M a few days, L a week or more.
 | E93 | The button "Run optimal power flow with another aim" is wider than the right panel at 1280 px. | Analysis panel | Let the text wrap, or write "Run". | S |
 | E94 | What an engine lacks stands twice, in the form and in red over the results, a paragraph each time; the engine is ticked although its need is known. | Any analysis with several engines | First sentence and "More"; leave the engine out until its need is met, and say so. | S |
 | E95 | Ten values typed in took a system built by hand from 39 to 47 ready analyses: costs, areas and one reactance. Each was asked for in the analysis where it was missing. | Filling what is missing | One list of everything the case could still be given, with how many analyses each value opens. | M |
+| E96 | A dispatch or an optimal power flow of one period that has no solution says only that. A commitment of the same system now says how much load is missing, where and when. | Dispatch, optimal power flow | Solve it again with load that may go unserved, and say how much, at which bus and past which limit. | M |
+| E97 | The elements an analysis offers for an option list those out of service with the others, and the run then refuses them. | Load that steps, branch to trip, bus to fault | List what is in service first, and mark the rest. | S |
+| E98 | A short circuit in pandapower and in VeraGrid differs by 10 to 15 % on every system, because one follows IEC 60909 with its voltage factor and the other starts from the solved voltages. Both say so in a note of several lines. | Unbalanced fault, short circuit, protection | One line beside the comparison: "two methods, a difference of about 10 % is expected". | S |
 
 ## Faster
 

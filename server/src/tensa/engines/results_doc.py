@@ -667,7 +667,10 @@ def opf_document(
     payload.pop("notes", None)
     payload.pop("versions", None)
     if not bool(payload.pop("converged", True)):
-        raise ResultsDocError("the optimal power flow did not converge; it has no results table")
+        raise ResultsDocError(
+            "the optimal power flow found no solution: nothing meets the load within the limits of "
+            "the units, the branches and the voltages, or the solver stopped before it got there"
+        )
     try:
         table = OpfTable.model_validate(payload)
     except ValidationError as exc:

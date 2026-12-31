@@ -848,11 +848,12 @@ end
         @test abs(Float64(answer[:objective]) - 1795.0) <= 1e-6 * 1795.0
     end
 
-    @testset "uc: a failed commitment leaves no build folder" begin
-        # A must run in every hour, which hour 1's 40 MW cannot hold.
+    @testset "uc: a commitment that is made a second time leaves no build folder" begin
+        # A must run in every hour, which hour 1's 40 MW cannot hold: 10 MW go over.
         s = load_session(uc_case(dir))
         scratch_before = Set(readdir(s.scratch))
-        @test_throws ErrorException uc_run(s; overrides_json = "{\"generator-1-1\": {\"must_run\": true}}")
+        answer = uc_run(s; overrides_json = "{\"generator-1-1\": {\"must_run\": true}}")
+        @test !isempty(answer[:slacks])
         @test Set(readdir(s.scratch)) == scratch_before
         uc_run(s)
         @test Set(readdir(s.scratch)) == scratch_before
@@ -973,26 +974,24 @@ end
         @test abs(Float64(answer[:cost][:startup]) - 500.0) <= 1e-6 * 500.0
     end
 
-    @testset "uc: a must-run override that cannot be met is an error" begin
-        # A must run in every period, but hour 1's load is 40 MW and A's
-        # minimum is 50: infeasible.
-        path = uc_case(dir)
-        s = load_session(path)
-        err = try
-            TensaSiennaOps.uc_json(
-                s;
-                network_model = "copper_plate",
-                horizon_h = 4,
-                resolution_min = 60,
-                series_json = "[0.4, 1.2, 1.5, 0.4]",
-                overrides_json = "{\"generator-1-1\": {\"must_run\": true}}",
-            )
-            nothing
-        catch e
-            e
+    @testset "uc: a load the units cannot meet is said, with the bus and the period" begin
+        # A must run in every period, but hour 1's load is 40 MW and A's minimum is 50; the last
+        # hour asks for ten times what both units give.
+        s = load_session(uc_case(dir))
+        function slacks(series, overrides)
+            answer = JSON3.read(TensaSiennaOps.uc_json(
+                s; network_model = "dc", horizon_h = 4, resolution_min = 60,
+                series_json = series, overrides_json = overrides,
+            ))
+            return [(String(r[:variable]), r[:bus], String(r[:time]), Float64(r[:value])) for r in answer[:slacks]]
         end
-        @test err isa ErrorException
-        @test occursin("unit commitment did not solve: nothing the units can give", sprint(showerror, err))
+        @test isempty(slacks("[0.4, 1.2, 1.5, 0.4]", "{}"))
+        down = slacks("[0.4, 1.2, 1.5, 0.4]", "{\"generator-1-1\": {\"must_run\": true}}")
+        @test all(r -> occursin("SlackDown", r[1]) && r[2] isa Integer, down)
+        @test sum(r[4] for r in down if r[3] == "2026-01-01T00:00:00") ≈ 10.0 atol = 1e-6
+        up = slacks("[0.4, 1.2, 1.5, 20.0]", "{}")
+        @test all(r -> occursin("SlackUp", r[1]) && r[3] == "2026-01-01T03:00:00", up)
+        @test sum(r[4] for r in up) > 1000.0
     end
 
     @testset "uc: a minimum up time keeps A off" begin
@@ -1209,21 +1208,16 @@ end
         @test Set(readdir(s.scratch)) == scratch_before
     end
 
-    @testset "sim: a day that cannot be met leaves no store" begin
-        # Five times the load (500 MW) against 400 MW of generation: the
-        # day-ahead stage cannot solve, and the store's folder goes with it.
+    @testset "sim: a day that cannot be met says so and leaves no store" begin
+        # Five times the load (500 MW) against 400 MW of generation, so 100 MW are not
+        # served. Both stores, of the first try and of the second, go.
         path = uc_case(dir)
         s = load_session(path)
         scratch_before = Set(readdir(s.scratch))
-        err = try
-            TensaSiennaOps.sim_json(
-                s; load_profile = fill(5.0, 96), network_model = "copper_plate",
-            )
-            nothing
-        catch e
-            e
-        end
-        @test err isa ErrorException
+        answer = JSON3.read(TensaSiennaOps.sim_json(
+            s; load_profile = fill(5.0, 96), network_model = "copper_plate",
+        ))
+        @test !isempty(answer[:slacks])
         @test Set(readdir(s.scratch)) == scratch_before
     end
 

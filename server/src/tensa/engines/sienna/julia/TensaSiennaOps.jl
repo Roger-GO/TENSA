@@ -687,6 +687,11 @@ end
 _has_no_solution(model) = PSI.JuMP.termination_status(PSI.get_jump_model(model)) in
     (PSI.JuMP.INFEASIBLE, PSI.JuMP.LOCALLY_INFEASIBLE, PSI.JuMP.INFEASIBLE_OR_UNBOUNDED)
 
+# The number of the bus a slack of the balance stands at, by which PowerSimulations names it.
+# `nothing` for the balance of a whole network, which it names by the reference bus.
+_bus_number(variable::AbstractString, element::AbstractString) =
+    endswith(variable, "__ACBus") ? tryparse(Int, element) : nothing
+
 # Why the solver of a model that was built gave no answer.
 function _why_unsolved(model, status)::String
     _has_no_solution(model) ||
@@ -1269,10 +1274,15 @@ function _uc_json(
     apply_series!(sys, JSON3.write(payload))
 
     logger = TS._NoteLogger()
-    res = Logging.with_logger(logger) do
+    # A load the units cannot meet, or cannot go down to, leaves the problem without a solution.
+    # It is then solved with slack variables in the balance, at a price above any unit's, so that
+    # the answer says how much is missing, where and when.
+    function commit(short::Bool)
         # The keyword is `network`: the template takes any keyword and keeps
         # the copper plate for one it does not know, so the model is checked.
-        template = PSI.template_unit_commitment(; network = PSI.NetworkModel(network))
+        template = PSI.template_unit_commitment(;
+            network = PSI.NetworkModel(network; use_slacks = short),
+        )
         # The template's ThermalBasicUnitCommitment has no minimum up and down
         # times; ThermalStandardUnitCommitment holds a generator's time_limits.
         PSI.set_device_model!(template, PSY.ThermalStandard, PSI.ThermalStandardUnitCommitment)
@@ -1302,16 +1312,20 @@ function _uc_json(
             check_components = CHECK_COMPONENTS,
         )
         # Spec section 12: simulation files only under the session's scratch.
-        built = PSI.build!(model; output_dir = dir)
+        out = short ? mkpath(joinpath(dir, "again")) : dir
+        built = PSI.build!(model; output_dir = out)
         built == PSI.ModelBuildStatus.BUILT || throw(
-            ErrorException("unit commitment did not build: $(_first_error(dir, built))"),
+            ErrorException("unit commitment did not build: $(_first_error(out, built))"),
         )
         solved = PSI.solve!(model)
-        solved == PSI.RunStatus.SUCCESSFULLY_FINALIZED || throw(
-            ErrorException("unit commitment did not solve: $(_why_unsolved(model, solved))"),
-        )
-        PSI.OptimizationProblemResults(model)
+        solved == PSI.RunStatus.SUCCESSFULLY_FINALIZED && return PSI.OptimizationProblemResults(model)
+        if !short && _has_no_solution(model)
+            empty!(logger.records)
+            return commit(true)
+        end
+        throw(ErrorException("unit commitment did not solve: $(_why_unsolved(model, solved))"))
     end
+    res = Logging.with_logger(() -> commit(false), logger)
     notes = [
         Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (joinpath(s.scratch, "x"),))) for
         (l, t) in logger.records
@@ -1382,6 +1396,7 @@ function _uc_json(
             push!(slacks, (
                 variable = String(variable_name),
                 element = string(row[:name]),
+                bus = _bus_number(String(variable_name), string(row[:name])),
                 time = string(row[:DateTime]),
                 value = value,
             ))
@@ -1636,10 +1651,13 @@ function _sim_json(
 
     logger = TS._NoteLogger()
     store_name = basename(out_dir)
-    results = Logging.with_logger(logger) do
+    # As in `uc_json`, a day the units cannot meet is committed again with slack variables.
+    function operate(short::Bool)
         # The keyword is `network`: the template takes any keyword and keeps
         # the copper plate for one it does not know, so the model is checked.
-        template_uc = PSI.template_unit_commitment(; network = PSI.NetworkModel(network))
+        template_uc = PSI.template_unit_commitment(;
+            network = PSI.NetworkModel(network; use_slacks = short),
+        )
         PSI.set_device_model!(template_uc, PSY.ThermalStandard, PSI.ThermalStandardUnitCommitment)
         PSI.get_network_model(template_uc) isa PSI.NetworkModel{network} || throw(
             ErrorException("unit commitment was built without the $(network_model) network model"),
@@ -1709,24 +1727,28 @@ function _sim_json(
             feedforwards = feedforwards,
             ini_cond_chronology = PSI.InterProblemChronology(),
         )
+        out = short ? mkpath(joinpath(out_dir, "again")) : out_dir
         sim = PSI.Simulation(;
             name = "tensa_sim",
             steps = 1,
             models = models,
             sequence = sequence,
             initial_time = t0,
-            simulation_folder = out_dir,
+            simulation_folder = out,
         )
         built = PSI.build!(sim)
         built == PSI.SimulationBuildStatus.BUILT || throw(
-            ErrorException("the simulation did not build: $(_first_error(out_dir, built))"),
+            ErrorException("the simulation did not build: $(_first_error(out, built))"),
         )
         executed = PSI.execute!(sim; enable_progress_bar = false)
-        executed == PSI.RunStatus.SUCCESSFULLY_FINALIZED || throw(
-            ErrorException("the simulation did not solve: $(_first_error(out_dir, executed))"),
-        )
-        PSI.SimulationResults(sim)
+        executed == PSI.RunStatus.SUCCESSFULLY_FINALIZED && return PSI.SimulationResults(sim)
+        if !short && _has_no_solution(first(PSI.get_decision_models(models)))
+            empty!(logger.records)
+            return operate(true)
+        end
+        throw(ErrorException("the simulation did not solve: $(_first_error(out, executed))"))
     end
+    results = Logging.with_logger(() -> operate(false), logger)
     notes = [
         Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (joinpath(s.scratch, "x"),))) for
         (l, t) in logger.records
@@ -1763,8 +1785,10 @@ function _sim_json(
                 value = Float64(row[:value])
                 abs(value) > 1e-6 || continue
                 push!(slacks, (
+                    stage = String(stage),
                     variable = String(variable_name),
                     element = string(row[:name]),
+                    bus = _bus_number(String(variable_name), string(row[:name])),
                     time = string(row[:DateTime]),
                     value = value,
                 ))
