@@ -46,7 +46,9 @@ def without_values(engine: str, document: CaseDocument) -> dict[str, tuple[str, 
     """The values each device ``engine`` runs has to have and the case does not give, by key.
 
     They are the numbers and the switches of a kind the catalogue has no usual value for, so an
-    engine has nothing to take in their place. A device with its constants by position has them
+    engine has nothing to take in their place. ANDES says of its own kinds which of those it asks
+    for: one it does not has a meaning where it is left out, as the drop compensation of a plant
+    control, which is then that of its line. A device with its constants by position has them
     all, and one that takes no part in a run needs none.
     """
     idle = idle_devices(document)
@@ -54,10 +56,14 @@ def without_values(engine: str, document: CaseDocument) -> dict[str, tuple[str, 
     for device in document.devices:
         if device.key in idle or device.values is not None or not is_studied(device.kind):
             continue
+        kind = kinds()[device.kind]
         absent = tuple(
             name
-            for name, item in kinds()[device.kind]["params"].items()
-            if item["type"] in ("number", "flag") and item["default"] is None and name not in device.params
+            for name, item in kind["params"].items()
+            if item["type"] in ("number", "flag")
+            and item["default"] is None
+            and name not in device.params
+            and (item.get("required") or "andes" not in kind["engines"])
         )
         if absent and has_model_of(engine, device.kind):
             found[device.key] = absent

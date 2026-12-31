@@ -233,3 +233,26 @@ def test_values_no_engine_can_assume_are_told_once_for_the_engines_that_run_the_
         one for one in needs_of(view_of(every), "eig", ("andes", "sienna", "veragrid")).missing if one.id == "model-values"
     ]
     assert told.detail.count("MODE") == 1 and told.values == 1
+
+
+def test_a_value_that_means_something_where_it_is_left_out_is_not_asked_for() -> None:
+    """The drop compensation of a plant control is that of its line where none is given."""
+    from tensa.engines.lacking import without_values
+    from tensa.engines.language import kinds
+
+    open_ones = {
+        (kind, name)
+        for kind, row in kinds().items()
+        if "andes" in row["engines"]
+        for name, item in row["params"].items()
+        if item["type"] in ("number", "flag") and item["default"] is None and not item.get("required")
+    }
+    assert ("REPCA1", "Rc") in open_ones
+    case = CaseDocument.model_validate(_with_a_plant())
+    asked = {
+        (next(one.kind for one in case.devices if one.key == key), name)
+        for engine in ("andes", "sienna", "veragrid")
+        for key, names in without_values(engine, case).items()
+        for name in names
+    }
+    assert not asked & open_ones
