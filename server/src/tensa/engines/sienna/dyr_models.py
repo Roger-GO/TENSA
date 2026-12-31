@@ -45,8 +45,8 @@ def unfinished_units(document: CaseDocument) -> list[Unfinished]:
     return unfinished_in_sienna(document, DYR_MODELS)
 
 
-def lacking_devices(document: CaseDocument) -> list[dict[str, str]]:
-    """The devices of ``document`` Sienna cannot simulate: ``model``, ``bus`` and ``id``.
+def lacking_by_key(document: CaseDocument) -> dict[str, dict[str, str]]:
+    """The devices of ``document`` Sienna cannot simulate, by key: ``model``, ``bus`` and ``id``.
 
     They are those it has no model for, and those of a unit that lacks another model beside
     them, which have the sentence on it as ``why`` (:func:`unfinished_units`). A switched shunt
@@ -54,6 +54,11 @@ def lacking_devices(document: CaseDocument) -> list[dict[str, str]]:
     """
     unfinished = {key: one.said for one in unfinished_units(document) for key, _ in one.models}
     return devices_without(document, _simulated, unfinished)
+
+
+def lacking_devices(document: CaseDocument) -> list[dict[str, str]]:
+    """What :func:`lacking_by_key` finds, without the keys."""
+    return list(lacking_by_key(document).values())
 
 
 def lacking_models(models: Iterable[str]) -> list[str]:

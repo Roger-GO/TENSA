@@ -78,8 +78,9 @@ def devices_without(
     document: CaseDocument,
     has: Callable[[str], bool],
     unfinished: Mapping[str, str] | None = None,
-) -> list[dict[str, str]]:
-    """The devices of ``document`` of a kind that ``has`` says no of: ``model``, ``bus``, ``id``.
+) -> dict[str, dict[str, str]]:
+    """The devices of ``document`` of a kind that ``has`` says no of, by key: ``model``, ``bus``
+    and ``id``.
 
     So are those of ``unfinished``, by key, which has the sentence on each: it is their ``why``.
     A switched shunt is none of them, since its fixed part runs, and neither is a device that
@@ -89,7 +90,7 @@ def devices_without(
     idle = idle_devices(document)
     records: dict[str, Any] = {unit.key: unit for unit in document.generators}
     records |= {device.key: device for device in document.devices}
-    found = []
+    found = {}
     for device in document.devices:
         why = said.get(device.key)
         if why is None and has(device.kind) or not is_studied(device.kind) or device.key in idle:
@@ -97,14 +98,14 @@ def devices_without(
         unit = records.get(unit_of(device.key, records) or "")
         bus = unit.bus if unit is not None else str(device.refs.get("bus") or "").removeprefix("bus:")
         row = {"model": device.kind, "bus": str(bus), "id": str(unit.id).strip() if unit is not None else ""}
-        found.append(row if why is None else row | {"why": why})
+        found[device.key] = row if why is None else row | {"why": why}
     return found
 
 
 def lacking_in(engine: str, document: CaseDocument) -> list[dict[str, str]]:
     """The devices of ``document`` that ``engine`` is known to lack before it is started."""
     if engine == "andes":
-        return devices_without(document, lambda kind: has_model_of(engine, kind))
+        return list(devices_without(document, lambda kind: has_model_of(engine, kind)).values())
     if engine == "sienna":
         from tensa.engines.sienna.dyr_models import lacking_devices
 

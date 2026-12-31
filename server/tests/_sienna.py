@@ -18,7 +18,7 @@ from typing import Any
 from tensa.core.open_case import OpenCase
 from tensa.core.session.side import case_given
 from tensa.engines.case_doc import validate_case_document
-from tensa.engines.sienna.dyr_models import lacking_devices
+from tensa.engines.sienna.dyr_models import lacking_by_key
 from tensa.engines.sienna.runtime import _HANDLERS
 from tensa.engines.sienna.state import SiennaState
 
@@ -201,8 +201,7 @@ class _System:
             slack = buses[unit["bus"]]["type"] == "ref" and self.live[unit["bus"]]
             name = f"generator-{unit['bus']}-{unit['id']}"
             self._name(unit["key"], "generator", "Slack" if slack else "PV", name)
-        lacking = lacking_devices(validate_case_document(document))
-        gone = {(row["model"], row["bus"], row["id"]) for row in lacking}
+        gone = lacking_by_key(validate_case_document(document))
         self.unsupported: list[dict[str, Any]] = []
         self.dynamics = []
         out: set[str] = set()
@@ -211,17 +210,20 @@ class _System:
         ordered = sorted(document["devices"], key=lambda row: depth.get(row["key"].split("/")[-1], 2))
         for device in ordered:
             unit = self._unit_of(device["key"])
-            if unit is None:  # nor is a model that belongs to no unit in the System
-                continue
-            row = (device["kind"], str(unit["bus"]), str(unit["id"]).strip())
-            if row in gone or out & {ref for ref in device["refs"].values() if isinstance(ref, str)}:
+            refs = {ref for ref in device["refs"].values() if isinstance(ref, str)}
+            if device["key"] in gone or (unit is not None and out & refs):
                 out.add(device["key"])
+                bus = next((number for number in buses if buses[number]["key"] in refs), 0)
                 self.unsupported.append(
                     {
-                        "key": device["key"], "model": device["kind"], "bus": unit["bus"],
-                        "id": str(unit["id"]), "reason": f"PowerSystems has no model {device['kind']}",
+                        "key": device["key"], "model": device["kind"],
+                        "bus": unit["bus"] if unit is not None else bus,
+                        "id": str(unit["id"]) if unit is not None else "",
+                        "reason": f"PowerSystems has no model {device['kind']}",
                     }
                 )
+                continue
+            if unit is None:  # nor is a model that belongs to no unit in the System
                 continue
             name = self.named[unit["key"]]
             self._name(device["key"], "dynamic", device["kind"], f"{name}/{device['kind']}")

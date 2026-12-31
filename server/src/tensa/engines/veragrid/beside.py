@@ -491,9 +491,10 @@ def why_lacking(document: CaseDocument) -> dict[str, str]:
 def devices_lacking(document: CaseDocument) -> list[dict[str, str]]:
     """The devices of ``document`` VeraGrid runs no study with: ``model``, ``bus`` and ``id``, and
     ``why`` where there is more to say than that it has no such model."""
-    return devices_without(
+    found = devices_without(
         document, lambda kind: "veragrid" in kinds()[kind]["engines"], why_lacking(document)
     )
+    return list(found.values())
 
 
 def refused_units(
