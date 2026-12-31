@@ -107,6 +107,18 @@ describe('andesClient', () => {
     expect(sent().at(-1)).toBe('s1/topology');
   });
 
+  it('lets a write outlive the page where it is asked to and is small enough', async () => {
+    fetchSpy.mockImplementation(() => Promise.resolve(new Response(null, { status: 204 })));
+    await andesClient.put('/workspace/layout', { body: { a: 1 }, keepalive: true });
+    await andesClient.put('/workspace/layout', { body: 'x'.repeat(70_000), keepalive: true });
+    await andesClient.put('/workspace/layout', { body: { a: 1 } });
+    expect(fetchSpy.mock.calls.map(([, init]) => init?.keepalive)).toEqual([
+      true,
+      undefined,
+      undefined,
+    ]);
+  });
+
   it('appends query params when provided', async () => {
     fetchSpy.mockResolvedValueOnce(jsonResponse({}));
     await andesClient.get('/workspace/layout', { query: { case_path: 'foo/bar.xlsx' } });

@@ -140,10 +140,18 @@ export interface RequestOptions {
   timeoutMs?: number;
   /** External AbortSignal — combined with the per-call timeout. */
   signal?: AbortSignal;
+  /**
+   * Let the request go on when the page is left or reloaded: for a write of what is on
+   * screen. A browser takes no more than 64 KiB of such requests, so a larger one is sent
+   * like any other.
+   */
+  keepalive?: boolean;
   /** Optional URL search-params (object form). */
   query?: Record<string, string | undefined>;
 }
 
+/** The longest body, in bytes, that is sent to outlive the page. */
+const KEEPALIVE_MOST = 60_000;
 const DEFAULT_TIMEOUT_MS = 10_000;
 const API_PREFIX = '/api';
 
@@ -255,6 +263,7 @@ async function send(
 ): Promise<{ response: Response; url: string }> {
   const { body, file, timeoutMs = DEFAULT_TIMEOUT_MS, signal, query } = options;
   const url = buildUrl(path, query);
+  const text = body === undefined ? undefined : JSON.stringify(body);
   const headers = new Headers();
   if (file !== undefined) headers.set('Content-Type', 'application/octet-stream');
   else if (body !== undefined) headers.set('Content-Type', 'application/json');
@@ -266,7 +275,10 @@ async function send(
     response = await fetch(url, {
       method,
       headers,
-      body: file ?? (body === undefined ? undefined : JSON.stringify(body)),
+      body: file ?? text,
+      ...(options.keepalive === true && new TextEncoder().encode(text).length <= KEEPALIVE_MOST
+        ? { keepalive: true }
+        : {}),
       signal: controller.signal,
     });
   } catch (err) {

@@ -2184,7 +2184,13 @@ function SldCanvasInner({
   useEffect(() => {
     if (!primaryPath) return;
     const path = primaryPath;
-    return () => flushPendingSidecarPut(path);
+    const flush = () => flushPendingSidecarPut(path);
+    // A reload or a closed tab unmounts nothing, and would drop the last move.
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
   }, [primaryPath]);
 
   // The line, transformer or device connector whose route is being moved by

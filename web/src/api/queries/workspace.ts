@@ -8,6 +8,7 @@ import type {
   WorkspaceFileList,
   WorkspacePath,
 } from '@/api/types';
+import { pageIsLeaving } from '@/lib/pageLeaving';
 import { useCaseStore } from '@/store/case';
 import { queryKeys } from './keys';
 
@@ -99,6 +100,8 @@ export function usePutSidecar(): UseMutationResult<void, Error, PutSidecarVars> 
         query: { case_path: casePath },
         body: layout,
         timeoutMs: TIMEOUTS.workspace,
+        // The last move before a reload is written as the page goes.
+        keepalive: pageIsLeaving(),
       });
     },
     onSuccess: (_data, { casePath, layout }) => {
