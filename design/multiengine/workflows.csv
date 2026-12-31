@@ -1107,3 +1107,37 @@ date,way,system,analysis,engines,done,result
 2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",switching,pandapower,yes,pandapower: solved
 2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",expansion,pandapower,yes,pandapower: solved
 2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",storage_dispatch,pandapower,yes,pandapower: solved
+2026-12-31,page,metal works (built),sim,sienna,yes,both stages cost 8136 $; 292 s with the first compile
+2026-12-31,page,metal works (built),opf_series,sienna pandapower veragrid,yes,8136 $ in each; largest difference 0.00000013 %
+2026-12-31,page,metal works (built),uc,sienna veragrid,yes,the same plan and cost
+2026-12-31,page,metal works (built),contingency,sienna pandapower veragrid,yes,6 outages alike within 0.00000026 %; one leaves load without supply
+2026-12-31,page,metal works (built),expansion,veragrid,yes,nothing built as nothing is overloaded
+2026-12-31,page,metal works exported to every format,export,all,yes,each file written from the dialog with what it leaves out
+2026-12-31,native,metal works exported to every format,pflow,andes pandapower veragrid sienna,yes,each program alone finds the voltages TENSA gives; ANDES reads the .raw on another base and the export now says so
+2026-12-31,page,metal works as PSS/E opened again,pflow,andes sienna pandapower veragrid,yes,5.0567 MW and 15.884 MVAr from the grid in each as in the original
+2026-12-31,page,metal works as PSS/E opened again,eig,andes sienna veragrid,yes,the 16 modes of the original; Sienna 0.04 1/s apart on two by its governor and the page says so
+2026-12-31,mcp,whole30 (metal works),export to pandapower veragrid sienna tensa-case and back,all,yes,the same power flow DC flow short circuit and dispatch; modes after Sienna's file 0.013 apart by loads stated as constant power (cured on hub-loads)
+2026-12-31,page,metal works (built),topology,pandapower veragrid,yes,the same values; one branch splits the network as drawn
+2026-12-31,page,metal works (built),inputs_analysis,veragrid,yes,11 MW against 16 MW and limits -51 to 68 MW as added by hand
+2026-12-31,page,metal works (built),transfer_capacity_series,veragrid,yes,20 21 22.5 MW: 25 MVA of one transformer less the exchange by hand
+2026-12-31,page,metal works (built),optimal_transfer_capacity_series,veragrid,yes,17 13.8 9 MW: the units of the area at their lowest by hand
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",pflow,sienna,no,"sienna: REFUSED AndesAppError: Reference buses that are joined share the balance of their network, and this engine solves a network with one. Keep Grid (bus:1) "
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",dcpf,sienna,no,"sienna: REFUSED AndesAppError: Reference buses that are joined share the balance of their network, and this engine solves a network with one. Keep Grid (bus:1) "
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",eig,sienna,no,"sienna: REFUSED AndesAppError: Reference buses that are joined share the balance of their network, and this engine solves a network with one. Keep Grid (bus:1) "
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",tds,sienna,no,"sienna: REFUSED AndesAppError: Reference buses that are joined share the balance of their network, and this engine solves a network with one. Keep Grid (bus:1) "
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",opf,sienna,yes,sienna: completed
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",matrices,sienna,yes,sienna: completed
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",contingency,sienna,no,"sienna: REFUSED AndesAppError: Reference buses that are joined share the balance of their network, and this engine solves a network with one. Keep Grid (bus:1) "
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",pflow_series,sienna,no,"sienna: REFUSED AndesAppError: Reference buses that are joined share the balance of their network, and this engine solves a network with one. Keep Grid (bus:1) "
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",uc,sienna,yes,sienna: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",sim,sienna,yes,sienna: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",opf_series,sienna,yes,sienna: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",opf,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",matrices,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",uc,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",optimal_transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",sddp,veragrid,yes,veragrid: converged
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",opf_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",optimal_transfer_capacity_series,veragrid,yes,veragrid: solved

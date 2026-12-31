@@ -95,7 +95,7 @@ def test_a_branch_past_its_rating_by_hand(tmp_path: Path) -> None:
     ((key, outage), loading), = rows.items()
     assert key == "branch:30-10-1" and outage in ("branch:10-20-1", "branch:20-30-1")
     assert loading == pytest.approx(100.0 * math.hypot(120.0, q) / 50.0)
-    assert any("any of 1 branches would split" in note for note in answer["notes"])
+    assert any("the loss of one splits the network: branch:" in note for note in answer["notes"])
 
     found = _candidates(answer)
     assert answer["summary"] == {"overloads": 2, "candidates": 4}

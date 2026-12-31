@@ -118,7 +118,7 @@ def test_the_loss_of_a_tie_leaves_the_rating_of_the_other(tmp_path: Path) -> Non
     assert answer["summary"]["exchange_mw"] == pytest.approx(60.0, abs=1e-3)
     assert answer["summary"]["limiting_key"] == "branch:10-30-1"
     assert any("after the loss of branch:30-20-1" in note for note in answer["notes"])
-    assert any("any of 2 branches would split" in note for note in answer["notes"])
+    assert any("the loss of one splits the network: branch:" in note for note in answer["notes"])
     # Nothing is at its rating with the network whole.
     assert max(v for v in _by_key(answer, "branches", "loading_pct").values() if v) < 80.0
 

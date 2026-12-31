@@ -8,6 +8,7 @@ from typing import Any
 
 from tensa.engines.case_doc import DYNAMICS_NOTE, CaseDocument, validate_case_document
 from tensa.engines.file_numbers import numbered_for_files
+from tensa.engines.keys import in_order, named
 from tensa.engines.language.plain import SWITCHED_SHUNT_FIXED
 from tensa.engines.one_reference import balanced_at, with_one_reference
 from tensa.engines.veragrid.build import NO_FREQUENCY, GridBuilder
@@ -223,4 +224,18 @@ def splitting_branches(grid: Any) -> set[int]:
     }
 
 
-__all__ = ["build_grid", "draw_at_one_per_unit", "drop_empty_references", "splitting_branches"]
+def not_among_the_outages(branches: dict[str, Any], split: set[int]) -> list[str]:
+    """What a study says of the branches (by key) it does not take out as they split the network."""
+    left = sorted((key for key, branch in branches.items() if id(branch) in split), key=in_order)
+    if not left:
+        return []
+    return [f"These branches are not taken out, as the loss of one splits the network: {named(left)}."]
+
+
+__all__ = [
+    "build_grid",
+    "draw_at_one_per_unit",
+    "drop_empty_references",
+    "not_among_the_outages",
+    "splitting_branches",
+]

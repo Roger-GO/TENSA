@@ -16,7 +16,7 @@ from tensa.engines.case_doc import CaseDocument
 from tensa.engines.loading import loading_pct
 from tensa.engines.reactive_split import split_evenly
 from tensa.engines.routines import Answer
-from tensa.engines.veragrid.grid import splitting_branches
+from tensa.engines.veragrid.grid import not_among_the_outages, splitting_branches
 from tensa.engines.veragrid.static import _positions, _rate, linear_factors
 
 METHOD = (
@@ -251,11 +251,7 @@ class Outages:
         self.taken = [
             i for i, branch in enumerate(transfer.branches) if branch.active and id(branch) not in split
         ]
-        if split:
-            transfer.notes.append(
-                f"The loss of any of {len(split)} branches would split the network, and is not "
-                "among the outages."
-            )
+        transfer.notes += not_among_the_outages(transfer.keys.branches, split)
         self.factors = np.real(np.asarray(linear_factors(transfer.grid).LODF))
         self.ratings = np.array([rate or np.inf for rate in transfer.rates])
 
