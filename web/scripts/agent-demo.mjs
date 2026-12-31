@@ -637,19 +637,16 @@ async function main() {
   }
   await sleep(4500);
 
-  // -- reset + PF + EIG -----------------------------------------------------
+  // -- PF + EIG --------------------------------------------------------------
   await caption(
     page,
-    'Resetting the run for small-signal analysis',
-    'EIG needs a clean operating point',
+    'Solving the power flow for small-signal analysis',
+    'The case can be run again at any time',
     'top',
   );
-  await page.getByRole('button', { name: /reset run/i }).click();
-  await sleep(2500);
-  // The run-mode toggle is still on TDS after the reset — flip back to PF.
+  // The run-mode toggle is still on TDS after the run: flip back to PF.
   await page.locator('[data-testid="run-mode-pf"]').click();
   await page.locator('[data-testid="run-pflow-button"]').waitFor({ timeout: 30_000 });
-  await sleep(1500); // let the case reload settle so the button is enabled
   await Promise.all([
     page.waitForResponse((r) => r.url().includes('/pflow') && r.request().method() === 'POST', {
       timeout: 60_000,
@@ -658,7 +655,7 @@ async function main() {
   ]);
   await sleep(1200);
 
-  // -- CPF (before EIG — eigenanalysis mutates the dae) ----------------------
+  // -- CPF -------------------------------------------------------------------
   await caption(
     page,
     'Running continuation power flow',

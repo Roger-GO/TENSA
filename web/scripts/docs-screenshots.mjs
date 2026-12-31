@@ -288,7 +288,10 @@ try {
   await pickAnalysis(page, 'tds');
   await addFaultOnBus4(page);
   await page.getByTestId('run-tds-button').click();
-  await page.getByTestId('top-bar-reset-run').waitFor({ timeout: 120_000 });
+  await page
+    .getByText(/^Done at t=/)
+    .first()
+    .waitFor({ timeout: 120_000 });
   await dismissToasts(page);
   await showResultsView(page);
   await shoot(page, 'ui-tds.jpg');
