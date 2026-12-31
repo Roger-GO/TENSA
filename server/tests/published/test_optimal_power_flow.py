@@ -16,8 +16,8 @@ import numpy as np
 import pytest
 
 from tests.published._bench import CASES, Bench
-from tests.published._net import RATIO, SHIFT, Net, R
-from tests.published._opf import Dispatch, ac_opf, dc_opf
+from tests.published._net import Net
+from tests.published._opf import ac_opf, dc_opf
 from tests.published._run import EXAMPLES, andes_case, column, outcomes
 
 pytestmark = pytest.mark.integration
@@ -52,17 +52,6 @@ def _named(keys: list[str], values: Any) -> dict[str, float]:
     return dict(zip(keys, np.asarray(values, float).tolist(), strict=True))
 
 
-def _dc_best(engine: str, file: Path, notes: list[str]) -> Dispatch:
-    """The least DC cost on the engine's own branch, which Sienna has to say where it differs.
-    With a phase shifter in the case its branch is that of the others."""
-    net = Net(file)
-    if engine != "sienna" or net.branch[net.on][:, SHIFT].any():
-        return dc_opf(net)
-    other = bool(net.branch[net.on][:, R].any() or (net.branch[net.on][:, RATIO] % 1).any())
-    assert any("takes x / (r^2 + x^2) for a branch" in note for note in notes) == other, notes
-    return dc_opf(net, series=True)
-
-
 @pytest.mark.parametrize("name", PGLIB)
 def test_pglib_dc_cost(bench: Bench, name: str) -> None:
     file, published, _ = PGLIB[name]
@@ -71,7 +60,7 @@ def test_pglib_dc_cost(bench: Bench, name: str) -> None:
     for engine, outcome in outcomes(bench, "opf").items():
         assert outcome["ran"], (engine, outcome["problem"])
         cost = outcome["document"]["tables"]["opf"]["objective_usd_h"]
-        least = _dc_best(engine, file, outcome["notes"])
+        least = dc_opf(Net(file))
         same = abs(least.cost / published - 1) < _FIVE_FIGURES
         if same:
             bench.check("opf", engine, "cost of the DC dispatch", cost, published,
@@ -188,7 +177,7 @@ def test_the_dc_dispatch_with_a_phase_shifter(bench: Bench) -> None:
     for engine, outcome in outcomes(bench, "opf").items():
         net = Net(CASES / "shifter7.m")
         opf = outcome["document"]["tables"]["opf"]
-        best = _dc_best(engine, CASES / "shifter7.m", outcome["notes"])
+        best = dc_opf(Net(CASES / "shifter7.m"))
         bench.check("opf", engine, "cost of the DC dispatch", opf["objective_usd_h"], best.cost,
                     unit="$/h", abs=0.05, kind="independent", source=_SLSQP)
         bench.check("opf", engine, "DC dispatch", column(opf["generators"], "p_mw"),

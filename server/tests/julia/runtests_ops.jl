@@ -664,15 +664,6 @@ end
         @test abs(dispatch_of(answer)["generator-1-1"] - 80.0) <= 1e-4
     end
 
-    @testset "the dc network says where its branch is another" begin
-        said(path) = any(
-            occursin("x / (r^2 + x^2)", String(n[:text])) for n in
-            JSON3.read(TensaSiennaOps.dispatch_json(load_session(path); network_model = "dc"))[:notes]
-        )
-        @test said(two_bus_ac_case(dir; name = "with_r"))
-        @test !said(two_circuits("no_r"))
-    end
-
     @testset "ac: the session's system is unchanged" begin
         path = two_bus_ac_case(dir)
         s = load_session(path)

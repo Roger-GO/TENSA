@@ -116,8 +116,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             "PowerSimulations' economic dispatch at each step, solved by itself, with every unit "
             "running and "
             + (
-                "the DC network, solved by HiGHS. A branch has the susceptance x / (r^2 + x^2), "
-                "without the ratio of a transformer."
+                "the DC network, solved by HiGHS."
                 if network_model == "dc"
                 else "the AC power flow equations, solved by Ipopt."
             )

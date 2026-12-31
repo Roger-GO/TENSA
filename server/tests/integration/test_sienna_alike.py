@@ -80,19 +80,6 @@ def test_every_bus_unit_and_total_of_a_power_flow(seed: int, folder: Path) -> No
 @pytest.mark.parametrize("seed", SEEDS)
 def test_sienna_gives_the_answer_of_the_others(seed: int, routine: str, folder: Path) -> None:
     document, held = _held(seed, folder)
-    if routine in ("uc", "opf_series"):
-        # PowerSimulations' DC network takes x / (r^2 + x^2) for a branch and leaves its ratio out.
-        # The notes of the answers say so.
-        document = document.model_copy(deep=True)
-        for branch in (*document.lines, *document.transformers):
-            branch.r_pu = 0.0
-        for transformer in document.transformers:
-            transformer.tap = None
-        place = folder / f"{routine}{seed}"
-        place.mkdir()
-        sienna = SiennaState(workspace=str(folder), session_id=f"{routine}{seed}", owner_pid=None)
-        sienna.load_document(as_it_runs(document))
-        held = {"sienna": sienna, **states(document, place)}
     told = answers(held, routine, options_for(document, routine))
     refused = {name: str(answer) for name, answer in told.items() if isinstance(answer, Exception)}
     assert not refused

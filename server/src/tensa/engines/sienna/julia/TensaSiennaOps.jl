@@ -31,15 +31,15 @@ const NO_COST_DATA = "the case has no generator cost data; economic dispatch nee
 
 const NETWORK_MODELS = ("copper_plate", "dc", "ptdf", "ac")
 
-# The two dc networks of PowerModels. DCPPowerModel takes x / (r^2 + x^2) for a branch and has
-# no ratio and no shift; DCMPPowerModel has MATPOWER's branch, 1 / (x * ratio) and the shift.
-const ShiftedDC = PSI.PM.DCMPPowerModel
-const DCNetwork = Union{PSI.DCPPowerModel, ShiftedDC}
+# Of the two dc networks of PowerModels, the one with the branch of a DC power flow: 1 / (x ratio)
+# and the angle of a phase shifter. DCPPowerModel, which PowerSimulations' own templates take, has
+# x / (r^2 + x^2), no ratio and no angle.
+const DCNetwork = PSI.PM.DCMPPowerModel
 
 # The network model type of a name.
 function _network_model(name::AbstractString)
     name == "copper_plate" && return PSI.CopperPlatePowerModel
-    name == "dc" && return PSI.DCPPowerModel
+    name == "dc" && return DCNetwork
     name == "ptdf" && return PSI.PTDFPowerModel
     name == "ac" && return PSI.ACPPowerModel
     throw(ArgumentError("network_model must be copper_plate, dc, ptdf or ac, got $(name)"))
@@ -61,7 +61,7 @@ end
 
 # The constraint whose dual is the price of energy: the balance of each bus, or
 # of the whole network where the model has one balance.
-_balance_constraints(::Type{<:DCNetwork}) = [PSI.NodalBalanceActiveConstraint]
+_balance_constraints(::Type{DCNetwork}) = [PSI.NodalBalanceActiveConstraint]
 _balance_constraints(::Type{PSI.ACPPowerModel}) = [PSI.NodalBalanceActiveConstraint]
 _balance_constraints(::Type) = [PSI.CopperPlateBalanceConstraint]
 
@@ -460,9 +460,8 @@ end
 # the same admittance between the same two buses, and a branch of its own to
 # PowerSimulations, with its own flow and its own rating. Each half has the root of the ratio of
 # a transformer: with the whole of it on one, the halves would not add up to 1 / (x ratio) in a
-# DC network, where the bus between them is at 1 pu like any other. DCPPowerModel reads no ratio,
-# and two equal halves add up there.
-function _split_parallel!(sys, added::Added, network)
+# DC network, where the bus between them is at 1 pu like any other.
+function _split_parallel!(sys, added::Added)
     pairs = Dict{Tuple{Int, Int}, Vector{Any}}()
     for br in PSY.get_components(PARALLEL_KINDS, sys)
         PSY.get_available(br) && push!(get!(pairs, minmax(TS._arc_numbers(br)...), Any[]), br)
@@ -483,7 +482,7 @@ function _split_parallel!(sys, added::Added, network)
             name = PSY.get_name(br)
             arc = PSY.get_arc(br)
             middle = _add_bus!(sys, added, "between-$(name)", PSY.get_base_voltage(PSY.get_to(arc)))
-            ratio = network == PSI.DCPPowerModel ? 1.0 : sqrt(TS._tap(br))
+            ratio = sqrt(TS._tap(br))
             # What the far half has of the impedance, and what the near one has, which is told on
             # the other side of the far ratio. With a ratio of 1 each is a half.
             of_far, of_near = ratio / (1 + ratio), ratio^2 / (1 + ratio)
@@ -563,7 +562,7 @@ function _network_as_modelled!(sys, network)
         br = TS._charged_branch(sys, c)
         br === nothing || (part_of[PSY.get_name(c)] = PSY.get_name(br))
     end
-    _split_parallel!(sys, added, network)
+    _split_parallel!(sys, added)
     network == PSI.ACPPowerModel || return added
     # PowerModels has what a transformer draws behind the ratio, where PowerSystems has it before.
     for br in PSY.get_components(PSY.TwoWindingTransformer, sys)
@@ -641,23 +640,14 @@ function _loads_as_power!(sys)
     return sort!(fell)
 end
 
-# Whether the dc model's admittance of a branch, x / (r^2 + x^2) with no ratio, is another
-# than that of a DC power flow, 1 / (x * ratio), for any branch in service.
-_own_susceptance(sys) = any(
-    PSY.get_available(br) && (br.r != 0.0 || TS._tap(br) != 1.0) for
-    br in PSY.get_components(PARALLEL_KINDS, sys)
-)
-
-# The network model for the phase shifters in service: the dc one that has their angle in
-# place of the one that has not, and none for the shift factors, which are refused.
-function _with_shifters(sys, network)
+# The shift factors have no angle of a phase shifter, so a case with one in service is refused.
+function _refuse_shifters(sys, network)
+    network == PSI.PTDFPowerModel || return nothing
     shifters = sort!([
         PSY.get_name(br) for br in PSY.get_components(PSY.PhaseShiftingTransformer, sys) if
         PSY.get_available(br) && PSY.get_α(br) != 0.0
     ])
-    isempty(shifters) && return network
-    network == PSI.DCPPowerModel && return ShiftedDC
-    network == PSI.PTDFPowerModel || return network
+    isempty(shifters) && return nothing
     throw(ErrorException(
         "the ptdf network model has no angle of a phase shifter, which the case has in service: " *
         join(shifters, ", ") * "; the dc model has",
@@ -838,7 +828,7 @@ function _dispatch_json(
 )::String
     sys = _copy_without_series(s)
     voltage_limits_json === nothing || _set_voltage_limits!(sys, voltage_limits_json)
-    network = _with_shifters(sys, network)
+    _refuse_shifters(sys, network)
     added = _network_as_modelled!(sys, network)
     shunt_loads = network == PSI.ACPPowerModel ? Set{String}() : _shunts_as_loads!(sys)
     of_voltage = network == PSI.ACPPowerModel ? _loads_as_power!(sys) : String[]
@@ -939,14 +929,6 @@ function _dispatch_json(
                       "draw their power at 1 pu whatever the voltage is: " * join(of_voltage, ", "),
         ))
     end
-    if network == PSI.DCPPowerModel && _own_susceptance(sys)
-        push!(notes, Dict{String, Any}(
-            "level" => "info",
-            "text" => "The dc network of PowerSimulations takes x / (r^2 + x^2) for a branch and " *
-                      "leaves its ratio out, where a DC power flow has 1 / (x * ratio), so a line " *
-                      "at its limit and the cost can come out a little apart from it.",
-        ))
-    end
 
     objective_per_h = PSI.get_objective_value(res)
 
@@ -1028,12 +1010,10 @@ function _dispatch_json(
     end
     sort!(prices; by = x -> x.bus)
 
-    # The flows of the dc model as its own equations have them, in MW. A power flow solved again
-    # with the same outputs gives others where the model is DCPPowerModel, which takes
-    # x / (r^2 + x^2) for a branch and leaves its ratio out.
+    # The flows of the dc model as its own equations have them, in MW.
     second_parts = Set(values(added.far))
     flows = Any[]
-    if network <: DCNetwork
+    if network == DCNetwork
         for name in PSI.list_variable_names(res)
             startswith(String(name), "FlowActivePowerVariable__") || continue
             for row in eachrow(PSI.read_variable(res, String(name)))
@@ -1255,7 +1235,7 @@ function _uc_json(
     before_json::AbstractString,
 )::String
     sys = _copy_without_series(s)
-    network = _with_shifters(sys, network)
+    _refuse_shifters(sys, network)
     _network_as_modelled!(sys, network)
     shunt_loads = _shunts_as_loads!(sys)
     base_mva = PSY.get_base_power(sys)
@@ -1630,7 +1610,7 @@ function _sim_json(
     before_json::AbstractString,
 )::String
     sys = _copy_without_series(s)
-    network = _with_shifters(sys, network)
+    _refuse_shifters(sys, network)
     _network_as_modelled!(sys, network)
     shunt_loads = _shunts_as_loads!(sys)
     base_mva = PSY.get_base_power(sys)
