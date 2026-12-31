@@ -225,20 +225,22 @@ def _generator_outputs(
     """Each unit's output: the bus's total over its units, by ``reactive_split``'s rule.
 
     A unit that holds no voltage gives what it is set to, and those that hold the voltage of its
-    bus share the rest. Away from a reference bus every active power is the scheduled one. ``own_q`` is
-    VeraGrid's own reactive power of every unit, for a run that holds them to their
-    limits.
+    bus share the rest. Away from a reference bus every active power is the scheduled one. ``own_q``
+    is VeraGrid's own reactive power of every unit, for a run that holds them to their limits.
+
+    ``generation`` is by bus number. The bus of a unit is the one the case names: the unit itself
+    may stand behind a breaker a study put there, on a bus that is not of the case.
     """
     reference = {bus.number for bus in document.buses if bus.type == "ref"}
     records = {record.key: record for record in document.generators}
     at_bus: dict[int, list[str]] = {}
     for key, unit in keys.generators.items():
         if unit.active:
-            at_bus.setdefault(id(unit.bus), []).append(key)
+            at_bus.setdefault(records[key].bus, []).append(key)
     outputs: dict[str, Any] = {}
     totals = {"p": 0.0, "q": 0.0, "slack_p": 0.0, "slack_q": 0.0}
     for bus, unit_keys in at_bus.items():
-        is_reference = _number(keys.generators[unit_keys[0]].bus) in reference
+        is_reference = bus in reference
         holding = [key for key in unit_keys if keys.generators[key].is_controlled]
         shared = holding or unit_keys
 
@@ -271,7 +273,7 @@ def _generator_outputs(
         answer[key] = {
             **output,
             "v": magnitude[id(unit.bus)],
-            "bus": _number(unit.bus),
+            "bus": records[key].bus,
             "q_min": float(unit.Qmin),
             "q_max": float(unit.Qmax),
         }
@@ -289,18 +291,20 @@ def give_units_their_share(
     bus stays as it was solved.
     """
     units = grid.get_generators()
+    place = {id(unit): i for i, unit in enumerate(units)}
+    bus_of = {record.key: record.bus for record in document.generators}
     total: dict[int, complex] = {}
-    for i, unit in enumerate(units):
+    for key, unit in keys.generators.items():
         if unit.active:
-            total[id(unit.bus)] = total.get(id(unit.bus), 0j) + complex(
+            i = place[id(unit)]
+            total[bus_of[key]] = total.get(bus_of[key], 0j) + complex(
                 solved.gen_p[i], solved.gen_q[i]
             )
     ours = {id(unit) for unit in keys.generators.values() if unit.active}
     held = {id(unit.bus) for unit in units if unit.active and id(unit) not in ours}
     outputs, _ = _generator_outputs(
-        keys, document, total, dict.fromkeys(total, 1.0), dc=False, own_q=None
+        keys, document, total, {id(unit.bus): 1.0 for unit in units}, dc=False, own_q=None
     )
-    place = {id(unit): i for i, unit in enumerate(units)}
     for key, unit in keys.generators.items():
         # A bus that also holds a unit the case does not name keeps VeraGrid's own split.
         if unit.active and id(unit.bus) not in held:
@@ -342,7 +346,8 @@ def _pflow_answer(
         for i, (bus, size) in enumerate(zip(grid.buses, magnitude.values(), strict=True))
     }
     shunts = _shunt_powers(grid, drawing, dc=dc)
-    generation = _bus_generation(grid, keys, flows, shunts, magnitude)
+    drawn = _bus_generation(grid, keys, flows, shunts, magnitude)
+    generation = {_number(bus): drawn[id(bus)] for bus in grid.buses if id(bus) in drawn}
     outputs, totals = _generator_outputs(
         keys, document, generation, magnitude, dc=dc, own_q=own_q
     )
