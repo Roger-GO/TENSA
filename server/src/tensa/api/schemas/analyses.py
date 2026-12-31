@@ -70,6 +70,10 @@ class AnalysisOption(BaseModel):
     elements: tuple[str, ...] = Field(
         description="The kinds of element a key or keys option names, as elements of the listing has them."
     )
+    step_minutes: int | None = Field(
+        description="For a list of numbers that is one day of steps this long: it takes that many "
+        "values. Null where any number of them fits.",
+    )
     typical: Any = Field(
         description="A usual value to begin from. It is offered and never used where the option is left out.",
     )

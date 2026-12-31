@@ -1350,7 +1350,8 @@ function build_case(
             get!(tensa, "held", Record())["type"] = Any["pv", "pq"]
             _say!(said, key, "no generator in service holds the voltage of the bus, so it is a PQ bus")
         end
-        made = TS.Session(sys, String(scratch); unsupported = b.unsupported, models = b.dynamics, sourceless)
+        made = TS.Session(sys, String(scratch); unsupported = b.unsupported, models = b.dynamics, sourceless,
+            other_references = Vector{Int}(held["other_references"]))
         return made, b
     end
     for (level, text) in logger.records

@@ -103,6 +103,9 @@ class Option:
     the values of it that need this one, and ``required_for`` answers whether an open case
     does, being without what the engine would have taken from it. With both, both have to hold.
 
+    ``step_minutes`` is for a list of numbers that is one day of steps that long, neither more
+    nor fewer.
+
     ``case_help`` says what the open case means for the option, in a sentence that comes before
     ``help``, or nothing.
     """
@@ -124,6 +127,7 @@ class Option:
     required_with: tuple[str, tuple[str, ...]] | None = None
     required_for: Callable[[CaseDocument], bool] | None = None
     case_help: Callable[[CaseDocument], str] | None = None
+    step_minutes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -508,7 +512,7 @@ ROUTINES: tuple[Routine, ...] = (
         "A day-ahead unit commitment, then a dispatch every 15 minutes that is held to it.",
         options=(
             Option("load_profile", "Load profile", "numbers", "pu", required=True, minimum=0.0,
-                   help="96 values, one for each 15 minutes of the day."),
+                   help="96 values, one for each 15 minutes of the day.", step_minutes=15),
             Option("network_model", "Network model", "choice", default="copper_plate",
                    choices=("copper_plate", "dc", "ptdf")),
             _UNITS_BEFORE,
@@ -1528,6 +1532,12 @@ def check_values(
         elif option.kind == "numbers":
             if not isinstance(value, list):
                 raise ElementValidationError(f"{option.name} must be a list of numbers")
+            steps = 24 * 60 // option.step_minutes if option.step_minutes else None
+            if value and steps not in (None, len(value)):
+                raise ElementValidationError(
+                    f"{option.name} must hold {steps} values, one for each {option.step_minutes} "
+                    f"minutes of the day, got {len(value)}"
+                )
             for number in value:
                 _check_number(option, number)
             value = [float(number) for number in value]

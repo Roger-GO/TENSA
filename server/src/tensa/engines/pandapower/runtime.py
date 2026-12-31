@@ -22,13 +22,13 @@ from tensa.engines.distributed_slack import share_the_slack
 from tensa.engines.keys import KeyBook, KeyEntry
 from tensa.engines.language.running import as_it_runs
 from tensa.engines.matrix_answer import (
-    SEVERAL_REFERENCES,
     check_kind,
     check_outage,
     check_size,
     matrix_answer,
     without_another_way,
 )
+from tensa.engines.one_reference import taken_out_at, with_one_reference
 from tensa.engines.pandapower.convert import failed_pflow, opf_result, pflow_result
 from tensa.engines.pandapower.network import BuiltNetwork, build_network, follow_the_case
 from tensa.engines.pandapower.opf import OptimalPowerFlow
@@ -317,6 +317,7 @@ def _ppc_axes(built: BuiltNetwork) -> tuple[list[str], list[str]]:
 def _handle_network_matrix(state: PandapowerState, args: dict[str, Any]) -> Any:
     import pandapower as pp
     from pandapower.pypower.idx_brch import BR_STATUS
+    from pandapower.pypower.idx_bus import BUS_TYPE, PV, REF
     from pandapower.pypower.makeBdc import makeBdc
     from pandapower.pypower.makeYbus import makeYbus
     from scipy import sparse  # type: ignore[import-untyped]
@@ -325,6 +326,7 @@ def _handle_network_matrix(state: PandapowerState, args: dict[str, Any]) -> Any:
     kind = check_kind(args.get("kind"), "pandapower")
     outage = check_outage(built.document, kind, args.get("outage"))
     check_size(built.document, kind)
+    document, notes = built.document, []
     # A DC power flow lays out the arrays and needs no solution to exist.
     pp.rundcpp(built.net, trafo_model="pi", numba=False)
     ppc = built.net._ppc  # noqa: SLF001
@@ -351,10 +353,16 @@ def _handle_network_matrix(state: PandapowerState, args: dict[str, Any]) -> Any:
         in_service = sparse.diags(branch[:, BR_STATUS])
         matrix = {"incidence": in_service @ ends, "bbus": bbus, "bf": bf}[kind]
     else:
+        document, kept = with_one_reference(built.document)
+        if kept:
+            types = {record.key: record.type for record in document.buses}
+            others = [types[key] != "ref" for key in bus_keys] & (bus[:, BUS_TYPE] == REF)
+            bus = bus.copy()
+            bus[others, BUS_TYPE] = PV
+            notes = taken_out_at(kept) if kind != "lodf" else []
         matrix = _factors(kind, base_mva, bus, branch, branch_keys, outage)
-    return matrix_answer(
-        built.document, kind, matrix, bus_keys=bus_keys, branch_keys=branch_keys
-    )
+    answer = matrix_answer(document, kind, matrix, bus_keys=bus_keys, branch_keys=branch_keys)
+    return answer | {"notes": [*answer.get("notes", []), *notes]} if notes else answer
 
 
 def _shift_factors(base_mva: float, bus: Any, branch: Any) -> Any:
@@ -376,8 +384,6 @@ def _shift_factors(base_mva: float, bus: Any, branch: Any) -> Any:
     _count, part = connected_components(joined, directed=False)
     references = np.flatnonzero(bus[:, BUS_TYPE] == REF)
     for label in np.unique(part[references]):
-        if np.count_nonzero(part[references] == label) > 1:
-            raise ElementValidationError(SEVERAL_REFERENCES)
         buses = np.flatnonzero(part == label)
         branches = np.flatnonzero(on & (part[ends[:, 0]] == label))
         if not branches.size:

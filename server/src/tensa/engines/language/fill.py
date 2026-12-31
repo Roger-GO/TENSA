@@ -34,6 +34,7 @@ from tensa.engines.case_doc import (
     LoadRecord,
     TransformerRecord,
 )
+from tensa.engines.distributed_slack import islands
 from tensa.engines.language.workbook import (
     BUSES,
     COSTS,
@@ -67,7 +68,7 @@ class FillField:
     that of the element. ``above`` is a bound a value has to be over, ``least`` one it can be at.
     ``base`` marks a value that others are per unit of: one that is given already cannot be
     replaced here, since they would change their meaning with it. A field with ``choices`` takes
-    those alone, and ``act`` says what giving it the first of them does.
+    those alone, each with what giving it does.
     """
 
     name: str
@@ -79,8 +80,11 @@ class FillField:
     whole: bool = False
     nonzero: bool = False
     base: bool = False
-    choices: tuple[str | bool, ...] = ()
-    act: str = ""
+    choices: tuple[tuple[str | bool, str], ...] = ()
+
+    def choice_for(self, value: Any = None) -> tuple[str | bool, str]:
+        """The choice of ``value`` with what it does, and the first where it is none of them."""
+        return next((one for one in self.choices if one[0] == value), self.choices[0])
 
 
 def _cost(name: str, label: str, unit: str, least: float | None = None) -> FillField:
@@ -106,12 +110,14 @@ _LISTED: dict[FilledKind, tuple[FillField, ...]] = {
         FillField("v_min_pu", least=0.0),
         FillField("v_max_pu", above=0.0),
         FillField("area", least=0.0, whole=True),
-        FillField("type", choices=("ref",), act="Make it the reference bus"),
+        FillField(
+            "type", choices=(("ref", "Make it the reference bus"), ("pv", "Have it hold its voltage alone"))
+        ),
     ),
     "line": _BRANCH,
     "transformer": (*_BRANCH, FillField("rate_mva", above=0.0, base=True), FillField("tap", above=0.0)),
     "generator": (
-        FillField("in_service", choices=(True,), act="Put it in service"),
+        FillField("in_service", choices=((True, "Put it in service"),)),
         FillField("p_mw"),
         FillField("v_set_pu", above=0.0),
         FillField("q_min_mvar"),
@@ -214,9 +220,11 @@ def value_of(record: Any, field: str) -> Any:
 def _checked(item: FillField, value: Any) -> Any:
     """``value`` as the field takes it. Raises ``ValueError`` with what it has to be."""
     if item.choices:
-        found = next((choice for choice in item.choices if choice == value), None)
+        found = next((choice for choice, _act in item.choices if choice == value), None)
         if found is None:
-            raise ValueError(f"it has to be {' or '.join(str(one).lower() for one in item.choices)}")
+            raise ValueError(
+                f"it has to be {' or '.join(str(one).lower() for one, _act in item.choices)}"
+            )
         return found
     if isinstance(value, str):
         text = value.strip()
@@ -301,6 +309,7 @@ class _Filling:
             else:
                 self.new[key] = record.model_copy(update=dict(fields))
             self._in_order(key, self.new[key], fields)
+        self._every_part_keeps_a_reference(given)
         if not self.problems:
             self.case = self._whole()
 
@@ -321,23 +330,40 @@ class _Filling:
 
     def _bus(self, record: BusRecord, fields: Mapping[str, Any]) -> BusRecord:
         """A bus made the reference has a generator in service on it hold the angle: the first with
-        a voltage set point, and the first where none has one."""
-        if fields.get("type") == "ref":
+        a voltage set point, and the first where none has one. At one that is to hold its voltage
+        alone, no generator holds the angle any more."""
+        if "type" in fields:
             units = [u for u in self.document.generators if u.bus == record.number and u.in_service]
             units.sort(key=lambda unit: unit.v_set_pu is None)
             if not units or not record.in_service:
                 self._refuse(
                     record.key, "type",
-                    f"{record.key} cannot be the reference bus: it needs to be in service with a "
-                    "generator in service on it",
+                    f"{record.key} cannot {'be the reference bus' if fields['type'] == 'ref' else 'hold its voltage'}"
+                    ": it needs to be in service with a generator in service on it",
                 )
-            elif self.handles[units[0].key][0] != "Slack":
-                self._hold_the_angle(units[0].key)
+            elif fields["type"] == "ref":
+                if self.handles[units[0].key][0] != "Slack":
+                    self._held_as("Slack", units[0].key)
+            else:
+                for unit in self.document.generators:
+                    if unit.bus == record.number and self.handles[unit.key][0] == "Slack":
+                        self._held_as("PV", unit.key)
         return record.model_copy(update=dict(fields))
 
-    def _hold_the_angle(self, unit: str) -> None:
+    def _held_as(self, kind: str, unit: str) -> None:
         idx = self.handles[unit][1]
-        self.handles[unit] = ("Slack", self._free("Slack", idx))
+        self.handles[unit] = (kind, self._free(kind, idx))
+
+    def _every_part_keeps_a_reference(self, given: Mapping[str, Mapping[str, Any]]) -> None:
+        buses = [self.new.get(bus.key, bus) for bus in self.document.buses]
+        part = islands(self.document)
+        led = {part[bus.number] for bus in buses if bus.type == "ref" and bus.in_service}
+        for bus in self.document.buses:
+            if bus.type == "ref" and "type" in given.get(bus.key, {}) and part[bus.number] not in led:
+                self._refuse(
+                    bus.key, "type",
+                    f"{bus.key} is the only reference bus of its part of the network, which needs one",
+                )
 
     def _free(self, kind: str, wanted: int | str | None = None) -> int | str:
         """``wanted`` where no element of ``kind`` has it, and the first free name otherwise."""

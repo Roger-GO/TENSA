@@ -1017,3 +1017,93 @@ date,way,system,analysis,engines,done,result
 2026-12-31,mcp,"varied system 17 (17 buses, made for the test)",uc,sienna veragrid,yes,sienna: solved; veragrid: solved
 2026-12-31,mcp,"varied system 17 (17 buses, made for the test)",sim,sienna,yes,sienna: solved
 2026-12-31,mcp,"varied system 17 (17 buses, made for the test)",opf_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,page,metal works (built),dcpf pflow_3ph pflow_series pflow_3ph_series tap_control,every engine that has it,yes,the engines give the same values
+2026-12-31,page,metal works (built),eig,andes sienna veragrid,yes,equal; Sienna differs in 2 of 12 pairs by the known TGOV1 difference
+2026-12-31,page,metal works (built),tds,andes sienna veragrid,yes,steam unit loses step at 9.58 s in all; VeraGrid within 0.0072 % and Sienna 1.1 % RMS
+2026-12-31,page,metal works (built),ring_down,veragrid,yes,2.021 2.176 1.929 Hz against eigenvalues 2.019 2.177 1.930
+2026-12-31,page,metal works (built),opf uc opf_series,sienna pandapower veragrid,differs,Sienna held the export at zero; fixed in f975fef7 and equal since
+2026-12-31,page,metal works (built),transfer_capacity optimal_transfer_capacity and both over time,veragrid,yes,16 MW and 13 MW worked out by hand
+2026-12-31,page,metal works (built),protection,pandapower veragrid,yes,IEC curve checked by hand at 0.330 s; the currents differ by method
+2026-12-31,page,metal works (built),protection_sequence cascade conductor_choice expansion emt emt_eig sddp contingency_series,engines that have it,yes,answers read; expansion builds nothing as no line is overloaded
+2026-12-31,mcp,whole30 (metal works),export to tensa xlsx andes-json psse matpower and back,all,yes,zero difference in what the format holds
+2026-12-31,mcp,whole31 (metal works with two references),every analysis,andes+pandapower+veragrid,differs,dispatch in VeraGrid and the factors; fixed by one_reference.py
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",pflow,andes pandapower veragrid,yes,andes: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",dcpf,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",eig,andes veragrid,yes,andes: completed; veragrid: completed
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",tds,andes veragrid,yes,andes: completed; veragrid: completed
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",opf,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",short_circuit,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",matrices,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",cpf,andes veragrid,yes,andes: Nose point at lambda=33.798007; veragrid: nose reached
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",se,andes pandapower veragrid,yes,andes: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",contingency,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",unbalanced_fault,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",pflow_3ph,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",pflow_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",uc,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",protection,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",topology,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",diagnostic,pandapower,yes,pandapower: diagnosed
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",equivalent,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",contingency_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",opf_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",pflow_3ph_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",tap_control,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",line_temperature,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",opf_aims,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",switching,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",expansion,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 4 (9 buses, made for the test)",storage_dispatch,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",pflow,andes pandapower,yes,andes: completed; pandapower: completed
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",dcpf,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",eig,andes veragrid,yes,andes: completed; veragrid: completed
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",tds,andes veragrid,yes,andes: completed; veragrid: completed
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",opf,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",short_circuit,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",matrices,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",cpf,andes veragrid,yes,andes: Nose point at lambda=17.129988; veragrid: nose reached
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",se,andes pandapower veragrid,yes,andes: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",contingency,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",unbalanced_fault,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",pflow_3ph,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",pflow_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",uc,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",protection,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",topology,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",diagnostic,pandapower,yes,pandapower: diagnosed
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",equivalent,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",contingency_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",opf_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",pflow_3ph_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",tap_control,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",opf_aims,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",switching,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",expansion,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 9 (16 buses, made for the test)",storage_dispatch,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",pflow,andes pandapower veragrid,yes,andes: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",dcpf,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",eig,andes veragrid,yes,andes: completed; veragrid: completed
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",tds,andes veragrid,yes,andes: completed; veragrid: completed
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",opf,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",short_circuit,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",matrices,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",cpf,andes veragrid,yes,andes: Nose point at lambda=51.694536; veragrid: nose reached
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",se,andes pandapower veragrid,yes,andes: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",contingency,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",unbalanced_fault,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",pflow_3ph,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",pflow_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",uc,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",protection,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",topology,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",diagnostic,pandapower,yes,pandapower: diagnosed
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",equivalent,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",contingency_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",opf_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",pflow_3ph_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",tap_control,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",line_temperature,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",opf_aims,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",switching,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",expansion,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 10 (6 buses, made for the test)",storage_dispatch,pandapower,yes,pandapower: solved

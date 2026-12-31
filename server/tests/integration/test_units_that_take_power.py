@@ -46,7 +46,7 @@ def _document() -> dict[str, Any]:
             for n, name, kind in ((1, "Grid", "ref"), (2, "Works", "pv"))
         ],
         "lines": [
-            {"key": "branch:1-2-1", "from_bus": 1, "to_bus": 2, "ckt": "1", "r_pu": 0.0, "x_pu": 0.05,
+            {"key": "branch:1-2-1", "from": 1, "to": 2, "ckt": "1", "r_pu": 0.0, "x_pu": 0.05,
              "b_pu": 0.0, "rate_a_mva": 100.0, "in_service": True}
         ],
         "transformers": [],
@@ -60,6 +60,11 @@ def _document() -> dict[str, Any]:
 def client(tmp_path_factory: pytest.TempPathFactory) -> Any:
     folder: Path = tmp_path_factory.mktemp("sold")
     (folder / "sold.tensa.json").write_text(json.dumps(_document()), encoding="utf-8")
+    yield from opened_case(folder, "sold.tensa.json")
+
+
+def opened_case(folder: Path, name: str) -> Any:
+    """What runs an analysis on the case, in one session, so Julia starts once."""
     app = make_app(
         workspace=folder,
         bind_host="127.0.0.1",
@@ -69,7 +74,7 @@ def client(tmp_path_factory: pytest.TempPathFactory) -> Any:
     )
     with TestClient(app) as test_client:
         at = f"/api/sessions/{test_client.post('/api/sessions').json()['session_id']}"
-        opened = test_client.post(f"{at}/case", json={"primary_path": "sold.tensa.json"})
+        opened = test_client.post(f"{at}/case", json={"primary_path": name})
         assert opened.is_success, opened.text
         yield lambda body: test_client.post(f"{at}/analyses", json=body, timeout=1200.0)
 

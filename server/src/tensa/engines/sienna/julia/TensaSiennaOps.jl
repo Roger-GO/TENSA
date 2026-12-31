@@ -224,11 +224,12 @@ function _in_run_dir(f, s::TS.Session, prefix::AbstractString)
 end
 
 # The copy of the session's System an operation works on. The profiles of the case are taken
-# off it: every operation gives its loads the profile it was asked for, by the same name.
+# off it: every operation gives its loads the profile it was asked for, by the same name. A
+# connected part has one reference bus here, whose angle is all it gives.
 function _copy_without_series(s::TS.Session)
     sys = TS._case_copy(s)
     PSY.clear_time_series!(sys)
-    return sys
+    return TS._keep_one_reference!(s, sys)
 end
 
 # Take off the ramp limit of every unit whose rate is zero: a unit that could not move at all

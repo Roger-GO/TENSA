@@ -67,11 +67,9 @@ KINDS: dict[str, MatrixKind] = {
 MAX_VALUES = 10_000_000
 
 
-#: Why there are no factors: they are for one place where the power is taken out.
-SEVERAL_REFERENCES = (
-    "a connected part of the network has more than one reference bus, and the factors of a "
-    "transfer or an outage are for one"
-)
+#: The matrices that are made for one reference bus in each part of the network. The outage
+#: factors come out the same whichever it is.
+FACTORS = ("ptdf", "lodf", "otdf")
 
 
 def kinds_of(engine: str) -> tuple[str, ...]:
@@ -200,9 +198,9 @@ def matrix_answer(
 
 
 __all__ = [
+    "FACTORS",
     "KINDS",
     "MAX_VALUES",
-    "SEVERAL_REFERENCES",
     "MatrixKind",
     "check_kind",
     "check_outage",

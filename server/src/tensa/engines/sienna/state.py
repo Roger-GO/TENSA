@@ -45,6 +45,7 @@ from tensa.engines.costs import curve_in_pieces, output_before, running_before
 from tensa.engines.keys import named
 from tensa.engines.language.holding import holding
 from tensa.engines.matrix_answer import kinds_of
+from tensa.engines.one_reference import taken_out_at, with_one_reference
 from tensa.engines.series_names import build_name
 from tensa.engines.sienna.bridge import JuliaBridge
 from tensa.engines.sienna.convert import pflow_result
@@ -741,7 +742,10 @@ class SiennaState(SiennaCase):
             "rows": rows,
             "cols": cols,
             "distributed_slack": False,
-            "notes": matrix_notes(kind, rows),
+            "notes": [
+                *matrix_notes(kind, rows),
+                *(taken_out_at(with_one_reference(self.held.document)[1]) if kind == "ptdf" else []),
+            ],
         }
         if "ref_buses" in descriptor:
             answer["ref_buses"] = [

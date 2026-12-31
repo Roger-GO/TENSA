@@ -65,6 +65,11 @@ export function splitNumbers(text: string): string[] {
   return text.split(/[\s,;]+/).filter((part) => part !== '');
 }
 
+/** How many values a list that is a day of steps takes, and null where any number of them fits. */
+export function stepsOfDay(option: AnalysisOption): number | null {
+  return option.step_minutes == null ? null : Math.floor((24 * 60) / option.step_minutes);
+}
+
 /** Whether nothing was typed in a row, which is then left out of the request. */
 function isBlank(row: RowDraft): boolean {
   return Object.values(row).every((cell) => typeof cell !== 'string' || cell.trim() === '');
@@ -207,6 +212,12 @@ function readDraft(option: AnalysisOption, draft: OptionDraft | undefined): Read
       const problem = numberProblem(option, value);
       if (problem !== null) return { error: `Value ${index + 1} ("${part}"): ${problem}` };
       values.push(value);
+    }
+    const steps = stepsOfDay(option);
+    if (steps !== null && values.length > 0 && values.length !== steps) {
+      return {
+        error: `This needs ${steps} values, one for each ${option.step_minutes} minutes of the day, and has ${values.length}.`,
+      };
     }
     return { value: values };
   }

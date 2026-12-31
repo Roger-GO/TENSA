@@ -33,6 +33,7 @@ export function option(
     help: '',
     columns: [],
     elements: [],
+    step_minutes: null,
     typical: null,
     choice_labels: {},
     case_choices: [],
