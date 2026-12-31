@@ -217,8 +217,8 @@ def test_a_day_is_read_by_stage(monkeypatch: pytest.MonkeyPatch) -> None:
     }
     rows_of = {(row["key"], row["hour"]): row for row in answer["tables"]["commitment"]}
     assert len(rows_of) == 3 * 24
-    assert rows_of["gen:1-1", 1] == {"key": "gen:1-1", "hour": 1, "on": True, "p_mw": 120.0}
-    assert rows_of["gen:2-2", 1] == {"key": "gen:2-2", "hour": 1, "on": False, "p_mw": 0.0}
+    assert rows_of["gen:1-1", 1] == {"key": "gen:1-1", "hour": 1, "on": True, "p_mw": 120.0, "at_limit": None}
+    assert rows_of["gen:2-2", 1] == {"key": "gen:2-2", "hour": 1, "on": False, "p_mw": 0.0, "at_limit": None}
     curve = answer["curves"]["real_time"]
     assert curve["x"][:3] == [0.0, 0.25, 0.5] and len(curve["x"]) == 96
     assert curve["lines"]["gen:1-1"][5] == 5.0
@@ -244,8 +244,8 @@ def test_load_that_is_not_served_is_counted(monkeypatch: pytest.MonkeyPatch) -> 
     answer = _study(monkeypatch, "uc", [payload], load_profile=[1.0, 1.0], step_min=30.0)
     assert answer["summary"] == {"cost_usd": 6.0, "unserved_mwh": 15.0}
     assert answer["tables"]["units"][:2] == [
-        {"key": "gen:1-1", "step": 0, "on": True, "p_mw": 70.0},
-        {"key": "gen:1-1", "step": 1, "on": True, "p_mw": 60.0},
+        {"key": "gen:1-1", "step": 0, "on": True, "p_mw": 70.0, "at_limit": None},
+        {"key": "gen:1-1", "step": 1, "on": True, "p_mw": 60.0, "at_limit": None},
     ]
     assert answer["notes"] == [
         "The case gives gen:1-1, gen:2-1 no ramp rate up and no ramp rate down and no minimum "

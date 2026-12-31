@@ -7581,6 +7581,11 @@ export interface components {
              * @description Loading, in percent.
              */
             loading_pct?: number | null;
+            /**
+             * At Limit
+             * @description Where it stands to its rating, if it is at it or above.
+             */
+            at_limit?: ("At its rating" | "Above its rating") | null;
         };
         /**
          * OpfBusRow
@@ -7642,6 +7647,11 @@ export interface components {
              * @description Reactive power injected, in MVAr.
              */
             q_mvar?: number | null;
+            /**
+             * At Limit
+             * @description The limit of its active power it stands at, if it does.
+             */
+            at_limit?: ("Lowest output" | "Highest output") | null;
         };
         /**
          * OpfTable

@@ -33,6 +33,7 @@ from tensa.core.stream import decode_batch
 from tensa.engines import routine_unavailable
 from tensa.engines.analyses import analysis
 from tensa.engines.angle_limits import angle_limit_notes
+from tensa.engines.at_limits import mark_limits
 from tensa.engines.capabilities import engine_capabilities
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.fidelity import UNSUPPORTED, model_notes
@@ -793,6 +794,7 @@ async def run_on_engine(
             document, said, result, apart = answered
             said.extend(_limits_not_held(engine, request, exchange))
             case = CaseDocument.model_validate(exchange["document"])
+            mark_limits(document, case)
             # What the engine found it lacks once it had the case counts before what was known.
             models = await _model_notes(
                 manager, engine, request, side, case, side.left_out or lacking

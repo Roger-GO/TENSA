@@ -46,6 +46,16 @@ class Column:
 
 
 @dataclass(frozen=True)
+class LimitColumn(Column):
+    """The column that says at which of its limits a unit or a branch stands. No engine answers
+    it: :mod:`tensa.engines.at_limits` reads it off the answer and the case."""
+
+
+#: Of a table of units with their output, or of branches with their loading.
+AT_LIMIT = LimitColumn("at_limit", "At a limit", "text", none="No")
+
+
+@dataclass(frozen=True)
 class Cell(Column):
     """A column of the rows an option takes: what a client writes in it.
 
@@ -506,7 +516,7 @@ ROUTINES: tuple[Routine, ...] = (
         summary=(Column("cost_usd", "Cost", unit="$"), Column("unserved_mwh", "Load not served", unit="MWh", alarm=True)),
         tables=(Table("units", "Units", ("key", "step"), (
             _key("Generator"), Column("step", "Step", unit="1"), Column("on", "On", "flag"),
-            Column("p_mw", "Output", unit="MW"))),),
+            Column("p_mw", "Output", unit="MW"), AT_LIMIT)),),
         curves=(Curves("dispatch", "Output of the units", "Time", "h", "MW"),),
     ),
     Routine(
@@ -524,7 +534,7 @@ ROUTINES: tuple[Routine, ...] = (
                  Column("unserved_mwh", "Load not served", unit="MWh", alarm=True)),
         tables=(Table("commitment", "Day-ahead commitment", ("key", "hour"), (
             _key("Generator"), Column("hour", "Hour", unit="1"), Column("on", "On", "flag"),
-            Column("p_mw", "Output", unit="MW"))),),
+            Column("p_mw", "Output", unit="MW"), AT_LIMIT)),),
         curves=(Curves("real_time", "Real-time output of the units", "Time", "h", "MW"),),
     ),
     Routine(
@@ -555,9 +565,11 @@ ROUTINES: tuple[Routine, ...] = (
                  Column("limiting_key", "Limiting branch", "key")),
         tables=(
             Table("branches", "Flows", ("key",), (
-                _key("Branch"), Column("p_mw", "Active power", unit="MW"), Column("loading_pct", "Loading", unit="%"))),
+                _key("Branch"), Column("p_mw", "Active power", unit="MW"),
+                Column("loading_pct", "Loading", unit="%"), AT_LIMIT)),
             Table("generators", "Dispatch", ("key",), (
-                _key("Generator"), Column("p_mw", "Output", unit="MW"), Column("change_mw", "Change", unit="MW"))),
+                _key("Generator"), Column("p_mw", "Output", unit="MW"),
+                Column("change_mw", "Change", unit="MW"), AT_LIMIT)),
         ),
     ),
     Routine(
@@ -1129,12 +1141,13 @@ ROUTINES: tuple[Routine, ...] = (
         tables=(
             Table("generators", "Dispatch", ("key",), (
                 _key("Generator"), Column("p_mw", "Output", unit="MW"),
-                Column("change_mw", "Change", unit="MW"), Column("q_mvar", "Reactive output", unit="MVAr"))),
+                Column("change_mw", "Change", unit="MW"),
+                Column("q_mvar", "Reactive output", unit="MVAr"), AT_LIMIT)),
             Table("buses", "Voltages", ("key",), (
                 _key("Bus"), Column("v_pu", "Voltage", unit="pu"), Column("angle_deg", "Angle", unit="deg"))),
             Table("branches", "Flows", ("key",), (
                 _key("Branch"), Column("p_mw", "Active power", unit="MW"),
-                Column("loading_pct", "Loading", unit="%"))),
+                Column("loading_pct", "Loading", unit="%"), AT_LIMIT)),
         ),
         requires=_PANDAPOWER_IN_JULIA,
     ),
@@ -1152,8 +1165,9 @@ ROUTINES: tuple[Routine, ...] = (
         tables=(
             Table("branches", "Branches", ("key",), (
                 _key("Branch"), Column("closed", "Closed", "flag"), Column("p_mw", "Active power", unit="MW"),
-                Column("loading_pct", "Loading", unit="%"))),
-            Table("generators", "Dispatch", ("key",), (_key("Generator"), Column("p_mw", "Output", unit="MW"))),
+                Column("loading_pct", "Loading", unit="%"), AT_LIMIT)),
+            Table("generators", "Dispatch", ("key",), (
+                _key("Generator"), Column("p_mw", "Output", unit="MW"), AT_LIMIT)),
         ),
         requires=_PANDAPOWER_IN_JULIA,
     ),
@@ -1173,10 +1187,10 @@ ROUTINES: tuple[Routine, ...] = (
         tables=(
             Table("candidates", "Candidates", ("name",), (
                 Column("name", "Name", "text"), Column("built", "Built", "flag"),
-                Column("p_mw", "Active power", unit="MW"), Column("loading_pct", "Loading", unit="%"))),
+                Column("p_mw", "Active power", unit="MW"), Column("loading_pct", "Loading", unit="%"), AT_LIMIT)),
             Table("branches", "Flows", ("key",), (
                 _key("Branch"), Column("p_mw", "Active power", unit="MW"),
-                Column("loading_pct", "Loading", unit="%"))),
+                Column("loading_pct", "Loading", unit="%"), AT_LIMIT)),
         ),
         requires=_PANDAPOWER_IN_JULIA,
     ),
@@ -1602,11 +1616,12 @@ def _cell(column: Column, value: Any, where: str) -> Any:
 
 
 def _cells(columns: Iterable[Column], row: Mapping[str, Any], where: str) -> dict[str, Any]:
-    names = [column.name for column in columns]
-    if set(row) != set(names):
-        odd = sorted(set(row) ^ set(names))
+    columns = tuple(columns)
+    names = {column.name for column in columns if not isinstance(column, LimitColumn)}
+    if set(row) != names:
+        odd = sorted(set(row) ^ names)
         raise AndesAppError(f"{where} differs from its columns in {', '.join(odd)}")
-    return {column.name: _cell(column, row[column.name], f"{where}.{column.name}") for column in columns}
+    return {column.name: _cell(column, row.get(column.name), f"{where}.{column.name}") for column in columns}
 
 
 def finish(item: Routine, answer: Answer) -> dict[str, Any]:
@@ -1763,7 +1778,8 @@ def compare_answers(
             )
         common = [mark for mark in sides[0] if mark in sides[1]]
         for column in table.columns:
-            if column.name not in table.by:
+            # Two outputs a rounding apart can lie on either side of what counts as at a limit.
+            if column.name not in table.by and not isinstance(column, LimitColumn):
                 pair(f"{table.name}.{column.name}", column, [
                     (_place(mark), sides[0][mark][column.name], sides[1][mark][column.name])
                     for mark in common
@@ -1820,6 +1836,7 @@ __all__ = [
     "Answer",
     "Column",
     "Curves",
+    "LimitColumn",
     "Option",
     "Routine",
     "Table",

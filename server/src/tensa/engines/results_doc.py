@@ -312,6 +312,9 @@ class OpfGeneratorRow(BaseModel):
     key: str = Field(..., description="The generator's key.")
     p_mw: float = Field(..., description="Active power injected, in MW.")
     q_mvar: float | None = Field(default=None, description="Reactive power injected, in MVAr.")
+    at_limit: Literal["Lowest output", "Highest output"] | None = Field(
+        default=None, description="The limit of its active power it stands at, if it does."
+    )
 
 
 class OpfBusRow(BaseModel):
@@ -333,6 +336,9 @@ class OpfBranchRow(BaseModel):
     key: str = Field(..., description="The branch's key.")
     p_from_mw: float = Field(..., description="Active power into the from end, in MW.")
     loading_pct: float | None = Field(default=None, description="Loading, in percent.")
+    at_limit: Literal["At its rating", "Above its rating"] | None = Field(
+        default=None, description="Where it stands to its rating, if it is at it or above."
+    )
 
 
 class OpfTable(BaseModel):
