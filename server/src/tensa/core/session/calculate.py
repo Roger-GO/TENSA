@@ -150,11 +150,12 @@ class CalculateMixin(SideMixin):
         except AndesAppError as exc:
             raise _worker_error(exc) from exc
         if engine == "andes":
-            if op in _DYNAMIC and not leave_out:
+            if op in _DYNAMIC:
                 exchange = await self._case_for(sess, {}, wait=wait)
-                await asyncio.to_thread(
-                    refuse_unfit, engine, _DYNAMIC[op], exchange["document"], leave_out=False
+                without = await asyncio.to_thread(
+                    refuse_unfit, engine, _DYNAMIC[op], exchange["document"], leave_out=leave_out
                 )
+                _say_left_out(sess, engine, without, exchange["document"], op)
             payload = await run(sess.session_id, args)
         elif op in READS:
             payload = await self._read_beside(sess, engine, op, args, run)
@@ -262,8 +263,9 @@ class CalculateMixin(SideMixin):
                     if op in _DYNAMIC:
                         if not leave_out:
                             refuse_left_out(side)
-                        elif side.left_out:
-                            _say_left_out(sess, side, op)
+                        # The request can give a unit a model of its own.
+                        case = {} if args.get("ext_sienna") else exchange["document"]
+                        _say_left_out(sess, engine, side.left_out, case, op)
                         args = dict(args)
                         await self._solve_first(side, op, args.pop("pflow", None) or {})
                     if op in _GOES_THROUGH:
@@ -370,25 +372,28 @@ def refuse_unfit(
     *,
     leave_out: bool,
     modelled_by_the_run: bool = False,
-) -> None:
+) -> list[dict[str, str]]:
     """Refuse a case ``engine`` would refuse for ``routine``, before it is started for it: its own
     refusal comes once it has started and read the case, which for Sienna takes a minute or more.
 
-    ``leave_out`` runs without the dynamic models the engine lacks. With ``modelled_by_the_run``
-    the request itself gives dynamic models to units, so what units lack is left to the engine.
+    ``leave_out`` runs without the dynamic models the engine lacks, which are the answer. With
+    ``modelled_by_the_run`` the request itself gives dynamic models to units, so what units lack is
+    left to the engine.
     """
     from tensa.engines.case_doc import CaseDocument
     from tensa.engines.lacking import lacking_in
     from tensa.engines.needs import refused_by, view_of
 
     case = CaseDocument.model_validate(document)
+    lacking = lacking_in(engine, case)
     if not leave_out:
-        _refuse(engine, lacking_in(engine, case))
+        _refuse(engine, lacking)
     if modelled_by_the_run:
-        return
+        return lacking
     found = refused_by(view_of(case), routine, engine)
     if found:
         raise WorkerError(AndesAppError.__name__, " ".join(one.detail for one in found))
+    return lacking
 
 
 def refuse_left_out(side: SideSession) -> None:
@@ -396,12 +401,25 @@ def refuse_left_out(side: SideSession) -> None:
     _refuse(side.engine, side.left_out)
 
 
-def _say_left_out(sess: _Session, side: SideSession, op: str) -> None:
-    """Say of a run without the models its engine lacks which they are, with every such run: the
-    engine itself speaks of them only when it is given the case."""
+def _say_left_out(
+    sess: _Session,
+    engine: str,
+    lacking: list[dict[str, str]],
+    document: Mapping[str, Any],
+    op: str,
+) -> None:
+    """Say of a run without the models its engine lacks which they are, and what the units that
+    keep none do in it, with every such run: the engine itself speaks of them only when it is
+    given the case."""
+    from tensa.engines.case_doc import CaseDocument
     from tensa.engines.lacking import said_of
+    from tensa.engines.left_without import said_of_units, units_left_without
 
-    text = f"{said_of(side.engine, side.left_out)} The run is without them."
+    if not lacking:
+        return
+    case = CaseDocument.model_validate(document) if document else None
+    units = [] if case is None else units_left_without(case, lacking)
+    text = " ".join([said_of(engine, lacking), "The run is without them.", *said_of_units(units)])
     said = {"level": "warning", "time": time.time(), "logger": "tensa.notice", "source": op, "text": text}
     sess.messages.extend([said])
 

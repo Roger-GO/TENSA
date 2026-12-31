@@ -90,7 +90,9 @@ def test_what_a_converter_lacks_is_said_alike_in_the_needs_and_in_the_refusal(
         return
     found = needs["sienna-unfinished"]
     assert (found.detail, found.engines, found.places) == (f"{said}.", ("sienna",), ())
-    assert "models-lacking" not in needs
+    # What another engine lacks of them it says for itself.
+    lacked = needs.get("models-lacking")
+    assert lacked is None or lacked.engines == ("veragrid",)
     assert {row["model"] for row in rows} == {kind for _key, kind, _refs in models}
     told = refusal("sienna", rows)
     assert told.startswith(f"{said}. ") and "has no model for" not in told

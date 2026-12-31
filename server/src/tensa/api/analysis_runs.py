@@ -35,8 +35,10 @@ from tensa.engines.analyses import analysis
 from tensa.engines.angle_limits import angle_limit_notes
 from tensa.engines.capabilities import engine_capabilities
 from tensa.engines.case_doc import CaseDocument
-from tensa.engines.fidelity import model_notes
+from tensa.engines.fidelity import UNSUPPORTED, model_notes
 from tensa.engines.in_step import OutOfStep, out_of_step, what_to_say
+from tensa.engines.lacking import LEAVE_OUT
+from tensa.engines.left_without import said_of_units, units_left_without
 from tensa.engines.needs import too_little_power
 from tensa.engines.ops import ENGINE_LABELS, engines_with_op
 from tensa.engines.results_doc import (
@@ -267,7 +269,9 @@ def operation_args(
     if item.study:
         if engine not in item.engines:
             raise ElementValidationError(f"{engine} has no study {routine!r}")
-        return "run_routine", {"routine": routine, "options": {**options, **engine_options}}
+        # Which models a run goes without is settled before the study is asked for.
+        asked = {name: value for name, value in engine_options.items() if name != LEAVE_OUT}
+        return "run_routine", {"routine": routine, "options": {**options, **asked}}
     try:
         operation = _OPERATIONS[(engine, routine)]
     except KeyError:
@@ -642,13 +646,32 @@ def _limits_not_held(
 
 
 async def _model_notes(
-    manager: SessionManager, engine: str, request: AnalysisRequestLike, side: Any
+    manager: SessionManager,
+    engine: str,
+    request: AnalysisRequestLike,
+    side: Any,
+    document: CaseDocument,
+    lacking: list[dict[str, str]],
 ) -> list[str]:
-    """What the engine models otherwise than the case has it, or not at all."""
-    if request.routine not in ("eig", "tds") or engine not in engines_with_op("fidelity"):
+    """What the engine models otherwise than the case has it, or not at all, and what it has in
+    the place of a unit that keeps no model."""
+    if "dynamics" not in analysis(request.routine).needs:
         return []
-    entries = await _invoke(manager, side.session_id, "fidelity", {})
-    return model_notes(ENGINE_LABELS[engine], entries, linear=request.routine == "eig")
+    if engine in engines_with_op("fidelity"):
+        entries = await _invoke(manager, side.session_id, "fidelity", {})
+    else:
+        entries = [
+            {
+                "state": UNSUPPORTED,
+                "model": row["model"],
+                "key": f"gen:{row['bus']}-{row['id']}" if row["id"] else f"bus:{row['bus']}",
+            }
+            for row in lacking
+        ]
+    return [
+        *model_notes(ENGINE_LABELS[engine], entries, linear=request.routine == "eig"),
+        *said_of_units(units_left_without(document, lacking)),
+    ]
 
 
 def _problem(exc: Exception) -> dict[str, Any]:
@@ -740,9 +763,9 @@ async def run_on_engine(
         unavailable = routine_unavailable(engine, request.routine)
         if unavailable is not None:
             raise unavailable
-        leave_out = bool(request.engine_options.get(engine, {}).get("leave_out_unsupported"))
+        leave_out = bool(request.engine_options.get(engine, {}).get(LEAVE_OUT))
         uses_models = "dynamics" in analysis(request.routine).needs
-        await asyncio.to_thread(
+        lacking = await asyncio.to_thread(
             refuse_unfit,
             engine,
             request.routine,
@@ -765,7 +788,11 @@ async def run_on_engine(
             answered = await _document_for_run(manager, engine, request, exchange, side)
             document, said, result, apart = answered
             said.extend(_limits_not_held(engine, request, exchange))
-            models = await _model_notes(manager, engine, request, side)
+            case = CaseDocument.model_validate(exchange["document"])
+            # What the engine found it lacks once it had the case counts before what was known.
+            models = await _model_notes(
+                manager, engine, request, side, case, side.left_out or lacking
+            )
             ended_early = document.status != "completed" or apart is not None
             notes = [*said, *notes, *models] if ended_early else [*notes, *said, *models]
     except TimeoutError:

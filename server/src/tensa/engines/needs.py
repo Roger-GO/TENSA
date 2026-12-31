@@ -40,15 +40,17 @@ from tensa.engines.case_doc import (
 )
 from tensa.engines.costs import convex_polynomial, convex_segments
 from tensa.engines.distributed_slack import islands
+from tensa.engines.keys import named
 from tensa.engines.lacking import LEAVE_OUT, lacking_in, without_values
 from tensa.engines.language import kinds
 from tensa.engines.language.fill import CLASSICAL, SYSTEM_KEY, FilledKind, field_text, value_of
+from tensa.engines.left_without import units_left_without, without_a_frequency
 from tensa.engines.one_reference import with_one_reference
 from tensa.engines.ops import ENGINE_LABELS
 from tensa.engines.roles import IN_A_UNIT
 from tensa.engines.sienna.dyr_models import unfinished_units
-from tensa.engines.unit_models import overtaken, stands_for_unit, unit_name
-from tensa.engines.veragrid.beside import incomplete_units
+from tensa.engines.unit_models import overtaken, standing, stands_for_unit, unit_name
+from tensa.engines.veragrid.beside import devices_lacking, incomplete_units
 from tensa.engines.zero_sequence import case_power_factor, has_reactance
 
 Branch = LineRecord | TransformerRecord
@@ -171,7 +173,7 @@ class CaseView:
     @cached_property
     def modelled(self) -> set[str]:
         """The units with a dynamic model of any kind that has a part in a unit."""
-        return set(self.machines) | {
+        return set(self.machines) | set(standing(self.document)) | {
             record.unit
             for record in self.document.dynamics
             if record.unit is not None and kinds().get(record.model, {}).get("group") in IN_A_UNIT
@@ -562,7 +564,29 @@ def _in_sienna(document: CaseDocument) -> dict[str, str]:
 
 
 def _in_veragrid(document: CaseDocument) -> dict[str, str]:
-    return {key: one.detail for key, one in incomplete_units(document).items()}
+    units = {key: one.detail for key, one in incomplete_units(document).items()}
+    # Beside the units are the kinds whose equations in it are not to be relied on.
+    kinds_told = {row["why"] for row in devices_lacking(document) if "why" in row} - set(units.values())
+    return units | {why: why for why in sorted(kinds_told)}
+
+
+def _no_frequency(engine: str) -> Callable[[CaseView], Missing | None]:
+    """A part of the network where ``engine`` has a model for none of the units."""
+
+    def find(view: CaseView) -> Missing | None:
+        left = units_left_without(view.document, lacking_in(engine, view.document))
+        alone = without_a_frequency(view.document, left, reference_holds=engine == "andes")
+        if not alone:
+            return None
+        buses = f"bus{'es' if len(alone) > 1 else ''} {named([str(bus) for bus in alone])}"
+        return Missing(
+            "dynamics",
+            f"No generator in the part of the network with {buses} has a dynamic model that "
+            f"{ENGINE_LABELS[engine]} has, so nothing sets its frequency.",
+            "no-frequency",
+        )
+
+    return find
 
 
 def _unfinished(
@@ -1193,6 +1217,8 @@ _SIENNA, _PANDAPOWER, _VERAGRID = (frozenset({name}) for name in ("sienna", "pan
 _BOTH_LIMITS = _limits(("p_min_mw", "p_max_mw"), "A generator is moved between the two.")
 _AC = "with an AC network"
 _UNLESS_LEFT_OUT = "unless those models are left out"
+#: The engines that run the dynamic models of a case.
+_SIMULATES = ("andes", "sienna", "veragrid")
 
 #: What stops an analysis, or some of its engines or options, in the order it is told.
 RULES: tuple[Rule, ...] = (
@@ -1205,14 +1231,14 @@ RULES: tuple[Rule, ...] = (
     Rule(_every_machine, _DYNAMIC, _SIENNA | _VERAGRID),
     Rule(_one_for_a_unit, _DYNAMIC),
     *(
-        Rule(_models_lacking(engine), _DYNAMIC - {"ring_down"}, frozenset({engine}),
-             _UNLESS_LEFT_OUT, LEAVE_OUT)
-        for engine in ("andes", "sienna")
+        Rule(_models_lacking(engine), _DYNAMIC, frozenset({engine}), _UNLESS_LEFT_OUT, LEAVE_OUT)
+        for engine in _SIMULATES
     ),
-    Rule(_unfinished("sienna-unfinished", _in_sienna), _DYNAMIC - {"ring_down"}, _SIENNA,
+    Rule(_unfinished("sienna-unfinished", _in_sienna), _DYNAMIC, _SIENNA, _UNLESS_LEFT_OUT, LEAVE_OUT),
+    Rule(_unfinished("veragrid-unfinished", _in_veragrid), _DYNAMIC, _VERAGRID,
          _UNLESS_LEFT_OUT, LEAVE_OUT),
-    Rule(_unfinished("veragrid-unfinished", _in_veragrid), _DYNAMIC, _VERAGRID),
-    *(Rule(_values_of_models(engine), _DYNAMIC, frozenset({engine})) for engine in ("andes", "sienna", "veragrid")),
+    *(Rule(_no_frequency(engine), _DYNAMIC, frozenset({engine})) for engine in _SIMULATES),
+    *(Rule(_values_of_models(engine), _DYNAMIC, frozenset({engine})) for engine in _SIMULATES),
     Rule(_drawing_load, frozenset({"ring_down"})),
     Rule(_costs, _DISPATCH),
     Rule(_costs, frozenset({"opf_aims"}), when="for the least cost"),
@@ -1252,8 +1278,9 @@ _PRICED = frozenset({"uc", "sim"})
 ASSUMED: tuple[Rule, ...] = (
     Rule(_some_unrated, _WATCHED | _DISPATCH | {"reliability", "opf_aims"}),
     Rule(_no_infeed, _FAULTS),
-    Rule(_static_units("static-units", "ANDES takes each as a constant power, or as a constant voltage at "
-                       "the reference bus."),
+    Rule(_static_units("static-units", "ANDES has each hold its voltage and the active power of the power "
+                       "flow. One at the reference bus holds its voltage and its angle, at whatever power "
+                       "that takes."),
          _DYNAMIC, frozenset({"andes"})),
     Rule(_absent("setpoint-assumed", "voltages", "generator", ("v_set_pu",),
                  "{n} of {all} generators that hold a voltage give none: 1 pu is taken.", _holding, _stored),
