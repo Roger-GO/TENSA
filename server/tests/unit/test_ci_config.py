@@ -704,6 +704,10 @@ def test_the_sienna_job_sets_the_environment_up_and_runs_both_test_suites() -> N
     julia_tests = _step_index(steps, "server/tests/julia/$file")
     pytest_tests = _step_index(steps, "pytest -m sienna")
     assert warm < julia_tests < pytest_tests
+    # The modules are compiled in the part that holds the test of them, and only there.
+    assert "matrix.part != 'others' && '--no-compile'" in steps[warm]["run"]
+    (others,) = [p for p in job["strategy"]["matrix"]["include"] if p["part"] == "others"]
+    assert "test_sienna_compiled.py" not in others["tests"]  # it is not left out of tests/integration
     # Every Julia test file of the folder runs, so a module's new file cannot
     # be left out of CI.
     julia_files = sorted(
