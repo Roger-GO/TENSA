@@ -124,9 +124,29 @@ class GridBuilder:
         self.add_loads()
         self.add_shunts()
         if self.for_file:
+            self.add_switches()
             self.add_profiles()
             self.say_what_the_file_lacks()
         return self.grid, self.keys, self.notes()
+
+    def add_switches(self) -> None:
+        """The jumpers of the case, as the switches of the file. A study has none of them: it gets
+        the case with the buses of each closed one as one bus."""
+        from VeraGridEngine import Devices as dev
+
+        for jumper in self.devices.get("Jumper", []):
+            ends = [self.keys.buses.get(str(jumper.refs.get(end))) for end in ("bus1", "bus2")]
+            if None in ends:
+                self.say("These jumpers lack a bus, and are not in the file", jumper.key)
+                continue
+            self.grid.add_switch(
+                dev.Switch(
+                    bus_from=ends[0],
+                    bus_to=ends[1],
+                    name=jumper.name or jumper.key,
+                    active=jumper.in_service,
+                )
+            )
 
     # Buses
 
