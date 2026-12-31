@@ -1901,6 +1901,8 @@ function SldCanvasInner({
     caseKey: null,
     at: new Map(),
   });
+  // The new buses there was no room for in view, until the diagram is fitted to show them.
+  const toShowRef = useRef<string[]>([]);
   const topologyNow = useLatest(topology);
   const caseKeyNow = useLatest(caseKey);
   useEffect(
@@ -1963,12 +1965,18 @@ function SldCanvasInner({
     if (Object.keys(back).length > 0) setDragOverrides({ ...held, ...back });
     if (added.length === 0) return;
     const pane = canvasRef.current?.querySelector('.react-flow')?.getBoundingClientRect();
+    const inDiagram = ({ left, top, right, bottom }: DOMRect): Rect => {
+      const from = rf.screenToFlowPosition({ x: left, y: top });
+      const to = rf.screenToFlowPosition({ x: right, y: bottom });
+      return { left: from.x, top: from.y, right: to.x, bottom: to.y };
+    };
     let view: Rect | null = null;
     if (pane !== undefined && pane.width > 0 && pane.height > 0) {
-      const from = rf.screenToFlowPosition({ x: pane.left, y: pane.top });
-      const to = rf.screenToFlowPosition({ x: pane.right, y: pane.bottom });
-      view = { left: from.x, top: from.y, right: to.x, bottom: to.y };
+      view = inDiagram(pane);
     }
+    const over = [
+      ...(canvasRef.current?.querySelectorAll('.react-flow__minimap, .react-flow__controls') ?? []),
+    ].map((panel) => inDiagram(panel.getBoundingClientRect()));
     const places = placesForNewBuses(added, topology, {
       bars,
       boxes: drawn
@@ -1989,8 +1997,10 @@ function SldCanvasInner({
         ),
       lines: [...drawnRef.current.connections.routes.values()].map((route) => route.points),
       view,
+      over,
     });
-    for (const [id, at] of places) place(id, at);
+    for (const [id, at] of places.at) place(id, at);
+    if (places.outOfView) toShowRef.current = [...places.at.keys()];
   }, [topology, caseKey, storedSidecar, setDragOverrides, rf]);
 
   // A generator, load or shunt of the system that came to be on another bus
@@ -3036,6 +3046,14 @@ function SldCanvasInner({
     [rf],
   );
   const fitView = useCallback(() => fitWithin(250), [fitWithin]);
+  // A new bus that found no room in view: the diagram is shown whole, with it.
+  useEffect(() => {
+    if (toShowRef.current.length === 0) return;
+    const drawn = new Set(nodes.map((n) => n.id));
+    if (!toShowRef.current.every((id) => drawn.has(id))) return;
+    toShowRef.current = [];
+    fitWithin(250);
+  }, [nodes, fitWithin]);
   // React Flow fits a diagram when it first draws it, to the edges of the
   // pane. Once every node has been measured it is fitted again, clear of
   // what floats over the corners.

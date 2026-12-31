@@ -40,6 +40,15 @@ export interface DrawnForPlacing {
   lines: readonly (readonly [number, number][])[];
   /** The part of the diagram that is in view, or `null` where it is not known. */
   view: Rect | null;
+  /** What floats over the diagram and hides a part of it: the minimap, the zoom controls. */
+  over?: readonly Rect[];
+}
+
+export interface BusPlaces {
+  /** The middle of the bar of each bus that found a place. */
+  at: Map<string, Point>;
+  /** Whether one of them is out of view, there being no room in it. */
+  outOfView: boolean;
 }
 
 const reaches = (a: Rect, b: Rect): boolean =>
@@ -84,14 +93,15 @@ const STEPS: readonly Point[] = (() => {
 })();
 
 /**
- * The middle of the bar of each of the buses `added` of `topology`, on the diagram `drawn`.
- * One that finds no free place within reach is not in the answer.
+ * Where each of the buses `added` of `topology` goes on the diagram `drawn`. One that finds no
+ * free place within reach is not in the answer.
  */
 export function placesForNewBuses(
   added: readonly string[],
   topology: TopologySummary,
   drawn: DrawnForPlacing,
-): Map<string, Point> {
+): BusPlaces {
+  let outOfView = false;
   const places = new Map<string, Point>();
   const bars = new Map(drawn.bars);
   const taken = [...drawn.boxes, ...drawn.lines.flatMap(runsOf)];
@@ -103,12 +113,23 @@ export function placesForNewBuses(
     next.set(ends.to, [...(next.get(ends.to) ?? []), ends.from]);
   }
   const order = topology.buses.map((bus) => String(bus.idx));
-  const inView = ({ x, y }: Point): boolean =>
-    drawn.view === null ||
-    (x - BAR_LENGTH / 2 >= drawn.view.left &&
-      x + BAR_LENGTH / 2 <= drawn.view.right &&
-      y - GRID_STEP >= drawn.view.top &&
-      y + 2 * GRID_STEP <= drawn.view.bottom);
+  const inView = ({ x, y }: Point): boolean => {
+    if (drawn.view === null) return true;
+    // The bar and the name under it.
+    const seen = {
+      left: x - BAR_LENGTH / 2,
+      right: x + BAR_LENGTH / 2,
+      top: y - GRID_STEP,
+      bottom: y + 2 * GRID_STEP,
+    };
+    return (
+      seen.left >= drawn.view.left &&
+      seen.right <= drawn.view.right &&
+      seen.top >= drawn.view.top &&
+      seen.bottom <= drawn.view.bottom &&
+      !(drawn.over ?? []).some((box) => reaches(seen, box))
+    );
+  };
   // A bus that hangs on another new one is placed after it, whichever was named first.
   const waiting = [...added];
   while (waiting.length > 0) {
@@ -126,11 +147,13 @@ export function placesForNewBuses(
         return !taken.some((box) => reaches(room, box));
       },
     );
-    const place = free.find(inView) ?? free[0];
+    const seen = free.find(inView);
+    const place = seen ?? free[0];
     if (place === undefined) continue;
+    if (seen === undefined) outOfView = true;
     places.set(bus, place);
     bars.set(bus, place);
     taken.push(roomAt(place));
   }
-  return places;
+  return { at: places, outOfView };
 }
