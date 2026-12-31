@@ -107,7 +107,7 @@ METHODS: dict[str, str] = {
     "side_session": "side",
     "stop_side_session": "side",
     "drop_side_session": "side",
-    "_make_side_room": "side",
+    "_take_side_slot": "side",
     "_drop_side_session_locked": "side",
     "_take_side_sessions": "side",
     "_close_side_sessions": "side",
