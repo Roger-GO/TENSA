@@ -3,7 +3,6 @@ entries, and the state's pending list. No Julia; the bridge is faked."""
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -21,8 +20,7 @@ from tensa.engines.sienna.disturbances import (
     walk_switchings,
 )
 from tensa.engines.sienna.state import SiennaState
-
-_SAMPLES = Path(__file__).parent / "sienna_samples"
+from tests._sienna import StandInBridge
 
 
 def _book() -> KeyBook:
@@ -37,6 +35,20 @@ def _book() -> KeyBook:
     return book
 
 
+# Where the System has what the book names. The numbers of a key need not be those.
+_SYSTEM = {
+    "branches": [{"name": "line-7-8-1", "from": 7, "to": 8, "ckt": "1"}],
+    "generators": [{"name": "generator-2-1", "bus": 2, "id": "1"}],
+    "loads": [{"name": "load71", "bus": 7, "id": "1"}],
+}
+
+
+def _entries(
+    pending: list[PendingDisturbance], switched: list[Any] | None = None
+) -> list[dict[str, Any]]:
+    return run_json_entries(pending, _book(), switched, _SYSTEM)
+
+
 def test_fault_maps_to_bus_fault() -> None:
     spec = FaultSpec(bus_idx=7, tf=1.0, tc=1.05, xf=1e-4, rf=0.0)
     pending = to_pending(spec, _book())
@@ -49,7 +61,7 @@ def test_fault_maps_to_bus_fault() -> None:
         "r_pu": 0.0,
         "x_pu": 0.0001,
     }
-    assert run_json_entries([pending], _book()) == [
+    assert _entries([pending]) == [
         {
             "kind": "bus_fault",
             "bus": 7,
@@ -65,7 +77,7 @@ def test_toggle_on_a_line_maps_to_branch_trip() -> None:
     spec = ToggleSpec(model="Line", dev_idx="line-7-8-1", t=1.0)
     pending = to_pending(spec, _book())
     assert pending.neutral == {"kind": "branch_trip", "target": "branch:7-8-1", "t": 1.0}
-    assert run_json_entries([pending], _book()) == [
+    assert _entries([pending]) == [
         {"kind": "branch_trip", "from": 7, "to": 8, "ckt": "1", "name": "line-7-8-1", "t": 1.0}
     ]
 
@@ -74,7 +86,7 @@ def test_toggle_on_a_machine_maps_to_gen_trip_on_the_unit() -> None:
     spec = ToggleSpec(model="GENROU", dev_idx="generator-2-1/GENROU", t=1.0)
     pending = to_pending(spec, _book())
     assert pending.neutral == {"kind": "gen_trip", "target": "gen:2-1", "t": 1.0}
-    assert run_json_entries([pending], _book()) == [
+    assert _entries([pending]) == [
         {"kind": "gen_trip", "bus": 2, "id": "1", "name": "generator-2-1", "t": 1.0}
     ]
 
@@ -83,7 +95,7 @@ def test_toggle_on_a_static_generator_maps_to_gen_trip() -> None:
     spec = ToggleSpec(model="PV", dev_idx="generator-2-1", t=1.0)
     pending = to_pending(spec, _book())
     assert pending.neutral == {"kind": "gen_trip", "target": "gen:2-1", "t": 1.0}
-    assert run_json_entries([pending], _book()) == [
+    assert _entries([pending]) == [
         {"kind": "gen_trip", "bus": 2, "id": "1", "name": "generator-2-1", "t": 1.0}
     ]
 
@@ -141,32 +153,6 @@ def test_run_entries_refuse_a_key_that_does_not_parse() -> None:
         run_json_entries([pending], book)
 
 
-class _FakeBridge:
-    """The smallest fake for a load: recorded samples, no dynamics."""
-
-    def __init__(self) -> None:
-        self._started = False
-
-    @property
-    def started(self) -> bool:
-        return self._started
-
-    def start(self) -> None:
-        self._started = True
-
-    def _sample(self, name: str, kind: str) -> dict[str, Any]:
-        return json.loads((_SAMPLES / f"{name}.{kind}.json").read_text("utf-8"))
-
-    def load_case(self, raw: Path, dyr: Any, scratch: Path, v_setpoints: Any, corrections: Any) -> Any:
-        return {"case": raw.stem}
-
-    def report(self, session: Any) -> dict[str, Any]:
-        return self._sample(session["case"], "report")
-
-    def topology(self, session: Any) -> dict[str, Any]:
-        return self._sample(session["case"], "topology")
-
-
 def _andes_cases_dir() -> Path:
     andes = pytest.importorskip("andes")
     return Path(andes.__file__).parent / "cases"
@@ -177,7 +163,7 @@ def test_state_pending_list_round_trip_and_clear(tmp_path: Path) -> None:
     workspace.mkdir()
     case = workspace / "kundur.raw"
     case.write_bytes((_andes_cases_dir() / "kundur" / "kundur.raw").read_bytes())
-    state = SiennaState(str(workspace), "d" * 32, 1234, bridge=_FakeBridge())
+    state = SiennaState(str(workspace), "d" * 32, 1234, bridge=StandInBridge())
 
     with pytest.raises(NoCaseLoadedError):
         state.add_disturbance(FaultSpec(bus_idx=7, tf=1.0, tc=1.05, xf=1e-4, rf=0.0))
@@ -246,7 +232,7 @@ def test_a_neutral_disturbance_reaches_the_run_with_its_values(
 ) -> None:
     pending = from_study(neutral, _book(), 100.0)
     assert pending.spec is None
-    assert run_json_entries([pending], _book()) == [entry]
+    assert _entries([pending]) == [entry]
 
 
 @pytest.mark.parametrize(
@@ -315,19 +301,20 @@ def _ring(*, out: tuple[str, ...] = ()) -> dict[str, Any]:
     return {
         "buses": [{"number": n} for n in (1, 2, 3)],
         "branches": [
-            {"from": f, "to": t, "ckt": "1", "available": f"{f}-{t}" not in out} for f, t in ends
+            {"key": f"branch:{f}-{t}-1", "from": f, "to": t, "available": f"{f}-{t}" not in out}
+            for f, t in ends
         ],
     }
 
 
 def _switch(t: float, action: Any, ends: str) -> Switching:
-    return Switching(t=t, action=action, key=f"key-{ends}", branch=f"branch:{ends}-1")
+    return Switching(t=t, action=action, key=f"branch:{ends}-1")
 
 
 def test_a_branch_that_was_closed_again_no_longer_counts_as_out() -> None:
     trips = [_switch(1.0, "trip", "1-2"), _switch(3.0, "trip", "2-3")]
     _, refusal = walk_switchings(_ring(), trips)
-    assert refusal is not None and "tripping key-2-3 islands" in refusal
+    assert refusal is not None and "tripping branch:2-3-1 islands" in refusal
     reclosed = [*trips, _switch(2.0, "close", "1-2")]
     assert walk_switchings(_ring(), reclosed) == (["trip", "trip", "close"], None)
     # Closed only after the second trip, it is still out when that one opens.
@@ -355,7 +342,7 @@ def test_the_topology_is_left_as_it_was() -> None:
 
 def test_what_the_walk_found_is_what_the_run_is_told() -> None:
     toggle = to_pending(ToggleSpec(model="Line", dev_idx="line-7-8-1", t=1.0), _book())
-    entries = run_json_entries([toggle, toggle], _book(), ["trip", "close"])
+    entries = _entries([toggle, toggle], ["trip", "close"])
     assert [entry["kind"] for entry in entries] == ["branch_trip", "branch_close"]
 
 

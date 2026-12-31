@@ -9,21 +9,22 @@ from typing import Any
 
 import numpy as np
 
-from tensa.core.errors import ElementValidationError, SiennaError
-from tensa.engines.case_doc import CaseDocument, LineRecord, TransformerRecord
+from tensa.core.errors import SiennaError
+from tensa.engines.case_doc import (
+    BusRecord,
+    CaseDocument,
+    LineRecord,
+    TransformerRecord,
+    system_base,
+)
+from tensa.engines.doc_raw import on_system_base
 from tensa.engines.outage_series import DcNetwork
-from tensa.engines.sienna.edit_log import make_set_field, ops_to_json
+from tensa.engines.to_earth import line_scale
 
 #: What the study does with a part an outage cuts off.
 CUT_OFF = (
     "A part that an outage leaves without a reference bus has no supply and is not counted."
 )
-
-
-def held_document(state: Any) -> CaseDocument:
-    """The case the state holds, its edits applied."""
-    held: CaseDocument = state.case_document()
-    return held
 
 
 @contextmanager
@@ -35,6 +36,17 @@ def _without_notices() -> Iterator[None]:
         yield
     finally:
         notice.disabled = before
+
+
+def _reactance(
+    branch: LineRecord | TransformerRecord, buses: dict[int, BusRecord], base: float
+) -> float:
+    """What a DC power flow divides the angle across a branch by, per unit of the system base."""
+    given = branch.x_pu or 0.0
+    if isinstance(branch, LineRecord):
+        return given * line_scale(branch, buses[branch.from_bus].vn_kv, base)
+    scale, ratio = on_system_base(branch, buses, base)
+    return given * scale * ratio
 
 
 class Outages:
@@ -55,13 +67,17 @@ class Outages:
             *document.lines, *document.transformers,
         ]
         self.branch_keys: Sequence[str] = [branch.key for branch in self._branches]
+        buses, base = {bus.number: bus for bus in document.buses}, system_base(document)
+        self._reactance = np.array(
+            [_reactance(branch, buses, base) for branch in self._branches], dtype=float
+        )
         self.rates: Sequence[float | None] = [branch.rate_a_mva for branch in self._branches]
         self._at = {key: i for i, key in enumerate(self.branch_keys)}
         place = {bus.number: i for i, bus in enumerate(document.buses)}
         self._ends = np.array(
             [(place[branch.from_bus], place[branch.to_bus]) for branch in self._branches], dtype=int
         ).reshape(-1, 2)
-        runs = np.array([bus.in_service and bus.type != "isolated" for bus in document.buses])
+        runs = np.array([bus.in_service for bus in document.buses])
         self._live = np.array([branch.in_service for branch in self._branches], dtype=bool)
         self._live &= runs[self._ends].all(axis=1)
         self._references = runs & np.array([bus.type == "ref" for bus in document.buses])
@@ -83,8 +99,7 @@ class Outages:
         return out is None
 
     def dc_network(self) -> DcNetwork | None:
-        ratio = np.array([getattr(branch, "tap", None) or 1.0 for branch in self._branches])
-        reactance = np.array([branch.x_pu or 0.0 for branch in self._branches]) * ratio
+        reactance = self._reactance
         if np.any(reactance[self._live] == 0.0):
             return None
         return DcNetwork(
@@ -141,17 +156,7 @@ class Outages:
 
     @staticmethod
     def _switch(copy: Any, keys: list[str], *, on: bool) -> None:
-        if not keys:
-            return
-        book = copy.keys()
-        edits = [make_set_field(book, key, "in_service", on) for key in keys]
-        answer = copy._require_bridge().apply_edits(  # noqa: SLF001 - no edit of the session
-            copy._require_session(), ops_to_json(edits)  # noqa: SLF001
-        )
-        refused = answer.get("refused") or []
-        if refused:
-            reasons = "; ".join(f"{row.get('key')}: {row.get('reason')}" for row in refused)
-            raise ElementValidationError(f"Sienna cannot take these out of service: {reasons}")
+        copy.set_in_system((key, "in_service", on) for key in keys)
 
     def _by_branch(self, found: Any, supplied: Any, out: str | None, name: str) -> Any:
         """One figure of the flow of each branch, not a number where it carries none."""
@@ -210,4 +215,4 @@ class Outages:
         return None if solved is None else self._by_branch(*solved, out, "p")
 
 
-__all__ = ["CUT_OFF", "Outages", "held_document"]
+__all__ = ["CUT_OFF", "Outages"]

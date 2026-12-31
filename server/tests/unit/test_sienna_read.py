@@ -16,7 +16,9 @@ from typing import Any
 import pytest
 
 from tensa.engines.case_doc import CaseDocument, CaseDocumentError
+from tensa.engines.open_file import program_of, read_case_file
 from tensa.engines.sienna.read import LoadProfile, document_from_system, read_sienna_file
+from tensa.engines.to_earth import branch_to_earth
 
 
 class System:
@@ -165,11 +167,13 @@ def test_lines_keep_their_direction_circuit_and_limits() -> None:
     assert spare.angle_max_deg == pytest.approx(math.degrees(0.5))
 
 
-def test_what_a_line_loses_at_one_end_is_a_shunt() -> None:
+def test_what_a_line_has_at_one_end_alone_is_its_own() -> None:
     document = _network().read()
-    extra = next(shunt for shunt in document.shunts if shunt.bus == 12 and "to earth" in str(shunt.name))
-    assert (extra.b_mvar, extra.in_service) == (pytest.approx(0.02 * 50.0), False)
-    assert _said(document, "branch:12-11-B2", "shunt")
+    line = next(line for line in document.lines if line.key == "branch:12-11-B2")
+    assert line.b_pu == pytest.approx(0.02)
+    assert line.more == {"b1": pytest.approx(0.02)}
+    # It goes with the line, where a shunt would stay.
+    assert [shunt.name for shunt in document.shunts] == ["bank"]
 
 
 def test_a_transformer_on_its_own_base_and_voltages() -> None:
@@ -182,7 +186,10 @@ def test_a_transformer_on_its_own_base_and_voltages() -> None:
     step = 138.0 / 132.0
     assert shifter.x_pu == pytest.approx(0.08 / step**2)
     assert shifter.tap == pytest.approx(1.05 / step)
-    assert any(s.bus == 12 and s.b_mvar == pytest.approx(-0.01 * 80.0) for s in document.shunts)
+    # What it draws at its first bus is before the ratio in PowerSystems and behind it here.
+    first, second = branch_to_earth(shifter, 50.0 / 80.0 * step**2, 50.0)
+    assert first / 1.05**2 == pytest.approx(-0.01j * 80.0)
+    assert second == 0
 
 
 def test_a_unit_in_mw_with_its_ramps_times_and_cost() -> None:
@@ -418,6 +425,20 @@ def test_the_time_series_file_beside_the_system(tmp_path: Path) -> None:
     assert document.series is not None and document.series.load[0].factors == [0.9, 1.0]
     assert _said(document, "requirement of VariableReserve", "left out")
     assert (document.name, document.source and document.source.files) == ("case", ["case.json"])
+
+
+    # A system that names no such file has no series, whatever was left beside it.
+    system.more = {}
+    (tmp_path / "case.json").write_text(json.dumps(system.data()), encoding="utf-8")
+    assert read_sienna_file(tmp_path / "case.json").series is None
+
+
+def test_a_system_opens_as_any_case_file_does(tmp_path: Path) -> None:
+    path = tmp_path / "case.json"
+    path.write_text(json.dumps(_network().data()), encoding="utf-8")
+    read = read_case_file(path)
+    assert program_of(path) == "PowerSystems"
+    assert [bus.key for bus in read.held.document.buses] == [bus.key for bus in read_sienna_file(path).buses]
 
 
 @pytest.mark.parametrize("text", ["not json", "[]", '{"a": 1}'])

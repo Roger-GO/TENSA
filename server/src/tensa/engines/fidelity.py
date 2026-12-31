@@ -17,7 +17,7 @@ request time. It is pure Python and imports no engine.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -218,8 +218,8 @@ def _unit_key_of(row: Mapping[str, Any]) -> str:
 
 def fidelity_entries(
     engine: str,
-    dynamics: list[Mapping[str, Any]],
-    unsupported_rows: list[Mapping[str, Any]],
+    dynamics: Iterable[Mapping[str, Any]],
+    unsupported_rows: Iterable[Mapping[str, Any]],
 ) -> list[dict[str, Any]]:
     """The fidelity entries of one loaded case: one per dynamic model that is
     not ``exact``, plus one per unsupported record, sorted by key.

@@ -114,6 +114,7 @@ ENGINE_OPS: dict[str, frozenset[str]] = {
         {
             "load_case",
             "load_document",
+            "create_blank",
             "reload_case",
             "topology",
             "operating_point",
@@ -133,10 +134,19 @@ ENGINE_OPS: dict[str, frozenset[str]] = {
             "delete_element",
             "undo_last_edit",
             "redo_edit",
+            "fill_values",
+            "save_case",
+            "save_snapshot",
+            "restore_snapshot",
+            "list_snapshots",
+            "delete_snapshot",
+            "export_bundle",
+            "import_bundle",
             "run_dispatch",
             "run_uc",
             "run_sim",
             "export_exchange",
+            "export_case",
             "run_routine",
             # Special-cased by the dispatch (it needs the abort event and the
             # data pipe): a batch run or a streamed one.

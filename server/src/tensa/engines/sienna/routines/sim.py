@@ -9,10 +9,10 @@ from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import Answer
 from tensa.engines.sienna.operations import (
     attempt,
-    case_document,
     check_case,
     every_unit,
     pieces_note,
+    running_case,
     said,
 )
 from tensa.engines.sienna.sim import PROFILE_STEPS, SimResult, SimStageResult
@@ -33,7 +33,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         )
     if not any(profile):
         raise ElementValidationError("load_profile is all zero; the day has no load to serve")
-    document = case_document(state)
+    document = running_case(state)
     pieces = int(options["cost_pieces"])
     notes = check_case(document, network_model, commits=True) + pieces_note(document, pieces)
     network = {

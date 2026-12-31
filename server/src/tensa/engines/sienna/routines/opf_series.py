@@ -11,32 +11,23 @@ from tensa.engines.costs import dispatch_cost
 from tensa.engines.loading import loading_pct
 from tensa.engines.routines import Answer
 from tensa.engines.sienna.dispatch import DispatchResult
-from tensa.engines.sienna.edit_log import make_set_field, ops_to_json
 from tensa.engines.sienna.operations import (
     attempt,
-    case_document,
     check_case,
     every_unit,
     named,
+    running_case,
     said,
 )
 
 
 def _scale_loads(state: Any, document: CaseDocument, factor: float) -> None:
-    edits = [
-        make_set_field(state.keys(), load.key, field, (value or 0.0) * factor)
+    state.set_in_system(
+        (load.key, field, (value or 0.0) * factor)
         for load in document.loads
         if load.in_service
         for field, value in (("p_mw", load.p_mw), ("q_mvar", load.q_mvar))
-    ]
-    if not edits:
-        return
-    answer = state._require_bridge().apply_edits(state._require_session(), ops_to_json(edits))
-    if refused := answer.get("refused"):
-        first = refused[0]
-        raise ElementValidationError(
-            f"the load {first.get('key')} cannot follow the profile: {first.get('reason')}"
-        )
+    )
 
 
 def _loadings(document: CaseDocument, result: DispatchResult) -> dict[str, float]:
@@ -61,7 +52,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     """Dispatch the units at every step, on a copy of the session's System."""
     network_model = str(options["network_model"])
     step_h = float(options["step_min"]) / 60.0
-    document = case_document(state)
+    document = running_case(state)
     notes = check_case(document, network_model, commits=False)
     if network_model == "ac":
         # The dispatch reads the limits off the System, which has those of the case.
@@ -114,11 +105,6 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             price[key].append(result.prices_usd_mwh.get(key))
         notes += [note for note in said(result.notes) if note not in notes]
 
-    if network_model == "ac" and reasons and any(s.in_service for s in document.shunts):
-        notes.append(
-            "PowerSimulations' AC model leaves the shunts of the buses out, and a step without a "
-            "solution can have one with them."
-        )
     if not costs:
         status = f"no step has a solution ({reasons[0]})"
     elif reasons:

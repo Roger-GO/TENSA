@@ -85,6 +85,13 @@ Size: S is a day or less, M a few days, L a week or more.
 | E77 | A cascade that ends with no solution is shown as an analysis that did not converge. It is the answer: the network does not survive. | Cascading outages | Say "The network has no operating point after stage 4" and the load that was cut off until then. | S |
 | E78 | The equivalent has two choices named Ward, one for every engine and one for VeraGrid alone. | Network equivalent | One choice, with the ones an engine lacks greyed out. | S |
 | E79 | The areas chosen for one transfer analysis have to be chosen again for the next. | Transfer capacity | Carry fields of the same name and meaning over. | S |
+| E80 | An expansion study that finds no line worth building says only that nothing was built, and its chart cuts the label of the vertical axis. | Transmission expansion | Say "The network serves its load without a new line". | S |
+| E81 | A list of rows (relays without a rating, for one) has to be filled cell by cell, twenty times the same number. | Every option with rows | "Set for all rows" on the head of a column. | S |
+| E82 | A load split evenly over the phases is shown as 0.334, 0.333, 0.333. | Three-phase studies | Keep the exact third and round only what is shown. | S |
+| E83 | The help of a choice explains all its values at once, by the names the server has for them ("dpr", "ward"). | Every option with a choice | A line of help for each value, shown for the one that is chosen, in the words of the page. | M |
+| E84 | Buses a generator holds show a deviation of 1e-14 in a probabilistic power flow. | Probabilistic power flow | Show a number that is rounding noise as 0. | S |
+| E85 | The modes of zero frequency come first in a table of modes, before the ones a person looks for. | Eigenvalues, small-signal of the waveform model | Put them last, with one line that says what they are. | S |
+| E86 | The overcurrent study of a case without line ratings waits for the pick-up current of every relay and does not say it could take them from a rating. | Protection | Offer to fill the ratings, then the relays from them. | S |
 
 ## Faster
 
@@ -92,7 +99,7 @@ Size: S is a day or less, M a few days, L a week or more.
 |---|---|---|---|---|
 | F1 | The first VeraGrid run of some studies takes 50 to 90 s, the next one 2 s. | Harmonics, sigma, continuation | Compile in the background once the case is open. | M |
 | F2 | Choosing an analysis that ANDES lacks preselects Sienna and starts Julia, which takes 2 to 3 GB. | Analysis tab | Preselect the lightest engine that has it, and start Julia only on a run. | S |
-| F3 | The first dynamic run of a Sienna session takes about 2.5 minutes, most of it Julia compiling, and the page says only that it is still running. | Time domain and eigenvalues in Sienna | Ship a compiled system image, or compile when the engine is picked. Say what is being waited for. | L |
+| F3 | The first dynamic run in Sienna takes about 2.5 minutes, most of it Julia compiling, and the page says only that it is still running. | Time domain and eigenvalues in Sienna | Ship a compiled system image, or compile when the engine is picked. Say what is being waited for. | L |
 | F4 | The progress of an engine is one text for the whole run. | Every long run | Name the phase: reading, compiling, power flow, simulating, with the simulated time. | S |
 
 ## Easier to reach
@@ -109,7 +116,7 @@ Size: S is a day or less, M a few days, L a week or more.
 |---|---|---|---|---|
 | D1 | Voltage unbalance differs by 6 % of a value of 0.03 %. The cause is not known. | Three-phase power flow, IEEE 14 | Trace it with a two-bus case. | S |
 | D2 | A linear dispatch takes a quadratic cost in straight pieces. With 100 pieces the optimal power flow is within 0.01 $/h of the published value on RTS-24; unit commitment and SDDP use 10 because each piece adds to every step. | DC optimal power flow in VeraGrid, unit commitment in VeraGrid and Sienna | Cut finer around the first solution and solve again. | M |
-| D3 | Unit commitment and the day in two stages leave shunt conductance and phase shifters out in Sienna. | Sienna | Add them to the network of the template, or say so before the run. | M |
+| D3 | Unit commitment and the day in two stages leave shunt conductance and phase shifters out in Sienna. | Sienna | Done: both are in unit commitment and in the day in two stages; only the flows by PTDF still refuse a phase shifter, by its name. | M |
 | D4 | Sienna has one row for two circuits between the same buses in its PTDF and LODF. | Network matrices | Split the row by the susceptance of each circuit. | S |
 | D5 | An IEEEST on anything but the rotor speed runs in ANDES and is refused in Sienna, whose stabiliser does not start from it or measures something else. | Dynamics | Report it to PowerSimulationsDynamics. | S |
 | D6 | ANDES by itself stops when some faults clear, and after others leaves a bus at zero volts and reports the run as solved. On IEEE 39 a fault of three cycles at bus 19 is enough. | Time domain | Done in TENSA: every step is checked and solved again. Report it to ANDES with the two cases of `test_faults_that_clear.py`. | S |

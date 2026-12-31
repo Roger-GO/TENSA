@@ -1,7 +1,6 @@
-# runtests_edit.jl: tests of apply_edits! on a case built in code. Run as:
+# runtests_edit.jl: tests of set_fields_json on a case built in code. Run as:
 #   julia --project=<env> server/tests/julia/runtests_edit.jl
-# Every editable field is set and read back, a load and a shunt are added and
-# a load removed.
+# Every field a study sets is set and read back.
 
 using Test
 using JSON3
@@ -60,36 +59,27 @@ function edit_test_session()
             name = "7-1", available = true, bus = bus7, Y = complex(0.0, 0.2),
         ),
     )
-    return TensaSienna.Session(
-        sys, "built", nothing, Dict{String, Any}[], Dict{String, Any}[],
-        String[], Int[], Dict{String, Any}[], Dict{String, Any}[],
-        mktempdir(), false, Dict{Int, Tuple{Float64, Float64}}(),
-    )
+    return TensaSienna.Session(sys, mktempdir())
 end
 
-@testset "apply_edits!" begin
+rows_of(rows...) = JSON3.write([
+    Dict("key" => key, "name" => name, "field" => field, "value" => value) for (key, name, field, value) in rows
+])
+set(s, rows...) = JSON3.read(TensaSienna.set_fields_json(s, rows_of(rows...)))
+
+@testset "set_fields_json" begin
     s = edit_test_session()
     sys = s.sys
-
-    edits = JSON3.write([
-        Dict("op" => "set", "key" => "load:7-1", "name" => "load71", "field" => "p_mw", "value" => 80.0),
-        Dict("op" => "set", "key" => "load:7-1", "name" => "load71", "field" => "q_mvar", "value" => 20.0),
-        Dict("op" => "set", "key" => "load:7-1", "name" => "load71", "field" => "in_service", "value" => false),
-        Dict("op" => "set", "key" => "gen:1-1", "name" => "generator-1-1", "field" => "p_mw", "value" => 120.0),
-        Dict("op" => "set", "key" => "gen:1-1", "name" => "generator-1-1", "field" => "v_set_pu", "value" => 1.02),
-        Dict("op" => "set", "key" => "gen:1-1", "name" => "generator-1-1", "field" => "in_service", "value" => false),
-        Dict("op" => "set", "key" => "branch:1-7-1", "name" => "1-7-i_1", "field" => "in_service", "value" => false),
-        Dict("op" => "set", "key" => "shunt:7-1", "name" => "7-1", "field" => "g_mw", "value" => 5.0),
-        Dict("op" => "set", "key" => "shunt:7-1", "name" => "7-1", "field" => "b_mvar", "value" => 30.0),
-        Dict("op" => "set", "key" => "shunt:7-1", "name" => "7-1", "field" => "in_service", "value" => false),
-        Dict("op" => "add", "key" => "load:7-2", "fields" => Dict("bus" => 7, "p_mw" => 10.0, "q_mvar" => 2.0)),
-        Dict("op" => "add", "key" => "shunt:7-2", "fields" => Dict("bus" => 7, "g_mw" => 1.0, "b_mvar" => 4.0)),
-        Dict("op" => "remove", "key" => "load:7-2", "name" => "load7-2"),
-    ])
-    answer = JSON3.read(TensaSienna.apply_edits_json(s, edits))
-    @test length(answer[:applied]) == 13
-    @test length(answer[:refused]) == 0
-
+    answer = set(
+        s,
+        ("load:7-1", "load71", "p_mw", 80.0),
+        ("load:7-1", "load71", "q_mvar", 20.0),
+        ("load:7-1", "load71", "in_service", false),
+        ("gen:1-1", "generator-1-1", "p_mw", 120.0),
+        ("gen:1-1", "generator-1-1", "in_service", false),
+        ("branch:1-7-1", "1-7-i_1", "in_service", false),
+    )
+    @test isempty(answer[:refused])
     PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
         load = PSY.get_component(PSY.PowerLoad, sys, "load71")
         @test PSY.get_active_power(load) * 100.0 == 80.0
@@ -99,37 +89,49 @@ end
         gen = PSY.get_component(PSY.ThermalStandard, sys, "generator-1-1")
         @test PSY.get_active_power(gen) * 100.0 == 120.0
         @test PSY.get_available(gen) == false
-        bus1 = PSY.get_component(PSY.ACBus, sys, "BUS1")
-        @test PSY.get_magnitude(bus1) == 1.02
-        branch = PSY.get_component(PSY.Line, sys, "1-7-i_1")
-        @test PSY.get_available(branch) == false
-        shunt = PSY.get_component(PSY.FixedAdmittance, sys, "7-1")
-        @test real(PSY.get_Y(shunt)) * 100.0 == 5.0
-        @test imag(PSY.get_Y(shunt)) * 100.0 == 30.0
-        @test PSY.get_available(shunt) == false
-        added = PSY.get_component(PSY.FixedAdmittance, sys, "7-2")
-        @test added !== nothing
-        @test real(PSY.get_Y(added)) * 100.0 == 1.0
-        @test imag(PSY.get_Y(added)) * 100.0 == 4.0
-        # The added load was removed again.
-        @test PSY.get_component(PSY.PowerLoad, sys, "load7-2") === nothing
+        @test PSY.get_available(PSY.get_component(PSY.Line, sys, "1-7-i_1")) == false
     end
 
-    # A refusal does not stop the log.
+    # A row that is refused does not stop the others.
     s2 = edit_test_session()
-    bad = JSON3.write([
-        Dict("op" => "set", "key" => "load:9-1", "name" => "load91", "field" => "p_mw", "value" => 1.0),
-        Dict("op" => "set", "key" => "load:7-1", "name" => "load71", "field" => "p_mw", "value" => 60.0),
-    ])
-    answer2 = JSON3.read(TensaSienna.apply_edits_json(s2, bad))
-    @test length(answer2[:refused]) == 1
-    @test length(answer2[:applied]) == 1
+    answer2 = set(
+        s2,
+        ("load:9-1", "load91", "p_mw", 1.0),
+        ("load:7-1", "load71", "name", 1.0),
+        ("load:7-1", "load71", "p_mw", 60.0),
+    )
+    @test [String(row[:key]) for row in answer2[:refused]] == ["load:9-1", "load:7-1"]
     PSY.with_units_base(s2.sys, PSY.UnitSystem.SYSTEM_BASE) do
         load = PSY.get_component(PSY.PowerLoad, s2.sys, "load71")
         @test PSY.get_active_power(load) * 100.0 == 60.0
     end
 end
 
+@testset "a load that depends on the voltage keeps its shares" begin
+    s = edit_test_session()
+    sys = s.sys
+    bus7 = PSY.get_component(PSY.ACBus, sys, "BUS7")
+    load = PSY.StandardLoad(;
+        name = "load72", available = true, bus = bus7, base_power = 100.0,
+        constant_active_power = 0.2, constant_reactive_power = 0.0,
+        current_active_power = 0.1, current_reactive_power = 0.06,
+        impedance_active_power = 0.1, impedance_reactive_power = 0.04,
+        max_constant_active_power = 0.2, max_constant_reactive_power = 0.0,
+        max_current_active_power = 0.1, max_current_reactive_power = 0.06,
+        max_impedance_active_power = 0.1, max_impedance_reactive_power = 0.04,
+    )
+    PSY.add_component!(sys, load)
+    active(l) = [PSY.get_constant_active_power(l), PSY.get_current_active_power(l), PSY.get_impedance_active_power(l)]
+    reactive(l) = [PSY.get_constant_reactive_power(l), PSY.get_current_reactive_power(l), PSY.get_impedance_reactive_power(l)]
+    PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
+        for (p, q) in ((80.0, 30.0), (0.0, 0.0), (20.0, -5.0))
+            @test isempty(set(s, ("load:7-2", "load72", "p_mw", p), ("load:7-2", "load72", "q_mvar", q))[:refused])
+            @test active(load) ≈ p / 100 .* [0.5, 0.25, 0.25] atol = 1e-12
+            @test reactive(load) ≈ q / 100 .* [0.0, 0.6, 0.4] atol = 1e-12
+            @test PSY.get_max_constant_active_power(load) ≈ p / 200 atol = 1e-12
+        end
+    end
+end
 
 @testset "a PV bus whose generators are all out of service becomes PQ" begin
     s = edit_test_session()
@@ -150,10 +152,7 @@ end
             operation_cost = PSY.ThermalGenerationCost(nothing),
         ),
     )
-    edits = JSON3.write([
-        Dict("op" => "set", "key" => "gen:2-1", "name" => "generator-2-1", "field" => "in_service", "value" => false),
-    ])
-    answer = JSON3.read(TensaSienna.apply_edits_json(s, edits))
+    answer = set(s, ("gen:2-1", "generator-2-1", "in_service", false))
     @test length(answer[:refused]) == 0
     @test [Int(r[:bus]) for r in answer[:retyped]] == [2]
     @test PSY.get_bustype(bus2) == PSY.ACBusTypes.PQ

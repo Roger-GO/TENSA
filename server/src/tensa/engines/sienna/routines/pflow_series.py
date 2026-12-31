@@ -4,27 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import Answer
-from tensa.engines.sienna.edit_log import NeutralOp, make_set_field, ops_to_json
-
-
-def _number(value: Any) -> float:
-    """Read a topology parameter as a float."""
-    return float(value)
-
-
-def _apply(state: Any, edits: list[NeutralOp]) -> None:
-    """Apply one step to the temporary System without adding session edits."""
-    if not edits:
-        return
-    answer = state._require_bridge().apply_edits(state._require_session(), ops_to_json(edits))
-    refused = answer.get("refused") or []
-    if refused:
-        reasons = "; ".join(
-            f"{row.get('key')}: {row.get('reason')}" for row in refused
-        )
-        raise ElementValidationError(f"the System refused the profile step: {reasons}")
+from tensa.engines.sienna.operations import running_case
 
 
 def run(state: Any, options: dict[str, Any]) -> Answer:
@@ -37,23 +18,19 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     step_h = float(options["step_min"]) / 60.0
     follows = bool(options["generation_follows"])
 
+    document = running_case(state)
     state = state.study_copy()
-    topology = state.topology()
-    book = state.keys()
-    base_mva = state.base_mva()
-    loads = [entry for entry in topology.loads if entry.key is not None]
-    generators = [entry for entry in topology.generators if entry.key is not None]
-    bus_keys = [entry.key for entry in topology.buses if entry.key is not None]
-    branch_keys = [
-        entry.key
-        for entry in [*topology.lines, *topology.transformers]
-        if entry.key is not None
+    loads = [load for load in document.loads if load.in_service]
+    reference = {bus.number for bus in document.buses if bus.type == "ref"}
+    followers = [
+        unit
+        for unit in document.generators
+        if unit.in_service and unit.bus not in reference and (unit.p_mw or 0.0) > 0.0
     ]
-    base_load_mw = sum(
-        _number(entry.params.get("p0", 0.0)) * base_mva
-        for entry in loads
-        if _number(entry.params.get("u", 1)) != 0.0
-    )
+    bus_keys = [bus.key for bus in document.buses]
+    branch_keys = [line.key for line in document.lines]
+    branch_keys += [transformer.key for transformer in document.transformers]
+    nominal_mw = sum(load.p_mw or 0.0 for load in loads)
 
     rows: list[dict[str, Any]] = []
     voltage_lines: dict[str, list[float | None]] = {key: [] for key in bus_keys}
@@ -61,49 +38,23 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     energy_loss_mwh = 0.0
     not_solved = 0
     for index, factor in enumerate(profile):
-        edits: list[NeutralOp] = []
-        for entry in loads:
-            if _number(entry.params.get("u", 1)) == 0.0:
-                continue
-            assert entry.key is not None
-            edits.append(
-                make_set_field(
-                    book,
-                    entry.key,
-                    "p_mw",
-                    _number(entry.params.get("p0", 0.0)) * base_mva * factor,
-                )
-            )
-            edits.append(
-                make_set_field(
-                    book,
-                    entry.key,
-                    "q_mvar",
-                    _number(entry.params.get("q0", 0.0)) * base_mva * factor,
-                )
-            )
+        powers = [
+            (load.key, field, (value or 0.0) * factor)
+            for load in loads
+            for field, value in (("p_mw", load.p_mw), ("q_mvar", load.q_mvar))
+        ]
         if follows:
-            for entry in generators:
-                scheduled = _number(entry.params.get("p0", 0.0)) * base_mva
-                if (
-                    entry.kind == "Slack"
-                    or _number(entry.params.get("u", 1)) == 0.0
-                    or scheduled <= 0.0
-                ):
-                    continue
-                assert entry.key is not None
-                edits.append(make_set_field(book, entry.key, "p_mw", scheduled * factor))
-        _apply(state, edits)
+            powers += [(unit.key, "p_mw", (unit.p_mw or 0.0) * factor) for unit in followers]
+        state.set_in_system(powers)
         result = state.run_pflow()
         solved = bool(result.converged)
-        load_mw = base_load_mw * factor
         if not solved:
             not_solved += 1
             rows.append(
                 {
                     "step": index,
                     "solved": False,
-                    "load_mw": load_mw,
+                    "load_mw": nominal_mw * factor,
                     "loss_mw": None,
                     "v_min_pu": None,
                     "v_min_key": None,
@@ -134,7 +85,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             {
                 "step": index,
                 "solved": True,
-                "load_mw": load_mw,
+                "load_mw": sum(float(load.p) for load in result.load_consumption.values()),
                 "loss_mw": loss_mw,
                 "v_min_pu": voltages[v_min_key] if v_min_key is not None else None,
                 "v_min_key": v_min_key,

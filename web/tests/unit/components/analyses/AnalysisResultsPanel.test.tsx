@@ -388,6 +388,27 @@ describe('AnalysisResultsPanel', () => {
     expect(failure).not.toHaveTextContent('on_unsupported');
   });
 
+  it('says what a unit lacks beside its models, and does not call them models Sienna lacks', () => {
+    const why = 'Harbour wind has a converter (REGCA1) and no plant control; Sienna needs REPCA1';
+    seed(
+      runWith([
+        outcome('sienna', {
+          ran: false,
+          document: null,
+          problem: {
+            detail: why,
+            category: 'CaseLoadError',
+            unsupported: [{ model: 'REGCA1', bus: '5', id: '1', why }],
+          },
+        }),
+      ]),
+    );
+    render(<AnalysisResultsPanel />);
+    const failure = screen.getByTestId('analysis-failure-sienna');
+    expect(failure).toHaveTextContent(`${why}. Tick`);
+    expect(failure).not.toHaveTextContent('does not have these dynamic models');
+  });
+
   it('gives the time-domain plot the height the results view has', () => {
     const tds = outcome('andes');
     tds.document = {

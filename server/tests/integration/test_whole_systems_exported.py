@@ -59,7 +59,8 @@ _HOLD_COSTS = ["tensa", "tensa-case", "matpower", "pandapower", "xlsx", "andes-j
 
 
 def test_every_format_is_here() -> None:
-    assert set(WRITERS) == {item.format for item in EXPORT_FORMATS}
+    # Julia writes the last one, which tests/integration/test_sienna_case_builder.py holds.
+    assert {*WRITERS, "sienna"} == {item.format for item in EXPORT_FORMATS}
 
 
 def _open(seed: int) -> CaseDocument:

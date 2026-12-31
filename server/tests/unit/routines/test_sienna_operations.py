@@ -8,7 +8,6 @@ the engine's own conversion. Those marked ``sienna`` run Julia on a case worked 
 from __future__ import annotations
 
 import copy
-import json
 from collections.abc import Iterator
 from typing import Any
 
@@ -19,6 +18,7 @@ from tensa.engines.case_doc import validate_case_document
 from tensa.engines.keys import KeyBook, KeyEntry
 from tensa.engines.routines import run_routine
 from tensa.engines.sienna.dispatch import dispatch_result
+from tensa.engines.sienna.operations import check_case
 from tensa.engines.sienna.sim import sim_result
 from tensa.engines.sienna.uc import uc_result
 
@@ -116,15 +116,8 @@ class _Recorded:
     def keys(self) -> KeyBook:
         return _book()
 
-    def _require_session(self) -> None:
-        return None
-
-    def _require_bridge(self) -> _Recorded:
-        return self
-
-    def apply_edits(self, _session: None, edits: Any) -> dict[str, Any]:
-        self.edits.append(json.loads(edits) if isinstance(edits, str) else edits)
-        return {"refused": []}
+    def set_in_system(self, changes: Any) -> None:
+        self.edits.append(list(changes))
 
     def run_dispatch(self, _network_model: str, duals: bool = False) -> Any:
         assert duals
@@ -148,7 +141,7 @@ def _study(
 
     module = importlib.import_module(f"tensa.engines.sienna.routines.{routine}")
     checked = validate_case_document(document or _document())
-    monkeypatch.setattr(module, "case_document", lambda _state: checked)
+    monkeypatch.setattr(module, "running_case", lambda _state: checked)
     return run_routine("sienna", _Recorded(answers), {"routine": routine, "options": options})
 
 
@@ -188,8 +181,15 @@ def test_an_engine_failure_that_is_no_infeasibility_is_not_hidden(
 ) -> None:
     for routine, options in (("opf_series", {"load_profile": [1.0]}), ("uc", {"load_profile": [1.0]}),
                              ("sim", {"load_profile": [1.0] * 96})):
-        with pytest.raises(SiennaError, match="MethodError"):
-            _study(monkeypatch, routine, ["MethodError: no method matching f"], **options)
+        for start in ("", "unit commitment did not build: DecisionModel Build Failed: "):
+            with pytest.raises(SiennaError, match="MethodError"):
+                _study(monkeypatch, routine, [start + "MethodError: no method matching f"], **options)
+
+
+@pytest.mark.parametrize("network_model", ["copper_plate", "dc", "ac"])
+def test_a_phase_shifter_is_refused_by_the_network_model_without_one_alone(network_model: str) -> None:
+    document = validate_case_document(_with(_shifter))
+    check_case(document, network_model, commits=False)
 
 
 def test_a_day_is_read_by_stage(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -243,7 +243,7 @@ def test_load_that_is_not_served_is_counted(monkeypatch: pytest.MonkeyPatch) -> 
         "The case gives gen:1-1, gen:2-1 no ramp rate up and no ramp rate down and no minimum "
         "time on and no minimum time off, so none holds there.",
     ]
-    failed = _study(monkeypatch, "uc", ["unit commitment did not build: FAILED"], load_profile=[9.0])
+    failed = _study(monkeypatch, "uc", ["unit commitment did not solve: RunStatus.FAILED = 2"], load_profile=[9.0])
     assert failed["converged"] is False
 
 
@@ -276,8 +276,7 @@ def _shifter(document: dict[str, Any]) -> None:
         ("uc", lambda d: d["generators"][1]["op"].update(cost=None), {}, "missing on gen:2-1"),
         ("sim", lambda d: d["generators"][1]["op"].update(p_max_mw=None), {}, "missing on gen:2-1"),
         ("opf_series", lambda d: d["generators"][1].update(op=None), {}, "missing on gen:2-1"),
-        ("opf_series", _shifter, {}, "phase-shifting.*branch:2-3-1"),
-        ("sim", _shifter, {"network_model": "ptdf"}, "phase-shifting.*branch:2-3-1"),
+        ("sim", _shifter, {"network_model": "ptdf"}, "phase-shifting.*branch:2-3-1.*dc model"),
         ("uc", lambda d: [u.update(in_service=False) for u in d["generators"]], {}, "no generator"),
         ("opf_series", lambda d: d["buses"][0].update(v_max_pu=None), {"network_model": "ac"},
          "voltage limits for bus:1, .*not from the request"),
@@ -352,7 +351,7 @@ def test_dispatch_by_hand(julia: Any) -> None:
     """The line 1-3 carries (2 A + B) / 3 and is full at A = 80 MW, B = 20 MW. One MW more at bus
     3 takes two more of B and one less of A: 2 * 30 - 13.2 = 46.8 $/MWh. At 60 MW A is alone."""
     state = julia(CURVED)
-    before = state.topology()
+    before = state._require_bridge().topology(state._session)
     answer = _real(state, "opf_series", load_profile=[1.0, 0.6, 5.0])
     first, second, third = answer["tables"]["steps"]
     assert first["cost_usd_h"] == pytest.approx(0.02 * 6400 + 800 + 7 + 600 + 3, abs=1e-3)
@@ -367,7 +366,7 @@ def test_dispatch_by_hand(julia: Any) -> None:
     prices = answer["curves"]["price"]["lines"]
     assert [prices[f"bus:{n}"][0] for n in (1, 2, 3)] == pytest.approx([13.2, 30.0, 46.8], abs=1e-4)
     assert [prices[f"bus:{n}"][1] for n in (1, 2, 3)] == pytest.approx([12.4] * 3, abs=1e-4)
-    assert state.topology() == before
+    assert state._require_bridge().topology(state._session) == before
 
 
 @pytest.mark.sienna
@@ -494,3 +493,35 @@ def test_a_day_by_hand(julia: Any) -> None:
                                                       abs=1e-3)
     late = _real(state, "sim", load_profile=[1.0] * 90 + [5.0] * 6)
     assert late["converged"] is False
+
+
+@pytest.mark.sienna
+@pytest.mark.parametrize("network_model", ["copper_plate", "dc"])
+def test_a_shunt_draws_its_power_whatever_the_load_is(network_model: str, julia: Any) -> None:
+    """The units give the load of each step and the 2 MW of the shunt, which the load profile
+    does not move and which is no load that could go unserved."""
+    bus = "  3  1  100.0  30.0  0  0"
+    assert bus in CURVED
+    state = julia(CURVED.replace(bus, "  3  1  100.0  30.0  2.0  0"))
+
+    def given(rows: list[dict[str, Any]], step: str) -> list[float]:
+        return [sum(row["p_mw"] for row in rows if row[step] == n) for n in range(1 + max(r[step] for r in rows))]
+
+    profile = [0.6, 0.8, 1.0, 0.7]
+    drawn = [100.0 * factor + 2.0 for factor in profile]
+    if network_model == "dc":
+        series = _real(state, "opf_series", load_profile=profile)
+        assert [row["load_mw"] for row in series["tables"]["steps"]] == pytest.approx([d - 2.0 for d in drawn])
+        lines = series["curves"]["dispatch"]["lines"].values()
+        assert [sum(line[n] for line in lines) for n in range(4)] == pytest.approx(drawn, abs=1e-4)
+    committed = _real(state, "uc", load_profile=profile, network_model=network_model)
+    assert given(committed["tables"]["units"], "step") == pytest.approx(drawn, abs=1e-4)
+    assert committed["summary"]["unserved_mwh"] == 0.0
+    assert any("the shunts draw 2.0 MW at 1 pu in every period" in note for note in committed["notes"])
+    # Each quarter of an hour has a load of its own, so the two stages have series of their own.
+    day = _real(state, "sim", network_model=network_model,
+                load_profile=[factor + step for factor in profile * 6 for step in (-0.02, 0.0, 0.01, 0.01)])
+    assert given(day["tables"]["commitment"], "hour") == pytest.approx(drawn * 6, abs=1e-4)
+    quarters = [sum(line[n] for line in day["curves"]["real_time"]["lines"].values()) for n in range(96)]
+    assert quarters == pytest.approx([d + s for d in drawn * 6 for s in (-2.0, 0.0, 1.0, 1.0)], abs=1e-4)
+    assert day["summary"]["unserved_mwh"] == pytest.approx(0.0, abs=1e-4)

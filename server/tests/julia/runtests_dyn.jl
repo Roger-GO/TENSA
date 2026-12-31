@@ -20,6 +20,7 @@ Logging.global_logger(Logging.ConsoleLogger(stderr, Logging.Warn))
 const JULIA_DIR = joinpath(@__DIR__, "..", "..", "src", "tensa", "engines", "sienna", "julia")
 include(joinpath(JULIA_DIR, "TensaSienna.jl"))
 include(joinpath(JULIA_DIR, "TensaSiennaDyn.jl"))
+include(joinpath(@__DIR__, "cases.jl"))
 
 const TS = Main.TensaSienna
 const TSD = Main.TensaSiennaDyn
@@ -39,7 +40,6 @@ const KUNDUR_MODES = [(0.0684, 0.6295), (0.6540, 0.0458), (1.1077, 0.0921), (1.1
 const OMEGA_B = 2 * pi * 60.0
 
 load_fixture(name) = JSON3.read(read(joinpath(FIXTURES, name * ".json"), String))
-json_arg(x) = x === nothing ? nothing : JSON3.write(x)
 J(x) = JSON3.write(x)
 
 function fixture_files(fx)
@@ -57,17 +57,9 @@ function fixture_present(fx)
     return true
 end
 
-# A case loaded the way the engine loads it: the fixture's setpoints and
-# corrections applied.
 function load_fixture_case(fx; scratch = mktempdir(), dyr = :fixture)
     raw, fdyr = fixture_files(fx)
-    return TS.load_case(
-        raw,
-        dyr === :fixture ? fdyr : dyr;
-        scratch = scratch,
-        v_setpoints = json_arg(get(fx, :v_setpoints, nothing)),
-        corrections = json_arg(get(fx, :corrections, nothing)),
-    )
+    return open_case(raw, dyr === :fixture ? fdyr : dyr; scratch = scratch)
 end
 
 const KUNDUR = load_fixture("kundur")
@@ -161,8 +153,12 @@ end
 # The rows of a run's answer as a matrix of Float64, one row per time.
 rows_of(ans) = [Float64.(r) for r in ans[:rows]]
 
+# PowerNetworkMatrices holds the admittance matrix PSID takes in single precision, so the point a
+# run rests at is this far from the power flow it starts from, however tightly that was solved.
+const OF_SINGLE_PRECISION = 3e-6
+
 # Every row of a flat run sits at the power flow's operating point.
-function check_flat(ans, pf; tol = 1e-6)
+function check_flat(ans, pf; tol = OF_SINGLE_PRECISION)
     cols = ans[:columns]
     worst_w = 0.0
     worst_v = 0.0
@@ -347,10 +343,10 @@ end
             @test ans[:initialized] == true
             @test ans[:n_states] == 2 * length(pf[:buses]) + 32
             @test length(ans[:states]) == 32
-            @test all(st -> abs(Float64(st[:value]) - 1.0) <= 1e-9, [st for st in ans[:states] if String(st[:state]) == "ω"])
+            @test all(st -> abs(Float64(st[:value]) - 1.0) <= 1e-7, [st for st in ans[:states] if String(st[:state]) == "ω"])
             for b in ans[:buses]
                 want = only(x for x in pf[:buses] if Int(x[:number]) == Int(b[:bus]))
-                @test abs(Float64(b[:v_pu]) - Float64(want[:v_pu])) <= 1e-6
+                @test abs(Float64(b[:v_pu]) - Float64(want[:v_pu])) <= OF_SINGLE_PRECISION
             end
             early = JSON3.read(TSD.tds_init_json(load_fixture_case(KUNDUR)))
             @test early[:ok] == false
@@ -702,7 +698,7 @@ end
             for (model, tf) in (("TGOV1", 120.0), ("GAST", 120.0), ("HYGOV", 400.0))
                 files = joinpath.(folder, model, ["ThreeBusMulti.raw", "ThreeBus_$(model).dyr"])
                 all(isfile, files) || continue
-                s = TS.load_case(files...; scratch = mktempdir())
+                s = open_case(files...)
                 @test JSON3.read(TS.pflow_json(s))[:converged] == true
                 (g, d) = first((g, d) for (g, d) in TSD._machines(s.sys) if d isa PSY.DynamicGenerator && !(PSY.get_prime_mover(d) isa PSY.TGFixed))
                 base = PSY.get_base_power(s.sys)
@@ -727,7 +723,7 @@ end
             if !all(isfile, files)
                 println("SKIP the three-bus benchmark: it is not in the installed PSID")
             else
-                s = TS.load_case(files...; scratch = mktempdir())
+                s = open_case(files...)
                 pf = JSON3.read(TS.pflow_json(s))
                 @test pf[:converged] == true
                 drift(ans) = maximum(maximum(abs.(r .- rows_of(ans)[1])) for r in rows_of(ans))
@@ -763,7 +759,6 @@ end
 
                 # The infinite bus: its voltage and its angle.
                 inf = first(g for (g, d) in gens if d === nothing)
-                @test inf isa PSY.Source
                 w, a = Float64(volts(inf)[:v_pu]), rad2deg(Float64(volts(inf)[:angle_rad]))
                 @test drift(run([at(inf, "v_ref", 1.0, "*"), at(inf, "angle_ref", 0.0)])) <= max(1e-6, 2 * quiet)
                 down = run([at(inf, "v_ref", -0.02)])
@@ -960,7 +955,7 @@ end
             refused([Dict("kind" => "branch_trip", "from" => 7, "to" => 8, "ckt" => "1", "t" => 3.0)], "entry 1", "outside")
             refused([Dict("kind" => "branch_trip", "from" => 7, "to" => 8, "ckt" => "1", "t" => 0.0)], "outside")
             refused([Dict("kind" => "bus_fault", "bus" => 7, "t_on" => 1.0, "t_clear" => 0.5, "x_pu" => 0.01)], "entry 1", "t_clear")
-            refused([Dict("kind" => "bus_fault", "bus" => 7, "t_on" => 1.0, "t_clear" => 2.0, "x_pu" => 0.01)], "t_clear", "outside")
+            refused([Dict("kind" => "bus_fault", "bus" => 7, "t_on" => 1.0, "t_clear" => 0.9, "x_pu" => 0.01)], "t_clear", "not after")
             refused([Dict("kind" => "bus_fault", "bus" => 7, "t_on" => 1.0, "t_clear" => 1.1, "r_pu" => 0.0, "x_pu" => 0.0)], "entry 1", "impedance")
             refused([Dict("kind" => "bus_fault", "bus" => 7, "t_on" => 1.0, "t_clear" => 1.1)], "impedance")
             refused([Dict("kind" => "bus_fault", "bus" => 99, "t_on" => 1.0, "t_clear" => 1.1, "x_pu" => 0.01)], "bus 99")
@@ -1023,6 +1018,15 @@ end
             g = PSY.get_component(PSY.StaticInjection, s.sys, "generator-4-1")
             PSY.remove_component!(s.sys, PSY.get_dynamic_injector(g))
             @test JSON3.read(TS.pflow_json(s))[:converged] == true
+            # Its models were left out on request, and it runs as a source of constant power.
+            left_out = copy(s.unsupported)
+            @test any(row -> string(row["bus"]) == "4", left_out)
+            @test JSON3.read(TSD.dyn_plan_json(s))[:ready] == true
+            ans = JSON3.read(TSD.eig_json(s))
+            @test ans[:ok] == true
+            @test any(note -> occursin("bus 4, id 1 runs as a source of constant power", String(note)), ans[:changed])
+            # Nothing was left out: the case has no model for it.
+            empty!(s.unsupported)
             plan = JSON3.read(TSD.dyn_plan_json(s))
             @test plan[:ready] == false
             @test occursin("bus 4 id 1", String(plan[:reason]))
@@ -1093,7 +1097,8 @@ end
                 include($(repr(joinpath(JULIA_DIR, "TensaSienna.jl"))))
                 include($(repr(joinpath(JULIA_DIR, "TensaSiennaDyn.jl"))))
                 fx = JSON3.read(read($(repr(joinpath(FIXTURES, "kundur.json"))), String))
-                s = TensaSienna.load_case(joinpath($(repr(CASES_DIR)), String(fx[:raw])), joinpath($(repr(CASES_DIR)), String(fx[:dyr])); scratch = mktempdir())
+                include($(repr(joinpath(@__DIR__, "cases.jl"))))
+                s = open_case(joinpath($(repr(CASES_DIR)), String(fx[:raw])), joinpath($(repr(CASES_DIR)), String(fx[:dyr])))
                 TensaSienna.pflow_json(s)
                 a = JSON3.read(TensaSiennaDyn.eig_json(s))[:ok]
                 b = JSON3.read(TensaSiennaDyn.tds_run_json(s; tf = 3.0, load_model = "power", disturbances = JSON3.write([Dict("kind" => "gen_trip", "bus" => 2, "id" => "1", "t" => 1.0)])))[:status]
@@ -1173,7 +1178,7 @@ end
         )
             r, d = joinpath(CASES_DIR, raw), joinpath(CASES_DIR, dyr)
             (isfile(r) && isfile(d)) || (println("SKIP $(name): $(raw) or $(dyr) is not in $(CASES_DIR)"); continue)
-            push!(cases, (name, () -> TS.load_case(r, d; scratch = mktempdir())))
+            push!(cases, (name, () -> open_case(r, d)))
         end
         for (name, load) in cases
             s = load()
@@ -1189,6 +1194,8 @@ end
                 @test length(ans[:states]) == ans[:n_states]
                 println("$(name): ok, $(ans[:n_states]) states, $(ans[:stable] ? "stable" : "unstable")")
             else
+                # What stops an analysis is said before PSID builds anything.
+                @test ans[:stage] == "not_ready"
                 @test !isempty(String(ans[:error]))
                 println("$(name): $(ans[:stage]) refused: $(ans[:error])")
             end

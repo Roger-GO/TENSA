@@ -40,6 +40,25 @@ describe('describeError', () => {
     expect(describeError(refusal)).not.toContain('on_unsupported');
   });
 
+  it('says what a unit lacks beside its models in the words of the server', () => {
+    const why = 'Harbour wind has a converter (REGCA1) and no plant control; Sienna needs REPCA1';
+    const refusal = new ProblemDetailsError(
+      { type: 'about:blank', title: 'x', status: 422, detail: 'on_unsupported', instance: null },
+      {
+        unsupported: [
+          { model: 'REGCA1', bus: '5', id: '1', why },
+          { model: 'REECB1', bus: '5', id: '1', why },
+          { model: 'EXDC2', bus: '1', id: '1' },
+        ],
+      },
+      '/api/x',
+    );
+    expect(describeError(refusal)).toBe(
+      'the engine of this session does not have these dynamic models of the case: EXDC2 at bus 1. ' +
+        `${why}. Open the case with an engine that has them.`,
+    );
+  });
+
   it("gives an error's message, and anything else as text", () => {
     expect(describeError(new Error('network down'))).toBe('network down');
     expect(describeError('refused')).toBe('refused');

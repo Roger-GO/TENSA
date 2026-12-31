@@ -1,17 +1,11 @@
-"""Unit tests for ``tensa.engines.sienna.convert`` (unit P4-C2).
+"""The power flow of the Sienna engine as the ``PflowResult`` every engine answers.
 
-The Sienna topology, report and pflow JSON of the nine recorded cases are
-turned into the ``TopologySnapshot`` and ``PflowResult`` the ANDES engine
-returns, and the tests hold the result to ANDES itself: the topology of the
-six static cases element by element through the keys, and the power flow of
-every case against a live ANDES run on the same file. ANDES is used only as
-the reference; the tests fail when its case files are missing.
+The recorded answers of Julia for nine cases (``sienna_samples/``) are converted and held to a
+power flow of ANDES on the same files, bus by bus and branch by branch through the keys.
 """
 
 from __future__ import annotations
 
-import copy
-import json
 import math
 import shutil
 from pathlib import Path
@@ -21,21 +15,12 @@ import pytest
 
 from tensa.core.examples import _andes_cases_dir
 from tensa.core.wrapper import Wrapper
-from tensa.core.wrapper.results import TopologyEntry, TopologySnapshot
-from tensa.engines.andes.keys import assign_andes_keys
-from tensa.engines.case_facts import corrections_document, read_case_facts
-from tensa.engines.identity import read_identity
-from tensa.engines.keys import KeyBook
-from tensa.engines.roles import role_of_model
-from tensa.engines.sienna.convert import (
-    file_ratings,
-    pflow_result,
-    report_messages,
-    topology_snapshot,
-)
-from tensa.engines.sienna.keys import assign_sienna_keys
+from tensa.engines.keys import KeyBook, KeyEntry
+from tensa.engines.open_file import read_case_file
+from tensa.engines.sienna.convert import pflow_result
+from tests._sienna import sample
 
-SAMPLES = Path(__file__).resolve().parent / "sienna_samples"
+pytestmark = pytest.mark.unit
 
 # case name -> (raw file relative to the ANDES cases dir, dyr file or None)
 CASES: dict[str, tuple[str, str | None]] = {
@@ -51,18 +36,14 @@ CASES: dict[str, tuple[str, str | None]] = {
 }
 
 CASE_NAMES = tuple(CASES)
-STATIC_CASES = ("kundur", "ieee14", "ieee39", "wscc9", "npcc", "wecc")
-
-BRANCH_PARAMS = {"bus1", "bus2", "r", "x", "b", "tap", "phi", "rate_a", "u"}
-GENERATOR_PARAMS = {"bus", "Sn", "Vn", "p0", "v0", "qmax", "qmin", "u"}
-LOAD_PARAMS = {"bus", "Vn", "p0", "q0", "u"}
-SHUNT_PARAMS = {"bus", "Vn", "g", "b", "u"}
 
 
-def _sample(name: str, kind: str) -> dict[str, Any]:
-    path = SAMPLES / f"{name}.{kind}.json"
-    document: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
-    return document
+def _book(name: str) -> KeyBook:
+    """The names the elements of a recorded case have in the System."""
+    book = KeyBook()
+    for row in sample(name, "build")["names"]:
+        book.assign(KeyEntry(row["key"], row["bucket"], row["model"], row["idx"], "document"))
+    return book
 
 
 def _case_path(name: str) -> Path:
@@ -83,162 +64,6 @@ def _dyr_path(name: str) -> Path | None:
     assert path.is_file(), f"ANDES case file missing: {dyr}"
     return path
 
-
-def _sienna_snapshot(name: str) -> TopologySnapshot:
-    topology = _sample(name, "topology")
-    report = _sample(name, "report")
-    book = assign_sienna_keys(topology, read_identity(_case_path(name)))
-    return topology_snapshot(topology, report, book)
-
-
-def _file_ratings(name: str) -> tuple[KeyBook, dict[str, float]]:
-    """The key book of the case and the file's ratings of its case file."""
-    topology = _sample(name, "topology")
-    book = assign_sienna_keys(topology, read_identity(_case_path(name)))
-    document = corrections_document(read_case_facts(_case_path(name)))
-    ratings, unmatched = file_ratings(document, book)
-    assert unmatched == 0, f"{name}: {unmatched} rating row(s) matched no branch"
-    assert ratings is not None
-    return book, ratings
-
-
-def _andes_snapshot(name: str, tmp_path: Path) -> TopologySnapshot:
-    """ANDES's topology of the case, built by the Wrapper on a copy."""
-    workspace = tmp_path / name
-    workspace.mkdir()
-    raw = shutil.copy2(_case_path(name), workspace / Path(CASES[name][0]).name)
-    addfiles = None
-    dyr = _dyr_path(name)
-    if dyr is not None:
-        copied = shutil.copy2(dyr, workspace / dyr.name)
-        addfiles = [str(copied)]
-    wrapper = Wrapper(workspace=str(workspace), session_id="t", owner_pid=None)
-    return wrapper.load_case(str(raw), addfiles=addfiles)
-
-
-def _entries_by_key(
-    snapshot: TopologySnapshot, *buckets: str
-) -> dict[str, TopologyEntry]:
-    entries: dict[str, TopologyEntry] = {}
-    for bucket in buckets:
-        for entry in getattr(snapshot, bucket):
-            assert entry.key is not None
-            entries[entry.key] = entry
-    return entries
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize("name", CASE_NAMES)
-def test_topology_bucket_sizes_and_keys(name: str) -> None:
-    topology = _sample(name, "topology")
-    snapshot = _sienna_snapshot(name)
-    machines = [
-        row for row in topology["dynamics"] if role_of_model(row["model"]) == "machine"
-    ]
-    assert len(snapshot.buses) == len(topology["buses"])
-    assert len(snapshot.lines) + len(snapshot.transformers) == len(topology["branches"])
-    assert len(snapshot.generators) == len(topology["generators"]) + len(machines)
-    assert len(snapshot.loads) == len(topology["loads"])
-    assert len(snapshot.shunts) == len(topology["shunts"])
-    assert len(snapshot.controllers) == len(topology["dynamics"]) - len(machines)
-
-    keys: list[str] = []
-    for bucket in ("buses", "lines", "transformers", "generators", "loads", "shunts", "controllers"):
-        for entry in getattr(snapshot, bucket):
-            assert entry.key, f"{bucket} entry {entry.idx} has no key"
-            keys.append(entry.key)
-    assert len(keys) == len(set(keys)), "keys are not unique across the snapshot"
-
-    assert snapshot.state == "pre-setup"
-    assert snapshot.events == []
-    assert snapshot.undo is None
-    assert snapshot.redo is None
-    assert snapshot.base_mva == topology["base_mva"]
-    assert snapshot.freq_hz == topology["freq_hz"]
-    assert snapshot.has_dynamics == (len(topology["dynamics"]) > 0)
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize("name", CASE_NAMES)
-def test_topology_param_shapes(name: str) -> None:
-    snapshot = _sienna_snapshot(name)
-    for entry in snapshot.buses:
-        assert entry.kind == "Bus"
-        assert set(entry.params) == {"Vn"}
-    for entry in (*snapshot.lines, *snapshot.transformers):
-        assert entry.kind == "Line"
-        assert set(entry.params) == BRANCH_PARAMS
-    static = [e for e in snapshot.generators if e.kind in ("Slack", "PV")]
-    for entry in static:
-        assert set(entry.params) == GENERATOR_PARAMS
-    for entry in snapshot.loads:
-        assert entry.kind == "PQ"
-        assert set(entry.params) == LOAD_PARAMS
-    for entry in snapshot.shunts:
-        assert entry.kind == "Shunt"
-        assert set(entry.params) == SHUNT_PARAMS
-
-
-@pytest.mark.unit
-def test_per_unit_conversion_on_kundur() -> None:
-    snapshot = _sienna_snapshot("kundur_dyr")
-    gen2 = next(e for e in snapshot.generators if e.key == "gen:2-1")
-    assert gen2.params["p0"] == pytest.approx(7.0)
-    assert gen2.params["qmax"] == pytest.approx(6.0)
-    assert gen2.params["qmin"] == pytest.approx(-6.0)
-    assert gen2.params["Sn"] == pytest.approx(900.0)
-    assert gen2.params["Vn"] == pytest.approx(20.0)
-    assert gen2.params["v0"] == pytest.approx(1.0)
-    load = next(e for e in snapshot.loads if e.key == "load:7-2")
-    assert load.params["p0"] == pytest.approx(11.59)
-    assert load.params["q0"] == pytest.approx(-0.735)
-
-
-@pytest.mark.unit
-def test_has_dynamics_only_for_the_dyr_cases() -> None:
-    for name in CASE_NAMES:
-        snapshot = _sienna_snapshot(name)
-        assert snapshot.has_dynamics == name.endswith("_dyr"), name
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize("name", ("kundur_dyr", "ieee14_dyr"))
-def test_machines_and_controllers_reference_existing_entries(name: str) -> None:
-    snapshot = _sienna_snapshot(name)
-    generator_idxes = {entry.idx for entry in snapshot.generators}
-    machine_idxes = {
-        entry.idx for entry in snapshot.generators if entry.kind not in ("Slack", "PV")
-    }
-    for entry in snapshot.generators:
-        if entry.kind in ("Slack", "PV"):
-            continue
-        assert set(entry.params) == {"bus", "gen"}
-        assert entry.params["gen"] in generator_idxes
-    machine_of = {
-        entry.params["gen"]: entry.idx
-        for entry in snapshot.generators
-        if entry.kind not in ("Slack", "PV")
-    }
-    exciter_of = {
-        str(entry.idx).split("/")[0]: entry.idx
-        for entry in snapshot.controllers
-        if role_of_model(entry.kind) == "exciter"
-    }
-    assert snapshot.controllers, "no controller to check"
-    for entry in snapshot.controllers:
-        unit = str(entry.idx).split("/")[0]
-        role = role_of_model(entry.kind)
-        # The reference the role calls for, to the model of this unit.
-        if role in ("exciter", "governor") and unit in machine_of:
-            assert entry.params == {"syn": machine_of[unit]}, entry
-        elif role == "pss" and unit in exciter_of:
-            assert entry.params == {"avr": exciter_of[unit]}, entry
-        else:
-            assert entry.params == {"gen": unit}, entry
-        if "syn" in entry.params:
-            assert entry.params["syn"] in machine_idxes
-        if "gen" in entry.params:
-            assert entry.params["gen"] in generator_idxes
 
 
 def _small_topology() -> dict[str, Any]:
@@ -277,39 +102,16 @@ def _small_topology() -> dict[str, Any]:
     }
 
 
-@pytest.mark.unit
-def test_topology_of_a_hand_built_case() -> None:
-    topology = _small_topology()
-    book = assign_sienna_keys(topology, None)
-    snapshot = topology_snapshot(topology, {}, book)
-    transformer = snapshot.transformers[0]
-    assert transformer.params["phi"] == 0.1  # radians, as ANDES holds it
-    assert transformer.params["tap"] == 0.95
-    assert transformer.params["rate_a"] == 0.0
-    assert transformer.key == "branch:1-2-1"
-    generator = snapshot.generators[0]
-    assert generator.params == {
-        "bus": 1, "Sn": 80.0, "Vn": 20.0, "p0": 0.5, "v0": 1.02, "qmax": 0.4,
-        "qmin": -0.3, "u": 0,
-    }
-    shunt = snapshot.shunts[0]
-    assert shunt.params == {"bus": 2, "Vn": 0.0, "g": 0.01, "b": 0.2, "u": 1}
-    assert snapshot.buses_without_vn == [2]
-    assert snapshot.freq_hz == 50.0
-    controllers = {entry.kind: entry for entry in snapshot.controllers}
-    assert controllers["IEEEST"].params == {"avr": "g/SEXS"}
-    assert controllers["SEXS"].params == {"syn": "g/GENROU"}
-    assert controllers["IEEEST"].key == "gen:1-1/pss"
-    machine = snapshot.generators[1]
-    assert (machine.idx, machine.kind, machine.params) == (
-        "g/GENROU", "GENROU", {"bus": 1, "gen": "g"},
-    )
-
-
-@pytest.mark.unit
 def test_pflow_of_a_hand_built_case() -> None:
     topology = _small_topology()
-    book = assign_sienna_keys(topology, None)
+    book = KeyBook()
+    for key, bucket, model, idx in (
+        ("bus:1", "bus", "Bus", 1),
+        ("bus:2", "bus", "Bus", 2),
+        ("branch:1-2-1", "transformer", "Line", "T"),
+        ("gen:1-1", "generator", "Slack", "g"),
+    ):
+        book.assign(KeyEntry(key, bucket, model, idx, "document"))
     pflow = {
         "converged": True, "tolerance": 1e-9, "max_iterations": 30, "notes": [],
         "buses": [{"number": 1, "v_pu": 1.02, "angle_rad": 0.0},
@@ -342,100 +144,15 @@ def test_pflow_of_a_hand_built_case() -> None:
     }
 
 
-@pytest.mark.unit
-@pytest.mark.parametrize("name", CASE_NAMES)
-def test_convert_is_deterministic_and_leaves_its_inputs(name: str) -> None:
-    topology, report, pflow = (_sample(name, kind) for kind in ("topology", "report", "pflow"))
-    before = copy.deepcopy((topology, report, pflow))
-    book = assign_sienna_keys(topology, read_identity(_case_path(name)))
-    entries = book.entries()
-    assert topology_snapshot(topology, report, book) == topology_snapshot(topology, report, book)
-    assert pflow_result(pflow, topology, book) == pflow_result(pflow, topology, book)
-    assert report_messages(report) == report_messages(report)
-    assert (topology, report, pflow) == before
-    assert book.entries() == entries
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize("name", STATIC_CASES)
-def test_topology_matches_andes_through_the_keys(name: str, tmp_path: Path) -> None:
-    sienna = _sienna_snapshot(name)
-    andes = _andes_snapshot(name, tmp_path)
-
-    sienna_buses = _entries_by_key(sienna, "buses")
-    andes_buses = _entries_by_key(andes, "buses")
-    assert set(sienna_buses) == set(andes_buses)
-    for key, s_entry in sienna_buses.items():
-        a_entry = andes_buses[key]
-        assert float(s_entry.params["Vn"]) == pytest.approx(
-            float(a_entry.params["Vn"]), abs=1e-6
-        ), f"bus {key} Vn"
-
-    sienna_branches = _entries_by_key(sienna, "lines", "transformers")
-    andes_branches = _entries_by_key(andes, "lines", "transformers")
-    assert set(sienna_branches) == set(andes_branches)
-    for key, s_entry in sienna_branches.items():
-        a_entry = andes_branches[key]
-        reversed_ends = (
-            s_entry.params["bus1"] == a_entry.params["bus2"]
-            and s_entry.params["bus2"] == a_entry.params["bus1"]
-            and s_entry.params["bus1"] != a_entry.params["bus1"]
-        )
-        for param in ("r", "x", "b", "phi"):
-            assert float(s_entry.params[param]) == pytest.approx(
-                float(a_entry.params[param]), abs=1e-6
-            ), f"branch {key} {param} (reversed ends: {reversed_ends})"
-        s_tap = float(s_entry.params["tap"])
-        a_tap = float(a_entry.params["tap"])
-        if reversed_ends and abs(a_tap) > 1e-12 and abs(s_tap - 1.0 / a_tap) <= 1e-6:
-            # The two engines read the ratio from opposite ends.
-            assert s_tap == pytest.approx(1.0 / a_tap, abs=1e-6), f"branch {key} tap"
-        else:
-            assert not reversed_ends, f"branch {key} has reversed ends but no reciprocal tap"
-            assert s_tap == pytest.approx(a_tap, abs=1e-6), f"branch {key} tap"
-
-    sienna_gens = {
-        key: entry
-        for key, entry in _entries_by_key(sienna, "generators").items()
-        if entry.kind in ("Slack", "PV")
-    }
-    andes_gens = {
-        key: entry
-        for key, entry in _entries_by_key(andes, "generators").items()
-        if entry.kind in ("Slack", "PV")
-    }
-    assert set(sienna_gens) == set(andes_gens)
-    for key, s_entry in sienna_gens.items():
-        a_entry = andes_gens[key]
-        for param in ("p0", "v0", "Sn"):
-            assert float(s_entry.params[param]) == pytest.approx(
-                float(a_entry.params[param]), abs=1e-6
-            ), f"generator {key} {param}"
-        for param in ("qmax", "qmin"):
-            # 9999 MVAr is a PSS/E file's word for no limit, and ANDES's is 999 pu.
-            given = (float(entry.params[param]) for entry in (s_entry, a_entry))
-            ours, theirs = (math.copysign(math.inf, v) if abs(v) >= 99.99 - 1e-6 else v for v in given)
-            assert ours == pytest.approx(theirs, abs=1e-6), f"generator {key} {param}"
-
-    sienna_loads = _entries_by_key(sienna, "loads")
-    andes_loads = _entries_by_key(andes, "loads")
-    assert set(sienna_loads) == set(andes_loads)
-    for key, s_entry in sienna_loads.items():
-        a_entry = andes_loads[key]
-        for param in ("p0", "q0"):
-            assert float(s_entry.params[param]) == pytest.approx(
-                float(a_entry.params[param]), abs=1e-6
-            ), f"load {key} {param}"
-
-    sienna_shunts = _entries_by_key(sienna, "shunts")
-    andes_shunts = _entries_by_key(andes, "shunts")
-    assert set(sienna_shunts) == set(andes_shunts)
-    for key, s_entry in sienna_shunts.items():
-        a_entry = andes_shunts[key]
-        for param in ("g", "b"):
-            assert float(s_entry.params[param]) == pytest.approx(
-                float(a_entry.params[param]), abs=1e-6
-            ), f"shunt {key} {param}"
+def test_a_bus_that_is_off_has_no_voltage() -> None:
+    topology = sample("kundur", "topology")
+    topology["buses"][-1]["available"] = False
+    off = topology["buses"][-1]["number"]
+    whole = pflow_result(sample("kundur", "pflow"), sample("kundur", "topology"), _book("kundur"))
+    result = pflow_result(sample("kundur", "pflow"), topology, _book("kundur"))
+    assert whole.bus_voltages.keys() - result.bus_voltages.keys() == {off}
+    assert whole.bus_angles.keys() - result.bus_angles.keys() == {off}
+    assert str(off) not in result.keys["bus"]
 
 
 def _run_andes_pflow(name: str, tmp_path: Path) -> Any:
@@ -458,13 +175,11 @@ def _run_andes_pflow(name: str, tmp_path: Path) -> Any:
     return result
 
 
-@pytest.mark.unit
 @pytest.mark.parametrize("name", CASE_NAMES)
 def test_pflow_matches_andes(name: str, tmp_path: Path) -> None:
-    topology = _sample(name, "topology")
-    pflow = _sample(name, "pflow")
-    book = assign_sienna_keys(topology, read_identity(_case_path(name)))
-    sienna = pflow_result(pflow, topology, book)
+    topology = sample(name, "topology")
+    pflow = sample(name, "pflow")
+    sienna = pflow_result(pflow, topology, _book(name))
     assert sienna.converged
     andes = _run_andes_pflow(name, tmp_path)
 
@@ -539,12 +254,22 @@ def test_pflow_matches_andes(name: str, tmp_path: Path) -> None:
         assert s_load.q == pytest.approx(a_load.q, abs=0.05), f"load {key} q"
 
 
-@pytest.mark.unit
+def test_the_reference_total_is_of_the_units_that_hold() -> None:
+    topology, pflow, book = sample("kundur", "topology"), sample("kundur", "pflow"), _book("kundur")
+    row = next(row for row in topology["generators"] if row["kind"] == "Slack")
+    key = book.key_of("Slack", row["name"])
+    assert key is not None
+    held = pflow_result(pflow, topology, book, holding={key})
+    assert held.summary is not None and held.summary.slack_p == held.generator_outputs[row["name"]].p
+    given = pflow_result(pflow, topology, book, holding=set())
+    assert given.summary is not None and given.summary.slack_p is None
+
+
 @pytest.mark.parametrize("name", CASE_NAMES)
 def test_pflow_result_details(name: str) -> None:
-    topology = _sample(name, "topology")
-    pflow = _sample(name, "pflow")
-    book = assign_sienna_keys(topology, read_identity(_case_path(name)))
+    topology = sample(name, "topology")
+    pflow = sample(name, "pflow")
+    book = _book(name)
     result = pflow_result(pflow, topology, book)
     assert result.converged
     assert result.iterations == 0
@@ -593,10 +318,9 @@ def test_pflow_result_details(name: str) -> None:
     assert set(result.keys["load"]) == {row["name"] for row in pflow["loads"]}
 
 
-@pytest.mark.unit
 def test_pflow_not_converged() -> None:
-    topology = _sample("kundur", "topology")
-    book = assign_sienna_keys(topology, read_identity(_case_path("kundur")))
+    topology = sample("kundur", "topology")
+    book = _book("kundur")
     pflow = {
         "converged": False,
         "tolerance": 1e-9,
@@ -618,213 +342,15 @@ def test_pflow_not_converged() -> None:
     assert result.keys == {}
 
 
-@pytest.mark.unit
-def test_report_messages_kundur_dyr_unsupported() -> None:
-    report = _sample("kundur_dyr", "report")
-    messages = report_messages(report)
-    warnings = [text for level, text in messages if level == "warning"]
-    for record in report["unsupported"]:
-        expected = (
-            f"Sienna: {record['model']} at bus {record['bus']}, id {record['id']}, "
-            f"is not in the System: {record['reason']}"
-        )
-        assert expected in warnings
-    # The unsupported warnings come first, in the records' order.
-    first_four = messages[:4]
-    assert [level for level, _ in first_four] == ["warning"] * 4
-    assert first_four[0][1].startswith("Sienna: EXDC2 at bus 1, id 1,")
-    assert first_four[3][1].startswith("Sienna: EXDC2 at bus 4, id 1,")
-
-
-@pytest.mark.unit
-def test_report_messages_ieee39_applied() -> None:
-    report = _sample("ieee39", "report")
-    messages = report_messages(report)
-    infos = [text for level, text in messages if level == "info"]
-    assert (
-        "Sienna: the voltage setpoint at bus 2 is the file's 1.0037, "
-        "where PowerSystems read 1.00247" in infos
-    )
-    assert (
-        "Sienna: the ratio of GEN31-BUS6-i_1 is the file's 0.9, "
-        "where PowerSystems read 0.914286" in infos
-    )
-    # The applied lines come before the notes.
-    applied_count = len(report["applied"])
-    assert all(level == "info" for level, _ in messages[:applied_count])
-
-
-@pytest.mark.unit
-def test_report_messages_npcc_notes_collapse() -> None:
-    report = _sample("npcc", "report")
-    messages = report_messages(report)
-    note_messages = messages[len(report["unsupported"]) + len(report["applied"]):]
-    assert len(report["notes"]) >= 200
-    assert len(note_messages) < len(report["notes"]) // 4
-    collapsed = [text for _, text in note_messages if "more like it" in text]
-    assert collapsed, "no collapsed note line"
-    # A collapsed line says how many more notes of the same shape there were.
-    assert any("(and 137 more like it)" in text for text in collapsed)
-    # Levels: the parser warnings stay warnings.
-    assert all(level == "warning" for level, _ in note_messages)
-
-
-CHATTER = (
-    "Parsing PSS(R)E Substation data into a PowerModels Dict...",
-    "This PSS(R)E parser currently doesn't support Storage data parsing...",
-    "No substation data found",
-)
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize("name", CASE_NAMES)
-def test_report_messages_leave_out_parser_chatter(name: str) -> None:
-    report = _sample(name, "report")
-    texts = [text for _, text in report_messages(report)]
-    for chatter in CHATTER:
-        assert not any(chatter in text for text in texts), (name, chatter)
-    assert not any("Dict{" in text for text in texts), name
-
-
-@pytest.mark.unit
-def test_report_messages_what_the_user_sees() -> None:
-    # The whole of what three cases send to the message log.
-    kundur = report_messages(_sample("kundur_dyr", "report"))
-    assert [level for level, _ in kundur] == ["warning"] * 5
-    assert kundur[4] == (
-        "warning",
-        "bus type SLACK (area interchange slack) read as PV, or REF where the "
-        "case has no REF bus, at buses [3]",
-    )
-    # The notes that repeat an unsupported record's reason are not repeated.
-    assert sum("EXDC2" in text for _, text in kundur) == 4
-
-    ieee39_report = _sample("ieee39", "report")
-    ieee39 = report_messages(ieee39_report)
-    # Only the eight applied lines: the note that the ratio of GEN31-BUS6 was
-    # moved to 0.914 describes what the applied line says was put back.
-    assert len(ieee39) == len(ieee39_report["applied"]) == 8
-    assert all(level == "info" for level, _ in ieee39)
-
-    npcc_report = _sample("npcc", "report")
-    npcc = report_messages(npcc_report)
-    notes = npcc[len(npcc_report["applied"]):]
-    assert notes == [
-        (
-            "warning",
-            "Branch 134 - 136 has different voltage levels endpoints (from: "
-            "230.0kV, to: 345.0kV) which exceed the 1.0% threshold; converting "
-            "to transformer. (and 68 more like it)",
-        ),
-        (
-            "warning",
-            "Can't determine control objective for the transformer from the "
-            "COD1 field (and 137 more like it)",
-        ),
-    ]
-
-
-@pytest.mark.unit
-def test_report_messages_tap_note_kept_unless_put_back() -> None:
-    note = {
-        "level": "warning",
-        "text": "Transformer primary winding tap setting is not on a step; 0.9 set to 0.9142857142857143",
-    }
-    put_back = {"kind": "tap", "branch": "T", "from": 0.9142857142857143, "to": 0.9}
-    other = {"kind": "tap", "branch": "T", "from": 0.95, "to": 0.9}
-    assert report_messages({"notes": [note], "applied": [put_back]}) == [
-        ("info", "Sienna: the ratio of T is the file's 0.9, where PowerSystems read 0.914286")
-    ]
-    kept = report_messages({"notes": [note], "applied": [other]})
-    assert kept[-1] == ("warning", note["text"])
-
-
-@pytest.mark.unit
-def test_file_ratings_none_and_missing_key() -> None:
-    topology = _small_topology()
-    book = assign_sienna_keys(topology, None)
-    assert file_ratings(None, book) == (None, 0)
-    assert file_ratings({"v_setpoints": {}}, book) == (None, 0)
-
-
-@pytest.mark.unit
-def test_file_ratings_keys_and_unmatched_rows() -> None:
-    topology = _small_topology()
-    book = assign_sienna_keys(topology, None)
-    document = {
-        "ratings": [
-            [1, 2, "1", 250.0],
-            [1, 2, "9", 100.0],  # no branch:1-2-9 in the book
-            [3, 4, "1", 50.0],  # no such branch at all
-        ]
-    }
-    ratings, unmatched = file_ratings(document, book)
-    assert ratings == {"branch:1-2-1": 250.0}
-    assert unmatched == 2
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize("name", CASE_NAMES)
-def test_file_ratings_cover_every_branch_of_the_book(name: str) -> None:
-    book, ratings = _file_ratings(name)
-    branch_keys = {entry.key for entry in book.entries() if entry.model == "Line"}
-    assert set(ratings) == branch_keys
-    rows = corrections_document(read_case_facts(_case_path(name)))["ratings"]
-    assert isinstance(rows, list)
-    assert len(ratings) == len(rows)
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize("relative", ["matpower/case300.m", "GBnetwork/GBnetwork.m"])
-def test_file_ratings_keys_on_matpower_parallel_branches(relative: str) -> None:
-    # No Sienna sample holds a MATPOWER case with parallel branches, so the
-    # keys are held to the book ANDES gets for the file: every row, a pair
-    # written twice or with either end first included, finds its branch.
-    import andes
-
-    cases_dir = _andes_cases_dir()
-    assert cases_dir is not None, "ANDES cases folder not found"
-    path = Path(cases_dir) / relative
-    assert path.is_file(), f"ANDES case file missing: {relative}"
-    identity = read_identity(path)
-    pairs = [(min(b.from_bus, b.to_bus), max(b.from_bus, b.to_bus)) for b in identity.branches]
-    assert len(set(pairs)) < len(pairs), "the case has no parallel branches"
-    andes.config_logger(stream_level=50)
-    ss = andes.load(str(path), setup=False, no_output=True, default_config=True)
-    book = assign_andes_keys(ss, identity)
-    rows = corrections_document(read_case_facts(path))["ratings"]
-    assert isinstance(rows, list)
-    ratings, unmatched = file_ratings({"ratings": rows}, book)
-    assert unmatched == 0
-    assert ratings is not None
-    assert len(ratings) == len(rows)
-    assert set(ratings) == {entry.key for entry in book.entries() if entry.model == "Line"}
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize("name", CASE_NAMES)
-def test_topology_with_ratings_matches_andes(name: str, tmp_path: Path) -> None:
-    topology = _sample(name, "topology")
-    report = _sample(name, "report")
-    book, ratings = _file_ratings(name)
-    sienna = topology_snapshot(topology, report, book, ratings)
-    andes = _andes_snapshot(name, tmp_path)
-    sienna_branches = _entries_by_key(sienna, "lines", "transformers")
-    andes_branches = _entries_by_key(andes, "lines", "transformers")
-    assert set(sienna_branches) == set(andes_branches)
-    for key, s_entry in sienna_branches.items():
-        a_entry = andes_branches[key]
-        assert float(s_entry.params["rate_a"]) == pytest.approx(
-            float(a_entry.params["rate_a"]), abs=1e-6
-        ), f"branch {key} rate_a"
-
-
-@pytest.mark.unit
 @pytest.mark.parametrize("name", CASE_NAMES)
 def test_pflow_with_ratings_matches_andes(name: str, tmp_path: Path) -> None:
-    topology = _sample(name, "topology")
-    pflow = _sample(name, "pflow")
-    book, ratings = _file_ratings(name)
+    topology = sample(name, "topology")
+    pflow = sample(name, "pflow")
+    book = _book(name)
+    document = read_case_file(_case_path(name)).held.document
+    ratings = {
+        row.key: row.rate_a_mva or 0.0 for row in (*document.lines, *document.transformers)
+    }
     sienna = pflow_result(pflow, topology, book, ratings)
     assert sienna.converged
     andes = _run_andes_pflow(name, tmp_path)
@@ -852,63 +378,11 @@ def test_pflow_with_ratings_matches_andes(name: str, tmp_path: Path) -> None:
             ), f"branch {key} loading_pct"
 
 
-@pytest.mark.unit
-def test_kundur_ratings_are_the_files_not_the_invented_ones() -> None:
-    # The kundur file gives no branch a rating (0). PowerSystems invents one
-    # from each branch's impedance and voltage and reports it as rate_mva;
-    # with the file's ratings the snapshot and the result say what the file
-    # says, as ANDES does.
-    topology = _sample("kundur", "topology")
-    pflow = _sample("kundur", "pflow")
-    book, ratings = _file_ratings("kundur")
-    without = topology_snapshot(topology, _sample("kundur", "report"), book)
-    for entry in (*without.lines, *without.transformers):
-        assert float(entry.params["rate_a"]) > 0.0  # the engine's invented value
-    with_ratings = topology_snapshot(topology, _sample("kundur", "report"), book, ratings)
-    for entry in (*with_ratings.lines, *with_ratings.transformers):
-        assert entry.params["rate_a"] == 0.0
-    for flow in pflow_result(pflow, topology, book).line_flows.values():
-        assert flow.rate_a is not None and flow.rate_a > 0.0  # invented
-        assert flow.loading_pct is not None
-    result = pflow_result(pflow, topology, book, ratings)
-    assert result.line_flows
-    for flow in result.line_flows.values():
-        assert flow.rate_a is None
-        assert flow.loading_pct is None
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize("name", CASE_NAMES)
-def test_ratings_none_is_what_the_functions_gave_before(name: str) -> None:
-    topology = _sample(name, "topology")
-    report = _sample(name, "report")
-    pflow = _sample(name, "pflow")
-    book = assign_sienna_keys(topology, read_identity(_case_path(name)))
-    snapshot = topology_snapshot(topology, report, book, None)
-    result = pflow_result(pflow, topology, book, None)
-    assert snapshot == topology_snapshot(topology, report, book)
-    assert result == pflow_result(pflow, topology, book)
-    # What "before" was: the engine's rate_mva, and no rating where it is 0.
-    # A mapping that holds none of the keys changes nothing either.
-    engine_rate = {row["name"]: float(row["rate_mva"]) for row in topology["branches"]}
-    for entry in (*snapshot.lines, *snapshot.transformers):
-        assert entry.params["rate_a"] == engine_rate[entry.name]
-    for line_name, flow in result.line_flows.items():
-        assert flow.rate_a == (engine_rate[line_name] or None)
-    assert topology_snapshot(topology, report, book, {}) == snapshot
-    assert pflow_result(pflow, topology, book, {}) == result
-
-
-@pytest.mark.unit
 def test_ratings_given_replace_the_engines_where_both_rate() -> None:
-    # On IEEE 14 the file and the engine give every branch the same rating,
-    # so the comparison with ANDES cannot tell which one was used; a rating
-    # that differs from the engine's must be the one shown, and the loading
-    # must be computed from it.
-    topology = _sample("ieee14", "topology")
-    report = _sample("ieee14", "report")
-    pflow = _sample("ieee14", "pflow")
-    book = assign_sienna_keys(topology, read_identity(_case_path("ieee14")))
+    """A rating of the case is the one shown, and the loading is worked out from it."""
+    topology = sample("ieee14", "topology")
+    pflow = sample("ieee14", "pflow")
+    book = _book("ieee14")
     engine = pflow_result(pflow, topology, book)
     doubled: dict[str, float] = {}
     for row in topology["branches"]:
@@ -916,79 +390,9 @@ def test_ratings_given_replace_the_engines_where_both_rate() -> None:
         assert key is not None
         assert float(row["rate_mva"]) > 0.0
         doubled[key] = 2.0 * float(row["rate_mva"])
-    snapshot = topology_snapshot(topology, report, book, doubled)
-    for entry in (*snapshot.lines, *snapshot.transformers):
-        assert entry.key is not None
-        assert entry.params["rate_a"] == doubled[entry.key]
     result = pflow_result(pflow, topology, book, doubled)
     for line_name, flow in result.line_flows.items():
         before = engine.line_flows[line_name]
         assert before.rate_a is not None and before.loading_pct is not None
         assert flow.rate_a == 2.0 * before.rate_a
         assert flow.loading_pct == pytest.approx(before.loading_pct / 2.0, rel=1e-12)
-
-
-@pytest.mark.unit
-def test_report_messages_phase_shift_and_bus_type() -> None:
-    report = {
-        "applied": [
-            {"kind": "phase_shift", "from_bus": 7637, "to_bus": 8581,
-             "shift_rad": math.radians(-0.428189)},
-            {"kind": "bustype", "bus": 38, "from": "PV", "to": "PQ"},
-        ],
-    }
-    assert report_messages(report) == [
-        (
-            "info",
-            "Sienna: the branch 7637-8581 has a ratio of 0 and a phase shift of "
-            "-0.428189 deg in the file, which MATPOWER reads as a phase shifter "
-            "of ratio 1; it is held as one",
-        ),
-        (
-            "info",
-            "Sienna: bus 38 is type PV in the file with no generator in service, "
-            "and is solved as a PQ bus",
-        ),
-    ]
-
-
-@pytest.mark.unit
-def test_report_messages_order_and_levels() -> None:
-    report = {
-        "buses": 1,
-        "unsupported": [
-            {"bus": 3, "model": "EXDC2", "id": "1", "handling": "dropped",
-             "reason": "not supported"},
-        ],
-        "applied": [
-            {"kind": "setpoint", "bus": 3, "from": 1.01, "to": 1.02},
-            {"kind": "tap", "branch": "T1", "from": 0.99, "to": 1.0},
-            {"kind": "charging", "branch": "L1", "from": 0.5, "to": 0.3},
-        ],
-        "notes": [
-            {"level": "info", "text": "note one"},
-            {"level": "error", "text": "note two"},
-        ],
-        "events": [],
-        "normalised_buses": [],
-        "dyr_records": 0,
-        "dynamic_injectors": 0,
-    }
-    messages = report_messages(report)
-    assert [level for level, _ in messages] == [
-        "warning", "info", "info", "info", "info", "warning",
-    ]
-    assert messages[0][1] == "Sienna: EXDC2 at bus 3, id 1, is not in the System: not supported"
-    assert messages[1][1] == (
-        "Sienna: the voltage setpoint at bus 3 is the file's 1.02, "
-        "where PowerSystems read 1.01"
-    )
-    assert messages[2][1] == (
-        "Sienna: the ratio of T1 is the file's 1, where PowerSystems read 0.99"
-    )
-    assert messages[3][1] == (
-        "Sienna: the line charging of L1 is the file's 0.3, "
-        "where PowerSystems kept 0.5"
-    )
-    assert messages[4] == ("info", "note one")
-    assert messages[5] == ("warning", "note two")

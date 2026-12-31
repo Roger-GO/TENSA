@@ -103,6 +103,17 @@ async def test_list_files_excludes_hidden_and_unknown_extensions(
     assert names == ["valid.raw"]
 
 
+@pytest.mark.integration
+async def test_the_metadata_powersystems_writes_beside_a_system_is_no_case(
+    client_workspace: tuple[httpx.AsyncClient, Path],
+) -> None:
+    client, ws = client_workspace
+    for name in ("grid.json", "grid_metadata.json", "alone_metadata.json"):
+        (ws / name).write_text("{}")
+    files = (await client.get("/api/workspace/files")).json()["files"]
+    assert [f["name"] for f in files] == ["alone_metadata.json", "grid.json"]
+
+
 # ---- layout GET -------------------------------------------------------------
 
 

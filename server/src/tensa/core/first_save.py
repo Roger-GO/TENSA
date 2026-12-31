@@ -18,58 +18,58 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from tensa.core.wrapper.case import EMPTY_CASE
+from tensa.core.case_edits import EMPTY_CASE, file_stamp
 
 if TYPE_CHECKING:
-    from tensa.core.wrapper import Wrapper
+    from tensa.core.case_files import CaseFiles
     from tensa.engines.language.held import HeldCase
 
 
 @contextmanager
-def named_after(wrapper: Wrapper, filename: str) -> Iterator[None]:
+def named_after(case: CaseFiles, filename: str) -> Iterator[None]:
     """Give the open system the name of the file if it has none of its own yet. A save that
     fails leaves it as it was."""
-    held, base, before = wrapper._held, wrapper._base, wrapper._held_before
+    held, base, before = case._held, case._base, case._held_before
     if held is None or held.document.name != EMPTY_CASE.name:
         yield
         return
 
-    def named(case: HeldCase) -> HeldCase:
-        if case.document.name != EMPTY_CASE.name:
-            return case
-        document = case.document.model_copy(update={"name": Path(filename).stem})
-        return type(case)(document, case.handles)
+    def named(system: HeldCase) -> HeldCase:
+        if system.document.name != EMPTY_CASE.name:
+            return system
+        document = system.document.model_copy(update={"name": Path(filename).stem})
+        return type(system)(document, system.handles)
 
-    wrapper._held = named(held)
-    wrapper._base = None if base is None else named(base)
+    case._held = named(held)
+    case._base = None if base is None else named(base)
     # An edit that is taken back does not take the name with it.
-    wrapper._held_before = deque((named(case) for case in before), maxlen=before.maxlen)
+    case._held_before = deque((named(system) for system in before), maxlen=before.maxlen)
     try:
         yield
     except BaseException:
-        wrapper._held, wrapper._base, wrapper._held_before = held, base, before
+        case._held, case._base, case._held_before = held, base, before
         raise
 
 
-def open_what_was_saved(wrapper: Wrapper, file: Path, form: str) -> bool:
+def open_what_was_saved(case: CaseFiles, file: Path, form: str) -> bool:
     """Make ``file``, just written in the format ``form``, the open case if the session has
     none. Answers whether it is."""
-    if wrapper._case_path is not None or wrapper._held is None:
+    if case._case_path is not None or case._held is None:
         return False
     if form not in ("tensa", "xlsx", "json"):
         return False
-    # ANDES's own files are written from the System, with the disturbances it holds.
-    if form != "tensa" and (
-        wrapper.save_notes or wrapper._disturbance_log or wrapper._restored_events
-    ):
+    # ANDES's own files have the disturbances an ANDES session holds in them, and say what of
+    # those of another they leave out.
+    waiting = ("_disturbance_log", "_pending_disturbances", "_restored_events")
+    if form != "tensa" and (case.save_notes or any(getattr(case, name, None) for name in waiting)):
         return False
-    wrapper._case_path = file
-    wrapper._addfiles = None
-    wrapper._base = wrapper._held
-    wrapper._held_before.clear()
-    wrapper._read_from = (wrapper._file_stamp(file),)
-    wrapper._edit_log = []
-    wrapper._redo_log = []
+    case._case_path = file
+    case._addfiles = None
+    case._base = case._held
+    case._held_before.clear()
+    case._read_from = (file_stamp(file),)
+    case._edit_log = []
+    case._redo_log = []
     return True
 
 

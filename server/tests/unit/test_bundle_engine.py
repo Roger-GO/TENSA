@@ -1,7 +1,7 @@
 """Unit tests for the engine stamp on bundles (multi-engine unit 3.7).
 
 Covers the core module (``tensa.core.bundle``) and the wrapper mixin
-(``tensa.core.wrapper.bundle``): the stamp written into the manifest, the
+(``tensa.core.case_bundle``): the stamp written into the manifest, the
 read-back default for a pre-unit bundle, and the refusal of a foreign-engine
 import.
 """

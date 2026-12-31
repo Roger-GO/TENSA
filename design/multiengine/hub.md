@@ -7,7 +7,7 @@ This replaces the "how a case reaches an engine" part of section 5 of `spec.md`,
 ## Where it stands before this work
 
 - The open system is an ANDES `System` (`Wrapper`) or a PowerSystems `System` (`SiennaState`), with a log of edits in that engine's terms.
-- The document is written from it at each run or export. pandapower and VeraGrid are built from the document. The engine of the session reads its own files (`native` of the exchange).
+- The document is written from it at each run or export. pandapower and VeraGrid are built from the document.
 - A dynamic record of the document has the name of its model and no parameter. A device that is not a bus, a branch, a generator, a load, a shunt or a controller of a unit has no place at all.
 
 ## Rules
@@ -18,6 +18,20 @@ This replaces the "how a case reaches an engine" part of section 5 of `spec.md`,
 4. **Edits are edits of the document.** Add, change, delete, undo and redo act on the document and are checked by the language, so they do not depend on the engine a session was made with.
 5. **References are keys.** A device names another by its key, never by the idx of an engine. An engine's idx is a handle the builder gives and the key book translates.
 6. **Values carry their unit and base.** A parameter is held on the base the language states for it. Each engine's map says how to get to what that engine stores.
+
+## A session is TENSA's
+
+There is one kind of session. It holds one system in TENSA's language, and it belongs to no engine. An engine is something a run asks for: the case is mapped to that engine, the engine calculates, and its answer comes back in TENSA's terms.
+
+1. **No session has an engine.** `POST /sessions` takes no engine and `GET /sessions/{id}` tells none. No text of the page, the API, the MCP server or the docs speaks of an "ANDES session", a "Sienna session" or a "home engine", and no list of engines marks one as the session's.
+2. **Opening, building, changing and saving need no engine.** A file is read into the document, an element is checked by the language and added to the document, and undo, redo, fill, delete, snapshots and bundles act on the document. A system no engine could run opens and can be edited. What an engine lacks for it is said where an analysis is chosen, never as a refusal to open.
+3. **An engine's system is made of the document when a run needs it**, and made again after a change. An edit never goes to an engine first.
+4. **Disturbances belong to the system**, in the neutral form. Every engine that runs a simulation gets the same list.
+5. **A route that calculates takes an optional `engine`.** Without one it is the first engine, in the order of `ENGINE_NAMES`, that has the operation and is available. The answer names the engine that ran. A route only one engine has (a report, the state matrix, a unit commitment, a day in two stages) works in every session. The 409 `engine_unsupported` is left for a request that names an engine without the operation.
+6. **Results are shown the same way whichever engine they came from.** A power flow of any engine goes on the diagram and into the tables of the elements, and a time-domain run of any engine is plotted in the same place. The page says which engine a shown result is from.
+7. **Where an engine's code runs is not told.** ANDES is a Python library and may share the process that holds the case; the others have processes of their own. No behaviour may depend on it.
+
+Old clients and files keep working: a body of `POST /sessions` that names an engine is accepted and the name is not used, and a snapshot or a bundle that names the engine of its session is read.
 
 ## Proof
 

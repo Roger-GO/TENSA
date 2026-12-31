@@ -42,24 +42,22 @@ def _wrapper_with_snapshot(tmp_path: Path, specs: list[FaultSpec], name: str) ->
 
 
 def _count_andes_work(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
-    """Count the Systems built from a case and the ``PFlow.run`` solves from here on."""
+    """Count the Systems built and the ``PFlow.run`` solves from here on."""
     from andes.routines.pflow import PFlow
 
-    from tensa.engines.andes import build
-
-    counts = {"loads": 0, "pflow_runs": 0}
-    real_load = build.build_system
+    counts = {"systems": 0, "pflow_runs": 0}
+    real_build = Wrapper._system_of
     real_run = PFlow.run
 
-    def _load(*args: Any, **kwargs: Any) -> Any:
-        counts["loads"] += 1
-        return real_load(*args, **kwargs)
+    def _build(*args: Any, **kwargs: Any) -> Any:
+        counts["systems"] += 1
+        return real_build(*args, **kwargs)
 
     def _run(self: Any, *args: Any, **kwargs: Any) -> Any:
         counts["pflow_runs"] += 1
         return real_run(self, *args, **kwargs)
 
-    monkeypatch.setattr(build, "build_system", _load)
+    monkeypatch.setattr(Wrapper, "_system_of", _build)
     monkeypatch.setattr(PFlow, "run", _run)
     return counts
 
@@ -101,9 +99,9 @@ def test_sweep_loads_and_solves_once_per_value_and_adds_each_disturbance_once(
     assert [it["error"] for it in result["iterations"]] == [None] * 3
     assert all(it["converged"] for it in result["iterations"])
     assert result["truncated"] is False
-    # One parse and one power flow per value (the TDS run's own); the snapshot
+    # One System and one power flow per value (the TDS run's own); the snapshot
     # restore that used to precede each iteration added a second of each.
-    assert counts == {"loads": 3, "pflow_runs": 3}
+    assert counts == {"systems": 3, "pflow_runs": 3}
     # Two faults on every iteration (never doubled, never fewer), the first as
     # recorded and the second with the swept ``tc``.
     assert at_tds == [([0.5, 1.0], [0.6, value]) for value in values]
@@ -131,4 +129,4 @@ def test_sweep_with_a_target_past_the_snapshot_log_loads_nothing(
     assert all(
         e is not None and e.startswith("SweepValidationError: ") for e in errors
     )
-    assert counts == {"loads": 0, "pflow_runs": 0}
+    assert counts == {"systems": 0, "pflow_runs": 0}

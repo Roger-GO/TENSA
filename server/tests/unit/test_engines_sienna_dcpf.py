@@ -16,62 +16,15 @@ from typing import Any
 import pytest
 
 from tensa.core.errors import NoCaseLoadedError, PflowRequestError
-from tensa.engines.keys import KeyBook, KeyEntry
 from tensa.engines.sienna.state import SiennaState
+from tests._sienna import StandInBridge, document_of, open_session
 
-
-def _topology() -> dict[str, Any]:
-    return {
-        "base_mva": 100.0,
-        "buses": [
-            {"number": 1, "type": "ref", "v_pu": 1.0},
-            {"number": 2, "type": "pv", "v_pu": 1.0},
-            {"number": 3, "type": "pq", "v_pu": 1.0},
-        ],
-        "branches": [
-            {"name": "1-2-i_1", "from": 1, "to": 2, "ckt": "1", "rate_mva": None},
-            {"name": "1-3-i_1", "from": 1, "to": 3, "ckt": "1", "rate_mva": None},
-            {"name": "2-3-i_1", "from": 2, "to": 3, "ckt": "1", "rate_mva": None},
-        ],
-        "generators": [
-            {
-                "name": "generator-1-1",
-                "bus": 1,
-                "id": "1",
-                "kind": "Slack",
-                "available": True,
-            },
-            {
-                "name": "generator-2-1",
-                "bus": 2,
-                "id": "1",
-                "kind": "PV",
-                "available": True,
-            },
-        ],
-        "loads": [
-            {"name": "load31", "bus": 3, "id": "1", "available": True},
-        ],
-        "shunts": [],
-        "dynamics": [],
-    }
-
-
-def _book() -> KeyBook:
-    book = KeyBook()
-    for number in (1, 2, 3):
-        book.assign(KeyEntry(f"bus:{number}", "bus", "Bus", number, "engine"))
-    for from_bus, to_bus in ((1, 2), (1, 3), (2, 3)):
-        name = f"{from_bus}-{to_bus}-i_1"
-        book.assign(
-            KeyEntry(f"branch:{from_bus}-{to_bus}-1", "line", "Line", name, "file")
-        )
-    book.assign(
-        KeyEntry("gen:1-1", "generator", "Slack", "generator-1-1", "file")
-    )
-    book.assign(KeyEntry("gen:2-1", "generator", "PV", "generator-2-1", "file"))
-    book.assign(KeyEntry("load:3-1", "load", "PQ", "load31", "file"))
-    return book
+_CASE = document_of(
+    "ref pv pq",
+    [(1, 2), (1, 3), (2, 3)],
+    [(1, {"p_mw": 100.0}), (2, {"p_mw": 50.0})],
+    [(3, {"p_mw": 150.0, "q_mvar": 30.0})],
+)
 
 
 def _dc_json(method: str = "dc") -> dict[str, Any]:
@@ -190,19 +143,13 @@ def _ac_json() -> dict[str, Any]:
     }
 
 
-class _FakeBridge:
+class _FakeBridge(StandInBridge):
     """Records the calls and answers the recorded JSON."""
 
     def __init__(self) -> None:
-        self.started = True
+        super().__init__()
         self.dc_calls: list[tuple[Any, str]] = []
         self.ac_calls: list[dict[str, Any]] = []
-
-    def start(self) -> None:
-        return None
-
-    def start_network(self) -> None:
-        return None
 
     def dc_pflow(self, session: Any, method: str) -> dict[str, Any]:
         self.dc_calls.append((session, method))
@@ -214,15 +161,7 @@ class _FakeBridge:
 
 
 def _state(tmp_path: Path, bridge: _FakeBridge) -> SiennaState:
-    state = SiennaState(
-        workspace=str(tmp_path), session_id="s1", owner_pid=None, bridge=bridge
-    )
-    state._session = object()
-    state._case_path = tmp_path / "case.raw"
-    state._topology_json = _topology()
-    state._report_json = {"unsupported": [], "applied": [], "notes": []}
-    state._key_book = _book()
-    return state
+    return open_session(tmp_path, _CASE, bridge)
 
 
 def test_dc_method_reaches_bridge(tmp_path: Path) -> None:
@@ -230,7 +169,7 @@ def test_dc_method_reaches_bridge(tmp_path: Path) -> None:
     state = _state(tmp_path, bridge)
     result = state.run_pflow(method="dc")
     assert [method for _, method in bridge.dc_calls] == ["dc"]
-    assert bridge.dc_calls[0][0] is state._session
+    assert bridge.dc_calls[0][0] is state._system()
     assert bridge.ac_calls == []
     assert result.converged is True
 
@@ -243,7 +182,7 @@ def test_ptdf_dc_method_reaches_bridge(tmp_path: Path) -> None:
 
 def test_dc_result_active_flows(tmp_path: Path) -> None:
     result = _state(tmp_path, _FakeBridge()).run_pflow(method="dc")
-    flow = result.line_flows["1-2-i_1"]
+    flow = result.line_flows["Line_1"]
     assert flow.p == pytest.approx(100.0 / 6.0, abs=1e-9)
     assert flow.p_to == pytest.approx(-100.0 / 6.0, abs=1e-9)
     assert flow.loss == pytest.approx(0.0, abs=1e-9)
@@ -288,9 +227,9 @@ def test_dc_result_settings_say_method(tmp_path: Path) -> None:
 def test_dc_result_keys(tmp_path: Path) -> None:
     result = _state(tmp_path, _FakeBridge()).run_pflow(method="dc")
     assert result.keys["bus"]["2"] == "bus:2"
-    assert result.keys["line"]["1-2-i_1"] == "branch:1-2-1"
-    assert result.keys["generator"]["generator-1-1"] == "gen:1-1"
-    assert result.keys["load"]["load31"] == "load:3-1"
+    assert result.keys["line"]["Line_1"] == "branch:1-2-1"
+    assert result.keys["generator"]["Slack_1"] == "gen:1-1"
+    assert result.keys["load"]["PQ_1"] == "load:3-1"
 
 
 def test_dc_rejects_tolerance(tmp_path: Path) -> None:
@@ -395,11 +334,11 @@ def test_operating_point_after_dc(tmp_path: Path) -> None:
 
 def test_convert_ac_json_unaffected(tmp_path: Path) -> None:
     result = _state(tmp_path, _FakeBridge()).run_pflow()
-    flow = result.line_flows["1-2-i_1"]
+    flow = result.line_flows["Line_1"]
     assert flow.q == pytest.approx(2.0)
     assert flow.q_to == pytest.approx(-1.5)
-    assert result.generator_outputs["generator-1-1"].q == pytest.approx(11.0)
-    assert result.load_consumption["load31"].q == pytest.approx(30.0)
+    assert result.generator_outputs["Slack_1"].q == pytest.approx(11.0)
+    assert result.load_consumption["PQ_1"].q == pytest.approx(30.0)
     assert result.summary is not None
     assert result.summary.generation_q == pytest.approx(16.5)
     assert result.summary.load_q == pytest.approx(30.0)
@@ -429,16 +368,16 @@ def test_a_dynamic_analysis_refuses_to_start_after_a_dc_power_flow(tmp_path: Pat
     state._require_converged_pflow()  # noqa: SLF001 - the gate itself passes again
 
 
-def test_an_ac_answer_with_no_generators_keeps_numeric_reactive_totals() -> None:
+def test_an_ac_answer_with_no_generators_keeps_numeric_reactive_totals(tmp_path: Path) -> None:
     """Whether a result is DC is read from the method the answer names, not
     from its generators: an AC case with none still has reactive totals."""
-    from tensa.engines.sienna.convert import pflow_result
 
-    answer = _ac_json()
-    answer["generators"] = []
-    topology = _topology()
-    topology["generators"] = []
-    result = pflow_result(answer, topology, _book())
+    class NoGenerators(_FakeBridge):
+        def pflow(self, session: Any, **kwargs: Any) -> dict[str, Any]:
+            return {**_ac_json(), "generators": []}
+
+    case = {**_CASE, "generators": []}
+    result = open_session(tmp_path, case, NoGenerators()).run_pflow()
     assert result.summary is not None
     assert result.summary.generation_q == 0.0
     assert result.summary.load_q is not None

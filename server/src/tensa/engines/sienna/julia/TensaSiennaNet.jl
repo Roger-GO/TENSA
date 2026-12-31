@@ -67,15 +67,41 @@ const RESISTIVE = Union{PSY.Line, PSY.MonitoredLine, PSY.TwoWindingTransformer}
 # turns the entry between the two buses, and 1 / (x * ratio * cos(shift)) comes out of it; of
 # circuits in parallel with unlike r / x it comes out as that of their complex sum. In the
 # equations of a DC power flow neither the shift nor the resistance is part of it, so both are
-# taken off a copy.
+# taken off a copy. A phase shifter becomes a transformer with its ratio alone there, since of a
+# phase shifter and a branch in parallel with it PowerNetworkMatrices keeps one.
 function _reactances_alone!(copy)
-    for br in PSY.get_components(PSY.PhaseShiftingTransformer, copy)
-        PSY.set_α!(br, 0.0)
+    for br in collect(PSY.get_components(PSY.PhaseShiftingTransformer, copy))
+        PSY.remove_component!(copy, br)
+        PSY.add_component!(copy, PSY.TapTransformer(;
+            name = PSY.get_name(br), available = PSY.get_available(br), active_power_flow = 0.0,
+            reactive_power_flow = 0.0, arc = PSY.get_arc(br), r = br.r, x = br.x,
+            primary_shunt = br.primary_shunt, tap = br.tap, rating = br.rating,
+            base_power = br.base_power, base_voltage_primary = br.base_voltage_primary,
+            base_voltage_secondary = br.base_voltage_secondary,
+        ))
     end
     for br in PSY.get_components(RESISTIVE, copy)
         br.r = 0.0
     end
     return copy
+end
+
+# Turn the branches of a copy so that all of those between two buses run the way of the first by
+# name, and answer the names of the ones that were turned. PowerNetworkMatrices has a susceptance
+# for each direction, which it takes from the entry of the admittance matrix between the two
+# buses: with branches both ways, each direction would count all of them.
+function _one_direction!(copy)
+    turned = Set{String}()
+    first_arc = Dict{Tuple{Int, Int}, Any}()
+    for br in sort!(collect(PSY.get_components(RESISTIVE, copy)); by = PSY.get_name)
+        PSY.get_available(br) || continue
+        arc = get!(first_arc, minmax(TS._arc_numbers(br)...), PSY.get_arc(br))
+        arc_ends = (PSY.get_number(PSY.get_from(arc)), PSY.get_number(PSY.get_to(arc)))
+        arc_ends == TS._arc_numbers(br) && continue
+        br.arc = arc
+        push!(turned, PSY.get_name(br))
+    end
+    return turned
 end
 
 # Whether the shift or the resistance of a branch would change a factor.
@@ -90,16 +116,23 @@ end
 
 # The System the shift and outage factors are worked out from: the session's own where that
 # gives them.
-_for_factors(sys) = _needs_reactances_alone(sys) ? _reactances_alone!(deepcopy(sys)) : sys
+function _for_factors(sys)
+    _needs_reactances_alone(sys) || return sys
+    copy = _reactances_alone!(deepcopy(sys))
+    _one_direction!(copy)
+    return copy
+end
 
 """
     network_matrix_json(s::TS.Session; kind, file) -> String
 
 Build one network matrix of the loaded case with PowerNetworkMatrices and
 write it to `file` as raw Float64, column-major, with no header. `kind` is
-"ptdf", "lodf", "ybus" or "incidence". The Ybus, complex and sparse, is
-written as its nonzero entries (`_write_triplets`) and never made dense; its
-answer carries their count as `n_entries`. The answer is a JSON object with
+"ptdf", "lodf", "ybus" or "incidence". A row of an arc is of all the branches
+between its two buses (`_one_direction!`). The Ybus is of the branches and the
+shunts, with no part of a load. It is complex and sparse, written as its nonzero
+entries (`_write_triplets`) and never made dense; its answer carries their count
+as `n_entries`. The answer is a JSON object with
 the kind, the shape, the axes (arc entries `{"from", "to"}` or bus numbers),
 the basename of the file written, the reference buses (not for ybus) and
 `distributed_slack` false. Throws an `ArgumentError` for a kind it does not
@@ -128,7 +161,9 @@ function network_matrix_json(s::TS.Session; kind::AbstractString, file::Abstract
         complex = false
         files = Any[base]
     elseif kind == "ybus"
-        m = PNM.Ybus(TS._fix_switched_shunts!(deepcopy(s.sys)))
+        m = PNM.Ybus(
+            TS._fix_switched_shunts!(deepcopy(s.sys)); include_constant_impedance_loads = false,
+        )
         data = m.data
         n_entries = _write_triplets(String(file), data)
         rows = Any[Int(b) for b in PNM.get_bus_axis(m)]
@@ -137,7 +172,7 @@ function network_matrix_json(s::TS.Session; kind::AbstractString, file::Abstract
         complex = true
         files = Any[base]
     else
-        m = PNM.IncidenceMatrix(s.sys)
+        m = PNM.IncidenceMatrix(_for_factors(s.sys))
         data = Float64.(Matrix(m.data))
         _write_matrix(String(file), data)
         rows = [_arc_entry(a) for a in PNM.get_arc_axis(m)]
@@ -208,12 +243,35 @@ function _add_shifts_and_shunts!(sys)
         end
         for T in (PSY.FixedAdmittance, PSY.SwitchedAdmittance)
             for c in collect(PSY.get_components(T, sys))
-                g = PSY.get_available(c) ? real(PSY.get_Y(c)) : 0.0
+                # What a branch loses to earth is no part of a DC power flow.
+                g = PSY.get_available(c) && !TS._adapter_shunt(c) ? real(PSY.get_Y(c)) : 0.0
                 g == 0.0 || _add_draw!(sys, "shunt-$(PSY.get_name(c))", PSY.get_bus(c), g)
             end
         end
     end
     return part_of, drawn
+end
+
+# The angle each bus is turned by: that of the reference its island has, by bus number. The
+# branches of `flow_results` are the ones in service.
+function _angle_of_island(ref_angles, flow_results)
+    beside = Dict{Int, Vector{Int}}()
+    for row in eachrow(flow_results)
+        f, t = Int(row[:bus_from]), Int(row[:bus_to])
+        push!(get!(beside, f, Int[]), t)
+        push!(get!(beside, t, Int[]), f)
+    end
+    angle_of = copy(ref_angles)
+    ahead = collect(keys(ref_angles))
+    while !isempty(ahead)
+        n = pop!(ahead)
+        for other in get(beside, n, Int[])
+            haskey(angle_of, other) && continue
+            angle_of[other] = angle_of[n]
+            push!(ahead, other)
+        end
+    end
+    return angle_of
 end
 
 """
@@ -240,35 +298,35 @@ function dc_pflow_json(s::TS.Session; method::AbstractString)::String
     # flows out of the reference bus's stored angle (a case read from a file
     # stores its solved one, 32.7 degrees at Kundur's bus 1), so the flows out
     # of that bus come out wrong. The copy's reference angle is set to 0 for
-    # the solve, and the angles are reported shifted back by it.
-    ref_angles = Float64[]
+    # the solve, and the angles of its island are reported shifted back by it.
+    ref_angles = Dict{Int, Float64}()
     for b in PSY.get_components(PSY.ACBus, sys)
         if PSY.get_bustype(b) == PSY.ACBusTypes.REF
-            push!(ref_angles, PSY.get_angle(b))
+            ref_angles[PSY.get_number(b)] = PSY.get_angle(b)
             PSY.set_angle!(b, 0.0)
         end
     end
-    # With one reference the case's angles are kept as stored at it; islands
-    # with a reference each are reported against 0.
-    shift = length(ref_angles) == 1 ? ref_angles[1] : 0.0
 
     # The loads of the case, before those the copy is given for its shifters and shunts.
     case_loads = [c for c in PSY.get_components(PSY.StaticInjection, sys) if TS._is_load(c)]
     shift_part, shift_drawn = _add_shifts_and_shunts!(sys)
     _reactances_alone!(sys)
+    turned = _one_direction!(sys)
 
     logger = TS._NoteLogger()
     solved = Logging.with_logger(logger) do
         PF.solve_power_flow(solver, sys, PF.FlowReporting.BRANCH_FLOWS)
     end
     notes = [
-        Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (s.raw, s.dyr))) for
+        Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (joinpath(s.scratch, "x"),))) for
         (l, t) in logger.records
     ]
 
     period = solved["1"]
     flow_results = period["flow_results"]
     bus_results = period["bus_results"]
+
+    shift_of = _angle_of_island(ref_angles, flow_results)
 
     # Bus angles and loads from the bus results, keyed by number. The bus
     # results give a reference bus's scheduled generation, not the balance it
@@ -277,18 +335,37 @@ function dc_pflow_json(s::TS.Session; method::AbstractString)::String
     p_load_of = Dict{Int, Float64}()
     for row in eachrow(bus_results)
         n = Int(row[:bus_number])
-        angle_of[n] = Float64(row[:θ]) + shift
+        angle_of[n] = Float64(row[:θ]) + get(shift_of, n, 0.0)
         p_load_of[n] = Float64(row[:P_load]) - get(shift_drawn, n, 0.0)
     end
-    # The active power each bus sends into the network, in MW: what its
-    # generators make less what its loads draw.
+    # Branch flows from the flow results, matched to the reported branches by name. They are in
+    # MW already (write_results scales by the system base), the way the branch runs in the copy.
+    flow_by_name = Dict(String(row[:flow_name]) => Float64(row[:P_from_to]) for row in eachrow(flow_results))
+    branches = Any[]
+    # The active power each bus sends into the network, in MW: what its generators make less what
+    # its loads draw.
     net_out = Dict{Int, Float64}()
-    for row in eachrow(flow_results)
-        f = Int(row[:bus_from])
-        t = Int(row[:bus_to])
-        part = get(shift_part, String(row[:flow_name]), 0.0)
-        net_out[f] = get(net_out, f, 0.0) + Float64(row[:P_from_to]) - part
-        net_out[t] = get(net_out, t, 0.0) + Float64(row[:P_to_from]) + part
+    for br in PSY.get_components(PSY.ACBranch, sys)
+        TS._is_reported_branch(br) || continue
+        f, t = TS._arc_numbers(br)
+        name = PSY.get_name(br)
+        flow = get(flow_by_name, name, 0.0)
+        if name in turned
+            f, t, flow = t, f, -flow
+        end
+        p_from = flow - get(shift_part, name, 0.0)
+        net_out[f] = get(net_out, f, 0.0) + p_from
+        net_out[t] = get(net_out, t, 0.0) - p_from
+        push!(branches, (
+            name = name,
+            from = f,
+            to = t,
+            ckt = TS._branch_ckt(name),
+            p_from_mw = p_from,
+            q_from_mvar = nothing,
+            p_to_mw = -p_from,
+            q_to_mvar = nothing,
+        ))
     end
     p_gen_of = Dict{Int, Float64}(
         n => get(net_out, n, 0.0) + get(p_load_of, n, 0.0) for n in keys(p_load_of)
@@ -307,46 +384,22 @@ function dc_pflow_json(s::TS.Session; method::AbstractString)::String
         ))
     end
 
-    # Branch flows from the flow results, matched to the reported branches by
-    # name. The flow results are in MW already (write_results scales by the
-    # system base); p_to is -p_from for the lossless default.
-    flow_by_name = Dict{String, Any}()
-    for row in eachrow(flow_results)
-        flow_by_name[String(row[:flow_name])] = row
-    end
-    branches = Any[]
-    for br in PSY.get_components(PSY.ACBranch, sys)
-        TS._is_reported_branch(br) || continue
-        f, t = TS._arc_numbers(br)
-        name = PSY.get_name(br)
-        row = get(flow_by_name, name, nothing)
-        p_from = row === nothing ? 0.0 : Float64(row[:P_from_to]) - get(shift_part, name, 0.0)
-        push!(branches, (
-            name = name,
-            from = f,
-            to = t,
-            ckt = TS._branch_ckt(name),
-            p_from_mw = p_from,
-            q_from_mvar = nothing,
-            p_to_mw = -p_from,
-            q_to_mvar = nothing,
-        ))
-    end
-
     # Generators: the scheduled active power of every in-service generator, on
     # the system base. A reference bus's generators also take the balance the
     # bus results report (P_gen there is the injection the solver used, in
-    # MW): the difference from their schedule is shared equally among them.
+    # MW): the difference from their schedule is shared equally among those that
+    # hold the voltage of the bus, since the others give what is stated.
     generators = Any[]
     loads = Any[]
     PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
         scheduled = Dict{Int, Float64}()
-        count_on = Dict{Int, Int}()
+        count_on, holding_on = Dict{Int, Int}(), Dict{Int, Int}()
         for c in PSY.get_components(PSY.StaticInjection, sys)
             TS._is_generator(c) && PSY.get_available(c) || continue
             n = PSY.get_number(PSY.get_bus(c))
             scheduled[n] = get(scheduled, n, 0.0) + TS._active_power(c) * base_mva
             count_on[n] = get(count_on, n, 0) + 1
+            TS._gives_its_q(c) || (holding_on[n] = get(holding_on, n, 0) + 1)
         end
         for c in PSY.get_components(PSY.StaticInjection, sys)
             TS._is_generator(c) || continue
@@ -354,8 +407,9 @@ function dc_pflow_json(s::TS.Session; method::AbstractString)::String
             p_mw = 0.0
             if PSY.get_available(c)
                 p_mw = TS._active_power(c) * base_mva
-                if bus_type_of[n] == PSY.ACBusTypes.REF
-                    p_mw += (get(p_gen_of, n, 0.0) - scheduled[n]) / count_on[n]
+                # Where only units that hold nothing run, they share.
+                if bus_type_of[n] == PSY.ACBusTypes.REF && !(TS._gives_its_q(c) && haskey(holding_on, n))
+                    p_mw += (get(p_gen_of, n, 0.0) - scheduled[n]) / get(holding_on, n, count_on[n])
                 end
             end
             push!(generators, (

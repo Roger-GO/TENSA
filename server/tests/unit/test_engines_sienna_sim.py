@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from tensa.core.errors import NoCaseLoadedError, SiennaError
+from tensa.core.errors import ElementValidationError, NoCaseLoadedError, SiennaError
 from tensa.engines.keys import KeyBook, KeyEntry
 from tensa.engines.sienna.dispatch import NO_COST_DATA_MESSAGE, DispatchRequestError
 from tensa.engines.sienna.sim import (
@@ -21,6 +21,7 @@ from tensa.engines.sienna.sim import (
     sim_result,
 )
 from tensa.engines.sienna.state import SiennaState
+from tests._sienna import StandInBridge, document_of, open_session, with_cost
 
 pytestmark = pytest.mark.unit
 
@@ -44,12 +45,12 @@ def _payload() -> dict[str, Any]:
                 "horizon_hours": 24,
                 "objective": 29600.0,
                 "commitment": [
-                    {"name": "gen-1", "bus": 1, "id": "1", "on": [0.0, 1.0] + [1.0] + [0.0] * 21},
-                    {"name": "gen-2", "bus": 2, "id": "1", "on": [1.0] * 24},
+                    {"name": "generator-1-1", "bus": 1, "id": "1", "on": [0.0, 1.0] + [1.0] + [0.0] * 21},
+                    {"name": "generator-2-1", "bus": 2, "id": "1", "on": [1.0] * 24},
                 ],
                 "dispatch": [
-                    {"name": "gen-1", "bus": 1, "id": "1", "p_mw": [0.0, 120.0, 150.0] + [0.0] * 21},
-                    {"name": "gen-2", "bus": 2, "id": "1", "p_mw": [40.0, 0.0, 0.0] + [40.0] * 21},
+                    {"name": "generator-1-1", "bus": 1, "id": "1", "p_mw": [0.0, 120.0, 150.0] + [0.0] * 21},
+                    {"name": "generator-2-1", "bus": 2, "id": "1", "p_mw": [40.0, 0.0, 0.0] + [40.0] * 21},
                 ],
             },
             {
@@ -60,8 +61,8 @@ def _payload() -> dict[str, Any]:
                 "horizon_hours": 1,
                 "objective": 29100.0,
                 "dispatch": [
-                    {"name": "gen-1", "bus": 1, "id": "1", "p_mw": [0.0] * 4 + [120.0] * 4 + [150.0] * 4 + [0.0] * 84},
-                    {"name": "gen-2", "bus": 2, "id": "1", "p_mw": [40.0] * 4 + [0.0] * 8 + [40.0] * 84},
+                    {"name": "generator-1-1", "bus": 1, "id": "1", "p_mw": [0.0] * 4 + [120.0] * 4 + [150.0] * 4 + [0.0] * 84},
+                    {"name": "generator-2-1", "bus": 2, "id": "1", "p_mw": [40.0] * 4 + [0.0] * 8 + [40.0] * 84},
                 ],
             },
         ],
@@ -73,25 +74,25 @@ def _payload() -> dict[str, Any]:
 
 def _book() -> KeyBook:
     book = KeyBook()
-    book.assign(KeyEntry("gen:1-1", "generator", "Slack", "gen-1", "engine"))
-    book.assign(KeyEntry("gen:2-1", "generator", "PV", "gen-2", "engine"))
+    book.assign(KeyEntry("gen:1-1", "generator", "Slack", "generator-1-1", "engine"))
+    book.assign(KeyEntry("gen:2-1", "generator", "PV", "generator-2-1", "engine"))
     return book
 
 
 def test_sim_result_keys_generators_by_key() -> None:
     result = sim_result(_payload(), _book())
     assert isinstance(result, SimResult)
-    assert result.keys == {"generator": {"gen-1": "gen:1-1", "gen-2": "gen:2-1"}}
+    assert result.keys == {"generator": {"generator-1-1": "gen:1-1", "generator-2-1": "gen:2-1"}}
     for stage in result.stages:
-        assert set(stage.dispatch) == {"gen-1", "gen-2"}
-    assert result.stages[0].dispatch["gen-1"].values[1] == 120.0
-    assert result.stages[1].dispatch["gen-2"].values[0] == 40.0
+        assert set(stage.dispatch) == {"generator-1-1", "generator-2-1"}
+    assert result.stages[0].dispatch["generator-1-1"].values[1] == 120.0
+    assert result.stages[1].dispatch["generator-2-1"].values[0] == 40.0
 
 
 def test_sim_result_commitment_only_on_da() -> None:
     result = sim_result(_payload(), _book())
-    assert set(result.stages[0].commitment) == {"gen-1", "gen-2"}
-    assert result.stages[0].commitment["gen-1"].values[:4] == [0.0, 1.0, 1.0, 0.0]
+    assert set(result.stages[0].commitment) == {"generator-1-1", "generator-2-1"}
+    assert result.stages[0].commitment["generator-1-1"].values[:4] == [0.0, 1.0, 1.0, 0.0]
     assert result.stages[1].commitment == {}
 
 
@@ -163,40 +164,27 @@ def test_notes_flattened() -> None:
     assert result.notes == ["w", "plain"]
 
 
-class FakeBridge:
+class FakeBridge(StandInBridge):
     """A bridge with a recorded sim payload; records its calls."""
 
     def __init__(self, payload: dict[str, Any] | None = None, error: Exception | None = None) -> None:
+        super().__init__()
         self.payload = payload if payload is not None else _payload()
         self.error = error
-        self.calls: list[tuple[Any, list[float], str, Any]] = []
-        self._started = False
+        self.asked: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
 
-    @property
-    def started(self) -> bool:
-        return self._started
-
-    def start(self) -> None:
-        self._started = True
-
-    def sim(
-        self,
-        session: Any,
-        load_profile: list[float],
-        network_model: str,
-        ops: Any = None,
-    ) -> dict[str, Any]:
-        self.calls.append((session, load_profile, network_model, ops))
+    def sim(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        self.asked.append((args, kwargs))
         if self.error is not None:
             raise self.error
         return self.payload
 
 
 def _loaded_state(workspace: Path, bridge: FakeBridge) -> SiennaState:
-    state = SiennaState(str(workspace), "b" * 32, 1234, bridge=bridge)
-    state._session = {"case": "uc_case"}  # noqa: SLF001
-    state._key_book = _book()  # noqa: SLF001
-    return state
+    case = document_of(
+        "ref pv", [(1, 2)], [(1, with_cost(10.0)), (2, with_cost(30.0))], [(2, {"p_mw": 150.0})]
+    )
+    return open_session(workspace, case, bridge)
 
 
 def test_run_sim_calls_the_bridge_and_logs_notes(
@@ -208,8 +196,10 @@ def test_run_sim_calls_the_bridge_and_logs_notes(
     state = _loaded_state(tmp_path, bridge)
     with caplog.at_level(logging.INFO, logger="tensa.notice"):
         result = state.run_sim([0.5] * 96, "dc")
-    assert bridge.calls == [(state._session, [0.5] * 96, "dc", None)]  # noqa: SLF001
-    assert result.stages[0].dispatch["gen-1"].values[1] == 120.0
+    assert bridge.asked == [((state._system(), [0.5] * 96, "dc"), {})]  # noqa: SLF001
+    # By the ids of the case, and not by the names in the System.
+    assert result.stages[0].dispatch["Slack_1"].values[1] == 120.0
+    assert result.keys == {"generator": {"Slack_1": "gen:1-1", "PV_1": "gen:2-1"}}
     messages = [record.getMessage() for record in caplog.records]
     assert "a warning" in messages
     assert "a string note" in messages
@@ -219,7 +209,7 @@ def test_run_sim_defaults_the_network_model(tmp_path: Path) -> None:
     bridge = FakeBridge()
     state = _loaded_state(tmp_path, bridge)
     state.run_sim([1.0] * 96)
-    assert bridge.calls[0][2] == "copper_plate"
+    assert bridge.asked[0][0][2] == "copper_plate"
 
 
 def test_run_sim_refuses_a_bad_profile(tmp_path: Path) -> None:
@@ -227,7 +217,7 @@ def test_run_sim_refuses_a_bad_profile(tmp_path: Path) -> None:
     state = _loaded_state(tmp_path, bridge)
     with pytest.raises(SimRequestError):
         state.run_sim([1.0] * 95)
-    assert bridge.calls == []
+    assert bridge.asked == []
 
 
 def test_run_sim_refuses_a_bad_network_model(tmp_path: Path) -> None:
@@ -235,18 +225,15 @@ def test_run_sim_refuses_a_bad_network_model(tmp_path: Path) -> None:
     state = _loaded_state(tmp_path, bridge)
     with pytest.raises(DispatchRequestError):
         state.run_sim([1.0] * 96, "sdp")
-    assert bridge.calls == []
+    assert bridge.asked == []
 
 
-def test_run_sim_refuses_a_psse_case(tmp_path: Path) -> None:
-    """PowerSystems gives a .raw case's generators a placeholder cost the
-    Julia check cannot tell from a real one, so the state refuses it."""
+def test_run_sim_refuses_a_case_without_costs(tmp_path: Path) -> None:
     bridge = FakeBridge()
-    state = _loaded_state(tmp_path, bridge)
-    state._case_path = tmp_path / "kundur.RAW"  # noqa: SLF001
-    with pytest.raises(DispatchRequestError, match=r"^the case has no generator cost data; .*\.raw"):
-        state.run_sim([1.0] * 96)
-    assert bridge.calls == []
+    case = document_of("ref pv", [(1, 2)], [(1, with_cost()), (2, {})], [(2, {"p_mw": 1.0})])
+    with pytest.raises(ElementValidationError, match="gen:2-1"):
+        open_session(tmp_path, case, bridge).run_sim([1.0] * 96)
+    assert bridge.asked == []
 
 
 def test_run_sim_with_no_case(tmp_path: Path) -> None:

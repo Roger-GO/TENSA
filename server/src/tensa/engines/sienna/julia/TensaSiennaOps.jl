@@ -45,15 +45,18 @@ function _network_model(name::AbstractString)
     throw(ArgumentError("network_model must be copper_plate, dc, ptdf or ac, got $(name)"))
 end
 
-# The optimizer of a network model: HiGHS for the linear models, Ipopt for
-# the AC model, which is nonlinear. Ipopt is run quiet; the tolerances are
-# its defaults, which the hand checks' 1e-4 MW and 1e-6 pu sit well inside.
-function _optimizer_for(network)
-    network == PSI.ACPPowerModel && return PSI.optimizer_with_attributes(
-        Ipopt.Optimizer,
-        "print_level" => 0,
-    )
-    return HiGHS.Optimizer
+# The optimizers of a network model, in the order they are tried: HiGHS for the linear models,
+# Ipopt for the AC model, which is nonlinear. Ipopt is run quiet; the tolerances are its
+# defaults, which the hand checks' 1e-4 MW and 1e-6 pu sit well inside. The method HiGHS has for
+# quadratic costs stops with an error on some problems that have a solution. The problem is
+# convex, so Ipopt finds the same least cost.
+function _optimizers_for(network)
+    network == PSI.ACPPowerModel &&
+        return [PSI.optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0)]
+    return [
+        HiGHS.Optimizer,
+        PSI.optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0, "tol" => 1e-10),
+    ]
 end
 
 # The constraint whose dual is the price of energy: the balance of each bus, or
@@ -228,57 +231,12 @@ function _copy_without_series(s::TS.Session)
     return sys
 end
 
-# The operations rows of the case facts (the Python side's `generator_ops`,
-# one per mpc.gen row in file order), keyed by the name PowerSystems gives the
-# generator of each row: its own `name` for a case built from a document, and otherwise
-# gen-<row of mpc.gen>, from the row's own `row` field
-# or, for a row without one, its place in the list. A row whose name no
-# component of the system has is left out.
-function _ops_by_name(sys, ops)
-    out = Dict{String, Any}()
-    ops === nothing && return out
-    for (i, row) in enumerate(ops)
-        name = get(row, "name", nothing)
-        if name === nothing
-            number = get(row, "row", nothing)
-            name = "gen-$(number === nothing ? i : Int(number))"
-        end
-        PSY.get_component(PSY.ThermalStandard, sys, name) === nothing && continue
-        out[name] = row
-    end
-    return out
-end
-
-# A ramp field of an operations row as a number, or nothing.
-function _ramp_field(row, field::AbstractString)
-    row === nothing && return nothing
-    value = get(row, field, nothing)
-    value === nothing && return nothing
-    return Float64(value)
-end
-
-# Set every thermal generator's ramp limit on the copy to the rate the case
-# facts' operations row publishes in its `op` block (RAMP_AGC where the file
-# gives it, else RAMP_10 / 10, in MW per minute; see
-# tensa.engines.case_facts.matpower_ramp_mw_per_min), and no limit where the
-# row gives none or there is no row. PowerSystems' own reading is not used: it
-# takes the RAMP_AGC column whenever the column exists, so a RAMP_AGC of 0 (no
-# data) becomes a limit of 0, and without the column it takes RAMP_10, in MW
-# per 10 minutes, as MW per minute (calculate_ramp_limit in its common.jl).
-function _ramps_as_published!(sys, ops)
-    by_name = _ops_by_name(sys, ops)
-    PSY.with_units_base(sys, PSY.UnitSystem.NATURAL_UNITS) do
-        for g in PSY.get_components(PSY.ThermalStandard, sys)
-            row = get(by_name, PSY.get_name(g), nothing)
-            up = _ramp_field(row, "ramp_up_mw_per_min")
-            down = _ramp_field(row, "ramp_down_mw_per_min")
-            down === nothing && (down = up)
-            if up === nothing || up <= 0.0 || down <= 0.0
-                PSY.set_ramp_limits!(g, nothing)
-            else
-                PSY.set_ramp_limits!(g, (up = up, down = down))
-            end
-        end
+# Take off the ramp limit of every unit whose rate is zero: a unit that could not move at all
+# would be held at its output of the period before, and a rate of zero is a rate not known.
+function _no_ramp_of_zero!(sys)
+    for g in PSY.get_components(PSY.ThermalStandard, sys)
+        limits = PSY.get_ramp_limits(g)
+        limits === nothing || min(limits.up, limits.down) > 0.0 || PSY.set_ramp_limits!(g, nothing)
     end
     return nothing
 end
@@ -322,11 +280,11 @@ end
 
 # What `_network_as_modelled!` put into a copy: `far` has the name of the second part of a
 # split circuit by the name of the circuit, `stubs` the branches that stand for the shunts,
-# each with the name of the branch whose charging the shunt is (empty for a shunt of the
-# case), `buses` the numbers of the buses added for both.
+# each with the name of the branch the shunt is a part of and the end it is at (an empty name
+# for a shunt of the case), `buses` the numbers of the buses added for both.
 struct Added
     far::Dict{String, String}
-    stubs::Dict{String, String}
+    stubs::Dict{String, Tuple{String, Symbol}}
     buses::Set{Int}
 end
 
@@ -419,11 +377,11 @@ function _ac_quantities(res, sys, added::Added)
     total_losses_mw = 0.0
     total_shunt_mw = 0.0
     second_parts = Set(values(added.far))
-    # The charging the adapter put on the `to` bus of a transformer is the branch's own.
-    charging = Dict(name => ends[stub][2] for (stub, name) in added.stubs if !isempty(name))
+    # What the adapter put at a bus for a branch is the branch's own.
+    own = Dict((name, side) => ends[stub][1:2] for (stub, (name, side)) in added.stubs if !isempty(name))
     for (name, (pf, qf, pt, qt)) in ends
         if haskey(added.stubs, name)
-            total_shunt_mw += pf + pt
+            isempty(added.stubs[name][1]) && (total_shunt_mw += pf + pt)
             continue
         end
         name in second_parts && continue
@@ -432,7 +390,7 @@ function _ac_quantities(res, sys, added::Added)
             _, _, pt, qt = ends[added.far[name]]
             _, t = TS._arc_numbers(component[added.far[name]])
         end
-        qt += get(charging, name, 0.0)
+        (pf, qf), (pt, qt) = (pf, qf) .+ get(own, (name, :from), (0.0, 0.0)), (pt, qt) .+ get(own, (name, :to), (0.0, 0.0))
         total_losses_mw += pf + pt
         push!(branches, (
             name = name,
@@ -553,8 +511,9 @@ end
 # PowerSimulations' AC model hands PowerModels an empty shunt table and has no device model
 # for a shunt, and what a transformer draws at its first side it does hand over. Each shunt
 # is therefore put on a transformer that leads to an unloaded bus, which draws the shunt's
-# power at the shunt's bus and carries nothing.
-function _shunts_as_branches!(sys, added::Added)
+# power at the shunt's bus and carries nothing. `part_of` has the branch each shunt of the
+# adapter is a part of, by the name of the shunt.
+function _shunts_as_branches!(sys, added::Added, part_of)
     base_mva = PSY.get_base_power(sys)
     for T in (PSY.FixedAdmittance, PSY.SwitchedAdmittance), c in collect(PSY.get_components(T, sys))
         PSY.get_available(c) || continue
@@ -568,8 +527,8 @@ function _shunts_as_branches!(sys, added::Added)
             arc = _add_arc!(sys, bus, stub), r = 0.0, x = 0.1, primary_shunt = y,
             rating = TS.UNRATED_PU, base_power = base_mva,
         ))
-        charged = TS._charged_branch(sys, c)
-        added.stubs[name] = charged === nothing ? "" : PSY.get_name(charged)
+        side = startswith(PSY.get_name(c), "earth-from-") ? :from : :to
+        added.stubs[name] = (get(part_of, PSY.get_name(c), ""), side)
     end
     return nothing
 end
@@ -577,20 +536,41 @@ end
 # Make the copy `sys` a network PowerSimulations models as it is: circuits in parallel apart
 # from one another and, for the AC equations, the bus shunts on branches.
 function _network_as_modelled!(sys, network)
-    added = Added(Dict{String, String}(), Dict{String, String}(), Set{Int}())
+    added = Added(Dict{String, String}(), Dict{String, Tuple{String, Symbol}}(), Set{Int}())
     network == PSI.CopperPlatePowerModel && return added
+    if network != PSI.ACPPowerModel
+        # Every network model of PowerSimulations reads the voltage limits of a bus, and stops
+        # at one without. A network without voltages makes no use of them.
+        for bus in PSY.get_components(b -> PSY.get_voltage_limits(b) === nothing, PSY.ACBus, sys)
+            PSY.set_voltage_limits!(bus, (min = 0.0, max = 2.0))
+        end
+    else
+        # PowerSimulations hands over a line without its conductance, and PowerModels has what a
+        # transformer draws behind the ratio, where PowerSystems has it before.
+        TS._losses_as_shunts!(sys, PSY.get_components(TS._is_line, PSY.ACBranch, sys))
+        for br in PSY.get_components(PSY.TwoWindingTransformer, sys)
+            br.primary_shunt *= TS._tap(br)^2
+        end
+    end
+    # Read before a split takes a circuit off one of its buses.
+    part_of = Dict{String, String}()
+    for c in PSY.get_components(TS._adapter_shunt, PSY.FixedAdmittance, sys)
+        br = TS._charged_branch(sys, c)
+        br === nothing || (part_of[PSY.get_name(c)] = PSY.get_name(br))
+    end
     _split_parallel!(sys, added)
-    network == PSI.ACPPowerModel && _shunts_as_branches!(sys, added)
+    network == PSI.ACPPowerModel && _shunts_as_branches!(sys, added, part_of)
     return added
 end
 
 # In a linear network, which has every voltage at 1 pu, a shunt is a load of its conductance.
+# What a branch loses to earth is no part of it, as the losses in its series part are none.
 # The names of the loads added.
 function _shunts_as_loads!(sys)
     base_mva = PSY.get_base_power(sys)
     names = Set{String}()
     for T in (PSY.FixedAdmittance, PSY.SwitchedAdmittance), c in collect(PSY.get_components(T, sys))
-        g = PSY.get_available(c) ? Float64(real(PSY.get_Y(c))) : 0.0
+        g = PSY.get_available(c) && !TS._adapter_shunt(c) ? Float64(real(PSY.get_Y(c))) : 0.0
         g == 0.0 && continue
         name = "shunt-$(PSY.get_name(c))"
         PSY.add_component!(sys, PSY.PowerLoad(;
@@ -601,6 +581,27 @@ function _shunts_as_loads!(sys)
         push!(names, name)
     end
     return names
+end
+
+# What the loads of a copy draw at a load factor of 1 and what the ones that stand for its shunts
+# (`shunts`, by name) draw at every hour, in MW.
+function _drawn_mw(sys, shunts)
+    base_mva = PSY.get_base_power(sys)
+    of_loads, of_shunts = 0.0, 0.0
+    PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
+        for T in (PSY.PowerLoad, PSY.StandardLoad), l in PSY.get_components(PSY.get_available, T, sys)
+            p_mw = PSY.get_max_active_power(l) * base_mva
+            PSY.get_name(l) in shunts ? (of_shunts += p_mw) : (of_loads += p_mw)
+        end
+    end
+    return of_loads, of_shunts
+end
+
+# What a study over several periods says of the shunts, which its load profile leaves alone.
+function _said_of_shunts(drawn_mw)
+    drawn_mw == 0.0 && return Dict{String, Any}[]
+    text = "the shunts draw $(round(drawn_mw; digits = 4)) MW at 1 pu in every period, which the units give beside the loads"
+    return [Dict{String, Any}("level" => "info", "text" => text)]
 end
 
 # Make every load of parts of a copy one of a power, which is all the AC model of
@@ -659,6 +660,60 @@ end
 # solve fails. A branch without a rating (5e5 pu, squared in an AC network) is such a
 # range, and so is a large case with small coefficients, so the look is left out.
 const CHECK_NUMERICAL_BOUNDS = false
+
+# PowerSystems' check of each component reads the nominal voltage of the buses, and a case can be
+# without it: it stops there. It also puts a rating worked out of the impedance in the place of
+# one it takes to be too high. What a study needs of a case is checked in Python.
+const CHECK_COMPONENTS = false
+
+# The first error PowerSimulations wrote in the logs of a run that failed, with the exception it
+# gives for it, or `status` where it wrote none. It keeps its errors to those files.
+function _first_error(dir::AbstractString, status)::String
+    for (folder, _, files) in walkdir(dir), file in sort(files)
+        endswith(file, ".log") || continue
+        lines = [strip(line, ['┌', '│', '└', '[', ' ']) for line in eachline(joinpath(folder, file))]
+        at = findfirst(startswith("Error: "), lines)
+        at === nothing && continue
+        told = chopprefix(lines[at], "Error: ")
+        cause = findnext(startswith("exception ="), lines, at)
+        cause === nothing && return told
+        why = _exception_alone(chopprefix(lines[cause], "exception ="))
+        return TS._scrub("$(told): $(why)", (joinpath(dir, "x"),))
+    end
+    return string(status)
+end
+
+# Whether the solver of a model that was built found that nothing meets its limits.
+_has_no_solution(model) = PSI.JuMP.termination_status(PSI.get_jump_model(model)) in
+    (PSI.JuMP.INFEASIBLE, PSI.JuMP.LOCALLY_INFEASIBLE, PSI.JuMP.INFEASIBLE_OR_UNBOUNDED)
+
+# Why the solver of a model that was built gave no answer.
+function _why_unsolved(model, status)::String
+    _has_no_solution(model) ||
+        return "the solver ended with $(PSI.JuMP.termination_status(PSI.get_jump_model(model))) ($(status))"
+    return "nothing the units can give meets the load of every part of the network within the " *
+           "limits of the units, the branches and the voltages"
+end
+
+# An exception as a log file has it, `(MethodError(f, (1,), 0x9e44), Union{Ptr{Nothing}, ...}[...])`,
+# without the addresses that follow it, or its text where it is one.
+function _exception_alone(written::AbstractString)::String
+    alone = first(split(written, r", (Union\{Ptr|Ptr\{Nothing|Base\.StackTraces)"; limit = 2))
+    alone = replace(strip(alone), r"^\(" => "", r", 0x[0-9a-f]+(?=\)$)" => "")
+    text = match(r"^[\w.]+\(\"(.*)\"\)$", alone)
+    return text === nothing ? alone : text[1]
+end
+
+# A unit without a reactive range can give any reactive power, which PowerSimulations' AC model
+# has no word for: it reads the two ends of the range of every unit.
+function _any_reactive_power!(sys)
+    for g in PSY.get_components(TS._is_generator, PSY.StaticInjection, sys)
+        applicable(PSY.get_reactive_power_limits, g) || continue
+        PSY.get_reactive_power_limits(g) === nothing || continue
+        PSY.set_reactive_power_limits!(g, (min = -TS.ANY_POWER, max = TS.ANY_POWER))
+    end
+    return nothing
+end
 
 """
     dispatch_json(s::TS.Session; network_model, duals = false, voltage_limits_json = nothing) -> String
@@ -747,6 +802,7 @@ function _dispatch_json(
     added = _network_as_modelled!(sys, network)
     shunt_loads = network == PSI.ACPPowerModel ? Set{String}() : _shunts_as_loads!(sys)
     of_voltage = network == PSI.ACPPowerModel ? _loads_as_power!(sys) : String[]
+    network == PSI.ACPPowerModel && _any_reactive_power!(sys)
     base_mva = PSY.get_base_power(sys)
     costs = _costs_by_name(sys)
 
@@ -800,28 +856,38 @@ function _dispatch_json(
         PSI.set_device_model!(template, PSY.StandardLoad, PSI.StaticPowerLoad)
         # Nor has it a phase shifter, which it would leave out of the network.
         PSI.set_device_model!(template, PSY.PhaseShiftingTransformer, PSI.StaticBranch)
-        model = PSI.DecisionModel(
-            template,
-            sys;
-            optimizer = _optimizer_for(network),
-            horizon = Hour(1),
-            name = "tensa_ed",
-            store_variable_names = true,
-            check_numerical_bounds = CHECK_NUMERICAL_BOUNDS,
-        )
-        # Spec section 12: simulation files only under the session's scratch.
-        built = PSI.build!(model; output_dir = dir)
-        built == PSI.ModelBuildStatus.BUILT || throw(
-            ErrorException("economic dispatch did not build: $(built)"),
-        )
-        solved = PSI.solve!(model)
-        solved == PSI.RunStatus.SUCCESSFULLY_FINALIZED || throw(
-            ErrorException("economic dispatch did not solve: $(solved)"),
-        )
-        PSI.OptimizationProblemResults(model)
+        optimizers = _optimizers_for(network)
+        for (n, optimizer) in enumerate(optimizers)
+            model = PSI.DecisionModel(
+                template,
+                sys;
+                optimizer = optimizer,
+                horizon = Hour(1),
+                name = "tensa_ed",
+                store_variable_names = true,
+                check_numerical_bounds = CHECK_NUMERICAL_BOUNDS,
+                check_components = CHECK_COMPONENTS,
+            )
+            # Spec section 12: simulation files only under the session's scratch.
+            out = n == 1 ? dir : mkpath(joinpath(dir, "again"))
+            built = PSI.build!(model; output_dir = out)
+            built == PSI.ModelBuildStatus.BUILT || throw(
+                ErrorException("economic dispatch did not build: $(_first_error(out, built))"),
+            )
+            solved = PSI.solve!(model)
+            if solved == PSI.RunStatus.SUCCESSFULLY_FINALIZED
+                n == 1 || push!(logger.records, (
+                    Logging.Info,
+                    "HiGHS stopped on the quadratic costs of this case with an error, so Ipopt solved it",
+                ))
+                return PSI.OptimizationProblemResults(model)
+            end
+            _has_no_solution(model) || n == length(optimizers) || (empty!(logger.records); continue)
+            throw(ErrorException("economic dispatch did not solve: $(_why_unsolved(model, solved))"))
+        end
     end
     notes = [
-        Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (s.raw, s.dyr))) for
+        Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (joinpath(s.scratch, "x"),))) for
         (l, t) in logger.records
     ]
 
@@ -957,20 +1023,8 @@ function _dispatch_json(
     parameters = [String(name) for name in PSI.list_parameter_names(res)]
     expressions = [String(name) for name in PSI.list_expression_names(res)]
 
-    total_load_mw = 0.0
-    PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
-        for T in (PSY.PowerLoad, PSY.StandardLoad)
-            for l in PSY.get_components(T, sys)
-                PSY.get_available(l) || continue
-                p_mw = PSY.get_max_active_power(l) * base_mva
-                if PSY.get_name(l) in shunt_loads
-                    total_shunt_mw += p_mw
-                else
-                    total_load_mw += p_mw
-                end
-            end
-        end
-    end
+    total_load_mw, of_shunt_loads = _drawn_mw(sys, shunt_loads)
+    total_shunt_mw += of_shunt_loads
 
     # Copper plate, DC and PTDF are lossless: what is dispatched is the load,
     # unless a slack variable made up the difference (reported in slacks). The
@@ -1101,7 +1155,7 @@ function _commitment_cost_parts(g, coefficients, on::Vector{Float64}, p_mw::Vect
 end
 
 """
-    uc_json(s::TS.Session; network_model, horizon_h, resolution_min, series_json, overrides_json, ops_json) -> String
+    uc_json(s::TS.Session; network_model, horizon_h, resolution_min, series_json, overrides_json) -> String
 
 Solve the unit commitment of the loaded case: `template_unit_commitment` over
 `horizon_h` hours at a resolution of `resolution_min` minutes, with HiGHS at
@@ -1110,12 +1164,8 @@ array of one positive factor per period; the Python side lists every load of
 the case with those factors in the series payload. `overrides_json` is a
 JSON object of per-generator additions (start-up cost, minimum up and down
 times, must-run) keyed by component name. `curves_json` is the cost of the units whose own is
-not one straight line, in pieces (`_costs_in_pieces!`). `ops_json` carries the case facts'
-operations rows (`generator_ops`, one per mpc.gen row), whose ramp rate is
-set on the copy (`_ramps_as_published!`), so the commitment enforces the
-ramp the `op` block publishes. The start-up cost is the gencost row's
-STARTUP column, which PowerSystems carries into
-ThermalGenerationCost.start_up, unless an override replaces it. The generators that
+not one straight line, in pieces (`_costs_in_pieces!`). The ramp rates and
+the start-up cost are those of the case, unless an override replaces the second. The generators that
 run before the first period are those of `before_json` (`_initial_state!`); any other
 that is committed in the first period pays a start-up.
 
@@ -1139,7 +1189,6 @@ function uc_json(
     resolution_min::Int,
     series_json::AbstractString,
     overrides_json::AbstractString,
-    ops_json::AbstractString = "null",
     curves_json::AbstractString = "null",
     before_json::AbstractString = "null",
 )::String
@@ -1147,7 +1196,7 @@ function uc_json(
     return _in_run_dir(s, "uc") do dir
         _uc_json(
             s, dir, network, network_model, horizon_h, resolution_min,
-            series_json, overrides_json, ops_json, curves_json, before_json,
+            series_json, overrides_json, curves_json, before_json,
         )
     end
 end
@@ -1161,12 +1210,13 @@ function _uc_json(
     resolution_min::Int,
     series_json::AbstractString,
     overrides_json::AbstractString,
-    ops_json::AbstractString,
     curves_json::AbstractString,
     before_json::AbstractString,
 )::String
     sys = _copy_without_series(s)
+    network = _with_shifters(sys, network)
     _network_as_modelled!(sys, network)
+    shunt_loads = _shunts_as_loads!(sys)
     base_mva = PSY.get_base_power(sys)
     costs = _costs_by_name(sys)
     step_h = resolution_min / 60
@@ -1192,9 +1242,7 @@ function _uc_json(
     _fixed_cost_per_step!(sys, step_h)
     _costs_in_pieces!(sys, costs, curves_json)
 
-    # The ramp the op block publishes, in MW per minute; no limit where it
-    # publishes none.
-    _ramps_as_published!(sys, JSON3.read(ops_json))
+    _no_ramp_of_zero!(sys)
 
     running_before = _initial_state!(sys, before_json)
 
@@ -1203,12 +1251,13 @@ function _uc_json(
 
     # The load profile, through the operations data's own mechanism: every
     # load of the case listed with the request's factors, one forecast window
-    # over the whole profile.
+    # over the whole profile. What a shunt draws does not go with the load.
     resolution = Second(resolution_min * 60)
     loads = Any[]
     for T in (PSY.PowerLoad, PSY.StandardLoad)
         for l in PSY.get_components(T, sys)
-            push!(loads, Dict("name" => PSY.get_name(l), "factors" => factors))
+            name = PSY.get_name(l)
+            push!(loads, Dict("name" => name, "factors" => name in shunt_loads ? ones(n) : factors))
         end
     end
     payload = Dict(
@@ -1233,6 +1282,8 @@ function _uc_json(
         # The template models PowerLoad alone; a case read from PSS/E holds
         # StandardLoad, which would otherwise be left out of the balance.
         PSI.set_device_model!(template, PSY.StandardLoad, PSI.StaticPowerLoad)
+        # Nor has it a phase shifter, which it would leave out of the network.
+        PSI.set_device_model!(template, PSY.PhaseShiftingTransformer, PSI.StaticBranch)
         model = PSI.DecisionModel(
             template,
             sys;
@@ -1248,20 +1299,21 @@ function _uc_json(
             initialize_model = false,
             store_variable_names = true,
             check_numerical_bounds = CHECK_NUMERICAL_BOUNDS,
+            check_components = CHECK_COMPONENTS,
         )
         # Spec section 12: simulation files only under the session's scratch.
         built = PSI.build!(model; output_dir = dir)
         built == PSI.ModelBuildStatus.BUILT || throw(
-            ErrorException("unit commitment did not build: $(built)"),
+            ErrorException("unit commitment did not build: $(_first_error(dir, built))"),
         )
         solved = PSI.solve!(model)
         solved == PSI.RunStatus.SUCCESSFULLY_FINALIZED || throw(
-            ErrorException("unit commitment did not solve: $(solved)"),
+            ErrorException("unit commitment did not solve: $(_why_unsolved(model, solved))"),
         )
         PSI.OptimizationProblemResults(model)
     end
     notes = [
-        Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (s.raw, s.dyr))) for
+        Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (joinpath(s.scratch, "x"),))) for
         (l, t) in logger.records
     ]
 
@@ -1339,15 +1391,8 @@ function _uc_json(
     parameters = [String(name) for name in PSI.list_parameter_names(res)]
     expressions = [String(name) for name in PSI.list_expression_names(res)]
 
-    base_load_mw = 0.0
-    PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
-        for T in (PSY.PowerLoad, PSY.StandardLoad)
-            for l in PSY.get_components(T, sys)
-                PSY.get_available(l) || continue
-                base_load_mw += PSY.get_max_active_power(l) * base_mva
-            end
-        end
-    end
+    base_load_mw, shunt_mw = _drawn_mw(sys, shunt_loads)
+    append!(notes, _said_of_shunts(shunt_mw))
     total_load_mw = [base_load_mw * factors[t] for t in 1:n]
 
     # The dispatch must meet the load in every period, unless a slack
@@ -1358,11 +1403,12 @@ function _uc_json(
     end
     for t in 1:n
         dispatched = sum(row.p_mw[t] for row in generators)
-        if abs(dispatched - total_load_mw[t]) > 1e-6 * max(1.0, total_load_mw[t]) &&
+        if abs(dispatched - total_load_mw[t] - shunt_mw) > 1e-6 * max(1.0, total_load_mw[t]) &&
            get(slack_by_period, periods[t], 0.0) == 0.0
             throw(ErrorException(
                 "unit commitment did not meet the load in period $(t): " *
-                "$(dispatched) MW dispatched for $(total_load_mw[t]) MW of load",
+                "$(dispatched) MW dispatched for $(total_load_mw[t]) MW of load and " *
+                "$(shunt_mw) MW drawn by the shunts",
             ))
         end
     end
@@ -1385,6 +1431,7 @@ function _uc_json(
             total = cost_total,
         ),
         total_load_mw = total_load_mw,
+        total_shunt_mw = shunt_mw,
         generators = generators,
         slacks = slacks,
         parameters = parameters,
@@ -1471,7 +1518,7 @@ end
 Run the two-stage simulation of the loaded case: a day-ahead unit commitment
 at hourly resolution over the day (the `uc_json` model:
 `template_unit_commitment` with `ThermalStandardUnitCommitment`, the ramp
-rates the `op` block publishes and the constant cost term per committed step
+rates of the case and the constant cost term per committed step
 set on the copy, every unit starting off), then a real-time economic
 dispatch at 15 minutes (the `dispatch_json` model:
 `template_economic_dispatch`) held to that commitment through a
@@ -1482,8 +1529,7 @@ hourly value at hour h is the mean of the four quarter-hours, which is what
 `transform_single_time_series!` makes of the 15-minute series at hourly
 resolution. The system is deep-copied first: the time series, the relabelled
 cost curves, the ramp rates and the initial state go to the copy, never to
-the session's system. `ops_json` is the case facts' operations rows, as for
-`uc_json`.
+the session's system.
 
 The answer lists, per stage and per period, each generator's on/off
 (day-ahead) and MW, the cost of each stage recomputed from its dispatch and
@@ -1505,7 +1551,6 @@ function sim_json(
     s::TS.Session;
     load_profile::AbstractVector,
     network_model::AbstractString = "copper_plate",
-    ops_json::AbstractString = "null",
     curves_json::AbstractString = "null",
     before_json::AbstractString = "null",
 )::String
@@ -1519,7 +1564,7 @@ function sim_json(
     )
     network = _network_model(network_model)
     return _in_run_dir(s, "sim") do out_dir
-        _sim_json(s, out_dir, load_profile, network, network_model, ops_json, curves_json, before_json)
+        _sim_json(s, out_dir, load_profile, network, network_model, curves_json, before_json)
     end
 end
 
@@ -1529,12 +1574,13 @@ function _sim_json(
     load_profile::Vector{Float64},
     network,
     network_model::AbstractString,
-    ops_json::AbstractString,
     curves_json::AbstractString,
     before_json::AbstractString,
 )::String
     sys = _copy_without_series(s)
+    network = _with_shifters(sys, network)
     _network_as_modelled!(sys, network)
+    shunt_loads = _shunts_as_loads!(sys)
     base_mva = PSY.get_base_power(sys)
     costs = _costs_by_name(sys)
 
@@ -1550,9 +1596,7 @@ function _sim_json(
     _fixed_cost_per_step!(sys, 1.0)
     _costs_in_pieces!(sys, costs, curves_json)
 
-    # The ramp the op block publishes, in MW per minute; no limit where it
-    # publishes none.
-    _ramps_as_published!(sys, JSON3.read(ops_json))
+    _no_ramp_of_zero!(sys)
 
     running_before = _initial_state!(sys, before_json)
 
@@ -1565,7 +1609,8 @@ function _sim_json(
     # and the real-time stage's 15-minute
     # series (the 96 steps and three more, the last repeated, so the one-hour
     # window that starts at 23:45 is whole). Both are scaled by the load's
-    # max_active_power, and each is turned into forecasts at its own
+    # max_active_power (what a shunt draws does not go with the load, so its
+    # factors are 1), and each is turned into forecasts at its own
     # resolution and interval; a model names the resolution it reads.
     t0 = DateTime("2026-01-01T00:00:00")
     day = [sum(load_profile[(4 * h - 3):(4 * h)]) / 4 for h in 1:24]
@@ -1574,7 +1619,8 @@ function _sim_json(
     for T in (PSY.PowerLoad, PSY.StandardLoad)
         for l in collect(PSY.get_components(T, sys))
             for (step, values) in ((Hour(1), hourly), (Minute(15), quarter))
-                data = PSY.TimeSeries.TimeArray(t0 .+ step .* (0:(length(values) - 1)), values)
+                drawn = PSY.get_name(l) in shunt_loads ? ones(length(values)) : values
+                data = PSY.TimeSeries.TimeArray(t0 .+ step .* (0:(length(values) - 1)), drawn)
                 PSY.add_time_series!(sys, l, PSY.SingleTimeSeries(;
                     name = "max_active_power",
                     data = data,
@@ -1612,6 +1658,10 @@ function _sim_json(
             ErrorException("economic dispatch was built without the $(network_model) network model"),
         )
         PSI.set_device_model!(template_rt, PSY.StandardLoad, PSI.StaticPowerLoad)
+        # Nor has either template a phase shifter, which it would leave out of the network.
+        for template in (template_uc, template_rt)
+            PSI.set_device_model!(template, PSY.PhaseShiftingTransformer, PSI.StaticBranch)
+        end
 
         models = PSI.SimulationModels(;
             decision_models = [
@@ -1629,6 +1679,7 @@ function _sim_json(
                     initialize_model = false,  # as in `uc_json`
                     store_variable_names = true,
                     check_numerical_bounds = CHECK_NUMERICAL_BOUNDS,
+                    check_components = CHECK_COMPONENTS,
                 ),
                 PSI.DecisionModel(
                     template_rt,
@@ -1640,6 +1691,7 @@ function _sim_json(
                     resolution = Minute(15),
                     store_variable_names = true,
                     check_numerical_bounds = CHECK_NUMERICAL_BOUNDS,
+                    check_components = CHECK_COMPONENTS,
                 ),
             ],
         )
@@ -1667,28 +1719,21 @@ function _sim_json(
         )
         built = PSI.build!(sim)
         built == PSI.SimulationBuildStatus.BUILT || throw(
-            ErrorException("the simulation did not build: $(built)"),
+            ErrorException("the simulation did not build: $(_first_error(out_dir, built))"),
         )
         executed = PSI.execute!(sim; enable_progress_bar = false)
         executed == PSI.RunStatus.SUCCESSFULLY_FINALIZED || throw(
-            ErrorException("the simulation did not solve: $(executed)"),
+            ErrorException("the simulation did not solve: $(_first_error(out_dir, executed))"),
         )
         PSI.SimulationResults(sim)
     end
     notes = [
-        Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (s.raw, s.dyr))) for
+        Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (joinpath(s.scratch, "x"),))) for
         (l, t) in logger.records
     ]
 
-    base_load_mw = 0.0
-    PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
-        for T in (PSY.PowerLoad, PSY.StandardLoad)
-            for l in PSY.get_components(T, sys)
-                PSY.get_available(l) || continue
-                base_load_mw += PSY.get_max_active_power(l) * base_mva
-            end
-        end
-    end
+    base_load_mw, shunt_mw = _drawn_mw(sys, shunt_loads)
+    append!(notes, _said_of_shunts(shunt_mw))
 
     # The realized series of one variable of one stage, keyed by component
     # name: a vector of one value per step of the day. `read_realized_variable`
@@ -1758,26 +1803,26 @@ function _sim_json(
     end
     names = sort(collect(keys(p_da)))
     for t in 1:24
-        load = base_load_mw * sum(load_profile[(4 * t - 3):(4 * t)]) / 4
+        load = base_load_mw * sum(load_profile[(4 * t - 3):(4 * t)]) / 4 + shunt_mw
         dispatched = sum(get(p_da, name, zeros(24))[t] for name in names)
         stamp = string(t0 + Hour(t - 1))
         if abs(dispatched - load) > 1e-6 * max(1.0, load) &&
            get(slack_by_time, stamp, 0.0) == 0.0
             throw(ErrorException(
                 "DA did not meet the load at $(stamp): $(dispatched) MW " *
-                "dispatched for $(load) MW of load",
+                "dispatched for $(load) MW of load and shunts",
             ))
         end
     end
     for t in 1:96
-        load = base_load_mw * load_profile[t]
+        load = base_load_mw * load_profile[t] + shunt_mw
         dispatched = sum(get(p_rt, name, zeros(96))[t] for name in keys(p_rt))
         stamp = string(t0 + Minute(15) * (t - 1))
         if abs(dispatched - load) > 1e-6 * max(1.0, load) &&
            get(slack_by_time, stamp, 0.0) == 0.0
             throw(ErrorException(
                 "RT did not meet the load at $(stamp): $(dispatched) MW " *
-                "dispatched for $(load) MW of load",
+                "dispatched for $(load) MW of load and shunts",
             ))
         end
     end

@@ -75,6 +75,12 @@ EXPORT_FORMATS: tuple[ExportFormat, ...] = (
         "veragrid", "VeraGrid grid", (".veragrid",), ("veragrid",),
         (_NETWORK, _LIMITS, _ANGLES, _COSTS, _DYNAMICS, _SERIES), (_EVENTS, _LAYOUT), "veragrid",
     ),
+    # The metadata and, for a case with profiles, the series are in files of their own beside it.
+    ExportFormat(
+        "sienna", "Sienna system", (".json", "_metadata.json", "_time_series_storage.h5"), ("sienna",),
+        (_NETWORK, _LIMITS, _ANGLES, _COSTS, _DYNAMICS, _EVENTS, _SERIES), (_LAYOUT,), "sienna",
+        says_losses=True,
+    ),
     ExportFormat(
         "tensa-case", "TENSA case document", (".tensa.json",), (),
         (_NETWORK, _LIMITS, _ANGLES, _COSTS, _DYNAMICS, _EVENTS, _SERIES), (_LAYOUT,),

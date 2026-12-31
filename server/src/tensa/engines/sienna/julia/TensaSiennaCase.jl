@@ -88,13 +88,15 @@ mutable struct _Build
     sys::PSY.System
     base::Float64
     catalogue::Record
-    said::_Said
+    said::_Said              # of the network and what is on it
+    models::_Said            # of the dynamic models
     left_out::Dict{String, String}
     names::Vector{Record}
     taken::Dict{Symbol, Set{String}}
     unsupported::Vector{Record}
     dynamics::Vector{Record}
     own::Record
+    rules::Record
 end
 
 # What of one element the System does not hold as the document has it.
@@ -301,12 +303,22 @@ function _reactance!(b::_Build, rest::_Rest, record)
     return _given!(b, rest, record, "x_pu", 0.0, nothing)
 end
 
+# What a branch has to earth at its two ends behind its ratio, per unit of the system base.
+_to_earth(b::_Build, record) = Tuple(complex(Float64(g), Float64(s)) for (g, s) in b.rules["earth"][record["key"]])
+
+# The document's own words for that, where a reader of the System would find others.
+function _earth_rest(record, ends...)
+    more = any(name -> haskey(record["more"], name), ("g", "g1", "g2", "b1", "b2"))
+    record["b_pu"] === nothing || more || return nothing
+    return Record("b_pu" => record["b_pu"], "stood" => [[real(y), imag(y)] for y in ends])
+end
+
 function _add_lines!(b::_Build, document, buses, arcs)
     for line in document["lines"]
         rest = _Rest()
         from, to = buses[Int(line["from"])], buses[Int(line["to"])]
         name = _branch_name!(b, line, from, to)
-        charging = _given!(b, rest, line, "b_pu", 0.0, nothing)
+        at_from, at_to = _to_earth(b, line)
         free = rad2deg(TS.FREE_ANGLE)
         low = _given!(b, rest, line, "angle_min_deg", -free, nothing)
         high = _given!(b, rest, line, "angle_max_deg", free, nothing)
@@ -319,12 +331,14 @@ function _add_lines!(b::_Build, document, buses, arcs)
             arc = _arc!(b, arcs, from, to),
             r = _given!(b, rest, line, "r_pu", 0.0, _NO_RESISTANCE),
             x = _reactance!(b, rest, line),
-            b = (from = charging / 2, to = charging / 2),
+            b = (from = imag(at_from), to = imag(at_to)),
+            g = (from = real(at_from), to = real(at_to)),
             rating = _rating!(b, rest, line, b.base),
             angle_limits = (min = deg2rad(low), max = deg2rad(high)),
             rating_b = _per_unit(line["rate_b_mva"], b.base),
             rating_c = _per_unit(line["rate_c_mva"], b.base),
-            ext = _ext(rest; key = line["key"], ckt = line["ckt"], name = _name_rest(line, name)),
+            ext = _ext(rest; key = line["key"], ckt = line["ckt"], name = _name_rest(line, name),
+                earth = _earth_rest(line, at_from, at_to)),
         )
         _add_own!(b, line["key"], made)
         PSY.add_component!(b.sys, made)
@@ -348,8 +362,10 @@ function _add_transformers!(b::_Build, document, buses, arcs)
         step_to = vn_to === nothing || v_to === nothing ? 1.0 : vn_to / v_to
         tap = _given!(b, rest, item, "tap", 1.0, nothing)
         shift = _given!(b, rest, item, "shift_deg", 0.0, nothing)
-        charging = _given!(b, rest, item, "b_pu", 0.0, nothing) / step_from^2
         ratio = tap * step_from / step_to
+        # What the branch has to earth at its first bus stands behind the ratio.
+        at_from, at_to = _to_earth(b, item)
+        primary = at_from * b.base / base / ratio^2
         available = _available!(rest, item, from, to)
         _keep!(b, rest, item, ("angle_min_deg", "angle_max_deg"),
                "a transformer of PowerSystems has no limits for the angle across it")
@@ -362,15 +378,15 @@ function _add_transformers!(b::_Build, document, buses, arcs)
             arc = _arc!(b, arcs, from, to),
             r = _given!(b, rest, item, "r_pu", 0.0, _NO_RESISTANCE) * step_from^2,
             x = _reactance!(b, rest, item) * step_from^2,
-            # The half of the pi at the first bus, which stands behind the ratio.
-            primary_shunt = complex(0.0, charging / 2 / ratio^2),
+            primary_shunt = primary,
             rating = _rating!(b, rest, item, base),
             base_power = base,
             base_voltage_primary = vn_from,
             base_voltage_secondary = vn_to,
             rating_b = _per_unit(item["rate_b_mva"], base),
             rating_c = _per_unit(item["rate_c_mva"], base),
-            ext = _ext(rest; key = key, ckt = item["ckt"], name = _name_rest(item, name)),
+            ext = _ext(rest; key = key, ckt = item["ckt"], name = _name_rest(item, name),
+                earth = _earth_rest(item, primary, at_to)),
         )
         made = if shift != 0.0
             PSY.PhaseShiftingTransformer(; own..., tap = ratio, α = deg2rad(shift))
@@ -381,15 +397,15 @@ function _add_transformers!(b::_Build, document, buses, arcs)
         end
         _add_own!(b, key, made)
         PSY.add_component!(b.sys, made)
-        if charging != 0.0
-            # The other half has no field: an admittance at the second bus, per unit of the
-            # system base, under the name by which TensaSienna.jl finds its branch.
+        if !iszero(at_to)
+            # There is no field for the second bus: an admittance there, per unit of the system
+            # base, under the name by which TensaSienna.jl finds its branch.
             ends = "$(PSY.get_number(from))-$(PSY.get_number(to))"
             PSY.add_component!(b.sys, PSY.FixedAdmittance(;
                 name = "charging-$(ends)-$(TS._branch_ckt(name))",
                 available = available,
                 bus = to,
-                Y = complex(0.0, charging / 2 * base / b.base),
+                Y = at_to,
                 ext = Dict{String, Any}("tensa" => Record("charging_of" => key)),
             ))
         end
@@ -464,6 +480,21 @@ function _add_shunts!(b::_Build, document, buses)
             ext = _ext(rest; key = shunt["key"], id = shunt["id"], name = _name_rest(shunt, name)),
         ))
         _named!(b, shunt["key"], "shunt", "Shunt", name)
+    end
+    for device in document["devices"]
+        fixed = get(b.rules["switched"], device["key"], nothing)
+        fixed === nothing && continue
+        bus = buses[Int(fixed["bus"])]
+        name = _name!(b, :shunt, "$(fixed["bus"])-$(device["key"])")
+        PSY.add_component!(b.sys, PSY.FixedAdmittance(;
+            name = name, available = device["in_service"] && PSY.get_available(bus), bus = bus,
+            Y = complex(Float64(fixed["y"][1]), Float64(fixed["y"][2])),
+            ext = Dict{String, Any}("tensa" => Record("stands_for" => device["key"])),
+        ))
+        _named!(b, device["key"], "shunt", "Shunt", name)
+        _say!(b.said, device["key"], "a switched shunt is a fixed one here, at its fixed part (g and " *
+              "b). Its blocks and its voltage control are left out, so the voltages can differ from those of " *
+              "an engine that switches the blocks")
     end
     return nothing
 end
@@ -609,6 +640,12 @@ function _add_generators!(b::_Build, document, buses, volts, unsimulated)
             rest.left["v_set_pu"] = v_set
         elseif !_same(v_set, PSY.get_magnitude(bus))
             _hold!(rest, "v_set_pu", v_set, PSY.get_magnitude(bus))
+        end
+        angle = _num(unit["angle_set_deg"])
+        if available && angle !== nothing && PSY.get_bustype(bus) == PSY.ACBusTypes.REF &&
+           !isapprox(angle, rad2deg(PSY.get_angle(bus)); atol = 1e-9)
+            _say!(b.said, key, "the angle it is to hold differs from that of another unit of the " *
+                  "reference bus, which is held at the first one given")
         end
         _keep!(b, rest, unit, ("angle_set_deg", "more", "x_subtransient_pu", "r_source_pu", "x_source_pu"))
         other = unit["regulated_bus"]
@@ -819,14 +856,14 @@ end
 function _device(b::_Build, record, unit, rated, bus)
     kind, map, differs = _written_as(b, record["kind"])
     map === nothing && throw(_LeftOut("PowerSystems has no model $(record["kind"])"))
-    differs === nothing || _say!(b.said, record["key"], "$(record["kind"]) is a $(kind) in PowerSystems. $(differs)")
+    differs === nothing || _say!(b.models, record["key"], "$(record["kind"]) is a $(kind) in PowerSystems. $(differs)")
     params = b.catalogue[kind]["params"]
     given = record["params"]
     layout = get(b.catalogue[kind], "psse", nothing)
     values = record["values"]
     if values !== nothing && layout !== nothing
         # A record that was read before its constants had names.
-        _say!(b.said, record["key"], "its constants are given by position and were read by the names the record has them under")
+        _say!(b.models, record["key"], "its constants are given by position and were read by the names the record has them under")
         length(values) == length(layout) || throw(_LeftOut("it has $(length(values)) constants and $(kind) has $(length(layout))"))
         given = merge(given, Record(name => value for (name, value) in zip(layout, values) if name isa AbstractString))
     end
@@ -860,7 +897,7 @@ function _param!(b::_Build, d::_Device, unit, spec)
     if name === nothing
         value = _num(unit[own_unit])
         value === nothing || return value
-        _say!(b.said, unit["key"], "the source impedance is not given; the resistance of its $(d.kind) is taken as 0")
+        _say!(b.models, unit["key"], "the source impedance is not given; the resistance of its $(d.kind) is taken as 0")
         return 0.0
     end
     push!(d.used, name)
@@ -877,7 +914,7 @@ function _param!(b::_Build, d::_Device, unit, spec)
         value = entry["default"]
         value isa AbstractString && (value = tryparse(Float64, value))
         value === nothing && throw(_LeftOut("$(name) of $(d.kind) is not given and has no usual value"))
-        own_unit === nothing && _say!(b.said, d.record["key"],
+        own_unit === nothing && _say!(b.models, d.record["key"],
             "$(name) of $(d.kind) is not given and is taken at its usual value, $(value)")
     end
     value isa Real || throw(_LeftOut("$(name) of $(d.kind) is $(repr(value)), which is not a number"))
@@ -1010,7 +1047,7 @@ function _finish!(b::_Build, d::_Device, available)
             other = get(record["params"], twin, nothing)
             _same(_num(value), _num(other)) && continue
             d.rest.left[name] = value
-            _say!(b.said, record["key"], "PowerSystems has one value for $(twin) and $(name) of " *
+            _say!(b.models, record["key"], "PowerSystems has one value for $(twin) and $(name) of " *
                   "$(record["kind"]), which is that of $(twin)")
             continue
         end
@@ -1023,11 +1060,11 @@ function _finish!(b::_Build, d::_Device, available)
         entry = get(d.params, name, nothing)
         usual = entry === nothing ? nothing : entry["default"]
         (name in ("Vn", "Tn", "fn", "id") || usual == value || (value isa Real && _same(_num(usual isa Real ? usual : nothing), _num(value)))) ||
-            _say!(b.said, record["key"], "PowerSystems has nothing for $(name) of $(record["kind"])")
+            _say!(b.models, record["key"], "PowerSystems has nothing for $(name) of $(record["kind"])")
     end
     for (ref, _) in record["refs"]
         ref in d.used || get(get(d.params, ref, Record()), "required", false) === true ||
-            _say!(b.said, record["key"], "PowerSystems has nothing for $(ref) of $(record["kind"])")
+            _say!(b.models, record["key"], "PowerSystems has nothing for $(ref) of $(record["kind"])")
     end
     for (name, twin) in get(d.map, "same", Record())
         haskey(record["params"], name) && continue
@@ -1058,6 +1095,7 @@ function _add_dynamics!(b::_Build, document, statics, unsimulated::Symbol)
     for device in document["devices"]
         kind = device["kind"]
         haskey(b.catalogue, kind) || throw(ArgumentError("$(device["key"]) is of a kind TENSA does not have, $(kind)"))
+        haskey(b.rules["switched"], device["key"]) && continue
         unit = _unit_of(b, device, devices, units, numbers)
         if _written_as(b, kind)[2] === nothing
             at = unit === nothing ? get(numbers, get(device["refs"], "bus", nothing), nothing) : units[unit]["bus"]
@@ -1145,7 +1183,7 @@ function _add_unit_dynamics!(b::_Build, unit, static, devices, numbers, branches
     isempty(made) && return nothing
     available = PSY.get_available(static)
     if _is_a_source(parts)
-        _say!(b.said, key, "a classical machine without inertia is a voltage source behind its " *
+        _say!(b.models, key, "a classical machine without inertia is a voltage source behind its " *
               "impedance: it is one in the dynamic studies")
         rest = [_finish!(b, d, available) for d in made]
         tensa = PSY.get_ext(static)["tensa"]
@@ -1237,7 +1275,7 @@ function _keep_document!(b::_Build, document, left_out)
     )
     document["base_mva"] === nothing && (kept["base_mva"] = nothing)
     document["freq_hz"] === nothing && (kept["freq_hz"] = nothing)
-    devices = [d for d in document["devices"] if haskey(left_out, d["key"])]
+    devices = [d for d in document["devices"] if haskey(left_out, d["key"]) || haskey(b.rules["switched"], d["key"])]
     isempty(devices) || (kept["devices"] = devices)
     # The order of the elements, which a file of PowerSystems does not keep.
     for name in ("buses", "lines", "transformers", "generators", "loads", "shunts", "devices")
@@ -1250,29 +1288,33 @@ function _keep_document!(b::_Build, document, left_out)
 end
 
 """
-    build_case(json, holding; scratch, unsimulated = "leave_out") -> (Session, String)
+    build_case(json, rules; scratch, unsimulated = "leave_out") -> (Session, String)
 
 Make a `PowerSystems.System` of a case document and answer it as a session of TensaSienna.jl,
 with a JSON text that says how it went: `names` (the key of every element with the bucket, the
-model and the idx the worker knows it by), `notes` (what was changed or has no place, one
-sentence for each kind), `left_out` (the key of every element that is not in the System, and
-why) and `unsupported` (the dynamic models Sienna cannot simulate, as `load_case` lists them).
+model and the idx the worker knows it by), `notes` (what of the network was changed or assumed or
+has no place, one sentence for each kind), `dynamics_notes` (the same for the dynamic models, with
+those that are left out), `left_out` (the key of every element that is not in the System, and why)
+and `unsupported` (the dynamic models Sienna cannot simulate).
 
-`holding` says which units hold the voltage of their bus, as JSON: `volts`, the voltage of each by
-key, and `notes`, what a person is told of it (`engines/language/holding.py`, the rule of every
-engine). A unit on a held bus that is not among them gives the reactive power it is set to.
+`rules` is what the rules every engine shares say of the document, as JSON (`rules_json` of
+case_builder.py): `volts`, the voltage of each unit that holds one, by key, and `notes`, what a
+person is told of it, and `earth`, the conductance and the susceptance each branch has to earth at
+its two ends, behind its ratio and per unit of the system base, `switched`, the fixed part of each
+switched shunt, and `network_groups`, the groups of the devices that act on the network. A unit on a held bus that has no
+voltage gives the reactive power it is set to.
 
 `unsimulated` is `"leave_out"` for a session, where a model PowerSimulationsDynamics has no
 equations for would stop every study, and `"keep"` for a file, which PowerSystems can hold it in.
 """
 function build_case(
     json::AbstractString,
-    holding::AbstractString;
+    rules::AbstractString;
     scratch::AbstractString = mktempdir(),
     unsimulated = "leave_out",
 )
     document = JSON3.read(json, Record)
-    held = JSON3.read(holding, Record)
+    held = JSON3.read(rules, Record)
     volts = Dict{String, Float64}(held["volts"])
     catalogue = JSON3.read(read(CATALOGUE, String), Record)["kinds"]
     base = _num(document["base_mva"])
@@ -1284,11 +1326,12 @@ function build_case(
     frequency === nothing && _say!(said, "the case", "the frequency is not given and is taken as 60 Hz")
     logger = TS._NoteLogger()
     session, build = Logging.with_logger(logger) do
+        # Every study works on a copy, and a copy of series kept in a file leaves another file.
         sys = PSY.System(base; frequency = something(frequency, 60.0), runchecks = false,
-            time_series_directory = String(scratch))
+            time_series_in_memory = true)
         PSY.set_name!(sys, String(document["name"]))
-        b = _Build(sys, base, catalogue, said, Dict{String, String}(), Record[],
-            Dict{Symbol, Set{String}}(), Record[], Record[], _own_fields(document))
+        b = _Build(sys, base, catalogue, said, _Said(), Dict{String, String}(), Record[],
+            Dict{Symbol, Set{String}}(), Record[], Record[], _own_fields(document), held)
         buses = _add_buses!(b, document, volts)
         arcs = Dict{Tuple{Int, Int}, PSY.Arc}()
         _add_lines!(b, document, buses, arcs)
@@ -1300,46 +1343,51 @@ function build_case(
         _add_series!(b, document, loads)
         _say_components!(b, document)
         _keep_document!(b, document, b.left_out)
-        applied = Dict{String, Any}[]
-        for n in TS._retype_sourceless_pv!(sys)
-            push!(applied, Dict{String, Any}("kind" => "bustype", "bus" => n, "from" => "PV", "to" => "PQ"))
+        sourceless = TS._retype_sourceless_pv!(sys)
+        for n in sourceless
             key = first(bus["key"] for bus in document["buses"] if bus["number"] == n)
             tensa = PSY.get_ext(PSY.get_bus(sys, n))["tensa"]
             get!(tensa, "held", Record())["type"] = Any["pv", "pq"]
             _say!(said, key, "no generator in service holds the voltage of the bus, so it is a PQ bus")
         end
-        made = TS.Session(sys, "", nothing, Dict{String, Any}[], b.unsupported, String[], Int[],
-            b.dynamics, applied, String(scratch), false, Dict{Int, Tuple{Float64, Float64}}())
+        made = TS.Session(sys, String(scratch); unsupported = b.unsupported, models = b.dynamics, sourceless)
         return made, b
     end
     for (level, text) in logger.records
         _say!(said, "PowerSystems", TS._scrub(text, (joinpath(scratch, "x"),)))
     end
-    notes = String[held["notes"]; _in_words(said)]
-    for text in notes
-        TS._note!(session.notes, text; level = "info")
+    # What is on no unit and no load (a meter, an area) is part of no study: the log names it.
+    needed = Set(row["key"] for row in build.unsupported)
+    of_network = Set(
+        d["key"] for d in document["devices"] if _group(build, d["kind"]) in held["network_groups"]
+    )
+    gone, aside = _Said(), _Said()
+    for (key, reason) in sort!(collect(build.left_out))
+        _say!(key in of_network ? said : key in needed ? gone : aside, key, "left out, because $(reason)")
     end
-    gone = _Said()
-    foreach(((key, reason),) -> _say!(gone, key, "left out, because $(reason)"), sort!(collect(build.left_out)))
-    foreach(text -> TS._note!(session.notes, text), _in_words(gone))
+    notes = String[held["notes"]; _in_words(said)]
+    models = _in_words(build.models)
+    foreach(text -> TS._note!(session.notes, text; level = "info"), [notes; models])
+    foreach(text -> TS._note!(session.notes, text), [_in_words(gone); _in_words(aside)])
     return session, TS._to_json((
-        names = build.names, notes = notes, left_out = build.left_out, unsupported = build.unsupported,
+        names = build.names, notes = notes, dynamics_notes = [models; _in_words(gone)],
+        left_out = build.left_out, unsupported = build.unsupported,
     ))
 end
 
 """
-    export_case(json, holding, path; scratch) -> String
+    export_case(json, rules, path; scratch) -> String
 
 Write a case document as a file of PowerSystems (`to_json`), with its time series beside it.
 Everything PowerSystems has a type for goes in, whether a simulation has equations for it or not.
 """
 function export_case(
     json::AbstractString,
-    holding::AbstractString,
+    rules::AbstractString,
     path::AbstractString;
     scratch::AbstractString = mktempdir(),
 )
-    session, answer = build_case(json, holding; scratch = scratch, unsimulated = "keep")
+    session, answer = build_case(json, rules; scratch = scratch, unsimulated = "keep")
     Logging.with_logger(TS._NoteLogger()) do
         PSY.to_json(session.sys, path; force = true)
     end

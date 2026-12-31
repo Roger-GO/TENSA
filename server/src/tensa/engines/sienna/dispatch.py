@@ -148,9 +148,7 @@ def dispatch_result(dispatch: dict[str, Any], book: KeyBook) -> DispatchResult:
         )
     # The key of each element the book holds, found by the component name,
     # which is the idx the book keys an element under. The bus and id of the
-    # answer are not used: the Julia module reads the id off the name, which
-    # for a MATPOWER generator ("gen-<row>") is the row, not the generator's
-    # place on its bus.
+    # answer are not used.
     # The book keeps a bus under its number, and a branch under the
     # ``line`` or ``transformer`` bucket by its component name.
     key_by_idx: dict[str, dict[str, str]] = {"generator": {}, "bus": {}, "branch": {}}

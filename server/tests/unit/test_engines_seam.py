@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import typing
 from pathlib import Path
-from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -82,6 +81,7 @@ def test_sienna_ops_are_the_literal_set() -> None:
             "clear_disturbances",
             "init_tds",
             "case_document",
+            "export_case",
             "export_exchange",
             "add_element",
             "edit_element",
@@ -93,6 +93,15 @@ def test_sienna_ops_are_the_literal_set() -> None:
             "run_sim",
             "run_routine",
             "run_tds",
+            "create_blank",
+            "delete_snapshot",
+            "export_bundle",
+            "fill_values",
+            "import_bundle",
+            "list_snapshots",
+            "restore_snapshot",
+            "save_case",
+            "save_snapshot",
         }
     )
 
@@ -284,8 +293,8 @@ def test_engine_capabilities_sienna_available(
     assert caps["unavailable_reason"] is None
     assert caps["versions"] == {}
     assert caps["formats"] == {
-        "read": ["psse-raw", "psse-dyr", "matpower"],
-        "write": [],
+        "read": ["tensa", "xlsx", "json", "psse-raw", "psse-dyr", "matpower"],
+        "write": ["tensa", "xlsx", "json", "psse-raw", "matpower"],
     }
     assert caps["routines"] == ["matrices", "pflow", "eig", "tds", "dispatch", "uc", "sim"]
     assert caps["routine_options"] == {
@@ -333,15 +342,6 @@ def test_engine_capabilities_sienna_available(
                 "inverters": {"parameter_sets": ["gfl-omib", "gfm-omib"]},
             },
         },
-        "edit": {
-            "fields": {
-                "load": ["p_mw", "q_mvar", "in_service"],
-                "generator": ["p_mw", "v_set_pu", "in_service"],
-                "branch": ["in_service"],
-                "shunt": ["g_mw", "b_mvar", "in_service"],
-            },
-            "addable": ["load", "shunt"],
-        },
     }
     assert "run_eig" in caps["ops"]
     assert "run_tds" in caps["ops"]
@@ -353,131 +353,21 @@ def test_engine_capabilities_sienna_available(
     assert caps["editing"] is True
 
 
-def _loads_snapshot(loads: list[str]) -> Any:
-    """A topology of the named loads alone."""
-    from tensa.core.wrapper.results import TopologyEntry, TopologySnapshot
-
-    return TopologySnapshot(
-        state="pre-setup",
-        buses=[],
-        lines=[],
-        transformers=[],
-        generators=[],
-        loads=[TopologyEntry(idx=name, name=name, kind="PQ") for name in loads],
-    )
-
-
 def test_every_sienna_op_has_a_dispatch_path(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each op of the Sienna set reaches a handler; an op outside it is a
     KeyError, which the worker's dispatch refuses before the engine sees it."""
-    from tensa.engines.case_doc import validate_case_document
-    from tensa.engines.sienna.runtime import sienna_runtime
+    from tensa.engines.sienna import runtime as module
 
-    runtime = sienna_runtime()
-
-    class _NullPipe:
-        def send(self, message: Any) -> None:
-            pass
-
-    class _StubBridge:
-        def dyn_plan(self, session: Any, load_model: str = "impedance") -> dict[str, Any]:
-            return {"ok": True, "ready": True, "columns": []}
-
-    class _Stub:
-        def __init__(self) -> None:
-            self._session = object()
-            self._bridge = _StubBridge()
-            self.eig_notes: list[str] = []
-
-        def keys(self) -> Any:
-            from tensa.engines.keys import KeyBook, KeyEntry
-
-            book = KeyBook()
-            book.assign(KeyEntry("load:7-1", "load", "PQ", "load71", "file"))
-            return book
-
-        def base_mva(self) -> float:
-            return 100.0
-
-        def list_disturbances(self) -> list[Any]:
-            return []
-
-        def case_document(self) -> Any:
-            return validate_case_document({"tensa_case": 1, "name": "stub"})
-
-        def case_document_parts(self) -> tuple[Any, ...]:
-            from tensa.engines.keys import KeyBook
-
-            return ({}, None, None, None, KeyBook(), None, None)
-
-        def _require_session(self) -> Any:
-            return self._session
-
-        def _require_bridge(self) -> Any:
-            return self._bridge
-
-        def run_tds(self, **kwargs: Any) -> Any:
-            return {"converged": True, "final_t": 1.0, "callpert_count": 1}
-
-        # The element handlers read the topology before and after the edit.
-        def topology(self) -> Any:
-            return _loads_snapshot(["load71"])
-
-        def add_element(self, *args: Any) -> Any:
-            return _loads_snapshot(["load71", "load7-2"])
-
-        def delete_element(self, *args: Any) -> Any:
-            return _loads_snapshot([])
-
-        def edit_element(self, *args: Any) -> Any:
-            return _loads_snapshot(["load71"])
-
-        def __getattr__(self, name: str) -> Any:
-            if name.startswith("__"):
-                raise AttributeError(name)
-
-            def _answer(*args: Any, **kwargs: Any) -> Any:
-                return {}
-
-            return _answer
-
-    # The smallest args each op's handler reads before it reaches the state.
-    # ``run_tds`` is streaming-only, so its args are a ``start_tds`` frame's.
-    args_by_op: dict[str, dict[str, Any]] = {
-        "load_case": {"path": "case.raw"},
-        "load_document": {"document": {"tensa_case": 1, "name": "stub"}},
-        "run_tds": {"tf": 1.0, "stream": True},
-        "eig_participation": {"mode_idx": "0"},
-        "network_matrix": {"kind": "ptdf"},
-        "export_exchange": {},
-        "add_disturbance": {
-            "spec": {
-                "kind": "fault",
-                "bus_idx": 7,
-                "tf": 1.0,
-                "tc": 1.1,
-                "xf": 0.05,
-                "rf": 0.0,
-            }
-        },
-        "add_element": {"model": "PQ", "params": {"bus": 7, "p0": 0.5, "q0": 0.1}},
-        "edit_element": {"model": "PQ", "idx": "load71", "params": {"p0": 0.5}},
-        "delete_element": {"model": "PQ", "idx": "load71", "cascade": False},
-    }
-    import threading
-
-    from tensa.engines.sienna import exchange
-
-    monkeypatch.setattr(exchange, "export_exchange", lambda state: {})
-    from tensa.engines.sienna import runtime as sienna_module
-
-    monkeypatch.setattr(sienna_module, "run_routine", lambda engine, state, args: {})
+    reached: list[str] = []
+    for op in module._HANDLERS:  # noqa: SLF001
+        monkeypatch.setitem(module._HANDLERS, op, lambda *_, op=op: reached.append(op))  # noqa: SLF001
+    monkeypatch.setattr(module, "_handle_run_tds", lambda *_: reached.append("run_tds"))
+    runtime = module.sienna_runtime()
     for op in ENGINE_OPS["sienna"]:
-        runtime.dispatch(
-            _Stub(), op, args_by_op.get(op, {}), threading.Event(), _NullPipe(), 1
-        )
+        runtime.dispatch(object(), op, {}, None, None, 1)
+    assert sorted(reached) == sorted(ENGINE_OPS["sienna"])
     with pytest.raises(KeyError):
-        runtime.dispatch(_Stub(), "run_cpf", {}, None, None, None)
+        runtime.dispatch(object(), "run_cpf", {}, None, None, None)
 
 
 def test_engine_unsupported_error_message_and_attributes() -> None:

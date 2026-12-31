@@ -12,7 +12,7 @@ each component is held:
   voltages: with ``s = vn_from / vn of the bus``, ``r`` and ``x`` are divided by ``s**2``, and
   ``tap`` is the ratio times ``(vn_to / vn of its bus) / s``.
 - A three-winding transformer is three transformers to its star bus, each on the MVA base of its
-  winding. What a branch loses to earth that is not the charging of a line is a shunt.
+  winding. What a branch has to earth beside equal charging at its ends is in its ``more``.
 - Every component that makes or takes power at its bus is a generator, whatever its type.
 - A dynamic model is the kind of the catalogue whose map names the types PowerSystems has for
   it (``sienna`` of a kind in ``language/catalogue.json``), with the parameters by their names.
@@ -33,7 +33,7 @@ import hashlib
 import json
 import math
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
@@ -42,6 +42,7 @@ from tensa.engines.case_doc import (
     CaseDocument,
     CaseDocumentError,
     CaseSource,
+    LineRecord,
     validate_case_document,
 )
 from tensa.engines.keys import (
@@ -54,6 +55,7 @@ from tensa.engines.keys import (
 )
 from tensa.engines.language import kinds, kinds_in, references
 from tensa.engines.roles import role_of_model
+from tensa.engines.to_earth import TO_EARTH, alike, line_scale
 
 Row = dict[str, Any]
 
@@ -439,23 +441,35 @@ class _Reader:
                 record[name] = None
         return record
 
-    def _earth(self, bus: int, y: complex, on: bool, why: str, about: str) -> None:
-        """A shunt for what a branch loses to earth at ``bus``, per unit of the system base."""
-        if y == 0:
+    def _to_earth(
+        self,
+        record: Row,
+        item: Mapping[str, Any],
+        found: Sequence[complex],
+        ends: Sequence[complex],
+        whole: float,
+        apart: float,
+    ) -> None:
+        """What a branch has to earth, in its charging and in ``more``.
+
+        ``found`` is what the System holds at the two ends. While that is what TENSA put there,
+        the words of the document it was made of come back. Otherwise ``ends``, which is that
+        behind the ratio, is written afresh: what both ends have alike as the charging, times
+        ``whole`` for its base, and the rest of each end as its own, times ``apart``.
+        """
+        ours = self._ours(item).get("earth")
+        if ours is not None and _same([[y.real, y.imag] for y in found], ours["stood"]):
+            record["b_pu"] = ours["b_pu"]
             return
-        ident = self._free_id("shunt", bus)
-        self.document["shunts"].append(
-            {
-                "key": self._key(shunt_key(bus, ident)),
-                "bus": bus,
-                "id": ident,
-                "name": f"{about} to earth",
-                "g_mw": _tidy(y.real * self.base),
-                "b_mvar": _tidy(y.imag * self.base),
-                "in_service": on,
-            }
-        )
-        self.said(about, why)
+        shared = alike(ends[0].imag, ends[1].imag)
+        if record["b_pu"] is not None:
+            record["b_pu"] = _tidy(2 * shared * whole)
+        more = {name: value for name, value in (record.get("more") or {}).items() if name not in TO_EARTH}
+        for number, y in enumerate(ends, start=1):
+            rest = 0.0 if _same(y.imag, shared) else y.imag - shared
+            more |= {f"{name}{number}": _tidy(value * apart) for name, value in (("g", y.real), ("b", rest)) if value}
+        if more or "more" in record:
+            record["more"] = more
 
     def _free_id(self, kind: str, bus: int, wanted: str = "") -> str:
         """An id nothing else of ``kind`` has at ``bus``."""
@@ -475,8 +489,6 @@ class _Reader:
             record = self._branch(item, ends, self._ckts)
             half, g = item.get("b") or {}, item.get("g") or {}
             at = [complex(float(g.get(end) or 0.0), float(half.get(end) or 0.0)) for end in ("from", "to")]
-            # The charging both ends have; the rest of either is a shunt there.
-            shared = at[0].imag if _same(at[0].imag, at[1].imag) else min(at[0].imag, at[1].imag, key=abs)
             low, high = _bounds(item.get("angle_limits"))
             flow = item.get("flow_limits")
             rating = item.get("rating", item.get("max_flow"))
@@ -485,7 +497,7 @@ class _Reader:
             record |= {
                 "r_pu": item.get("r"),
                 "x_pu": item.get("x"),
-                "b_pu": _tidy(2 * shared) if "b" in item else None,
+                "b_pu": 0.0 if "b" in item else None,
                 "rate_a_mva": _times(rating, self.base),
                 "rate_b_mva": _times(item.get("rating_b"), self.base),
                 "rate_c_mva": _times(item.get("rating_c"), self.base),
@@ -502,15 +514,9 @@ class _Reader:
                     "rating of the line is its limit here",
                 )
             out.append(self._rated(self._finish(record, item, read)))
-            for end, y in zip(ends, at, strict=True):
-                self._earth(
-                    end["number"],
-                    y - complex(0, shared) if not _same(y.imag, shared) else complex(y.real, 0),
-                    record["in_service"],
-                    "what the line loses to earth beside a charging that is the same at both ends "
-                    "is a shunt. It stays when the line is switched off",
-                    record["key"],
-                )
+            # What it has at one end alone is on the line's own base, where the case gives one.
+            own = line_scale(LineRecord.model_validate(record), ends[0]["vn_kv"], self.base)
+            self._to_earth(record, item, at, at, 1.0, own)
         return out
 
     def _group_shift(self, group: Any) -> float:
@@ -551,13 +557,11 @@ class _Reader:
             at_from = _complex(item.get("primary_shunt"))
             other = charging.get(str(item.get("name")))
             at_to = _complex(other["Y"]) * self.base / base if other is not None else 0j
-            both = other is not None and _same(at_from.imag * ratio**2, at_to.imag)
-            whole = both and at_from.real == 0 and at_to.real == 0
             rating = item.get("rating", item.get("rate"))
             record |= {
                 "r_pu": _times(item.get("r"), 1 / square),
                 "x_pu": _times(item.get("x"), 1 / square),
-                "b_pu": _tidy(2 * at_to.imag * square) if whole else 0.0,
+                "b_pu": 0.0,
                 "rate_mva": base,
                 "shift_deg": shift,
                 "rate_a_mva": _times(rating, base),
@@ -567,16 +571,10 @@ class _Reader:
             read = ("r", "x", "tap", "α", "primary_shunt", "rating", "rate", "rating_b", "rating_c")
             voltages = ("base_voltage_primary", "base_voltage_secondary", "winding_group_number")
             out.append(self._rated(self._finish(record, item, (*read, *voltages))))
-            if not whole:
-                for end, y in zip(ends, (at_from, at_to), strict=True):
-                    self._earth(
-                        end["number"],
-                        y * base / self.base,
-                        record["in_service"],
-                        "the magnetising admittance of the transformer is a shunt at its bus. It "
-                        "stays when the transformer is switched off",
-                        record["key"],
-                    )
+            # The first end behind the ratio, both on the rated voltage of the first winding.
+            behind = (at_from * ratio**2, at_to)
+            found = (at_from, at_to * base / self.base)
+            self._to_earth(record, item, found, behind, square, square)
         return out + self._three_windings()
 
     def _three_windings(self) -> list[Row]:
@@ -611,15 +609,8 @@ class _Reader:
                 out.append(self._rated(record))
                 keys.append(record["key"])
                 if side == "primary":
-                    y = complex(float(item.get("g") or 0.0), float(item.get("b") or 0.0))
-                    self._earth(
-                        ends[0]["number"],
-                        y * base / self.base,
-                        record["in_service"],
-                        "the magnetising admittance of the transformer is a shunt at its bus. It "
-                        "stays when the transformer is switched off",
-                        record["key"],
-                    )
+                    y = complex(float(item.get("g") or 0.0), float(item.get("b") or 0.0)) * ratio**2
+                    self._to_earth(record, {}, (y, 0j), (y, 0j), square, square)
             self.said(
                 ", ".join(keys),
                 f"the three windings of the transformer {item.get('name')}, each to its star bus",
@@ -734,6 +725,8 @@ class _Reader:
     def shunts(self, charging: Iterable[Mapping[str, Any]]) -> list[Row]:
         out = []
         passed = {self._uuid(item) for item in charging}
+        # The fixed part of a switched shunt the case has as a device.
+        passed |= {self._uuid(item) for item in self.components if self._ours(item).get("stands_for")}
         for item in self.components:
             if _type_of(item) not in _SHUNTS or self._uuid(item) in passed:
                 continue
@@ -1448,16 +1441,16 @@ def read_sienna_file(path: Path) -> CaseDocument:
     held = data["data"]
     named = held.get("time_series_storage_file")
     # Only a file beside this one: the name in a file of someone else is not a path to follow.
-    beside = path.parent / Path(str(named)).name if named else path.with_name(f"{path.stem}_time_series_storage.h5")
+    beside = path.parent / Path(str(named)).name if named else None
     profiles: list[LoadProfile] = []
-    if beside.is_file():
+    if beside is not None and beside.is_file():
         owners = {
             reader._uuid(item): str(item.get("name"))
             for item in reader.components
             if _type_of(item) in _LOADS
         }
         profiles = _load_profiles(beside, owners, lambda text: reader.said("the system", text))
-    elif named:
+    elif beside is not None:
         reader.said("the system", f"its time series are left out, because {beside.name} is not beside the file")
     document = reader.read(profiles)
     if document.source is None:

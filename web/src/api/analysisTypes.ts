@@ -153,8 +153,11 @@ export interface AnalysisProblem {
   category?: string;
   detail: string;
   recovery?: unknown;
-  /** The dynamic models of the case the engine does not have, when that is the problem. */
-  unsupported?: { model: string; bus: string; id: string }[];
+  /**
+   * The dynamic models of the case the engine cannot simulate, when that is the problem. `why`
+   * is the sentence on a unit whose models the engine has, but not without another beside them.
+   */
+  unsupported?: { model: string; bus: string; id: string; why?: string }[];
 }
 
 export type AnalysisOutcome = Omit<Schemas['AnalysisOutcome'], 'document' | 'problem'> & {

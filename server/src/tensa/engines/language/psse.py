@@ -21,6 +21,7 @@ from tensa.engines.case_doc import CaseDocument, DeviceRecord, LineRecord, Trans
 from tensa.engines.file_numbers import numbered_for_files
 from tensa.engines.keys import named
 from tensa.engines.language import kinds, references
+from tensa.engines.roles import IN_A_UNIT
 
 #: How a saturation is switched off by the ANDES names of its params. In a record the same
 #: numbers are a saturation; there it is switched off with zeros.
@@ -404,11 +405,7 @@ def read_records(text: str, document: CaseDocument, key_for: Callable[[str, str]
     return found
 
 
-_IN_WORDS: Mapping[str, str] = {
-    "StaticGen": "generator", "SynGen": "machine", "Exciter": "exciter", "RenGen": "converter",
-    "RenExciter": "electrical control", "RenGovernor": "drive train",
-    "RenAerodynamics": "aerodynamic model", "RenPitch": "pitch control",
-}  # fmt: skip
+_IN_WORDS: Mapping[str, str] = {"StaticGen": "generator", **IN_A_UNIT}
 
 
 __all__ = ["ReadRecords", "WrittenRecords", "read_records", "split_records", "write_records"]

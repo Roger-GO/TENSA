@@ -1,7 +1,8 @@
 """Any case file TENSA takes, as the open case.
 
 A file is known by what is in it, and its extension only says where to look: an ``.xlsx`` can be
-TENSA's own workbook or one of ANDES, a ``.json`` a case of ANDES or a network of pandapower.
+TENSA's own workbook or one of ANDES, a ``.json`` a case of ANDES, a network of pandapower or a
+system of PowerSystems.
 Whatever it was, what comes out is the document every engine is handed its system from.
 
 ANDES's readers have every unit hold the voltage of its bus, whatever type the file gives the
@@ -23,14 +24,16 @@ from tensa.core.errors import CaseLoadError
 from tensa.engines.andes.read import ReadCase, read_with_andes
 from tensa.engines.angle_limits import branches_of
 from tensa.engines.case_doc import (
+    BusRecord,
     CaseDocument,
     GeneratorRecord,
     LineRecord,
+    TransformerRecord,
     ZipFractions,
     system_base,
     validate_case_document,
 )
-from tensa.engines.case_facts import CaseFactsError, read_case_facts
+from tensa.engines.case_facts import CaseFactsError, TransformerFact, read_case_facts
 from tensa.engines.doc_raw import on_system_base
 from tensa.engines.keys import branch_key, load_key, named
 from tensa.engines.language.held import HELD_MARK, book_of, follow_keys, from_dict, open_case
@@ -44,10 +47,14 @@ VERAGRID_SUFFIXES = (".veragrid", ".gridcal")
 _HEAD = 4096
 #: How a case document written as JSON begins, without the handles of an open case.
 _DOCUMENT_MARK = b'"tensa_case"'
+#: What every system of PowerSystems says at its head.
+_SYSTEM_MARK = b'"data_format_version"'
 #: What the formats write for a power limit there is none of, in MW or MVAr, and the size from
 #: which a number is one too.
 _FILLERS = frozenset({9999.0, 99999.0})
 _NO_LIMIT = 1e6
+#: How near two ratios are the same one, written with the digits of a file.
+_SAME_RATIO = 1e-9
 
 
 def _pandapower(path: Path) -> CaseDocument:
@@ -62,6 +69,12 @@ def _veragrid(path: Path) -> CaseDocument:
     return read_veragrid_file(path)
 
 
+def _sienna(path: Path) -> CaseDocument:
+    from tensa.engines.sienna.read import read_sienna_file
+
+    return read_sienna_file(path)
+
+
 def _head(path: Path) -> bytes:
     with path.open("rb") as file:
         return file.read(_HEAD)
@@ -74,7 +87,8 @@ def reader_of(path: Path) -> Callable[[Path], CaseDocument] | None:
     if suffix in VERAGRID_SUFFIXES:
         return _veragrid
     if suffix == ".json":
-        return _pandapower if b"pandapower" in _head(path) else None
+        head = _head(path)
+        return _sienna if _SYSTEM_MARK in head else _pandapower if b"pandapower" in head else None
     return None
 
 
@@ -90,8 +104,44 @@ def program_of(path: Path) -> str:
     if suffix == ".xlsx":
         return "TENSA" if is_tensa_workbook(path) else "ANDES"
     head = _head(path)
+    if _SYSTEM_MARK in head:
+        return "PowerSystems"
     ours = HELD_MARK.encode() in head or _DOCUMENT_MARK in head
     return "TENSA" if ours else "pandapower" if b"pandapower" in head else "ANDES"
+
+
+def _with_both_windings(
+    transformer: TransformerRecord,
+    fact: TransformerFact,
+    buses: dict[int, BusRecord],
+    base_mva: float,
+) -> TransformerRecord:
+    """``transformer`` with the ratio of its second winding, which ANDES's reader leaves out of
+    the tap for two of the three ways a RAW file gives it, and of the impedance for all."""
+    held = on_system_base(transformer, buses, base_mva)[1]
+    changed: dict[str, Any] = {}
+    if held and abs(fact.tap / held - 1.0) > _SAME_RATIO:
+        changed["tap"] = (1.0 if transformer.tap is None else transformer.tap) * fact.tap / held
+    if abs(fact.z_factor - 1.0) > _SAME_RATIO:
+        changed |= {
+            name: value * fact.z_factor
+            for name in ("r_pu", "x_pu")
+            if (value := getattr(transformer, name)) is not None
+        }
+    return transformer.model_copy(update=changed) if changed else transformer
+
+
+def _as_phase_shifter(line: LineRecord, shift_deg: float) -> TransformerRecord:
+    """The branch of a MATPOWER file with a ratio of 0 and a phase shift, which MATPOWER takes as
+    a transformer at its nominal ratio. ANDES's reader makes a line of it, without the shift."""
+    return TransformerRecord.model_validate(
+        {
+            **line.model_dump(by_alias=True),
+            "tap": 1.0,
+            "shift_deg": shift_deg,
+            "more": {name: v for name, v in line.more.items() if name not in ("Sn", "Vn1", "Vn2")},
+        }
+    )
 
 
 def _with_what_is_left_out(read: ReadCase, path: Path) -> ReadCase:
@@ -130,6 +180,13 @@ def _with_what_is_left_out(read: ReadCase, path: Path) -> ReadCase:
             changed["v_min_pu"], changed["v_max_pu"] = limits[bus.number]
         if changed:
             found[bus.key] = bus.model_copy(update=changed)
+    if path.suffix.lower() == ".raw":
+        for fact in facts.transformers:
+            branch = record_of(branch_key(fact.from_bus, fact.to_bus, fact.ckt))
+            if isinstance(branch, TransformerRecord):
+                told = _with_both_windings(branch, fact, buses, base)
+                if told is not branch:
+                    found[branch.key] = records[branch.key] = told
     for ends in facts.end_admittances:
         branch = record_of(branch_key(ends.from_bus, ends.to_bus, ends.ckt))
         if branch is None:
@@ -177,6 +234,12 @@ def _with_what_is_left_out(read: ReadCase, path: Path) -> ReadCase:
             }
         )
 
+    shifters = {
+        line.key: _as_phase_shifter(line, shift)
+        for branch, shift in facts.shifts_of_no_ratio.items()
+        if isinstance(line := record_of(branch_key(*branch)), LineRecord)
+    }
+
     def put_back(held: Sequence[Any]) -> list[Any]:
         return [found.get(record.key, record) for record in held]
 
@@ -189,8 +252,8 @@ def _with_what_is_left_out(read: ReadCase, path: Path) -> ReadCase:
     document = document.model_copy(
         update={
             "buses": put_back(document.buses),
-            "lines": put_back(document.lines),
-            "transformers": put_back(document.transformers),
+            "lines": [line for line in put_back(document.lines) if line.key not in shifters],
+            "transformers": [*put_back(document.transformers), *shifters.values()],
             "loads": put_back(document.loads),
         }
     )

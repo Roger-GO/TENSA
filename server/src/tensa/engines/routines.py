@@ -636,7 +636,10 @@ ROUTINES: tuple[Routine, ...] = (
                                   help="Above 1. 5, 7, 11 and 13 for a six-pulse converter."),
                             Cell("percent", "Percent of its fundamental current", unit="%",
                                   typical=20.0),
-                            Cell("angle_deg", "Angle", unit="deg", typical=0.0))),
+                            Cell("angle_deg", "Angle", unit="deg", typical=0.0,
+                                  help="From the angle of the load's own current times the order, "
+                                       "which is where a waveform of the same shape at every load "
+                                       "has it."))),
             *_SEQUENCE_OPTIONS,
         ),
         tables=(

@@ -17,6 +17,7 @@ from tensa.api.app import make_app
 from tensa.core.examples import _andes_cases_dir
 from tensa.engines.case_doc import validate_case_document
 from tensa.engines.export_formats import EXPORT_FORMATS
+from tensa.engines.registry import engine_unavailable_reason
 
 pytestmark = pytest.mark.integration
 
@@ -275,6 +276,25 @@ def test_what_is_refused(client: TestClient, session: str, workspace: Path) -> N
         assert not (workspace / "none.raw").exists()
     finally:
         client.delete(f"/api/sessions/{empty}")
+
+
+@pytest.mark.sienna
+@pytest.mark.skipif(engine_unavailable_reason("sienna") is not None, reason="Sienna is not installed")
+def test_a_system_of_powersystems_opens_again(
+    client: TestClient, session: str, expected: dict[int, float]
+) -> None:
+    """With models Sienna has no equations for in the case: the file keeps them all the same."""
+    answer = _export(client, session, "sienna", "for-sienna.json")
+    assert answer["files"] == ["for-sienna.json", "for-sienna_metadata.json"]
+    again = client.post("/api/sessions", json={}).json()["session_id"]
+    opened = client.post(f"/api/sessions/{again}/case", json={"primary_path": "for-sienna.json"})
+    assert opened.status_code == 200, opened.text
+    first, second = (client.get(f"/api/sessions/{one}/topology").json() for one in (session, again))
+    assert len(second["generators"]) == len(first["generators"])
+    assert len(second["controllers"]) == len(first["controllers"])
+    solved = client.post(f"/api/sessions/{again}/pflow", json={}).json()
+    _agree({int(bus): v for bus, v in solved["bus_voltages"].items()}, expected)
+    client.delete(f"/api/sessions/{again}")
 
 
 def test_overwrite_replaces_both_files(

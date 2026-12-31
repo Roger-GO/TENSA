@@ -1287,9 +1287,9 @@ async def test_every_reference_the_builder_takes_is_one_a_delete_follows() -> No
     pytest.importorskip("andes")
     import andes
 
+    from tensa.core.case_edits import is_beyond
     from tensa.core.edit_log import reference_params
     from tensa.core.wrapper import _PARAMS_BY_MODEL
-    from tensa.core.wrapper.beyond import is_beyond
 
     followed = reference_params(andes.System(no_output=True, default_config=True))
     expected = {"bus_idx": {"ACNode", "Bus"}, "gen_idx": {"StaticGen"}, "syn_idx": {"SynGen"}}
@@ -1322,9 +1322,9 @@ async def test_the_parameters_the_builder_lists_are_the_models_own() -> None:
     pytest.importorskip("andes")
     import andes
 
+    from tensa.core.case_edits import is_beyond
     from tensa.core.unit_data import UNIT_MODELS, UNIT_PARAMS
     from tensa.core.wrapper import _PARAMS_BY_MODEL
-    from tensa.core.wrapper.beyond import is_beyond
 
     ss = andes.System(no_output=True, default_config=True)
     # ``H`` is the inertia constant the forms of a machine ask for; ``add_element``

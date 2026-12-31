@@ -26,7 +26,6 @@ from tensa.core.errors import ElementValidationError
 from tensa.engines.andes.elements import HELD_BY_FIELD, Record, params_of
 from tensa.engines.case_doc import (
     BusRecord,
-    CaseDocument,
     GeneratorOp,
     GeneratorRecord,
     LineRecord,
@@ -312,16 +311,6 @@ def fields_of(record: Any) -> dict[str, Any]:
     return found
 
 
-def with_fields(snapshot: Any, document: CaseDocument) -> Any:
-    """``snapshot`` (a topology) with what ``document`` gives of each element of the network."""
-    lists = ("buses", "lines", "transformers", "generators", "loads", "shunts")
-    records = {record.key: record for name in lists for record in getattr(document, name)}
-    for name in lists:
-        for entry in getattr(snapshot, name):
-            entry.fields = fields_of(records.get(entry.key))
-    return snapshot
-
-
 # --- a request in the case's words -----------------------------------------------------------
 
 
@@ -524,5 +513,4 @@ __all__ = [
     "fields_of",
     "in_model_terms",
     "kind_called",
-    "with_fields",
 ]

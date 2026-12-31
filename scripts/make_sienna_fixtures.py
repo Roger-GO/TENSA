@@ -1,22 +1,18 @@
 """Write the reference fixtures the Sienna engine's Julia tests compare against.
 
 For each PSS/E case ANDES ships, the fixture holds what does not depend on an engine
-(the identity of the case file, from ``tensa.engines.identity``) and what the reference
-engine computes (ANDES's power flow: voltage magnitude and angle at every bus). The
+(the identity of the case file, from ``tensa.engines.identity``) and what ANDES
+computes (the voltage magnitude and angle of its power flow at every bus). The
 Julia tests in ``server/tests/julia`` load the same file with Sienna and must find the
 same elements and the same solution.
 
 The fixture also holds the voltage setpoint of every bus a generator regulates (the
 generator's own ``VS``, which ANDES keeps as ``v0`` of its PV and Slack models).
-PowerSystems.jl has no field for ``VS`` and takes the bus record's stored ``VM`` as the
-setpoint instead, so the Julia tests hand these values to the Sienna adapter to solve
-the same power flow ANDES does.
+The Julia tests hold the System of the case to it.
 
 The fixture also holds, for every transformer, the ratio and phase shift the file gives,
-and for every other branch its total line charging. PowerSystems.jl's reader departs
-from the file on these (it snaps a ratio to the tap grid, and it keeps half the charging
-of a branch between two voltage levels when it makes a transformer of it), so the Julia
-tests hand these values to the Sienna adapter as well.
+and for every other branch its total line charging. The Julia tests hold the
+System of the case to these as well.
 
     python scripts/make_sienna_fixtures.py [out_dir]
 

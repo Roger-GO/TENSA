@@ -18,44 +18,14 @@ import numpy
 import pytest
 
 from tensa.core.errors import NoCaseLoadedError, SiennaError
-from tensa.engines.keys import KeyBook, KeyEntry
 from tensa.engines.sienna.state import (
     NetworkMatrixKindError,
     NetworkMatrixTooLargeError,
     SiennaState,
 )
+from tests._sienna import StandInBridge, document_of, open_session
 
-
-def _topology() -> dict[str, Any]:
-    return {
-        "base_mva": 100.0,
-        "buses": [
-            {"number": 1, "type": "ref"},
-            {"number": 2, "type": "pv"},
-            {"number": 3, "type": "pq"},
-        ],
-        "branches": [
-            {"name": "1-2-i_1", "from": 1, "to": 2, "ckt": "1"},
-            {"name": "2-3-i_1", "from": 2, "to": 3, "ckt": "1"},
-            {"name": "1-3-i_1", "from": 1, "to": 3, "ckt": "1"},
-        ],
-        "generators": [],
-        "loads": [],
-        "shunts": [],
-        "dynamics": [],
-    }
-
-
-def _book() -> KeyBook:
-    book = KeyBook()
-    for number in (1, 2, 3):
-        book.assign(KeyEntry(f"bus:{number}", "bus", "Bus", number, "engine"))
-    for from_bus, to_bus in ((1, 2), (2, 3), (1, 3)):
-        name = f"{from_bus}-{to_bus}-i_1"
-        book.assign(
-            KeyEntry(f"branch:{from_bus}-{to_bus}-1", "line", "Line", name, "file")
-        )
-    return book
+_BRANCHES = [(1, 2), (2, 3), (1, 3)]
 
 
 def _ptdf_descriptor() -> dict[str, Any]:
@@ -117,19 +87,16 @@ _YBUS_IM = [
 ]
 
 
-class _FakeBridge:
+class _FakeBridge(StandInBridge):
     """Writes the recorded matrix and answers the recorded descriptor."""
 
     def __init__(self, kind: str = "ptdf") -> None:
-        self.started = True
-        self.calls: list[tuple[str, Path]] = []
+        super().__init__()
+        self.asked: list[tuple[str, Path]] = []
         self._kind = kind
 
-    def start(self) -> None:
-        return None
-
     def network_matrix(self, session: Any, kind: str, file: Path) -> dict[str, Any]:
-        self.calls.append((kind, file))
+        self.asked.append((kind, file))
         if self._kind == "raise":
             raise SiennaError(
                 "Singular value in factorization. Possibly there is an islanded bus"
@@ -173,15 +140,11 @@ class _FakeBridge:
         return descriptor
 
 
-def _state(tmp_path: Path, bridge: _FakeBridge) -> SiennaState:
-    state = SiennaState(
-        workspace=str(tmp_path), session_id="s1", owner_pid=None, bridge=bridge
-    )
-    state._session = object()
-    state._case_path = tmp_path / "case.raw"
-    state._topology_json = _topology()
-    state._key_book = _book()
-    return state
+def _state(
+    tmp_path: Path, bridge: _FakeBridge, branches: list[tuple[int, int]] | None = None
+) -> SiennaState:
+    case = document_of("ref pv pq", branches or _BRANCHES, [(1, {}), (2, {})])
+    return open_session(tmp_path, case, bridge)
 
 
 def test_ptdf_axes_and_values(tmp_path: Path) -> None:
@@ -268,7 +231,7 @@ def test_unknown_kind(tmp_path: Path) -> None:
         match=r"unknown network matrix kind: 'modf'; the kinds are ptdf, lodf, ybus, incidence",
     ):
         state.network_matrix("modf")
-    assert bridge.calls == []
+    assert bridge.asked == []
 
 
 def test_no_case(tmp_path: Path) -> None:
@@ -288,7 +251,7 @@ def test_too_large(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert "9" in str(excinfo.value)
     assert "4" in str(excinfo.value)
     # The cap refuses the answer, not the build; the file it wrote is removed.
-    assert not bridge.calls[0][1].exists()
+    assert not bridge.asked[0][1].exists()
 
 
 def test_too_large_dense_is_refused_before_the_file_is_read(
@@ -318,14 +281,14 @@ def test_too_many_ybus_nonzeros(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     bridge = _FakeBridge("ybus")
     with pytest.raises(NetworkMatrixTooLargeError, match="7"):
         _state(tmp_path, bridge).network_matrix("ybus")
-    assert not bridge.calls[0][1].exists()
+    assert not bridge.asked[0][1].exists()
 
 
 @pytest.mark.parametrize("kind", ["ptdf", "ybus"])
 def test_the_matrix_files_are_removed_once_read(tmp_path: Path, kind: str) -> None:
     bridge = _FakeBridge(kind)
     _state(tmp_path, bridge).network_matrix(kind)
-    file = bridge.calls[0][1]
+    file = bridge.asked[0][1]
     assert list(file.parent.glob(f"{file.name}*")) == []
 
 
@@ -347,15 +310,7 @@ def test_julia_error_passes_through(tmp_path: Path) -> None:
 
 
 def test_parallel_arc_keys(tmp_path: Path) -> None:
-    state = _state(tmp_path, _FakeBridge())
-    topology = _topology()
-    topology["branches"].append(
-        {"name": "1-2-i_2", "from": 1, "to": 2, "ckt": "2"}
-    )
-    state._topology_json = topology
-    state._key_book.assign(
-        KeyEntry("branch:1-2-2", "line", "Line", "1-2-i_2", "file")
-    )
+    state = _state(tmp_path, _FakeBridge(), [*_BRANCHES, (1, 2)])
     answer = state.network_matrix("ptdf")
     assert answer["rows"][0] == {
         "from": 1,
@@ -368,6 +323,6 @@ def test_file_in_scratch(tmp_path: Path) -> None:
     bridge = _FakeBridge()
     state = _state(tmp_path, bridge)
     state.network_matrix("ptdf")
-    assert bridge.calls == [
+    assert bridge.asked == [
         ("ptdf", tmp_path / ".sessions" / "s1" / "sienna" / "ptdf.bin")
     ]

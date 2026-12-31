@@ -7,7 +7,8 @@ from typing import Any
 from tensa.core.errors import ElementValidationError
 from tensa.engines.outage_series import OutageReader, dc_outages, outage_answer, read_outages
 from tensa.engines.routines import Answer
-from tensa.engines.sienna.outages import CUT_OFF, Outages, held_document
+from tensa.engines.sienna.operations import running_case
+from tensa.engines.sienna.outages import CUT_OFF, Outages
 
 
 def run(state: Any, options: dict[str, Any]) -> Answer:
@@ -17,7 +18,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         raise ElementValidationError(
             "enforce_q_limits needs method ac: a DC power flow has no reactive power"
         )
-    document = held_document(state)
+    document = running_case(state)
     outages = read_outages(document, options["outages"])
     network = Outages(
         state,

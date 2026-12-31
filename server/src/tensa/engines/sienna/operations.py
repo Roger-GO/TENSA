@@ -8,10 +8,12 @@ from typing import Any
 from tensa.core.errors import ElementValidationError, SiennaError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.costs import convex_polynomial, convex_segments
+from tensa.engines.language.running import as_it_runs
 
-# How PowerSimulations ends when no operation keeps the limits: it can say so while it
-# builds the model, when the solver takes it up, or after the solve.
-_NO_SOLUTION = ("did not build", "did not solve", "failed to initialize")
+# How PowerSimulations ends when no operation keeps the limits: after the solve, or while it
+# builds a model that starts from the solution of another. A build that fails for any other
+# reason says nothing of the limits.
+_NO_SOLUTION = ("did not solve", "failed to initialize")
 
 _FIELDS = {
     "ramp_up_mw_per_min": "ramp rate up",
@@ -21,10 +23,9 @@ _FIELDS = {
 }
 
 
-def case_document(state: Any) -> CaseDocument:
-    """The loaded case with its operations data, by the state's own builder."""
-    held: CaseDocument = state.case_document()
-    return held
+def running_case(state: Any) -> CaseDocument:
+    """The case the state holds, its edits applied, with what stands on a dead bus off."""
+    return as_it_runs(state.case_document())
 
 
 def named(keys: list[str]) -> str:
@@ -54,14 +55,15 @@ def check_case(document: CaseDocument, network_model: str, *, commits: bool) -> 
             "this study needs a cost curve and both active-power limits of every generator in "
             f"service; missing on {named(missing)}"
         )
-    if network_model != "copper_plate":
+    if network_model == "ptdf":
         shifters = [
             branch.key for branch in document.transformers if branch.in_service and branch.shift_deg
         ]
         if shifters:
             raise ElementValidationError(
-                "PowerSimulations' network model has no phase-shifting transformer, which the "
-                f"case has in service: {named(shifters)}"
+                "PowerSimulations' ptdf network model has no angle of a phase-shifting transformer, "
+                f"which the case has in service: {named(shifters)}. Its "
+                + ("dc model has it" if commits else "dc and ac models have it")
             )
     if not commits:
         return []
@@ -115,4 +117,4 @@ def attempt[T](solve: Callable[[], T]) -> tuple[T | None, str]:
         return None, text.partition(":")[0]
 
 
-__all__ = ["attempt", "case_document", "check_case", "every_unit", "named", "pieces_note", "said"]
+__all__ = ["attempt", "check_case", "every_unit", "named", "pieces_note", "running_case", "said"]

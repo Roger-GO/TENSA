@@ -45,6 +45,12 @@ power flow. Every name the single-file module defined is importable from here.
 
 from __future__ import annotations
 
+from tensa.core.case_edits import DELETE_DEPENDENTS_CAP, EDIT_LOG_MAX
+from tensa.core.case_edits import GENROU_REACTANCE_CHAINS as _GENROU_REACTANCE_CHAINS
+from tensa.core.case_edits import GENROU_REACTANCE_NAMES as _GENROU_REACTANCE_NAMES
+from tensa.core.case_edits import edit_number as _edit_number
+from tensa.core.case_edits import validate_genrou_reactance_edit as _validate_genrou_reactance_edit
+from tensa.core.case_edits import validate_genrou_reactances as _validate_genrou_reactances
 from tensa.core.wrapper.base import _PATH_PATTERN, _sanitize_message
 from tensa.core.wrapper.bundle import BundleMixin
 from tensa.core.wrapper.connectivity import ConnectivityMixin
@@ -56,17 +62,7 @@ from tensa.core.wrapper.eig import (
     _compute_frequency_hz,
     _eig_state_names,
 )
-from tensa.core.wrapper.elements import (
-    _GENROU_REACTANCE_CHAINS,
-    _GENROU_REACTANCE_NAMES,
-    DELETE_DEPENDENTS_CAP,
-    EDIT_LOG_MAX,
-    _edit_number,
-    _missing_mandatory,
-    _text_or_none,
-    _validate_genrou_reactance_edit,
-    _validate_genrou_reactances,
-)
+from tensa.core.wrapper.elements import _missing_mandatory, _text_or_none
 from tensa.core.wrapper.load_model import LoadModelMixin
 from tensa.core.wrapper.params import (
     _ALTERABLE_SERVICES,

@@ -9,10 +9,10 @@ from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import Answer
 from tensa.engines.sienna.operations import (
     attempt,
-    case_document,
     check_case,
     every_unit,
     pieces_note,
+    running_case,
     said,
 )
 
@@ -46,7 +46,7 @@ def _request(options: dict[str, Any]) -> tuple[list[float], int, int, str]:
 def run(state: Any, options: dict[str, Any]) -> Answer:
     """Commit the case's units over the requested load profile."""
     profile, horizon_h, resolution_min, network_model = _request(options)
-    document = case_document(state)
+    document = running_case(state)
     pieces = int(options["cost_pieces"])
     notes = check_case(document, network_model, commits=True) + pieces_note(document, pieces)
     result, why_not = attempt(
@@ -94,7 +94,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             lines[record.key] = power
 
     unserved_mwh = sum(
-        max(load - sum(line[step] for line in lines.values()), 0.0) * step_h
+        max(load + result.total_shunt_mw - sum(line[step] for line in lines.values()), 0.0) * step_h
         for step, load in enumerate(result.total_load_mw)
     )
     if unserved_mwh < 1e-6 * step_h * max(1.0, *result.total_load_mw):

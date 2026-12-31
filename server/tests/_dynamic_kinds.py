@@ -81,10 +81,10 @@ def _record(bus: int, kind: str, ident: str = "1") -> str:
     return f"{bus} '{kind}' {ident} {' '.join(value for _name, value in constants(kind))} /\n"
 
 
-def network(kind: str) -> CaseDocument:
-    """The case ``kind`` is tried in."""
+def network(kind: str, models: tuple[str, ...] | None = None) -> CaseDocument:
+    """The case ``kind`` is tried in, or one with ``models`` and no others on the unit."""
     group = kinds()[kind]["group"]
-    on_unit = models_with(kind)
+    on_unit = models_with(kind) if models is None else models
     # A static compensator gives no active power, and an induction motor of the unit's own
     # record takes it.
     power = 0.0 if "CSVGN1" in on_unit else -60.0 if kind in ("CIMTR2", "CIMTR4") else 80.0

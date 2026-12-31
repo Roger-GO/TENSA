@@ -27,17 +27,29 @@ from tensa.core.errors import (
     SiennaError,
     UnsupportedModelsError,
 )
-from tensa.engines.case_doc import CaseDocument, GeneratorRecord, validate_case_document
+from tensa.engines.case_doc import (
+    CaseDocument,
+    DeviceRecord,
+    GeneratorRecord,
+    validate_case_document,
+)
 from tensa.engines.doc_matpower import write_matpower_document
 from tensa.engines.doc_raw import write_raw_document
+from tensa.engines.language import kinds
+from tensa.engines.language.held import open_case
+from tensa.engines.language.plain import SWITCHED_SHUNTS
 from tensa.engines.language.psse import write_records
+from tensa.engines.open_file import read_case_file
 from tensa.engines.sienna.bridge import JuliaBridge
 from tensa.engines.sienna.case_builder import write_sienna_file
+from tensa.engines.sienna.dyr_models import DYR_MODELS, lacking_devices
 from tensa.engines.sienna.environment import sienna_unavailable_reason
 from tensa.engines.sienna.read import read_sienna_file
+from tensa.engines.sienna.runtime import _handle_load_document
 from tensa.engines.sienna.state import SiennaState
 from tests._exchange import andes_case
 from tests._sienna_documents import awkward_document, case_with_files
+from tests._whole import whole_system
 
 _REASON = sienna_unavailable_reason()
 pytestmark = [
@@ -339,6 +351,17 @@ def test_the_file_reads_back_as_the_document(name: str, document_of: Any, bridge
     assert [d for d in _differences(first, second) if not d[0].startswith(".notes")] == []
 
 
+@pytest.mark.parametrize("seed", range(5))
+def test_a_whole_system_written_opens_again(seed: int, bridge: JuliaBridge, tmp_path: Path) -> None:
+    document = open_case(whole_system(seed)).document
+    path = tmp_path / "out.json"
+    write_sienna_file(document, path, bridge=bridge)
+    first = document.model_dump(mode="json", by_alias=True)
+    second = read_case_file(path).held.document.model_dump(mode="json", by_alias=True)
+    differ = [d for d in _differences(first, second) if not d[0].startswith((".notes", ".source"))]
+    assert differ == []
+
+
 @pytest.mark.parametrize("name", ["awkward", "kundur"])
 def test_a_file_without_what_tensa_kept_is_the_same_network(
     name: str, document_of: Any, session: Any, bridge: JuliaBridge, tmp_path: Path
@@ -459,6 +482,27 @@ def test_models_sienna_has_not_are_refused_or_left_out(document_of: Any, session
     assert "gen:1-1/machine" in keys and "gen:3-1/exciter" not in keys
 
 
+def test_the_models_refused_before_julia_starts_are_those_the_builder_refuses(
+    document_of: Any, session: Any
+) -> None:
+    """Every kind of the language Sienna has no equations for, each as a device of one case."""
+    document = document_of("kundur")
+    records = {"Bus", "Line", "PQ", "PV", "Shunt", "Slack"}
+    others = [kind for kind in kinds() if kind not in DYR_MODELS | records and kind != "TGOV1N"]
+    document.devices += [
+        DeviceRecord(
+            key=f"other:{kind}", kind=kind, refs={"bus": "bus:1"} if kind in SWITCHED_SHUNTS else {}
+        )
+        for kind in others
+    ]
+    with pytest.raises(UnsupportedModelsError) as refused:
+        session().load_document(document)
+    ours = [row["model"] for row in lacking_devices(document)]
+    assert sorted(row["model"] for row in refused.value.models) == sorted(ours)
+    assert "ESST3A" in ours and "IEEET1" in ours
+    assert not {*SWITCHED_SHUNTS, "BusFreq"} & set(ours)
+
+
 def test_what_no_system_can_be_made_of_is_refused(document_of: Any, session: Any) -> None:
     state = session()
     document = document_of("awkward")
@@ -504,6 +548,34 @@ def test_the_handler_takes_the_document_as_data(document_of: Any, session: Any) 
     assert _HANDLERS["case_document"](state, {}) == data
     with pytest.raises(CaseLoadError):
         _HANDLERS["load_document"](state, {"document": {**data, "buses": "none"}})
+
+
+def test_a_load_says_what_differs_of_the_network_and_of_the_dynamics(
+    document_of: Any, session: Any
+) -> None:
+    """Two lists, since the notes on the dynamic models belong to the runs that use them only."""
+    document = document_of("ieee39")
+    machine = next(device for device in document.devices if device.kind == "GENROU")
+    exciter = {"key": f"{machine.key}/other", "kind": "ESST3A", "refs": {"syn": machine.key}, "params": {}}
+    shunt = {
+        "key": "shuntsw:1", "kind": "ShuntSw", "refs": {"bus": "bus:4"},
+        "params": {"g": 0.0, "b": 0.25, "gs": [0.0], "bs": [0.1], "ns": [2], "vref": 1.0, "dv": 0.05},
+    }  # fmt: skip
+    data = document.model_dump(mode="json", by_alias=True)
+    plain = _handle_load_document(session(), {"document": data, "on_unsupported": "drop"})
+    data["devices"] += [exciter, shunt]
+    state = session()
+    answer = _handle_load_document(state, {"document": data, "on_unsupported": "drop"})
+    more = [note for note in answer["notes"] if note not in plain["notes"]]
+    assert len(more) == 1
+    assert "shuntsw:1" in more[0] and "fixed" in more[0] and "voltages can differ" in more[0]
+    dynamic = [note for note in answer["dynamics_notes"] if note not in plain["dynamics_notes"]]
+    assert len(dynamic) == 1 and "ESST3A" in dynamic[0]
+    # The next load says its own only.
+    data = document.model_dump(mode="json", by_alias=True)
+    again = _handle_load_document(state, {"document": data, "on_unsupported": "drop"})
+    assert again["notes"] == plain["notes"]
+    assert again["dynamics_notes"] == plain["dynamics_notes"]
 
 
 def test_a_file_goes_where_it_can(document_of: Any, bridge: JuliaBridge, tmp_path: Path) -> None:

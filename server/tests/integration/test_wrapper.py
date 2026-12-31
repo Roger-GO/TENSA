@@ -644,7 +644,7 @@ def test_build_genrou_partial_textbook_set_rejected_actionably() -> None:
     msg = str(ei.value)
     assert "GENROU reactances must satisfy xd > xd1 > xd2 > xl" in msg
     assert "got xd1=0.0608 <= xd2=0.3" in msg
-    assert "xd2 is the ANDES default because you did not set it" in msg
+    assert "xd2 is the usual value because you did not set it" in msg
     # Nothing was added — the System has no GENROU device.
     assert w._ss.GENROU.n == 0
 

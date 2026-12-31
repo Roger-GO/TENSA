@@ -27,12 +27,12 @@ export function whyItEnded(outcome: AnalysisOutcome): string | null {
 
 /** Why an engine has no answer. */
 export function reasonOf(outcome: AnalysisOutcome, analysis: AnalysisReadiness | null): string {
-  const models = unsupportedModels(outcome.problem);
+  const engine = engineLabel(outcome.engine);
+  const models = unsupportedModels(outcome.problem, engine);
   if (models !== null) {
-    const engine = engineLabel(outcome.engine);
-    return `${engine} does not have these dynamic models of the case: ${models}. Tick "Leave out models ${engine} lacks" in the ${engine} options of the Analysis tab to run without them, or run the analysis on another engine.`;
+    return `${models}. Tick "Leave out models ${engine} lacks" in the ${engine} options of the Analysis tab to run without them, or run the analysis on another engine.`;
   }
   return outcome.problem === null
-    ? `${engineLabel(outcome.engine)} did not return a result.`
+    ? `${engine} did not return a result.`
     : inFormWords(outcome.problem.detail, analysis);
 }

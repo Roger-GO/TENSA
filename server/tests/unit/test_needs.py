@@ -133,11 +133,11 @@ def test_crossed_reactive_limits_are_shown_with_what_they_are() -> None:
     assert [(place.field, place.now) for place in found.places] == [("q_min_mvar", 50.0), ("q_max_mvar", -10.0)]
 
 
-def test_a_phase_shifter_stops_the_unit_commitment_of_sienna_while_it_is_in_service() -> None:
+def test_a_phase_shifter_in_service_stops_the_ptdf_model_of_sienna() -> None:
     shifted = with_values(whole_case(), {"branch:3-4-1": {"shift_deg": 30.0}})
     found = _needs(shifted, "uc")["phase-shifter"]
     assert found.engines == ("sienna",) and found.values == 0
-    assert "branch:3-4-1" in found.detail and "copper_plate" in found.when
+    assert "branch:3-4-1" in found.detail and "ptdf" in found.when
     out = with_values(shifted, {"branch:3-4-1": {"in_service": False}})
     assert "phase-shifter" not in _needs(out, "uc")
 
@@ -210,11 +210,10 @@ def test_the_sheet_of_the_analyses_has_the_columns_to_fill_in() -> None:
     assert said[("Generator costs", "Upper active limit (MW)")] == {"gen:1-1", "gen:2-1"}
 
 
-def test_a_case_whose_engine_keeps_its_own_edits_is_told_apart() -> None:
-    """The needs are the same there; only the fill is refused, and the listing says so first."""
+def test_a_case_can_be_filled_in_and_read_alike_in_every_session() -> None:
     here, there = (listing_of(bare_case(), engine, "opf") for engine in ("andes", "sienna"))
-    assert here.can_fill and here.can_fill_reason is None
-    assert not there.can_fill and "Sienna" in (there.can_fill_reason or "")
+    for listing in (here, there):
+        assert listing.can_fill and listing.can_fill_reason is None
     assert there.analyses == here.analyses
     # An analysis alone comes with its places, and the whole list with their number.
     assert here.analyses[0].missing[0].places

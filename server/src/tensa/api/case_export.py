@@ -73,7 +73,7 @@ async def export_case(
     scratch.mkdir(parents=True)
     try:
         write_owner_marker(session_root)
-        made, notes = await _write(manager, session_id, fmt, exchange, scratch)
+        made, notes = await _write(manager, session_id, fmt, exchange, scratch, targets[0].name)
         put_in_place(list(zip(made, targets, strict=False)))
         if fmt.format in ("tensa", "xlsx", "andes-json", "psse"):
             carry_layout_sidecar(source, targets[0], renumbered=fmt.format == "psse")
@@ -88,8 +88,12 @@ async def _write(
     fmt: ExportFormat,
     exchange: dict[str, Any],
     scratch: Path,
+    name: str,
 ) -> tuple[list[Path], list[str]]:
-    """Make the files in ``scratch`` and answer them with what they leave out."""
+    """Make the files in ``scratch`` and answer them with what they leave out.
+
+    ``name`` is what the first of them will be called, for a format whose files name each other.
+    """
     document = validate_case_document(exchange["document"])
     if fmt.format == "tensa":
         from tensa.engines.language.saved import save_workbook
@@ -126,6 +130,17 @@ async def _write(
     path = scratch / f"export{fmt.extensions[0]}"
     side = await manager.side_session(session_id, engine)
     async with side.lock:
+        if engine == "sienna":
+            # From the document alone: nothing has to be simulated, so no model is refused.
+            path = scratch / name
+            answer = await manager.invoke(
+                side.session_id,
+                "export_case",
+                {"path": str(path), "document": exchange["document"]},
+                timeout=EXPORT_TIMEOUT,
+            )
+            parts = [path.with_name(path.name[: -len(".json")] + end) for end in fmt.extensions]
+            return [file for file in parts if file.exists()], [str(note) for note in answer["notes"]]
         notes = await load_side_case(manager, engine, _AsRead(), exchange, side)
         if engine == "andes":
             arguments = {"format": fmt.extensions[0].removeprefix("."), "filename": str(path)}

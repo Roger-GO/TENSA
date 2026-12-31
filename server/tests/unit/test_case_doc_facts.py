@@ -11,10 +11,6 @@ import pytest
 from tensa.core.wrapper import Wrapper
 from tensa.engines.andes.case_doc import build_case_document
 from tensa.engines.case_facts import SourceImpedanceFact, read_psse_raw_facts
-from tensa.engines.identity import read_identity
-from tensa.engines.keys import KeyBook
-from tensa.engines.sienna.case_doc import build_case_document as build_sienna_document
-from tensa.engines.sienna.keys import assign_sienna_keys
 
 
 def _andes_case(name: str) -> Path:
@@ -178,42 +174,3 @@ def _raw_at_revision(revision: int) -> str:
 def test_source_impedances_in_hand_written_raw_revisions(revision: int) -> None:
     facts = read_psse_raw_facts(_raw_at_revision(revision))
     assert facts.source_impedances == (SourceImpedanceFact(1, "G1", 0.012, 0.34),)
-
-
-def test_sienna_builder_uses_raw_impedances_and_notes_machine_reactance() -> None:
-    topology = {
-        "base_mva": 100.0,
-        "freq_hz": 60.0,
-        "buses": [{"number": 1, "vn_kv": 230.0, "v_pu": 1.0, "angle_rad": 0.0}],
-        "branches": [],
-        "generators": [
-            {
-                "name": "gen-1",
-                "kind": "Slack",
-                "bus": 1,
-                "id": "G1",
-                "p_mw": 10.0,
-                "available": True,
-            }
-        ],
-        "loads": [],
-        "shunts": [],
-        "dynamics": [{"model": "GENROU", "generator": "gen-1", "bus": 1}],
-    }
-    case_path = _andes_case("ieee14/ieee14.raw")
-    identity = read_identity(case_path)
-    book = assign_sienna_keys(topology, identity, KeyBook())
-    document = build_sienna_document(
-        topology,
-        {},
-        {"source_impedances": [[1, "G1", 0.012, 0.34]]},
-        identity,
-        book,
-        case_path,
-        None,
-    )
-    generator = document.generators[0]
-    assert generator.r_source_pu == 0.012
-    assert generator.x_source_pu == 0.34
-    assert generator.x_subtransient_pu is None
-    assert any("subtransient reactances" in note for note in document.notes)

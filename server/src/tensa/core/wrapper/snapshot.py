@@ -2,29 +2,21 @@
 
 from __future__ import annotations
 
-import contextlib
-import hashlib
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
-from datetime import UTC, datetime
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from tensa.core.case_events import event_from_spec
-from tensa.core.disturbance import AlterSpec, DisturbanceSpec, FaultSpec, ToggleSpec
-from tensa.core.errors import NoCaseLoadedError, SetupFailedError
-from tensa.core.snapshot import SnapshotEngineMismatchError
+from tensa.core.case_snapshots import CaseSnapshots
+from tensa.core.case_snapshots import SnapshotRecord as _SnapshotRecord
 from tensa.core.wrapper.base import _sanitize_message
 from tensa.core.wrapper.case import CaseMixin
 from tensa.core.wrapper.pflow import solve_pflow
 
-if TYPE_CHECKING:
-    from tensa.core.snapshot import SnapshotMetadata
-    from tensa.engines.language.held import HeldCase
+__all__ = ["SnapshotMixin", "_SnapshotRecord"]
 
 
-class SnapshotMixin(CaseMixin):
+class SnapshotMixin(CaseMixin, CaseSnapshots):
     """Save, restore, list and delete snapshots of a session."""
 
     def save_snapshot(
@@ -58,63 +50,7 @@ class SnapshotMixin(CaseMixin):
         layer). ``force=True`` overwrites silently, and drops the dill blob
         of the snapshot it replaces when ``include_dill`` is false.
         """
-        from tensa import __version__ as tensa_version
-        from tensa.core.snapshot import (
-            SnapshotCollisionError,
-            SnapshotMetadata,
-            snapshot_dir,
-            snapshot_paths,
-            validate_snapshot_name,
-            write_snapshot_files,
-        )
-        from tensa.engines.language.held import as_dict
-
         ss = self._require_loaded()
-        if self._workspace is None:
-            raise NoCaseLoadedError(
-                "snapshot save requires a workspace; the substrate "
-                "was launched without one"
-            )
-        validated = validate_snapshot_name(name)
-        snapshot_layout = self._layout_for_snapshot(layout)
-
-        case_filename = (
-            self._case_path.name if self._case_path is not None else None
-        )
-        # Ensure the directory exists before the snapshot files are written.
-        snapshot_dir(self._workspace, case_filename)
-        dill_path, json_path = snapshot_paths(
-            self._workspace, case_filename, validated
-        )
-        if not force and (dill_path.exists() or json_path.exists()):
-            raise SnapshotCollisionError(
-                f"snapshot {validated!r} already exists; pass force=true "
-                "to overwrite or pick a different name"
-            )
-
-        # Compute case sha256 for the metadata's integrity audit.
-        case_sha256: str | None = None
-        if self._case_path is not None and self._case_path.exists():
-            try:
-                case_sha256 = hashlib.sha256(
-                    self._case_path.read_bytes()
-                ).hexdigest()
-            except OSError:
-                # Best-effort — a missing-but-was-loaded case can still be
-                # snapshotted from the in-memory System; the integrity
-                # audit just won't have a hash to compare against.
-                case_sha256 = None
-
-        # Capture state flags BEFORE any save runs so we record the System's
-        # current truth, not whatever side effect the save touches.
-        has_pflow = bool(getattr(ss.PFlow, "converged", False))
-        tds = getattr(ss, "TDS", None)
-        has_tds = bool(getattr(tds, "initialized", False))
-
-        import andes
-
-        andes_version = str(getattr(andes, "__version__", "unknown"))
-
         dill_writer: Callable[[str], None] | None = None
         if include_dill:
             # ANDES's save_ss is dill-based; lazy-import keeps the wrapper's
@@ -125,177 +61,15 @@ class SnapshotMixin(CaseMixin):
                 save_ss(path, ss)
 
             dill_writer = _save_dill
-
-        try:
-            saved_at = datetime.now(UTC).isoformat()
-            metadata = SnapshotMetadata(
-                andes_version=andes_version,
-                tensa_version=str(tensa_version),
-                engine="andes",
-                case_filename=case_filename,
-                case_sha256=case_sha256,
-                disturbance_log=[
-                    spec.model_dump() for spec in self._disturbance_log
-                ],
-                saved_at=saved_at,
-                has_pflow=has_pflow,
-                has_tds=has_tds,
-                layout=snapshot_layout,
-                case=as_dict(self.held),
-            )
-
-            dill_bytes, json_bytes = write_snapshot_files(
-                dill_path=dill_path,
-                json_path=json_path,
-                dill_writer=dill_writer,
-                metadata=metadata,
-            )
-        except SnapshotCollisionError:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            # Best-effort cleanup so a half-written snapshot doesn't get
-            # surfaced by the listing endpoint.
-            for p in (dill_path, json_path):
-                with contextlib.suppress(OSError):
-                    if p.exists():
-                        p.unlink()
-            raise SetupFailedError(
-                f"snapshot save failed: {_sanitize_message(str(exc))}"
-            ) from exc
-
-        return {
-            "name": validated,
-            "metadata": metadata.summary(),
-            "dill_bytes": dill_bytes,
-            "metadata_bytes": json_bytes,
-        }
-
-    def _layout_for_snapshot(self, layout: dict[str, Any] | None) -> dict[str, Any] | None:
-        """The layout a snapshot being saved should hold, as a plain dict.
-
-        ``layout`` is what the caller says the diagram shows; it is validated
-        and held to the layout's cap here as well as by the route, since the
-        worker takes requests from more than one caller. Without it, the
-        layout saved beside the case file is used, and a session with neither
-        saves none.
-        """
-        from tensa.core.layout import (
-            LayoutError,
-            check_layout_size,
-            parse_layout,
-            read_layout_sidecar,
-        )
-        from tensa.core.snapshot import SnapshotMetadataError
-
-        if layout is not None:
-            try:
-                sent = parse_layout(layout)
-                check_layout_size(sent)
-            except LayoutError as exc:
-                raise SnapshotMetadataError(f"the snapshot's layout is not valid: {exc}") from exc
-            return sent.model_dump()
-        if self._case_path is None:
-            return None
-        stored = read_layout_sidecar(self._case_path)
-        return stored.model_dump() if stored is not None else None
-
-    def _restore_snapshot_layout(self, metadata: SnapshotMetadata) -> dict[str, Any] | None:
-        """Put a restored snapshot's layout back beside the case file.
-
-        Returns the layout (validated, in the current schema version) for the
-        reply, so a client can redraw from it, or ``None`` when the snapshot
-        holds none or holds one that no longer validates or is over the
-        layout's cap. A session with no case file has nowhere to keep it, so
-        it only goes in the reply. A layout that cannot be written is logged:
-        the restore itself worked.
-        """
-        from tensa.core.layout import (
-            LayoutError,
-            check_layout_size,
-            parse_layout,
-            write_layout_sidecar,
-        )
-
-        if metadata.layout is None:
-            return None
-        log = logging.getLogger("tensa.wrapper.snapshot")
-        try:
-            layout = parse_layout(metadata.layout)
-            check_layout_size(layout)
-        except LayoutError as exc:
-            log.warning("snapshot layout ignored: %s", exc)
-            return None
-        if self._case_path is not None:
-            try:
-                write_layout_sidecar(self._case_path, layout)
-            except (OSError, LayoutError) as exc:
-                log.warning(
-                    "could not put the snapshot's layout back beside %s: %s",
-                    self._case_path.name,
-                    _sanitize_message(str(exc)),
-                )
-        return layout.model_dump()
-
-    def _read_snapshot_record(self, name: str) -> _SnapshotRecord:
-        """Read a snapshot's sidecar JSON without touching the System.
-
-        Validates the name, locates the files under the loaded case's snapshot
-        directory, bounds the disturbance log and rebuilds its specs through the
-        discriminated union so ``add_disturbance`` accepts them. Raises
-        :class:`SnapshotNotFoundError` / :class:`SnapshotMetadataError` as
-        :meth:`restore_snapshot` documents.
-        """
-        from tensa.core.snapshot import (
-            DISTURBANCE_LOG_CAP,
-            SnapshotMetadataError,
-            read_snapshot_metadata,
-            snapshot_paths,
-            validate_existing_snapshot_name,
-        )
-
-        if self._workspace is None:
-            raise NoCaseLoadedError(
-                "snapshot restore requires a workspace; the substrate "
-                "was launched without one"
-            )
-        validated = validate_existing_snapshot_name(name)
-        if self._ss is None and self._case_path is None:
-            raise NoCaseLoadedError(
-                "snapshot restore requires a loaded case to scope the "
-                "snapshot directory; load a case first"
-            )
-
-        case_filename = (
-            self._case_path.name if self._case_path is not None else None
-        )
-        dill_path, json_path = snapshot_paths(
-            self._workspace, case_filename, validated
-        )
-        metadata = read_snapshot_metadata(json_path)
-        if len(metadata.disturbance_log) > DISTURBANCE_LOG_CAP:
-            raise SnapshotMetadataError(
-                f"snapshot {validated!r} has "
-                f"{len(metadata.disturbance_log)} disturbances; cap is "
-                f"{DISTURBANCE_LOG_CAP}"
-            )
-
-        def _spec_from_dict(d: dict[str, Any]) -> DisturbanceSpec:
-            kind = d.get("kind")
-            if kind == "fault":
-                return FaultSpec(**d)
-            if kind == "toggle":
-                return ToggleSpec(**d)
-            if kind == "alter":
-                return AlterSpec(**d)
-            raise SnapshotMetadataError(
-                f"snapshot disturbance has unknown kind: {kind!r}"
-            )
-
-        return _SnapshotRecord(
-            name=validated,
-            dill_path=dill_path,
-            metadata=metadata,
-            specs=[_spec_from_dict(raw) for raw in metadata.disturbance_log],
+        tds = getattr(ss, "TDS", None)
+        return self._write_snapshot(
+            name,
+            force=force,
+            layout=layout,
+            log=[spec.model_dump() for spec in self._disturbance_log],
+            has_pflow=bool(getattr(ss.PFlow, "converged", False)),
+            has_tds=bool(getattr(tds, "initialized", False)),
+            dill_writer=dill_writer,
         )
 
     def restore_snapshot(
@@ -334,19 +108,10 @@ class SnapshotMixin(CaseMixin):
         # Read, bounded and parsed up front so a malformed log is refused
         # before the live System is touched.
         record = self._read_snapshot_record(name)
-        if record.metadata.engine != "andes":
-            # The case document (GET /sessions/{id}/case/neutral) cannot open
-            # a case yet (decision 41), so the recovery is the case file.
-            raise SnapshotEngineMismatchError(
-                f"snapshot {record.name!r} was saved by the "
-                f"{record.metadata.engine} engine; this session runs andes. "
-                f"Open the case file in a session of the "
-                f"{record.metadata.engine} engine to restore it there."
-            )
         validated = record.name
         dill_path = record.dill_path
         metadata = record.metadata
-        specs = record.specs
+        specs = record.disturbances
 
         import andes
 
@@ -467,84 +232,3 @@ class SnapshotMixin(CaseMixin):
             "metadata": metadata.summary(),
             "layout": self._restore_snapshot_layout(metadata),
         }
-
-    def _open_snapshot_case(self, case: dict[str, Any]) -> HeldCase:
-        """Make the case a snapshot holds the open one, with no edits to take back.
-
-        Where it is the open case as it stands, the session keeps its edits. The file is as it
-        was, so the next reload reads it again.
-        """
-        from tensa.engines.language.held import from_dict
-
-        held = from_dict(case)
-        if self._held is not None and held.document == self._held.document:
-            return self._held
-        self._base = self._held = held
-        self._held_before.clear()
-        self._edit_log = []
-        self._redo_log = []
-        self._read_from = None
-        return held
-
-    def list_snapshots(self) -> list[dict[str, Any]]:
-        """Return the listing of snapshots for the current case.
-
-        Empty list (NOT an error) when no snapshots have been saved
-        against this case yet, when no case has been loaded, or when
-        the substrate has no workspace configured. The route layer
-        ships an empty array in those cases so the UI's "Load
-        snapshot…" menu can render its empty state without a
-        round-trip dance.
-        """
-        from tensa.core.snapshot import list_snapshots_on_disk
-
-        if self._workspace is None:
-            return []
-        case_filename = (
-            self._case_path.name if self._case_path is not None else None
-        )
-        # When no case is loaded AND no blank session has been built,
-        # there's nothing meaningful to list — return empty.
-        if self._ss is None and self._case_path is None:
-            return []
-        entries = list_snapshots_on_disk(self._workspace, case_filename)
-        return [
-            {
-                "name": e.name,
-                "saved_at": e.saved_at,
-                "has_pflow": e.has_pflow,
-                "has_tds": e.has_tds,
-                "has_dill": e.has_dill,
-                "andes_version": e.andes_version,
-                "engine": e.engine,
-                "disturbance_count": e.disturbance_count,
-            }
-            for e in entries
-        ]
-
-    def delete_snapshot(self, name: str) -> None:
-        """Delete a snapshot by name. No-op-safe — re-deleting a
-        previously-deleted snapshot raises :class:`SnapshotNotFoundError`.
-        """
-        from tensa.core.snapshot import delete_snapshot_files
-
-        if self._workspace is None:
-            raise NoCaseLoadedError(
-                "snapshot delete requires a workspace; the substrate "
-                "was launched without one"
-            )
-        case_filename = (
-            self._case_path.name if self._case_path is not None else None
-        )
-        delete_snapshot_files(self._workspace, case_filename, name)
-
-
-@dataclass(frozen=True)
-class _SnapshotRecord:
-    """A snapshot's sidecar read and validated: the disturbance specs are parsed
-    and the log is within its cap, so nothing here can fail later."""
-
-    name: str
-    dill_path: Path
-    metadata: SnapshotMetadata
-    specs: list[DisturbanceSpec]

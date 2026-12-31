@@ -35,12 +35,12 @@ _UNIT_GROUPS = frozenset(
     | {"RenAerodynamics", "RenPitch", "RenPlant", "DG", "Motor"}
 )
 #: Groups whose elements act on the network and have no record of their own.
-_NO_RECORD_GROUPS = frozenset(
+NO_RECORD_GROUPS = frozenset(
     {"Motor", "ACShort", "Interface", "StaticACDC", "DCTopology", "DCLink"}
 )
 #: How the note on the switched shunts begins, for an engine that has their steps.
 SWITCHED_SHUNT_FIXED = "a switched shunt (ShuntSw) is a fixed one here"
-_SWITCHED_SHUNTS = ("ShuntTD", "ShuntSw")
+SWITCHED_SHUNTS = ("ShuntTD", "ShuntSw")
 
 
 def unit_of(key: str, records: Mapping[str, Any]) -> str | None:
@@ -85,7 +85,7 @@ def idle_devices(document: CaseDocument) -> set[str]:
 def elements_apart(devices: Iterable[DeviceRecord]) -> str | None:
     """The note on the elements of the network that have no record, or None without any."""
     apart = Counter(
-        device.kind for device in devices if kinds()[device.kind]["group"] in _NO_RECORD_GROUPS
+        device.kind for device in devices if kinds()[device.kind]["group"] in NO_RECORD_GROUPS
     )
     if not apart:
         return None
@@ -132,7 +132,7 @@ def plain_document(
     shunts = [*document.shunts]
     switched: list[str] = []
     for device in document.devices:
-        if device.kind not in _SWITCHED_SHUNTS:
+        if device.kind not in SWITCHED_SHUNTS:
             continue
         bus = net_bus(device, document)
         if bus is None:

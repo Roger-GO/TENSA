@@ -1,0 +1,3095 @@
+{
+ "names": [
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 1,
+   "key": "bus:1"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 2,
+   "key": "bus:2"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 3,
+   "key": "bus:3"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 4,
+   "key": "bus:4"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 5,
+   "key": "bus:5"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 6,
+   "key": "bus:6"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 7,
+   "key": "bus:7"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 8,
+   "key": "bus:8"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 9,
+   "key": "bus:9"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 10,
+   "key": "bus:10"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 11,
+   "key": "bus:11"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 12,
+   "key": "bus:12"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 13,
+   "key": "bus:13"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 14,
+   "key": "bus:14"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 15,
+   "key": "bus:15"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 16,
+   "key": "bus:16"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 17,
+   "key": "bus:17"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 18,
+   "key": "bus:18"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 19,
+   "key": "bus:19"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 20,
+   "key": "bus:20"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 21,
+   "key": "bus:21"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 22,
+   "key": "bus:22"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 23,
+   "key": "bus:23"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 24,
+   "key": "bus:24"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 25,
+   "key": "bus:25"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 26,
+   "key": "bus:26"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 27,
+   "key": "bus:27"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 28,
+   "key": "bus:28"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 29,
+   "key": "bus:29"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 30,
+   "key": "bus:30"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 31,
+   "key": "bus:31"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 32,
+   "key": "bus:32"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 33,
+   "key": "bus:33"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 34,
+   "key": "bus:34"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 35,
+   "key": "bus:35"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 36,
+   "key": "bus:36"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 37,
+   "key": "bus:37"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 38,
+   "key": "bus:38"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 39,
+   "key": "bus:39"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 40,
+   "key": "bus:40"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 41,
+   "key": "bus:41"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 42,
+   "key": "bus:42"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 43,
+   "key": "bus:43"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 44,
+   "key": "bus:44"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 45,
+   "key": "bus:45"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 46,
+   "key": "bus:46"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 47,
+   "key": "bus:47"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 48,
+   "key": "bus:48"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 49,
+   "key": "bus:49"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 50,
+   "key": "bus:50"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 51,
+   "key": "bus:51"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 52,
+   "key": "bus:52"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 53,
+   "key": "bus:53"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 54,
+   "key": "bus:54"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 55,
+   "key": "bus:55"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 56,
+   "key": "bus:56"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 57,
+   "key": "bus:57"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 58,
+   "key": "bus:58"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 59,
+   "key": "bus:59"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 60,
+   "key": "bus:60"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 61,
+   "key": "bus:61"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 62,
+   "key": "bus:62"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 63,
+   "key": "bus:63"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 64,
+   "key": "bus:64"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 65,
+   "key": "bus:65"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 66,
+   "key": "bus:66"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 67,
+   "key": "bus:67"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 68,
+   "key": "bus:68"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 69,
+   "key": "bus:69"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 70,
+   "key": "bus:70"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 71,
+   "key": "bus:71"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 72,
+   "key": "bus:72"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 73,
+   "key": "bus:73"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 74,
+   "key": "bus:74"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 75,
+   "key": "bus:75"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 76,
+   "key": "bus:76"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 77,
+   "key": "bus:77"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 78,
+   "key": "bus:78"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 79,
+   "key": "bus:79"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 80,
+   "key": "bus:80"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 81,
+   "key": "bus:81"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 82,
+   "key": "bus:82"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 83,
+   "key": "bus:83"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 84,
+   "key": "bus:84"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 85,
+   "key": "bus:85"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 86,
+   "key": "bus:86"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 87,
+   "key": "bus:87"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 88,
+   "key": "bus:88"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 89,
+   "key": "bus:89"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 90,
+   "key": "bus:90"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 91,
+   "key": "bus:91"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 92,
+   "key": "bus:92"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 93,
+   "key": "bus:93"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 94,
+   "key": "bus:94"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 95,
+   "key": "bus:95"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 96,
+   "key": "bus:96"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 97,
+   "key": "bus:97"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 98,
+   "key": "bus:98"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 99,
+   "key": "bus:99"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 100,
+   "key": "bus:100"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 101,
+   "key": "bus:101"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 102,
+   "key": "bus:102"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 103,
+   "key": "bus:103"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 104,
+   "key": "bus:104"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 105,
+   "key": "bus:105"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 106,
+   "key": "bus:106"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 107,
+   "key": "bus:107"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 108,
+   "key": "bus:108"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 109,
+   "key": "bus:109"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 110,
+   "key": "bus:110"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 111,
+   "key": "bus:111"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 112,
+   "key": "bus:112"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 113,
+   "key": "bus:113"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 114,
+   "key": "bus:114"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 115,
+   "key": "bus:115"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 116,
+   "key": "bus:116"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 117,
+   "key": "bus:117"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 118,
+   "key": "bus:118"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 119,
+   "key": "bus:119"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 120,
+   "key": "bus:120"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 121,
+   "key": "bus:121"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 122,
+   "key": "bus:122"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 123,
+   "key": "bus:123"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 124,
+   "key": "bus:124"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 125,
+   "key": "bus:125"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 126,
+   "key": "bus:126"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 127,
+   "key": "bus:127"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 128,
+   "key": "bus:128"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 129,
+   "key": "bus:129"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 130,
+   "key": "bus:130"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 131,
+   "key": "bus:131"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 132,
+   "key": "bus:132"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 133,
+   "key": "bus:133"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 134,
+   "key": "bus:134"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 135,
+   "key": "bus:135"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 136,
+   "key": "bus:136"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 137,
+   "key": "bus:137"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 138,
+   "key": "bus:138"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 139,
+   "key": "bus:139"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 140,
+   "key": "bus:140"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "MILLSTONE PT_1-MONTVILLE_2-i_1",
+   "key": "branch:1-2-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "MILLSTONE PT_1-MONTVILLE_4-i_1",
+   "key": "branch:1-4-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "MONTVILLE_2-HADDAM NECK-i_1",
+   "key": "branch:2-33-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "MONTVILLE_4-CARD ST-i_1",
+   "key": "branch:4-5-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "CARD ST-SHERMAN RD-i_1",
+   "key": "branch:5-6-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "CARD ST-MANCHESTER-i_1",
+   "key": "branch:5-31-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "SHERMAN RD-MEDWAY-i_1",
+   "key": "branch:6-7-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "MEDWAY-WALPOLA-i_1",
+   "key": "branch:7-15-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "MILLBURY-CARPENTER HL-i_1",
+   "key": "branch:8-9-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "MILLBURY-SANDY POND-i_1",
+   "key": "branch:8-18-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "PILGRIM_13-CANAL_14-i_1",
+   "key": "branch:13-14-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "CANAL_14-WALPOLA-i_1",
+   "key": "branch:14-15-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "VERMONT YNK_16-SCOBIE-i_1",
+   "key": "branch:16-17-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "VERMONT YNK_16-NORTHFIELD_29-i_1",
+   "key": "branch:16-29-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "SCOBIE-POWNAL-i_1",
+   "key": "branch:17-19-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "SCOBIE-MAINE YANKEE_20-i_1",
+   "key": "branch:17-20-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "POWNAL-MAINE YANKEE_20-i_1",
+   "key": "branch:19-20-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "NORTHFIELD_29-LUDLOW-i_1",
+   "key": "branch:29-30-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "NORTHFIELD_29-NEW SEATHED_37-i_1",
+   "key": "branch:29-37-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "LUDLOW-MANCHESTER-i_1",
+   "key": "branch:30-31-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "MANCHESTER-SCOVILL ROCK-i_1",
+   "key": "branch:31-32-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "SCOVILL ROCK-HADDAM NECK-i_1",
+   "key": "branch:32-33-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "SCOVILL ROCK-SOUTHINGTEN-i_1",
+   "key": "branch:32-35-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "HADDAM NECK-BLACK POND-i_1",
+   "key": "branch:33-34-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BLACK POND-SOUTHINGTEN-i_1",
+   "key": "branch:34-35-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "SOUTHINGTEN-PLEASANT VLY-i_1",
+   "key": "branch:35-73-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "NEW SEATHED_37-GILBOA-i_1",
+   "key": "branch:37-38-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "NEW SEATHED_37-LEEDS-i_1",
+   "key": "branch:37-39-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "NEW SEATHED_37-EDIC-i_1",
+   "key": "branch:37-43-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "GILBOA-BINGHAMTON_69-i_1",
+   "key": "branch:38-69-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "LEEDS-PLEASANT VLY-i_1",
+   "key": "branch:39-73-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "LEEDS-PLEASANT VLY-i_2",
+   "key": "branch:39-73-2"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "NEW SEATHED_40-PORTER_44-i_1",
+   "key": "branch:40-44-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "ROTTERDAM-ALBANY-i_1",
+   "key": "branch:41-42-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "ROTTERDAM-PORTER_45-i_1",
+   "key": "branch:41-45-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "EDIC-CLAY_50-i_1",
+   "key": "branch:43-50-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "EDIC-CLAY_50-i_2",
+   "key": "branch:43-50-2"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "PORTER_44-MOSES E-i_1",
+   "key": "branch:44-48-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "PORTER_45-COLTON-i_1",
+   "key": "branch:45-46-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "PORTER_45-CLAY_51-i_1",
+   "key": "branch:45-51-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "PORTER_45-BINGHAMTON_71-i_1",
+   "key": "branch:45-71-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "COLTON-PLATTSBURGH-i_1",
+   "key": "branch:46-49-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "MOSES W-MOSES E-i_1",
+   "key": "branch:47-48-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "CLAY_50-ROCHESTER_52-i_1",
+   "key": "branch:50-52-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "CLAY_51-ROCHESTER_53-i_1",
+   "key": "branch:51-53-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "CLAY_51-LAPEER-i_1",
+   "key": "branch:51-72-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "ROCHESTER_53-GESONIDGE-i_1",
+   "key": "branch:53-65-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "NIAGARA W-HUNTLEY_56-i_1",
+   "key": "branch:54-56-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "NIAGARA W-STOLLE RD-i_1",
+   "key": "branch:54-62-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "HUNTLEY_56-GARDENVILLE_58-i_1",
+   "key": "branch:56-58-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "HUNTLEY_57-GARDENVILLE_59-i_1",
+   "key": "branch:57-59-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "GARDENVILLE_58-DUNKIRK_60-i_1",
+   "key": "branch:58-60-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "GARDENVILLE_58-STOLLE RD-i_1",
+   "key": "branch:58-62-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "GARDENVILLE_59-DUNKIRK_61-i_1",
+   "key": "branch:59-61-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "DUNKIRK_60-TE-i_1",
+   "key": "branch:60-140-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "STOLLE RD-MEYER_63-i_1",
+   "key": "branch:62-63-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "MEYER_63-WRHL-i_1",
+   "key": "branch:63-67-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "MEYER_64-GESONIDGE-i_1",
+   "key": "branch:64-65-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "MEYER_64-HILLSIDE-i_1",
+   "key": "branch:64-68-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "WATERCURE-BINGHAMTON_69-i_1",
+   "key": "branch:66-69-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "WRHL-BINGHAMTON_70-i_1",
+   "key": "branch:67-70-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "WRHL-E TOMANO-i_1",
+   "key": "branch:67-138-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "HILLSIDE-BINGHAMTON_71-i_1",
+   "key": "branch:68-71-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BINGHAMTON_71-LAPEER-i_1",
+   "key": "branch:71-72-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "PLEASANT VLY-MILLWOOD-i_1",
+   "key": "branch:73-74-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "PLEASANT VLY-MILLWOOD-i_2",
+   "key": "branch:73-74-2"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "MILLWOOD-BUCHANAN_77-i_1",
+   "key": "branch:74-77-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "MILLWOOD-CE UG-i_1",
+   "key": "branch:74-78-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "MILLWOOD-CE UG-i_2",
+   "key": "branch:74-78-2"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "RAMAPO_76-BUCHANAN_77-i_1",
+   "key": "branch:76-77-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "CE UG-GOETHALS-i_1",
+   "key": "branch:78-81-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "KEITH-CHATHAM-i_1",
+   "key": "branch:83-112-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "LAMBTON_85-SCOTT_88-i_1",
+   "key": "branch:85-88-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "LAMBTON_85-SCOTT_88-i_2",
+   "key": "branch:85-88-2"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "LAMBTON_85-BUCHANAN_105-i_1",
+   "key": "branch:85-105-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "LAMBTON_85-BUCHANAN_105-i_2",
+   "key": "branch:85-105-2"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "LAMBTON_85-CHATHAM-i_1",
+   "key": "branch:85-112-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "LAMBTON_85-CHATHAM-i_2",
+   "key": "branch:85-112-2"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "SCOTT_88-SCOTT_89-i_1",
+   "key": "branch:88-89-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "SCOTT_88-BUCHANAN_105-i_1",
+   "key": "branch:88-105-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "SCOTT_88-BUCHANAN_105-i_2",
+   "key": "branch:88-105-2"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "SCOTT_89-VIDA-i_1",
+   "key": "branch:89-90-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "SCOTT_89-BUCHANAN_105-i_1",
+   "key": "branch:89-105-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "VIDA-MARYSVILLE-i_1",
+   "key": "branch:90-114-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "RICHVIEW-ESSA-i_1",
+   "key": "branch:91-93-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "RICHVIEW-DES JOAC-i_1",
+   "key": "branch:91-95-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "RICHVIEW-STLA-i_1",
+   "key": "branch:91-98-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "RICHVIEW-BURLINGTON-i_1",
+   "key": "branch:91-110-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "ESSA-ORANGEVILLE-i_1",
+   "key": "branch:93-94-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "ESSA-DES JOAC-i_1",
+   "key": "branch:93-95-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "ORANGEVILLE-DETWIERER-i_1",
+   "key": "branch:94-111-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "STLA-PVR-i_1",
+   "key": "branch:98-99-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "PVR-PHAS-i_1",
+   "key": "branch:99-100-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "SAB 2-BEACH-i_1",
+   "key": "branch:101-104-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "SAB 2-BUCHANAN_105-i_1",
+   "key": "branch:101-105-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "SAB 2-NEALE_107-i_1",
+   "key": "branch:101-107-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "SAB 2-S CT-i_1",
+   "key": "branch:101-108-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "SAB 2-SLT-i_1",
+   "key": "branch:101-109-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "SAB 2-BURLINGTON-i_1",
+   "key": "branch:101-110-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BEACH-NEALE_106-i_1",
+   "key": "branch:104-106-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BEACH-BURLINGTON-i_1",
+   "key": "branch:104-110-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BUCHANAN_105-NEALE_106-i_1",
+   "key": "branch:105-106-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BUCHANAN_105-NEALE_107-i_1",
+   "key": "branch:105-107-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BUCHANAN_105-DETWIERER-i_1",
+   "key": "branch:105-111-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BUCHANAN_105-CHATHAM-i_1",
+   "key": "branch:105-112-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "NEALE_107-BURLINGTON-i_1",
+   "key": "branch:107-110-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "S CT-BURLINGTON-i_1",
+   "key": "branch:108-110-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "S CT-DETWIERER-i_1",
+   "key": "branch:108-111-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "SLT-BURLINGTON-i_1",
+   "key": "branch:109-110-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "SLT-DETWIERER-i_1",
+   "key": "branch:109-111-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "MARYSVILLE-THETFORD-i_1",
+   "key": "branch:114-119-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "MARYSVILLE-SC415-i_1",
+   "key": "branch:114-121-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "ST CLAIR-KEYSTONE-i_1",
+   "key": "branch:115-135-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "WATERMAN_116-ARGENTA-i_1",
+   "key": "branch:116-120-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "WATERMAN_116-SC415-i_1",
+   "key": "branch:116-121-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "WATERMAN_116-WATERMAN_122-i_1",
+   "key": "branch:116-122-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "THETFORD-ARGENTA-i_1",
+   "key": "branch:119-120-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "THETFORD-SC415-i_1",
+   "key": "branch:119-121-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "SC415-WATERMAN_122-i_1",
+   "key": "branch:121-122-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BRANCHBURG-LINDON-i_1",
+   "key": "branch:124-125-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BRANCHBURG-HUDSON-i_1",
+   "key": "branch:124-126-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "LINDON-HUDSON-i_1",
+   "key": "branch:125-126-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "HUDSON-E TOMANO-i_1",
+   "key": "branch:126-138-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "ALBURTIS-WHITPAIN-i_1",
+   "key": "branch:127-128-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "ALBURTIS-JUNIATA-i_1",
+   "key": "branch:127-132-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "WHITPAIN-KEENEY-i_1",
+   "key": "branch:128-129-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "WHITPAIN-PEACH BOTTOM-i_1",
+   "key": "branch:128-130-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "KEENEY-PEACH BOTTOM-i_1",
+   "key": "branch:129-130-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "PEACH BOTTOM-CONASTONE-i_1",
+   "key": "branch:130-131-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "PEACH BOTTOM-JUNIATA-i_1",
+   "key": "branch:130-132-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "CONASTONE-CONEMAUGH-i_1",
+   "key": "branch:131-133-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "CONASTONE-KEYSTONE-i_1",
+   "key": "branch:131-135-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "JUNIATA-CONEMAUGH-i_1",
+   "key": "branch:132-133-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "JUNIATA-KEYSTONE-i_1",
+   "key": "branch:132-135-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "CONEMAUGH-KEYSTONE-i_1",
+   "key": "branch:133-135-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "ERIE W-KYGER-i_1",
+   "key": "branch:136-139-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "ERIE S-E TOMANO-i_1",
+   "key": "branch:137-138-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "MEDWAY-MILLBURY-i_1",
+   "key": "branch:7-8-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "MEDWAY-BRAYTON PT_10-i_1",
+   "key": "branch:7-10-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "MEDWAY-BRIDGEWATER-i_1",
+   "key": "branch:7-12-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "CARPENTER HL-LUDLOW-i_1",
+   "key": "branch:9-30-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "BRIDGEWATER-PILGRIM_13-i_1",
+   "key": "branch:12-13-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "SCOBIE-SANDY POND-i_1",
+   "key": "branch:17-18-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "NEW SEATHED_37-NEW SEATHED_40-i_1",
+   "key": "branch:37-40-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "EDIC-PORTER_44-i_1",
+   "key": "branch:43-44-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "PORTER_44-PORTER_45-i_1",
+   "key": "branch:44-45-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "COLTON-MOSES W-i_1",
+   "key": "branch:46-47-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "CLAY_50-CLAY_51-i_1",
+   "key": "branch:50-51-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "ROCHESTER_52-ROCHESTER_53-i_1",
+   "key": "branch:52-53-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "ROCHESTER_53-NIAGARA E-i_1",
+   "key": "branch:53-55-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "NIAGARA W-BP 76-i_1",
+   "key": "branch:54-102-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "NIAGARA W-PA 27-i_1",
+   "key": "branch:54-103-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "NIAGARA E-HUNTLEY_57-i_1",
+   "key": "branch:55-57-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "NIAGARA E-GARDENVILLE_59-i_1",
+   "key": "branch:55-59-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "MEYER_63-MEYER_64-i_1",
+   "key": "branch:63-64-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "WATERCURE-WRHL-i_1",
+   "key": "branch:66-67-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "WATERCURE-HOMER CITY-i_1",
+   "key": "branch:66-134-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "WRHL-HILLSIDE-i_1",
+   "key": "branch:67-68-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "BINGHAMTON_69-BINGHAMTON_71-i_1",
+   "key": "branch:69-71-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "BINGHAMTON_70-BINGHAMTON_71-i_1",
+   "key": "branch:70-71-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "RAMAPO_75-BRANCHBURG-i_1",
+   "key": "branch:75-124-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "CE UG-RAV A-3-i_1",
+   "key": "branch:78-79-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "CE UG-NORTHPORT-i_1",
+   "key": "branch:78-80-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "CE UG-AK-3-i_1",
+   "key": "branch:78-82-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "GOETHALS-LINDON-i_1",
+   "key": "branch:81-125-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "KEITH-LAUZON-i_1",
+   "key": "branch:83-113-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "KEITH JCT-WATERMAN_116-i_1",
+   "key": "branch:84-116-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "LAMBTON_87-ST CLAIR-i_1",
+   "key": "branch:87-115-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "SCOTT_89-LAUZON-i_1",
+   "key": "branch:89-113-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "RICHVIEW-HANMER-i_1",
+   "key": "branch:91-92-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "HANMER-MARTINDELE-i_1",
+   "key": "branch:92-97-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "DES JOAC-HOLDEN-i_1",
+   "key": "branch:95-96-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "HOLDEN-MARTINDELE-i_1",
+   "key": "branch:96-97-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "BUCHANAN_105-LAUZON-i_1",
+   "key": "branch:105-113-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "CHATHAM-LAUZON-i_1",
+   "key": "branch:112-113-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "MARYSVILLE-PONTIAC-i_1",
+   "key": "branch:114-117-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "ST CLAIR-WATERMAN_116-i_1",
+   "key": "branch:115-116-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "ST CLAIR-PONTIAC-i_1",
+   "key": "branch:115-117-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "ST CLAIR-WAYNE-i_1",
+   "key": "branch:115-118-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "ST CLAIR-THETFORD-i_1",
+   "key": "branch:115-119-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "ST CLAIR-SC415-i_1",
+   "key": "branch:115-121-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "ST CLAIR-KYGER-i_1",
+   "key": "branch:115-139-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "WATERMAN_116-PONTIAC-i_1",
+   "key": "branch:116-117-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "WATERMAN_116-WAYNE-i_1",
+   "key": "branch:116-118-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "PONTIAC-WAYNE-i_1",
+   "key": "branch:117-118-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "PONTIAC-THETFORD-i_1",
+   "key": "branch:117-119-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "PONTIAC-ARGENTA-i_1",
+   "key": "branch:117-120-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "PONTIAC-SC415-i_1",
+   "key": "branch:117-121-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "PONTIAC-WATERMAN_122-i_1",
+   "key": "branch:117-122-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "WAYNE-ARGENTA-i_1",
+   "key": "branch:118-120-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "WAYNE-SC415-i_1",
+   "key": "branch:118-121-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "WAYNE-WATERMAN_122-i_1",
+   "key": "branch:118-122-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "WAYNE-MONROE-i_1",
+   "key": "branch:118-123-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "WATERMAN_122-KEYSTONE-i_1",
+   "key": "branch:122-135-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "WATERMAN_122-KYGER-i_1",
+   "key": "branch:122-139-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "BRANCHBURG-ALBURTIS-i_1",
+   "key": "branch:124-127-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "BRANCHBURG-WHITPAIN-i_1",
+   "key": "branch:124-128-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "LINDON-WHITPAIN-i_1",
+   "key": "branch:125-128-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "HUDSON-ALBURTIS-i_1",
+   "key": "branch:126-127-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "HUDSON-WHITPAIN-i_1",
+   "key": "branch:126-128-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "CONASTONE-KYGER-i_1",
+   "key": "branch:131-139-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "JUNIATA-HOMER CITY-i_1",
+   "key": "branch:132-134-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "JUNIATA-E TOMANO-i_1",
+   "key": "branch:132-138-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "HOMER CITY-KEYSTONE-i_1",
+   "key": "branch:134-135-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "HOMER CITY-ERIE W-i_1",
+   "key": "branch:134-136-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "KEYSTONE-KYGER-i_1",
+   "key": "branch:135-139-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "MILLSTONE PT_1-MILLSTONE PT_21-i_1",
+   "key": "branch:1-21-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "MONTVILLE_3-MONTVILLE_2-i_1",
+   "key": "branch:3-2-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "MONTVILLE_3-MONTVILLE_4-i_1",
+   "key": "branch:3-4-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "BRAYTON PT_10-BRAYTON PT_11-i_1",
+   "key": "branch:10-11-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "BRAYTON PT_10-BRAYTON PT_22-i_1",
+   "key": "branch:10-22-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "BRAYTON PT_11-BRAYTON PT_23-i_1",
+   "key": "branch:11-23-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "PILGRIM_13-PILGRIM_24-i_1",
+   "key": "branch:13-24-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "CANAL_14-CANAL_25-i_1",
+   "key": "branch:14-25-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "VERMONT YNK_16-VERMONT YNK_27-i_1",
+   "key": "branch:16-27-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "MAINE YANKEE_20-MAINE YANKEE_26-i_1",
+   "key": "branch:20-26-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "NORTHFIELD_28-NORTHFIELD_29-i_1",
+   "key": "branch:28-29-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "HADDAM NECK-CONN YANKEE-i_1",
+   "key": "branch:33-36-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "NEW SEATHED_40-ROTTERDAM-i_1",
+   "key": "branch:40-41-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "PLATTSBURGH-MOSES E-i_1",
+   "key": "branch:49-48-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "MOSES E-PHAS-i_1",
+   "key": "branch:48-100-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "NIAGARA W-ROCHESTER_52-i_1",
+   "key": "branch:54-52-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "NIAGARA W-NIAGARA E-i_1",
+   "key": "branch:54-55-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "HUNTLEY_56-HUNTLEY_57-i_1",
+   "key": "branch:56-57-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "GARDENVILLE_58-GARDENVILLE_59-i_1",
+   "key": "branch:58-59-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "DUNKIRK_60-DUNKIRK_61-i_1",
+   "key": "branch:60-61-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "RAMAPO_75-RAMAPO_76-i_1",
+   "key": "branch:75-76-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "KEITH JCT-KEITH-i_1",
+   "key": "branch:84-83-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "LAMBTON_85-LAMBTON_86-i_1",
+   "key": "branch:85-86-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "LAMBTON_87-LAMBTON_85-i_1",
+   "key": "branch:87-85-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "SAB 2-BP 76-i_1",
+   "key": "branch:101-102-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "SAB 2-PA 27-i_1",
+   "key": "branch:101-103-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "ERIE S-ERIE W-i_1",
+   "key": "branch:137-136-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load31",
+   "key": "load:3-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load61",
+   "key": "load:6-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load71",
+   "key": "load:7-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load91",
+   "key": "load:9-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load111",
+   "key": "load:11-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load121",
+   "key": "load:12-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load141",
+   "key": "load:14-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load151",
+   "key": "load:15-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load161",
+   "key": "load:16-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load171",
+   "key": "load:17-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load181",
+   "key": "load:18-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load191",
+   "key": "load:19-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load201",
+   "key": "load:20-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load301",
+   "key": "load:30-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load311",
+   "key": "load:31-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load341",
+   "key": "load:34-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load351",
+   "key": "load:35-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load361",
+   "key": "load:36-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load411",
+   "key": "load:41-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load421",
+   "key": "load:42-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load451",
+   "key": "load:45-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load461",
+   "key": "load:46-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load462",
+   "key": "load:46-2"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load471",
+   "key": "load:47-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load491",
+   "key": "load:49-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load511",
+   "key": "load:51-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load531",
+   "key": "load:53-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load541",
+   "key": "load:54-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load551",
+   "key": "load:55-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load561",
+   "key": "load:56-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load571",
+   "key": "load:57-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load581",
+   "key": "load:58-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load591",
+   "key": "load:59-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load611",
+   "key": "load:61-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load641",
+   "key": "load:64-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load651",
+   "key": "load:65-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load681",
+   "key": "load:68-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load711",
+   "key": "load:71-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load741",
+   "key": "load:74-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load781",
+   "key": "load:78-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load801",
+   "key": "load:80-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load831",
+   "key": "load:83-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load851",
+   "key": "load:85-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load861",
+   "key": "load:86-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load881",
+   "key": "load:88-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load891",
+   "key": "load:89-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load901",
+   "key": "load:90-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load911",
+   "key": "load:91-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load921",
+   "key": "load:92-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load931",
+   "key": "load:93-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load941",
+   "key": "load:94-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load951",
+   "key": "load:95-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load952",
+   "key": "load:95-2"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load961",
+   "key": "load:96-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load962",
+   "key": "load:96-2"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load971",
+   "key": "load:97-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1011",
+   "key": "load:101-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1041",
+   "key": "load:104-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1051",
+   "key": "load:105-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1061",
+   "key": "load:106-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1071",
+   "key": "load:107-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1081",
+   "key": "load:108-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1091",
+   "key": "load:109-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1101",
+   "key": "load:110-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1111",
+   "key": "load:111-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1131",
+   "key": "load:113-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1141",
+   "key": "load:114-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1151",
+   "key": "load:115-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1161",
+   "key": "load:116-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1171",
+   "key": "load:117-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1181",
+   "key": "load:118-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1191",
+   "key": "load:119-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1201",
+   "key": "load:120-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1231",
+   "key": "load:123-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1241",
+   "key": "load:124-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1242",
+   "key": "load:124-2"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1251",
+   "key": "load:125-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1261",
+   "key": "load:126-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1271",
+   "key": "load:127-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1272",
+   "key": "load:127-2"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1281",
+   "key": "load:128-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1282",
+   "key": "load:128-2"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1291",
+   "key": "load:129-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1292",
+   "key": "load:129-2"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1301",
+   "key": "load:130-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1311",
+   "key": "load:131-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1312",
+   "key": "load:131-2"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1321",
+   "key": "load:132-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1322",
+   "key": "load:132-2"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1351",
+   "key": "load:135-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1361",
+   "key": "load:136-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load1381",
+   "key": "load:138-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-21-1",
+   "key": "gen:21-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-22-1",
+   "key": "gen:22-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-23-1",
+   "key": "gen:23-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-23-2",
+   "key": "gen:23-2"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-24-1",
+   "key": "gen:24-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-25-1",
+   "key": "gen:25-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-26-1",
+   "key": "gen:26-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-27-1",
+   "key": "gen:27-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-36-1",
+   "key": "gen:36-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-42-1",
+   "key": "gen:42-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-47-1",
+   "key": "gen:47-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-48-1",
+   "key": "gen:48-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-50-1",
+   "key": "gen:50-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-51-1",
+   "key": "gen:51-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-53-1",
+   "key": "gen:53-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-54-1",
+   "key": "gen:54-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-54-2",
+   "key": "gen:54-2"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-55-1",
+   "key": "gen:55-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-56-1",
+   "key": "gen:56-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-57-1",
+   "key": "gen:57-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-60-1",
+   "key": "gen:60-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-61-1",
+   "key": "gen:61-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-65-1",
+   "key": "gen:65-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-68-1",
+   "key": "gen:68-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-71-1",
+   "key": "gen:71-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-72-1",
+   "key": "gen:72-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "Slack",
+   "idx": "generator-78-1",
+   "key": "gen:78-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-79-1",
+   "key": "gen:79-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-80-1",
+   "key": "gen:80-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-82-1",
+   "key": "gen:82-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-86-1",
+   "key": "gen:86-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-91-1",
+   "key": "gen:91-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-92-1",
+   "key": "gen:92-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-97-1",
+   "key": "gen:97-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-98-1",
+   "key": "gen:98-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-101-1",
+   "key": "gen:101-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-115-1",
+   "key": "gen:115-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-119-1",
+   "key": "gen:119-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-120-1",
+   "key": "gen:120-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-121-1",
+   "key": "gen:121-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-122-1",
+   "key": "gen:122-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-123-1",
+   "key": "gen:123-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-130-1",
+   "key": "gen:130-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-133-1",
+   "key": "gen:133-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-134-1",
+   "key": "gen:134-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-135-1",
+   "key": "gen:135-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-137-1",
+   "key": "gen:137-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-139-1",
+   "key": "gen:139-1"
+  }
+ ],
+ "notes": [
+  "gen:21-1, gen:22-1, gen:23-1, gen:23-2, gen:24-1, gen:25-1, gen:26-1, gen:27-1 and 40 more: the unit has no active power limit on at least one side, which PowerSystems has to have: it is 9999.0 MW there, as a PSS/E file has it"
+ ],
+ "dynamics_notes": [],
+ "left_out": {
+  "area:4": "PowerSystems has no model Area",
+  "area:5": "PowerSystems has no model Area",
+  "area:6": "PowerSystems has no model Area",
+  "area:3": "PowerSystems has no model Area",
+  "area:2": "PowerSystems has no model Area",
+  "area:1": "PowerSystems has no model Area"
+ },
+ "unsupported": []
+}
