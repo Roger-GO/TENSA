@@ -59,6 +59,7 @@
  */
 import { test, expect, type Page, reloadWithCase } from './fixtures';
 import {
+  closeNotices,
   dragInDiagram,
   drawing,
   labelProblems,
@@ -112,6 +113,7 @@ async function editedRoute(page: Page): Promise<Points> {
 
 /** A click on the edge `id`, a third of the way along its first run. */
 async function clickLine(page: Page, id: string): Promise<void> {
+  await closeNotices(page);
   const [a, b] = await pathOf(page, id);
   const at = await onScreen(page, [a![0] + (b![0] - a![0]) / 3, a![1] + (b![1] - a![1]) / 3]);
   await page.mouse.click(at.x, at.y);
@@ -120,6 +122,7 @@ async function clickLine(page: Page, id: string): Promise<void> {
 
 /** Pick the edge `id` from its right-click menu, opened where `clickLine` clicks it. */
 async function pickFromMenu(page: Page, id: string): Promise<void> {
+  await closeNotices(page);
   const [a, b] = await pathOf(page, id);
   const at = await onScreen(page, [a![0] + (b![0] - a![0]) / 3, a![1] + (b![1] - a![1]) / 3]);
   await page.mouse.click(at.x, at.y, { button: 'right' });
@@ -130,6 +133,7 @@ async function pickFromMenu(page: Page, id: string): Promise<void> {
 
 /** Drag from the point `from` of the diagram by `by`, in the diagram's own units. */
 async function dragFrom(page: Page, from: [number, number], by: [number, number]): Promise<void> {
+  await closeNotices(page);
   const start = await onScreen(page, from);
   const end = await onScreen(page, [from[0] + by[0], from[1] + by[1]]);
   await page.mouse.move(start.x, start.y);
@@ -139,12 +143,9 @@ async function dragFrom(page: Page, from: [number, number], by: [number, number]
   await page.mouse.up();
 }
 
-/** `points` to a hundredth of a unit: what a sum of two places is good to. */
-function rounded(points: Points): Points {
-  return points.map(([x, y]): [number, number] => [
-    Math.round(x * 100) / 100,
-    Math.round(y * 100) / 100,
-  ]);
+/** The length of the run of `points` that starts at `i`. */
+function runLength(points: Points, i: number): number {
+  return Math.hypot(points[i + 1]![0] - points[i]![0], points[i + 1]![1] - points[i]![1]);
 }
 
 /** The first run of `points` that is level and has a run before and after it: its index. */
@@ -153,6 +154,12 @@ function levelRun(points: Points): number {
     if (Math.abs(points[i]![1] - points[i + 1]![1]) < 0.5) return i;
   }
   return -1;
+}
+
+/** How far the level run of `points` can be moved either way: the shorter of the runs beside it. */
+function roomToMove(points: Points): number {
+  const i = levelRun(points);
+  return i < 0 ? 0 : Math.min(runLength(points, i - 1), runLength(points, i + 1));
 }
 
 test("IEEE 14: a line moved by hand is the user's, clear of everything, kept by a tidy and a reload, and can be reset", async ({
@@ -167,11 +174,13 @@ test("IEEE 14: a line moved by hand is the user's, clear of everything, kept by 
   const opened = await settled(page);
   expect(await overlapsOnScreen(page)).toEqual([]);
 
-  // A line that steps from one bar to the next: the run across is the one to move.
-  const id = Object.keys(opened.edges).find(
-    (edge) => edge.startsWith('line-') && levelRun(opened.edges[edge]!.points) > 0,
-  )!;
-  expect(id).toBeDefined();
+  // A line that steps from one bar to the next, the one with the most room for it: the run
+  // across is the one to move.
+  const room = (edge: string): number => roomToMove(opened.edges[edge]!.points);
+  const id = Object.keys(opened.edges)
+    .filter((edge) => edge.startsWith('line-'))
+    .sort((a, b) => room(b) - room(a))[0]!;
+  expect(room(id)).toBeGreaterThan(24);
   const before = opened.edges[id]!.points;
   const run = levelRun(before);
 
@@ -305,9 +314,12 @@ test('WSCC 9: the connector of a load moved by hand stays attached, goes along w
   const after = await settled(page);
   const shift = { x: after.nodes[busId]!.x - bus.x, y: after.nodes[busId]!.y - bus.y };
   expect(Math.hypot(shift.x, shift.y)).toBeGreaterThan(8);
-  expect(rounded(after.edges[id]!.points)).toEqual(
-    rounded(moved.map(([x, y]): [number, number] => [x + shift.x, y + shift.y])),
+  // To a tenth of a unit: what a sum of two places on screen is good to.
+  const off = after.edges[id]!.points.map(([x, y], i) =>
+    Math.max(Math.abs(x - moved[i]![0] - shift.x), Math.abs(y - moved[i]![1] - shift.y)),
   );
+  expect(off).toHaveLength(moved.length);
+  expect(Math.max(...off)).toBeLessThan(0.1);
   expect(await overlapsOnScreen(page)).toEqual([]);
 
   // ---- Reset manual routes, in the Arrange menu ----
@@ -677,9 +689,10 @@ test.describe('in a short window', () => {
       const filter = (await page.getByTestId('lines-grid-filter').boundingBox())!;
       expect(cell.y).toBeGreaterThanOrEqual(filter.y + filter.height);
     }
-    await page.getByTestId('lines-grid-cell-line-Line_1-idx').click();
+    // The one that is long enough for a bend.
+    await page.getByTestId('lines-grid-cell-line-Line_2-idx').click();
     const editor = page.getByTestId('sld-route-editor');
-    await expect(editor).toHaveAttribute('data-edge-id', 'line-Line_1');
+    await expect(editor).toHaveAttribute('data-edge-id', 'line-Line_2');
 
     // ---- what the bar says about a move is not cut off ----
     const note = page.getByTestId('sld-route-note');
@@ -689,9 +702,17 @@ test.describe('in a short window', () => {
     const shown = await note.evaluate((el) => ({
       cut: el.scrollWidth > el.clientWidth + 1,
       lines: Math.round(el.getBoundingClientRect().height / 14),
+      // Nothing is drawn over its last line (it lets a click through, so it is asked of itself).
+      covered: ((box) => {
+        el.style.pointerEvents = 'auto';
+        const top = document.elementFromPoint(box.left + 12, box.bottom - 6);
+        el.style.pointerEvents = '';
+        return top !== el;
+      })(el.getBoundingClientRect()),
     }));
     expect(shown.cut).toBe(false);
     expect(shown.lines).toBeGreaterThan(1);
+    expect(shown.covered).toBe(false);
     // Esc lets go of the line, as the bar says.
     await page.keyboard.press('Escape');
     await expect(editor).toHaveCount(0);

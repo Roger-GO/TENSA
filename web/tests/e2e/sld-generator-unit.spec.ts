@@ -22,6 +22,7 @@
  * IEEE 14 keeps its layout for the other specs.
  */
 import { test, expect, type Page } from './fixtures';
+import { closeNotices } from './sldDrawing';
 import { openAnalysis } from './workbench';
 
 /** Key under which the UI remembers that the first-run coach was dismissed. */
@@ -196,6 +197,7 @@ test('a generator with its machine and controllers is one symbol, whose chain ca
   expect(await placed(page, 'generator-2')).toEqual(before);
 
   // A row of the chain shows its model, like a chip.
+  await closeNotices(page);
   await chain.getByTestId('unit-chain-row-EXST1-EXST1_1').click();
   await expect(inspector.getByTestId('inspector-properties')).toContainText('EXST1_1');
 

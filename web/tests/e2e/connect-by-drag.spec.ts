@@ -47,6 +47,7 @@
 import { SYMBOL_CLEAR } from '../../src/components/sld/connections';
 import { test, expect, type Page, reloadWithCase } from './fixtures';
 import {
+  closeNotices,
   drawing,
   dropInDiagram,
   onAFaceMiddle,
@@ -108,6 +109,7 @@ async function dragTo(
   to: { x: number; y: number },
   over?: () => Promise<void>,
 ): Promise<void> {
+  await closeNotices(page);
   const end = await onPage(page, to.x, to.y);
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
@@ -366,7 +368,10 @@ test('a component is connected by a drop on a bus, a line drawn from bus to bus,
 
   // ---- A generating unit: the generator and its machine go together ----------
   sent.length = 0;
+  // The view went along with the drag to the edge of the pane.
+  await page.locator('.react-flow__controls-fitview').click();
   const beforeUnit = await settled(page);
+  await closeNotices(page);
   await node(page, 'generator-2').click({ position: { x: 6, y: 6 } });
   await expect(ring).toHaveAccessibleName(/^Move generator 2 to another bus/);
   // A click on the ring asks for the bus, which is then clicked.

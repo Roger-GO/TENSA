@@ -80,6 +80,7 @@ import {
   type DrawnBox,
   type DrawnDiagram,
   type DrawnLine,
+  type Overlap,
 } from './overlapCheck';
 import { routeDiagram, type RoutedDiagram, type RoutingOptions } from './routing';
 
@@ -563,15 +564,22 @@ export function drawnWith<E extends DrawnEdge>(
   };
 }
 
-/** What is on what in that picture, each as one name. */
+/** What the picture of `nodes` and `edges` has on what, of what is drawn whatever is in the way. */
+export function overlapsOf<E extends DrawnEdge>(
+  nodes: readonly LabelNode[],
+  edges: readonly E[],
+  options: PictureOptions,
+): Overlap[] {
+  return findOverlaps(diagramDrawn(nodes, edges, options).diagram);
+}
+
+/** The same, each as one name. */
 function overlapsDrawn<E extends DrawnEdge>(
   nodes: readonly LabelNode[],
   edges: readonly E[],
   options: PictureOptions,
 ): string[] {
-  return findOverlaps(diagramDrawn(nodes, edges, options).diagram).map(
-    ({ kind, a, b }) => `${kind}|${a}|${b}`,
-  );
+  return overlapsOf(nodes, edges, options).map(({ kind, a, b }) => `${kind}|${a}|${b}`);
 }
 
 /**

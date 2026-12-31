@@ -325,7 +325,12 @@ function PropertiesBody({
               <dd className="text-foreground font-mono text-xs">
                 {canEditThisField && meta ? (
                   <EditElementButton
-                    model={entry.kind}
+                    // A field of a transformer is named as one (`heldAs` in `lib/fieldWords.ts`).
+                    model={
+                      field !== undefined && selected.kind === 'transformer'
+                        ? 'Transformer'
+                        : entry.kind
+                    }
                     idx={String(entry.idx)}
                     meta={meta}
                     value={value}

@@ -33,7 +33,7 @@ A card near the case list walks you through these first steps. It appears once p
 In the **Analysis** tab on the right, **Power flow** is already picked, with a box for each engine under it. Leave **ANDES** ticked and click **Run power flow** at the foot of the tab. A toast says `PF converged in 3 iterations`, and the page fills with the result:
 
 - The diagram shows each bus voltage in per unit and the flow on every line and transformer. Buses and lines turn amber and red as they near and pass their limits.
-- The **Buses**, **Lines**, **Generators**, **Loads** and **Shunts** tabs of the **System** bar at the bottom hold the numbers.
+- The **Buses**, **Lines**, **Transformers**, **Generators**, **Loads** and **Shunts** tabs of the **System** bar at the bottom hold the numbers.
 - The **Results** bar above it has a **Power flow** tab with the totals of the system, and a **Violations** tab that counts the limits the solution breaks and lists them. The bar starts out closed: click a tab to open it.
 
 You can change the case now or at any later point: double-click a value in a table, or select an element and edit it in the **Properties** tab. The result stays, with a line over it that says which change it was made before, and the next run is of the case as you left it. [Concepts](concepts.md#changing-a-case-after-a-run) has the details.

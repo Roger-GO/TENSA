@@ -177,16 +177,17 @@ test('IEEE 14 opens tidy, stays so when it is arranged by hand, and a Tidy diagr
   expect(await overlapsOnScreen(page)).toEqual([]);
 
   // ---- A line left with a way round something that has gone -----------------
-  // The generator of bus 2 is dragged into the way of the lines beside its
-  // bus, which go round it, and then back to where it stood. The lines keep
+  // The shunt of bus 9 is dragged into the way of the lines that run down beside
+  // it, which go round it, and then back to where it stood. The lines keep
   // the way round, which holds: that is what a tidy is for.
-  const home = kept.nodes['generator-2']!;
-  await dragInDiagram(page, 'generator-2', -160, 0);
-  const away = await settled(page);
-  await dragInDiagram(page, 'generator-2', home.x - away.nodes['generator-2']!.x, 0);
+  const home = kept.nodes['shunt-Shunt_1']!;
+  await dragInDiagram(page, 'shunt-Shunt_1', -100, 0);
+  const away = (await settled(page)).nodes['shunt-Shunt_1']!;
+  await dragInDiagram(page, 'shunt-Shunt_1', home.x - away.x, home.y - away.y);
   const roundabout = await settled(page);
-  expect(roundabout.nodes['generator-2']!.x).toBeCloseTo(home.x, 0);
-  expect(roundabout.nodes['generator-2']!.y).toBeCloseTo(home.y, 0);
+  // To the pixel of the screen the pointer moves by, which is more than a unit here.
+  const back = roundabout.nodes['shunt-Shunt_1']!;
+  expect(Math.hypot(back.x - home.x, back.y - home.y)).toBeLessThan(3);
   const wentRound = longerOrMoreBent(kept, roundabout);
   expect(wentRound.length).toBeGreaterThan(0);
   expect(await overlapsOnScreen(page)).toEqual([]);

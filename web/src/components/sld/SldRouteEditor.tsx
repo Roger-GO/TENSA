@@ -928,7 +928,7 @@ export function SldRouteEditor({
               {/* One line of the bar, whatever the note says. The hint is
                   cut to it (its tooltip has the rest). What is said about a
                   move is not: it goes on under the line, over the top edge
-                  of the diagram, where it takes no click. */}
+                  of the diagram and the buttons there (`z-20`), where it takes no click. */}
               <div className="relative" style={{ height: NOTE_LINE_PX }}>
                 <p
                   ref={noteRef}
@@ -939,7 +939,7 @@ export function SldRouteEditor({
                   data-wraps={noteWraps ? 'true' : undefined}
                   title={note?.text ?? ROUTE_EDIT_HELP}
                   className={cn(
-                    'absolute inset-x-0 top-0 z-10 text-[11px] leading-[14px]',
+                    'absolute inset-x-0 top-0 z-20 text-[11px] leading-[14px]',
                     note === null
                       ? 'text-muted-foreground truncate'
                       : cn(

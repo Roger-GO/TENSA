@@ -21,6 +21,7 @@ describe('layout defaults and tab lists', () => {
     expect(BOTTOM_DRAWER_TABS).toEqual([
       'buses',
       'lines',
+      'transformers',
       'generators',
       'loads',
       'shunts',

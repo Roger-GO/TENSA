@@ -27,11 +27,11 @@ import { useMeasurementsNote } from '@/lib/measurementsNote';
 import { useRunUnderWay } from '@/lib/runUnderWay';
 import { useSessionStore } from '@/store/session';
 import type { CellEdit, CommitResult, GridEditing } from './DataGrid';
-import { saidAs } from '@/components/elements/formFields';
+import { heldAs, saidAs } from '@/components/elements/formFields';
 import { cellKey } from './gridCells';
 
 export interface GridEditTarget<Row> {
-  /** The ANDES model class of the device a row stands for (`Bus`, `GENROU`, `PQ`). */
+  /** The kind of the device a row stands for, as an edit names it (`Bus`, `Transformer`, `GENROU`). */
   model: (row: Row) => string;
   /** Its idx. */
   idx: (row: Row) => string;
@@ -91,8 +91,8 @@ export function useGridEditing<Row>(target: GridEditTarget<Row>): GridEditing<Ro
   const numericParams = useMemo(() => {
     const byModel = new Map<string, ReadonlySet<string>>();
     const { models = {}, fields = {} } = schema.data ?? {};
-    for (const [model, metas] of Object.entries(models)) {
-      const both = [...metas, ...(fields[model] ?? [])];
+    for (const model of new Set([...Object.keys(models), ...Object.keys(fields)])) {
+      const both = [...(models[heldAs(model)] ?? []), ...(fields[model] ?? [])];
       byModel.set(model, new Set(both.filter((m) => m.kind === 'number').map((m) => m.name)));
     }
     return byModel;

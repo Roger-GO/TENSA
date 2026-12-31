@@ -51,16 +51,57 @@ export async function openCopy(page: Page, stem: string): Promise<void> {
   await openCase(page, `${stem}.xlsx`);
 }
 
-/** Drag the node `id` by `dx`, `dy` on screen, and wait for the layout to be written. */
-export async function dragBy(page: Page, id: string, dx: number, dy: number): Promise<void> {
+/**
+ * Close the notices that are up. They lie over the upper middle of the diagram for some
+ * seconds, and a press meant for what is under one lands on it: a person reads it and
+ * closes it first.
+ */
+export async function closeNotices(page: Page): Promise<void> {
+  const close = page.getByRole('button', { name: 'Close toast' });
+  await expect(async () => {
+    if ((await close.count()) > 0) await close.first().click({ timeout: 1_000 });
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 500 });
+  }).toPass({ timeout: 20_000 });
+}
+
+/**
+ * Press the node `id` and take it `dx`, `dy` further on screen, without letting it go. The view
+ * pans by itself while a node is near the edge of the pane, by as much as the time it
+ * takes there: the pointer is then taken along, so that the node comes to the place
+ * that was meant.
+ */
+async function carry(page: Page, id: string, dx: number, dy: number): Promise<void> {
+  await closeNotices(page);
   const node = page.locator(`.react-flow__node[data-id="${id}"]`);
   const box = (await node.boundingBox())!;
   // On the bar of a bus, which is at the top of its node; in the middle of a device.
   const press = { x: box.x + Math.min(box.width / 2, 30), y: box.y + Math.min(box.height / 2, 3) };
   await page.mouse.move(press.x, press.y);
   await page.mouse.down();
+  const from = await viewOffset(page);
   await page.mouse.move(press.x + dx / 2, press.y + dy / 2, { steps: 5 });
-  await page.mouse.move(press.x + dx, press.y + dy, { steps: 5 });
+  let panned = { x: 0, y: 0 };
+  for (let tries = 0; tries < 4; tries += 1) {
+    await page.mouse.move(press.x + dx + panned.x, press.y + dy + panned.y, { steps: 5 });
+    const now = await viewOffset(page);
+    const [x, y] = [now.x - from.x, now.y - from.y];
+    if (Math.hypot(x - panned.x, y - panned.y) < 1) return;
+    panned = { x, y };
+  }
+}
+
+/** How far the diagram is shifted in its pane, on screen. */
+async function viewOffset(page: Page): Promise<{ x: number; y: number }> {
+  return await page.evaluate(() => {
+    const transform = document.querySelector<HTMLElement>('.react-flow__viewport')?.style.transform;
+    const [, x, y] = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(transform ?? '') ?? [];
+    return { x: Number(x ?? 0), y: Number(y ?? 0) };
+  });
+}
+
+/** Drag the node `id` by `dx`, `dy` on screen, and wait for the layout to be written. */
+export async function dragBy(page: Page, id: string, dx: number, dy: number): Promise<void> {
+  await carry(page, id, dx, dy);
   await Promise.all([layoutWritten(page), page.mouse.up()]);
 }
 
@@ -91,13 +132,7 @@ async function diagramZoom(page: Page): Promise<number> {
  */
 export async function dropInDiagram(page: Page, id: string, dx: number, dy: number): Promise<void> {
   const zoom = await diagramZoom(page);
-  const node = page.locator(`.react-flow__node[data-id="${id}"]`);
-  const box = (await node.boundingBox())!;
-  const press = { x: box.x + Math.min(box.width / 2, 30), y: box.y + Math.min(box.height / 2, 3) };
-  await page.mouse.move(press.x, press.y);
-  await page.mouse.down();
-  await page.mouse.move(press.x + (dx * zoom) / 2, press.y + (dy * zoom) / 2, { steps: 5 });
-  await page.mouse.move(press.x + dx * zoom, press.y + dy * zoom, { steps: 5 });
+  await carry(page, id, dx * zoom, dy * zoom);
   await page.mouse.up();
 }
 

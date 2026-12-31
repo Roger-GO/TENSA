@@ -599,7 +599,9 @@ export const DEVICE_COLUMN_GAP = 8;
  * The box a device node is drawn in, worked out from the label under its
  * glyph (9 px monospace, a 24 px glyph, the node's padding and border). It
  * is what places a device over its column before React Flow has measured
- * it, and the size hint the node carries until then.
+ * it, the size hint the node carries until then, and the width the node is
+ * then drawn at: a font that is narrower on one computer than on another
+ * leaves the port of the device over the tap it was placed for.
  */
 export function deviceBoxSize(label: string): { width: number; height: number } {
   return { width: Math.round(Math.max(24, 5.4 * label.length) + 14), height: 41 };

@@ -29,6 +29,7 @@ import { GeneratorsGrid } from '@/components/data-grid/GeneratorsGrid';
 import { LinesGrid } from '@/components/data-grid/LinesGrid';
 import { LoadsGrid } from '@/components/data-grid/LoadsGrid';
 import { ShuntsGrid } from '@/components/data-grid/ShuntsGrid';
+import { TransformersGrid } from '@/components/data-grid/TransformersGrid';
 import { useCaseStore } from '@/store/case';
 import { parseWorkspacePath } from '@/api/types';
 import type { TopologySummary } from '@/api/types';
@@ -161,7 +162,14 @@ describe('bucket grids export', () => {
         params: { bus1: 1, bus2: 1, r: 0.01, x: 0.1, b: 0 },
       },
     ],
-    transformers: [],
+    transformers: [
+      {
+        idx: 'T1',
+        name: 'Tr1',
+        kind: 'Line',
+        params: { bus1: 1, bus2: 1, r: 0.01, x: 0.1, b: 0, tap: 1.02 },
+      },
+    ],
     generators: [{ idx: 'G1', name: 'Gen1', kind: 'PV', params: { bus: 1, p0: 1, v0: 1 } }],
     loads: [{ idx: 'D1', name: 'Load1', kind: 'PQ', params: { bus: 1, p0: 1, q0: 0.1 } }],
     shunts: [{ idx: 'S1', name: 'Shunt1', kind: 'Shunt', params: { bus: 1, g: 0, b: 0.1 } }],
@@ -170,6 +178,7 @@ describe('bucket grids export', () => {
   const CASES: ReadonlyArray<[string, () => React.ReactElement, string]> = [
     ['BusesGrid', () => <BusesGrid />, 'buses'],
     ['LinesGrid', () => <LinesGrid />, 'lines'],
+    ['TransformersGrid', () => <TransformersGrid />, 'transformers'],
     ['GeneratorsGrid', () => <GeneratorsGrid />, 'generators'],
     ['LoadsGrid', () => <LoadsGrid />, 'loads'],
     ['ShuntsGrid', () => <ShuntsGrid />, 'shunts'],

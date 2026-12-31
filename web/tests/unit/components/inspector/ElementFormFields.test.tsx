@@ -154,7 +154,7 @@ function solved(voltages: Record<string, number>): PflowResult {
   };
 }
 
-function select(kind: 'bus' | 'line' | 'load' | 'generator', idx: string) {
+function select(kind: 'bus' | 'line' | 'transformer' | 'load' | 'generator', idx: string) {
   useCaseStore.setState({ selectedElement: { kind, idx } });
 }
 
@@ -515,6 +515,28 @@ describe('<ElementFormFields />', () => {
       await userEvent.setup().click(screen.getByRole('button', { name: /^More \(\d+\)/ }));
       expect(rows).toHaveTextContent('xcoord3');
     });
+  });
+
+  it('writes a field of a transformer as one, whose ratio is not the one of the engine', async () => {
+    const params = { bus1: 1, bus2: 2, r: 0, x: 0.1, tap: 1.02, trans: 1, Vn1: 66, Vn2: 138 };
+    mockTopology = {
+      ...topology(),
+      transformers: [{ idx: 'T1', name: 'T1', kind: 'Line', params }],
+    };
+    select('transformer', 'T1');
+    render(withQueryClient(<ElementFormFields />));
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('edit-tap'));
+    const input = screen.getByTestId('edit-input-tap').querySelector('input')!;
+    await user.clear(input);
+    await user.type(input, '1.05{Enter}');
+    await waitFor(() =>
+      expect(putSpy).toHaveBeenCalledWith(expect.stringContaining('/elements/Transformer/T1'), {
+        params: { tap: 1.05 },
+      }),
+    );
+    // It is marked as changed, though the case holds the transformer as a line.
+    expect(await screen.findByTestId('inspector-edited-tap')).toBeInTheDocument();
   });
 
   it('has a row for a cost the unit was not given, to give it one', async () => {

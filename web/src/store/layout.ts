@@ -13,6 +13,7 @@ import type { JobKind } from '@/store/jobs';
 export type BottomDrawerTab =
   | 'buses'
   | 'lines'
+  | 'transformers'
   | 'generators'
   | 'loads'
   | 'shunts'
@@ -24,6 +25,7 @@ export type BottomDrawerTab =
 export const BOTTOM_DRAWER_TABS: readonly BottomDrawerTab[] = [
   'buses',
   'lines',
+  'transformers',
   'generators',
   'loads',
   'shunts',

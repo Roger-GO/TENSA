@@ -94,7 +94,7 @@ import { useCaseStore } from '@/store/case';
 import { useLayoutStore } from '@/store/layout';
 import { usePflowStore } from '@/store/pflow';
 import { useSessionStore } from '@/store/session';
-import { useSldStore } from '@/store/sld';
+import { __requestSldCommand, useSldStore } from '@/store/sld';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
 import type { PflowResult, SidecarLayout, TopologyEntry, TopologySummary } from '@/api/types';
 
@@ -139,6 +139,10 @@ function pair(): TopologySummary {
     controllers: [],
   };
 }
+
+/** The canvas looks at what was resized in the frame after. */
+const nextFrame = (): Promise<void> =>
+  act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
 
 /** How far the tall diagram of a short pane is zoomed out: a fifth of full size. */
 const FITTED_TO_A_SHORT_PANE = 0.19;
@@ -461,7 +465,7 @@ describe('a diagram that opens too small to read under the bottom drawer', () =>
       act(() => drawn.onMove?.(null));
       fitViewSpy.mockClear();
       act(() => watched.get(legends)!());
-      expect(fitViewSpy).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(fitViewSpy).toHaveBeenCalledTimes(1));
       // The room beside the legends, or the room under them.
       const { left, top } = fitViewSpy.mock.lastCall![0].padding as Record<string, string>;
       expect(parseFloat(left!) >= 208 || parseFloat(top!) >= 170).toBe(true);
@@ -470,7 +474,60 @@ describe('a diagram that opens too small to read under the bottom drawer', () =>
       act(() => drawn.onMove?.(new MouseEvent('mousemove')));
       height = 200;
       act(() => watched.get(legends)!());
+      await nextFrame();
       expect(fitViewSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('fits the diagram again when its pane takes another size, until the view is moved', async () => {
+    const watching: { element: Element; said: () => void }[] = [];
+    class Measured {
+      constructor(private readonly said: () => void) {}
+      observe(element: Element): void {
+        watching.push({ element, said: this.said });
+      }
+      disconnect(): void {}
+    }
+    vi.stubGlobal('ResizeObserver', Measured);
+    const resize = async (width: number, height: number): Promise<void> => {
+      sizes.pane = { width, height };
+      const pane = screen.getByTestId('sld-canvas-surface');
+      act(() => watching.filter((w) => w.element === pane).forEach((w) => w.said()));
+      await nextFrame();
+    };
+    try {
+      useLayoutStore.setState({ drawerLoweredForDiagram: true });
+      sizes.pane = { width: 1100, height: 400 };
+      await open();
+      await waitFor(() => expect(fitViewSpy).toHaveBeenCalled());
+      act(() => drawn.onMove?.(null));
+      fitViewSpy.mockClear();
+      // A drawer that is dragged down, and a window that is enlarged.
+      await resize(1100, 600);
+      expect(fitViewSpy).toHaveBeenCalledTimes(1);
+      await resize(1500, 600);
+      expect(fitViewSpy).toHaveBeenCalledTimes(2);
+      // Hidden behind a results section that takes the whole column, and back.
+      await resize(0, 0);
+      await resize(1500, 600);
+      expect(fitViewSpy).toHaveBeenCalledTimes(2);
+      // An element that is picked right after a fit takes the view to it, and the line
+      // above the diagram has another height for it: the view stays with the element.
+      act(() => useSldStore.getState().setSelectedNodeId('load-PQ'));
+      act(() => drawn.onMove?.(null));
+      await resize(1500, 598);
+      expect(fitViewSpy).toHaveBeenCalledTimes(2);
+      // Fitted again when it is asked for, and then again with the pane.
+      act(() => __requestSldCommand('fit-view'));
+      expect(fitViewSpy).toHaveBeenCalledTimes(3);
+      await resize(1500, 600);
+      expect(fitViewSpy).toHaveBeenCalledTimes(4);
+      // Once the user has zoomed or panned, the view is theirs.
+      act(() => drawn.onMove?.(new MouseEvent('mousemove')));
+      await resize(900, 500);
+      expect(fitViewSpy).toHaveBeenCalledTimes(4);
     } finally {
       vi.unstubAllGlobals();
     }

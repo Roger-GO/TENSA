@@ -16,6 +16,8 @@ import { toast } from '@/lib/toast';
 const OVERLAY_Z_INDEX = 50;
 /** `h-11`, the height of the top bar (`components/shell/TopBar.tsx`), in px. */
 const TOP_BAR_HEIGHT_PX = 44;
+/** The row of the tools over the diagram (Tidy diagram, Arrange), under the top bar, in px. */
+const DIAGRAM_TOOLS_HEIGHT_PX = 40;
 
 afterEach(() => {
   act(() => {
@@ -42,8 +44,8 @@ describe('<Toaster />', () => {
     expect(list.style.zIndex).toBe(String(TOAST_Z_INDEX));
   });
 
-  it('starts the toasts below the top bar', async () => {
-    expect(TOAST_TOP_OFFSET_PX).toBeGreaterThan(TOP_BAR_HEIGHT_PX);
+  it('starts the toasts below the top bar and the tools of the diagram', async () => {
+    expect(TOAST_TOP_OFFSET_PX).toBeGreaterThan(TOP_BAR_HEIGHT_PX + DIAGRAM_TOOLS_HEIGHT_PX);
 
     render(<Toaster />);
     act(() => {

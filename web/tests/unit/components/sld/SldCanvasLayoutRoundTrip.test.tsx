@@ -425,6 +425,16 @@ describe('place, save, reload', () => {
     expect(putSidecarSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('a drag still waiting to be written when the page is reloaded or closed is written then', async () => {
+    open('kundur.xlsx');
+    await draw();
+    dropAt('1', { x: -80.5, y: 45.25 });
+    await waitFor(() => expect(drawn.nodes.find((n) => n.id === '1')?.position.x).toBe(-80.5));
+    expect(putSidecarSpy).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event('pagehide'));
+    expect(putSidecarSpy).toHaveBeenCalledTimes(1);
+  });
+
   it('opening another case writes the drag still waiting, beside the case it was made in', async () => {
     open('kundur.xlsx');
     await draw();

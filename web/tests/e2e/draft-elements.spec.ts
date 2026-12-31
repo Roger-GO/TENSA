@@ -43,6 +43,7 @@
  */
 import { test, expect, type Page, reloadWithCase } from './fixtures';
 import {
+  closeNotices,
   drawing,
   dropInDiagram,
   onAFaceMiddle,
@@ -95,6 +96,7 @@ async function onSurface(page: Page, x: number, y: number): Promise<{ x: number;
 
 /** Drag the row of the palette named `label` and drop it at `x`, `y` of the diagram. */
 async function dropOnDiagram(page: Page, label: string, x: number, y: number): Promise<void> {
+  await closeNotices(page);
   const targetPosition = await onSurface(page, x, y);
   await page
     .getByRole('button', { name: label, exact: true })
@@ -320,11 +322,21 @@ test('a draft leaves the lines of the system as they run: it is dropped beside t
 
   // ---- Dragged onto them by hand: they go round it while it stands there -----
   // The notice of the drop may lie over it; it is read, and closed.
-  for (const close of await page.getByRole('button', { name: 'Close toast' }).all())
-    await close.click();
-  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
+  await closeNotices(page);
   const stands = now.nodes['draft-1']!;
-  await dropInDiagram(page, 'draft-1', bus5.x + 6 - stands.x, bus5.y - 112 - stands.y);
+  // On the middle of the longest upright run of a line, wherever the layout has it.
+  const run = Object.entries(now.edges)
+    .filter(([id]) => id.startsWith('line-'))
+    .flatMap(([, { points }]) => points.slice(1).map((to, i) => [points[i]!, to] as const))
+    .filter(([from, to]) => Math.abs(from[0] - to[0]) < 0.5)
+    .map(([from, to]) => ({ x: from[0], y: (from[1] + to[1]) / 2, by: Math.abs(to[1] - from[1]) }))
+    .sort((a, b) => b.by - a.by)[0]!;
+  await dropInDiagram(
+    page,
+    'draft-1',
+    run.x - stands.width / 2 - stands.x,
+    run.y - stands.height / 2 - stands.y,
+  );
   now = await settled(page);
   expect(lines(now)).not.toEqual(lines(first));
   expect(await overlapsOnScreen(page)).toEqual([]);

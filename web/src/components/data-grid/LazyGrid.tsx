@@ -6,6 +6,7 @@ import { lazyNamed } from '@/lib/lazyNamed';
 export type GridTab =
   | 'buses'
   | 'lines'
+  | 'transformers'
   | 'generators'
   | 'loads'
   | 'shunts'
@@ -18,7 +19,7 @@ export type GridTab =
 /**
  * The element tables, the tables of the dynamic models and the Violations table
  * share ``DataGrid`` and ``react-window`` and draw nothing until the drawer's
- * Buses, Lines, Generators, Loads, Shunts, Machines, Exciters, Governors,
+ * Buses, Lines, Transformers, Generators, Loads, Shunts, Machines, Exciters, Governors,
  * Other models or Violations tab is on screen, so they load when the first of those is shown. They stay out of the
  * entry chunk, which would otherwise carry them for a first screen (the case
  * list, no case loaded) that has no table in it. The tabs share one chunk for
@@ -27,6 +28,7 @@ export type GridTab =
 const GRIDS: Record<GridTab, LazyExoticComponent<ComponentType>> = {
   buses: lazyNamed(() => import('./BusesGrid'), 'BusesGrid'),
   lines: lazyNamed(() => import('./LinesGrid'), 'LinesGrid'),
+  transformers: lazyNamed(() => import('./TransformersGrid'), 'TransformersGrid'),
   generators: lazyNamed(() => import('./GeneratorsGrid'), 'GeneratorsGrid'),
   loads: lazyNamed(() => import('./LoadsGrid'), 'LoadsGrid'),
   shunts: lazyNamed(() => import('./ShuntsGrid'), 'ShuntsGrid'),

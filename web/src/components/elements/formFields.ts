@@ -15,7 +15,7 @@
  */
 import type { ParamValue, TopologyParamMeta, TopologySchema } from '@/api/types';
 
-export { saidAs } from '@/lib/fieldWords';
+export { heldAs, saidAs } from '@/lib/fieldWords';
 
 /** The value of a form that says how the impedance is given; not a field of the element. */
 export const GIVEN_AS = 'given_as';
