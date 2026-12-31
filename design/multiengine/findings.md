@@ -52,6 +52,13 @@ Size: S is a day or less, M a few days, L a week or more.
 | E44 | The note on old results does not name the change they are older than, and stays when the change is undone. | Results section | Name the change, and take the note away once the case is again what the results are of. | S |
 | E45 | A small system opens at a third of its size, with a note that it is too small to read. | Diagram | Lay a small system out wide, and open it at full size where it fits. | M |
 | E46 | Running several analyses again after a change takes one press each. | Results section | Run again everything that is older than the case. | S |
+| E47 | Building a feeder by hand, the forms ask in per unit of 100 MVA under short names (p0, q0, Vn), where the case holds MW, MVAr and kV. | Add element, drafts, Properties | Ask in the words and units of the TENSA case. Planned as unit page3. | L |
+| E48 | A line is known by its ohms per km and its length, and has to be worked out in per unit. | Add line | Take ohm/km and km, and show the per unit. Planned as page3. | M |
+| E49 | A new transformer starts with a tap of 1.05, which moves the voltage by 5 %. | Add transformer | Start at 1. Being fixed. | S |
+| E50 | Results list the key of an element (bus:3) and not the name it was given (Mill). | Every table of results | Show the name beside the key. Planned as page3. | M |
+| E51 | The diagram rearranges itself at each branch added, so the bus one was about to click has moved. | Diagram | Leave what has a place where it is. Planned as page3. | M |
+| E52 | Searching for "power flow" leaves the list scrolled past the analysis of that name. | Analysis tab | Go to the best match. Planned as page3. | S |
+| E53 | A system built from scratch stays "Blank system" after it is saved, and its file is a copy. | Save | Make the saved file the open case. Planned as page3. | M |
 
 ## Faster
 
