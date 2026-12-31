@@ -227,9 +227,9 @@ def ieee14(tmp_path_factory: pytest.TempPathFactory) -> Any:
 def test_ieee14_with_nothing_to_commit_is_the_optimal_power_flow(ieee14: Any) -> None:
     from tensa.engines.veragrid.runtime import veragrid_runtime
 
-    opf = veragrid_runtime().dispatch(
-        ieee14, "run_opf", {"network_model": "dc"}, None, None, None
-    )
+    # The unit commitment has its costs in a given number of pieces, and so has this one.
+    asked = {"network_model": "dc", "cost_pieces": 100}
+    opf = veragrid_runtime().dispatch(ieee14, "run_opf", asked, None, None, None)
     answer = run_routine(
         "veragrid", ieee14, {"routine": "uc", "options": {"load_profile": [1.0, 0.5, 1.0],
                                                             "cost_pieces": 100}}
@@ -243,9 +243,7 @@ def test_ieee14_with_nothing_to_commit_is_the_optimal_power_flow(ieee14: Any) ->
     assert any("no minimum up time" in note for note in answer["notes"])
     assert not any("one step of its ramp" in note for note in answer["notes"])
     # The session still has the case as it was loaded.
-    assert veragrid_runtime().dispatch(
-        ieee14, "run_opf", {"network_model": "dc"}, None, None, None
-    ) == opf
+    assert veragrid_runtime().dispatch(ieee14, "run_opf", asked, None, None, None) == opf
 
 
 def test_a_bus_that_nothing_feeds_is_not_served(tmp_path: Path) -> None:

@@ -324,7 +324,7 @@ def read_records(text: str, document: CaseDocument, key_for: Callable[[str, str]
         later: list[tuple[str, tuple[int, str]]] = []
         layout = kind["psse"]
         if layout is None:
-            record.values = list(given)
+            record.values = [v if isinstance(v, str) else float(v) for v in given]
         else:
             if len(given) != len(layout):
                 found.problems.append(

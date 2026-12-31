@@ -138,7 +138,7 @@ def test_refusals(tmp_path: Path, kundur: dict[str, Any]) -> None:
     # A unit without a machine has nothing to swing with.
     document = kundur["document"]
     models = [one for one in document["devices"] if not one["key"].startswith("gen:3-1/")]
-    with pytest.raises(AndesAppError, match="no machine model for gen:3-1"):
+    with pytest.raises(AndesAppError, match=r"gen:3-1 \(GENCLS: the case has its name and not its constants"):
         _run(loaded_state("veragrid", {"document": {**document, "devices": models}}), load="load:7-2")
 
 

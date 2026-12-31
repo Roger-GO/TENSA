@@ -17,7 +17,7 @@ class KeyMap:
 
     ``branches`` holds lines and transformers together, as a ``branch:`` key does.
     ``left_out`` holds, by generator, the dynamic models VeraGrid could not take from the
-    case and why.
+    case and why. ``drawn`` are the loads that stand for the shunts in a DC study.
     """
 
     buses: dict[str, Any] = field(default_factory=dict)
@@ -26,6 +26,7 @@ class KeyMap:
     loads: dict[str, Any] = field(default_factory=dict)
     shunts: dict[str, Any] = field(default_factory=dict)
     left_out: dict[str, str] = field(default_factory=dict)
+    drawn: list[Any] = field(default_factory=list)
     #: What was said of the dynamic models, which only a study that uses them has to tell.
     dynamics_notes: list[str] = field(default_factory=list)
 

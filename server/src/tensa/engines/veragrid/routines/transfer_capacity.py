@@ -109,7 +109,7 @@ class TransferLimits:
 
         _exchange, self.document, _grid, _keys = state.require()
         self.areas = find_areas(self.document, options)
-        self.grid, self.keys = state.fresh_grid()
+        self.grid, self.keys = state.fresh_grid(for_dc=True)
         self.ties = _ties(self.document, self.grid, self.keys, *self.areas)
         self.least = float(AvailableTransferCapacityOptions().threshold)
         self.branches = self.grid.get_branches()

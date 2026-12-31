@@ -1259,13 +1259,15 @@ RATED_POWER_FACTOR = Option(
 )
 
 
-def cost_pieces_option(default: int) -> Option:
-    """How finely a linear program follows a quadratic cost."""
+def cost_pieces_option(default: int | None) -> Option:
+    """How finely a linear program follows a quadratic cost; none as the default for a study that
+    finds the least of the curves themselves."""
     return Option(
         "cost_pieces", "Straight pieces for each quadratic cost", "integer", default=default,
         minimum=1, maximum=1000,
         help="Where the solver is a linear one, a quadratic cost counts as so many of one width. "
-        "More come closer to the least cost and take longer.",
+        "More come closer to the least cost and take longer."
+        + ("" if default else " Left out, the dispatch is that of the curves themselves."),
     )
 
 
@@ -1339,7 +1341,7 @@ STUDY_ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
                help="Off, it starts from the power flow of the case."),
     ),
     ("veragrid", "opf_series"): (
-        cost_pieces_option(100),
+        cost_pieces_option(None),
         Option("ramps", "Hold the ramp limits", "flag", default=False,
                help="Of the units, between the steps. For the DC network."),
         Option("losses", "Approximate the losses", "flag", default=False,
@@ -1535,6 +1537,13 @@ class Answer:
     tables: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     curves: dict[str, dict[str, Any]] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+
+
+#: Of the ``cpf`` study, where an engine goes along the curve in steps.
+NOSE_NOTE = (
+    "The curve ends at the last point the continuation found before the nose. The voltages fall "
+    "ever faster towards it, so a loading that is right to 0.01 % can have a voltage 1 % off."
+)
 
 
 def _cell(column: Column, value: Any, where: str) -> Any:

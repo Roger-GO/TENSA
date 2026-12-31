@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import traceback
 from pathlib import Path
 from typing import Any
 
@@ -10,8 +11,8 @@ from tensa.core.errors import AndesAppError
 from tensa.engines.base import EngineRuntime
 from tensa.engines.case_doc import validate_case_document
 from tensa.engines.file_numbers import numbering_notes
-from tensa.engines.routines import run_routine
-from tensa.engines.veragrid.grid import build_grid
+from tensa.engines.routines import routine, run_routine
+from tensa.engines.veragrid.grid import build_grid, reason_of
 from tensa.engines.veragrid.state import VeraGridState
 from tensa.engines.veragrid.static import (
     network_matrix,
@@ -69,12 +70,13 @@ def _handle_run_dcpf(state: VeraGridState, args: dict[str, Any]) -> Any:
 
 def _handle_run_opf(state: VeraGridState, args: dict[str, Any]) -> Any:
     _exchange, document, _grid, _keys = state.require()
-    grid, keys = state.fresh_grid(for_opf=True)
+    network_model = str(args.get("network_model", "dc"))
+    grid, keys = state.fresh_grid(for_opf=True, for_dc=network_model == "dc")
     answer = run_opf(
         grid,
         keys,
         document,
-        network_model=str(args.get("network_model", "dc")),
+        network_model=network_model,
         v_min_pu=args.get("v_min_pu"),
         v_max_pu=args.get("v_max_pu"),
         **{
@@ -152,6 +154,41 @@ _HANDLERS: dict[str, Any] = {
 }
 
 
+#: What each op does, in the words of a message.
+_NAMES = {
+    "load_exchange": "taking the case",
+    "list_keys": "listing the elements",
+    "run_pflow": "the power flow",
+    "run_dcpf": "the DC power flow",
+    "run_opf": "the optimal power flow",
+    "run_short_circuit": "the short circuit",
+    "network_matrix": "the network matrix",
+    "run_eig": "the eigenvalue analysis",
+    "run_tds": "the time-domain run",
+    "export_case": "writing the file",
+}
+#: What tells a programmer something and a person who runs a study nothing.
+_INTERNAL = (AssertionError, LookupError, TypeError, AttributeError, NameError)
+
+
+def _what_failed(op: str, args: dict[str, Any], exc: Exception) -> str:
+    """One sentence on what failed and why, and one on what to try."""
+    name = _NAMES.get(op, op)
+    if op == "run_routine":
+        name = f"the study {routine(str(args.get('routine'))).label!r}"
+    reason = reason_of(exc)
+    if not reason or isinstance(exc, _INTERNAL):
+        last = traceback.extract_tb(exc.__traceback__)[-1]
+        place = f"{last.name} of {Path(last.filename).name}"
+        reason = f"its program stopped in {place} ({type(exc).__name__})"
+    advice = (
+        "Leave out the dynamic model added last, or run it with a smaller step or another engine."
+        if op in ("run_eig", "run_tds")
+        else "Look for data out of the ordinary in the elements changed last, or use another engine."
+    )
+    return f"VeraGrid did not finish {name}: {reason.rstrip('.')}. {advice}"
+
+
 def _dispatch(
     state: Any,
     op: str,
@@ -160,11 +197,21 @@ def _dispatch(
     data: Any,
     seq: Any,
 ) -> Any:
-    """Dispatch one op; only TDS needs the worker's abort event."""
+    """Dispatch one op; only TDS needs the worker's abort event.
+
+    What VeraGrid ends in without a word for the person who asked, an assertion or an index that
+    is not there, is answered as one sentence and logged whole.
+    """
     del data, seq
-    if op == "run_tds":
-        return _handle_run_tds(state, args, abort_event)
-    return _HANDLERS[op](state, args)
+    try:
+        if op == "run_tds":
+            return _handle_run_tds(state, args, abort_event)
+        return _HANDLERS[op](state, args)
+    except AndesAppError:
+        raise
+    except Exception as exc:
+        log.exception("VeraGrid stopped in %s", op)
+        raise AndesAppError(_what_failed(op, args, exc)) from exc
 
 
 def _warm_up() -> None:

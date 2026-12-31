@@ -89,7 +89,7 @@ def _balance(grid: Any, keys: Any) -> tuple[Any, set[Any]]:
     for flow, branch in zip(flows, grid.get_branches(), strict=True):
         given[branch.bus_from] += float(flow)
         given[branch.bus_to] -= float(flow)
-    for load in keys.loads.values():
+    for load in (*keys.loads.values(), *keys.drawn):
         load.active = bool(load.active) and load.bus not in dead
         if load.active:
             given[load.bus] += float(load.P)
@@ -109,7 +109,7 @@ class Transfer:
 
     def __init__(self, state: Any, sending: int, receiving: int) -> None:
         _exchange, self.document, _grid, _keys = state.require()
-        self.grid, self.keys = state.fresh_grid(for_opf=True)
+        self.grid, self.keys = state.fresh_grid(for_opf=True, for_dc=True)
         self.branches = self.grid.get_branches()
         self.branch_keys = _positions(self.branches, self.keys.branches)
         self.rates = [_rate(branch) for branch in self.branches]
@@ -182,7 +182,7 @@ class Transfer:
             unit.Cost = unit.Cost2 = unit.Cost0 = 0.0
             # A unit that VeraGrid cannot dispatch could be curtailed instead.
             unit.enabled_dispatch = True
-        for load in self.keys.loads.values():
+        for load in (*self.keys.loads.values(), *self.keys.drawn):
             load.Cost = _NOT_SERVED_COST
         for branch, rate in zip(self.branches, self.rates, strict=True):
             branch.Cost = _NOT_SERVED_COST

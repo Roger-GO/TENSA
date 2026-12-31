@@ -17,10 +17,12 @@ from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import CaseDocument, validate_case_document
 from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.open_file import read_case_file
+from tensa.engines.registry import load_runtime
 from tensa.engines.veragrid.grid import build_grid
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.rms import run_eig, run_tds
-from tests._exchange import andes_system, make_exchange
+from tests._exchange import andes_system, loaded_state, make_exchange
+from tests._whole import whole_system
 
 
 def _grid_and_keys(exchange: dict[str, Any]) -> tuple[Any, KeyMap, CaseDocument]:
@@ -847,3 +849,17 @@ def test_a_bus_that_ends_without_a_voltage_is_said_unless_a_fault_is_on() -> Non
     assert "bus:2" in note and "bus:1" not in note
     assert _dead_at_the_end(times, variables, [{**fault, "t_clear": 2.0}]) == []
     assert _dead_at_the_end(times[:1], [{**v, "values": v["values"][:1]} for v in variables], []) == []
+
+
+def test_angles_stand_from_the_reference_of_the_case() -> None:
+    """The case has its reference at 7.5 degrees, where VeraGrid starts it at zero."""
+    held = loaded_state(
+        "veragrid", {"document": whole_system(6).model_dump(mode="json", by_alias=True)}
+    )
+    solved = load_runtime("veragrid").dispatch(held, "run_pflow", {}, None, None, None)["bus_angles"]
+    answer = held.run_tds(t_end=0.02, step=0.01, disturbances=[], load_model="impedance")
+    found = {row["name"]: row["values"][0] for row in answer["traces"]["variables"]}
+    assert solved["bus:10"] == pytest.approx(np.radians(7.5))
+    assert {key: found[f"angle|{key}"] for key in solved} == pytest.approx(solved, abs=1e-5)
+    # A machine that gives power runs ahead of its bus.
+    assert found["rotor_angle|gen:10-1"] > solved["bus:10"]

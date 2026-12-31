@@ -195,7 +195,7 @@ def test_dc_optimal_power_flow_finds_the_least_cost(rts24: dict[str, Any]) -> No
     )
     assert answer["objective_usd_h"] < linear["objective_usd_h"] < 61001.0 * 1.005
     assert any("Only the linear part" in note for note in linear["notes"])
-    assert any("in 100 straight pieces" in note for note in answer["notes"])
+    assert any("until it no longer changes" in note for note in answer["notes"])
 
 
 @pytest.mark.parametrize("model", ["dc", "ac"])

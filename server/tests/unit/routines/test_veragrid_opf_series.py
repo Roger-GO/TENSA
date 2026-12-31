@@ -194,10 +194,12 @@ def test_a_dear_unit_runs_rather_than_a_branch_being_overloaded(tmp_path: Path) 
     document["generators"][2]["op"]["cost"]["coefficients"] = [2500.0, 0.0]
     held = loaded_state("veragrid", document_exchange(tmp_path, document))
     answer = _run(held, load_profile=[1.25, 2.6])
-    assert answer["curves"]["dispatch"]["lines"]["gen:2-1"] == pytest.approx([15.0, 90.0], abs=1e-6)
+    assert answer["curves"]["dispatch"]["lines"]["gen:2-1"] == [pytest.approx(15.0, abs=1e-6), None]
     assert answer["tables"]["steps"][0]["max_loading_pct"] == pytest.approx(100.0)
     # 156 MW at the second bus, of which the line brings 38 and the unit there 90.
-    assert any(note.startswith("Step 1: 28 MW of load is not served") for note in answer["notes"])
+    assert [row["solved"] for row in answer["tables"]["steps"]] == [True, False]
+    said = "Step 1 has no solution within the limits: 28 MW of load cannot be served."
+    assert said in answer["notes"]
 
 
 def test_what_cannot_be_asked_is_refused(state: Any, tmp_path: Path) -> None:

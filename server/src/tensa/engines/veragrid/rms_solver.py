@@ -1,4 +1,4 @@
-"""VeraGrid's trapezoidal solver for the time domain, with three things of it put right.
+"""VeraGrid's trapezoidal solver for the time domain, with four things of it put right.
 
 A regulator or a valve that reaches its limit stops there. VeraGrid writes that as a slope that
 becomes zero at the limit, and its trapezoidal rule then has no answer for the step in which
@@ -23,6 +23,12 @@ one of the two belongs to the network on the other side of an event, so the even
 step early or late: after a line had opened the speed of a machine was some 4 % of its swing
 off at 1/120 s. Here a very short step is taken before each event and another after it, so that
 no long one has an event at either end.
+
+The last is how far one correction of Newton may go. VeraGrid scales every correction down until
+no unknown moves by more than 1, which keeps the voltages of a faulted network from jumping to
+nil. A fast exciter with a gain of 400 has a signal that moves by a hundred when its bus sags, so
+fifty corrections did not get there and the run ended at the fault. A step without an answer is
+solved again here with whole corrections, and its voltages are looked at as those of any other.
 """
 
 from __future__ import annotations
@@ -183,15 +189,21 @@ def prepared(solver: Any, events: Iterable[float] = ()) -> Any:
             return False
 
         def _solve_local_step(self, step: Any, run: Any, factors: Any) -> Any:
+            start = run.attempt_seed.copy()
             first = super()._solve_local_step(step, run, factors)
+            if not first.converged:
+                first = self._with_whole_corrections(start, step, run, factors)
             lost = voltages.lost(step.x_new)
             if first.converged and not lost:
                 voltages.accept(step.x_new)
                 return first
             found, slopes = step.x_new.copy(), run.dx.copy()
-            run.attempt_seed[:] = step.x_new[:] = voltages.seed(step.x_prev)
+            start = voltages.seed(step.x_prev)
+            run.attempt_seed[:] = step.x_new[:] = start
             factors.drop()
             second = super()._solve_local_step(step, run, factors)
+            if not second.converged:
+                second = self._with_whole_corrections(start, step, run, factors)
             if second.converged and not (first.converged and voltages.lost(step.x_new)):
                 voltages.accept(step.x_new)
                 return second
@@ -200,6 +212,16 @@ def prepared(solver: Any, events: Iterable[float] = ()) -> Any:
                 factors.drop()
                 voltages.accept(step.x_new, lost)
             return first
+
+        def _with_whole_corrections(self, start: Any, step: Any, run: Any, factors: Any) -> Any:
+            """The step solved again from ``start`` with no bound on a correction."""
+            run.attempt_seed[:] = step.x_new[:] = start
+            factors.drop()
+            bounded, solver._limit_newton_correction = solver._limit_newton_correction, False
+            try:
+                return super()._solve_local_step(step, run, factors)
+            finally:
+                solver._limit_newton_correction = bounded
 
     problem = solver.problem
     held = False

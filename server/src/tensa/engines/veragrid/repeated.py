@@ -81,7 +81,12 @@ class Solved:
 class RepeatedPowerFlow:
     """One grid whose loads, schedule and ratios change, solved as often as asked."""
 
-    def __init__(self, grid: Any, keys: KeyMap, document: CaseDocument) -> None:
+    def __init__(
+        self, grid: Any, keys: KeyMap, document: CaseDocument, *, needs_reference: bool = False
+    ) -> None:
+        """With ``needs_reference`` a part of the network without a reference bus has no supply.
+        VeraGrid's own rule lets a unit there that holds a voltage meet the balance."""
+        self._needs_reference = needs_reference
         self.grid = grid
         self.document = document
         self._units = keys.generators
@@ -96,6 +101,11 @@ class RepeatedPowerFlow:
         self._ratios = np.array(self.network.active_branch_data.tap_module, dtype=float)
         loads, units = self.network.load_data, self.network.generator_data
         self._powers = [np.array(part) for part in (loads.S, loads.I, loads.Y)]
+        # What a shunt draws is among the loads of a DC study and does not follow them.
+        drawn = {id(load) for load in keys.drawn}
+        self._own = np.array(
+            [id(load) not in drawn for load in grid.get_load_like_devices()], dtype=bool
+        )
         self._schedule = np.array(units.p, dtype=float)
         reference = {bus.number for bus in document.buses if bus.type == "ref"}
         self._follows = np.array(
@@ -147,7 +157,8 @@ class RepeatedPowerFlow:
         service with a positive output that is not on a reference bus."""
         self._scaled = (factor, generation_follows)
         loads = self.network.load_data
-        loads.S, loads.I, loads.Y = (part * factor for part in self._powers)
+        each = np.where(self._own, factor, 1.0)
+        loads.S, loads.I, loads.Y = (part * each for part in self._powers)
         scales = np.where(self._follows, factor, 1.0) if generation_follows else 1.0
         self.network.generator_data.p = self._schedule * scales
 
@@ -161,6 +172,7 @@ class RepeatedPowerFlow:
         """Newton's method from a flat start, or a DC power flow; None where there is no
         solution."""
         import VeraGridEngine as vg
+        from VeraGridEngine.enumerations import BusMode
         from VeraGridEngine.Simulations.PowerFlow.power_flow_worker import multi_island_pf_nc
 
         options = vg.PowerFlowOptions(
@@ -172,6 +184,9 @@ class RepeatedPowerFlow:
         # VeraGrid writes the bus it makes a reference into the arrays it is given.
         types = self.network.bus_data.bus_types
         case_types = np.array(types)
+        if self._needs_reference:
+            for buses in self._parts_without_reference():
+                types[buses] = BusMode.PQ_tpe.value
         try:
             with np.errstate(all="ignore"):
                 result = multi_island_pf_nc(self.network, options)
@@ -191,7 +206,7 @@ class RepeatedPowerFlow:
         loads = self.network.load_data
         power, current, admittance = (np.real(part) for part in (loads.S, loads.I, loads.Y))
         at = np.asarray(loads.bus_idx)
-        on = np.asarray(loads.active, dtype=bool) & (at >= 0)
+        on = np.asarray(loads.active, dtype=bool) & (at >= 0) & self._own
         size = np.ones(len(at)) if solved is None else np.abs(solved.voltage)[at]
         taken = np.where(size > 0.0, power + current * size + admittance * size**2, 0.0)
         return float(np.sum(taken[on]))
@@ -246,7 +261,7 @@ class RepeatedPowerFlow:
         choice, which it makes by the output of the units and so afresh at every step."""
         from VeraGridEngine.enumerations import BusMode
 
-        parts = self._parts_without_reference()
+        parts = [] if self._needs_reference else self._parts_without_reference()
         if any(len(buses) > 1 for buses in parts):
             return None
         answer = np.asarray(self.network.bus_data.bus_types) == BusMode.Slack_tpe.value
@@ -255,7 +270,7 @@ class RepeatedPowerFlow:
 
     def notes(self) -> list[str]:
         """What VeraGrid does with the parts of the case that have no reference bus."""
-        return islands_without_reference(self.document)
+        return [] if self._needs_reference else islands_without_reference(self.document)
 
 
 __all__ = ["TOLERANCE_PU", "RepeatedPowerFlow", "Solved"]
