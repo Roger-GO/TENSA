@@ -76,6 +76,7 @@ class EngineAnalysisOutcome:
 
     engine: str
     ran: bool
+    #: What the case and the calculation took, without the start of the engine.
     seconds: float
     document: ResultsDocument | None
     problem: dict[str, Any] | None
@@ -84,6 +85,8 @@ class EngineAnalysisOutcome:
     model_notes: list[str] = field(default_factory=list)
     #: The answer as the engine's own route gives it, where it has one the page shows.
     result: dict[str, Any] | None = None
+    #: How long this run waited for its engine to start.
+    start_seconds: float = 0.0
 
 
 class _Answered(NamedTuple):
@@ -716,6 +719,7 @@ async def run_on_engine(
     everything else.
     """
     started = time.monotonic()
+    starting = 0.0
     notes: list[str] = []
     models: list[str] = []
     side: Any = None
@@ -738,6 +742,7 @@ async def run_on_engine(
         )
         side = await manager.side_session(owner_id, engine)
         async with side.lock:
+            starting = await manager.get_ready(side)
             await manager.forget_stop(side.session_id)
             # What the last run left is gone, so nothing of it can be read or started from.
             side.solved = False
@@ -780,7 +785,8 @@ async def run_on_engine(
     return EngineAnalysisOutcome(
         engine=engine,
         ran=document is not None,
-        seconds=time.monotonic() - started,
+        seconds=time.monotonic() - started - starting,
+        start_seconds=starting,
         document=document,
         problem=problem,
         notes=notes_of_a_run(notes, [] if side is None else _unused_notes(request.routine, side)),

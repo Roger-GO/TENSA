@@ -17,6 +17,7 @@ function soFar(...engines: string[]): AnalysisSoFar {
       engine,
       ran: true,
       seconds: 1,
+      start_seconds: 0,
       document: null,
       problem: null,
       notes: [],

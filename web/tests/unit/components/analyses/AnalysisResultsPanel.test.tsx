@@ -32,6 +32,7 @@ function outcome(engine: string, overrides: Partial<AnalysisOutcome> = {}): Anal
     engine,
     ran: true,
     seconds: 0.25,
+    start_seconds: 0,
     document: {
       tensa_results: 1,
       engine: { name: engine, versions: {} },

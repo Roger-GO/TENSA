@@ -29,7 +29,7 @@ class SideSession:
 
     ``loaded`` is the fingerprint of the case the worker has, ``notes`` what was said when it
     was loaded, ``dynamics_notes`` those of them about the dynamic models and ``left_out`` the
-    models the engine could not take. ``solved`` says that its last power flow is a solution of
+    models the engine could not take. ``ready`` says that the engine has started, and ``solved`` that its last power flow is a solution of
     that case, and ``ran`` has the mark of the case each operation whose results are read later
     was done on. ``lock`` serializes a complete analysis, including loading a changed case and
     running it. ``used`` orders the side sessions by their last use, so that room for a new one
@@ -42,6 +42,7 @@ class SideSession:
     notes: list[str] = field(default_factory=list)
     dynamics_notes: list[str] = field(default_factory=list)
     left_out: list[dict[str, str]] = field(default_factory=list)
+    ready: bool = False
     solved: bool = False
     ran: dict[str, str] = field(default_factory=dict)
     used: float = field(default_factory=time.monotonic)
@@ -125,6 +126,19 @@ class SideMixin(RegistryMixin):
             finally:
                 with self._registry_lock:
                     self._side_starting -= 1
+
+    async def get_ready(self, side: SideSession) -> float:
+        """Wait for the engine of ``side`` to have started, and say how many seconds that took.
+
+        Without it the first operation would wait, and its time would be told as that of the
+        calculation. The caller holds ``side.lock``.
+        """
+        if side.ready:
+            return 0.0
+        began = time.monotonic()
+        await self.invoke(side.session_id, "get_ready", {}, timeout=HAND_OVER_TIMEOUT)
+        side.ready = True
+        return time.monotonic() - began
 
     async def hand_over(self, side: SideSession, exchange: Mapping[str, Any]) -> None:
         """Give the engine of ``side`` the case of ``exchange``, unless it has it already.

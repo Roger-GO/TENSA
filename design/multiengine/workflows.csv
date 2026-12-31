@@ -963,3 +963,57 @@ date,way,system,analysis,engines,done,result
 2026-12-31,mcp,"varied system 17 (17 buses, made for the test)",switching,pandapower,yes,pandapower: solved
 2026-12-31,mcp,"varied system 17 (17 buses, made for the test)",expansion,pandapower,yes,pandapower: solved
 2026-12-31,mcp,"varied system 17 (17 buses, made for the test)",storage_dispatch,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 2 (6 buses, made for the test)",ring_down,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 11 (16 buses, made for the test)",ring_down,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 15 (12 buses, made for the test)",pflow,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 15 (12 buses, made for the test)",dcpf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 15 (12 buses, made for the test)",eig,sienna veragrid,yes,sienna: completed; veragrid: completed
+2026-12-31,mcp,"varied system 15 (12 buses, made for the test)",tds,sienna veragrid,yes,sienna: completed; veragrid: completed
+2026-12-31,mcp,"varied system 15 (12 buses, made for the test)",opf,sienna pandapower veragrid,no,"sienna: REFUSED SiennaError: economic dispatch did not solve: nothing the units can give meets the load of every part of the network within the limits of the un; pandapower: REFUSED ResultsDocError: the optimal power flow found no solution: nothing meets the load within the limits of the units, the branches and the volta; veragrid: REFUSED ResultsDocError: the optimal power flow found no solution: nothing meets the load within the limits of the units, the branches and the voltage"
+2026-12-31,mcp,"varied system 15 (12 buses, made for the test)",matrices,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 15 (12 buses, made for the test)",cpf,veragrid,yes,veragrid: nose reached
+2026-12-31,mcp,"varied system 15 (12 buses, made for the test)",se,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 15 (12 buses, made for the test)",contingency,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 15 (12 buses, made for the test)",pflow_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 15 (12 buses, made for the test)",uc,sienna veragrid,yes,sienna: solved; veragrid: solved
+2026-12-31,mcp,"varied system 15 (12 buses, made for the test)",sim,sienna,yes,sienna: solved
+2026-12-31,mcp,"varied system 15 (12 buses, made for the test)",opf_series,sienna pandapower veragrid,yes,sienna: 2 of 4 steps have no solution; pandapower: 2 of 4 steps have no solution; veragrid: 2 of 4 steps solved
+2026-12-31,mcp,"varied system 12 (13 buses, made for the test)",pflow,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 12 (13 buses, made for the test)",dcpf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 12 (13 buses, made for the test)",eig,sienna veragrid,yes,sienna: completed; veragrid: completed
+2026-12-31,mcp,"varied system 12 (13 buses, made for the test)",tds,sienna veragrid,yes,sienna: completed; veragrid: completed
+2026-12-31,mcp,"varied system 12 (13 buses, made for the test)",opf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 12 (13 buses, made for the test)",matrices,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 12 (13 buses, made for the test)",cpf,veragrid,yes,veragrid: nose reached
+2026-12-31,mcp,"varied system 12 (13 buses, made for the test)",se,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 12 (13 buses, made for the test)",contingency,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 12 (13 buses, made for the test)",pflow_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 12 (13 buses, made for the test)",uc,sienna veragrid,yes,sienna: solved; veragrid: solved
+2026-12-31,mcp,"varied system 12 (13 buses, made for the test)",sim,sienna,yes,sienna: solved
+2026-12-31,mcp,"varied system 12 (13 buses, made for the test)",opf_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 14 (7 buses, made for the test)",pflow,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 14 (7 buses, made for the test)",dcpf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 14 (7 buses, made for the test)",eig,sienna veragrid,yes,sienna: completed; veragrid: completed
+2026-12-31,mcp,"varied system 14 (7 buses, made for the test)",tds,sienna veragrid,yes,sienna: completed; veragrid: completed
+2026-12-31,mcp,"varied system 14 (7 buses, made for the test)",opf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 14 (7 buses, made for the test)",matrices,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 14 (7 buses, made for the test)",cpf,veragrid,yes,veragrid: nose reached
+2026-12-31,mcp,"varied system 14 (7 buses, made for the test)",se,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 14 (7 buses, made for the test)",contingency,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 14 (7 buses, made for the test)",pflow_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 14 (7 buses, made for the test)",uc,sienna veragrid,yes,sienna: solved; veragrid: solved
+2026-12-31,mcp,"varied system 14 (7 buses, made for the test)",sim,sienna,yes,sienna: solved
+2026-12-31,mcp,"varied system 14 (7 buses, made for the test)",opf_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 17 (17 buses, made for the test)",pflow,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 17 (17 buses, made for the test)",dcpf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 17 (17 buses, made for the test)",eig,sienna veragrid,yes,sienna: completed; veragrid: completed
+2026-12-31,mcp,"varied system 17 (17 buses, made for the test)",tds,sienna veragrid,yes,sienna: completed; veragrid: completed
+2026-12-31,mcp,"varied system 17 (17 buses, made for the test)",opf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 17 (17 buses, made for the test)",matrices,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 17 (17 buses, made for the test)",cpf,veragrid,yes,veragrid: nose reached
+2026-12-31,mcp,"varied system 17 (17 buses, made for the test)",se,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 17 (17 buses, made for the test)",contingency,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 17 (17 buses, made for the test)",pflow_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 17 (17 buses, made for the test)",uc,sienna veragrid,yes,sienna: solved; veragrid: solved
+2026-12-31,mcp,"varied system 17 (17 buses, made for the test)",sim,sienna,yes,sienna: solved
+2026-12-31,mcp,"varied system 17 (17 buses, made for the test)",opf_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved

@@ -28,6 +28,7 @@ const outcome = (engine: string, document: object | null, more: object = {}) => 
   engine,
   ran: true,
   seconds: 2.9,
+  start_seconds: 0,
   problem: null,
   notes: [],
   document,

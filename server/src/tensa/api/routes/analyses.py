@@ -838,6 +838,7 @@ def _answer(
             engine=outcome.engine,
             ran=outcome.ran,
             seconds=outcome.seconds,
+            start_seconds=outcome.start_seconds,
             document=outcome.document,
             result=outcome.result,
             problem=outcome.problem,

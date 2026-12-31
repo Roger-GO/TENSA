@@ -2459,7 +2459,9 @@ def worker_main(
                 round(warmed),
             )
         _install_strict_fs_audit_hook(workspace, engine, owner_pid)
-        return _serve_commands(ctrl, data, abort_event, workspace, session_id, owner_pid, engine)
+        return _serve_commands(
+            ctrl, data, abort_event, workspace, session_id, owner_pid, engine, warm=warmed is not None
+        )
     finally:
         uninstall_capture()
 
@@ -2472,9 +2474,14 @@ def _serve_commands(
     session_id: str | None,
     owner_pid: int | None,
     engine: str = "andes",
+    *,
+    warm: bool = False,
 ) -> int:
     """The command loop of :func:`worker_main`: read a command, run it, send the
-    reply (with what ANDES logged while it ran), until ``shutdown`` or a closed pipe."""
+    reply (with what ANDES logged while it ran), until ``shutdown`` or a closed pipe.
+
+    ``warm`` says that the engine has done its warm-up. ``get_ready`` does it where it has not,
+    so that a caller can tell the time an engine takes to start from that of its first run."""
 
     runtime = load_runtime(engine)
     # ``workspace`` is forwarded so the wrapper's snapshot methods
@@ -2498,6 +2505,12 @@ def _serve_commands(
         args = command.get("args") or {}
 
         if op == "hello":  # asked before a first command too long for a pipe with no reader
+            data.send({"type": "result", "seq": seq, "payload": None})
+            continue
+        if op == "get_ready":
+            if not warm:
+                runtime.warm_up()
+                warm = True
             data.send({"type": "result", "seq": seq, "payload": None})
             continue
         if op == "shutdown":

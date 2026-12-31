@@ -19,6 +19,7 @@ from tensa.core import case_edits
 from tensa.core.case_bundle import CaseBundles
 from tensa.core.case_files import CaseFiles
 from tensa.core.case_snapshots import CaseSnapshots
+from tensa.core.open_case import OpenCase
 from tensa.core.wrapper import Wrapper
 from tensa.core.wrapper.base import WrapperBase
 
@@ -226,8 +227,10 @@ DECLARED: dict[type, tuple[str, ...]] = {
     CaseSnapshots: ("_dill_writer", "_has_simulated", "_solve_again", "_restore_dill", "reload_case"),
     CaseBundles: ("load_case",),
 }
-# What the wrapper adds to a method of the open case, whose own it calls.
-CARRIED_ON: tuple[str, ...] = ("__init__", "_forget_runs", "keys")
+# What the wrapper adds to a method of the open case, whose own it calls, and what the open case
+# adds to one of its own parts.
+CARRIED_ON: tuple[str, ...] = ("__init__", "_forget_runs", "_rename", "keys")
+CARRIED_ON_BY: dict[type, tuple[str, ...]] = {WrapperBase: CARRIED_ON, OpenCase: ("_rename",)}
 
 
 @pytest.mark.unit
@@ -239,7 +242,7 @@ def test_no_method_is_defined_by_two_of_the_mixins() -> None:
         for name in vars(klass):
             if name.startswith("__") and name.endswith("__") and name != "__init__":
                 continue
-            if name in DECLARED.get(klass, ()) or (klass is WrapperBase and name in CARRIED_ON):
+            if name in DECLARED.get(klass, ()) or name in CARRIED_ON_BY.get(klass, ()):
                 continue
             assert name not in defined_in, (
                 f"{name} is defined by {defined_in[name]} and by {klass.__name__}"
