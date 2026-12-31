@@ -114,14 +114,14 @@ describe('<SldCanvasHint />', () => {
         locked={false}
         selectedName={null}
         onZoomIn={vi.fn()}
-        connectable="draft PQ load PQ_12"
+        connectable="draft Load PQ_12"
       />,
     );
     const hint = screen.getByTestId('sld-canvas-hint');
     expect(hint).toHaveAttribute('data-hint', 'connectable');
     // That it is on no bus is said first: it stands near one and looks connected.
     expect(hint).toHaveTextContent(
-      'Draft PQ load PQ_12 is selected and is on no bus yet. To connect it, drag it onto the bar of a bus (the bar is marked while the draft lies on it), or pick the bus in its form in the Properties tab.',
+      'Draft Load PQ_12 is selected and is on no bus yet. To connect it, drag it onto the bar of a bus (the bar is marked while the draft lies on it), or pick the bus in its form in the Properties tab.',
     );
   });
 

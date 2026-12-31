@@ -11,6 +11,7 @@
  */
 import type { ParamValue, TopologyParamMeta, TopologySummary } from '@/api/types';
 import { namedAfterIdx } from './elementHelp';
+import { askedOf, firstWay, GIVEN_AS, inOwnWords, usualValue } from './formFields';
 import { devicesOfModel, devicesReferredTo } from '@/lib/topology';
 
 /**
@@ -72,6 +73,22 @@ export function emptyValueFor(meta: TopologyParamMeta): ParamValue {
   return '';
 }
 
+/**
+ * What a field opens with: nothing, or for one in TENSA's words the value that is
+ * taken when it is left alone (a set-point of 1 pu, in service).
+ */
+function openingValueOf(meta: TopologyParamMeta): ParamValue {
+  return (meta.param === undefined ? null : usualValue(meta)) ?? emptyValueFor(meta);
+}
+
+/**
+ * Whether the name goes with the idx until one is typed. In the form of an element of the
+ * network it does not: the name is the first thing asked, and an empty one says that it is.
+ */
+export function namesItself(model: string, metas: readonly TopologyParamMeta[]): boolean {
+  return namedAfterIdx(model) && !inOwnWords(metas);
+}
+
 /** The three kinds of a param that names a device, and the group each names one of. */
 const GROUP_OF_KIND: Readonly<Record<string, string>> = {
   bus_idx: 'ACNode',
@@ -118,9 +135,11 @@ export function seedElementValues(
   const init: Record<string, ParamValue> = {};
   for (const m of metas) {
     init[m.name] =
-      m.name === 'idx' ? nextAvailableIdx(model, topology, reservedIdxs) : emptyValueFor(m);
+      m.name === 'idx' ? nextAvailableIdx(model, topology, reservedIdxs) : openingValueOf(m);
   }
-  if (namedAfterIdx(model) && 'idx' in init && 'name' in init) init.name = init.idx;
+  const way = firstWay(metas);
+  if (way !== null) init[GIVEN_AS] = way;
+  if (namesItself(model, metas) && 'idx' in init && 'name' in init) init.name = init.idx;
   if (defaults) {
     for (const [k, v] of Object.entries(defaults)) init[k] = v;
   }
@@ -141,9 +160,9 @@ export function withHeldValues(
   for (const [name, value] of Object.entries(held)) {
     if (name in seeded) out[name] = value;
   }
-  if (namedAfterIdx(model) && 'idx' in held && !('name' in held) && 'name' in out) {
-    out.name = out.idx!;
-  }
+  // The name was after the idx it opened with, and is after the one that was kept.
+  const follows = 'name' in seeded && seeded.name !== '' && seeded.name === seeded.idx;
+  if (follows && namedAfterIdx(model) && 'idx' in held && !('name' in held)) out.name = out.idx!;
   return out;
 }
 
@@ -227,7 +246,7 @@ export function targetNoun(target: string): string {
   return TARGET_NOUN[target] ?? `${target} device`;
 }
 
-const TERMINALS: ReadonlySet<string> = new Set(['bus', 'bus1', 'bus2']);
+const TERMINALS: ReadonlySet<string> = new Set(['bus', 'bus1', 'bus2', 'from_bus', 'to_bus']);
 
 /**
  * Whether a param is a bus the device is connected to. A device can name others:
@@ -265,7 +284,7 @@ export function checkElementValues(
 ): ValueCheck {
   const errors: Record<string, string> = {};
   const params: Record<string, ParamValue> = {};
-  for (const m of metas) {
+  for (const m of askedOf(metas, values)) {
     const v = values[m.name];
     if (m.required) {
       if (m.kind === 'bool') {
@@ -279,7 +298,8 @@ export function checkElementValues(
     // before the server roundtrip rejects it (Issue 6).
     if (m.name === 'idx' && typeof v === 'string' && v !== '') {
       if (existingIdxs.has(v)) {
-        errors[m.name] = `idx "${v}" is already taken`;
+        errors[m.name] =
+          m.param === undefined ? `idx "${v}" is already taken` : `The ID ${v} is already taken`;
         continue;
       }
     }

@@ -264,7 +264,7 @@ describe('a right-click on a draft', () => {
   const DRAFT: SldContextTarget = {
     kind: 'draft',
     id: 'draft-2',
-    name: 'PQ load PQ_12',
+    name: 'Load PQ_12',
     nodeId: 'draft-2',
   };
 
@@ -273,7 +273,7 @@ describe('a right-click on a draft', () => {
       contextTargetFromNode({
         id: 'draft-2',
         type: 'draft',
-        data: { draft: true, idx: 'draft-2', name: 'PQ load PQ_12', kind: 'PQ' },
+        data: { draft: true, idx: 'draft-2', name: 'Load PQ_12', kind: 'PQ' },
       }),
     ).toEqual(DRAFT);
   });
@@ -284,7 +284,7 @@ describe('a right-click on a draft', () => {
         id: 'stub-draft-2',
         type: 'stub',
         source: 'draft-2',
-        data: { draft: true, draftId: 'draft-2', name: 'PQ load PQ_12' },
+        data: { draft: true, draftId: 'draft-2', name: 'Load PQ_12' },
       }),
     ).toEqual(DRAFT);
   });

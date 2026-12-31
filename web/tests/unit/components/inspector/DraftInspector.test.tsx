@@ -43,7 +43,9 @@ vi.mock('@/api/client', async () => {
   };
 });
 
-let mockTopology: TopologySummary | null = IEEE14;
+/** The case with the base of its system, which the cut-down example leaves out. */
+const ON_100_MVA: TopologySummary = { ...IEEE14, base_mva: 100 };
+let mockTopology: TopologySummary | null = ON_100_MVA;
 vi.mock('@/api/queries', async () => {
   const actual = await vi.importActual<typeof import('@/api/queries')>('@/api/queries');
   return {
@@ -86,7 +88,7 @@ const held = () => useDraftsStore.getState().byCase[CASE]?.[0]?.values;
 beforeEach(() => {
   postSpy.mockClear();
   postResult = () => Promise.resolve({ element: {} });
-  mockTopology = IEEE14;
+  mockTopology = ON_100_MVA;
   useSessionStore.setState({ sessionId: parseSessionId('s-1') });
   useCaseStore.setState({
     selection: { primaryPath: parseWorkspacePath(CASE), addfiles: [] },
@@ -111,13 +113,13 @@ describe('<DraftInspector />', () => {
     renderDraft();
     const header = screen.getByTestId('draft-inspector-header');
     expect(header).toHaveTextContent('Draft');
-    expect(header).toHaveTextContent('PV generator 6');
+    expect(header).toHaveTextContent('Generator 6');
     expect(screen.getByTestId('draft-inspector-status')).toHaveTextContent('Incomplete');
     expect(screen.getByTestId('draft-inspector-note')).toHaveTextContent(
       'A draft is on the diagram but not in the system',
     );
     expect(screen.getByTestId('draft-inspector-summary')).toHaveTextContent(
-      'Missing bus, Sn, Vn, p0 and v0.',
+      'Missing bus and active power.',
     );
     // The form marks each of them, and its button is off until they are given.
     expect(screen.getByTestId('field-error-bus')).toHaveTextContent('Required');
@@ -129,28 +131,28 @@ describe('<DraftInspector />', () => {
     renderDraft();
     await user.selectOptions(busSelect(), '4');
     expect(held()).toEqual({ bus: '4' });
-    await user.type(screen.getByTestId('field-Sn').querySelector('input')!, '100');
-    expect(held()).toEqual({ bus: '4', Sn: '100' });
+    await user.type(screen.getByTestId('field-mbase_mva').querySelector('input')!, '100');
+    expect(held()).toEqual({ bus: '4', mbase_mva: '100' });
     expect(screen.getByTestId('draft-inspector-summary')).toHaveTextContent(
-      'Missing Vn, p0 and v0.',
+      'Missing active power.',
     );
   });
 
   it('shows the bus the diagram gave the draft while its form is open, with what was typed kept', async () => {
     const user = userEvent.setup();
     renderDraft();
-    await user.type(screen.getByTestId('field-Sn').querySelector('input')!, '100');
+    await user.type(screen.getByTestId('field-mbase_mva').querySelector('input')!, '100');
     expect(busSelect()).toHaveValue('');
     // The draft was dropped on bus 9, or the end of its connector dragged there.
     act(() => useDraftsStore.getState().connect(CASE, 'draft-1', { bus: '9' }));
     expect(busSelect()).toHaveValue('9');
-    expect(screen.getByTestId('field-Sn').querySelector('input')).toHaveValue(100);
+    expect(screen.getByTestId('field-mbase_mva').querySelector('input')).toHaveValue(100);
     expect(screen.getByTestId('draft-inspector-summary')).toHaveTextContent(
-      'Missing Vn, p0 and v0.',
+      'Missing active power.',
     );
     // And what the form sets next goes on top of it, not of what it opened with.
-    await user.type(screen.getByTestId('field-Vn').querySelector('input')!, '69');
-    expect(held()).toEqual({ Sn: '100', bus: '9', Vn: '69' });
+    await user.type(screen.getByTestId('field-p_mw').querySelector('input')!, '40');
+    expect(held()).toEqual({ mbase_mva: '100', bus: '9', p_mw: '40' });
   });
 
   it('puts the cursor in the field that was asked for, once, and only for its own draft', async () => {
@@ -174,7 +176,7 @@ describe('<DraftInspector />', () => {
         id: 'draft-1',
         kind: 'PV',
         position: { x: 40, y: 60 },
-        values: { bus: '4', Sn: '100', Vn: '69', p0: '0.4', v0: '1.02' },
+        values: { bus: '4', p_mw: '40', v_set_pu: '1.02' },
       },
     ]);
     expect(busSelect()).toHaveValue('4');
@@ -193,7 +195,7 @@ describe('<DraftInspector />', () => {
         id: 'draft-1',
         kind: 'PV',
         position: { x: 40, y: 60 },
-        values: { bus: '4', Sn: '100', Vn: '69', p0: '0.4', v0: '1.02' },
+        values: { bus: '4', p_mw: '40', v_set_pu: '1.02' },
       },
     ]);
     // Nothing was sent for a draft that was only placed and filled in.
@@ -202,7 +204,7 @@ describe('<DraftInspector />', () => {
     await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
     expect(postSpy.mock.calls[0]?.[1]).toEqual({
       model: 'PV',
-      params: { idx: '6', name: '6', bus: '4', Sn: 100, Vn: 69, p0: 0.4, v0: 1.02 },
+      params: { idx: '6', bus: '4', p_mw: 40, v_set_pu: 1.02, in_service: true },
     });
     await waitFor(() => expect(screen.getByTestId('gone')).toBeInTheDocument());
     expect(useDraftsStore.getState().byCase[CASE]).toBeUndefined();
@@ -217,7 +219,7 @@ describe('<DraftInspector />', () => {
     });
     expect(useSldStore.getState().selectedNodeId).toBe('generator-6');
     expect(success).toHaveBeenCalledWith(
-      'Added to the system: PV generator 6',
+      'Added to the system: Generator 6',
       expect.objectContaining({ description: expect.stringContaining('Undo') }),
     );
   });
@@ -229,18 +231,26 @@ describe('<DraftInspector />', () => {
         id: 'draft-1',
         kind: 'Transformer2W',
         position: { x: 0, y: 0 },
-        values: { name: 'T9', bus1: '1', bus2: '2', r: '0', x: '0.1' },
+        values: {
+          name: 'T9',
+          from_bus: '1',
+          to_bus: '2',
+          rate_mva: '20',
+          vk_percent: '10',
+        },
       },
     ]);
     // The form goes by what was picked and not by the model it is sent as.
-    expect(screen.getByTestId('element-form-title')).toHaveTextContent('Transformer (2W)');
-    expect(screen.getByTestId('field-help-x')).toHaveTextContent('0.05 to 0.15 on the rating');
-    expect(screen.getByTestId('field-help-r')).not.toHaveTextContent('lines');
+    expect(screen.getByTestId('element-form-title')).toHaveTextContent('Transformer');
+    // What its nameplate comes to, on its rating and on the 100 MVA of the system.
+    expect(screen.getByTestId('form-per-unit')).toHaveTextContent(
+      'Comes to r 0, x 0.1 pu on its 20 MVA, which is r 0, x 0.5 pu on the 100 MVA of the system.',
+    );
     await user.click(screen.getByRole('button', { name: 'Add to system' }));
     await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
     expect(postSpy.mock.calls[0]?.[1]).toMatchObject({
       model: 'Line',
-      params: { tap: 1, trans: 1, bus1: '1', bus2: '2' },
+      params: { tap: 1, trans: 1, from_bus: '1', to_bus: '2', vk_percent: 10 },
     });
     // A line is drawn between its buses: there is no place to hand on.
     await waitFor(() => expect(screen.getByTestId('gone')).toBeInTheDocument());
@@ -259,7 +269,7 @@ describe('<DraftInspector />', () => {
           type: 'about:blank',
           status: 422,
           title: 'Unprocessable',
-          detail: 'Vn must be positive',
+          detail: 'rate_mva must be positive',
         }),
       );
     renderDraft([
@@ -267,15 +277,17 @@ describe('<DraftInspector />', () => {
         id: 'draft-1',
         kind: 'PV',
         position: { x: 40, y: 60 },
-        values: { bus: '4', Sn: '100', Vn: '69', p0: '0.4', v0: '1.02' },
+        values: { bus: '4', p_mw: '40', v_set_pu: '1.02' },
       },
     ]);
     await user.click(screen.getByRole('button', { name: 'Add to system' }));
-    expect(await screen.findByTestId('form-server-error')).toHaveTextContent('Vn must be positive');
+    expect(await screen.findByTestId('form-server-error')).toHaveTextContent(
+      'rate_mva must be positive',
+    );
     expect(useDraftsStore.getState().byCase[CASE]).toHaveLength(1);
     expect(useDraftsStore.getState().placements).toEqual({});
     // An edit takes the refusal away: the form no longer holds what was refused.
-    await user.type(screen.getByTestId('field-Vn').querySelector('input')!, '0');
+    await user.type(screen.getByTestId('field-p_mw').querySelector('input')!, '0');
     expect(screen.queryByTestId('form-server-error')).toBeNull();
   });
 
@@ -287,7 +299,7 @@ describe('<DraftInspector />', () => {
         id: 'draft-1',
         kind: 'PV',
         position: { x: 40, y: 60 },
-        values: { bus: '4', Sn: '100', Vn: '69', p0: '0.4', v0: '1.02' },
+        values: { bus: '4', p_mw: '40', v_set_pu: '1.02' },
       },
     ]);
     expect(screen.queryByTestId('form-blocked')).not.toBeInTheDocument();
@@ -318,7 +330,7 @@ describe('<DraftInspector />', () => {
     expect(screen.getByTestId('gone')).toBeInTheDocument();
     expect(useSldStore.getState().selectedNodeId).toBeNull();
     const [title, options] = info.mock.calls[0]!;
-    expect(title).toBe('Draft deleted: PV generator 6');
+    expect(title).toBe('Draft deleted: Generator 6');
     // Long enough to read, and the notice names the other way back.
     expect(options).toMatchObject({
       duration: 12_000,
@@ -340,7 +352,7 @@ describe('<DraftInspector />', () => {
       ],
       'draft-2',
     );
-    expect(screen.getByTestId('draft-inspector-header')).toHaveTextContent('PQ load PQ_13');
+    expect(screen.getByTestId('draft-inspector-header')).toHaveTextContent('Load PQ_13');
     expect(screen.getByTestId('field-idx').querySelector('input')).toHaveValue('PQ_13');
   });
 

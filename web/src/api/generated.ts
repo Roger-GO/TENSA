@@ -1988,12 +1988,12 @@ export interface components {
         AddElementRequest: {
             /**
              * Model
-             * @description ANDES model class name. It must be one of the buildable models listed by ``GET /api/topology/schema`` (buses, lines, generators, loads, shunts, exciters, governors, the ``ESD1`` battery, and other controllers). Unknown models are rejected with 422.
+             * @description The kind of element: ``Bus``, ``Line``, ``Transformer``, ``Load``, ``Generator``, ``Grid`` (the reference generator) or ``Shunt``, or an ANDES model class name. It must be one of the buildable models listed by ``GET /api/topology/schema`` (buses, lines, generators, loads, shunts, exciters, governors, the ``ESD1`` battery, and other controllers). Unknown models are rejected with 422.
              */
             model: string;
             /**
              * Params
-             * @description Flat dict of model parameters. Keys are validated against the per-model whitelist; values pass through to ``ss.add()``. A reference to another device (``bus``, ``gen``, ``syn``) may be sent as text or as a number: it is matched to the idx the case holds. A request that leaves out a parameter ANDES has no default for is rejected with 422 and adds nothing. Required keys vary per model — query ``GET /api/topology/schema`` for the live form metadata.
+             * @description Flat dict of model parameters. An element of the network takes the fields of the case (``p_mw``, ``vn_kv``, ``length_km``: ``fields`` of the schema) as well as the names of its model (``p0``, ``Vn``). Keys are validated against the per-model whitelist; values pass through to ``ss.add()``. A reference to another device (``bus``, ``gen``, ``syn``) may be sent as text or as a number: it is matched to the idx the case holds. A request that leaves out a parameter ANDES has no default for is rejected with 422 and adds nothing. Required keys vary per model — query ``GET /api/topology/schema`` for the live form metadata.
              */
             params: {
                 [key: string]: number | string | boolean;
@@ -4989,7 +4989,7 @@ export interface components {
         EditElementRequest: {
             /**
              * Params
-             * @description Subset of model parameters to overwrite. Each key must be in the per-model whitelist; ``idx`` / ``name`` are explicitly rejected (create a new element instead).
+             * @description Subset of model parameters to overwrite. An element of the network takes the fields of the case (``p_mw``) as an add does. Each key must be in the per-model whitelist; ``idx`` / ``name`` are explicitly rejected (create a new element instead).
              */
             params: {
                 [key: string]: number | string | boolean;
@@ -5336,6 +5336,75 @@ export interface components {
              * @description Job-registry id mirroring the element-add routine (kind ``element-add``). ``null`` on legacy responses.
              */
             job_id?: string | null;
+        };
+        /**
+         * ElementFieldMeta
+         * @description One field of an element of the network, in TENSA's own words and units.
+         */
+        ElementFieldMeta: {
+            /**
+             * Name
+             * @description The name the case has for it (``p_mw``).
+             */
+            name: string;
+            /**
+             * Kind
+             * @description Form-input kind. ``string`` and ``number`` map to text/number inputs; ``bus_idx`` renders as a dropdown of existing buses; ``gen_idx`` a dropdown of existing static generators; ``syn_idx`` a dropdown of existing synchronous machines (GENROU/GENCLS) for an exciter/governor's machine link; ``bool`` is a checkbox. A ``string`` with a ``refers_to`` names a device too, of the group or model given there.
+             * @enum {string}
+             */
+            kind: "string" | "number" | "bus_idx" | "gen_idx" | "syn_idx" | "bool";
+            /**
+             * Required
+             * @description Whether the field is required when adding a new element. Optional fields collapse under the form's ``More parameters`` disclosure.
+             * @default false
+             */
+            required: boolean;
+            /**
+             * Unit
+             * @description Display unit suffix (``kV``, ``pu``, ``MVA``, ``s, machine base``, ``rad``). Rendered inline next to numerical inputs.
+             */
+            unit?: string | null;
+            /**
+             * Label
+             * @description What it is, in plain words (``Active power``).
+             */
+            label: string;
+            /**
+             * Group
+             * @description ``operation`` for what a generator costs and how it may move, which the optimal power flow, the unit commitment and the planning studies read. A device without a value for one has none, and an empty text takes a value away.
+             */
+            group?: "operation" | null;
+            /**
+             * Info
+             * @description A line on what to give. Null where there is none.
+             */
+            info?: string | null;
+            /**
+             * Default
+             * @description What is taken where it is left out. Null where nothing is.
+             */
+            default?: number | string | null;
+            /**
+             * Refers To
+             * @description For a parameter that names another device: the group (``StaticGen``, ``Exciter``, ``RenGen``) or the model (``Node``, ``Area``) of ANDES the device has to belong to. ``kinds`` gives the group of every model. ``<model>`` is the ``dev`` of a ``TimeSeries``, whose model is the one its ``model`` names. Null for a parameter that names none.
+             */
+            refers_to?: string | null;
+            /**
+             * More
+             * @description ``true`` for a parameter that is seldom set, which a form or a table keeps out of sight until it is asked for.
+             * @default false
+             */
+            more: boolean;
+            /**
+             * Param
+             * @description The parameter of ``models`` it is kept in (``p0``). Null where it is none.
+             */
+            param?: string | null;
+            /**
+             * Given As
+             * @description For the impedance of a branch: the ways of giving it (``given_as`` of the schema) the field belongs to. It is asked for, and required, only with one of them.
+             */
+            given_as?: string[];
         };
         /**
          * EngineBlock
@@ -6281,6 +6350,22 @@ export interface components {
              * @default true
              */
             in_service: boolean;
+        };
+        /**
+         * GivenAsMeta
+         * @description A way to give the impedance of a line or a transformer.
+         */
+        GivenAsMeta: {
+            /**
+             * Name
+             * @description Its name in ``given_as`` of a field.
+             */
+            name: string;
+            /**
+             * Label
+             * @description What a form calls it.
+             */
+            label: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -10244,6 +10329,13 @@ export interface components {
              */
             key?: string | null;
             /**
+             * Fields
+             * @description What the case gives of an element of the network, by the case's own names and units (``p_mw``, ``vn_kv``, ``r_pu``): ``fields`` of ``GET /topology/schema`` says what each is. A field the case does not give is not there. Empty for any other element.
+             */
+            fields?: {
+                [key: string]: number | string | boolean;
+            };
+            /**
              * Job Id
              * @description Job-registry id mirroring the mutation that produced this entry. Populated only when this ``TopologyEntry`` is the top-level response of an edit / PMU-add / profile-add routine; ``null`` for nested entries inside a ``TopologySummary``.
              */
@@ -10357,6 +10449,27 @@ export interface components {
              */
             kinds?: {
                 [key: string]: components["schemas"]["TopologyModelMeta"];
+            };
+            /**
+             * Fields
+             * @description The elements of the network in TENSA's own words, by kind (``Bus``, ``Line``, ``Transformer``, ``PQ`` a load, ``PV`` a generator, ``Slack`` the grid or reference generator, ``Shunt``), in the order a form asks for them. An add and an edit take these names as they take those of ``models``.
+             */
+            fields?: {
+                [key: string]: components["schemas"]["ElementFieldMeta"][];
+            };
+            /**
+             * Given As
+             * @description The ways of giving the impedance of a ``Line`` and of a ``Transformer``.
+             */
+            given_as?: {
+                [key: string]: components["schemas"]["GivenAsMeta"][];
+            };
+            /**
+             * Called
+             * @description What a person calls a kind of ``fields``, in lower case, to its name there (``load`` to ``PQ``). An add takes either.
+             */
+            called?: {
+                [key: string]: string;
             };
         };
         /**

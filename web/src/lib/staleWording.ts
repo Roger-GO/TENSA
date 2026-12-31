@@ -3,6 +3,7 @@
  * one: the tabs of the Results bar and the results of a run on chosen engines. It names the
  * change when it was one, and says how many there were when they all came after the result.
  */
+import { wordsFor } from '@/lib/fieldWords';
 import type { JournalOp } from '@/store/editJournal';
 import type { CaseChanges } from '@/store/staleResults';
 
@@ -15,8 +16,9 @@ function nameOf(model: string, idx: unknown): string {
   return /^\d/.test(text) ? `${model} ${text}` : text;
 }
 
-/** `p0`, `p0 and q0`, `p0, q0 and Vn`, `4 values` */
-function valuesOf(names: readonly string[]): string {
+/** `active power`, `active power and reactive power`, `4 values` */
+function valuesOf(sent: readonly string[], model?: string): string {
+  const names = [...new Set(sent.map((name) => wordsFor(name, model)))];
   if (names.length === 0) return 'values';
   if (names.length > 3) return `${names.length} values`;
   const last = names[names.length - 1]!;
@@ -31,7 +33,7 @@ function wordsOf(edit: JournalOp): { did: string; thing: string } | null {
       return { did: `added ${name}`, thing: `the addition of ${name}` };
     }
     case 'edit': {
-      const what = `${valuesOf(Object.keys(edit.params))} of ${nameOf(edit.model, edit.idx)}`;
+      const what = `${valuesOf(Object.keys(edit.params), edit.model)} of ${nameOf(edit.model, edit.idx)}`;
       return { did: `changed ${what}`, thing: `the change of ${what}` };
     }
     case 'delete': {

@@ -23,6 +23,9 @@ async function addElement(page: Page, kind: string, model: string, params: Param
   await page.getByTestId('add-element-kind').selectOption(kind);
   const form = page.getByTestId(`element-form-${model}`);
   await expect(form).toBeVisible();
+  // The ID and what is seldom set stand under More.
+  const more = form.getByTestId('form-advanced-disclosure');
+  if ((await more.getAttribute('open')) === null) await more.locator('summary').click();
   for (const [name, value] of Object.entries(params)) {
     const field = form.getByTestId(`field-${name}`);
     const choice = field.locator('select');
@@ -46,7 +49,7 @@ async function run(page: Page, button: string, path: string) {
 
 async function setLoad(page: Page, text: string) {
   await page.getByTestId('bottom-drawer-tab-loads').click();
-  const cell = page.getByTestId('loads-grid-cell-load-D-p0');
+  const cell = page.getByTestId('loads-grid-cell-load-D-p_mw');
   await cell.dblclick();
   await page.getByTestId('loads-grid-editor').fill(text);
   await page.getByTestId('loads-grid-editor').press('Enter');
@@ -70,17 +73,16 @@ test('a case built by hand reads as it was given, and its results follow every c
 
   // ---- Built ------------------------------------------------------------------
   await page.getByTestId('add-element-button').click();
-  await addElement(page, 'Bus', 'Bus', { idx: 1, name: 'North', Vn: 110 });
-  await addElement(page, 'Bus', 'Bus', { idx: 2, name: 'South', Vn: 110 });
+  await addElement(page, 'Bus', 'Bus', { idx: 1, name: 'North', vn_kv: 110 });
+  await addElement(page, 'Bus', 'Bus', { idx: 2, name: 'South', vn_kv: 110 });
   await addElement(page, 'Slack', 'Slack', {
     idx: 'G',
     name: 'G',
     bus: 1,
-    Sn: 50,
-    Vn: 110,
-    v0: 1,
+    mbase_mva: 50,
+    v_set_pu: 1,
   });
-  await addElement(page, 'PQ', 'PQ', { idx: 'D', name: 'D', bus: 2, Vn: 110, p0: 0.2, q0: 0.05 });
+  await addElement(page, 'PQ', 'PQ', { idx: 'D', name: 'D', bus: 2, p_mw: 20, q_mvar: 5 });
   const zip = { kpp: 0, kpi: 0, kpz: 100, kqp: 0, kqi: 0, kqz: 100 };
   await page.getByTestId('add-element-all-kinds').click();
   await page.getByTestId('add-element-kind-search').fill('ZIP');
@@ -88,15 +90,17 @@ test('a case built by hand reads as it was given, and its results follow every c
   await page.getByTestId('add-element-kind-search').fill('');
   await page.getByTestId('add-element-all-kinds').click();
   await page.getByTestId('add-element-kind').selectOption('Transformer2W');
-  await expect(page.getByTestId('element-form-title')).toHaveText('Transformer (2W)');
+  await expect(page.getByTestId('element-form-title')).toHaveText('Transformer');
   await expect(page.getByTestId('field-tap').locator('input')).toHaveValue('1');
   await addElement(page, 'Transformer2W', 'Line', {
     idx: 'T',
     name: 'T',
-    bus1: 1,
-    bus2: 2,
-    r: 0.005,
-    x: 0.1,
+    from_bus: 1,
+    to_bus: 2,
+    rate_mva: 100,
+    given_as: 'pu',
+    r_pu: 0.005,
+    x_pu: 0.1,
   });
   await page.getByTestId('add-element-close').click();
 
@@ -114,7 +118,7 @@ test('a case built by hand reads as it was given, and its results follow every c
 
   // ---- What the case does not give ----------------------------------------------
   await page.getByTestId('bottom-drawer-tab-buses').click();
-  for (const limit of ['vmin', 'vmax']) {
+  for (const limit of ['v_min_pu', 'v_max_pu']) {
     await expect(page.getByTestId(`buses-grid-cell-1-${limit}`)).toHaveText('not given');
   }
   await page.getByTestId('bottom-drawer-tab-loads').click();
@@ -149,16 +153,18 @@ test('a case built by hand reads as it was given, and its results follow every c
 
   // ---- A change, and Undo ----------------------------------------------------------
   const notes = page.getByTestId(/^stale-results-(pflow|cpf|se)$/);
-  await setLoad(page, '0.25');
-  await expect(notes.first()).toContainText('Results of the case before you changed p0 of D');
+  await setLoad(page, '25');
+  await expect(notes.first()).toContainText(
+    'Results of the case before you changed active power of D',
+  );
   await expect(page.getByTestId('se-measurements-note')).toContainText('were dropped with it');
   await page.getByTestId('bottom-drawer-tab-loads').click();
   await page.keyboard.press('Control+z');
-  await expect(page.getByTestId('loads-grid-cell-load-D-p0')).toHaveText('0.2');
+  await expect(page.getByTestId('loads-grid-cell-load-D-p_mw')).toHaveText('20');
   await expect(notes).toHaveCount(0);
 
   // ---- A change, and every result again ----------------------------------------------
-  await setLoad(page, '0.3');
+  await setLoad(page, '30');
   await expect(notes.first()).toBeVisible();
   const ran: string[] = [];
   page.on('request', (request) => {

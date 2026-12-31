@@ -35,10 +35,10 @@ import { useNumberText } from './useNumberText';
 const NETWORK_MODELS: ReadonlyArray<{ value: string; label: string }> = [
   { value: 'Bus', label: 'Bus' },
   { value: 'Line', label: 'Line' },
-  { value: 'PQ', label: 'PQ load' },
+  { value: 'PQ', label: 'Load' },
   { value: 'ZIP', label: 'ZIP load' },
-  { value: 'PV', label: 'PV generator' },
-  { value: 'Slack', label: 'Slack generator' },
+  { value: 'PV', label: 'Generator' },
+  { value: 'Slack', label: 'Grid or reference generator' },
   { value: 'Shunt', label: 'Shunt' },
 ];
 

@@ -4774,7 +4774,7 @@ function routeNameOf(edge: Pick<Edge, 'id' | 'type' | 'data'>): string {
 
 /**
  * What a device or a draft is called where it is connected to a bus:
- * `load PQ_3`, `generator 2`, `draft PQ load 12`. Many cases name their
+ * `load PQ_3`, `generator 2`, `draft load 12`. Many cases name their
  * devices by a number, which says nothing without what it is a number of.
  */
 function wiredName(node: Pick<Node, 'id' | 'type' | 'data'>): string {

@@ -34,6 +34,7 @@ from tensa.core.stream import run_tds_stream
 from tensa.core.worker import _serialize_dataclass
 from tensa.core.wrapper.results import TopologyEntry, TopologySnapshot
 from tensa.engines.base import EngineRuntime, TdsStreamPlan
+from tensa.engines.language.element_fields import kind_called, with_fields
 from tensa.engines.routines import run_routine
 from tensa.engines.series_names import build_name
 from tensa.engines.sienna.bridge import JuliaBridge
@@ -88,7 +89,7 @@ def _handle_reload_case(state: SiennaState, args: dict[str, Any]) -> Any:
 
 
 def _handle_topology(state: SiennaState, args: dict[str, Any]) -> Any:
-    return _serialize_dataclass(state.topology())
+    return _serialize_dataclass(with_fields(state.topology(), state.case_document()))
 
 
 def _handle_operating_point(state: SiennaState, args: dict[str, Any]) -> Any:
@@ -384,7 +385,9 @@ def _neutral_fields(
     base = state.base_mva()
     out: dict[str, Any] = {}
     for name, value in params.items():
-        held = mapping.get(name)
+        # A field of the case by its own name (``p_mw``) needs no conversion.
+        own = next(((field, False) for field, _ in mapping.values() if field == name), None)
+        held = mapping.get(name, own)
         if held is None:
             allowed = ", ".join(sorted(mapping))
             raise ElementValidationError(
@@ -436,7 +439,7 @@ def _entry_of(snapshot: TopologySnapshot, model: str, idx: Any) -> TopologyEntry
 def _handle_add_element(state: SiennaState, args: dict[str, Any]) -> Any:
     """The added element's topology entry, as the route answers it (the
     ANDES engine's ``add_element`` answers the same)."""
-    model = str(args["model"])
+    model = kind_called(str(args["model"])) or str(args["model"])
     kind = _ADD_KINDS.get(model)
     if kind is None:
         raise ElementValidationError(

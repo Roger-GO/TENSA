@@ -11,7 +11,7 @@
  *   Project
  *
  *   open IEEE 14 -> Components -> click GENROU -> the Add element form is on
- *   GENROU -> drag PQ load onto the diagram -> a draft of it stands there, with
+ *   GENROU -> drag Load onto the diagram -> a draft of it stands there, with
  *   its form in the Inspector and no Add element form -> run a power flow -> the
  *   palette takes a component as before it
  *
@@ -99,8 +99,8 @@ test('the sidebar opens on Project, the palette is searched, and the tab is reme
   await expect(page.getByTestId(`saved-cases-row-${CASE_FILE}`)).toBeHidden();
   await expect(paletteRows(page)).toHaveCount(KINDS);
   await expect(page.getByRole('region', { name: 'Generators' }).getByRole('button')).toHaveText([
-    /PV generator/,
-    /Slack generator/,
+    /Generator/,
+    /Grid or reference generator/,
     /GENROU/,
     /GENCLS/,
   ]);
@@ -186,11 +186,11 @@ test('a row of the palette opens the form on its model by a click and places a d
   // ---- A drag onto the diagram ----------------------------------------------
   // Dropped in the upper left of the diagram, clear of the form's own place.
   await page
-    .getByRole('button', { name: 'Add PQ load' })
+    .getByRole('button', { name: 'Add Load' })
     .dragTo(page.getByTestId('sld-canvas-surface'), { targetPosition: { x: 120, y: 160 } });
   // It is on the diagram at once, as a draft, and its form is the Inspector's.
   await expect(page.getByTestId('draft-node-draft-1')).toBeVisible();
-  await expect(page.getByTestId('draft-inspector-header')).toContainText('PQ load');
+  await expect(page.getByTestId('draft-inspector-header')).toContainText('Load');
   await expect(panel).toBeHidden();
   await page.getByRole('button', { name: 'Delete draft' }).click();
   await expect(page.getByTestId('draft-node-draft-1')).toHaveCount(0);

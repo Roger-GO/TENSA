@@ -172,7 +172,7 @@ describe('<ComponentLibrary />', () => {
   it('names each row "Add <kind>" and describes it by its line', () => {
     openCase();
     render(<ComponentLibrary />);
-    expect(screen.getByRole('button', { name: 'Add PV generator' })).toBe(row('PV'));
+    expect(screen.getByRole('button', { name: 'Add Generator' })).toBe(row('PV'));
     expect(row('PV')).toHaveAccessibleDescription(
       'Holds its active power and its bus voltage in the power flow.',
     );

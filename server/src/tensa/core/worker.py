@@ -716,15 +716,18 @@ def _handle_silence_events(wrapper: Wrapper, args: dict[str, Any]) -> Any:
 
 
 def _handle_add_element(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return _serialize_dataclass(
-        wrapper.add_element(args["model"], args["params"])
-    )
+    from tensa.engines.language.element_fields import in_model_terms
+
+    model, params = in_model_terms(wrapper.held, args["model"], args["params"])
+    return _serialize_dataclass(wrapper.add_element(model, params))
 
 
 def _handle_edit_element(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return _serialize_dataclass(
-        wrapper.edit_element(args["model"], args["idx"], args["params"])
-    )
+    from tensa.engines.language.element_fields import in_model_terms
+
+    idx = args["idx"]
+    model, params = in_model_terms(wrapper.held, args["model"], args["params"], idx)
+    return _serialize_dataclass(wrapper.edit_element(model, idx, params))
 
 
 def _handle_create_blank(wrapper: Wrapper, args: dict[str, Any]) -> Any:

@@ -24,6 +24,7 @@ from tensa.core.wrapper.params import (
     ParamMeta,
 )
 from tensa.core.wrapper.results import ParamValue, TopologyEntry, TopologySnapshot
+from tensa.engines.language.element_fields import fields_of
 
 if TYPE_CHECKING:
     from andes.system import System
@@ -77,6 +78,8 @@ class TopologyMixin(WrapperBase):
             *snapshot.others,
         ):
             entry.key = book.key_of(entry.kind, entry.idx)
+            if self._held is not None and entry.key is not None:
+                entry.fields = fields_of(self._held.records.get(entry.key))
         snapshot.has_dynamics = any(
             entry.bucket == "dynamic" for entry in book.entries()
         )
@@ -123,12 +126,14 @@ class TopologyMixin(WrapperBase):
         unit = self.units().get((model, idx_str))
         if unit is not None:
             params.update(params_of(unit))
+        key = self.keys().key_of(model, idx_values[i])
         return TopologyEntry(
             idx=idx_values[i],
             name=name,
             kind=model,
             params=params,
-            key=self.keys().key_of(model, idx_values[i]),
+            key=key,
+            fields=fields_of(self._held.records.get(key or "")) if self._held is not None else {},
         )
 
 

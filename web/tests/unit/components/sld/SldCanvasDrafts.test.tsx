@@ -295,7 +295,7 @@ describe('a component dropped on the diagram', () => {
       type: 'draft',
       position: { x: 700 - W / 2, y: 500 - H / 2 },
       selected: true,
-      ariaLabel: 'Draft PV generator PV_1: Missing bus, Sn, Vn, p0 and v0',
+      ariaLabel: 'Draft Generator PV_1: Missing bus and active power',
       data: { draft: true, kind: 'PV', ready: false },
     });
     // Picked on the diagram: the Inspector shows its form, and the view stays.
@@ -399,9 +399,9 @@ describe('a draft that is given a bus', () => {
     await draw();
     drop('Line', 700, 500);
     await waitFor(() => expect(node('draft-1')).toBeDefined());
-    give('draft-1', { bus1: '3' });
+    give('draft-1', { from_bus: '3' });
     await waitFor(() => expect(node('draft-1')).toBeDefined());
-    give('draft-1', { bus2: '4' });
+    give('draft-1', { to_bus: '4' });
     const id = draftBranchEdgeId('draft-1');
     await waitFor(() => expect(edge(id)).toBeDefined());
     expect(node('draft-1')).toBeUndefined();
@@ -425,7 +425,7 @@ describe('a draft that is given a bus', () => {
             id: 'draft-1',
             kind: 'Line',
             position: { x: 700, y: 500 },
-            values: { bus1: '3', bus2: '4' },
+            values: { from_bus: '3', to_bus: '4' },
           },
         ],
       },
@@ -446,7 +446,12 @@ describe('a draft that is given a bus', () => {
 describe('a draft on the diagram', () => {
   const HELD: DraftElement[] = [
     { id: 'draft-1', kind: 'PV', position: { x: 700, y: 400 }, values: {} },
-    { id: 'draft-2', kind: 'Line', position: { x: 700, y: 600 }, values: { bus1: '3', bus2: '4' } },
+    {
+      id: 'draft-2',
+      kind: 'Line',
+      position: { x: 700, y: 600 },
+      values: { from_bus: '3', to_bus: '4' },
+    },
   ];
 
   it('is there again when its case is opened again, where it stood', async () => {
@@ -471,7 +476,9 @@ describe('a draft on the diagram', () => {
   it('is not drawn again for a value typed into its form that changes nothing of what is drawn', async () => {
     useDraftsStore.setState({
       byCase: {
-        [CASE]: [{ id: 'draft-1', kind: 'PV', position: { x: 700, y: 400 }, values: { Sn: '1' } }],
+        [CASE]: [
+          { id: 'draft-1', kind: 'PV', position: { x: 700, y: 400 }, values: { mbase_mva: '1' } },
+        ],
       },
     });
     await draw();
@@ -480,13 +487,13 @@ describe('a draft on the diagram', () => {
     await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
     const before = node('draft-1')!.data;
     // More of a number that was begun: the draft holds it, the diagram is as it was.
-    give('draft-1', { Sn: '100' });
-    expect(drafts()[0]!.values.Sn).toBe('100');
+    give('draft-1', { mbase_mva: '100' });
+    expect(drafts()[0]!.values.mbase_mva).toBe('100');
     expect(node('draft-1')!.data).toBe(before);
     // A field that was missing is given: what the draft lacks is said anew.
-    give('draft-1', { Vn: '69' });
+    give('draft-1', { p_mw: '69' });
     await waitFor(() => expect(node('draft-1')!.data).not.toBe(before));
-    expect(node('draft-1')!.ariaLabel).toBe('Draft PV generator PV_1: Missing bus, p0 and v0');
+    expect(node('draft-1')!.ariaLabel).toBe('Draft Generator PV_1: Missing bus');
   });
 
   it('writes no layout beside the case for a move of a draft, and one for a move of a bus', async () => {
@@ -513,7 +520,7 @@ describe('a draft on the diagram', () => {
     fireEvent.keyDown(screen.getByTestId('rf-node-draft-1'), { key: 'Delete' });
     expect(drafts().map((d) => d.id)).toEqual(['draft-2']);
     expect(info).toHaveBeenCalledWith(
-      'Draft deleted: PV generator PV_1',
+      'Draft deleted: Generator PV_1',
       expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) }),
     );
     await waitFor(() => expect(node('draft-1')).toBeUndefined());
@@ -532,18 +539,16 @@ describe('a draft on the diagram', () => {
     fireEvent.keyDown(screen.getByTestId('rf-node-draft-1'), { key: 'Delete' });
     await waitFor(() => expect(node('draft-1')).toBeUndefined());
     // Undo, in the Edit menu and by Ctrl+Z, names it and takes it back.
-    expect(useLayoutHistoryStore.getState().past.at(-1)?.label).toBe(
-      'delete draft PV generator PV_1',
-    );
+    expect(useLayoutHistoryStore.getState().past.at(-1)?.label).toBe('delete draft Generator PV_1');
     act(() => __requestSldCommand('undo-layout'));
     expect(drafts()).toEqual(HELD);
     await waitFor(() => expect(node('draft-1')!.position).toEqual({ x: 700, y: 400 }));
-    expect(info).toHaveBeenLastCalledWith('Undone: delete draft PV generator PV_1');
+    expect(info).toHaveBeenLastCalledWith('Undone: delete draft Generator PV_1');
     // Back, it is the one that is picked: its form is what the user wants next.
     expect(useSldStore.getState().selectedNodeId).toBe('draft-1');
     act(() => __requestSldCommand('redo-layout'));
     expect(drafts().map((d) => d.id)).toEqual(['draft-2']);
-    expect(info).toHaveBeenLastCalledWith('Redone: delete draft PV generator PV_1');
+    expect(info).toHaveBeenLastCalledWith('Redone: delete draft Generator PV_1');
     act(() => __requestSldCommand('undo-layout'));
     expect(drafts()).toEqual(HELD);
   });
@@ -759,7 +764,7 @@ describe('a line that a draft stands on', () => {
     // first, since a draft beside a bus looks connected, and then where it
     // came to stand.
     expect(info).toHaveBeenCalledWith(
-      'PQ load PQ_2 is not on a bus yet',
+      'Load PQ_2 is not on a bus yet',
       expect.objectContaining({
         description: expect.stringMatching(
           /^It was placed in the nearest free place\. .*Drag it to move it\. Pick its bus in its form in the Properties tab, or drag it onto the bar or the name of a bus\.$/,
@@ -823,7 +828,7 @@ describe('a case with drafts that is opened again', () => {
     act(() => {
       const { add } = useDraftsStore.getState();
       add(CASE, 'PQ', { x: (a[0] + b[0]) / 2 - W / 2, y: (a[1] + b[1]) / 2 - H + 8 });
-      add(CASE, 'Line', { x: 0, y: 0 }, { bus1: '1', bus2: '3' });
+      add(CASE, 'Line', { x: 0, y: 0 }, { from_bus: '1', to_bus: '3' });
     });
     await waitFor(() => expect(routeOf('line-L12')).not.toEqual(before));
     await waitFor(() => expect(edge(LINE)?.data?.route).toBeDefined());

@@ -27,6 +27,7 @@ import { useMeasurementsNote } from '@/lib/measurementsNote';
 import { useRunUnderWay } from '@/lib/runUnderWay';
 import { useSessionStore } from '@/store/session';
 import type { CellEdit, CommitResult, GridEditing } from './DataGrid';
+import { saidAs } from '@/components/elements/formFields';
 import { cellKey } from './gridCells';
 
 export interface GridEditTarget<Row> {
@@ -89,11 +90,23 @@ export function useGridEditing<Row>(target: GridEditTarget<Row>): GridEditing<Ro
   // forms use, so a column the model has no such parameter for stays read-only.
   const numericParams = useMemo(() => {
     const byModel = new Map<string, ReadonlySet<string>>();
-    for (const [model, metas] of Object.entries(schema.data?.models ?? {})) {
-      byModel.set(model, new Set(metas.filter((m) => m.kind === 'number').map((m) => m.name)));
+    const { models = {}, fields = {} } = schema.data ?? {};
+    for (const [model, metas] of Object.entries(models)) {
+      const both = [...metas, ...(fields[model] ?? [])];
+      byModel.set(model, new Set(both.filter((m) => m.kind === 'number').map((m) => m.name)));
     }
     return byModel;
   }, [schema.data]);
+
+  // What a field of the network is called in a sentence; a parameter goes by its name.
+  const calledOf = useCallback(
+    (name: string) => {
+      const listed = Object.values(schema.data?.fields ?? {}).flat();
+      const meta = listed.find((m) => m.name === name);
+      return meta === undefined ? name : saidAs(meta);
+    },
+    [schema.data],
+  );
 
   const canEdit = useCallback<GridEditing<Row>['canEdit']>(
     (row, column) =>
@@ -112,6 +125,8 @@ export function useGridEditing<Row>(target: GridEditTarget<Row>): GridEditing<Ro
       const run = async (): Promise<CommitResult> => {
         let applied = 0;
         let writing = '';
+        const calledIn = ({ params, model, idx }: ElementGroup<Row>) =>
+          `${Object.keys(params).map(calledOf).join(', ')} of ${model} ${idx}`;
         try {
           if (sessionId === null || !editable) {
             throw new Error('The values cannot be changed now.');
@@ -130,12 +145,12 @@ export function useGridEditing<Row>(target: GridEditTarget<Row>): GridEditing<Ro
           // block that cannot be settled writes nothing.
           if (settle !== undefined) {
             for (const group of groups.values()) {
-              writing = `${Object.keys(group.params).join(', ')} of ${group.model} ${group.idx}`;
+              writing = calledIn(group);
               group.params = settle(group.row, group.params);
             }
           }
           for (const group of groups.values()) {
-            writing = `${Object.keys(group.params).join(', ')} of ${group.model} ${group.idx}`;
+            writing = calledIn(group);
             await editElement.mutateAsync({
               sessionId,
               model: group.model,
@@ -173,7 +188,7 @@ export function useGridEditing<Row>(target: GridEditTarget<Row>): GridEditing<Ro
       chain.current = result;
       return result;
     },
-    [sessionId, editable, settle, modelOf, idxOf, editElement, queryClient],
+    [sessionId, editable, settle, modelOf, idxOf, editElement, queryClient, calledOf],
   );
 
   // Named by the column that was typed into, which for a machine's H is not the
@@ -181,9 +196,9 @@ export function useGridEditing<Row>(target: GridEditTarget<Row>): GridEditing<Ro
   const confirmTyped = useCallback(
     (edit: CellEdit<Row>) =>
       announceEdit(modelOf(edit.row), idxOf(edit.row), [
-        edit.column.edit?.param ?? edit.column.key,
+        calledOf(edit.column.edit?.param ?? edit.column.key),
       ]),
-    [modelOf, idxOf],
+    [modelOf, idxOf, calledOf],
   );
 
   const dismissError = useCallback(() => setError(null), []);

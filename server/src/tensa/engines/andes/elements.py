@@ -96,8 +96,18 @@ def _given(params: Mapping[str, Any]) -> Params:
     return {name: value for name, value in params.items() if value is not None}
 
 
+def settled(value: float) -> float:
+    """``value`` as the number of 15 digits it stands for, where rounding alone parts the two.
+
+    0.9 MW is 0.018 of 50 MVA, and 0.018 times 50 is 0.8999999999999999 in binary: no number
+    next to 0.018 gives 0.9 back. The case is to hold what was given.
+    """
+    short = float(f"{value:.15g}")
+    return short if abs(short - value) <= 2.0 * math.ulp(value) else value
+
+
 def _times(value: float | None, factor: float | None) -> float | None:
-    return None if value is None or factor is None else value * factor
+    return None if value is None or factor is None else settled(value * factor)
 
 
 def on_unit_base(
@@ -314,7 +324,7 @@ def record_of(
             vn_kv=params.get("Vn"),
             type=old.type if old else "pq",
             v_pu=params.get("v0"),
-            angle_deg=None if a0 is None else math.degrees(a0),
+            angle_deg=None if a0 is None else settled(math.degrees(a0)),
             v_max_pu=params.get("vmax"),
             v_min_pu=params.get("vmin"),
             area=params.get("area"),
@@ -436,7 +446,7 @@ def _branch_record(
         rate_mva=params.get("Sn"),
         vn_from_kv=params.get("Vn1"),
         vn_to_kv=params.get("Vn2"),
-        shift_deg=math.degrees(params.get("phi") or 0.0),
+        shift_deg=settled(math.degrees(params.get("phi") or 0.0)),
         more=more
         | _apart(params, {"fn": net.freq_hz})
         | ({} if params.get("trans") else {"trans": 0}),
@@ -481,7 +491,7 @@ def _generator_record(
         p_mw=p_mw,
         q_mvar=_times(params.get("q0"), base),
         v_set_pu=params.get("v0"),
-        angle_set_deg=math.degrees(a0) if model == "Slack" and a0 is not None else None,
+        angle_set_deg=settled(math.degrees(a0)) if model == "Slack" and a0 is not None else None,
         regulated_bus=params.get("busr"),
         q_min_mvar=_times(params.get("qmin"), base),
         q_max_mvar=_times(params.get("qmax"), base),

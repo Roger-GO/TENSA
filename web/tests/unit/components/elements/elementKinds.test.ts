@@ -59,9 +59,9 @@ describe('ELEMENT_KINDS', () => {
     const description = (value: string) =>
       ELEMENT_KINDS.find((k) => k.value === value)?.description ?? '';
     for (const value of ['GENROU', 'GENCLS', 'ESD1']) {
-      expect(description(value)).toContain('Needs a PV or Slack generator on its bus.');
+      expect(description(value)).toContain('Needs a generator on its bus.');
     }
-    expect(description('ZIP')).toContain('Needs that PQ load.');
+    expect(description('ZIP')).toContain('Needs that load.');
     for (const value of ['IEEEX1', 'ESDC2A', 'EXST1', 'SEXS']) {
       expect(description(value)).toContain('Regulates the voltage of a machine.');
     }

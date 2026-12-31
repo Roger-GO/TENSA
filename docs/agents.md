@@ -91,8 +91,8 @@ On Windows the command is the `tensa.exe` in the environment's `Scripts` folder,
 | `get_messages` | Reads what ANDES said while the commands ran: warnings and errors by default |
 | `run_eig` | Runs the small-signal eigenvalue analysis. ANDES solves the power flow first if there is none; Sienna needs `run_pflow` before it |
 | `get_keys` | Lists the key of every element (`bus:7`, `gen:1-1`), which names it the same way in every engine |
-| `describe_element` | Lists the models that can be added by group, or the parameters of one: what each is, its unit, its default, whether it is required and what a reference names |
-| `add_element` | Adds an element to the loaded case; a Sienna session adds a load or a shunt |
+| `describe_element` | Lists the models that can be added by group, or the fields of one: what each is, its unit, its default, whether it is required and what a reference names |
+| `add_element` | Adds an element to the loaded case, a line by its length and a transformer by its nameplate if you like; a Sienna session adds a load or a shunt |
 | `edit_element` | Changes parameters of one element; a Sienna session edits a load, a shunt, a generator's output and voltage, and whether a branch is in service |
 | `delete_element` | Deletes an element, with what depends on it if asked; a Sienna session deletes a load or a shunt |
 | `undo_last_edit` | Takes back the last add, edit or delete |

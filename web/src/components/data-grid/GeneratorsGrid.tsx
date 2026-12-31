@@ -30,7 +30,6 @@
  */
 import { useMemo } from 'react';
 import { DataGrid, type ColumnConfig } from './DataGrid';
-import { formatParamValue } from './gridCells';
 import { useGridEditing, type GridEditTarget } from './useGridEditing';
 import type { TopologyEntry } from '@/api/types';
 import { useCurrentTopology, useNotGiven } from '@/api/queries';
@@ -40,7 +39,8 @@ import { useCaseStore } from '@/store/case';
 import { generatorRowKey } from '@/lib/topology';
 import { assessQLimit, qLimitText } from '@/components/sld/qLimit';
 import { isMachine } from '@/lib/modelGroups';
-import { paramNumber, paramString } from './entryParams';
+import { paramString } from './entryParams';
+import { lacksField, useFieldColumns, type FieldColumn } from './fieldColumns';
 import { finiteOrNull } from '@/lib/finite';
 
 interface GeneratorRow {
@@ -52,10 +52,6 @@ interface GeneratorRow {
   name: string;
   bus: string | null;
   kind: string;
-  p0: number | null;
-  v0: number | null;
-  /** The active power limits, the costs and the ramp rate, by parameter. */
-  limits: Readonly<Record<string, number | null>>;
   p: number | null;
   q: number | null;
   q_min: number | null;
@@ -71,63 +67,32 @@ const NO_Q_LIMIT_TITLE = 'The case sets no limit here.';
 const Q_LIMIT_TITLE =
   'The reactive power limit the case sets. Power flow does not enforce it unless Enforce generator Q limits is ticked in the PF options, so Q can lie past it. A dash for a generator that is switched off, and until power flow has run.';
 
-const SET_POINT_TITLE =
-  'Set-point the case gives, in per unit on the system base (a static generator only). Type a value to change it; power flow solves the output beside it.';
+const SET_POINT_NOTE =
+  'Type a value to change it; a power flow solves the output, in the columns beside it.';
 
 /**
  * What a study that chooses the generation reads of a unit. A power flow uses none of it,
  * so it stands at the end of the row, and a column of it can be pasted from a spreadsheet.
  */
-const OPERATION: ReadonlyArray<{ param: string; label: string; title: string }> = [
-  {
-    param: 'pmin',
-    label: 'Pmin (pu)',
-    title: 'Least active power, in per unit of the system base.',
-  },
-  {
-    param: 'pmax',
-    label: 'Pmax (pu)',
-    title: 'Most active power, in per unit of the system base.',
-  },
-  { param: 'cost_c1', label: 'Energy cost ($/MWh)', title: 'What one more MWh costs.' },
-  {
-    param: 'cost_c2',
-    label: 'Quadratic cost ($/MW²h)',
-    title: 'How fast the price of a MWh rises with the output.',
-  },
-  { param: 'cost_c0', label: 'Running cost ($/h)', title: 'The cost of each hour the unit runs.' },
-  { param: 'cost_startup', label: 'Start-up cost ($)', title: 'The cost of each start.' },
-  { param: 'ramp_up', label: 'Ramp-up rate (MW/min)', title: 'How fast the output can rise.' },
-];
+const OPERATION = [
+  'p_min_mw',
+  'p_max_mw',
+  'cost_c1',
+  'cost_c2',
+  'cost_c0',
+  'startup_usd',
+  'ramp_up_mw_per_min',
+] as const;
 
-const OPERATION_TITLE =
-  'Read by an optimal power flow, a unit commitment and the planning studies. A static generator only.';
+const OPERATION_NOTE = 'Read by an optimal power flow, a unit commitment and the planning studies.';
 
-const COLUMNS: ColumnConfig<GeneratorRow>[] = [
+const columnsFor = (field: FieldColumn): ColumnConfig<GeneratorRow>[] => [
   { key: 'idx', label: 'idx', minWidth: 72, accessor: (r) => r.idx },
   { key: 'name', label: 'name', minWidth: 96, accessor: (r) => r.name },
   { key: 'bus', label: 'bus', minWidth: 56, accessor: (r) => r.bus },
   { key: 'kind', label: 'kind', minWidth: 72, accessor: (r) => r.kind },
-  {
-    key: 'p0',
-    label: 'p0 set-point (pu)',
-    title: `Active power set-point. ${SET_POINT_TITLE}`,
-    minWidth: 148,
-    numeric: true,
-    format: formatParamValue,
-    accessor: (r) => r.p0,
-    edit: { param: 'p0' },
-  },
-  {
-    key: 'v0',
-    label: 'v0 set-point (pu)',
-    title: `Voltage set-point. ${SET_POINT_TITLE}`,
-    minWidth: 148,
-    numeric: true,
-    format: formatParamValue,
-    accessor: (r) => r.v0,
-    edit: { param: 'v0' },
-  },
+  field('p_mw', { note: SET_POINT_NOTE }),
+  field('v_set_pu', { note: SET_POINT_NOTE }),
   {
     key: 'p',
     label: 'P solved (MW)',
@@ -171,16 +136,7 @@ const COLUMNS: ColumnConfig<GeneratorRow>[] = [
     accessor: (r) => r.q_check,
   },
   { key: 'status', label: 'status', minWidth: 72, accessor: (r) => r.status },
-  ...OPERATION.map(({ param, label, title }): ColumnConfig<GeneratorRow> => ({
-    key: param,
-    label,
-    title: `${title} ${OPERATION_TITLE}`,
-    minWidth: label.length * 8 + 28,
-    numeric: true,
-    format: formatParamValue,
-    accessor: (r) => r.limits[param] ?? null,
-    edit: { param },
-  })),
+  ...OPERATION.map((name) => field<GeneratorRow>(name, { note: OPERATION_NOTE })),
 ];
 
 const EDIT_TARGET: GridEditTarget<GeneratorRow> = {
@@ -206,6 +162,8 @@ export function GeneratorsGrid({ className }: GeneratorsGridProps) {
   const selectedNodeId = useSldStore((s) => s.selectedNodeId);
   const editing = useGridEditing(EDIT_TARGET);
   const notGiven = useNotGiven();
+  const field = useFieldColumns('PV');
+  const columns = useMemo(() => columnsFor(field), [field]);
   const selectedIdx = selectedNodeId?.startsWith('generator-')
     ? selectedNodeId.replace(/^generator-/, '')
     : null;
@@ -246,9 +204,6 @@ export function GeneratorsGrid({ className }: GeneratorsGridProps) {
         name: gen.name,
         bus: paramString(gen, 'bus'),
         kind,
-        p0: paramNumber(gen, 'p0'),
-        v0: paramNumber(gen, 'v0'),
-        limits: Object.fromEntries(OPERATION.map(({ param }) => [param, paramNumber(gen, param)])),
         p,
         q,
         q_min: qMin,
@@ -287,7 +242,7 @@ export function GeneratorsGrid({ className }: GeneratorsGridProps) {
 
   return (
     <DataGrid
-      columns={COLUMNS}
+      columns={columns}
       rows={rows}
       rowIdAccessor={(r) => r.rowId}
       onRowClick={onRowClick}
@@ -314,7 +269,7 @@ export function GeneratorsGrid({ className }: GeneratorsGridProps) {
         // Before a power flow has run the two read a dash, as the outputs beside them do.
         if (column.key === 'q_min') return row.q_min !== null && notGiven(row.limitsOf, 'qmin');
         if (column.key === 'q_max') return row.q_max !== null && notGiven(row.limitsOf, 'qmax');
-        return notGiven(row.entry, column.edit?.param ?? column.key);
+        return column.edit !== undefined && lacksField(row.entry, column.edit.param);
       }}
       className={className}
     />

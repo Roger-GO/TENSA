@@ -81,7 +81,7 @@ The case badge in the **Project** tab reads `Static-only`: the case has no dynam
 
 ### The results do not show a change I made
 
-A result is of the case as it was when the run was made. After a change the Results bar says so over it and names the change (**Results of the case before you changed p0 of PQ_1**), with a button that runs the analysis again. A result changes only with a new run. The line goes when **Undo** has brought back the case the result was made from.
+A result is of the case as it was when the run was made. After a change the Results bar says so over it and names the change (**Results of the case before you changed active power of PQ_1**), with a button that runs the analysis again. A result changes only with a new run. The line goes when **Undo** has brought back the case the result was made from.
 
 ### I want the case as the file has it
 

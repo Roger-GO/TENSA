@@ -1005,14 +1005,22 @@ def compare_results(
 def add_element(session_id: str, model: str, params: dict[str, Any]) -> Any:
     """Add an element to the loaded case.
 
-    model is a TENSA kind (Bus, Line, PQ, PV, Slack, Shunt, GENROU, ...): any model
-    of ANDES, which describe_element lists by group. params are its parameters, which
-    describe_element lists too (a reference to another device, "bus", "gen",
-    "syn", may be sent as "5" or 5). The r, x and b of a Line are per unit of its Sn and
-    Vn1; left out, those are the system base and the voltage of bus1. Under Sienna the subset is: a PQ or a
-    Shunt on a bus. The answer names the element created (model and idx)
-    and the job that added it; read the topology for the case after it. Engines:
-    andes, sienna.
+    The network is given in the fields of the case, in MW, MVAr, kV and per unit:
+    {"model": "Bus", "params": {"idx": "1", "name": "North", "vn_kv": 12.47}}
+    {"model": "Grid", "params": {"bus": 1, "v_set_pu": 1.0}} (the reference generator)
+    {"model": "Generator", "params": {"bus": 2, "p_mw": 3, "v_set_pu": 1.0}}
+    {"model": "Load", "params": {"bus": 3, "p_mw": 2.4, "q_mvar": 0.8}}
+    {"model": "Line", "params": {"from_bus": 1, "to_bus": 2, "length_km": 3.2,
+    "r_ohm_per_km": 0.2, "x_ohm_per_km": 0.35, "c_uf_per_km": 0.01}}, or r_ohm and x_ohm for
+    the whole line, or r_pu, x_pu and b_pu.
+    {"model": "Transformer", "params": {"from_bus": 3, "to_bus": 4, "rate_mva": 5,
+    "vk_percent": 6, "pk_kw": 40}}, or r_pu and x_pu of its rating.
+    model can also be any model describe_element lists by group (GENROU, IEEET1, ...), with
+    its parameters, and the names of a model of the network work too (PQ with p0, per unit of
+    the system). A reference to another device ("bus", "gen", "syn") may be sent as "5" or 5.
+    Under Sienna the subset is: a load or a shunt on a bus. The answer names the element
+    created (model and idx) and the job that added it; read the topology for the case after
+    it. Engines: andes, sienna.
     """
     return _api("POST", f"/sessions/{session_id}/elements", {"model": model, "params": params})
 
@@ -1024,15 +1032,18 @@ def describe_element(model: str | None = None) -> Any:
 
     Without model: every ANDES model by group (Exciter, TurbineGov, Motor, DCLink, ...),
     each with a line on what it is. With the name of a group: the models of that group.
-    With the name of a model (Bus, Line, PQ, GENROU, IEEET1, ...): its parameters,
-    the ones add_element cannot do without with "required" true. Each has what it is for
+    With the name of a model (GENROU, IEEET1, ...): its parameters,
+    the ones add_element cannot do without with "required" true. For the network (Bus, Line,
+    Transformer, Load, Generator, Grid, Shunt) also "fields": the same element in the case's
+    words and units, which add_element and edit_element take, with "given_as" the ways of
+    giving the impedance of a branch. Each has what it is for
     ("info"), its unit, the value it takes when it is left out ("default"), and for a
     reference the group or model it names ("refers_to"): send the idx of a device of it.
     GET /sessions/<id>/models/<model>/doc (call_api) has the equations. Needs no session.
     Engines: andes; under Sienna the subset add_element names.
     """
     schema = _api("GET", "/topology/schema")
-    models, kinds = schema["models"], schema["kinds"]
+    models, kinds, network = schema["models"], schema["kinds"], schema["fields"]
     groups: dict[str, dict[str, str]] = {}
     for name, kind in kinds.items():
         groups.setdefault(kind["group"], {})[name] = kind["info"] or ""
@@ -1040,7 +1051,10 @@ def describe_element(model: str | None = None) -> Any:
         return {"groups": groups}
     if model in groups and model not in models:
         return {"group": model, "models": groups[model]}
-    if model not in models:
+    called = schema["called"].get(model.strip().lower())
+    if model not in models and called is not None:
+        model = called
+    if model not in models and model not in network:
         raise _ToolError(
             f"no model {model!r} to add. The groups are: {', '.join(groups)}. "
             f"The models are: {', '.join(sorted(models))}"
@@ -1051,14 +1065,24 @@ def describe_element(model: str | None = None) -> Any:
         return {
             name: value
             for name, value in meta.items()
-            if name != "more" and value is not None
+            if name != "more" and value is not None and value != []
         }
 
+    in_its_words = {
+        name: value
+        for name, value in (
+            ("fields", [told(meta) for meta in network.get(model, [])]),
+            ("given_as", schema["given_as"].get(model)),
+        )
+        if value
+    }
+    of = model if model in kinds else "Line"
     return {
         "model": model,
-        "group": kinds[model]["group"],
-        "info": kinds[model]["info"],
-        "params": [told(meta) for meta in models[model]],
+        "group": kinds[of]["group"],
+        "info": kinds[of]["info"],
+        **in_its_words,
+        "params": [told(meta) for meta in models[of]],
     }
 
 
@@ -1067,9 +1091,12 @@ def describe_element(model: str | None = None) -> Any:
 def edit_element(session_id: str, model: str, idx: str, params: dict[str, Any]) -> Any:
     """Edit parameters of one element: params maps each name to its new value.
 
-    Under Sienna the editable set is: a load (PQ: p0, q0, u), a generator
-    (PV or Slack: p0, v0, u), a line or transformer (Line: u) and a shunt
-    (Shunt: g, b, u), one param per edit. Engines: andes, sienna.
+    An element of the network takes the fields of the case ({"p_mw": 2.4}, {"vk_percent": 6})
+    as add_element does, and the names of its model. model is the one the topology lists it
+    under (PQ for a load), or the word add_element takes.
+    Under Sienna the editable set is: a load (p_mw, q_mvar, in_service), a generator
+    (p_mw, v_set_pu, in_service), a line or transformer (in_service) and a shunt
+    (g_mw, b_mvar, in_service), one per edit. Engines: andes, sienna.
     """
     quoted_model = urllib.parse.quote(model, safe="")
     quoted_idx = urllib.parse.quote(idx, safe="")

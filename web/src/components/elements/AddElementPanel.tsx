@@ -67,7 +67,7 @@ function pickerKindFor(kind: string | null): string | null {
   return kind === null ? null : (DEFAULT_KIND_OF_FAMILY[kind] ?? kind);
 }
 
-/** "PV generator 6 on bus 4": what an add made, for the line that confirms it. */
+/** "Generator 6 on bus 4": what an add made, for the line that confirms it. */
 function describeAdded(label: string, params: Readonly<Record<string, ParamValue>>): string {
   const text = (value: ParamValue | undefined) =>
     value === undefined || value === '' ? null : String(value);

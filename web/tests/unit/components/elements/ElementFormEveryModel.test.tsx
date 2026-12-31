@@ -70,7 +70,8 @@ beforeEach(() => {
 describe('<ElementForm /> on any model', () => {
   it.each(Object.keys(TOPOLOGY_SCHEMA.models))('has a form for %s', (model) => {
     open(model);
-    for (const meta of TOPOLOGY_SCHEMA.models[model] ?? []) {
+    const own = TOPOLOGY_SCHEMA.fields?.[model]?.filter((f) => f.given_as === null);
+    for (const meta of own ?? TOPOLOGY_SCHEMA.models[model] ?? []) {
       expect(field(meta.name)).toBeInTheDocument();
     }
   });
@@ -105,21 +106,11 @@ describe('<ElementForm /> on any model', () => {
 
   it('lets a reference that can be left out be emptied again', async () => {
     const user = userEvent.setup();
-    open('PV');
+    open('REECB1');
     await user.click(screen.getByText(/^More parameters \(/));
     await user.selectOptions(list('busr'), '2');
     expect(list('busr')).toHaveValue('2');
     await user.selectOptions(list('busr'), '');
     expect(list('busr')).toHaveValue('');
-  });
-
-  it('says what the impedance of a transformer on its own rating is on the system base', async () => {
-    const user = userEvent.setup();
-    open('Line');
-    await user.type(box('x'), '0.15');
-    expect(document.body).not.toHaveTextContent('pu on 100 MVA');
-    await user.click(screen.getByText(/^More parameters \(/));
-    await user.type(box('Sn'), '900');
-    expect(document.body).toHaveTextContent('= 0.0166667 pu on 100 MVA');
   });
 });

@@ -25,7 +25,9 @@ class AddElementRequest(BaseModel):
     model: str = Field(
         ...,
         description=(
-            "ANDES model class name. It must be one of the buildable models "
+            "The kind of element: ``Bus``, ``Line``, ``Transformer``, ``Load``, "
+            "``Generator``, ``Grid`` (the reference generator) or ``Shunt``, or "
+            "an ANDES model class name. It must be one of the buildable models "
             "listed by ``GET /api/topology/schema`` (buses, lines, "
             "generators, loads, shunts, exciters, governors, the ``ESD1`` "
             "battery, and other controllers). Unknown models are rejected "
@@ -36,7 +38,10 @@ class AddElementRequest(BaseModel):
     params: dict[str, ParamValue] = Field(
         ...,
         description=(
-            "Flat dict of model parameters. Keys are validated against the "
+            "Flat dict of model parameters. An element of the network takes "
+            "the fields of the case (``p_mw``, ``vn_kv``, ``length_km``: "
+            "``fields`` of the schema) as well as the names of its model "
+            "(``p0``, ``Vn``). Keys are validated against the "
             "per-model whitelist; values pass through to ``ss.add()``. "
             "A reference to another device (``bus``, ``gen``, ``syn``) may be "
             "sent as text or as a number: it is matched to the idx the case "
@@ -63,7 +68,8 @@ class EditElementRequest(BaseModel):
     params: dict[str, ParamValue] = Field(
         ...,
         description=(
-            "Subset of model parameters to overwrite. Each key must be in "
+            "Subset of model parameters to overwrite. An element of the network "
+            "takes the fields of the case (``p_mw``) as an add does. Each key must be in "
             "the per-model whitelist; ``idx`` / ``name`` are explicitly "
             "rejected (create a new element instead)."
         ),
@@ -169,6 +175,34 @@ class TopologyParamMeta(BaseModel):
             "of sight until it is asked for."
         ),
     )
+
+
+class ElementFieldMeta(TopologyParamMeta):
+    """One field of an element of the network, in TENSA's own words and units."""
+
+    name: str = Field(..., description="The name the case has for it (``p_mw``).")
+    label: str = Field(..., description="What it is, in plain words (``Active power``).")
+    info: str | None = Field(None, description="A line on what to give. Null where there is none.")
+    default: float | str | None = Field(
+        None, description="What is taken where it is left out. Null where nothing is."
+    )
+    param: str | None = Field(
+        None, description="The parameter of ``models`` it is kept in (``p0``). Null where it is none."
+    )
+    given_as: list[str] = Field(
+        default_factory=list,
+        description=(
+            "For the impedance of a branch: the ways of giving it (``given_as`` of the schema) "
+            "the field belongs to. It is asked for, and required, only with one of them."
+        ),
+    )
+
+
+class GivenAsMeta(BaseModel):
+    """A way to give the impedance of a line or a transformer."""
+
+    name: str = Field(..., description="Its name in ``given_as`` of a field.")
+    label: str = Field(..., description="What a form calls it.")
 
 
 class TopologyModelMeta(BaseModel):
@@ -323,4 +357,24 @@ class TopologySchema(BaseModel):
     kinds: dict[str, TopologyModelMeta] = Field(
         default_factory=dict,
         description="The group of each model of ``models`` and what the model is.",
+    )
+    fields: dict[str, list[ElementFieldMeta]] = Field(
+        default_factory=dict,
+        description=(
+            "The elements of the network in TENSA's own words, by kind (``Bus``, ``Line``, "
+            "``Transformer``, ``PQ`` a load, ``PV`` a generator, ``Slack`` the grid or reference "
+            "generator, ``Shunt``), in the order a form asks for them. An add and an edit take "
+            "these names as they take those of ``models``."
+        ),
+    )
+    given_as: dict[str, list[GivenAsMeta]] = Field(
+        default_factory=dict,
+        description="The ways of giving the impedance of a ``Line`` and of a ``Transformer``.",
+    )
+    called: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "What a person calls a kind of ``fields``, in lower case, to its name there "
+            "(``load`` to ``PQ``). An add takes either."
+        ),
     )

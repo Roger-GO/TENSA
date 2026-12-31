@@ -26,6 +26,9 @@ class TopologyEntry:
     # in every engine that loads the case. ``None`` where the entry was built
     # away from the key book.
     key: str | None = None
+    # What the case gives of it by the case's own names and units
+    # (``tensa.engines.language.element_fields``), for an element of the network.
+    fields: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass

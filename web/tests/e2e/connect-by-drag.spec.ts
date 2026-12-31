@@ -1,7 +1,7 @@
 /**
  * Connecting on the diagram by a drag.
  *
- *   open a copy of IEEE 14 -> Components -> drag PQ load onto the bar of bus
+ *   open a copy of IEEE 14 -> Components -> drag Load onto the bar of bus
  *   10 -> a draft stands by that bus, on a dashed connector from the middle
  *   of a face to a tap, with bus 10 in its form and nothing sent to the
  *   server -> drag Shunt onto free ground, then drag that draft onto the bar
@@ -225,8 +225,8 @@ test('a component is connected by a drop on a bus, a line drawn from bus to bus,
     'A device dropped on the bar or the name of a bus is connected to that bus.',
   );
   const bar10 = onBar(first, '10');
-  await dropOnDiagram(page, 'Add PQ load', bar10.x, bar10.y);
-  await expect(toast(page, 'Draft PQ load PQ_12 connected to bus 10')).toBeVisible();
+  await dropOnDiagram(page, 'Add Load', bar10.x, bar10.y);
+  await expect(toast(page, 'Draft Load PQ_12 connected to bus 10')).toBeVisible();
   await expect(node(page, 'draft-1')).toBeVisible();
   await expect(draftField(page, 'bus')).toHaveValue('10');
   let now = await expectClean(page);
@@ -241,19 +241,19 @@ test('a component is connected by a drop on a bus, a line drawn from bus to bus,
   const name = (await page.getByTestId('bus-label-14').boundingBox())!;
   const surface = (await page.getByTestId('sld-canvas-surface').boundingBox())!;
   await page
-    .getByRole('button', { name: 'Add PQ load', exact: true })
+    .getByRole('button', { name: 'Add Load', exact: true })
     .dragTo(page.getByTestId('sld-canvas-surface'), {
       targetPosition: {
         x: name.x + name.width / 2 - surface.x,
         y: name.y + name.height - 1 - surface.y,
       },
     });
-  await expect(toast(page, 'Draft PQ load PQ_13 connected to bus 14')).toBeVisible();
+  await expect(toast(page, 'Draft Load PQ_13 connected to bus 14')).toBeVisible();
   await expectClean(page);
   // It was for this check alone: the rest goes on with one draft, as before.
   await node(page, 'draft-2').click();
   await page.keyboard.press('Delete');
-  await expect(toast(page, 'Draft deleted: PQ load PQ_13')).toBeVisible();
+  await expect(toast(page, 'Draft deleted: Load PQ_13')).toBeVisible();
   await expect(node(page, 'draft-2')).toHaveCount(0);
   await expectClean(page);
 
@@ -299,8 +299,8 @@ test('a component is connected by a drop on a bus, a line drawn from bus to bus,
   await expect(toast(page, 'Draft line drawn from bus 12 to bus 14')).toBeVisible();
   await expect(bar).toHaveCount(0);
   await expect(drawLine).toHaveAttribute('aria-pressed', 'false');
-  await expect(draftField(page, 'bus1')).toHaveValue('12');
-  await expect(draftField(page, 'bus2')).toHaveValue('14');
+  await expect(draftField(page, 'from_bus')).toHaveValue('12');
+  await expect(draftField(page, 'to_bus')).toHaveValue('14');
   now = await expectClean(page);
   const line = now.edges['draft-line-draft-3']!;
   expect(line.dashed).toBe(true);
@@ -421,10 +421,10 @@ test('a component is connected by a drop on a bus, a line drawn from bus to bus,
   // ---- A draft is moved by its ring as well, and nothing is sent -------------
   sent.length = 0;
   await node(page, 'draft-1').click();
-  await expect(ring).toHaveAccessibleName(/^Move draft PQ load PQ_12 to another bus/);
+  await expect(ring).toHaveAccessibleName(/^Move draft Load PQ_12 to another bus/);
   now = await settled(page);
   await dragTo(page, await ringAt(page), onBar(now, '11'));
-  await expect(toast(page, 'Draft PQ load PQ_12 connected to bus 11')).toBeVisible();
+  await expect(toast(page, 'Draft Load PQ_12 connected to bus 11')).toBeVisible();
   await expect(draftField(page, 'bus')).toHaveValue('11');
   now = await expectClean(page);
   expect(now.edges['stub-draft-1']?.label).toMatch(/connection to bus 11$/);
@@ -528,7 +528,7 @@ for (const plan of ARRANGEMENTS) {
     // Drafts on two buses, and a line and a transformer drawn as drafts.
     await page.getByRole('tab', { name: 'Components' }).click();
     for (const [label, bus] of [
-      ['Add PQ load', plan.drops[0]],
+      ['Add Load', plan.drops[0]],
       ['Add Shunt', plan.drops[1]],
     ] as const) {
       const bar = onBar(now, bus);

@@ -305,11 +305,18 @@ Disturbances:    POST/GET /sessions/{id}/disturbances
   AlterSpec:  {"kind":"alter","model":"PQ","dev_idx":"PQ_1","src":"p0","t":1.0,"method":"*","amount":1.2}
               (change parameter at t; method one of + - * / =; use alterable_params to discover valid src names)
 Elements:        GET /topology/schema ("models": every model ANDES can hold but events and output lists, each param with kind, unit,
-                 required, default, info and refers_to, the group or model a reference names; "kinds": the group of each model) · POST /sessions/{id}/elements (add)
+                 required, default, info and refers_to, the group or model a reference names; "kinds": the group of each model;
+                 "fields": what TENSA calls the values of a network element, in MW, kV and pu) · POST /sessions/{id}/elements (add)
                  PUT /sessions/{id}/elements/{model}/{idx} (edit) · DELETE /sessions/{id}/elements/{model}/{idx}[?cascade=true]
                  (delete any element, one the case file brought included; the file is not written. 422 with "dependents" and
                  "disturbances" when other elements name it or disturbances act on it: delete those first, or send cascade=true to
                  delete them with it. The 200 body is the topology plus "deleted" and "disturbances", what went)
+                 A network element takes the names of "fields" in an add and an edit, on any engine, and gives them back as "fields" in the
+                 topology: {"model":"Load","params":{"name":"Mill","bus":"2","p_mw":3.2,"q_mvar":1.1}}. The names "called" lists work as
+                 models (Load, Generator, Grid, Transformer). A line can be given by its length: {"model":"Line","params":{"from_bus":"2",
+                 "to_bus":"3","length_km":2,"r_ohm_per_km":0.2,"x_ohm_per_km":0.35,"c_uf_per_km":0.01}} or whole with r_ohm, x_ohm, c_uf;
+                 a transformer by its nameplate: {"model":"Transformer","params":{"from_bus":"1","to_bus":"2","rate_mva":5,"vk_percent":6,
+                 "pk_kw":40}}. The case keeps r_pu, x_pu and b_pu. The names of the ANDES model (p0, Vn, bus1) work as before
                  A Sienna session takes the same routes for a subset, one param per edit: a load (PQ: p0, q0, u), a generator
                  (PV or Slack: p0, v0, u), a line or transformer (Line: u) and a shunt (Shunt: g, b, u); it adds a PQ or a Shunt
                  on a bus and deletes a load or a shunt (cascade is 422). Each edit, undo and redo rebuilds the System from the

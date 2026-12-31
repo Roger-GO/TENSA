@@ -2,8 +2,8 @@
  * A value the case does not give reads as not given in every table and in the
  * Inspector. The engine holds a number in its place (0.9 and 1.1 pu for the
  * voltage limits of a bus), which the topology lists like the case's own; the
- * case document tells the two apart. Both answers here are what a server sent
- * for a small system built from scratch.
+ * `fields` of the topology and the case document tell the two apart. Both
+ * answers here are what a server sent for a small system built from scratch.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
@@ -186,13 +186,36 @@ const SOLVED = {
   summary: {},
 } as unknown as PflowResult;
 
-let document: unknown = DOCUMENT;
+/** Each record of the document as the topology carries it: what it gives, by its own names. */
+const GIVEN = Object.fromEntries(
+  [DOCUMENT.buses, DOCUMENT.lines, DOCUMENT.generators, DOCUMENT.loads, DOCUMENT.shunts].flatMap(
+    (records) =>
+      records.map((record) => [
+        record.key,
+        Object.fromEntries(Object.entries(record).filter(([, value]) => value !== null)),
+      ]),
+  ),
+);
+const said = <Entry extends { key: string }>(entry: Entry) => ({
+  ...entry,
+  fields: GIVEN[entry.key] ?? {},
+});
+const SAID = {
+  ...TOPOLOGY,
+  buses: TOPOLOGY.buses.map(said),
+  lines: TOPOLOGY.lines.map(said),
+  generators: TOPOLOGY.generators.map(said),
+  loads: TOPOLOGY.loads.map(said),
+  shunts: TOPOLOGY.shunts.map(said),
+};
+
+let topology: unknown = SAID;
 
 function answer(url: string): Response {
   const body = url.endsWith('/case/neutral')
-    ? document
+    ? DOCUMENT
     : url.endsWith('/topology')
-      ? TOPOLOGY
+      ? topology
       : null;
   return new Response(JSON.stringify(body ?? { title: 'Not here', status: 404 }), {
     status: body === null ? 404 : 200,
@@ -203,7 +226,7 @@ function answer(url: string): Response {
 const cell = (id: string) => screen.findByTestId(id);
 
 beforeEach(() => {
-  document = DOCUMENT;
+  topology = SAID;
   vi.spyOn(globalThis as unknown as { fetch: typeof fetch }, 'fetch').mockImplementation((input) =>
     Promise.resolve(answer(String(input instanceof Request ? input.url : input))),
   );
@@ -227,16 +250,16 @@ describe('a value the case does not give', () => {
   it('reads as not given in the Buses table, and the same number given reads as the number', async () => {
     render(<BusesGrid />);
     await waitFor(async () =>
-      expect(await cell('buses-grid-cell-1-vmin')).toHaveTextContent('not given'),
+      expect(await cell('buses-grid-cell-1-v_min_pu')).toHaveTextContent('not given'),
     );
-    expect(await cell('buses-grid-cell-1-vmax')).toHaveTextContent('not given');
+    expect(await cell('buses-grid-cell-1-v_max_pu')).toHaveTextContent('not given');
     expect(await cell('buses-grid-cell-1-zone')).toHaveTextContent('not given');
-    expect(await cell('buses-grid-cell-1-vn')).toHaveTextContent('110');
-    expect(await cell('buses-grid-cell-2-vmin')).toHaveTextContent('0.9');
-    expect(await cell('buses-grid-cell-2-vmax')).toHaveTextContent('1.1');
+    expect(await cell('buses-grid-cell-1-vn_kv')).toHaveTextContent('110');
+    expect(await cell('buses-grid-cell-2-v_min_pu')).toHaveTextContent('0.9');
+    expect(await cell('buses-grid-cell-2-v_max_pu')).toHaveTextContent('1.1');
     // What the bus is judged on in its place is not hidden.
-    expect((await cell('buses-grid-cell-1-vmin')).title).toContain('0.9 is taken');
-    expect((await cell('buses-grid-cell-2-vmin')).title).toBe('');
+    expect((await cell('buses-grid-cell-1-v_min_pu')).title).toContain('0.9 is taken');
+    expect((await cell('buses-grid-cell-2-v_min_pu')).title).toBe('');
   });
 
   it('is exported as empty', async () => {
@@ -244,7 +267,7 @@ describe('a value the case does not give', () => {
     try {
       render(<BusesGrid />);
       await waitFor(async () =>
-        expect(await cell('buses-grid-cell-1-vmin')).toHaveTextContent('not given'),
+        expect(await cell('buses-grid-cell-1-v_min_pu')).toHaveTextContent('not given'),
       );
       await exportAs(userEvent.setup(), 'csv');
       const [, first, second] = (await readBlob(downloads.blobs[0]!)).split(/\r?\n/);
@@ -264,32 +287,32 @@ describe('a value the case does not give', () => {
       </>,
     );
     await waitFor(async () =>
-      expect(await cell('lines-grid-cell-line-L1-r')).toHaveTextContent('not given'),
+      expect(await cell('lines-grid-cell-line-L1-r_pu')).toHaveTextContent('not given'),
     );
-    expect(await cell('lines-grid-cell-line-L1-x')).toHaveTextContent('0.1');
-    expect(await cell('lines-grid-cell-line-L1-rate_a')).toHaveTextContent('not given');
-    expect(await cell('loads-grid-cell-load-D-p0')).toHaveTextContent('0.1');
-    expect(await cell('loads-grid-cell-load-D-q0')).toHaveTextContent('not given');
-    expect(await cell('shunts-grid-cell-shunt-C-g')).toHaveTextContent('not given');
-    expect(await cell('shunts-grid-cell-shunt-C-b')).toHaveTextContent('0.1');
+    expect(await cell('lines-grid-cell-line-L1-x_pu')).toHaveTextContent('0.1');
+    expect(await cell('lines-grid-cell-line-L1-rate_a_mva')).toHaveTextContent('not given');
+    expect(await cell('loads-grid-cell-load-D-p_mw')).toHaveTextContent('10');
+    expect(await cell('loads-grid-cell-load-D-q_mvar')).toHaveTextContent('not given');
+    expect(await cell('shunts-grid-cell-shunt-C-g_mw')).toHaveTextContent('not given');
+    expect(await cell('shunts-grid-cell-shunt-C-b_mvar')).toHaveTextContent('10');
   });
 
   it('is no limit a generator is held to, and a machine keeps its dash', async () => {
     usePflowStore.setState({ lastRun: SOLVED, lastSolved: SOLVED });
     render(<GeneratorsGrid />);
     await waitFor(async () =>
-      expect(await cell('generators-grid-cell-pv-G-v0')).toHaveTextContent('not given'),
+      expect(await cell('generators-grid-cell-pv-G-v_set_pu')).toHaveTextContent('not given'),
     );
     const limit = await cell('generators-grid-cell-pv-G-q_min');
     expect(limit).toHaveTextContent('not given');
     expect(limit).toHaveAttribute('title', 'The case sets no limit here.');
-    expect(await cell('generators-grid-cell-pv-G-p0')).toHaveTextContent('0.1');
-    expect(await cell('generators-grid-cell-pv-G-pmax')).toHaveTextContent('not given');
+    expect(await cell('generators-grid-cell-pv-G-p_mw')).toHaveTextContent('10');
+    expect(await cell('generators-grid-cell-pv-G-p_max_mw')).toHaveTextContent('not given');
     expect(await cell('generators-grid-cell-pv-G-q_max')).toHaveTextContent('not given');
     expect(await cell('generators-grid-cell-pv-G-q_check')).toHaveTextContent('—');
     // The machine shows the limits of its static generator, and has no set-point to leave out.
     expect(await cell('generators-grid-cell-genrou-M-q_max')).toHaveTextContent('not given');
-    expect(await cell('generators-grid-cell-genrou-M-v0')).toHaveTextContent('—');
+    expect(await cell('generators-grid-cell-genrou-M-v_set_pu')).toHaveTextContent('—');
   });
 
   it('reads as not given in the tables of the dynamic models', async () => {
@@ -321,17 +344,17 @@ describe('a value the case does not give', () => {
     render(<ElementFormFields />);
     const properties = await screen.findByTestId('inspector-properties');
     await waitFor(() =>
-      expect(within(properties).getByTestId('inspector-stands-in-vmin')).toHaveTextContent(
+      expect(within(properties).getByTestId('inspector-stands-in-v_min_pu')).toHaveTextContent(
         '0.900000 is taken where one is needed',
       ),
     );
     expect(within(properties).getAllByText('not given')).toHaveLength(2);
-    expect(within(properties).queryByTestId('inspector-stands-in-Vn')).toBeNull();
+    expect(within(properties).queryByTestId('inspector-stands-in-vn_kv')).toBeNull();
   });
 
-  it('is shown as the engine has it while the case document cannot be read', async () => {
-    document = null;
+  it('is shown as the engine has it where the topology does not say what the case gives', async () => {
+    topology = TOPOLOGY;
     render(<BusesGrid />);
-    expect(await cell('buses-grid-cell-1-vmin')).toHaveTextContent('0.9');
+    expect(await cell('buses-grid-cell-1-v_min_pu')).toHaveTextContent('0.9');
   });
 });
