@@ -21,6 +21,7 @@ import { useChosenEngines } from '@/lib/chosenEngines';
 import { useRequestedRun } from '@/lib/useRequestedRun';
 import type { RunRoutine } from '@/lib/useRunReadiness';
 import { engineLabel } from '@/lib/engines';
+import { unmetNeeds } from '@/lib/startingEngines';
 import { EMPTY_FORM, useAnalysesStore } from '@/store/analyses';
 import { useCaseStore } from '@/store/case';
 import { useDisturbanceStore } from '@/store/disturbance';
@@ -36,7 +37,6 @@ import {
   needLabel,
   readOptions,
   asFilled,
-  unmetNeeds,
   withTypical,
   type OptionDrafts,
 } from './options';

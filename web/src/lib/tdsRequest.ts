@@ -4,9 +4,9 @@
  * stays in the form for when that one is chosen again, and is not sent, since the server
  * refuses it.
  */
-import { leavesOutUnsupportedNow } from '@/components/analyses/LeaveOutUnsupported';
 import { runEngineNow } from '@/lib/chosenEngines';
 import { engineTakesTdsField, takenLoadModel, type TdsField } from '@/lib/engines';
+import { leavesOutUnsupportedNow } from '@/lib/leaveOutUnsupported';
 import { runDaeVars } from '@/lib/runDaeVars';
 import { useSessionStore } from '@/store/session';
 import { MAX_TDS_DAE_VARS, useUiStore, type TdsIntegrator } from '@/store/ui';
