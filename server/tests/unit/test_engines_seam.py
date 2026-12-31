@@ -266,6 +266,10 @@ def test_engine_capabilities_sienna_available(
             "horizon_h": {"min": 1, "max": 168},
             "overrides": ["startup_cost", "min_up_h", "min_down_h", "must_run"],
         },
+        "eig": {
+            "options": {"load_model": ["impedance", "power", "as-case"]},
+            "fields": ["pflow"],
+        },
         "sim": {
             "network_models": ["copper_plate", "dc", "ptdf"],
             "profile_steps": 96,
@@ -284,6 +288,7 @@ def test_engine_capabilities_sienna_available(
                 "set",
             ],
             "options": {"load_model": ["impedance", "power", "as-case"]},
+            "fields": ["pflow"],
             # The ext.sienna block of a run: dynamic branches and the PSID
             # inverter parameter sets a generator can be given.
             "ext": {
