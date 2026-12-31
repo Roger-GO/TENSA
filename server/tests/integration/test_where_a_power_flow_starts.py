@@ -85,6 +85,12 @@ def _holds(client: TestClient, session: str, engine: str, name: str) -> None:
     assert answer.status_code == 200, answer.text
     [outcome] = answer.json()["outcomes"]
     assert outcome["ran"], outcome["problem"]
+    # Asked again it starts from the case again, not from where the last one started or ended.
+    [again] = client.post(
+        f"/api/sessions/{session}/analyses", json={"routine": "pflow", "engines": [engine]}
+    ).json()["outcomes"]
+    assert again["notes"] == outcome["notes"]
+    assert again["document"]["tables"] == outcome["document"]["tables"]
     buses = {row["key"]: row for row in outcome["document"]["tables"]["pflow"]["buses"]}
     for key in ("bus:4", "bus:5"):
         assert buses[key]["v_pu"] == pytest.approx(_V, abs=1e-5)

@@ -22,7 +22,7 @@ from tensa.engines.language.held import open_case
 from tensa.engines.language.psse import write_records
 from tensa.engines.language.saved import save_workbook
 from tensa.engines.open_file import read_case_file
-from tests._alike import RUNTIMES
+from tensa.engines.registry import load_runtime
 from tests._load_laws import SHARES, modes, system
 
 pytestmark = pytest.mark.integration
@@ -48,11 +48,16 @@ def _case() -> CaseDocument:
 
 def _by_engine(engine: str) -> Callable[[CaseDocument, Path], list[str]]:
     def write(document: CaseDocument, path: Path) -> list[str]:
-        runtime = RUNTIMES[engine]()
-        state = runtime.make_state(None, None, None)
-        given = {"document": document.model_dump(mode="json", by_alias=True)}
-        said = runtime.dispatch(state, "load_exchange", given, None, None, None) or {}
-        answer = runtime.dispatch(state, "export_case", {"path": str(path)}, None, None, None)
+        runtime = load_runtime(engine)
+        state = runtime.make_state(str(path.parent), "files", None)
+        given = document.model_dump(mode="json", by_alias=True)
+        asked: dict[str, Any] = {"path": str(path)}
+        said: dict[str, Any] = {}
+        if engine == "sienna":
+            asked["document"] = given
+        else:
+            said = runtime.dispatch(state, "load_exchange", {"document": given}, None, None, None) or {}
+        answer = runtime.dispatch(state, "export_case", asked, None, None, None)
         return [*said.get("notes", []), *answer["notes"]]
 
     return write

@@ -356,7 +356,7 @@ class SiennaState(SiennaCase):
             log.warning("%s", started_again(before < 0.0))
             return again
         # The System holds what was solved last, so the first is solved again.
-        return solve(start=starting_voltages(document))
+        return solve()
 
     def _beyond_limits(self) -> list[str]:
         """What is said of the units that give more or less than their limits in the last power
