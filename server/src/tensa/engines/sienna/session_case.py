@@ -203,6 +203,12 @@ class SiennaCase(CaseBundles):
 
     # ---- Julia ----------------------------------------------------------------
 
+    def write_system(self, document: CaseDocument, path: Path) -> list[str]:
+        """Write ``document`` as the system file ``path``; the session's own case is not touched."""
+        from tensa.engines.sienna.case_builder import write_sienna_file
+
+        return write_sienna_file(document, path, bridge=self._require_bridge())
+
     def _require_bridge(self) -> JuliaBridge:
         """The bridge, made and started on first use. Its messages name a file of
         the workspace relative to it, as the worker's own log capture does."""

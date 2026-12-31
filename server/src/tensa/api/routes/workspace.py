@@ -167,7 +167,11 @@ async def list_files(
             detail=str(exc),
         ) from exc
     files: list[WorkspaceFile] = []
+    listed = set(paths)
     for p in paths:
+        # What PowerSystems writes beside a system file is part of it and no case.
+        if p.with_name(p.name.removesuffix("_metadata.json") + ".json") in listed - {p}:
+            continue
         try:
             stat = p.stat()
         except OSError:

@@ -1,7 +1,8 @@
 """Any case file TENSA takes, as the open case.
 
 A file is known by what is in it, and its extension only says where to look: an ``.xlsx`` can be
-TENSA's own workbook or one of ANDES, a ``.json`` a case of ANDES or a network of pandapower.
+TENSA's own workbook or one of ANDES, a ``.json`` a case of ANDES, a network of pandapower or a
+system of PowerSystems.
 Whatever it was, what comes out is the document every engine is handed its system from.
 
 ANDES's readers have every unit hold the voltage of its bus, whatever type the file gives the
@@ -44,6 +45,8 @@ VERAGRID_SUFFIXES = (".veragrid", ".gridcal")
 _HEAD = 4096
 #: How a case document written as JSON begins, without the handles of an open case.
 _DOCUMENT_MARK = b'"tensa_case"'
+#: What every system of PowerSystems says at its head.
+_SYSTEM_MARK = b'"data_format_version"'
 #: What the formats write for a power limit there is none of, in MW or MVAr, and the size from
 #: which a number is one too.
 _FILLERS = frozenset({9999.0, 99999.0})
@@ -62,6 +65,12 @@ def _veragrid(path: Path) -> CaseDocument:
     return read_veragrid_file(path)
 
 
+def _sienna(path: Path) -> CaseDocument:
+    from tensa.engines.sienna.read import read_sienna_file
+
+    return read_sienna_file(path)
+
+
 def _head(path: Path) -> bytes:
     with path.open("rb") as file:
         return file.read(_HEAD)
@@ -74,7 +83,8 @@ def reader_of(path: Path) -> Callable[[Path], CaseDocument] | None:
     if suffix in VERAGRID_SUFFIXES:
         return _veragrid
     if suffix == ".json":
-        return _pandapower if b"pandapower" in _head(path) else None
+        head = _head(path)
+        return _sienna if _SYSTEM_MARK in head else _pandapower if b"pandapower" in head else None
     return None
 
 
@@ -90,6 +100,8 @@ def program_of(path: Path) -> str:
     if suffix == ".xlsx":
         return "TENSA" if is_tensa_workbook(path) else "ANDES"
     head = _head(path)
+    if _SYSTEM_MARK in head:
+        return "PowerSystems"
     ours = HELD_MARK.encode() in head or _DOCUMENT_MARK in head
     return "TENSA" if ours else "pandapower" if b"pandapower" in head else "ANDES"
 

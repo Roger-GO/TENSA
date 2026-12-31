@@ -36,8 +36,10 @@ from tensa.engines.case_doc import (
 from tensa.engines.doc_matpower import write_matpower_document
 from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.language import kinds
+from tensa.engines.language.held import open_case
 from tensa.engines.language.plain import SWITCHED_SHUNTS
 from tensa.engines.language.psse import write_records
+from tensa.engines.open_file import read_case_file
 from tensa.engines.sienna.bridge import JuliaBridge
 from tensa.engines.sienna.case_builder import write_sienna_file
 from tensa.engines.sienna.dyr_models import DYR_MODELS, lacking_devices
@@ -47,6 +49,7 @@ from tensa.engines.sienna.runtime import _handle_load_document
 from tensa.engines.sienna.state import SiennaState
 from tests._exchange import andes_case
 from tests._sienna_documents import awkward_document, case_with_files
+from tests._whole import whole_system
 
 _REASON = sienna_unavailable_reason()
 pytestmark = [
@@ -346,6 +349,17 @@ def test_the_file_reads_back_as_the_document(name: str, document_of: Any, bridge
     if document.source is None:
         second["source"] = None
     assert [d for d in _differences(first, second) if not d[0].startswith(".notes")] == []
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_a_whole_system_written_opens_again(seed: int, bridge: JuliaBridge, tmp_path: Path) -> None:
+    document = open_case(whole_system(seed)).document
+    path = tmp_path / "out.json"
+    write_sienna_file(document, path, bridge=bridge)
+    first = document.model_dump(mode="json", by_alias=True)
+    second = read_case_file(path).held.document.model_dump(mode="json", by_alias=True)
+    differ = [d for d in _differences(first, second) if not d[0].startswith((".notes", ".source"))]
+    assert differ == []
 
 
 @pytest.mark.parametrize("name", ["awkward", "kundur"])

@@ -1441,16 +1441,16 @@ def read_sienna_file(path: Path) -> CaseDocument:
     held = data["data"]
     named = held.get("time_series_storage_file")
     # Only a file beside this one: the name in a file of someone else is not a path to follow.
-    beside = path.parent / Path(str(named)).name if named else path.with_name(f"{path.stem}_time_series_storage.h5")
+    beside = path.parent / Path(str(named)).name if named else None
     profiles: list[LoadProfile] = []
-    if beside.is_file():
+    if beside is not None and beside.is_file():
         owners = {
             reader._uuid(item): str(item.get("name"))
             for item in reader.components
             if _type_of(item) in _LOADS
         }
         profiles = _load_profiles(beside, owners, lambda text: reader.said("the system", text))
-    elif named:
+    elif beside is not None:
         reader.said("the system", f"its time series are left out, because {beside.name} is not beside the file")
     document = reader.read(profiles)
     if document.source is None:

@@ -380,6 +380,16 @@ def _handle_export_exchange(state: SiennaState, args: dict[str, Any]) -> Any:
     return export_exchange(state)
 
 
+def _handle_export_case(state: SiennaState, args: dict[str, Any]) -> Any:
+    """Write a case as a system file of PowerSystems: the document given, or the open case."""
+    from tensa.engines.case_doc import validate_case_document
+
+    given = args.get("document")
+    document = state.case_document() if given is None else validate_case_document(given)
+    path = Path(args["path"])
+    return {"path": str(path), "notes": state.write_system(document, path)}
+
+
 def _handle_case_document(state: SiennaState, args: dict[str, Any]) -> Any:
     """The neutral case document of the loaded case. With no case loaded the
     state's :class:`NoCaseLoadedError` propagates, as ``topology``'s does."""
@@ -405,6 +415,7 @@ _HANDLERS: dict[str, Any] = {
     "init_tds": _handle_init_tds,
     "case_document": _handle_case_document,
     "export_exchange": _handle_export_exchange,
+    "export_case": _handle_export_case,
     "add_element": worker._handle_add_element,
     "edit_element": worker._handle_edit_element,
     "delete_element": worker._handle_delete_element,

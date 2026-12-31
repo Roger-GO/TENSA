@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from tensa.engines.case_doc import CaseDocument, CaseDocumentError
+from tensa.engines.open_file import program_of, read_case_file
 from tensa.engines.sienna.read import LoadProfile, document_from_system, read_sienna_file
 from tensa.engines.to_earth import branch_to_earth
 
@@ -424,6 +425,20 @@ def test_the_time_series_file_beside_the_system(tmp_path: Path) -> None:
     assert document.series is not None and document.series.load[0].factors == [0.9, 1.0]
     assert _said(document, "requirement of VariableReserve", "left out")
     assert (document.name, document.source and document.source.files) == ("case", ["case.json"])
+
+
+    # A system that names no such file has no series, whatever was left beside it.
+    system.more = {}
+    (tmp_path / "case.json").write_text(json.dumps(system.data()), encoding="utf-8")
+    assert read_sienna_file(tmp_path / "case.json").series is None
+
+
+def test_a_system_opens_as_any_case_file_does(tmp_path: Path) -> None:
+    path = tmp_path / "case.json"
+    path.write_text(json.dumps(_network().data()), encoding="utf-8")
+    read = read_case_file(path)
+    assert program_of(path) == "PowerSystems"
+    assert [bus.key for bus in read.held.document.buses] == [bus.key for bus in read_sienna_file(path).buses]
 
 
 @pytest.mark.parametrize("text", ["not json", "[]", '{"a": 1}'])
