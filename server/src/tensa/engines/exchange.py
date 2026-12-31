@@ -48,19 +48,21 @@ class Exchange:
 
 
 def fingerprint(document: CaseDocument) -> str:
-    """Hash the document without its source.
+    """Hash the document without its source and its name.
 
-    Source paths and digests describe where a case came from, not the case an
-    analysis engine receives, so they cannot make an unchanged case look dirty.
+    Source paths and digests describe where a case came from, and its name what it is
+    called, not the case an analysis engine receives, so they cannot make an unchanged
+    case look dirty.
     """
-    payload = document.model_dump(mode="json", by_alias=True, exclude={"source"})
+    payload = document.model_dump(mode="json", by_alias=True, exclude={"source", "name"})
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def mark_of(held: Mapping[str, Any]) -> str:
-    """Hash a case as it is held, which is the same for the same case."""
-    encoded = json.dumps(held, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    """Hash a case as it is held, which is the same for the same case under any name."""
+    unnamed = {**held, "document": {**held["document"], "name": ""}}
+    encoded = json.dumps(unnamed, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 

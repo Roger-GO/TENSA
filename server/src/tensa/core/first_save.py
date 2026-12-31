@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from tensa.core.case_edits import EMPTY_CASE, file_stamp
+from tensa.core.case_edits import EMPTY_CASE
 
 if TYPE_CHECKING:
     from tensa.core.case_files import CaseFiles
@@ -40,14 +40,15 @@ def named_after(case: CaseFiles, filename: str) -> Iterator[None]:
         document = system.document.model_copy(update={"name": Path(filename).stem})
         return type(system)(document, system.handles)
 
-    case._held = named(held)
+    case._rename(named(held))
     case._base = None if base is None else named(base)
     # An edit that is taken back does not take the name with it.
     case._held_before = deque((named(system) for system in before), maxlen=before.maxlen)
     try:
         yield
     except BaseException:
-        case._held, case._base, case._held_before = held, base, before
+        case._rename(held)
+        case._base, case._held_before = base, before
         raise
 
 
@@ -58,16 +59,14 @@ def open_what_was_saved(case: CaseFiles, file: Path, form: str) -> bool:
         return False
     if form not in ("tensa", "xlsx", "json"):
         return False
-    # ANDES's own files have the disturbances an ANDES session holds in them, and say what of
-    # those of another they leave out.
-    waiting = ("_disturbance_log", "_pending_disturbances", "_restored_events")
-    if form != "tensa" and (case.save_notes or any(getattr(case, name, None) for name in waiting)):
+    # A new file of ANDES has the disturbances of the next run in it as events of the case.
+    if form != "tensa" and (case.save_notes or case._pending or case._restored_events):
         return False
     case._case_path = file
     case._addfiles = None
     case._base = case._held
     case._held_before.clear()
-    case._read_from = (file_stamp(file),)
+    case._note_the_file(file)
     case._edit_log = []
     case._redo_log = []
     return True

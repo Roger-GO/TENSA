@@ -75,6 +75,11 @@ _log = logging.getLogger("tensa.notice")
 Stand = tuple[HeldCase | None, list[Pending], bool]
 
 
+def of_the_same(stand: Stand | None, old: HeldCase | None, new: HeldCase) -> Stand | None:
+    """``stand`` with ``new`` for the case, where that was ``old``."""
+    return (new, *stand[1:]) if stand is not None and stand[0] is old else stand
+
+
 class OpenCase(CaseBundles):
     """One session's case, with its edits and the disturbances of its next run."""
 
@@ -115,6 +120,12 @@ class OpenCase(CaseBundles):
     def note_run(self) -> None:
         """Something has run on the case as it stands, in whatever engine."""
         self._ran_on = self._stand()
+
+    def _rename(self, held: HeldCase) -> None:
+        """Have the open case be ``held``, the same system under another name, which takes
+        nothing from what has run on it."""
+        self._ran_on = of_the_same(self._ran_on, self._held, held)
+        super()._rename(held)
 
     @property
     def has_run(self) -> bool:

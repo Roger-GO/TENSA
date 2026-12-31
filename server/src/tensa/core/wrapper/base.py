@@ -23,7 +23,7 @@ from tensa.core.errors import (
     SetupFailedError,
 )
 from tensa.core.klu_pattern import factorise_new_patterns
-from tensa.core.open_case import OpenCase, Stand
+from tensa.core.open_case import OpenCase, Stand, of_the_same
 from tensa.core.pflow_options import give_fixed_q
 from tensa.core.tds_controllers import ControllerBank
 from tensa.engines.keys import KeyBook
@@ -122,6 +122,10 @@ class WrapperBase(OpenCase):
         if self._outdated():
             raise RunOutdatedError(what)
         return self._system
+
+    def _rename(self, held: HeldCase) -> None:
+        self._made_of = of_the_same(self._made_of, self._held, held)
+        super()._rename(held)
 
     def _forget_runs(self) -> None:
         super()._forget_runs()

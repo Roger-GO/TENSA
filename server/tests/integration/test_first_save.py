@@ -109,3 +109,45 @@ def test_a_save_that_fails_opens_nothing(client: TestClient, built: str, workspa
     assert _ok(client.get(f"{built}/topology"))["undo"] is not None
     assert _save(client, built, "named.xlsx", "tensa")["opened"] is True
     assert "named" in _sheet_name(workspace / "named.xlsx")
+
+
+def _network(client: TestClient, session: str) -> None:
+    """A second bus, a line between the two, a source and a load."""
+    _bus(client, session, "2")
+    for model, params in (
+        ("Grid", {"bus": 1, "v_set_pu": 1.0}),
+        ("Load", {"bus": 2, "p_mw": 5.0, "q_mvar": 1.0}),
+        ("Line", {"from_bus": 1, "to_bus": 2, "r_pu": 0.01, "x_pu": 0.05}),
+    ):
+        _ok(client.post(f"{session}/elements", json={"model": model, "params": params}))
+
+
+@pytest.mark.parametrize("engine", ["andes", "pandapower"])
+def test_the_name_of_a_file_takes_no_result_with_it(client: TestClient, built: str, engine: str) -> None:
+    _network(client, built)
+    solved = _ok(client.post(f"{built}/pflow", json={"engine": engine}))
+    assert solved["converged"]
+    assert _save(client, built, "named.xlsx", "tensa")["opened"] is True
+    read = _ok(client.get(f"{built}/operating-point"))
+    assert (read["engine"], read["bus_voltages"]) == (engine, solved["bus_voltages"])
+
+
+@pytest.mark.parametrize("form", ["tensa", "xlsx"])
+def test_a_file_has_the_disturbances_of_the_next_run(client: TestClient, built: str, form: str) -> None:
+    _network(client, built)
+    fault = {"kind": "fault", "bus_idx": 2, "tf": 0.2, "tc": 0.25, "xf": 0.05, "rf": 0.0}
+    _ok(client.post(f"{built}/disturbances", json={"disturbances": [fault]}))
+    _save(client, built, "with a fault.xlsx", form)
+    # The one that is open still has it to run.
+    assert len(_ok(client.get(f"{built}/disturbances"))["disturbances"]) == 1
+
+    other = f"/api/sessions/{_ok(client.post('/api/sessions'))['session_id']}"
+    _ok(client.post(f"{other}/case", json={"primary_path": "with a fault.xlsx"}))
+    (event,) = _ok(client.get(f"{other}/topology"))["events"]
+    assert event["t"] == 0.2
+    client.delete(other)
+
+    # Going back to the file is going to what the file has.
+    _ok(client.post(f"{built}/reload"))
+    assert _ok(client.get(f"{built}/disturbances"))["disturbances"] == []
+    assert len(_ok(client.get(f"{built}/topology"))["events"]) == (1 if form == "tensa" else 0)

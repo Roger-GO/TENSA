@@ -81,6 +81,25 @@ class CaseFiles(CaseDisturbances):
             return plain_document(self.held.document)
         return plain_document(self.held.document, blocks=found.blocks)
 
+    def _rename(self, held: HeldCase) -> None:
+        """Have the open case be ``held``, the same system under another name, which takes
+        nothing from what has run on it."""
+        if self._solved_case is not None and self._solved_case[0] is self._held:
+            self._solved_case = (held, self._solved_case[1])
+        self._held = held
+
+    def _with_what_waits(self) -> HeldCase:
+        """The case with the disturbances of its next run as events of its own, which is what a
+        file that has a place for events is written from."""
+        from tensa.engines.language.held import open_case
+
+        held = self.held
+        if not self._pending:
+            return held
+        silent = [event for event in held.document.events if event not in self._own_events()]
+        events = [*self.happening()[0], *silent]
+        return open_case(held.document.model_copy(update={"events": events}), held.handles)
+
     def _as_solved(self) -> CaseDocument:
         """That, with the voltages and outputs of the power flow when one has converged."""
         document, found = self.case_document(), self.solution()
@@ -192,12 +211,8 @@ class CaseFiles(CaseDisturbances):
             from tensa.engines.andes.build import build_system
 
             # The disturbances of the session go into a new file, where they are the case's own.
-            document = held.document
-            if self._pending:
-                silent = [event for event in document.events if event not in self._own_events()]
-                events = [*self.happening()[0], *silent]
-                document = document.model_copy(update={"events": events})
-            built = build_system(document, held.handles)
+            whole = self._with_what_waits()
+            built = build_system(whole.document, whole.handles)
             ss = built.system
             left_out = [*built.left_out, *built.notes]
             if left_out and overwrites_open_case:
@@ -260,7 +275,7 @@ class CaseFiles(CaseDisturbances):
                 from tensa.engines.language.saved import save_workbook
 
                 readiness = workbook_readiness(self.case_document())
-                save_workbook(held, tmp_path, readiness=readiness)
+                save_workbook(self._with_what_waits(), tmp_path, readiness=readiness)
             elif format in ("xlsx", "json"):
                 from tensa.engines.andes.files import write_andes_file
 
@@ -356,10 +371,15 @@ class CaseFiles(CaseDisturbances):
             notice.warning("%s: %s", target.name, note)
         if overwrites_open_case:
             self._open(self._held)
-            self._read_from = tuple(
-                file_stamp(file) for file in (target, *(self._addfiles or []))
-            )
+            self._note_the_file(target)
         return target
+
+    def _note_the_file(self, target: Path) -> None:
+        """Keep what the file of the open case is, as it was just written. One that has the
+        disturbances of the next run as events of its own holds more than the case here does, so
+        a reload reads it."""
+        files = (target, *(self._addfiles or []))
+        self._read_from = None if self._pending else tuple(file_stamp(file) for file in files)
 
     def _is_open_case_file(self, target: Path) -> bool:
         """Whether ``target`` is the file the loaded case was read from."""
