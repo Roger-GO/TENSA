@@ -412,6 +412,8 @@ async def _stream_run_to_websocket(
                     "final_t": float(result.get("final_t", 0.0)),
                     "callpert_count": int(result.get("callpert_count", 0)),
                 }
+                if result.get("message"):
+                    done_msg["message"] = str(result["message"])
                 if result.get("controllers"):
                     # What each controller of the run did, without its samples.
                     done_msg["controllers"] = result["controllers"]

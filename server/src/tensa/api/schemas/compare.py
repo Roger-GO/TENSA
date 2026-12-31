@@ -397,3 +397,11 @@ class CompareResponse(BaseModel):
             "has between two samples around a jump is not known."
         ),
     )
+    tripped: dict[str, float] = Field(
+        default_factory=dict,
+        description=(
+            "When each unit that trips in the runs goes, in seconds, by its key. Its series are "
+            "compared until then: what a machine does off the network is not a result of the "
+            "case, and each engine gives something else for it."
+        ),
+    )

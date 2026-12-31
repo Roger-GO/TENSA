@@ -233,6 +233,7 @@ async def compare_results(body: CompareRequest) -> CompareResponse:
         unmatched_eigenvalues_comparison=result.unmatched_eigenvalues_comparison,
         errors=result.errors,
         events=result.events,
+        tripped=result.tripped,
         opf=opf,
         short_circuit=short_circuit,
         matrix=matrix,
