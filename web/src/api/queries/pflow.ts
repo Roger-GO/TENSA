@@ -8,7 +8,6 @@ import { useCaseStore } from '@/store/case';
 import { usePflowStore } from '@/store/pflow';
 import { usePflowHistoryStore } from '@/store/pflowHistory';
 import { usePflowOptionsStore } from '@/store/pflowOptions';
-import { announceViolations } from '@/lib/announceViolations';
 import { elementNamesOf } from '@/lib/elementNames';
 import { stemOf } from '@/lib/paths';
 import { caseSettingsFromRun, pflowRequestBody } from '@/lib/pflowOptions';
@@ -49,7 +48,11 @@ export function useRunPflow(): UseMutationResult<PflowResult, Error, SessionId> 
       // The buses, lines and generators the run is judged against, before the
       // invalidation below fetches the committed topology.
       const topology = queryClient.getQueryData<TopologySummary>(queryKeys.topology(sessionId));
-      announceViolations(solved, topology);
+      // Loaded with the first run: no part of the first screen judges a result.
+      void import('@/lib/announceViolations').then(
+        ({ announceViolations }) => announceViolations(solved, topology),
+        (err: unknown) => console.warn('Could not check the power flow against its limits', err),
+      );
       // A converged result is kept, with the names its idx stand for now, so a
       // later run (after an edit, or on another case) can be compared with it.
       if (solved.converged) {

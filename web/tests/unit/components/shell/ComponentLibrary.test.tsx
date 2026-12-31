@@ -241,7 +241,8 @@ describe('<ComponentLibrary /> search', () => {
     expect(shownKinds()).toEqual(['ESD1']);
     await user.clear(search());
     await user.type(search(), 'gen');
-    expect(shownKinds()).toEqual(['PV', 'Slack', 'GENROU', 'GENCLS']);
+    // A name that begins with it before one that has it further on.
+    expect(shownKinds()).toEqual(['PV', 'GENROU', 'GENCLS', 'Slack']);
     await user.type(search(), ' classic');
     expect(shownKinds()).toEqual(['GENCLS']);
   });

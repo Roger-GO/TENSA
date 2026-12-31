@@ -41,7 +41,7 @@ import { describeError } from '@/lib/describeError';
 import { toast } from '@/lib/toast';
 import { unitBasesOf } from '@/lib/units';
 import { describeScenario } from '@/lib/runLabel';
-import { runDaeVars, summariseResults } from '@/lib/tdsControllers';
+import { runDaeVars } from '@/lib/runDaeVars';
 import { stemOf } from '@/lib/paths';
 import { cn } from '@/lib/cn';
 
@@ -491,11 +491,18 @@ export function RunButton({
           event.controllers !== undefined &&
           useUiStore.getState().tdsConfig.controllers === controllers
         ) {
-          useUiStore.getState().setTdsControllerResults(event.controllers);
-          toast.info('Frequency control', {
-            description: `${summariseResults(event.controllers)} Under ANDES variables, the plot has each device's Pext (the power it was told to add, per unit) and current. The Messages tab says the same in words.`,
-            duration: 10000,
-          });
+          const acted = event.controllers;
+          useUiStore.getState().setTdsControllerResults(acted);
+          const say = (outcome: string) =>
+            toast.info('Frequency control', {
+              description: `${outcome}Under ANDES variables, the plot has each device's Pext (the power it was told to add, per unit) and current. The Messages tab says the same in words.`,
+              duration: 10000,
+            });
+          // Only a run with controllers needs the words for them.
+          void import('@/lib/tdsControllers').then(
+            ({ summariseResults }) => say(`${summariseResults(acted)} `),
+            () => say(''),
+          );
         }
         // Surface the post-TDS operating point in the data grid. TDS never
         // writes usePflowStore.lastRun, so without this the Buses grid sits

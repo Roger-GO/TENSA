@@ -12,7 +12,6 @@ import {
   entryFromDraft,
   formatNumber,
   recordedVariables,
-  runDaeVars,
   summariseResults,
   targetKey,
   targetLabel,
@@ -21,6 +20,7 @@ import {
   type TdsControllerEntry,
   type TdsControllerSpec,
 } from '@/lib/tdsControllers';
+import { runDaeVars } from '@/lib/runDaeVars';
 
 function target(extra: Partial<TdsControllerTarget> = {}): TdsControllerTarget {
   return {

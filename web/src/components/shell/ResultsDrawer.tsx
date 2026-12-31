@@ -3,7 +3,6 @@ import * as TabsPrimitive from '@radix-ui/react-tabs';
 import { cn } from '@/lib/cn';
 import { RESULTS_TABS, useLayoutStore, type ResultsTab } from '@/store/layout';
 import { usePflowStore } from '@/store/pflow';
-import { useViolationReport } from '@/lib/useViolationReport';
 import { countByLevel } from '@/lib/messages';
 import { useMessagesStore } from '@/store/messages';
 import { LazyGrid } from '@/components/data-grid/LazyGrid';
@@ -31,6 +30,13 @@ const MessagesPanel = lazyNamed(
   'MessagesPanel',
 );
 
+// Judging a power flow against its limits comes with the first one that is solved.
+const ViolationsCountBadge = lazyNamed(
+  () => import('./ViolationsCountBadge'),
+  'ViolationsCountBadge',
+  'overlay',
+);
+
 const LABELS: Record<ResultsTab, string> = {
   plot: 'Plot',
   pf: 'Power flow',
@@ -45,27 +51,7 @@ const LABELS: Record<ResultsTab, string> = {
 
 function ViolationsCount() {
   const converged = usePflowStore((s) => s.lastSolved?.converged === true);
-  return converged ? <ViolationsCountBadge /> : null;
-}
-function ViolationsCountBadge() {
-  const report = useViolationReport();
-  if (report === null || report.items.length === 0) return null;
-  const violations = report.violationCount > 0;
-  const count = violations ? report.violationCount : report.warningCount;
-  return (
-    <span
-      data-testid="violations-tab-count"
-      data-severity={violations ? 'violation' : 'warning'}
-      title={`${count} ${violations ? 'violation' : 'warning'}${count === 1 ? '' : 's'}`}
-      className={cn(
-        'ml-1.5 inline-flex min-w-4 items-center justify-center rounded-full px-1',
-        'text-[10px] leading-4 font-semibold',
-        violations ? 'bg-danger text-danger-foreground' : 'bg-warning text-warning-foreground',
-      )}
-    >
-      {count}
-    </span>
-  );
+  return <LazyMount when={converged}>{converged ? <ViolationsCountBadge /> : null}</LazyMount>;
 }
 
 function MessagesCount() {

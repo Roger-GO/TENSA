@@ -6,13 +6,13 @@ import { cn } from '@/lib/cn';
 import { CursorIcon, EmptyState } from '@/components/ui/EmptyState';
 import { bottomDrawerSizes, type DrawerSizes } from './drawerSizes';
 import { panelLayoutStorage } from './panelLayoutStorage';
-import { FirstRunCoach } from './FirstRunCoach';
 import { TopBar } from './TopBar';
 import { Toaster } from '@/components/ui/Toaster';
 import { LazyMount } from '@/components/ui/Lazy';
 import { lazyNamed } from '@/lib/lazyNamed';
 import { useCommandPaletteStore } from '@/store/commandPalette';
 import { useShortcutCheatsheetStore } from '@/store/shortcutCheatsheet';
+import { useFirstRunStore } from '@/store/firstRun';
 import { useLayoutStore } from '@/store/layout';
 import { useSldStore } from '@/store/sld';
 import { useHotkeys } from '@/lib/useHotkeys';
@@ -22,6 +22,8 @@ import { useTheme } from '@/lib/useTheme';
 
 // The palette (with ``cmdk``) and the cheatsheet are fetched the first time
 // they open, not with the shell.
+// Shown on a first visit and never again once it is dismissed.
+const FirstRunCoach = lazyNamed(() => import('./FirstRunCoach'), 'FirstRunCoach', 'overlay');
 const CommandPalette = lazyNamed(() => import('./CommandPalette'), 'CommandPalette', 'overlay');
 const ShortcutCheatsheet = lazyNamed(
   () => import('./ShortcutCheatsheet'),
@@ -215,6 +217,7 @@ export function AppShell({
   // v3.1 — full-space results view. When active we render a single
   // results region in place of the canvas/inspector/drawer chassis.
   const resultsViewActive = useLayoutStore((s) => s.resultsViewActive);
+  const coaching = useFirstRunStore((s) => s.coachStep !== null);
 
   return (
     <div
@@ -265,7 +268,9 @@ export function AppShell({
       <GlobalShortcuts />
 
       {/* First-run coach (v2.0 polish Unit 13). */}
-      <FirstRunCoach />
+      <LazyMount when={coaching}>
+        <FirstRunCoach />
+      </LazyMount>
     </div>
   );
 }

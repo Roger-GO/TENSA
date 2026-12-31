@@ -123,6 +123,13 @@ const LAZY_MODULES = [
   'components/elements/AddElementPanel.tsx',
   'components/elements/ElementForm.tsx',
   'components/elements/elementHelp.ts',
+  // What only some visits show: the coach of the first one, the results over
+  // the whole window, and the words for a run with frequency controllers.
+  'components/shell/FirstRunCoach.tsx',
+  'components/shell/ResultsView.tsx',
+  'lib/tdsControllers.ts',
+  // Judging a power flow against its limits, which the first one that is solved asks for.
+  'lib/violations.ts',
   // The drawer's Activity and Messages tabs.
   'components/shell/ActivityPanel.tsx',
   'components/messages/MessagesPanel.tsx',
