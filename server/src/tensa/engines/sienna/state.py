@@ -200,7 +200,7 @@ class SiennaState(SiennaCase):
                 self._topology_json,
                 self._names,
                 self._ratings(),
-                holding(self.case_document()).volts,
+                holding(self.case_document()).balance,
             )
         )
 

@@ -584,7 +584,7 @@ const _NO_OPS = Record(
     )
 )
 
-function _add_generators!(b::_Build, document, buses, volts, unsimulated)
+function _add_generators!(b::_Build, document, buses, volts, balance, unsimulated)
     out = Dict{String, PSY.ThermalStandard}()
     for unit in document["generators"]
         rest = _Rest()
@@ -593,7 +593,9 @@ function _add_generators!(b::_Build, document, buses, volts, unsimulated)
         name = _name!(b, :generator, "generator-$(unit["bus"])-$(unit["id"])")
         available = _available!(rest, unit, bus)
         base = _given!(b, rest, unit, "mbase_mva", b.base, nothing)
-        p = _given!(b, rest, unit, "p_mw", 0.0, "the active power is not given and is taken as 0")
+        meets_balance = key in balance
+        p = _given!(b, rest, unit, "p_mw", 0.0,
+            meets_balance ? nothing : "the active power is not given and is taken as 0")
         q = _given!(b, rest, unit, "q_mvar", 0.0, nothing)
         op = _or(unit["op"], _NO_OPS)
         # Told apart from a unit whose operations data are all null.
@@ -675,7 +677,8 @@ function _add_generators!(b::_Build, document, buses, volts, unsimulated)
             prime_mover_type = PSY.PrimeMovers.OT,
             fuel = PSY.ThermalFuels.OTHER,
             ext = _ext(rest; key = key, id = unit["id"], name = _name_rest(unit, name), rating = rating / base,
-                gives_q = gives_q ? true : nothing),
+                gives_q = gives_q ? true : nothing,
+                meets_balance = meets_balance ? true : nothing),
         )
         _add_own!(b, key, made)
         PSY.add_component!(b.sys, made)
@@ -1298,7 +1301,8 @@ those that are left out), `left_out` (the key of every element that is not in th
 and `unsupported` (the dynamic models Sienna cannot simulate).
 
 `rules` is what the rules every engine shares say of the document, as JSON (`rules_json` of
-case_builder.py): `volts`, the voltage of each unit that holds one, by key, and `notes`, what a
+case_builder.py): `volts`, the voltage of each unit that holds one, by key, `balance`, the keys of
+those that meet the balance of a reference bus, and `notes`, what a
 person is told of it, and `earth`, the conductance and the susceptance each branch has to earth at
 its two ends, behind its ratio and per unit of the system base, `switched`, the fixed part of each
 switched shunt, and `network_groups`, the groups of the devices that act on the network. A unit on a held bus that has no
@@ -1316,6 +1320,7 @@ function build_case(
     document = JSON3.read(json, Record)
     held = JSON3.read(rules, Record)
     volts = Dict{String, Float64}(held["volts"])
+    balance = Set{String}(held["balance"])
     catalogue = JSON3.read(read(CATALOGUE, String), Record)["kinds"]
     base = _num(document["base_mva"])
     base !== nothing && base > 0.0 || throw(ArgumentError(
@@ -1338,7 +1343,7 @@ function build_case(
         _add_transformers!(b, document, buses, arcs)
         loads = _add_loads!(b, document, buses)
         _add_shunts!(b, document, buses)
-        statics = _add_generators!(b, document, buses, volts, unsimulated)
+        statics = _add_generators!(b, document, buses, volts, balance, unsimulated)
         _add_dynamics!(b, document, statics, Symbol(unsimulated))
         _add_series!(b, document, loads)
         _say_components!(b, document)

@@ -14,6 +14,7 @@ from typing import Any
 from tensa.engines.case_doc import CaseDocument, DeviceRecord
 from tensa.engines.keys import named
 from tensa.engines.language import kinds
+from tensa.engines.language.holding import holding
 
 Handle = tuple[str, int | str]
 
@@ -112,8 +113,18 @@ def runs_as(kind: str) -> str | None:
 
 
 def stand_ins(document: CaseDocument, handles: Mapping[str, Handle]) -> dict[str, Handle]:
-    """The model and the idx in a System of each element ANDES runs as another kind, by key."""
+    """The model and the idx in a System of each element ANDES runs as another kind, by key.
+
+    ANDES has one model for a unit that meets the balance of its bus and one for a unit that gives
+    its output. Which a unit is follows from the case (``language/holding.py``). The two have
+    their idx in common, so it keeps its own.
+    """
     found: dict[str, Handle] = {}
+    balance = holding(document).balance
+    for unit in document.generators:
+        model = "Slack" if unit.key in balance else "PV"
+        if unit.key in handles and handles[unit.key][0] != model:
+            found[unit.key] = (model, handles[unit.key][1])
     taken = {(kind, str(idx)) for kind, idx in handles.values()}
     for device in document.devices:
         if device.kind not in STAND_INS or device.key not in handles:

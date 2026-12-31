@@ -14,6 +14,7 @@ import numpy as np
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.distributed_slack import islands
+from tensa.engines.language.holding import holding
 from tensa.engines.routines import Answer
 from tensa.engines.veragrid.grid import not_among_the_outages, splitting_branches
 from tensa.engines.veragrid.routines.optimal_transfer_capacity import (
@@ -144,7 +145,7 @@ class TransferLimits:
             compute_alpha,
         )
 
-        flows, dead = _balance(self.grid, self.keys)
+        flows, dead = _balance(self.grid, self.keys, holding(self.document))
         self.exchange = sum(float(flows[i]) * sense for i, sense in self.ties)
         moving = _moving_buses(self.document, self.grid, self.keys, dead, self.areas)
         alpha = compute_alpha(ptdf=self.ptdf, dP=_shift(self.grid, *moving), dT=1.0)

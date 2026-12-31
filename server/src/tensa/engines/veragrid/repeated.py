@@ -16,11 +16,11 @@ from typing import Any
 import numpy as np
 
 from tensa.engines.case_doc import CaseDocument
+from tensa.engines.language.holding import holding
 from tensa.engines.loading import loading_pct
 from tensa.engines.veragrid.grid import drop_empty_references
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.static import (
-    _number,
     _positions,
     _rate,
     islands_without_reference,
@@ -33,7 +33,7 @@ TOLERANCE_PU = 1.0e-10
 def profile_scale(keys: KeyMap, document: CaseDocument) -> Callable[[float], None]:
     """Sets the loads and the schedule for a value of a load profile, as
     :meth:`RepeatedPowerFlow.scale` does, on the devices of a grid that is compiled again."""
-    reference = {bus.number for bus in document.buses if bus.type == "ref"}
+    balance = holding(document).balance
     # Constant power, current and impedance.
     parts = ("P", "Q", "Ir", "Ii", "G", "B")
     loads = [
@@ -42,12 +42,12 @@ def profile_scale(keys: KeyMap, document: CaseDocument) -> Callable[[float], Non
     units = [
         (keys.generators[record.key], float(keys.generators[record.key].P))
         for record in document.generators
-        if record.bus not in reference
+        if record.key not in balance
     ]
     held = [
         (keys.generators[record.key], float(keys.generators[record.key].P))
         for record in document.generators
-        if record.bus in reference
+        if record.key in balance
     ]
 
     def scale(factor: float) -> None:
@@ -107,10 +107,10 @@ class RepeatedPowerFlow:
             [id(load) not in drawn for load in grid.get_load_like_devices()], dtype=bool
         )
         self._schedule = np.array(units.p, dtype=float)
-        reference = {bus.number for bus in document.buses if bus.type == "ref"}
+        balance = {id(keys.generators[key]) for key in holding(document).balance if key in keys.generators}
         self._follows = np.array(
             [
-                bool(unit.active) and float(unit.P) > 0.0 and _number(unit.bus) not in reference
+                bool(unit.active) and float(unit.P) > 0.0 and id(unit) not in balance
                 for unit in grid.get_generators()
             ],
             dtype=bool,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from tensa.engines.language.holding import holding
 from tensa.engines.routines import Answer
 from tensa.engines.sienna.operations import running_case
 
@@ -21,11 +22,11 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     document = running_case(state)
     state = state.study_copy()
     loads = [load for load in document.loads if load.in_service]
-    reference = {bus.number for bus in document.buses if bus.type == "ref"}
+    balance = holding(document).balance
     followers = [
         unit
         for unit in document.generators
-        if unit.in_service and unit.bus not in reference and (unit.p_mw or 0.0) > 0.0
+        if unit.in_service and unit.key not in balance and (unit.p_mw or 0.0) > 0.0
     ]
     bus_keys = [bus.key for bus in document.buses]
     branch_keys = [line.key for line in document.lines]

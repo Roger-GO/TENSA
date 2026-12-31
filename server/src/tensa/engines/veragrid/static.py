@@ -12,6 +12,7 @@ from tensa.core.errors import AndesAppError, ElementValidationError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.costs import dispatch_cost
 from tensa.engines.distributed_slack import islands, share_the_slack
+from tensa.engines.language.holding import holding
 from tensa.engines.loading import loading_pct
 from tensa.engines.matrix_answer import (
     check_kind,
@@ -224,13 +225,15 @@ def _generator_outputs(
     """Each unit's output: the bus's total over its units, by ``reactive_split``'s rule.
 
     A unit that holds no voltage gives what it is set to, and those that hold the voltage of its
-    bus share the rest. Away from a reference bus every active power is the scheduled one. ``own_q``
+    bus share the rest. The active power is the scheduled one but for the units that meet the
+    balance of a reference bus (``language/holding.py``). ``own_q``
     is VeraGrid's own reactive power of every unit, for a run that holds them to their limits.
 
     ``generation`` is by bus number. The bus of a unit is the one the case names: the unit itself
     may stand behind a breaker a study put there, on a bus that is not of the case.
     """
     reference = {bus.number for bus in document.buses if bus.type == "ref"}
+    held = holding(document)
     records = {record.key: record for record in document.generators}
     at_bus: dict[int, list[str]] = {}
     for key, unit in keys.generators.items():
@@ -240,12 +243,12 @@ def _generator_outputs(
     totals = {"p": 0.0, "q": 0.0, "slack_p": 0.0, "slack_q": 0.0}
     for bus, unit_keys in at_bus.items():
         is_reference = bus in reference
-        holding = [key for key in unit_keys if keys.generators[key].is_controlled]
-        shared = holding or unit_keys
+        shared = [key for key in unit_keys if keys.generators[key].is_controlled] or unit_keys
+        meeting = held.meeting(unit_keys) if is_reference else []
 
         scheduled = {key: float(keys.generators[key].P) for key in unit_keys}
         active = (
-            _over(shared, generation[bus].real, scheduled, scheduled)
+            _over(meeting, generation[bus].real, scheduled, scheduled)
             if is_reference
             else [*scheduled.values()]
         )
@@ -263,9 +266,8 @@ def _generator_outputs(
         totals["p"] += sum(active)
         totals["q"] += sum(reactive)
         if is_reference:
-            meeting = [key in shared for key in unit_keys]
-            totals["slack_p"] += sum(p for p, meets in zip(active, meeting, strict=True) if meets)
-            totals["slack_q"] += sum(q for q, meets in zip(reactive, meeting, strict=True) if meets)
+            totals["slack_p"] += sum(p for key, p in zip(unit_keys, active, strict=True) if key in meeting)
+            totals["slack_q"] += sum(q for key, q in zip(unit_keys, reactive, strict=True) if key in meeting)
     answer: dict[str, Any] = {}
     for key, unit in keys.generators.items():
         output = outputs.get(key, {"p": 0.0, "q": None if dc else 0.0})

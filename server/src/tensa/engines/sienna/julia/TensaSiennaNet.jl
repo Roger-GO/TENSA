@@ -389,28 +389,27 @@ function dc_pflow_json(s::TS.Session; method::AbstractString)::String
     # the system base. A reference bus's generators also take the balance the
     # bus results report (P_gen there is the injection the solver used, in
     # MW): the difference from their schedule is shared equally among those that
-    # hold the voltage of the bus, since the others give what is stated.
+    # meet the balance of the bus, since the others give what is stated.
     generators = Any[]
     loads = Any[]
     PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
         scheduled = Dict{Int, Float64}()
-        count_on, holding_on = Dict{Int, Int}(), Dict{Int, Int}()
+        running = Dict{Int, Vector{Any}}()
         for c in PSY.get_components(PSY.StaticInjection, sys)
             TS._is_generator(c) && PSY.get_available(c) || continue
             n = PSY.get_number(PSY.get_bus(c))
             scheduled[n] = get(scheduled, n, 0.0) + TS._active_power(c) * base_mva
-            count_on[n] = get(count_on, n, 0) + 1
-            TS._gives_its_q(c) || (holding_on[n] = get(holding_on, n, 0) + 1)
+            push!(get!(running, n, Any[]), c)
         end
+        meeting = Dict(n => TS._meeting(units) for (n, units) in running)
         for c in PSY.get_components(PSY.StaticInjection, sys)
             TS._is_generator(c) || continue
             n = PSY.get_number(PSY.get_bus(c))
             p_mw = 0.0
             if PSY.get_available(c)
                 p_mw = TS._active_power(c) * base_mva
-                # Where only units that hold nothing run, they share.
-                if bus_type_of[n] == PSY.ACBusTypes.REF && !(TS._gives_its_q(c) && haskey(holding_on, n))
-                    p_mw += (get(p_gen_of, n, 0.0) - scheduled[n]) / get(holding_on, n, count_on[n])
+                if bus_type_of[n] == PSY.ACBusTypes.REF && any(other -> other === c, meeting[n])
+                    p_mw += (get(p_gen_of, n, 0.0) - scheduled[n]) / length(meeting[n])
                 end
             end
             push!(generators, (

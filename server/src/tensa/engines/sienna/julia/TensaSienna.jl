@@ -508,9 +508,26 @@ _bus_units(sys, bus) = [
 
 # Whether a unit gives the reactive power it is set to although another unit holds the voltage
 # of its bus. PowerSystems has no field for it, so TensaSiennaCase.jl marks the unit.
-function _gives_its_q(c)
+_gives_its_q(c) = _marked(c, "gives_q")
+
+function _marked(c, mark)
     kept = get(PSY.get_ext(c), "tensa", nothing)
-    return kept isa AbstractDict && get(kept, "gives_q", false) === true
+    return kept isa AbstractDict && get(kept, mark, false) === true
+end
+
+"""
+    _meeting(units)
+
+Those of the units that run on a reference bus that share the difference between what it gives
+and what they are set to: the ones the case has for it (`engines/language/holding.py`). Where a
+study took those out, the units that hold the voltage, or all.
+"""
+function _meeting(units)
+    for rule in (c -> _marked(c, "meets_balance"), !_gives_its_q)
+        found = filter(rule, units)
+        isempty(found) || return found
+    end
+    return units
 end
 
 """
@@ -757,8 +774,11 @@ function _store_unit_powers!(s::Session, data; within_limits::Bool)
         p_total = Float64(data.bus_active_power_injections[ix, 1])
         q_total = Float64(data.bus_reactive_power_injections[ix, 1])
         _share_among(sys, bus, p_total, q_total) do units, p, q
-            bustype == PSY.ACBusTypes.REF &&
-                _share_evenly!(PSY.set_active_power!, units, stated(units, 1), p)
+            if bustype == PSY.ACBusTypes.REF
+                meeting = _meeting(units)
+                rest = p - sum(stated(setdiff(units, meeting), 1); init = 0.0)
+                _share_evenly!(PSY.set_active_power!, meeting, stated(meeting, 1), rest)
+            end
             within_limits ? _share_q_within!(units, q) :
             _share_evenly!(PSY.set_reactive_power!, units, stated(units, 2), q)
         end

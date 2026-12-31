@@ -13,6 +13,7 @@ import numpy as np
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument
+from tensa.engines.language.holding import Holding, holding
 from tensa.engines.loading import loading_pct
 from tensa.engines.reactive_split import split_evenly
 from tensa.engines.routines import Answer
@@ -69,7 +70,7 @@ def _ties(
     return ties
 
 
-def _balance(grid: Any, keys: Any) -> tuple[Any, set[Any]]:
+def _balance(grid: Any, keys: Any, held: Holding) -> tuple[Any, set[Any]]:
     """The flows of the DC power flow in MW, whose outputs the units get, and the dead buses.
 
     The outputs of a case add up to the load and the losses of an AC power flow at best, and a
@@ -93,13 +94,15 @@ def _balance(grid: Any, keys: Any) -> tuple[Any, set[Any]]:
         load.active = bool(load.active) and load.bus not in dead
         if load.active:
             given[load.bus] += float(load.P)
-    at_bus: dict[Any, list[Any]] = {}
-    for unit in keys.generators.values():
+    at_bus: dict[Any, dict[str, Any]] = {}
+    for key, unit in keys.generators.items():
         if unit.active:
-            at_bus.setdefault(unit.bus, []).append(unit)
+            at_bus.setdefault(unit.bus, {})[key] = unit
     for bus, units in at_bus.items():
-        shares = split_evenly(given[bus], [float(unit.P) for unit in units])
-        for unit, output in zip(units, shares, strict=True):
+        meeting = [units.pop(key) for key in held.meeting(units)]
+        rest = given[bus] - sum(float(unit.P) for unit in units.values())
+        shares = split_evenly(rest, [float(unit.P) for unit in meeting])
+        for unit, output in zip(meeting, shares, strict=True):
             unit.P = output
     return flows, dead
 
@@ -133,7 +136,7 @@ class Transfer:
 
     def begin(self) -> None:
         """Start from the loads and outputs the grid has now, and hold the units to their limits."""
-        self.flows, _dead = _balance(self.grid, self.keys)
+        self.flows, _dead = _balance(self.grid, self.keys, holding(self.document))
         self.start = {
             key: float(unit.P) if unit.active else 0.0 for key, unit in self.keys.generators.items()
         }

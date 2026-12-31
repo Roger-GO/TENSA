@@ -193,8 +193,9 @@ def _generator_values(
     optimal: bool = False,
     limits: bool = False,
 ) -> dict[str, tuple[float, float | None]]:
-    """Read every generator. What an ext_grid gives past its schedule is shared over the units
-    that hold the voltage of its bus; one beside them that holds none gives what it is set to."""
+    """Read every generator. What an ext_grid gives past its schedule is shared: the active power
+    over the units that meet the balance of its bus, the reactive power over those that hold its
+    voltage. One beside them gives what it is set to."""
     net = built.net
     values: dict[str, tuple[float, float | None]] = {}
     ref_buses = {row.bus for row in built.generators if row.is_ref}
@@ -213,9 +214,10 @@ def _generator_values(
         more_p, more_q = unsaid.get(bus, (0.0, 0.0))
         ext_p += more_p - sum(row.p_mw for row in ext_rows)
         ext_q += more_q - sum(row.q_mvar for row in ext_rows)
+        meeting = [row.key for row in rows if row.balances] or [row.key for row in rows]
         for row in rows:
             values[row.key] = (
-                row.p_mw + ext_p / len(rows),
+                row.p_mw + (ext_p / len(meeting) if row.key in meeting else 0.0),
                 None if dc else row.q_mvar + ext_q / len(rows),
             )
     for row in built.generators:
@@ -334,6 +336,7 @@ def pflow_result(
         (flow.q or 0.0) + (flow.q_to or 0.0) for flow in line_flows.values()
     )
     ref_rows = [row for row in built.generators if row.is_ref and row.in_service and row.holds]
+    ref_rows = [row for row in ref_rows if row.balances] or ref_rows
     slack_p = sum(generator_outputs[row.key].p for row in ref_rows) if ref_rows else None
     slack_q = None if dc else (
         sum(generator_outputs[row.key].q or 0.0 for row in ref_rows) if ref_rows else None
