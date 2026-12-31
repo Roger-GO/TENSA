@@ -675,6 +675,35 @@ function _solve_exactly!(solve, sys, data)
     return true
 end
 
+# What PowerFlows says of a solve that this module then does itself.
+const _PUT_RIGHT = (
+    "could not enforce reactive power limits after",  # `_solve_within_q_limits!`
+    "Using angle 0.0 for subnetwork",  # `_turn_to_the_references!`
+)
+
+"""
+    _turn_to_the_references!(sys, data)
+
+Turn each part of the network to the angle the case has at its reference bus. PowerFlows holds
+the angle of one reference bus only, and takes 0 for those of the other parts.
+"""
+function _turn_to_the_references!(sys, data)
+    lookup = PF.get_bus_lookup(data)
+    stated = Dict(
+        PSY.get_number(b) => PSY.get_angle(b) for b in PSY.get_components(PSY.ACBus, sys) if
+        PSY.get_bustype(b) == PSY.ACBusTypes.REF
+    )
+    for part in values(PNM.find_subnetworks(sys))
+        for number in filter(n -> haskey(stated, n) && haskey(lookup, n), part)
+            turn = stated[number] - data.bus_angles[lookup[number], 1]
+            rows = [lookup[n] for n in part if haskey(lookup, n)]
+            data.bus_angles[rows, 1] .+= turn
+            break
+        end
+    end
+    return nothing
+end
+
 """
     _store_voltages!(sys, data)
 
@@ -685,6 +714,7 @@ two for their buses, and the flow of one is then not the flow between the buses.
 works the flows out from the voltages.
 """
 function _store_voltages!(sys, data)
+    _turn_to_the_references!(sys, data)
     lookup = PF.get_bus_lookup(data)
     for bus in PSY.get_components(PSY.ACBus, sys)
         ix = get(lookup, PSY.get_number(bus), nothing)
@@ -928,7 +958,7 @@ function pflow_json(
     s.pflow_solved = converged
     notes = [
         Dict{String, Any}("level" => _level_name(l), "text" => _scrub(t, (joinpath(s.scratch, "x"),))) for
-        (l, t) in logger.records if !startswith(t, "could not enforce reactive power limits after")
+        (l, t) in logger.records if !any(startswith(t, text) for text in _PUT_RIGHT)
     ]
     append!(notes, shared)
 

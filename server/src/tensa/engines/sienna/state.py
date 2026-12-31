@@ -42,6 +42,8 @@ from tensa.core.wrapper.results import PflowResult
 from tensa.core.wrapper.ybus import MAX_YBUS_ENTRIES
 from tensa.engines.angle_limits import angle_limit_notes
 from tensa.engines.costs import curve_in_pieces, output_before, running_before
+from tensa.engines.keys import named
+from tensa.engines.language.holding import holding
 from tensa.engines.language.running import dead_buses
 from tensa.engines.matrix_answer import kinds_of
 from tensa.engines.series_names import build_name
@@ -107,6 +109,9 @@ _DC_NOT_AN_OPERATING_POINT = (
 )
 
 # The load models a dynamic analysis takes (spec section 6.3).
+# How far past a limit, in MW or MVAr, a unit is said to be outside it.
+_AT_LIMIT = 1.0e-3
+
 _LOAD_MODELS = ("impedance", "power", "as-case")
 
 # The TDS request options the Sienna engine does not have, named for the
@@ -198,7 +203,13 @@ class SiennaState(SiennaCase):
         """The last power flow, by the ids of the case."""
         assert self._pflow_json is not None  # noqa: S101 - the caller has seen one
         return self._pflow_as_in_case(
-            pflow_result(self._pflow_json, self._topology_json, self._names, self._ratings())
+            pflow_result(
+                self._pflow_json,
+                self._topology_json,
+                self._names,
+                self._ratings(),
+                holding(self.case_document()).volts,
+            )
         )
 
     # ---- run_pflow ------------------------------------------------------------
@@ -363,6 +374,32 @@ class SiennaState(SiennaCase):
             },
         )
 
+    def _beyond_limits(self) -> list[str]:
+        """What is said of the units that give more or less than their limits in the last power
+        flow, which has not to keep to them. A simulation starts there and reads no such limit."""
+        outputs = self._pflow_answer()
+        given = {outputs.keys["generator"].get(str(idx)): row for idx, row in outputs.generator_outputs.items()}
+        beyond = [
+            unit.key
+            for unit in self.held.document.generators
+            if (row := given.get(unit.key)) is not None
+            and unit.in_service
+            and any(
+                value is not None
+                and ((low is not None and value < low - _AT_LIMIT) or (high is not None and value > high + _AT_LIMIT))
+                for value, low, high in (
+                    (row.p, unit.op.p_min_mw if unit.op else None, unit.op.p_max_mw if unit.op else None),
+                    (row.q, unit.q_min_mvar, unit.q_max_mvar),
+                )
+            )
+        ]
+        if not beyond:
+            return []
+        return [
+            f"{named(beyond)}: outside its limits of active or reactive power in the power flow, "
+            "where the run starts. These limits have no part in the dynamics"
+        ]
+
     # ---- run_eig ------------------------------------------------------------
 
     def run_eig(self, load_model: str = "impedance") -> EigResult:
@@ -445,7 +482,11 @@ class SiennaState(SiennaCase):
             int(loads.get("converted", 0)),
         )
         log_notes(answer.get("notes", []))
-        self.eig_notes = [SIENNA_EIG_NOTE, *(str(text) for text in answer.get("changed") or [])]
+        self.eig_notes = [
+            SIENNA_EIG_NOTE,
+            *self._beyond_limits(),
+            *(str(text) for text in answer.get("changed") or []),
+        ]
         for text in self.eig_notes:
             log.info("%s", text)
 
@@ -1067,6 +1108,7 @@ class SiennaState(SiennaCase):
                 ]
                 variables.append({"name": build_name("angle_rel", key), "values": values})
         notes.append(_ROTOR_REL_NOTE)
+        notes.extend(self._beyond_limits())
         notes.extend(str(text) for text in answer.get("changed") or [])
 
         post_payload: dict[str, Any] | None = None

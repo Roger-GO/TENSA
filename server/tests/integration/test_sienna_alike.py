@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from tensa.core.errors import EngineUnavailableError
+from tensa.engines.language.held import open_case
 from tensa.engines.language.running import as_it_runs, dead_buses
 from tensa.engines.registry import engine_unavailable_reason
 from tensa.engines.routines import ROUTINES
@@ -83,3 +84,35 @@ def test_sienna_gives_the_answer_of_the_others(seed: int, routine: str, folder: 
     for engine, comparison in apart(told).items():
         assert not any(comparison["only"].values()), (engine, comparison["only"])
         assert {n: found for n, found in shares(comparison).items() if found[0] > SAME} == {}, engine
+
+
+@pytest.mark.parametrize("ranges", ["as in the case", "none", "passed"])
+@pytest.mark.parametrize("seed", range(8))
+def test_the_dynamics_of_each_system_run(seed: int, ranges: str, folder: Path) -> None:
+    """With the machines the case lacks filled in and the models Sienna has not left out. A run
+    starts from the power flow whatever the limits of the units are: they have none, or give more
+    than theirs, or share a bus with others that do."""
+    _held(0, folder)
+    document = open_case(whole_system(seed)).document
+    machines = {device.refs.get("gen") for device in document.devices if "gen" in device.refs}
+    for unit in document.generators:
+        if ranges == "none":
+            unit.q_min_mvar = unit.q_max_mvar = None
+        elif ranges == "passed":
+            unit.q_min_mvar, unit.q_max_mvar = -0.01, 0.01
+    state = SiennaState(workspace=str(folder), session_id=f"d{seed}{ranges[:4]}", owner_pid=None)
+    state.load_document(document, "drop")
+    without = [unit.key for unit in document.generators if unit.in_service and unit.key not in machines]
+    if without:
+        state.fill_values({key: {"GENCLS.M": 6.0, "GENCLS.xd1": 0.3} for key in without})
+    solved = state.run_pflow()
+    assert solved.converged
+    assert state.run_eig().eigenvalues
+    run = state.run_tds(tf=0.2)
+    assert run["converged"], run
+    for notes in (state.eig_notes, run["notes"]):
+        assert any("outside its limits" in note for note in notes) or ranges != "passed"
+    # The run begins at the voltages of the power flow.
+    first = {trace["name"]: trace["values"][0] for trace in run["traces"]["variables"]}
+    for idx, volts in solved.bus_voltages.items():
+        assert first[f"voltage|{solved.keys['bus'][str(idx)]}"] == pytest.approx(volts, abs=1e-4)

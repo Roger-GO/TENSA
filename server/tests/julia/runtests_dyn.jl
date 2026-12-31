@@ -1181,6 +1181,8 @@ end
                 @test length(ans[:states]) == ans[:n_states]
                 println("$(name): ok, $(ans[:n_states]) states, $(ans[:stable] ? "stable" : "unstable")")
             else
+                # What stops an analysis is said before PSID builds anything.
+                @test ans[:stage] == "not_ready"
                 @test !isempty(String(ans[:error]))
                 println("$(name): $(ans[:stage]) refused: $(ans[:error])")
             end

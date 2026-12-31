@@ -585,32 +585,13 @@ function _without_isolated_buses!(sys)
     return nothing
 end
 
-# PSID solves the power flow of the copy again and shares what a held bus gives among its units by
-# a rule of PowerFlows. The powers of the session's power flow stand in the copy, and every unit
-# starts from those. So a PV bus with several units is a PQ bus here, which has the same solution
-# and leaves them. A reference bus has to stay one: there all but one are held to their powers,
-# and that one gives the rest, whatever its limits.
-function _keep_set_powers!(sys)
-    PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
-        for bus in collect(PSY.get_components(PSY.ACBus, sys))
-            units = TS._bus_units(sys, bus)
-            length(units) > 1 || any(TS._gives_its_q, units) || continue
-            if PSY.get_bustype(bus) == PSY.ACBusTypes.PV
-                PSY.set_bustype!(bus, PSY.ACBusTypes.PQ)
-            elseif PSY.get_bustype(bus) == PSY.ACBusTypes.REF
-                holding = filter(!TS._gives_its_q, units)
-                free = argmax(PSY.get_active_power, isempty(holding) ? units : holding)
-                for g in units
-                    p, q = PSY.get_active_power(g), PSY.get_reactive_power(g)
-                    low, high = g === free ? (-TS.ANY_POWER, TS.ANY_POWER) : (0.0, 0.0)
-                    PSY.set_active_power_limits!(g, (min = p + low, max = p + high))
-                    PSY.set_reactive_power_limits!(g, (min = q + low, max = q + high))
-                end
-            end
-        end
-    end
-    return nothing
-end
+# A simulation starts from the power flow of the session, whose voltages and powers stand in the
+# copy (`_prepared_copy`). PSID solves it again with PowerFlows and stores it by rules of
+# PowerFlows, which stop on a case that has a solution: units of one bus that are past their
+# limits or have none, and a phase shifter in parallel with another branch. They also move power
+# between the units of a bus. The limits of a unit have no other part in a simulation. This method
+# is for a System only, so it stands before PSID's own, which takes anything.
+PSID.solve_and_save_powerflow!(::Any, ::PSY.System, ::Any) = true
 
 # The copy of the session's System a call works on, with the load model
 # applied, what became of the loads, and what else was changed in the models.
@@ -618,7 +599,6 @@ function _prepared_copy(s::TS.Session, load_model; for_modes = false)
     sys = deepcopy(s.sys)
     _without_isolated_buses!(sys)
     TS._fix_switched_shunts!(sys)
-    _keep_set_powers!(sys)
     _sources_in_place!(sys)
     # PSID counts a unit that is not committed as out of service. Whether it is in service is
     # what the case says; the commitment before the first hour is for the operations studies.
