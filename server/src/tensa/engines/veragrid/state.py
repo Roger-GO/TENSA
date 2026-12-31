@@ -9,6 +9,7 @@ from typing import Any, cast
 from tensa.core.errors import NoCaseLoadedError
 from tensa.engines.case_doc import CaseDocument, validate_case_document
 from tensa.engines.file_numbers import numbered_for_files
+from tensa.engines.language.running import as_it_runs
 from tensa.engines.veragrid.grid import build_grid
 from tensa.engines.veragrid.keymap import KeyMap
 
@@ -26,17 +27,21 @@ class VeraGridState:
     owner_pid: int | None = None
     exchange: dict[str, Any] | None = None
     document: CaseDocument | None = None
+    #: The case as it was handed over; the two above have it as it runs.
+    given: CaseDocument | None = None
     grid: Any = None
     keys: KeyMap | None = None
     notes: list[str] = field(default_factory=list)
 
     def load_exchange(self, exchange: dict[str, Any]) -> dict[str, Any]:
         """Replace the held exchange and build its first steady-state grid."""
-        grid, keys, notes = build_grid(exchange)
-        self.exchange = exchange
-        self.document = numbered_for_files(
-            validate_case_document(exchange["document"])
-        )
+        given = validate_case_document(exchange["document"])
+        document = as_it_runs(given)
+        runs = {**exchange, "document": document.model_dump(mode="json", by_alias=True)}
+        grid, keys, notes = build_grid(runs)
+        self.given = given
+        self.exchange = runs
+        self.document = numbered_for_files(document)
         self.grid = grid
         self.keys = keys
         self.notes = notes

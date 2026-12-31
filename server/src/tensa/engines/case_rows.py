@@ -28,6 +28,7 @@ from tensa.engines.case_doc import (
 )
 from tensa.engines.keys import named
 from tensa.engines.language.holding import holding
+from tensa.engines.language.running import as_it_runs
 from tensa.engines.routines import BRANCH, ElementKind, Option, routine
 
 Row = dict[str, Any]
@@ -278,7 +279,7 @@ def case_rows(
     option = next((one for one in routine(name).options if one.name == option_name), None)
     if option is None:
         raise ElementValidationError(f"{name} has no option {option_name!r}")
-    case = _Case(document)
+    case = _Case(as_it_runs(document))
     whole = _BY_CASE.get((name, option_name))
     if whole is not None:
         if keys is not None:

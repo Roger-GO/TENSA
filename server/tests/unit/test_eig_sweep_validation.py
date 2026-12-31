@@ -118,12 +118,19 @@ def _sweeping(
     Systems, recording each and the edit log it was asked for."""
     wrapper = Wrapper(workspace=None, session_id="eig-sweep", owner_pid=0)
     wrapper._ss = session  # type: ignore[assignment]  # noqa: SLF001
+    keys = {("GENROU", idx): f"gen:{idx}-1/machine" for idx in session.GENROU.idx.v}
+    wrapper._held = SimpleNamespace(  # type: ignore[assignment]  # noqa: SLF001
+        keys=keys, handles={key: element for element, key in keys.items()}
+    )
     made: list[_Built] = [] if built is None else built
     asked: list[Any] = []
 
     def build(ops: Any) -> _Built:
         asked.append(list(ops))
-        return _Built(made, **kwargs)
+        system = _Built(made, **kwargs)
+        for op in ops:
+            system.GENROU.M.v[int(op.idx) - 1] = op.params["M"]
+        return system
 
     wrapper._build_system = build  # type: ignore[method-assign,assignment]  # noqa: SLF001
     return wrapper, made, asked
@@ -235,12 +242,14 @@ def test_each_value_is_written_before_setup_on_a_system_of_its_own() -> None:
 
     result = wrapper.run_eig_sweep("GENROU", "2", "M", [4.0, 6.0])
 
-    # One System per value, each built from the session's edits.
+    # One System per value, each built from the session's edits and the value as one more.
     assert len(made) == 2
-    assert asked == [[edit], [edit]]
+    assert asked == [
+        [edit, EditOp(model="GENROU", idx="2", params={"M": value})] for value in (4.0, 6.0)
+    ]
     # The value was in place at setup, on the device named and on no other.
     assert [b.m_at_setup for b in made] == [4.0, 6.0]
-    assert [b.GENROU.M.v[0] for b in made] == [10.0, 10.0]
+    assert [b.GENROU.M.v[0] for b in made] == [11.0, 11.0]
     # The eigenvalues are those of the System with that value.
     assert [p.value for p in result.points] == [4.0, 6.0]
     assert [p.eigenvalues[0].imag for p in result.points] == [4.0, 6.0]

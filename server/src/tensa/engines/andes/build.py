@@ -276,7 +276,9 @@ def build_system(
     for transformer in document.transformers:
         add_record(transformer)
     # A machine reads the id of its unit, and ANDES reads them all as numbers or all as text.
-    lettered = any(isinstance(unit.more.get("subidx"), str) for unit in document.generators)
+    lettered = any("gen" in device.refs for device in document.devices) and any(
+        isinstance(unit.more.get("subidx"), str) for unit in document.generators
+    )
     for generator in document.generators:
         if lettered:
             more = {**generator.more, "subidx": generator.id}

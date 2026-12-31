@@ -12,6 +12,7 @@ from __future__ import annotations
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument, GeneratorRecord
 from tensa.engines.keys import named
+from tensa.engines.language.running import dead_buses
 
 #: The impedance of that path, per unit on the system base. A current through it is nothing.
 OPEN_PU = 1.0e9
@@ -84,7 +85,7 @@ def fed_buses(document: CaseDocument) -> set[int]:
     from tensa.engines.distributed_slack import islands
 
     part = islands(document)
-    off = {bus.number for bus in document.buses if not bus.in_service or bus.type == "isolated"}
+    off = dead_buses(document)
     fed = {
         part[unit.bus]
         for unit in document.generators

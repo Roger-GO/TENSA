@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 
-from tensa.core.errors import SeNonConvergentError, SeUnderDeterminedError
+from tensa.core.errors import SeNonConvergentError, SePrerequisiteError, SeUnderDeterminedError
 from tensa.core.open_lines import ends_out_of_service_count
 from tensa.engines.andes.case_doc import build_case_document
 from tensa.engines.estimation import (
@@ -149,18 +149,20 @@ def _fit(network: _Network, rows: list[Measurement], options: Mapping[str, Any])
 
 def run(state: Any, options: dict[str, Any]) -> Answer:
     """Estimate the voltages of the case and test the measurements against them."""
-    with ends_out_of_service_count(state._require_loaded()):  # noqa: SLF001
-        return _estimated(state, options)
-
-
-def _estimated(state: Any, options: dict[str, Any]) -> Answer:
     method = f"ANDES's state estimation by {_ALGORITHMS[options['estimator']][1]}"
-    ss = state._require_loaded()  # noqa: SLF001 - the wrapper's loaded System
-    if not bool(getattr(ss.PFlow, "converged", False)) and not state.run_pflow().converged:
+    try:
+        ss = state._solved(SePrerequisiteError)  # noqa: SLF001 - the wrapper's loaded System
+    except SePrerequisiteError:
         return Answer(
             method=method, converged=False,
             status="the power flow did not converge, and ANDES starts its estimate from it",
         )
+    with ends_out_of_service_count(ss):
+        return _estimated(state, options, method)
+
+
+def _estimated(state: Any, options: dict[str, Any], method: str) -> Answer:
+    ss = state._require_loaded()  # noqa: SLF001 - the wrapper's loaded System
     network = _Network(state)
     angle, magnitude = np.array(ss.Bus.a.v, dtype=float), np.array(ss.Bus.v.v, dtype=float)
     if not (np.all(np.isfinite(angle)) and np.all(np.isfinite(magnitude))):

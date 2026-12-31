@@ -74,6 +74,7 @@ from tensa.engines.case_rows import case_rows, row_kinds
 from tensa.engines.compare import CompareError, ComparisonInput, ComparisonResult, compare_documents
 from tensa.engines.distributed_slack import island_of_each
 from tensa.engines.language.fill import FIELDS
+from tensa.engines.language.running import as_it_runs
 from tensa.engines.needs import Missing, Place
 from tensa.engines.ops import ENGINE_OPS
 from tensa.engines.results_doc import ResultsDocument
@@ -269,11 +270,11 @@ def _listing(
 
 
 async def case_document_of(manager: SessionManager, session_id: str) -> CaseDocument:
-    """The open case; runs of the analyses that ask at once take turns."""
+    """The open case as it runs; runs of the analyses that ask at once take turns."""
     try:
         async with manager.case_writing(session_id):
             payload = await manager.invoke(session_id, "case_document", {})
-        return CaseDocument.model_validate(payload)
+        return as_it_runs(CaseDocument.model_validate(payload))
     except SessionExpiredError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except WorkerError as exc:

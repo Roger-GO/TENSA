@@ -9,7 +9,6 @@ from typing import Any
 
 from tensa.core.errors import AndesAppError
 from tensa.engines.base import EngineRuntime
-from tensa.engines.case_doc import validate_case_document
 from tensa.engines.file_numbers import numbering_notes
 from tensa.engines.routines import routine, run_routine
 from tensa.engines.veragrid.grid import build_grid, reason_of
@@ -132,11 +131,13 @@ def _handle_export_case(state: VeraGridState, args: dict[str, Any]) -> Any:
     import VeraGridEngine as vg
 
     exchange, document, _grid, _keys = state.require()
-    grid, _file_keys, notes = build_grid(exchange, for_file=True)
+    given = state.given
+    assert given is not None
+    whole = {**exchange, "document": given.model_dump(mode="json", by_alias=True)}
+    grid, _file_keys, notes = build_grid(whole, for_file=True)
     requested = Path(args["path"])
     path = requested if requested.suffix == ".veragrid" else requested.with_suffix(".veragrid")
     vg.save_file(grid, str(path))
-    given = validate_case_document(exchange["document"])
     return {"path": str(path), "notes": [*notes, *numbering_notes(given, document)]}
 
 

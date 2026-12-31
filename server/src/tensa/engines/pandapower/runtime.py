@@ -20,6 +20,7 @@ from tensa.engines.base import EngineRuntime
 from tensa.engines.case_doc import DYNAMICS_NOTE, validate_case_document
 from tensa.engines.distributed_slack import share_the_slack
 from tensa.engines.keys import KeyBook, KeyEntry
+from tensa.engines.language.running import as_it_runs
 from tensa.engines.matrix_answer import (
     SEVERAL_REFERENCES,
     check_kind,
@@ -50,11 +51,13 @@ _PFLOW_ALGORITHMS = {
 
 
 def _handle_load_exchange(state: PandapowerState, args: dict[str, Any]) -> Any:
-    document = validate_case_document(args["document"])
+    given = validate_case_document(args["document"])
+    document = as_it_runs(given)
     built = build_network(document)
     # None of its studies has a dynamic model or an event, so that they are not in the
     # document says nothing of a result.
     notes = [*(note for note in document.notes if note != DYNAMICS_NOTE), *built.notes]
+    state.given = given
     state.document = document
     state.built = built
     state.notes = notes
@@ -421,7 +424,9 @@ def _handle_export_case(state: PandapowerState, args: dict[str, Any]) -> Any:
     import pandapower as pp
 
     # Made from the case itself: the network of the session has the results of its last run.
-    net, notes = network_for_file(state.require_built().document)
+    state.require_built()
+    assert state.given is not None
+    net, notes = network_for_file(state.given)
     path = Path(args["path"])
     pp.to_json(net, str(path))
     return {"path": str(path), "notes": notes}

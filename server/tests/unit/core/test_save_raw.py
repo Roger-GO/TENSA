@@ -183,13 +183,18 @@ def test_the_case_comes_back(
         wrapper.run_tds(tf=0.1)
     target = _saved(wrapper, tmp_path)
 
-    first, second = read_system(tmp_path / "case.xlsx", setup=True), read_system(target, setup=True)
+    first = read_system(tmp_path / "case.xlsx", setup=True)
+    # A load that takes a constant current is said at 1 pu. ANDES's own reader works its power
+    # out at the voltage the file has for the bus, which is of no solution before a power flow.
+    again = Wrapper(workspace=tmp_path)
+    again.load_case(target)
+    again.run_pflow()
+    second = again._ss
     for model in ("Bus", "Line", "PQ", "PV", "Slack"):
         assert getattr(first, model).n == getattr(second, model).n, model
         assert sorted(getattr(first, model).u.v) == sorted(getattr(second, model).u.v), model
-    for system in (first, second):
-        system.PFlow.run()
-        assert system.PFlow.converged
+    first.PFlow.run()
+    assert first.PFlow.converged and second.PFlow.converged
     # Both list the buses in the order of the case.
     assert list(second.Bus.v.v) == pytest.approx(list(first.Bus.v.v), abs=1e-6)
     assert list(second.Bus.a.v) == pytest.approx(list(first.Bus.a.v), abs=1e-6)
