@@ -266,7 +266,8 @@ export function OptionField({
           {error === undefined ? <Sparkline values={numbers} /> : null}
           <ProfileMaker
             label={option.label}
-            stepMinutes={stepMinutes}
+            stepMinutes={option.step_minutes ?? stepMinutes}
+            wholeDay={option.step_minutes !== null}
             onMake={(values) => onChange(values.join(', '))}
           />
         </>

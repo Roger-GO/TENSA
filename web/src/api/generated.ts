@@ -2633,6 +2633,11 @@ export interface components {
              */
             elements: string[];
             /**
+             * Step Minutes
+             * @description For a list of numbers that is one day of steps this long: it takes that many values. Null where any number of them fits.
+             */
+            step_minutes: number | null;
+            /**
              * Typical
              * @description A usual value to begin from. It is offered and never used where the option is left out.
              */

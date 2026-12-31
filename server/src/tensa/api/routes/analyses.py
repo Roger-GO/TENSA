@@ -191,6 +191,7 @@ def _option_out(option: Option, routine: str, document: CaseDocument) -> Analysi
         help=f"{of_the_case} {option.help}".strip(),
         columns=tuple(_cell_out(column) for column in option.columns),
         elements=option.elements,
+        step_minutes=option.step_minutes,
         typical=option.typical,
         choice_labels=_choice_labels(option.choices),
         case_choices=_case_choices(option, document),
