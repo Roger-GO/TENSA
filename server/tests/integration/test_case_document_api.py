@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 from starlette.testclient import TestClient
@@ -33,15 +32,13 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
         yield test_client
 
 
-def _session(client: TestClient, engine: str = "andes") -> str:
-    response = client.post("/api/sessions", json={"engine": engine})
-    if engine != "andes" and response.status_code == 409:
-        pytest.skip(str(response.json()["detail"]))
+def _session(client: TestClient) -> str:
+    response = client.post("/api/sessions")
     assert response.status_code == 201, response.text
     return str(response.json()["session_id"])
 
 
-def test_case_document_of_an_andes_session(client: TestClient) -> None:
+def test_case_document_of_an_open_case(client: TestClient) -> None:
     session_id = _session(client)
     response = client.post(
         f"/api/sessions/{session_id}/case", json={"primary_path": "kundur.raw"}
@@ -106,68 +103,3 @@ def test_no_case_loaded_is_409(client: TestClient) -> None:
     response = client.get(f"/api/sessions/{session_id}/case/neutral")
     assert response.status_code == 409
     assert "no case has been loaded" in response.json()["detail"]
-
-
-@pytest.mark.sienna()
-def test_case_document_of_a_sienna_session(client: TestClient) -> None:
-    session_id = _session(client, engine="sienna")
-    response = client.post(
-        f"/api/sessions/{session_id}/case", json={"primary_path": "kundur.raw"}
-    )
-    assert response.status_code == 200
-    response = client.get(f"/api/sessions/{session_id}/case/neutral")
-    assert response.status_code == 200
-    document = CaseDocument.model_validate(response.json())
-    assert document.tensa_case == 1
-    assert len(document.buses) == 10
-    listing = client.get(f"/api/sessions/{session_id}/keys").json()
-    served = {
-        entry["key"]
-        for entry in listing["keys"]
-        if entry["bucket"] in ("bus", "line", "transformer", "generator", "load", "shunt")
-    }
-    in_document = {
-        record.key
-        for name in ("buses", "lines", "transformers", "generators", "loads", "shunts")
-        for record in getattr(document, name)
-    }
-    assert in_document == served
-
-    # The two engines' documents of the same file, from real sessions, agree
-    # record by record where both engines hold the value; each transformer's
-    # impedance on the system base, from the bases its record states.
-    andes_id = _session(client)
-    loaded = client.post(f"/api/sessions/{andes_id}/case", json={"primary_path": "kundur.raw"})
-    assert loaded.status_code == 200, loaded.text
-    andes = CaseDocument.model_validate(
-        client.get(f"/api/sessions/{andes_id}/case/neutral").json()
-    )
-    for name in ("buses", "lines", "transformers", "generators", "loads", "shunts"):
-        assert [r.key for r in getattr(andes, name)] == [r.key for r in getattr(document, name)]
-    for a, s in zip(andes.buses, document.buses, strict=True):
-        assert (a.type, a.vn_kv, a.area_slack) == (s.type, s.vn_kv, s.area_slack)
-        assert a.v_pu == pytest.approx(s.v_pu, abs=1e-9)
-        assert a.angle_deg == pytest.approx(s.angle_deg, abs=1e-6)
-    for a, s in zip(andes.lines, document.lines, strict=True):
-        assert (a.r_pu, a.x_pu, a.b_pu) == pytest.approx((s.r_pu, s.x_pu, s.b_pu), rel=1e-9)
-        # The file's rating (none: 0.0), not one PowerSystems makes up.
-        assert a.rate_a_mva == s.rate_a_mva == 0.0
-
-    def on_system_base(doc: CaseDocument, record: Any) -> tuple[float, float]:
-        bus_vn = {bus.number: bus.vn_kv for bus in doc.buses}
-        ratio = (record.vn_from_kv**2 / record.rate_mva) / (
-            bus_vn[record.from_bus] ** 2 / doc.base_mva
-        )
-        return record.r_pu * ratio, record.x_pu * ratio
-
-    for a, s in zip(andes.transformers, document.transformers, strict=True):
-        assert on_system_base(andes, a) == pytest.approx(on_system_base(document, s), rel=1e-9)
-        assert on_system_base(document, s) == pytest.approx((0.001, 0.012))
-        assert a.rate_a_mva == s.rate_a_mva == 0.0
-    for a, s in zip(andes.generators, document.generators, strict=True):
-        assert (a.p_mw, a.q_mvar, a.v_set_pu, a.mbase_mva) == pytest.approx(
-            (s.p_mw, s.q_mvar, s.v_set_pu, s.mbase_mva), rel=1e-9
-        )
-        assert (a.q_min_mvar, a.q_max_mvar) == pytest.approx((s.q_min_mvar, s.q_max_mvar))
-    for a, s in zip(andes.loads, document.loads, strict=True):
-        assert (a.p_mw, a.q_mvar) == pytest.approx((s.p_mw, s.q_mvar), rel=1e-9)

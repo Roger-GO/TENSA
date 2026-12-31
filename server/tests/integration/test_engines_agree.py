@@ -1,9 +1,9 @@
-"""The two engines agree on a time-domain run of the same case, through the API.
+"""ANDES and Sienna agree on a time-domain run of the same case, through the API.
 
 Kundur with its machines alone (the GENROU records of ``kundur_full.dyr``;
 the exciters, governors and the case's own line trip are left out), the same
-bus fault in both engines, constant-impedance loads in both: ANDES streams the
-run over the WebSocket, Sienna runs it in batch, each result goes through
+bus fault, constant-impedance loads: one session holds the case and the fault,
+Sienna runs it in batch and ANDES then streams it over the WebSocket, each result goes through
 ``POST /results/convert`` into a results document, and ``POST /compare`` holds
 the two documents to each other. This is the like-for-like check of the Phase 1
 spike (``design/multiengine/reports/phase-1-spike.md``, section 1), which found
@@ -19,18 +19,15 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Iterator
-from functools import partial
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
-from tensa.api.analysis_runs import add_disturbances
 from tensa.api.app import make_app
 from tensa.core.examples import _andes_cases_dir
 from tensa.core.stream import decode_batch
 from tensa.engines.sienna.environment import sienna_unavailable_reason
-from tensa.engines.study_doc import Disturbance
 from tests._ws import websocket_session
 
 _REASON = sienna_unavailable_reason()
@@ -58,12 +55,12 @@ def _ok(response: Any) -> Any:
     return response.json()
 
 
-# Gives a session of an engine what acts in the run, before its power flow.
+# Gives a session what acts in the runs.
 _Acts = Callable[[TestClient, str], None]
 
 
 def _posted(*specs: dict[str, Any]) -> _Acts:
-    """The disturbances of the route, the same for either engine."""
+    """Disturbances as the route takes them."""
 
     def add(client: TestClient, sid: str) -> None:
         _ok(client.post(f"/api/sessions/{sid}/disturbances", json={"disturbances": list(specs)}))
@@ -71,54 +68,33 @@ def _posted(*specs: dict[str, Any]) -> _Acts:
     return add
 
 
-def _neutral(engine: str, *disturbances: dict[str, Any]) -> _Acts:
-    """Disturbances of a study document, given to the engine as a study gives them."""
+def _neutral(*disturbances: dict[str, Any]) -> _Acts:
+    """Disturbances of a study document."""
 
     def add(client: TestClient, sid: str) -> None:
         manager = client.app.state.session_manager  # type: ignore[attr-defined]
         assert client.portal is not None
-        acting = [Disturbance.model_validate(item) for item in disturbances]
-        client.portal.call(
-            partial(add_disturbances, manager, engine, sid, acting, "impedance", alone=True)
-        )
+        for item in disturbances:
+            client.portal.call(manager.invoke, sid, "add_disturbance", {"neutral": item})
 
     return add
 
 
-def _the_same(client: TestClient, *disturbances: dict[str, Any], dyr: str = "kundur_genrou.dyr") -> Any:
-    """A run of both engines through the same disturbances."""
-    acts = {engine: _neutral(engine, *disturbances) for engine in ("andes", "sienna")}
-    return _run_both(client, acts, dyr)
-
-
-def _with_siennas_torque(acts: _Acts, dyr: str) -> _Acts:
-    """``acts`` on an ANDES session whose machines have the damping that the torque
-    Sienna's TGOV1 hands them comes to (the known difference ``tgov1-torque``): D
-    raised by the machine's P_m0 on its own base. P_m0 is read from the power flow of
-    a session of its own, since an ANDES System takes an edit only before one."""
-
-    def add(client: TestClient, sid: str) -> None:
-        created = client.post("/api/sessions", json={"engine": "andes"})
-        assert created.status_code == 201, created.text
-        other = str(created.json()["session_id"])
-        _ok(client.post(f"/api/sessions/{other}/case", json={"primary_path": "kundur.raw", "addfiles": [dyr]}))
-        outputs = _ok(client.post(f"/api/sessions/{other}/pflow", json={}))["generator_outputs"]
-        client.delete(f"/api/sessions/{other}")
-        generators = _ok(client.get(f"/api/sessions/{sid}/topology"))["generators"]
-        machines = [entry for entry in generators if entry["kind"] == "GENROU"]
-        assert len(machines) == 4
-        for entry in machines:
-            params = entry["params"]
-            damping = float(params["D"]) + float(outputs[str(params["gen"])]["p"]) / float(params["Sn"])
-            path = f"/api/sessions/{sid}/elements/GENROU/{entry['idx']}"
-            _ok(client.put(path, json={"params": {"D": damping}}))
-        acts(client, sid)
-
-    return add
+def _give_siennas_torque(client: TestClient, sid: str, outputs: dict[str, Any]) -> None:
+    """Give the machines the damping that the torque Sienna's TGOV1 hands them comes to (the known
+    difference ``tgov1-torque``): D raised by the machine's P_m0 on its own base."""
+    generators = _ok(client.get(f"/api/sessions/{sid}/topology"))["generators"]
+    machines = [entry for entry in generators if entry["kind"] == "GENROU"]
+    assert len(machines) == 4
+    for entry in machines:
+        params = entry["params"]
+        damping = float(params["D"]) + float(outputs[str(params["gen"])]["p"]) / float(params["Sn"])
+        path = f"/api/sessions/{sid}/elements/GENROU/{entry['idx']}"
+        _ok(client.put(path, json={"params": {"D": damping}}))
 
 
 def _streamed(client: TestClient, sid: str) -> dict[str, Any]:
-    """The run of an ANDES session over the WebSocket.
+    """The run of ANDES over the WebSocket.
 
     ANDES streams its columns (Bus_<n>_v, Gen_<n>_omega, ...) at a step of
     1/120 s, which keeps its trapezoidal integration error below the
@@ -126,9 +102,9 @@ def _streamed(client: TestClient, sid: str) -> dict[str, Any]:
     with websocket_session(client, f"/api/ws/{sid}") as ws:
         ready = json.loads(ws.receive_text())
         assert ready["type"] == "ready", ready
-        ws.send_text(json.dumps({"type": "start_tds", "tf": _TF, "h": 1 / 120}))
+        ws.send_text(json.dumps({"type": "start_tds", "engine": "andes", "tf": _TF, "h": 1 / 120}))
         start = json.loads(ws.receive_text())
-        assert start["type"] == "stream_start", start
+        assert start["type"] == "stream_start" and start["engine"] == "andes", start
         names = start["metadata"]["var_columns"]
         times: list[float] = []
         rows: list[list[float]] = []
@@ -146,35 +122,36 @@ def _streamed(client: TestClient, sid: str) -> dict[str, Any]:
 
 
 def _batch(client: TestClient, sid: str) -> Any:
-    """The run of a Sienna session."""
-    run = _ok(client.post(f"/api/sessions/{sid}/tds", json={"tf": _TF, "load_model": "impedance"}))
-    assert run["converged"] is True
+    """The run of Sienna, in one answer."""
+    run = _ok(client.post(f"/api/sessions/{sid}/tds", json={"engine": "sienna", "tf": _TF, "load_model": "impedance"}))
+    assert run["converged"] is True and run["engine"] == "sienna"
     return run["traces"]
 
 
 def _run_both(
-    client: TestClient, acts: dict[str, _Acts], dyr: str = "kundur_genrou.dyr"
+    client: TestClient, acts: _Acts, dyr: str = "kundur_genrou.dyr", *, siennas_torque: bool = False
 ) -> dict[str, Any]:
-    """Both engines' results documents of a run, and their comparison.
+    """Both engines' results documents of a run of one session, and their comparison.
 
-    One engine after the other: a session that waits while the other engine
-    starts can be idle for so long that it is closed."""
+    With ``siennas_torque`` ANDES runs last, on machines that have the damping of
+    :func:`_give_siennas_torque`."""
+    created = client.post("/api/sessions")
+    assert created.status_code == 201, created.text
+    sid = str(created.json()["session_id"])
+    case = {"primary_path": "kundur.raw", "addfiles": [dyr]}
+    _ok(client.post(f"/api/sessions/{sid}/case", json=case))
+    acts(client, sid)
     documents = {}
-    for engine, traces_of in (("andes", _streamed), ("sienna", _batch)):
-        created = client.post("/api/sessions", json={"engine": engine})
-        assert created.status_code == 201, created.text
-        sid = str(created.json()["session_id"])
-        case = {"primary_path": "kundur.raw", "addfiles": [dyr]}
-        _ok(client.post(f"/api/sessions/{sid}/case", json=case))
-        # Before the power flow: an ANDES System takes a disturbance only
-        # before setup, which the power flow commits.
-        acts[engine](client, sid)
-        assert _ok(client.post(f"/api/sessions/{sid}/pflow", json={}))["converged"] is True
+    for engine, traces_of in (("sienna", _batch), ("andes", _streamed)):
+        solved = _ok(client.post(f"/api/sessions/{sid}/pflow", json={"engine": engine}))
+        assert solved["converged"] is True and solved["engine"] == engine
+        if siennas_torque and engine == "andes":
+            _give_siennas_torque(client, sid, solved["generator_outputs"])
         traces = traces_of(client, sid)
         keys = _ok(client.get(f"/api/sessions/{sid}/keys"))["keys"]
         body = {"kind": "tds", "engine": engine, "result": traces, "keys": keys}
         documents[engine] = _ok(client.post("/api/results/convert", json=body))["document"]
-        client.delete(f"/api/sessions/{sid}")
+    client.delete(f"/api/sessions/{sid}")
     return {"documents": documents, "compare": _compare(client, documents["andes"], documents["sienna"])}
 
 
@@ -199,8 +176,7 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]
         extra_allowed_origins=frozenset({"http://testserver", "http://localhost"}),
     )
     with TestClient(app) as client:
-        fault = _posted(_FAULT)
-        yield {**_run_both(client, {"andes": fault, "sienna": fault}), "client": client}
+        yield {**_run_both(client, _posted(_FAULT)), "client": client}
 
 
 @pytest.fixture(scope="module")
@@ -338,7 +314,7 @@ def _held_to_each_other(client: TestClient, run: dict[str, Any], since: float) -
 def test_a_load_step_agrees(client: TestClient) -> None:
     """The load of bus 7 takes a tenth more MW and 60 MVAr more at 1 s, as a
     constant impedance in both engines."""
-    created = client.post("/api/sessions", json={"engine": "andes"})
+    created = client.post("/api/sessions")
     sid = str(created.json()["session_id"])
     topology = _ok(client.post(f"/api/sessions/{sid}/case", json={"primary_path": "kundur.raw"}))
     client.delete(f"/api/sessions/{sid}")
@@ -351,7 +327,7 @@ def test_a_load_step_agrees(client: TestClient) -> None:
         "p_mw": 1.1 * base * load["params"]["p0"],
         "q_mvar": base * load["params"]["q0"] + 60.0,
     }
-    _held_to_each_other(client, _the_same(client, step), 1.05)
+    _held_to_each_other(client, _run_both(client, _neutral(step)), 1.05)
 
 
 def test_a_line_that_is_closed_again_agrees(client: TestClient) -> None:
@@ -360,7 +336,7 @@ def test_a_line_that_is_closed_again_agrees(client: TestClient) -> None:
         {"kind": "branch_trip", "target": "branch:7-8-1", "t": 1.0},
         {"kind": "branch_close", "target": "branch:7-8-1", "t": 2.0},
     ]
-    _held_to_each_other(client, _the_same(client, *switched), 2.05)
+    _held_to_each_other(client, _run_both(client, _neutral(*switched)), 2.05)
 
 
 @pytest.mark.parametrize("dyr", ["kundur_genrou.dyr", "kundur_governors.dyr"])
@@ -377,7 +353,6 @@ def test_a_step_of_a_power_reference_agrees(client: TestClient, dyr: str) -> Non
         "value": -0.5,
         "method": "+",
     }
-    acts = {engine: _neutral(engine, step) for engine in ("andes", "sienna")}
-    if dyr == "kundur_governors.dyr":
-        acts["andes"] = _with_siennas_torque(acts["andes"], dyr)
-    _held_to_each_other(client, _run_both(client, acts, dyr), 1.05)
+    governed = dyr == "kundur_governors.dyr"
+    both = _run_both(client, _neutral(step), dyr, siennas_torque=governed)
+    _held_to_each_other(client, both, 1.05)

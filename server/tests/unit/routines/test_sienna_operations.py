@@ -98,7 +98,7 @@ def _book() -> KeyBook:
 
 
 class _Recorded:
-    """What the studies ask of a Sienna session, with Julia's answers written down."""
+    """What the studies ask of the state of Sienna, with Julia's answers written down."""
 
     def __init__(self, answers: list[dict[str, Any] | str]) -> None:
         self.answers = answers

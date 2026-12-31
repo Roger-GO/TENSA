@@ -3,9 +3,8 @@
 Two layers covered:
 
 1. Wrapper-level (in-process, no FastAPI / no subprocess) — confirms
-   ``add_disturbance`` populates ``_disturbance_log`` atomically,
-   ``reload_case`` clears it, ``replay_disturbances`` re-applies it,
-   and the post-setup / invalid-spec edge cases behave per spec.
+   ``add_disturbance`` lists a disturbance of the session, ``reload_case``
+   clears the list, and one the case refuses is not listed.
 
 2. HTTP-level — drives the FastAPI app over an httpx ASGITransport with
    the real SessionManager + worker subprocesses + IEEE 14 case files.
@@ -20,7 +19,6 @@ from __future__ import annotations
 import shutil
 from collections.abc import AsyncIterator
 from pathlib import Path
-from unittest.mock import patch
 
 import httpx
 import pytest
@@ -116,16 +114,7 @@ def test_reload_case_clears_then_replay_restores() -> None:
 
 @pytest.mark.integration
 def test_add_disturbance_invalid_spec_does_not_pollute_log() -> None:
-    """Edge: when ``ss.add`` rejects, the log must NOT grow — atomic from
-    the caller's perspective.
-
-    ANDES is lenient at pre-setup ``add()`` time — it defers invariant checks
-    (bus existence, valid src, etc.) to ``setup()`` — so no Pydantic-valid spec
-    reliably raises at add() anymore. We therefore force ``ss.add`` to raise and
-    assert the "append only on success" invariant holds independent of which
-    specs ANDES happens to reject. (Previously this test exploited the
-    now-fixed bug where every Alter raised "Mandatory parameter method missing".)
-    """
+    """A disturbance of an element the case does not have is refused when it is added."""
     raw, dyr = _ieee14_paths()
     w = Wrapper()
     w.load_case(raw, addfiles=[dyr])
@@ -133,17 +122,14 @@ def test_add_disturbance_invalid_spec_does_not_pollute_log() -> None:
     w.add_disturbance(FaultSpec(bus_idx=4, tf=1.0, tc=1.1))
     baseline = list(w.list_disturbances())
 
-    with (
-        patch.object(w._ss, "add", side_effect=ValueError("ANDES boom")),
-        pytest.raises(DisturbanceValidationError),
+    for spec in (
+        AlterSpec(model="PQ", dev_idx="PQ_99", src="Ppf", t=1.0, method="*", amount=1.2),
+        AlterSpec(model="PQ", dev_idx="PQ_1", src="nothing", t=1.0, method="*", amount=1.2),
+        FaultSpec(bus_idx=99, tf=1.0, tc=1.1),
     ):
-        w.add_disturbance(
-            AlterSpec(
-                model="PQ", dev_idx="PQ_0", src="Ppf", t=1.0, method="*", amount=1.2
-            )
-        )
+        with pytest.raises(DisturbanceValidationError):
+            w.add_disturbance(spec)
 
-    # Log is unchanged — no rollback needed because we only append on success.
     assert w.list_disturbances() == baseline
 
 

@@ -9,7 +9,6 @@ import pytest
 
 from tensa.core.errors import NoCaseLoadedError
 from tensa.core.wrapper import Wrapper
-from tensa.engines.andes.case_doc import build_case_document
 from tensa.engines.case_doc import DYNAMICS_NOTE
 from tensa.engines.open_file import read_case_file
 
@@ -30,7 +29,7 @@ def wrapper(tmp_path: Path) -> Wrapper:
 
 
 def test_header_fields(wrapper: Wrapper) -> None:
-    document = build_case_document(wrapper)
+    document = wrapper.case_document()
     # kundur.raw's header: SBASE 100, BASFRQ 60.
     assert document.base_mva == 100.0
     assert document.freq_hz == 60.0
@@ -43,7 +42,7 @@ def test_header_fields(wrapper: Wrapper) -> None:
 
 
 def test_bus_keys_match_the_book(wrapper: Wrapper) -> None:
-    document = build_case_document(wrapper)
+    document = wrapper.case_document()
     book = wrapper.keys()
     for record in document.buses:
         assert record.key == book.key_of("Bus", record.number)
@@ -52,7 +51,7 @@ def test_bus_keys_match_the_book(wrapper: Wrapper) -> None:
 
 
 def test_bus_voltages_are_the_stored_initial_values(wrapper: Wrapper) -> None:
-    document = build_case_document(wrapper)
+    document = wrapper.case_document()
     ss = wrapper._require_loaded()  # noqa: SLF001
     v0_by_idx = {str(idx): float(v) for idx, v in zip(ss.Bus.idx.v, ss.Bus.v0.v, strict=True)}
     a0_by_idx = {str(idx): float(a) for idx, a in zip(ss.Bus.idx.v, ss.Bus.a0.v, strict=True)}
@@ -65,7 +64,7 @@ def test_bus_voltages_are_the_stored_initial_values(wrapper: Wrapper) -> None:
 
 
 def test_bus_types(wrapper: Wrapper) -> None:
-    document = build_case_document(wrapper)
+    document = wrapper.case_document()
     types = {record.number: record.type for record in document.buses}
     # Bus 1 holds the Slack; buses 2, 3, 4 hold PV generators.
     assert types[1] == "ref"
@@ -75,7 +74,7 @@ def test_bus_types(wrapper: Wrapper) -> None:
 
 
 def test_lines_carry_the_files_values(wrapper: Wrapper) -> None:
-    document = build_case_document(wrapper)
+    document = wrapper.case_document()
     snapshot = wrapper.topology_snapshot()
     assert len(document.lines) == len(snapshot.lines) == 11
     by_key = {record.key: record for record in document.lines}
@@ -90,7 +89,7 @@ def test_lines_carry_the_files_values(wrapper: Wrapper) -> None:
 
 
 def test_transformers_split_and_tap(wrapper: Wrapper) -> None:
-    document = build_case_document(wrapper)
+    document = wrapper.case_document()
     snapshot = wrapper.topology_snapshot()
     assert len(document.transformers) == len(snapshot.transformers) == 4
     by_key = {record.key: record for record in document.transformers}
@@ -142,7 +141,7 @@ def test_bases_are_stated_and_a_power_flow_does_not_change_them(tmp_path: Path) 
     ss.Shunt.Sn.v[0] = 200.0
     ss.Shunt.b.v[0] = 1.0
 
-    before = build_case_document(w)
+    before = w.case_document()
     transformer = next(t for t in before.transformers if t.key == "branch:1-5-1")
     assert transformer.rate_mva == 900.0
     assert transformer.r_pu == pytest.approx(0.009)
@@ -160,7 +159,7 @@ def test_bases_are_stated_and_a_power_flow_does_not_change_them(tmp_path: Path) 
     assert float(ss.Line.x.v[list(ss.Line.idx.v).index(_line_idx(w, "branch:1-5-1"))]) == (
         pytest.approx(0.012)
     )
-    after = build_case_document(w)
+    after = w.case_document()
     assert after.transformers == before.transformers
     assert after.lines == before.lines
     assert after.shunts == before.shunts
@@ -184,7 +183,7 @@ def test_dynamics_records_of_a_dyr(tmp_path: Path) -> None:
     dyr.write_bytes((_kundur().parent / "kundur_full.dyr").read_bytes())
     w = Wrapper(workspace=str(tmp_path), session_id="t", owner_pid=None)
     w.load_case(str(case), addfiles=[str(dyr)])
-    document = build_case_document(w)
+    document = w.case_document()
     units = {record.key for record in document.generators}
     by_unit: dict[str, set[str]] = {}
     for record in document.dynamics:
@@ -200,7 +199,7 @@ def test_dynamics_records_of_a_dyr(tmp_path: Path) -> None:
 
 
 def test_generators_in_mw(wrapper: Wrapper) -> None:
-    document = build_case_document(wrapper)
+    document = wrapper.case_document()
     snapshot = wrapper.topology_snapshot()
     statics = [e for e in snapshot.generators if e.kind in ("PV", "Slack")]
     assert len(document.generators) == len(statics) == 4
@@ -224,7 +223,7 @@ def test_generators_in_mw(wrapper: Wrapper) -> None:
 
 
 def test_loads_are_constant_power(wrapper: Wrapper) -> None:
-    document = build_case_document(wrapper)
+    document = wrapper.case_document()
     assert len(document.loads) == 2
     by_key = {record.key: record for record in document.loads}
     load = by_key["load:7-2"]
@@ -239,13 +238,13 @@ def test_loads_are_constant_power(wrapper: Wrapper) -> None:
 
 def test_dynamics_records_and_note(wrapper: Wrapper) -> None:
     # kundur.raw alone carries no dynamics; the document says so by absence.
-    document = build_case_document(wrapper)
+    document = wrapper.case_document()
     assert document.dynamics == []
     assert DYNAMICS_NOTE not in document.notes
 
 
 def test_keys_equal_the_session_keys(wrapper: Wrapper) -> None:
-    document = build_case_document(wrapper)
+    document = wrapper.case_document()
     book_keys = {
         entry.key
         for entry in wrapper.keys().entries()
@@ -268,7 +267,7 @@ def test_keys_equal_the_session_keys(wrapper: Wrapper) -> None:
 def test_no_case_loaded(tmp_path: Path) -> None:
     w = Wrapper(workspace=str(tmp_path), session_id="t", owner_pid=None)
     with pytest.raises(NoCaseLoadedError, match="no case has been loaded"):
-        build_case_document(w)
+        w.case_document()
 
 
 def test_a_machine_rated_apart_from_its_static_generator_keeps_its_reactance(tmp_path: Path) -> None:
@@ -291,7 +290,7 @@ def test_a_machine_rated_apart_from_its_static_generator_keeps_its_reactance(tmp
     def told() -> dict[str, tuple[float | None, float | None]]:
         return {
             str(entry.idx): (unit.mbase_mva, unit.x_subtransient_pu)
-            for unit in build_case_document(w).generators
+            for unit in w.case_document().generators
             if (entry := w.keys().entry_of(unit.key)) is not None
         }
 
@@ -310,7 +309,7 @@ def test_a_generator_has_the_rating_of_its_machine(tmp_path: Path, name: str) ->
     case.write_bytes((Path(andes.__file__).parent / "cases" / name).read_bytes())
     w = Wrapper(workspace=str(tmp_path), session_id="t", owner_pid=None)
     w.load_case(str(case))
-    document = build_case_document(w)
+    document = w.case_document()
     ss = w._require_loaded()  # noqa: SLF001
     ratings = {
         str(gen): (float(sn), float(x))

@@ -10,7 +10,6 @@ import pytest
 
 from tensa.core.errors import ElementValidationError
 from tensa.core.wrapper import Wrapper
-from tensa.engines.andes.case_doc import build_case_document
 from tensa.engines.case_doc import CaseDocument, validate_case_document
 from tensa.engines.case_facts import read_psse_raw_facts
 from tensa.engines.doc_matpower import write_matpower_document
@@ -57,7 +56,7 @@ def _raw_bus_limits(text: str) -> dict[int, tuple[float, float]]:
 def _document(path: Path, workspace: Path) -> CaseDocument:
     wrapper = Wrapper(workspace=workspace)
     wrapper.load_case(path)
-    return build_case_document(wrapper)
+    return wrapper.case_document()
 
 
 @pytest.mark.parametrize(
@@ -114,7 +113,7 @@ def test_edited_vmax_wins_and_writers_return_limits(tmp_path: Path) -> None:
     wrapper = Wrapper(workspace=tmp_path)
     wrapper.load_case(case)
     wrapper.edit_element("Bus", 1, {"vmax": 1.08})
-    document = build_case_document(wrapper)
+    document = wrapper.case_document()
     assert document.buses[0].v_max_pu == 1.08
     assert document.buses[0].v_min_pu == 0.94
     raw = tmp_path / "out.raw"

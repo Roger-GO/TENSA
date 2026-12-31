@@ -12,7 +12,6 @@ from typing import Any
 import pytest
 
 from tensa.core.wrapper import Wrapper
-from tensa.engines.andes.case_doc import build_case_document
 from tensa.engines.case_doc import GeneratorRecord
 from tensa.engines.doc_matpower import write_matpower_document
 
@@ -56,7 +55,7 @@ def wrapper(tmp_path: Path) -> Wrapper:
 
 
 def _units(w: Wrapper) -> dict[str, GeneratorRecord]:
-    return {unit.key: unit for unit in build_case_document(w).generators}
+    return {unit.key: unit for unit in w.case_document().generators}
 
 
 def _told(unit: GeneratorRecord) -> tuple[object, ...]:
@@ -125,7 +124,7 @@ def test_a_unit_added_where_one_was_deleted_has_no_cost(wrapper: Wrapper) -> Non
 @pytest.mark.unit
 def test_the_circuit_that_is_left_keeps_its_number(wrapper: Wrapper) -> None:
     wrapper.delete_element(*_handle(wrapper, "branch:1-3-1"), cascade=True)
-    left = [line for line in build_case_document(wrapper).lines if line.to_bus == 3]
+    left = [line for line in wrapper.case_document().lines if line.to_bus == 3]
     assert {line.key: line.ckt for line in left} == {"branch:2-3-1": "1", "branch:1-3-2": "2"}
 
 
@@ -139,7 +138,7 @@ def test_a_matpower_file_written_from_the_case_has_its_costs_and_ramps(
     if writer == "save":
         wrapper.save_case("m", str(out))
     else:
-        write_matpower_document(build_case_document(wrapper), out)
+        write_matpower_document(wrapper.case_document(), out)
     back = Wrapper(workspace=str(tmp_path), session_id="b", owner_pid=None)
     back.load_case(str(out))
     left = [value for key, value in ALL.items() if key != "gen:1-2"]

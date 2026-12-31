@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 
-from tensa.core.disturbance import FaultSpec, ToggleSpec
 from tensa.core.errors import NoCaseLoadedError, TdsRequestError
 from tensa.engines.sienna.state import SiennaState
 from tests._sienna import StandInBridge, document_of, open_session
@@ -329,10 +328,14 @@ def test_an_abort_sent_before_the_run_stops_it_and_is_spent() -> None:
     assert not event.is_set()
 
 
-def test_disturbances_reach_the_bridge_in_pending_order() -> None:
+def test_disturbances_reach_the_bridge_in_the_order_they_were_given() -> None:
     state = loaded_state()
-    state.add_disturbance(FaultSpec(bus_idx=7, tf=1.0, tc=1.05, xf=1e-4, rf=0.0))
-    state.add_disturbance(ToggleSpec(model="Line", dev_idx="Line_7", t=1.2))
+    state.go_through(
+        [
+            {"kind": "bus_fault", "bus": "bus:7", "t_on": 1.0, "t_clear": 1.05, "r_pu": 0.0, "x_pu": 1e-4},
+            {"kind": "branch_trip", "target": "branch:7-8-1", "t": 1.2},
+        ]
+    )
     state.run_tds(tf=5.0)
     assert _run_kwargs(_bridge_of(state))["disturbances"] == [
         {"kind": "bus_fault", "bus": 7, "t_on": 1.0, "t_clear": 1.05, "r_pu": 0.0, "x_pu": 0.0001},

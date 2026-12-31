@@ -148,7 +148,7 @@ def test_ieee14_real_engine(tmp_path_factory: pytest.TempPathFactory) -> None:
     exchange = make_exchange(folder, "ieee14/ieee14.raw", "ieee14/ieee14.dyr")
     state = SiennaState(workspace=str(folder), session_id="pflow-series", owner_pid=None)
     try:
-        state.load_document(validate_case_document(exchange["document"]), "drop")
+        state.load_document(validate_case_document(exchange["document"]))
     except EngineUnavailableError as exc:
         pytest.skip(str(exc))
     state.run_pflow()
@@ -191,7 +191,7 @@ def test_loads_that_fall_with_the_voltage_do_so_at_every_step(tmp_path: Path) ->
     exchange = document_exchange(tmp_path, document.model_dump(mode="json", by_alias=True))
     state = SiennaState(workspace=str(tmp_path), session_id="zip-series", owner_pid=None)
     try:
-        state.load_document(validate_case_document(exchange["document"]), "drop")
+        state.load_document(validate_case_document(exchange["document"]))
     except EngineUnavailableError as exc:
         pytest.skip(str(exc))
     request = {"routine": "pflow_series", "options": {"load_profile": [0.6, 0.8, 1.0, 0.9]}}

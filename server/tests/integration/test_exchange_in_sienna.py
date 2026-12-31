@@ -56,7 +56,7 @@ def test_sienna_has_the_case_andes_has(case: str, bridge: JuliaBridge, tmp_path:
     exchange = make_exchange(tmp_path, case)
     document = validate_case_document(exchange["document"])
     state = SiennaState(str(tmp_path), "test", None, bridge)
-    state.load_document(document, "drop")
+    state.load_document(document)
 
     held = {entry.key for entry in state.keys().entries()}
     for record in (

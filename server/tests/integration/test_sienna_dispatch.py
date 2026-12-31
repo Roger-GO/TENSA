@@ -17,8 +17,15 @@ from typing import Any
 import pytest
 
 from tensa.core.examples import _andes_cases_dir
+from tensa.engines.registry import engine_unavailable_reason
 
-pytestmark = [pytest.mark.sienna, pytest.mark.integration]
+_REASON = engine_unavailable_reason("sienna")
+
+pytestmark = [
+    pytest.mark.sienna,
+    pytest.mark.integration,
+    pytest.mark.skipif(_REASON is not None, reason=f"Sienna is not available: {_REASON}"),
+]
 
 # The two-generator one-load MATPOWER case of runtests_ops.jl: bus 1 the
 # reference with generator A, bus 2 with generator B, bus 3 with a load of
@@ -154,9 +161,7 @@ def client(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Any, Path
 
 
 def _session(client: Any, case: str) -> str:
-    created = client.post("/api/sessions", json={"engine": "sienna"})
-    if created.status_code == 409:
-        pytest.skip(f"Sienna is not available: {created.json()['detail']}")
+    created = client.post("/api/sessions")
     assert created.status_code == 201, created.text
     session = created.json()["session_id"]
     loaded = client.post(f"/api/sessions/{session}/case", json={"primary_path": case})
@@ -294,7 +299,7 @@ def test_the_session_system_is_unchanged(client: tuple[Any, Path]) -> None:
     after = test_client.get(f"/api/sessions/{session}/topology").json()
     assert after == before
     # A power flow still solves afterwards: the forecast went to the copy.
-    pflow = test_client.post(f"/api/sessions/{session}/pflow", json={})
+    pflow = test_client.post(f"/api/sessions/{session}/pflow", json={"engine": "sienna"})
     assert pflow.status_code == 200, pflow.text
     assert pflow.json()["converged"] is True
 
@@ -417,6 +422,6 @@ def test_ac_pflow_still_solves_after(client: tuple[Any, Path]) -> None:
     session = _session(test_client, "two_bus.m")
     response = _dispatch(test_client, session, {"network_model": "ac"})
     assert response.status_code == 200, response.text
-    pflow = test_client.post(f"/api/sessions/{session}/pflow", json={})
+    pflow = test_client.post(f"/api/sessions/{session}/pflow", json={"engine": "sienna"})
     assert pflow.status_code == 200, pflow.text
     assert pflow.json()["converged"] is True

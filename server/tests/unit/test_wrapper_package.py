@@ -18,6 +18,7 @@ import tensa.core.wrapper as wrapper_pkg
 from tensa.core import case_edits
 from tensa.core.case_bundle import CaseBundles
 from tensa.core.case_files import CaseFiles
+from tensa.core.case_snapshots import CaseSnapshots
 from tensa.core.wrapper import Wrapper
 from tensa.core.wrapper.base import WrapperBase
 
@@ -32,8 +33,6 @@ SURFACE: dict[str, str] = {
     "_compute_damping_ratio": "eig",
     "_compute_frequency_hz": "eig",
     "_eig_state_names": "eig",
-    "_missing_mandatory": "elements",
-    "_text_or_none": "elements",
     "ParamKind": "params",
     "ParamMeta": "params",
     "_ALTERABLE_SERVICES": "params",
@@ -65,7 +64,6 @@ SURFACE: dict[str, str] = {
     "TopologySnapshot": "results",
     "YbusEntry": "results",
     "YbusResult": "results",
-    "_SnapshotRecord": "snapshot",
     "_TDS_OVERRIDE_ALIASES": "tds",
     "_qndf_needs_init": "tds",
     "_tds_unstepped": "tds",
@@ -93,6 +91,19 @@ IN_CASE_EDITS: dict[str, str] = {
 
 # The methods the session's worker, the routes and the tests call on a ``Wrapper``.
 PUBLIC_METHODS: tuple[str, ...] = (
+    # Added with the open case, which holds the disturbances in TENSA's own form and hands every
+    # engine the document with what happens in it (design/multiengine/hub.md).
+    "acting",
+    "add_neutral_disturbance",
+    "case_document",
+    "exchange",
+    "go_through",
+    "happening",
+    "keep_solution",
+    "note_run",
+    "ran_last",
+    "solution",
+    "told",
     "add_disturbance",
     "add_element",
     "add_pmu",
@@ -117,8 +128,6 @@ PUBLIC_METHODS: tuple[str, ...] = (
     "generate_measurements_from_pflow",
     "get_eig_state_matrix",
     "import_bundle",
-    # Whether a device is on at an instant of the run, its trips counted.
-    "in_service_at",
     "init_tds",
     # Added with element keys (design/multiengine/spec.md, section 4).
     "keys",
@@ -146,10 +155,9 @@ PUBLIC_METHODS: tuple[str, ...] = (
     "save_case",
     "save_snapshot",
     # Added with the analyses of several engines (design/multiengine/analyses.md): the loads of
-    # a run, the events of the case left out of it, and what a change of a set point writes.
+    # a run, and what a change of a set point writes.
     "set_load_model",
     "setpoint_target",
-    "silence_events",
     "supported_models",
     "sweep_plan",
     "sweep_source",
@@ -210,13 +218,16 @@ def test_the_wrapper_has_no_public_method_beyond_the_pinned_ones() -> None:
     assert public == set(PUBLIC_METHODS)
 
 
-# What every mixin may call and one of them has: the base only says it is there. The classes of
-# ``tensa.core`` every engine's session is one of say it of what an engine has of its own.
+# What a class only says is there, for another of them to have: the mixin of the routine, or the
+# open case for the parts of it.
 DECLARED: dict[type, tuple[str, ...]] = {
-    WrapperBase: ("_rebuild", "_solved"),
-    CaseFiles: ("_case_document", "_as_solved", "_system_to_write", "_holds_disturbances"),
-    CaseBundles: ("load_case", "add_disturbance"),
+    WrapperBase: ("_rebuild", "_solved", "_move_setpoint"),
+    CaseFiles: ("keep_solution",),
+    CaseSnapshots: ("_dill_writer", "_has_simulated", "_solve_again", "_restore_dill", "reload_case"),
+    CaseBundles: ("load_case",),
 }
+# What the wrapper adds to a method of the open case, whose own it calls.
+CARRIED_ON: tuple[str, ...] = ("__init__", "_forget_runs", "keys")
 
 
 @pytest.mark.unit
@@ -228,7 +239,7 @@ def test_no_method_is_defined_by_two_of_the_mixins() -> None:
         for name in vars(klass):
             if name.startswith("__") and name.endswith("__") and name != "__init__":
                 continue
-            if name in DECLARED.get(klass, ()):
+            if name in DECLARED.get(klass, ()) or (klass is WrapperBase and name in CARRIED_ON):
                 continue
             assert name not in defined_in, (
                 f"{name} is defined by {defined_in[name]} and by {klass.__name__}"
@@ -241,7 +252,7 @@ def test_no_method_is_defined_by_two_of_the_mixins() -> None:
     "first",
     [
         "tensa.core.case_edits",
-        "tensa.core.wrapper.case",
+        "tensa.core.open_case",
         "tensa.core.wrapper.base",
         "tensa.core.wrapper.params",
     ],

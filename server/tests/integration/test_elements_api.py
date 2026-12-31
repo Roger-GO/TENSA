@@ -1233,19 +1233,19 @@ async def test_delete_atomicity_replay_failure_preserves_state(
     w.add_element("Bus", {"idx": "2", "name": "B2", "Vn": 100.0})
     w.add_element("Bus", {"idx": "3", "name": "B3", "Vn": 100.0})
 
-    pre_ss = w._ss
+    pre_case = w.held
     pre_log = list(w._edit_log)
 
     def _boom(self: Wrapper, *args: object, **kwargs: object) -> None:
         raise ElementValidationError("synthetic replay failure")
 
-    monkeypatch.setattr(Wrapper, "_system_of", _boom)
+    monkeypatch.setattr(Wrapper, "_held_after", _boom)
 
     with pytest.raises(ElementValidationError):
         w.delete_element("Bus", "2")
 
-    # The session is as it was: ss and log are unchanged.
-    assert w._ss is pre_ss
+    # The session is as it was: its case and its log are unchanged.
+    assert w.held is pre_case
     assert w._edit_log == pre_log
 
 
@@ -1288,8 +1288,8 @@ async def test_every_reference_the_builder_takes_is_one_a_delete_follows() -> No
     import andes
 
     from tensa.core.case_edits import is_beyond
-    from tensa.core.edit_log import reference_params
     from tensa.core.wrapper import _PARAMS_BY_MODEL
+    from tensa.engines.andes.references import reference_params
 
     followed = reference_params(andes.System(no_output=True, default_config=True))
     expected = {"bus_idx": {"ACNode", "Bus"}, "gen_idx": {"StaticGen"}, "syn_idx": {"SynGen"}}

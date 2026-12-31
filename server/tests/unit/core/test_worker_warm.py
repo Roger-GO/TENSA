@@ -153,7 +153,7 @@ def events(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(
         worker,
         "_install_strict_fs_audit_hook",
-        lambda _workspace, _engine="andes", _owner_pid=None: recorded.append("hook"),
+        lambda *_args: recorded.append("hook"),
     )
     return recorded
 

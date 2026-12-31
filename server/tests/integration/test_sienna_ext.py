@@ -14,9 +14,9 @@ from typing import Any
 
 import pytest
 
-from tensa.core.disturbance import ToggleSpec
 from tensa.core.errors import TdsRequestError
 from tensa.core.examples import _andes_cases_dir
+from tensa.core.open_case import OpenCase
 from tensa.engines.sienna.environment import sienna_unavailable_reason
 from tensa.engines.sienna.ext import (
     DynamicBranchSpec,
@@ -24,6 +24,7 @@ from tensa.engines.sienna.ext import (
     SiennaExtSpec,
 )
 from tensa.engines.sienna.state import SiennaState
+from tests._sienna import as_it_stands
 
 _REASON = sienna_unavailable_reason()
 
@@ -39,8 +40,8 @@ def _series(payload: dict[str, Any]) -> dict[str, list[float | None]]:
 
 
 def _genrou_only(text: str, without_bus: int | None = None) -> str:
-    """The GENROU records of a .dyr text (the Sienna engine refuses Kundur's
-    EXDC2 exciters), less the one of ``without_bus`` when given."""
+    """The GENROU records of a .dyr text (Sienna has no
+    model of Kundur's EXDC2 exciters), less the one of ``without_bus`` when given."""
     records = [r.strip() for r in text.split("/") if r.strip()]
     kept = []
     for record in records:
@@ -67,8 +68,9 @@ def workspace(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
 
 
 def _state(workspace: Path, dyr: str = "kundur_genrou.dyr") -> SiennaState:
-    state = SiennaState(str(workspace), "ext-test", None)
-    state.load_case(workspace / "kundur.raw", addfiles=[workspace / dyr])
+    case = OpenCase(workspace=workspace)
+    case.load_case(workspace / "kundur.raw", addfiles=[workspace / dyr])
+    state = as_it_stands(case, SiennaState(str(workspace), "ext-test", None))
     result = state.run_pflow()
     assert result.converged is True
     return state
@@ -78,9 +80,7 @@ def _tripped(workspace: Path) -> SiennaState:
     """A Kundur state with circuit 7-8-2 tripped at 0.1 s: the event that
     excites the fast dynamics of its parallel circuit 7-8-1."""
     state = _state(workspace)
-    entry = state.keys().entry_of("branch:7-8-2")
-    assert entry is not None
-    state.add_disturbance(ToggleSpec(model="Line", dev_idx=entry.idx, t=0.1))
+    state.go_through([{"kind": "branch_trip", "target": "branch:7-8-2", "t": 0.1}])
     return state
 
 

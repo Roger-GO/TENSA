@@ -215,7 +215,7 @@ def client(tmp_path_factory: pytest.TempPathFactory) -> Iterator[TestClient]:
 @pytest.fixture(scope="module")
 def session(client: TestClient) -> Iterator[str]:
     """One session for all the scenarios, so that each engine starts once."""
-    answer = client.post("/api/sessions", json={"engine": "andes"})
+    answer = client.post("/api/sessions")
     assert answer.status_code == 201, answer.text
     yield answer.json()["session_id"]
     client.delete(f"/api/sessions/{answer.json()['session_id']}")

@@ -17,7 +17,15 @@ from typing import Any
 
 import pytest
 
-pytestmark = [pytest.mark.sienna, pytest.mark.integration]
+from tensa.engines.registry import engine_unavailable_reason
+
+_REASON = engine_unavailable_reason("sienna")
+
+pytestmark = [
+    pytest.mark.sienna,
+    pytest.mark.integration,
+    pytest.mark.skipif(_REASON is not None, reason=f"Sienna is not available: {_REASON}"),
+]
 
 # The three-bus triangle as a PSS/E RAW case: buses 1 (reference), 2 and 3,
 # lines 1-2, 1-3 and 2-3, each r = 0 and x = 0.1 pu on a 100 MVA base, a load
@@ -68,7 +76,7 @@ def _kundur_raw() -> Path:
 
 @pytest.fixture(scope="module")
 def triangle(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Any, str]]:
-    """One app, one client and one Sienna session with the triangle loaded,
+    """One app, one client and one session with the triangle loaded,
     through a real worker, shared by the DC tests (Julia starts once). The
     plumbing is the one of test_sienna_network.py."""
     from fastapi.testclient import TestClient
@@ -79,9 +87,7 @@ def triangle(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Any, st
     (workspace / "triangle.raw").write_text(_THREE_BUS_RAW)
     app = make_app(workspace=workspace, bind_host="127.0.0.1", bind_port=8000)
     with TestClient(app, base_url="http://127.0.0.1:8000") as client:
-        created = client.post("/api/sessions", json={"engine": "sienna"})
-        if created.status_code == 409:
-            pytest.skip(f"Sienna is not available: {created.json()['detail']}")
+        created = client.post("/api/sessions")
         assert created.status_code == 201, created.text
         session = created.json()["session_id"]
         loaded = client.post(
@@ -92,7 +98,7 @@ def triangle(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Any, st
 
 
 def _pflow(client: Any, session_id: str, body: dict[str, Any]) -> Any:
-    return client.post(f"/api/sessions/{session_id}/pflow", json=body)
+    return client.post(f"/api/sessions/{session_id}/pflow", json={"engine": "sienna", **body})
 
 
 def _by_buses(line_flows: dict[str, Any]) -> dict[tuple[int, int], Any]:
@@ -164,9 +170,7 @@ def test_kundur_dc_vs_ac_active_flows(tmp_path: Path) -> None:
     shutil.copy(_kundur_raw(), tmp_path / "kundur.raw")
     app = make_app(workspace=tmp_path, bind_host="127.0.0.1", bind_port=8000)
     with TestClient(app, base_url="http://127.0.0.1:8000") as client:
-        created = client.post("/api/sessions", json={"engine": "sienna"})
-        if created.status_code == 409:
-            pytest.skip(f"Sienna is not available: {created.json()['detail']}")
+        created = client.post("/api/sessions")
         assert created.status_code == 201, created.text
         session = created.json()["session_id"]
         loaded = client.post(

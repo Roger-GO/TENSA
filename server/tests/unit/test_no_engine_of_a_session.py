@@ -1,0 +1,205 @@
+"""A session is TENSA's: nothing a person or a program reads gives it an engine.
+
+Section "A session is TENSA's" of ``design/multiengine/hub.md`` has the rules.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+import tensa
+from tensa.api.analysis_runs import run_on_engine
+from tensa.api.app import make_app
+from tensa.core.session import WorkerError
+from tensa.core.session.calculate import refuse_unfit
+from tensa.engines.case_doc import CaseDocument, DeviceRecord
+from tensa.engines.needs import needs_of, view_of
+from tests._bare_cases import whole_case, without_machine
+from tests._repo import REPO_ROOT
+
+pytestmark = pytest.mark.unit
+
+_OF_A_SESSION = re.compile(
+    r"\b(?:andes|sienna|pandapower|veragrid)[- ]sessions?\b"
+    r"|\bhome[- ](?:engine|session)s?\b"
+    r"|\bsession(?:'s|s') (?:own )?engine\b"
+    r"|\bengine of (?:the|a|its|this|that|your) session\b"
+    r"|\bsessions? of (?:the )?(?:andes|sienna|pandapower|veragrid|(?:an)?other engine)\b",
+    re.IGNORECASE,
+)
+
+
+def _found(text: str) -> list[str]:
+    # A sentence goes on over the end of a line, with the marks of a comment or a string there.
+    return [found.group() for found in _OF_A_SESSION.finditer(re.sub(r"[\s\"#`*]+", " ", text))]
+
+
+def test_the_search_finds_what_it_is_for() -> None:
+    for text in ("an ANDES session", "the ``sienna`` session", "a Sienna\n    # session", "the session's own engine",
+                 "the home engine", "the engine of the session", "a session of another engine"):  # fmt: skip
+        assert _found(text), text
+    assert not _found("the engine the session last ran, in a session with Sienna installed")
+
+
+def test_no_text_gives_a_session_an_engine() -> None:
+    source = Path(tensa.__file__).parent
+    pages = [REPO_ROOT / "llms.txt", REPO_ROOT / "AGENTS.md", REPO_ROOT / "README.md"]
+    read = [
+        *source.rglob("*.py"),
+        *source.rglob("*.jl"),
+        *(REPO_ROOT / "docs").rglob("*.md"),
+        *(REPO_ROOT / "examples").rglob("*.*"),
+        *(REPO_ROOT / "scripts").glob("*.py"),
+        *pages,
+    ]
+    assert len(read) > 200
+    said = {
+        str(path.relative_to(path.anchor)): found
+        for path in read
+        if path.suffix in (".py", ".jl", ".md", ".txt", ".sh")
+        and (found := _found(path.read_text(encoding="utf-8")))
+    }
+    assert said == {}
+
+
+def test_no_route_or_schema_gives_a_session_an_engine(tmp_path: Path) -> None:
+    schema = make_app(workspace=tmp_path, bind_host="127.0.0.1", bind_port=8000).openapi()
+    kept = schema["components"]["schemas"]
+    assert "engine" not in kept["SessionDescriptor"]["properties"]
+    assert "requestBody" not in schema["paths"]["/api/sessions"]["post"]
+
+    texts: list[str] = []
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            texts.extend(v for k, v in node.items() if k in ("description", "summary") and isinstance(v, str))
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(schema)
+    assert [text for text in texts if _found(text)] == []
+
+
+def test_a_route_that_calculates_takes_an_engine_and_names_the_one_that_ran(tmp_path: Path) -> None:
+    paths = make_app(workspace=tmp_path, bind_host="127.0.0.1", bind_port=8000).openapi()
+    kept = paths["components"]["schemas"]
+
+    def fields(schema: dict[str, Any]) -> set[str]:
+        names: set[str] = set(schema.get("properties", {}))
+        if "$ref" in schema:
+            names |= fields(kept[schema["$ref"].rsplit("/", 1)[1]])
+        for part in (*schema.get("anyOf", ()), *schema.get("allOf", ()), *schema.get("oneOf", ())):
+            names |= fields(part)
+        return names
+
+    root = next(p for p in paths["paths"] if p.endswith("/sessions/{session_id}/pflow")).removesuffix("/pflow")
+    asked = ["pflow", "eig", "eig/sweep", "cpf", "cpf/qv", "se/measurements/generate", "se", "tds", "tds/init",
+             "sweep", "dispatch", "uc", "sim"]  # fmt: skip
+    for route in asked:
+        post = paths["paths"][f"{root}/{route}"]["post"]
+        assert "engine" in fields(post["requestBody"]["content"]["application/json"]["schema"]), route
+        answers = [answer for status, answer in post["responses"].items() if status.startswith("2")]
+        assert any("engine" in fields(a["content"]["application/json"]["schema"]) for a in answers), route
+    for route in ("network-matrix", "ybus", "connectivity", "dae-variables", "tds/controllers", "fidelity",
+                  "report", "operating-point"):  # fmt: skip
+        got = paths["paths"][f"{root}/{route}"]["get"]
+        assert "engine" in {given["name"] for given in got["parameters"]}, route
+
+
+_OPENED = """
+import sys
+from pathlib import Path
+from tensa.core.open_case import OpenCase
+from tensa.core.disturbance import FaultSpec
+folder = Path(sys.argv[1])
+case = OpenCase(workspace=folder)
+case.load_case(folder / "case.m")
+case.edit_element("Bus", 2, {"vmax": 1.07})
+case.add_element("PQ", {"bus": 2, "p0": 0.1, "q0": 0.02})
+case.add_disturbance(FaultSpec(kind="fault", bus_idx=2, tf=1.0, tc=1.1, xf=0.01, rf=0.0))
+case.undo_last_edit()
+case.save_snapshot("one")
+case.restore_snapshot("one")
+case.create_blank(replace=True)
+print(sorted(name for name in ("andes", "juliacall", "pandapower", "VeraGridEngine") if name in sys.modules))
+"""
+
+
+def test_a_case_is_opened_changed_and_kept_with_no_engine_loaded(tmp_path: Path) -> None:
+    from tests.unit.test_files_of_a_named_engine import _CASE
+
+    (tmp_path / "case.m").write_text(_CASE, encoding="utf-8")
+    ran = subprocess.run(
+        [sys.executable, "-W", "ignore", "-c", _OPENED, str(tmp_path)],
+        capture_output=True, text=True, timeout=120, check=False,
+    )  # fmt: skip
+    assert ran.returncode == 0, ran.stderr
+    # ANDES reads a MATPOWER file, and nothing else is asked of it.
+    assert ran.stdout.strip() in ("[]", "['andes']")
+
+
+# ---- what an engine would refuse is refused before it is started ---------------------------
+
+
+def _with_a_plant(**values: float) -> dict[str, Any]:
+    """A case with a converter, its electrical control and a plant control on one unit."""
+    unit = "gen:2-1"
+    document = without_machine(whole_case(machines=True), unit)
+    more = [
+        DeviceRecord(key=f"{unit}/converter", kind="REGCA1", refs={"gen": unit, "bus": "bus:2"}, params={}),
+        DeviceRecord(key=f"{unit}/control", kind="REECB1", refs={"reg": f"{unit}/converter"}, params=values),
+        DeviceRecord(key=f"{unit}/plant", kind="REPCA1",
+                     refs={"ree": f"{unit}/control", "line": "branch:1-2-1"}, params={}),
+    ]  # fmt: skip
+    changed = document.model_copy(update={"devices": [*document.devices, *more]})
+    return changed.model_dump(mode="json", by_alias=True)
+
+
+def _said_by_the_needs(document: dict[str, Any], routine: str, engine: str) -> list[str]:
+    needs = needs_of(view_of(CaseDocument.model_validate(document)), routine, (engine,))
+    return [one.detail for one in needs.missing]
+
+
+class _NoEngineMayStart:
+    async def side_session(self, *_args: Any) -> Any:
+        raise AssertionError("the engine was started for a case it refuses")
+
+
+def test_values_an_engine_does_not_take_are_refused_before_it_starts() -> None:
+    document = _with_a_plant(PFFLAG=1, VFLAG=0, QFLAG=1)
+    said = _said_by_the_needs(document, "eig", "veragrid")
+    assert said and "REECB1" in " ".join(said)
+    request = SimpleNamespace(routine="eig", engine_options={}, options={})
+    outcome = asyncio.run(
+        run_on_engine(_NoEngineMayStart(), "one", "veragrid", request, {"document": document})  # type: ignore[arg-type]
+    )
+    assert not outcome.ran and outcome.problem is not None
+    assert outcome.problem["detail"] == " ".join(said)
+    assert outcome.problem["status"] == 422
+    with pytest.raises(WorkerError, match="REECB1"):
+        refuse_unfit("veragrid", "eig", document, leave_out=False)
+
+
+def test_what_an_engine_can_run_without_refuses_nothing() -> None:
+    document = whole_case(machines=True).model_dump(mode="json", by_alias=True)
+    refuse_unfit("veragrid", "eig", document, leave_out=False)
+    # Of the other engines, which take the values VeraGrid does not.
+    refuse_unfit("andes", "eig", _with_a_plant(PFFLAG=1, VFLAG=0, QFLAG=1), leave_out=False)
+    # A need that depends on what is asked is left to the engine that knows it.
+    bare = whole_case()
+    unlimited = [bus.model_copy(update={"v_min_pu": None, "v_max_pu": None}) for bus in bare.buses]
+    document = bare.model_copy(update={"buses": unlimited}).model_dump(mode="json", by_alias=True)
+    view = view_of(CaseDocument.model_validate(document))
+    assert [one for one in needs_of(view, "opf", ("veragrid",)).conditional if one.when]
+    refuse_unfit("veragrid", "opf", document, leave_out=False)

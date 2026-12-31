@@ -383,7 +383,7 @@ async def test_eig_unknown_session_returns_404(
     assert resp.status_code == 404, resp.text
 
 
-# ---- load_model on an ANDES session -----------------------------------------
+# ---- load_model in ANDES ----------------------------------------------------
 
 
 @pytest.mark.integration

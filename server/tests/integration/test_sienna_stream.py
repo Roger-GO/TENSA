@@ -1,6 +1,6 @@
 """A Sienna streamed run over the WebSocket, against the real Julia runtime.
 
-A 2 s Kundur run through ``start_tds`` on a Sienna session: the stream's
+A 2 s Kundur run through ``start_tds`` in Sienna: the stream's
 columns are the neutral names, its rows are the batch run's (the same times
 and the same values), and an abort part way ends the stream with
 ``converged`` false and is spent by that run.
@@ -37,7 +37,7 @@ pytestmark = [
 
 @pytest.fixture(scope="module")
 def live(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[TestClient, str]]:
-    """One app and one Sienna session with Kundur and its .dyr loaded and the
+    """One app and one session with Kundur and its .dyr loaded and the
     power flow solved, shared by the tests (Julia starts once). The test
     client opens a WebSocket on ``testserver`` whatever its base URL, so that
     host and its origin are let in, as the other WebSocket tests do."""
@@ -55,7 +55,7 @@ def live(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[TestClient,
         extra_allowed_origins=frozenset({"http://testserver", "http://localhost"}),
     )
     with TestClient(app) as client:
-        created = client.post("/api/sessions", json={"engine": "sienna"})
+        created = client.post("/api/sessions")
         assert created.status_code == 201, created.text
         sid = str(created.json()["session_id"])
         loaded = client.post(
@@ -63,11 +63,10 @@ def live(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[TestClient,
             json={
                 "primary_path": "kundur.raw",
                 "addfiles": ["kundur_full.dyr"],
-                "on_unsupported": "drop",
             },
         )
         assert loaded.status_code == 200, loaded.text
-        solved = client.post(f"/api/sessions/{sid}/pflow", json={})
+        solved = client.post(f"/api/sessions/{sid}/pflow", json={"engine": "sienna"})
         assert solved.status_code == 200 and solved.json()["converged"] is True, solved.text
         yield client, sid
 
@@ -93,13 +92,13 @@ def test_kundur_streams_the_batch_runs_rows_under_neutral_names(
     live: tuple[TestClient, str],
 ) -> None:
     client, sid = live
-    batch = client.post(f"/api/sessions/{sid}/tds", json={"tf": 2.0})
+    batch = client.post(f"/api/sessions/{sid}/tds", json={"engine": "sienna", "leave_out_unsupported": True, "tf": 2.0})
     assert batch.status_code == 200, batch.text
     traces = batch.json()["traces"]
 
     with websocket_session(client, f"/api/ws/{sid}") as ws:
         assert json.loads(ws.receive_text())["type"] == "ready"
-        ws.send_text(json.dumps({"type": "start_tds", "tf": 2.0}))
+        ws.send_text(json.dumps({"type": "start_tds", "engine": "sienna", "leave_out_unsupported": True, "tf": 2.0}))
         start, times, rows, done = _stream(ws)
 
     metadata = start["metadata"]
@@ -135,7 +134,7 @@ def test_kundur_stream_abort_part_way(live: tuple[TestClient, str]) -> None:
     client, sid = live
     with websocket_session(client, f"/api/ws/{sid}") as ws:
         assert json.loads(ws.receive_text())["type"] == "ready"
-        ws.send_text(json.dumps({"type": "start_tds", "tf": 3600.0}))
+        ws.send_text(json.dumps({"type": "start_tds", "engine": "sienna", "leave_out_unsupported": True, "tf": 3600.0}))
         start = json.loads(ws.receive_text())
         assert start["type"] == "stream_start"
         for _ in range(3):
@@ -151,6 +150,6 @@ def test_kundur_stream_abort_part_way(live: tuple[TestClient, str]) -> None:
     assert 0.0 < done["final_t"] < 3600.0
 
     # The abort was spent by the run it stopped: the next one completes.
-    after = client.post(f"/api/sessions/{sid}/tds", json={"tf": 0.1})
+    after = client.post(f"/api/sessions/{sid}/tds", json={"engine": "sienna", "leave_out_unsupported": True, "tf": 0.1})
     assert after.status_code == 200, after.text
     assert after.json()["converged"] is True

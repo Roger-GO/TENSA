@@ -936,14 +936,13 @@ def test_an_entry_says_what_its_file_holds_and_what_that_is_enough_for(
     from tensa.core.examples import add_example
     from tensa.core.wrapper import Wrapper
     from tensa.engines.analyses import needs_met, readiness, ready_with
-    from tensa.engines.andes.case_doc import build_case_document
 
     entry = next(e for e in load_catalog().examples if e.id == example_id)
     add_example(example_id, tmp_path)
     names = [str(tmp_path / file.name) for file in entry.files()]
     wrapper = Wrapper(workspace=str(tmp_path), session_id="t", owner_pid=None)
     wrapper.load_case(names[0], names[1:] or None)
-    document = build_case_document(wrapper)
+    document = wrapper.case_document()
     assert entry.holds == needs_met(document), "write this list as `holds` of the entry"
     assert ready_with(entry.holds) == [row.label for row in readiness(document) if row.ready]
 

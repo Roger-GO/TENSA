@@ -1,6 +1,6 @@
 """Unit tests for the Sienna warm-up: it runs at most once per worker, runs a
 small case through load, topology and power flow on a throwaway state, never
-fails the worker, and leaves an ANDES session untouched."""
+fails the worker, and is no part of warming ANDES."""
 
 from __future__ import annotations
 
@@ -74,7 +74,8 @@ def test_the_warm_up_line_goes_to_the_logger_the_capture_hands_on() -> None:
     assert NOTICE_LOGGER in CAPTURED_LOGGERS
     source = inspect.getsource(worker.worker_main)
     assert "The Sienna engine was started and warmed up in" in source
-    assert "logging.getLogger(NOTICE_LOGGER).info(" in source
+    assert "_notices.info(" in source
+    assert worker._notices.name == NOTICE_LOGGER  # noqa: SLF001
     assert 'logging.getLogger("tensa.worker").info(' not in source
 
 
@@ -143,7 +144,7 @@ def test_warm_up_releases_the_session(
     assert not Path(states[0]._workspace).exists()  # noqa: SLF001
 
 
-def test_andes_session_imports_no_julia() -> None:
+def test_warming_andes_imports_no_julia() -> None:
     """Creating an ANDES runtime and warming it up imports neither juliacall
     nor the Sienna bridge."""
     from tensa.core.worker import andes_runtime

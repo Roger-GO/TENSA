@@ -1,4 +1,4 @@
-"""A stand-in for ``JuliaBridge``, so that a test of a Sienna session needs no Julia.
+"""A stand-in for ``JuliaBridge``, so that a test of the Sienna engine needs no Julia.
 
 ``StandInBridge`` answers what the Julia modules answer of a case document: the names the
 elements get in the System, the System in TENSA's terms and what the build says. It works them
@@ -15,8 +15,11 @@ import math
 from pathlib import Path
 from typing import Any
 
+from tensa.core.open_case import OpenCase
+from tensa.core.session.side import case_given
 from tensa.engines.case_doc import validate_case_document
 from tensa.engines.sienna.dyr_models import lacking_devices
+from tensa.engines.sienna.runtime import _HANDLERS
 from tensa.engines.sienna.state import SiennaState
 
 SAMPLES = Path(__file__).parent / "unit" / "sienna_samples"
@@ -80,8 +83,17 @@ def with_cost(price: float = 10.0, **more: Any) -> dict[str, Any]:
     return {"op": {"p_min_mw": 0.0, "p_max_mw": 200.0, "cost": cost}}
 
 
+def as_it_stands(case: OpenCase, state: SiennaState) -> SiennaState:
+    """``state`` with an open case and what happens in it, as a run is given them."""
+    given = case.exchange()
+    op, args = case_given("sienna", given)
+    _HANDLERS[op](state, args)
+    _HANDLERS["go_through"](state, {"disturbances": given["acting"]})
+    return state
+
+
 def open_session(workspace: Path, document: dict[str, Any], bridge: Any) -> SiennaState:
-    """A session on ``document``, with ``bridge`` in the place of Julia."""
+    """The state of the engine with ``document``, and ``bridge`` in the place of Julia."""
     state = SiennaState(workspace=str(workspace), session_id="s1", owner_pid=None, bridge=bridge)
     state.load_document(validate_case_document(document))
     return state

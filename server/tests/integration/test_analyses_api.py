@@ -56,7 +56,7 @@ def client(tmp_path_factory: pytest.TempPathFactory) -> Iterator[TestClient]:
 def _session(
     client: TestClient, raw: str = "ieee14.raw", dyr: str | None = None
 ) -> Iterator[str]:
-    response = client.post("/api/sessions", json={"engine": "andes"})
+    response = client.post("/api/sessions")
     assert response.status_code == 201, response.text
     session_id = response.json()["session_id"]
     try:
@@ -113,7 +113,7 @@ def _angles(outcome: dict[str, Any]) -> dict[str, float]:
 def test_readiness_without_a_case_and_with_and_without_dynamics(
     client: TestClient,
 ) -> None:
-    created = client.post("/api/sessions", json={"engine": "andes"})
+    created = client.post("/api/sessions")
     assert created.status_code == 201, created.text
     bare = created.json()["session_id"]
     try:

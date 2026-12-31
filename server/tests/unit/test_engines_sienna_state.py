@@ -11,10 +11,8 @@ from typing import Any
 import numpy as np
 import pytest
 
-from tensa.core.disturbance import ToggleSpec
 from tensa.core.eig_result import ComplexNumber
 from tensa.core.errors import (
-    CaseLoadError,
     DisturbanceValidationError,
     EigComputationError,
     EigPrerequisiteError,
@@ -23,10 +21,10 @@ from tensa.core.errors import (
     PflowRequestError,
     SiennaError,
 )
+from tensa.core.open_case import OpenCase
 from tensa.engines.analyses import ENGINE_OPTIONS
 from tensa.engines.capabilities import engine_capabilities
 from tensa.engines.sienna import environment
-from tensa.engines.sienna.disturbances import run_json_entries
 from tensa.engines.sienna.runtime import _HANDLERS
 from tensa.engines.sienna.state import (
     AC_PFLOW_METHODS,
@@ -34,7 +32,7 @@ from tensa.engines.sienna.state import (
     SIENNA_EIG_NOTE,
     SiennaState,
 )
-from tests._sienna import StandInBridge, sample
+from tests._sienna import StandInBridge, as_it_stands, sample
 
 # The four oscillatory modes the P5-A spike measured for Kundur with its .dyr
 # and impedance loads, (frequency Hz, damping ratio).
@@ -149,6 +147,14 @@ def state(workspace: Path) -> SiennaState:
     return SiennaState(str(workspace), "a" * 32, 1234, bridge=FakeBridge())
 
 
+def _load(state: SiennaState, *files: Path) -> OpenCase:
+    """Give ``state`` the case of a file, with a dynamic file beside it or not."""
+    case = OpenCase(workspace=files[0].parent)
+    case.load_case(files[0], list(files[1:]) or None)
+    as_it_stands(case, state)
+    return case
+
+
 def _kundur(workspace: Path) -> Path:
     src = _andes_cases_dir() / "kundur" / "kundur.raw"
     dst = workspace / "kundur.raw"
@@ -156,50 +162,9 @@ def _kundur(workspace: Path) -> Path:
     return dst
 
 
-def test_load_raw(state: SiennaState, workspace: Path) -> None:
-    path = _kundur(workspace)
-    snap = state.load_case(path)
-    assert len(snap.buses) == 10
-    assert len(snap.lines) + len(snap.transformers) == 15
-    assert all(entry.key for entry in snap.buses)
-
-
-def test_an_edited_workbook_opens(state: SiennaState, workspace: Path) -> None:
-    """A workbook of ANDES holds the machines with their controls in one file."""
-    book = workspace / "case.xlsx"
-    book.write_bytes((_andes_cases_dir() / "kundur" / "kundur_full.xlsx").read_bytes())
-    snap = state.load_case(book, on_unsupported="drop")
-    assert len(snap.buses) == 10
-    assert snap.has_dynamics is True
-
-
-def test_a_file_that_cannot_be_read_leaves_the_case_open(
-    state: SiennaState, workspace: Path
-) -> None:
-    state.load_case(_kundur(workspace))
-    bad = workspace / "case.xlsx"
-    bad.write_bytes(b"PK")
-    with pytest.raises(CaseLoadError):
-        state.load_case(bad)
-    assert len(state.topology_snapshot().buses) == 10
-
-
-def test_a_dynamic_file_goes_with_a_raw_only(state: SiennaState, workspace: Path) -> None:
-    dyr = workspace / "kundur.dyr"
-    dyr.write_bytes(b"")
-    with pytest.raises(CaseLoadError):
-        state.load_case(dyr)
-
-
-def test_load_refuses_a_bad_on_unsupported(state: SiennaState, workspace: Path) -> None:
-    path = _kundur(workspace)
-    with pytest.raises(CaseLoadError, match="on_unsupported"):
-        state.load_case(path, on_unsupported="ignore")  # type: ignore[arg-type]
-
-
 def test_scratch_dir_is_inside_the_session_scratch(state: SiennaState, workspace: Path) -> None:
     path = _kundur(workspace)
-    state.load_case(path)
+    _load(state, path)
     bridge = state._bridge  # noqa: SLF001
     assert isinstance(bridge, FakeBridge)
     scratch = bridge.called("build_case")[0][0][2]
@@ -207,33 +172,6 @@ def test_scratch_dir_is_inside_the_session_scratch(state: SiennaState, workspace
     assert scratch.parent == workspace / ".sessions" / ("a" * 32)
     assert scratch.name == "sienna"
     assert scratch.is_dir()
-
-
-def test_unsupported_records_refused_and_no_case_held(
-    state: SiennaState, workspace: Path
-) -> None:
-    raw = _kundur(workspace)
-    dyr_src = _andes_cases_dir() / "kundur" / "kundur_full.dyr"
-    dyr = workspace / "kundur_full.dyr"
-    dyr.write_bytes(dyr_src.read_bytes())
-    with pytest.raises(CaseLoadError) as caught:
-        state.load_case(raw, addfiles=[dyr])
-    message = str(caught.value)
-    for bus in (1, 2, 3, 4):
-        assert f"EXDC2 at bus {bus}, id 1" in message
-    assert 'on_unsupported "drop"' in message
-    assert "ANDES" in message
-    with pytest.raises(NoCaseLoadedError):
-        state.topology_snapshot()
-
-
-def test_unsupported_records_dropped(state: SiennaState, workspace: Path) -> None:
-    raw = _kundur(workspace)
-    dyr_src = _andes_cases_dir() / "kundur" / "kundur_full.dyr"
-    dyr = workspace / "kundur_full.dyr"
-    dyr.write_bytes(dyr_src.read_bytes())
-    snap = state.load_case(raw, addfiles=[dyr], on_unsupported="drop")
-    assert snap.has_dynamics is True
 
 
 def test_messages_reach_tensa_notice(
@@ -244,34 +182,18 @@ def test_messages_reach_tensa_notice(
     dyr = workspace / "kundur_full.dyr"
     dyr.write_bytes(dyr_src.read_bytes())
     with caplog.at_level(logging.INFO, logger="tensa.notice"):
-        state.load_case(raw, addfiles=[dyr], on_unsupported="drop")
+        _load(state, raw, dyr)
     warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
     # One sentence for the four EXDC2 records that were left out.
     (exdc2,) = [r.getMessage() for r in warnings if "EXDC2" in r.getMessage()]
     assert all(f"gen:{bus}-1/exciter" in exdc2 for bus in (1, 2, 3, 4))
 
 
-def test_keys_kept_across_a_reload_of_the_same_content(
-    state: SiennaState, workspace: Path
-) -> None:
-    path = _kundur(workspace)
-    state.load_case(path)
-    book = state.keys()
-    before = {e.key for e in book.entries()}
-    state.reload_case()
-    assert state.keys() is book
-    after = {e.key for e in state.keys().entries()}
-    assert before == after
-    # Loading the same unchanged file again by load_case keeps it too.
-    state.load_case(path)
-    assert state.keys() is book
-
-
 def test_the_notes_of_the_power_flow_are_logged(
     state: SiennaState, workspace: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A note of the power flow is logged at its own level."""
-    state.load_case(_kundur(workspace))
+    _load(state, _kundur(workspace))
     notes = [{"level": "warning", "text": "bus 1 needs more"}, {"level": "info", "text": "shared"}]
     monkeypatch.setattr(
         state._bridge, "pflow", lambda session, **options: {**sample("kundur", "pflow"), "notes": notes}
@@ -285,32 +207,15 @@ def test_the_notes_of_the_power_flow_are_logged(
 
 def test_ratings_are_the_files(state: SiennaState, workspace: Path) -> None:
     """Kundur's file rates no branch, so no branch has a rating."""
-    snap = state.load_case(_kundur(workspace))
-    assert [e.params["rate_a"] for e in snap.lines + snap.transformers] == [0.0] * 15
-    assert [e.params["rate_a"] for e in state.topology_snapshot().lines] == [0.0] * len(snap.lines)
+    _load(state, _kundur(workspace))
     result = state.run_pflow()
     assert result.line_flows
     assert all(f.rate_a is None and f.loading_pct is None for f in result.line_flows.values())
-    point = state.operating_point()
-    assert all(f.rate_a is None for f in point.line_flows.values())
-
-
-def test_keys_renewed_when_the_file_changes(
-    state: SiennaState, workspace: Path
-) -> None:
-    path = _kundur(workspace)
-    state.load_case(path)
-    before_book = state.keys()
-    # Change the file on disk (append a comment) so the stamp differs.
-    with path.open("a", encoding="utf-8") as fh:
-        fh.write("\n@! changed\n")
-    state.reload_case()
-    assert state.keys() is not before_book
 
 
 def test_run_pflow_refusals(state: SiennaState, workspace: Path) -> None:
     path = _kundur(workspace)
-    state.load_case(path)
+    _load(state, path)
     with pytest.raises(PflowRequestError, match="flat_start"):
         state.run_pflow(flat_start=True)
     with pytest.raises(PflowRequestError, match="enforce_q_limits must be true or false"):
@@ -325,7 +230,7 @@ def test_run_pflow_refusals(state: SiennaState, workspace: Path) -> None:
 
 def test_run_pflow_validation(state: SiennaState, workspace: Path) -> None:
     path = _kundur(workspace)
-    state.load_case(path)
+    _load(state, path)
     with pytest.raises(PflowRequestError, match="tolerance"):
         state.run_pflow(tolerance=0)
     with pytest.raises(PflowRequestError, match="tolerance"):
@@ -353,7 +258,7 @@ def test_run_pflow_validation(state: SiennaState, workspace: Path) -> None:
 def test_run_pflow_hands_the_method_on(
     state: SiennaState, workspace: Path, asked: str | None, run: str, reported: str
 ) -> None:
-    state.load_case(_kundur(workspace))
+    _load(state, _kundur(workspace))
     result = state.run_pflow(method=asked, enforce_q_limits=True)
     name, _, keywords = state._bridge.calls[-1]  # type: ignore[union-attr]
     assert (name, keywords["method"], keywords["enforce_q_limits"]) == ("pflow", run, True)
@@ -373,7 +278,7 @@ def test_the_methods_offered_are_the_ones_the_engine_takes(
 
 def test_run_pflow_settings_on_the_result(state: SiennaState, workspace: Path) -> None:
     path = _kundur(workspace)
-    state.load_case(path)
+    _load(state, path)
     result = state.run_pflow()
     assert result.converged is True
     assert result.settings is not None
@@ -381,37 +286,6 @@ def test_run_pflow_settings_on_the_result(state: SiennaState, workspace: Path) -
     assert result.settings.enforce_q_limits is False
     assert result.settings.tolerance > 0
     assert result.settings.max_iterations >= 1
-
-
-def test_operating_point_before_and_after_a_power_flow(
-    state: SiennaState, workspace: Path
-) -> None:
-    path = _kundur(workspace)
-    state.load_case(path)
-    point = state.operating_point()
-    assert point.converged is False
-    assert len(point.bus_voltages) == 10
-    assert not point.line_flows
-    state.run_pflow()
-    point = state.operating_point()
-    assert point.converged is True
-    assert point.line_flows
-    # As the ANDES wrapper's operating_point: settings and summary stay None.
-    assert point.settings is None
-    assert point.summary is None
-
-
-def test_reload_passes_the_same_on_unsupported(
-    state: SiennaState, workspace: Path
-) -> None:
-    raw = _kundur(workspace)
-    dyr_src = _andes_cases_dir() / "kundur" / "kundur_full.dyr"
-    dyr = workspace / "kundur_full.dyr"
-    dyr.write_bytes(dyr_src.read_bytes())
-    state.load_case(raw, addfiles=[dyr], on_unsupported="drop")
-    # A reload with "refuse" would raise; "drop" was kept, so it loads.
-    snap = state.reload_case()
-    assert snap.has_dynamics is True
 
 
 def _kundur_dyr(workspace: Path) -> tuple[Path, Path]:
@@ -423,13 +297,13 @@ def _kundur_dyr(workspace: Path) -> tuple[Path, Path]:
 
 def _loaded_dyr(state: SiennaState, workspace: Path) -> None:
     raw, dyr = _kundur_dyr(workspace)
-    state.load_case(raw, addfiles=[dyr], on_unsupported="drop")
+    _load(state, raw, dyr)
     state.run_pflow()
 
 
 def test_run_eig_before_a_power_flow_is_refused(state: SiennaState, workspace: Path) -> None:
     raw, dyr = _kundur_dyr(workspace)
-    state.load_case(raw, addfiles=[dyr], on_unsupported="drop")
+    _load(state, raw, dyr)
     with pytest.raises(EigPrerequisiteError, match="Run the power flow first"):
         state.run_eig()
 
@@ -597,10 +471,10 @@ def test_a_new_load_and_a_new_power_flow_drop_the_analysis(
     state: SiennaState, workspace: Path
 ) -> None:
     raw, dyr = _kundur_dyr(workspace)
-    state.load_case(raw, addfiles=[dyr], on_unsupported="drop")
+    _load(state, raw, dyr)
     state.run_pflow()
     state.run_eig()
-    state.load_case(raw, addfiles=[dyr], on_unsupported="drop")
+    _load(state, raw, dyr)
     with pytest.raises(EigPrerequisiteError, match="run /eig first"):
         state.eig_participation(0)
     state.run_pflow()
@@ -621,211 +495,94 @@ def test_the_standing_note_is_logged(
     assert noted[0].getMessage() == SIENNA_EIG_NOTE
 
 
-def _idx(state: SiennaState, key: str) -> Any:
-    entry = state.keys().entry_of(key)
-    assert entry is not None
-    return entry.idx
-
-
-def test_an_islanding_branch_trip_is_refused_before_it_is_held(
-    state: SiennaState, workspace: Path
-) -> None:
-    """Kundur's generator step-up transformers are the only branches on buses
-    1, 2, 3 and 4. Tripping the transformer of bus 1 cuts bus
-    1 off, so the disturbance is refused and the pending list is unchanged."""
-    state.load_case(_kundur(workspace))
-    idx = _idx(state, "branch:1-5-1")
-    before = state.list_disturbances()
-    with pytest.raises(DisturbanceValidationError) as caught:
-        state.add_disturbance(ToggleSpec(model="Line", dev_idx=idx, t=1.0))
-    message = str(caught.value)
-    assert "branch:1-5-1" in message
-    assert "buses 1 lose their connection" in message
-    assert "before the run" in message
-    assert state.list_disturbances() == before
-
-
-def test_a_non_islanding_branch_trip_is_held(
-    state: SiennaState, workspace: Path
-) -> None:
-    """Kundur has three circuits between buses 7 and 8; tripping one leaves
-    two, so it is accepted. Tripping all three cuts off the far side (buses
-    8, 9, 10, 3 and 4), so
-    the third is refused and the first two stay held."""
-    state.load_case(_kundur(workspace))
-    first = ToggleSpec(model="Line", dev_idx=_idx(state, "branch:7-8-1"), t=1.0)
-    second = ToggleSpec(model="Line", dev_idx=_idx(state, "branch:7-8-2"), t=1.0)
-    third = ToggleSpec(model="Line", dev_idx=_idx(state, "branch:7-8-3"), t=1.0)
-    state.add_disturbance(first)
-    state.add_disturbance(second)
-    assert state.list_disturbances() == [first, second]
-    with pytest.raises(DisturbanceValidationError) as caught:
-        state.add_disturbance(third)
-    message = str(caught.value)
-    assert "branch:7-8-3" in message
-    # The area cut off, by hand: with 7-8 open the
-    # only way to 8, 9, 10, 3 and 4 is through 7, so all five are cut off.
-    # The smallest new component is [3, 4, 8, 9, 10], sorted.
-    assert "buses 3, 4, 8, 9, 10 lose their connection" in message
-    assert state.list_disturbances() == [first, second]
-
-
-def _held(state: SiennaState, *disturbances: dict[str, Any]) -> list[dict[str, Any]]:
-    """What a run would be told of ``disturbances``, given to the worker op."""
-    handler = _HANDLERS["add_disturbance"]
-    state.clear_disturbances()
-    for item in disturbances:
-        handler(state, {"neutral": item})
-    state._system()  # noqa: SLF001
-    return run_json_entries(
-        state._pending_disturbances,  # noqa: SLF001
-        state._names,  # noqa: SLF001
-        state._switched(state._pending_disturbances),  # noqa: SLF001
-        state._topology_json,  # noqa: SLF001
-    )
-
-
-def test_the_worker_op_takes_a_disturbance_of_a_study(state: SiennaState, workspace: Path) -> None:
-    state.load_case(_kundur(workspace))
-    key = next(e.key for e in state.keys().entries() if e.bucket == "load")
-    step = {"kind": "load_step", "target": key, "t": 1.0, "p_mw": 900.0, "q_mvar": 100.0}
-    (told,) = _held(state, step)
-    assert told == {
-        "kind": "load_step",
-        "bus": int(key.removeprefix("load:").split("-")[0]),
-        "id": key.split("-")[1],
-        "name": "load" + key.removeprefix("load:").replace("-", ""),
-        "t": 1.0,
-        "p_mw": 900.0,
-        "q_mvar": 100.0,
-    }
-    # It has no spec of the disturbance route, so that listing leaves it out;
-    # clearing forgets it with the others.
-    assert state.list_disturbances() == []
-    assert len(state._pending_disturbances) == 1  # noqa: SLF001
-    state.clear_disturbances()
-    assert state._pending_disturbances == []  # noqa: SLF001
-
-
-def test_circuits_that_come_back_in_time_do_not_island(state: SiennaState, workspace: Path) -> None:
-    """The three circuits between buses 7 and 8 of Kundur one after the other,
-    each closed before the next opens, whatever order they are given in; all
-    three out at once is refused when the run is made."""
-    state.load_case(_kundur(workspace))
-
-    def at(kind: str, circuit: int, t: float) -> dict[str, Any]:
-        return {"kind": kind, "target": f"branch:7-8-{circuit}", "t": t}
-
-    trips = [at("branch_trip", 3, 3.0), at("branch_trip", 1, 1.0), at("branch_trip", 2, 2.0)]
-    told = _held(state, *trips, at("branch_close", 1, 1.5))
-    assert [(e["kind"], e["ckt"]) for e in told] == [
-        ("branch_trip", "3"),
-        ("branch_trip", "1"),
-        ("branch_trip", "2"),
-        ("branch_close", "1"),
-    ]
-    with pytest.raises(DisturbanceValidationError, match="tripping branch:7-8-3 islands"):
-        _held(state, *trips)
-
-
-def test_the_second_toggle_of_a_line_brings_it_back(state: SiennaState, workspace: Path) -> None:
-    state.load_case(_kundur(workspace))
-    idx = state.keys().entry_of("branch:7-8-1")
-    assert idx is not None
-    for t in (1.0, 2.0):
-        state.add_disturbance(ToggleSpec(model="Line", dev_idx=idx.idx, t=t))
-    assert state._switched(state._pending_disturbances) == ["trip", "close"]  # noqa: SLF001
-
-
-def test_no_case_raises(state: SiennaState) -> None:
-    with pytest.raises(NoCaseLoadedError):
-        state.topology_snapshot()
-    with pytest.raises(NoCaseLoadedError):
-        state.reload_case()
-    with pytest.raises(NoCaseLoadedError):
-        state.run_pflow()
-    with pytest.raises(NoCaseLoadedError):
-        state.operating_point()
-    with pytest.raises(NoCaseLoadedError):
-        state.keys()
-    with pytest.raises(NoCaseLoadedError):
-        state.run_eig()
-    with pytest.raises(NoCaseLoadedError):
-        state.eig_participation(0)
-    with pytest.raises(NoCaseLoadedError):
-        state.list_disturbances()
-    with pytest.raises(NoCaseLoadedError):
-        state.run_tds(tf=1.0)
-    with pytest.raises(NoCaseLoadedError):
-        state.init_tds()
-
-
-def test_a_refused_load_drops_the_case_held_before(state: SiennaState, workspace: Path) -> None:
-    raw = _kundur(workspace)
-    state.load_case(raw)
-    state.run_pflow()
-    dyr = workspace / "kundur_full.dyr"
-    dyr.write_bytes((_andes_cases_dir() / "kundur" / "kundur_full.dyr").read_bytes())
-    with pytest.raises(CaseLoadError, match="EXDC2"):
-        state.load_case(raw, addfiles=[dyr])
-    for read in (state.topology_snapshot, state.operating_point, state.keys, state.reload_case):
-        with pytest.raises(NoCaseLoadedError):
-            read()
-    assert state._session is None  # noqa: SLF001
-    # A load after the refusal works.
-    assert len(state.load_case(raw).buses) == 10
-
-
-def test_a_path_outside_the_workspace_never_reaches_the_bridge(
-    state: SiennaState, workspace: Path, tmp_path: Path
-) -> None:
-    outside = tmp_path / "outside.raw"
-    outside.write_bytes((_andes_cases_dir() / "kundur" / "kundur.raw").read_bytes())
-    with pytest.raises(CaseLoadError, match="not a file in the workspace") as caught:
-        state.load_case(outside)
-    assert str(tmp_path) not in str(caught.value)
-    inside = _kundur(workspace)
-    dyr = tmp_path / "outside.dyr"
-    dyr.write_text("", encoding="utf-8")
-    with pytest.raises(CaseLoadError, match="not a file in the workspace"):
-        state.load_case(inside, addfiles=[dyr])
-    # A path that climbs out of the workspace is refused the same way.
-    with pytest.raises(CaseLoadError, match="not a file in the workspace"):
-        state.load_case(workspace / ".." / "outside.raw")
-    with pytest.raises(CaseLoadError, match="not a file in the workspace"):
-        state.load_case(workspace / "missing.raw")
-    bridge = state._bridge  # noqa: SLF001
-    assert isinstance(bridge, FakeBridge)
-    assert bridge.calls == []
-
-
-def test_a_state_without_a_workspace_reads_no_file(tmp_path: Path) -> None:
-    bridge = FakeBridge()
-    state = SiennaState(None, "a" * 32, 1234, bridge=bridge)
-    case = tmp_path / "kundur.raw"
-    case.write_bytes((_andes_cases_dir() / "kundur" / "kundur.raw").read_bytes())
-    with pytest.raises(CaseLoadError, match="workspace"):
-        state.load_case(case)
-    assert bridge.calls == []
-
-
 def test_the_scratch_folder_carries_the_owner_marker(state: SiennaState, workspace: Path) -> None:
     from tensa.core.session_dirs import read_owner_marker
 
-    state.load_case(_kundur(workspace))
+    _load(state, _kundur(workspace))
     marker = read_owner_marker(workspace / ".sessions" / ("a" * 32))
     assert marker is not None
     assert marker.pid == 1234
 
 
-def test_an_islanding_trip_on_a_matpower_case_is_refused(state: SiennaState, workspace: Path) -> None:
-    """On IEEE 14 bus 8 is fed by branch 7-8 alone."""
-    case = workspace / "case14.m"
-    case.write_bytes((_andes_cases_dir() / "matpower" / "case14.m").read_bytes())
-    state.load_case(case)
-    idx = _idx(state, "branch:7-8-1")
-    with pytest.raises(DisturbanceValidationError) as caught:
-        state.add_disturbance(ToggleSpec(model="Line", dev_idx=idx, t=1.0))
-    message = str(caught.value)
-    assert message.startswith("tripping branch:7-8-1 islands the network: buses 8 lose")
-    assert state.list_disturbances() == []
+def test_the_models_of_the_case_the_system_lacks_are_listed(
+    state: SiennaState, workspace: Path
+) -> None:
+    """The four exciters of Kundur, for whoever runs the case to refuse or to leave out."""
+    _load(state, *_kundur_dyr(workspace))
+    assert [(row["model"], row["bus"], row["id"]) for row in state.left_out] == [
+        ("EXDC2", str(bus), "1") for bus in (1, 2, 3, 4)
+    ]
+    # The next case has nothing of it.
+    _load(state, _kundur(workspace))
+    assert (state.left_out, state.dynamics_notes) == ([], [])
+
+
+def _told(state: SiennaState, *disturbances: dict[str, Any]) -> list[dict[str, Any]]:
+    """What Julia would be told of ``disturbances`` in a run of 10 s."""
+    _HANDLERS["go_through"](state, {"disturbances": list(disturbances)})
+    state._system()  # noqa: SLF001
+    return state._disturbances_until(10.0)  # noqa: SLF001
+
+
+def test_a_run_goes_through_what_it_was_told(state: SiennaState, workspace: Path) -> None:
+    _load(state, _kundur(workspace))
+    key = next(e.key for e in state.keys().entries() if e.bucket == "load")
+    step = {"kind": "load_step", "target": key, "t": 1.0, "p_mw": 900.0, "q_mvar": 100.0}
+    bus, ident = key.removeprefix("load:").split("-")
+    assert _told(state, step) == [
+        {
+            "kind": "load_step", "bus": int(bus), "id": ident, "name": f"load{bus}{ident}",
+            "t": 1.0, "p_mw": 900.0, "q_mvar": 100.0,
+        }
+    ]  # fmt: skip
+    # The next list takes the place of this one, and a new case has none.
+    assert _told(state) == []
+    _told(state, step)
+    _load(state, _kundur(workspace))
+    assert state._disturbances_until(10.0) == []  # noqa: SLF001
+
+
+def test_a_change_at_the_start_of_a_run_is_refused_and_takes_nothing_away(
+    state: SiennaState, workspace: Path
+) -> None:
+    _load(state, _kundur(workspace))
+    trip = {"kind": "branch_trip", "target": "branch:7-8-1", "t": 1.0}
+    held = _told(state, trip)
+    with pytest.raises(DisturbanceValidationError, match="branch:7-8-2 is at the start of the run"):
+        _told(state, {**trip, "target": "branch:7-8-2", "t": 0.0})
+    assert state._disturbances_until(10.0) == held  # noqa: SLF001
+
+
+def test_trips_that_split_the_network_are_refused_when_the_run_is_made(
+    state: SiennaState, workspace: Path
+) -> None:
+    """The step-up transformer of bus 1 is the only branch on it. Between buses 7 and 8 there are
+    three circuits: out one after the other and each closed before the next opens they leave a way
+    round, whatever order they are given in, and all three out at once cut off five buses."""
+    _load(state, _kundur(workspace))
+
+    def at(kind: str, circuit: int, t: float) -> dict[str, Any]:
+        return {"kind": kind, "target": f"branch:7-8-{circuit}", "t": t}
+
+    with pytest.raises(DisturbanceValidationError, match="branch:1-5-1 .*buses 1 lose their connection"):
+        _told(state, {"kind": "branch_trip", "target": "branch:1-5-1", "t": 1.0})
+    trips = [at("branch_trip", 3, 3.0), at("branch_trip", 1, 1.0), at("branch_trip", 2, 2.0)]
+    told = _told(state, *trips, at("branch_close", 1, 1.5))
+    assert [(e["kind"], e["ckt"]) for e in told] == [
+        ("branch_trip", "3"), ("branch_trip", "1"), ("branch_trip", "2"), ("branch_close", "1"),
+    ]  # fmt: skip
+    # With 7-8 open the only way to 8, 9, 10, 3 and 4 is through 7.
+    with pytest.raises(
+        DisturbanceValidationError,
+        match="tripping branch:7-8-3 islands .*buses 3, 4, 8, 9, 10 lose their connection.*before the run",
+    ):
+        _told(state, *trips)
+
+
+def test_with_no_case_nothing_runs(state: SiennaState) -> None:
+    for asked in (
+        state.run_pflow, state.keys, state.case_document, state.run_eig, state.init_tds,
+        lambda: state.eig_participation(0), lambda: state.run_tds(tf=1.0),
+    ):  # fmt: skip
+        with pytest.raises(NoCaseLoadedError):
+            asked()

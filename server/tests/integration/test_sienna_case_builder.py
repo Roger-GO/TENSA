@@ -18,15 +18,13 @@ from typing import Any
 
 import pytest
 
-from tensa.core.disturbance import FaultSpec, ToggleSpec
 from tensa.core.errors import (
     CaseLoadError,
     CaseSaveError,
-    ElementNotFoundError,
     ElementValidationError,
     SiennaError,
-    UnsupportedModelsError,
 )
+from tensa.core.open_case import OpenCase
 from tensa.engines.case_doc import (
     CaseDocument,
     DeviceRecord,
@@ -48,6 +46,7 @@ from tensa.engines.sienna.read import read_sienna_file
 from tensa.engines.sienna.runtime import _handle_load_document
 from tensa.engines.sienna.state import SiennaState
 from tests._exchange import andes_case
+from tests._sienna import as_it_stands
 from tests._sienna_documents import awkward_document, case_with_files
 from tests._whole import whole_system
 
@@ -109,19 +108,26 @@ def session(bridge: JuliaBridge, tmp_path: Path) -> Callable[[], SiennaState]:
     return lambda: SiennaState(str(tmp_path), "builder", os.getpid(), bridge)
 
 
+def _opened(document: CaseDocument, folder: Path) -> OpenCase:
+    case = OpenCase(workspace=folder)
+    case.load_document(document)
+    return case
+
+
 def _from_files(state: SiennaState, document: CaseDocument, folder: Path, *, costs: bool = False) -> SiennaState:
     """``state`` with the case read from the files TENSA writes of ``document``."""
+    case = OpenCase(workspace=folder)
     if costs:
         write_matpower_document(document, folder / "exchange.m")
-        state.load_case(folder / "exchange.m")
-        return state
+        case.load_case(folder / "exchange.m")
+        return as_it_stands(case, state)
     raw = folder / "exchange.raw"
     write_raw_document(document, raw)
     text = write_records(document).text
     dyr = folder / "exchange.dyr"
     dyr.write_text(text, encoding="utf-8")
-    state.load_case(raw, [dyr] if text.strip() else None, "drop")
-    return state
+    case.load_case(raw, [dyr] if text.strip() else None)
+    return as_it_stands(case, state)
 
 
 def _as_a_file_can_say_it(document: CaseDocument) -> CaseDocument:
@@ -203,7 +209,7 @@ def test_the_system_solves_as_the_one_read_from_the_files(
         # PowerSystems reads no .dyr file where a unit on a bus with machines has none.
         document.generators = [unit for unit in document.generators if unit.key != "gen:20-2"]
     built = session()
-    built.load_document(document, "drop")
+    built.load_document(document)
     assert built.keys().problems == []
     read = _from_files(session(), _as_a_file_can_say_it(document), tmp_path)
     _same_solution(built, read)
@@ -300,14 +306,13 @@ def test_the_awkward_case_solves_as_its_equations_say(document_of: Any, session:
 def test_every_key_is_the_document_s(name: str, document_of: Any, session: Any) -> None:
     document = document_of(name)
     built = session()
-    topology = built.load_document(document, "drop")
+    built.load_document(document)
     own = {
         record.key
         for field in ("buses", "lines", "transformers", "generators", "loads", "shunts", "devices")
         for record in getattr(document, field)
     }
     assert {entry.key for entry in built.keys().entries()} <= own
-    assert {bus.key for bus in topology.buses} == {bus.key for bus in document.buses}
     held = {entry.key for entry in built.keys().entries()}
     for field in ("buses", "lines", "transformers", "generators", "loads", "shunts"):
         assert {record.key for record in getattr(document, field)} <= held, field
@@ -381,22 +386,24 @@ def test_a_file_without_what_tensa_kept_is_the_same_network(
     bare = tmp_path / "bare.json"
     bare.write_text(json.dumps(data), encoding="utf-8")
     first, second = session(), session()
-    first.load_document(document, "drop")
-    second.load_document(read_sienna_file(bare), "drop")
+    first.load_document(document)
+    second.load_document(read_sienna_file(bare))
     _same_solution(first, second)
     assert _farthest(_modes(first), _modes(second)) < 1e-4
 
 
-def test_edits_are_edits_of_the_document(document_of: Any, session: Any, tmp_path: Path) -> None:
+def test_what_was_edited_is_what_runs(document_of: Any, session: Any, tmp_path: Path) -> None:
     document = document_of("awkward")
-    state = session()
-    state.load_document(document)
+    case = _opened(document, tmp_path)
+    idx = {entry.key: (entry.kind, entry.idx) for entry in case.topology_snapshot().loads}
+    lines = {entry.key: (entry.kind, entry.idx) for entry in case.topology_snapshot().lines}
+    state = as_it_stands(case, session())
     before = state.run_pflow().bus_voltages[50]
-    state.edit_element("load:50-1", "p_mw", 20.0)
-    state.edit_element("branch:10-30-2", "in_service", False)
-    state.add_element("shunt", {"bus": 50, "g_mw": 0.0, "b_mvar": 4.0})
-    state.delete_element("load:50-B")
-    held = state.case_document()
+    case.edit_element(*idx["load:50-1"], {"p0": 0.2})
+    case.edit_element(*lines["branch:10-30-2"], {"u": 0})
+    case.add_element("Shunt", {"bus": 50, "g": 0.0, "b": 0.04})
+    case.delete_element(*idx["load:50-B"])
+    held = as_it_stands(case, state).case_document()
     assert next(load.p_mw for load in held.loads if load.key == "load:50-1") == 20.0
     assert [shunt.b_mvar for shunt in held.shunts if shunt.bus == 50] == [4.0]
     assert "load:50-B" not in {load.key for load in held.loads}
@@ -406,12 +413,8 @@ def test_edits_are_edits_of_the_document(document_of: Any, session: Any, tmp_pat
     afresh.load_document(held)
     _same_solution(state, afresh, 1e-9)
     for _ in range(4):
-        state.undo_last_edit()
-    assert state.run_pflow().bus_voltages[50] == pytest.approx(before, abs=1e-9)
-    state.redo_edit()
-    assert next(load.p_mw for load in state.case_document().loads if load.key == "load:50-1") == 20.0
-    with pytest.raises(ElementNotFoundError):
-        state.edit_element("load:99-1", "p_mw", 1.0)
+        case.undo_last_edit()
+    assert as_it_stands(case, state).run_pflow().bus_voltages[50] == pytest.approx(before, abs=1e-9)
 
 
 def test_a_unit_holds_the_voltage_it_is_given(
@@ -429,9 +432,11 @@ def test_a_unit_holds_the_voltage_it_is_given(
     powers = {key: result.generator_outputs[idx].q for idx, key in result.keys["generator"].items()}
     assert powers["gen:20-9"] == pytest.approx(1.5) and powers["gen:50-9"] == pytest.approx(1.5)
     assert result.bus_voltages[20] == pytest.approx(1.02)
-    state.edit_element("gen:50-9", "v_set_pu", 1.005)
+    held = document.model_copy(deep=True)
+    next(unit for unit in held.generators if unit.key == "gen:50-9").v_set_pu = 1.005
+    state.load_document(held)
     assert state.run_pflow().bus_voltages[50] == pytest.approx(1.005)
-    state.undo_last_edit()
+    state.load_document(document)
     assert state.run_pflow().bus_voltages[50] == pytest.approx(result.bus_voltages[50], abs=1e-9)
 
     path = tmp_path / "beside.json"
@@ -448,7 +453,7 @@ def test_a_study_copy_leaves_the_session_alone(document_of: Any, session: Any) -
     state = session()
     state.load_document(document_of("awkward"))
     copy = state.study_copy()
-    copy.edit_element("load:40-1", "in_service", False)
+    copy.set_in_system([("load:40-1", "in_service", False)])
     assert copy.run_pflow().bus_voltages[40] != pytest.approx(state.run_pflow().bus_voltages[40], abs=1e-4)
     assert [entry.key for entry in copy.keys().entries()] == [entry.key for entry in state.keys().entries()]
 
@@ -456,15 +461,17 @@ def test_a_study_copy_leaves_the_session_alone(document_of: Any, session: Any) -
 def test_a_run_with_a_fault_and_a_trip_is_that_of_the_files(document_of: Any, session: Any, tmp_path: Path) -> None:
     document = document_of("kundur")
     built = session()
-    built.load_document(document, "drop")
+    built.load_document(document)
     read = _from_files(session(), document, tmp_path)
     answers = []
     for state in (built, read):
-        line = state.keys().entry_of("branch:7-8-1")
-        assert line is not None
         assert state.run_pflow(tolerance=1e-10).converged
-        state.add_disturbance(FaultSpec(bus_idx=8, tf=0.1, tc=0.15, xf=0.05, rf=0.0))
-        state.add_disturbance(ToggleSpec(model="Line", dev_idx=line.idx, t=0.15))
+        state.go_through(
+            [
+                {"kind": "bus_fault", "bus": "bus:8", "t_on": 0.1, "t_off": 0.15, "r_pu": 0.0, "x_pu": 0.05},
+                {"kind": "branch_trip", "target": "branch:7-8-1", "t": 0.15},
+            ]
+        )
         answers.append(state.run_tds(tf=1.0, h=0.01))
     assert all(answer["converged"] for answer in answers)
     one, two = ({v["name"]: v["values"][-1] for v in answer["traces"]["variables"]} for answer in answers)
@@ -472,17 +479,15 @@ def test_a_run_with_a_fault_and_a_trip_is_that_of_the_files(document_of: Any, se
     assert max(abs(one[name] - two[name]) for name in one) < 1e-5
 
 
-def test_models_sienna_has_not_are_refused_or_left_out(document_of: Any, session: Any) -> None:
+def test_models_sienna_has_not_are_left_out_and_named(document_of: Any, session: Any) -> None:
     state = session()
-    with pytest.raises(UnsupportedModelsError) as refused:
-        state.load_document(document_of("kundur"))
-    assert {row["model"] for row in refused.value.models} == {"EXDC2"}
-    state.load_document(document_of("kundur"), "drop")
+    state.load_document(document_of("kundur"))
+    assert {row["model"] for row in state.left_out} == {"EXDC2"} and len(state.left_out) == 4
     keys = {entry.key for entry in state.keys().entries()}
     assert "gen:1-1/machine" in keys and "gen:3-1/exciter" not in keys
 
 
-def test_the_models_refused_before_julia_starts_are_those_the_builder_refuses(
+def test_the_models_refused_before_julia_starts_are_those_the_builder_leaves_out(
     document_of: Any, session: Any
 ) -> None:
     """Every kind of the language Sienna has no equations for, each as a device of one case."""
@@ -495,10 +500,10 @@ def test_the_models_refused_before_julia_starts_are_those_the_builder_refuses(
         )
         for kind in others
     ]
-    with pytest.raises(UnsupportedModelsError) as refused:
-        session().load_document(document)
+    state = session()
+    state.load_document(document)
     ours = [row["model"] for row in lacking_devices(document)]
-    assert sorted(row["model"] for row in refused.value.models) == sorted(ours)
+    assert sorted(row["model"] for row in state.left_out) == sorted(ours)
     assert "ESST3A" in ours and "IEEET1" in ours
     assert not {*SWITCHED_SHUNTS, "BusFreq"} & set(ours)
 
@@ -513,13 +518,11 @@ def test_what_no_system_can_be_made_of_is_refused(document_of: Any, session: Any
     document.lines[0].x_pu = None
     with pytest.raises(SiennaError, match="branch:10-30-1"):
         state.load_document(document)
-    with pytest.raises(CaseLoadError, match="on_unsupported"):
-        state.load_document(document_of("awkward"), "maybe")
 
 
 def test_a_dispatch_names_the_units_without_a_cost(document_of: Any, session: Any) -> None:
     state = session()
-    state.load_document(document_of("ieee14"), "drop")
+    state.load_document(document_of("ieee14"))
     with pytest.raises(ElementValidationError, match="gen:1-1"):
         state.run_dispatch("copper_plate")
 
@@ -544,8 +547,8 @@ def test_the_handler_takes_the_document_as_data(document_of: Any, session: Any) 
     state = session()
     data = document_of("wscc9").model_dump(mode="json", by_alias=True)
     answer = _HANDLERS["load_document"](state, {"document": data})
-    assert len(answer["buses"]) == 9
-    assert _HANDLERS["case_document"](state, {}) == data
+    assert set(answer) == {"notes", "dynamics_notes", "left_out"}
+    assert state.case_document().model_dump(mode="json", by_alias=True) == data
     with pytest.raises(CaseLoadError):
         _HANDLERS["load_document"](state, {"document": {**data, "buses": "none"}})
 
@@ -562,10 +565,10 @@ def test_a_load_says_what_differs_of_the_network_and_of_the_dynamics(
         "params": {"g": 0.0, "b": 0.25, "gs": [0.0], "bs": [0.1], "ns": [2], "vref": 1.0, "dv": 0.05},
     }  # fmt: skip
     data = document.model_dump(mode="json", by_alias=True)
-    plain = _handle_load_document(session(), {"document": data, "on_unsupported": "drop"})
+    plain = _handle_load_document(session(), {"document": data})
     data["devices"] += [exciter, shunt]
     state = session()
-    answer = _handle_load_document(state, {"document": data, "on_unsupported": "drop"})
+    answer = _handle_load_document(state, {"document": data})
     more = [note for note in answer["notes"] if note not in plain["notes"]]
     assert len(more) == 1
     assert "shuntsw:1" in more[0] and "fixed" in more[0] and "voltages can differ" in more[0]
@@ -573,7 +576,7 @@ def test_a_load_says_what_differs_of_the_network_and_of_the_dynamics(
     assert len(dynamic) == 1 and "ESST3A" in dynamic[0]
     # The next load says its own only.
     data = document.model_dump(mode="json", by_alias=True)
-    again = _handle_load_document(state, {"document": data, "on_unsupported": "drop"})
+    again = _handle_load_document(state, {"document": data})
     assert again["notes"] == plain["notes"]
     assert again["dynamics_notes"] == plain["dynamics_notes"]
 

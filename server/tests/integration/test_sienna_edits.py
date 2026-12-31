@@ -16,12 +16,20 @@ from typing import Any
 
 import pytest
 
-pytestmark = [pytest.mark.sienna, pytest.mark.integration]
+from tensa.engines.registry import engine_unavailable_reason
+
+_REASON = engine_unavailable_reason("sienna")
+
+pytestmark = [
+    pytest.mark.sienna,
+    pytest.mark.integration,
+    pytest.mark.skipif(_REASON is not None, reason=f"Sienna is not available: {_REASON}"),
+]
 
 
 @pytest.fixture(scope="module")
 def client_and_session(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Any, str]]:
-    """One app, one client and one Sienna session with Kundur loaded, through
+    """One app, one client and one session with Kundur loaded, through
     a real worker, shared by the edit tests (Julia starts once)."""
     from fastapi.testclient import TestClient
 
@@ -36,9 +44,7 @@ def client_and_session(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tup
         (workspace / name).write_bytes((cases / "kundur" / name).read_bytes())
     app = make_app(workspace=workspace, bind_host="127.0.0.1", bind_port=8000)
     with TestClient(app, base_url="http://127.0.0.1:8000") as client:
-        created = client.post("/api/sessions", json={"engine": "sienna"})
-        if created.status_code == 409:
-            pytest.skip(f"Sienna is not available: {created.json()['detail']}")
+        created = client.post("/api/sessions")
         assert created.status_code == 201, created.text
         session = created.json()["session_id"]
         loaded = client.post(
@@ -49,8 +55,15 @@ def client_and_session(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tup
         yield client, session
 
 
+def _load72(client: Any, session: str) -> str:
+    """The path of Kundur's load:7-2, which has an id of its own in the case."""
+    loads = client.get(f"/api/sessions/{session}/topology").json()["loads"]
+    idx = next(entry["idx"] for entry in loads if entry["key"] == "load:7-2")
+    return f"/api/sessions/{session}/elements/PQ/{idx}"
+
+
 def _pflow(client: Any, session: str) -> dict[str, Any]:
-    response = client.post(f"/api/sessions/{session}/pflow", json={})
+    response = client.post(f"/api/sessions/{session}/pflow", json={"engine": "sienna"})
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -86,14 +99,14 @@ def test_raise_load_raises_slack_output(client_and_session: tuple[Any, str]) -> 
     client, session = client_and_session
     before = _pflow(client, session)
     load_before = _load_p(before)
-    # Kundur's load:7-2 (bus 7, id 2, named load72) is 1159 MW; raise it by 100 MW.
+    # Kundur's load:7-2 (bus 7, id 2) is 1159 MW; raise it by 100 MW.
     assert load_before == pytest.approx(1159.0)
     edited = client.put(
-        f"/api/sessions/{session}/elements/PQ/load72",
+        _load72(client, session),
         json={"params": {"p0": (load_before + 100.0) / 100.0}},
     )
     assert edited.status_code == 200, edited.text
-    assert edited.json()["idx"] == "load72"
+    assert edited.json()["key"] == "load:7-2"
     after = _pflow(client, session)
     assert _load_p(after) == pytest.approx(load_before + 100.0, abs=1e-6)
     d_slack = _slack_p(after) - _slack_p(before)
@@ -140,7 +153,7 @@ def test_undo_and_redo_give_back_the_slack_outputs(client_and_session: tuple[Any
     slack_before = _slack_p(before)
     load_before = _load_p(before)
     edited = client.put(
-        f"/api/sessions/{session}/elements/PQ/load72",
+        _load72(client, session),
         json={"params": {"p0": (load_before + 50.0) / 100.0}},
     )
     assert edited.status_code == 200, edited.text
@@ -155,29 +168,21 @@ def test_undo_and_redo_give_back_the_slack_outputs(client_and_session: tuple[Any
     client.post(f"/api/sessions/{session}/undo-last-edit")
 
 
-def test_reload_keeps_the_edits(client_and_session: tuple[Any, str]) -> None:
+def test_reload_gives_the_file_back(client_and_session: tuple[Any, str]) -> None:
     client, session = client_and_session
     load_before = _load_p(_pflow(client, session))
     edited = client.put(
-        f"/api/sessions/{session}/elements/PQ/load72",
+        _load72(client, session),
         json={"params": {"p0": (load_before + 25.0) / 100.0}},
     )
     assert edited.status_code == 200, edited.text
     reloaded = client.post(f"/api/sessions/{session}/reload")
     assert reloaded.status_code == 200, reloaded.text
-    assert _load_p(_pflow(client, session)) == pytest.approx(load_before + 25.0, abs=1e-6)
-    client.post(f"/api/sessions/{session}/undo-last-edit")
+    assert _load_p(_pflow(client, session)) == pytest.approx(load_before, abs=1e-6)
 
 
-def test_an_edit_of_a_field_the_engine_does_not_take_is_422(
-    client_and_session: tuple[Any, str],
-) -> None:
+def test_an_edit_with_a_name_the_kind_has_not_is_422(client_and_session: tuple[Any, str]) -> None:
     client, session = client_and_session
-    response = client.put(
-        f"/api/sessions/{session}/elements/PQ/load72",
-        json={"params": {"Vn": 20.0}},
-    )
+    response = client.put(_load72(client, session), json={"params": {"p_zero": 20.0}})
     assert response.status_code == 422, response.text
-    detail = response.json()["detail"]
-    assert "Vn" in detail
-    assert "p0" in detail or "p_mw" in detail
+    assert "p_zero" in response.json()["detail"]

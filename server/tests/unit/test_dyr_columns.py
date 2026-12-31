@@ -129,11 +129,11 @@ def test_load_case_puts_the_file_values_back(
 
 
 def test_a_system_built_again_holds_the_file_values(case: tuple[Path, Path]) -> None:
-    """Undo, redo and delete build the System from the file again."""
+    """After a run, and for a sweep beside it."""
     raw, dyr = case
     wrapper = Wrapper(workspace=raw.parent, session_id="sess-dyr")
     wrapper.load_case(raw, addfiles=[dyr])
-    ss = wrapper._build_system([])
+    ss = wrapper._build_system(wrapper.held)
     for model, values in _FILE_VALUES.items():
         assert _held(ss, model) == pytest.approx(values), model
 

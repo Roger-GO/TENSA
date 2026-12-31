@@ -47,7 +47,7 @@ def client(workspace: Path) -> Iterator[TestClient]:
 
 @pytest.fixture(scope="module")
 def session(client: TestClient) -> Iterator[str]:
-    created = client.post("/api/sessions", json={"engine": "andes"})
+    created = client.post("/api/sessions")
     assert created.status_code == 201, created.text
     path = f"/api/sessions/{created.json()['session_id']}"
     yield path

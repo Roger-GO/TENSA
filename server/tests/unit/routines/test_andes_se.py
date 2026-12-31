@@ -12,7 +12,6 @@ import pytest
 
 from tensa.core.errors import ElementValidationError
 from tensa.core.wrapper import Wrapper
-from tensa.engines.andes.case_doc import build_case_document
 from tensa.engines.case_doc import validate_case_document
 from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.routines import run_routine
@@ -28,7 +27,7 @@ def _state(folder: Path, document: dict[str, Any]) -> Wrapper:
 
 
 def _document(state: Wrapper) -> dict[str, Any]:
-    return build_case_document(state).model_dump(mode="json", by_alias=True)
+    return state.case_document().model_dump(mode="json", by_alias=True)
 
 
 def _run(state: Wrapper, **options: Any) -> dict[str, Any]:

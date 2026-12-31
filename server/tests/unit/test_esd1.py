@@ -15,7 +15,6 @@ import andes
 import pytest
 from andes.core.param import ExtParam, NumParam
 
-from tensa.core.edit_log import reference_params
 from tensa.core.errors import ElementValidationError
 from tensa.core.esd1 import (
     CHECKED_PARAMS,
@@ -32,6 +31,7 @@ from tensa.core.wrapper import (
     _CONTROLLER_MODEL_NAMES,
     _PARAMS_BY_MODEL,
 )
+from tensa.engines.andes.references import reference_params
 
 pytestmark = pytest.mark.unit
 

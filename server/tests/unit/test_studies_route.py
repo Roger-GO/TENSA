@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -9,39 +10,47 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tensa.api.app import make_app
-from tensa.core.session import WorkerError
+from tensa.core.session import Calculated, SessionManager, WorkerError
 
 
-class _StubManager:
+class _StubManager(SessionManager):
     """A stand-in ``SessionManager`` that records its calls and answers from a
-    script: ``answers[op]`` is the payload every invoke of that op returns, or
+    script: ``answers[op]`` is the payload every run of that op returns, or
     the exception it raises."""
 
     def __init__(self) -> None:
-        self.calls: list[tuple[str, Any]] = []
+        super().__init__()
+        self.calls: list[tuple[Any, ...]] = []
         self.answers: dict[str, Any] = {}
-        self._next = 0
 
-    async def create_session(self, engine: str = "andes") -> str:
-        self._next += 1
-        sid = f"stub-{engine}-{self._next}"
-        self.calls.append(("create_session", engine))
+    async def create_session(self) -> str:
+        sid = f"stub-{sum(call[0] == 'create_session' for call in self.calls) + 1}"
+        self.calls.append(("create_session", sid))
         return sid
 
-    async def invoke(
-        self, session_id: str, op: str, args: dict[str, Any] | None = None, **kw: Any
-    ) -> Any:
-        self.calls.append(("invoke", session_id, op, args))
+    def _answer(self, op: str) -> Any:
         answer = self.answers.get(op, {})
         if isinstance(answer, BaseException):
             raise answer
         return answer
 
-    async def invoke_streaming(
+    async def invoke(
+        self, session_id: str, op: str, args: Mapping[str, Any] | None = None, **kw: Any
+    ) -> Any:
+        self.calls.append(("invoke", session_id, op, args))
+        return self._answer(op)
+
+    async def calculate(
+        self, session_id: str, op: str, args: Mapping[str, Any] | None = None, **kw: Any
+    ) -> Calculated:
+        self.calls.append(("invoke", session_id, op, args, kw["engine"]))
+        return Calculated(engine=kw["engine"], payload=self._answer(op))
+
+    async def calculate_streaming(
         self,
         session_id: str,
         op: str,
-        args: dict[str, Any] | None = None,
+        args: Mapping[str, Any] | None = None,
         *,
         on_metadata: Any = None,
         on_frame: Any = None,
@@ -52,10 +61,8 @@ class _StubManager:
         the final payload carries no traces."""
         from tensa.core.stream import encode_batch
 
-        self.calls.append(("invoke", session_id, op, args))
-        answer = self.answers.get(op, {})
-        if isinstance(answer, BaseException):
-            raise answer
+        self.calls.append(("invoke", session_id, op, args, kw["engine"]))
+        answer = self._answer(op)
         traces = answer.get("traces") or {"t": [], "variables": []}
         names = [v["name"] for v in traces["variables"]]
         if on_metadata is not None:
@@ -77,8 +84,14 @@ class _StubManager:
             if call[0] == "invoke" and call[2] == op
         ]
 
-    def closed(self, sid: str) -> bool:
-        return ("close_session", sid) in self.calls
+    def engines(self, op: str) -> list[str]:
+        """The engines ``op`` was asked of, in order."""
+        return [call[4] for call in self.calls if call[0] == "invoke" and call[2] == op]
+
+    def closed(self) -> bool:
+        """Whether one session was made, and it was closed."""
+        made = [call[1] for call in self.calls if call[0] == "create_session"]
+        return len(made) == 1 and [c[1] for c in self.calls if c[0] == "close_session"] == made
 
 
 def _pflow_payload() -> dict[str, Any]:
@@ -158,10 +171,7 @@ def stub() -> _StubManager:
 
 
 @pytest.fixture()
-def client(stub: _StubManager, tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
-    monkeypatch.setattr(
-        "tensa.api.routes.studies.SessionManager", _StubManager
-    )
+def client(stub: _StubManager, tmp_path: Any) -> Any:
     app = make_app(
         workspace=tmp_path,
         static_override=None,
@@ -212,21 +222,15 @@ def test_pflow_on_both_engines(client: TestClient, stub: _StubManager) -> None:
     assert comparison["engine"] == "sienna"
     keys = {row["key"] for row in comparison["power_flow"]["rows"]}
     assert "bus:1" in keys and "bus:2" in keys
-    assert ("create_session", "andes") in stub.calls
-    assert ("create_session", "sienna") in stub.calls
-    load_cases = stub.invoked("load_case")
-    assert len(load_cases) == 2
-    for _sid, args in load_cases:
-        # The worker is given the canonical paths, as POST /sessions/{id}/case
-        # gives them.
-        assert Path(args["path"]).name == "kundur.raw"
-        assert [Path(a).name for a in args["addfiles"]] == ["kundur.dyr"]
-        assert Path(args["path"]).is_absolute()
-    assert len(stub.invoked("run_pflow")) == 2
-    # create_session records the engine, so find the sids in order of creation.
-    created = [f"stub-{engine}-{i + 1}" for i, engine in enumerate(("andes", "sienna"))]
-    for sid in created:
-        assert stub.closed(sid)
+    # One session has the case, which is opened once, and each engine runs it.
+    ((_sid, args),) = stub.invoked("load_case")
+    # The worker is given the canonical paths, as POST /sessions/{id}/case
+    # gives them.
+    assert Path(args["path"]).name == "kundur.raw"
+    assert [Path(a).name for a in args["addfiles"]] == ["kundur.dyr"]
+    assert Path(args["path"]).is_absolute()
+    assert stub.engines("run_pflow") == ["andes", "sienna"]
+    assert stub.closed()
 
 
 def test_refusal_beside_result(client: TestClient, stub: _StubManager) -> None:
@@ -244,7 +248,7 @@ def test_refusal_beside_result(client: TestClient, stub: _StubManager) -> None:
     assert "sienna" in andes["problem"]["recovery"]["engines"]
     assert sienna["ran"] is True
     assert sienna["raw"] == {"kind": "ptdf", "values": []}
-    assert ("create_session", "andes") not in stub.calls
+    assert stub.engines("network_matrix") == ["sienna"]
     assert data["comparisons"] == []
 
 
@@ -267,7 +271,7 @@ def test_dispatch_refused_by_andes(client: TestClient, stub: _StubManager) -> No
     assert andes["problem"]["category"] == "engine_unsupported"
     assert sienna["ran"] is True
     assert sienna["raw"] == {"objective_per_h": 1.0}
-    assert ("create_session", "andes") not in stub.calls
+    assert stub.engines("run_dispatch") == ["sienna"]
 
 
 def test_sessions_closed_on_failure(client: TestClient, stub: _StubManager) -> None:
@@ -276,20 +280,30 @@ def test_sessions_closed_on_failure(client: TestClient, stub: _StubManager) -> N
     )
     response = client.post("/api/studies", json=_body({"tensa_study": 1, "routine": "pflow"}))
     assert response.status_code == 409, response.text
-    # The run_pflow of the first engine fails, so no second session is made;
-    # every session that was made is closed, whatever happened.
-    created = [call[1] for call in stub.calls if call[0] == "create_session"]
-    assert created == ["andes"]
-    assert stub.closed("stub-andes-1")
+    # The power flow of the first engine fails, so the second runs none, and the session is
+    # closed whatever happened.
+    assert stub.engines("run_pflow") == ["andes"]
+    assert stub.closed()
 
 
 def test_unknown_engine_422(client: TestClient) -> None:
     response = client.post(
         "/api/studies",
-        json=_body({"tensa_study": 1, "routine": "pflow"}, engines=["andes", "pandapower"]),
+        json=_body({"tensa_study": 1, "routine": "pflow"}, engines=["andes", "tomorrow"]),
     )
     assert response.status_code == 422
-    assert "home engines only" in response.text
+    assert "tomorrow" in response.text
+
+
+def test_an_engine_that_solves_and_edits_nothing_takes_part(
+    client: TestClient, stub: _StubManager
+) -> None:
+    stub.answers["run_pflow"] = _pflow_payload()
+    study = _body({"tensa_study": 1, "routine": "pflow"}, engines=["andes", "pandapower"])
+    response = client.post("/api/studies", json=study)
+    assert response.status_code == 200, response.text
+    assert [outcome["ran"] for outcome in response.json()["outcomes"]] == [True, True]
+    assert stub.engines("run_pflow") == ["andes", "pandapower"]
 
 
 def test_duplicate_engine_422(client: TestClient) -> None:
@@ -333,16 +347,8 @@ def test_tds_disturbance_mapping(client: TestClient, stub: _StubManager) -> None
     disturbances = stub.invoked("add_disturbance")
     assert len(disturbances) == 1
     _sid, args = disturbances[0]
-    # What POST /sessions/{id}/disturbances sends the worker: the spec under
-    # "spec", with the bus's idx from the session's keys.
-    assert args["spec"] == {
-        "kind": "fault",
-        "bus_idx": 8,
-        "tf": 1.0,
-        "tc": 1.1,
-        "xf": 0.0001,
-        "rf": 0.0,
-    }
+    # The disturbance goes to the case as the study has it, once for every engine.
+    assert args["neutral"] == study["disturbances"][0]
     runs = stub.invoked("run_tds")
     assert len(runs) == 1
     _sid, run_args = runs[0]
@@ -350,24 +356,28 @@ def test_tds_disturbance_mapping(client: TestClient, stub: _StubManager) -> None
     assert run_args["tf"] == 2.0
     # ANDES runs as a stream: its batch run records only named variables.
     assert run_args["stream"] is True
-    # The disturbance before the power flow (ANDES takes it only before setup),
-    # the power flow before the run (a Sienna session refuses a run without one).
+    # What happens to the case is said before it is solved, and it is solved before the run.
     ops = [call[2] for call in stub.calls if call[0] == "invoke"]
-    assert ops.index("add_disturbance") < ops.index("run_pflow") < ops.index("run_tds")
+    assert ops.index("add_disturbance") < ops.index("run_tds")
 
 
-def test_unknown_disturbance_target_422(client: TestClient, stub: _StubManager) -> None:
-    stub.answers["list_keys"] = _keys_payload()
-    stub.answers["run_tds"] = _tds_payload("andes")
+def test_a_disturbance_the_case_refuses_is_422_and_nothing_runs(
+    client: TestClient, stub: _StubManager
+) -> None:
+    stub.answers["add_disturbance"] = WorkerError(
+        category="DisturbanceValidationError", detail="branch:1-2-9 is not an element of the case"
+    )
     study = {
         "tensa_study": 1,
         "routine": "tds",
         "options": {"t_end": 2.0},
         "disturbances": [{"kind": "branch_trip", "target": "branch:1-2-9", "t": 1.0}],
     }
-    response = client.post("/api/studies", json=_body(study, engines=["andes"]))
+    response = client.post("/api/studies", json=_body(study))
     assert response.status_code == 422
     assert "is not an element of the case" in response.text
+    assert stub.invoked("run_tds") == []
+    assert stub.closed()
 
 
 def test_unknown_pflow_option_422(client: TestClient, stub: _StubManager) -> None:
@@ -407,4 +417,4 @@ def test_nonconverged_pflow_422(client: TestClient, stub: _StubManager) -> None:
     )
     assert response.status_code == 422
     assert "did not converge" in response.text
-    assert stub.closed("stub-andes-1")
+    assert stub.closed()

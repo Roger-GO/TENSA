@@ -19,7 +19,6 @@ from typing import Any
 import pytest
 from andes.core.param import ExtParam, NumParam
 
-from tensa.core.edit_log import EditOp
 from tensa.core.errors import (
     EigComputationError,
     EigPrerequisiteError,
@@ -28,6 +27,9 @@ from tensa.core.errors import (
 from tensa.core.pflow_options import PflowSettings
 from tensa.core.wrapper import Wrapper
 from tensa.core.wrapper.eig import _SWEEP_MAX_POINTS
+from tensa.engines.case_doc import validate_case_document
+from tensa.engines.language.held import HeldCase, open_case
+from tests._sienna import document_of
 
 
 class _Routine(SimpleNamespace):
@@ -111,25 +113,36 @@ class _Built:
         return True
 
 
+def _case() -> HeldCase:
+    """Two buses with a machine on each, which go by ``1`` and ``2``."""
+    machines = [
+        {"key": f"gen:{bus}-1/machine", "kind": "GENROU", "params": {"M": m}}
+        for bus, m in ((1, 10.0), (2, 12.0))
+    ]
+    document = document_of("ref pv", [(1, 2)], [(1, {}), (2, {})], devices=machines)
+    handles = {f"gen:{bus}-1/machine": ("GENROU", str(bus)) for bus in (1, 2)}
+    return open_case(validate_case_document(document), handles)
+
+
+def _of_machines(held: HeldCase) -> list[float]:
+    return [float(device.params["M"]) for device in held.document.devices]
+
+
 def _sweeping(
     session: _Session, *, built: list[_Built] | None = None, **kwargs: Any
 ) -> tuple[Wrapper, list[_Built], list[Any]]:
     """A wrapper on ``session`` whose ``_build_system`` hands out ``_Built``
-    Systems, recording each and the edit log it was asked for."""
+    Systems, recording each and the case it was asked for."""
     wrapper = Wrapper(workspace=None, session_id="eig-sweep", owner_pid=0)
+    wrapper._base = wrapper._held = _case()  # noqa: SLF001
     wrapper._ss = session  # type: ignore[assignment]  # noqa: SLF001
-    keys = {("GENROU", idx): f"gen:{idx}-1/machine" for idx in session.GENROU.idx.v}
-    wrapper._held = SimpleNamespace(  # type: ignore[assignment]  # noqa: SLF001
-        keys=keys, handles={key: element for element, key in keys.items()}
-    )
     made: list[_Built] = [] if built is None else built
     asked: list[Any] = []
 
-    def build(ops: Any) -> _Built:
-        asked.append(list(ops))
+    def build(held: HeldCase) -> _Built:
+        asked.append(held)
         system = _Built(made, **kwargs)
-        for op in ops:
-            system.GENROU.M.v[int(op.idx) - 1] = op.params["M"]
+        system.GENROU.M.v = _of_machines(held)
         return system
 
     wrapper._build_system = build  # type: ignore[method-assign,assignment]  # noqa: SLF001
@@ -237,16 +250,16 @@ def test_a_case_whose_power_flow_does_not_converge_is_refused(
 def test_each_value_is_written_before_setup_on_a_system_of_its_own() -> None:
     session = _Session()
     wrapper, made, asked = _sweeping(session)
-    edit = EditOp(model="GENROU", idx="1", params={"M": 11.0})
-    wrapper._edit_log = [edit]  # noqa: SLF001
+    wrapper.edit_element("GENROU", "1", {"M": 11.0})
+    wrapper._ss = session  # type: ignore[assignment]  # noqa: SLF001 - and its System made again
+    before = wrapper.held
 
     result = wrapper.run_eig_sweep("GENROU", "2", "M", [4.0, 6.0])
 
-    # One System per value, each built from the session's edits and the value as one more.
+    # One System per value, each built of the case as it stands with that value in it.
     assert len(made) == 2
-    assert asked == [
-        [edit, EditOp(model="GENROU", idx="2", params={"M": value})] for value in (4.0, 6.0)
-    ]
+    assert [_of_machines(held) for held in asked] == [[11.0, 4.0], [11.0, 6.0]]
+    assert wrapper.held is before
     # The value was in place at setup, on the device named and on no other.
     assert [b.m_at_setup for b in made] == [4.0, 6.0]
     assert [b.GENROU.M.v[0] for b in made] == [11.0, 11.0]
@@ -284,11 +297,11 @@ def test_a_point_that_fails_names_its_value_and_leaves_the_session_as_it_was() -
     calls = {"n": 0}
     real_build = wrapper._build_system  # noqa: SLF001
 
-    def build(ops: Any) -> Any:
+    def build(held: Any) -> Any:
         calls["n"] += 1
         if calls["n"] == 2:
             raise RuntimeError("singular Jacobian at /home/someone/case.raw")
-        return real_build(ops)
+        return real_build(held)
 
     wrapper._build_system = build  # type: ignore[method-assign]  # noqa: SLF001
     with pytest.raises(EigComputationError) as caught:
@@ -315,8 +328,8 @@ def test_points_with_different_numbers_of_eigenvalues_are_refused() -> None:
 
     real_build = wrapper._build_system  # noqa: SLF001
 
-    def build(ops: Any) -> Any:
-        system = real_build(ops)
+    def build(held: Any) -> Any:
+        system = real_build(held)
         system.mu = next(sizes)
         return system
 

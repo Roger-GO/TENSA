@@ -21,7 +21,6 @@ from tensa.core.andes_models import group_of
 from tensa.core.errors import AndesAppError, ElementValidationError
 from tensa.core.wrapper import Wrapper
 from tensa.engines.andes.build import build_system
-from tensa.engines.andes.case_doc import build_case_document
 from tensa.engines.language.psse import split_records, write_records
 from tensa.engines.registry import ENGINE_NAMES, engine_unavailable_reason
 from tests._build_models import BASE, base_system
@@ -183,7 +182,7 @@ def _available() -> list[str]:
 @contextmanager
 def _built(client: TestClient, more: list[tuple[str, dict[str, Any]]]) -> Iterator[str]:
     """A session with the small system and ``more``, built over HTTP."""
-    session_id = client.post("/api/sessions", json={"engine": "andes"}).json()["session_id"]
+    session_id = client.post("/api/sessions").json()["session_id"]
     try:
         assert client.post(f"/api/sessions/{session_id}/blank").status_code in (200, 201)
         for model, params in (*BASE, *more):
@@ -254,7 +253,7 @@ def test_a_machine_out_of_service_is_no_machine_of_any_engine(wrapper: Wrapper) 
     _machine(wrapper, "M2", "G2", 2, u=0)
     for bus in (1, 2):
         wrapper.add_element("IEEET1", {"idx": f"E{bus}", "name": f"E{bus}", "syn": f"M{bus}"})
-    document = build_case_document(wrapper)
+    document = wrapper.case_document()
     assert {record.model for record in document.dynamics} == {"GENROU", "IEEET1"}
     assert {record.unit for record in document.dynamics} == {"gen:1-1"}
     assert any(
@@ -280,7 +279,7 @@ def test_a_device_the_other_engines_have_no_record_of_is_named(wrapper: Wrapper)
     wrapper.add_element("Motor3", {"idx": "MO", "name": "MO", "bus": 3, "Vn": 110, "Sn": 20})
     wrapper.edit_element("Line", "L12", {"b1": 0.01, "b2": 0.01})
     wrapper.edit_element("Line", "L23", {"g1": 0.01})
-    document = build_case_document(wrapper)
+    document = wrapper.case_document()
     notes = " ".join(document.notes)
     assert "ShuntSw" in notes and "shunt:3-1" in notes and "Motor3 (1)" in notes
     # The case holds all of them, and what a line has at one end more than at the other.
@@ -292,7 +291,7 @@ def test_a_device_the_other_engines_have_no_record_of_is_named(wrapper: Wrapper)
     # Once a power flow has switched blocks in, the document has those too.
     assert wrapper.run_pflow().converged
     beff = float(wrapper._require_loaded().ShuntSw.beff.v[0])  # noqa: SLF001
-    assert build_case_document(wrapper).shunts[0].b_mvar == pytest.approx(100 * beff)
+    assert wrapper.case_document().shunts[0].b_mvar == pytest.approx(100 * beff)
 
 
 # ----- what is refused -----

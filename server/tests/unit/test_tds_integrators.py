@@ -319,5 +319,5 @@ def test_the_result_s_integrator_is_optional_and_null_by_default() -> None:
     schema = TdsBatchResult.model_json_schema()
     assert "integrator" not in schema.get("required", [])
     assert schema["properties"]["integrator"]["default"] is None
-    result = TdsBatchResult(run_id="r", converged=True, final_t=1.0, callpert_count=3)
+    result = TdsBatchResult(engine="andes", run_id="r", converged=True, final_t=1.0, callpert_count=3)
     assert result.integrator is None
