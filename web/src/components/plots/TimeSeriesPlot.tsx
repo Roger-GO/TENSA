@@ -9,6 +9,7 @@ import {
   chartKeyOf,
   chartTitle,
   findClosestFrameIdx,
+  seriesLabel,
 } from '@/store/plot';
 import type { DeltaCursors, ParsedSeries, VarGroup } from '@/store/plot';
 import type { RunRecord } from '@/store/runs';
@@ -377,7 +378,7 @@ function buildGroupChart(
         : scaleColumn(col.subarray(0, len), factor),
     );
     series.push({
-      label: name,
+      label: seriesLabel(parsed),
       scale,
       stroke: colorFor(name, theme),
       width: 1.5,
@@ -482,7 +483,7 @@ function buildMultiRunGroupChart(
       // Series label encodes the run's label + var name so the legend
       // distinguishes the same var across runs.
       const seriesProps: uPlot.Series = {
-        label: `${runLabel(run)} · ${name}`,
+        label: `${runLabel(run)} · ${seriesLabel(parsed)}`,
         scale,
         stroke,
         width: 1.5,

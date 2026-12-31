@@ -12,7 +12,7 @@ import { cn } from '@/lib/cn';
  * the variable groups. Any state or algebraic variable the loaded models define
  * can be picked by the name ANDES gives it (``omega GENROU 1``, ``vf GENROU 2``,
  * ``v EXST1 1``); each becomes a column of the run, and the run's plot lists it
- * under "ANDES variables".
+ * under "Model variables".
  *
  * The list comes from the substrate (``GET /sessions/{id}/dae-variables``), which
  * reads the models' own definitions: it needs no run, and asking does not close
@@ -77,7 +77,7 @@ export function DaeVariablePicker({ className }: { className?: string }) {
         Any state or algebraic variable of the models, named as ANDES names it (for example{' '}
         <code className="font-mono">omega GENROU 1</code> or{' '}
         <code className="font-mono">vf GENROU 2</code>), recorded beside the groups above. Fixed at
-        run-start; the plot lists them under ANDES variables.
+        run-start; the plot lists them under Model variables.
       </p>
 
       {picked.length > 0 ? (

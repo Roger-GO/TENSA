@@ -2,6 +2,8 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { List, type RowComponentProps } from 'react-window';
 import { cn } from '@/lib/cn';
 import { useEigParticipation } from '@/api/queries';
+import { engineLabel } from '@/lib/engines';
+import { isShared } from '@/lib/sharedAnswers';
 import { useAnalyzeStore } from '@/store/analyze';
 import { useLayoutStore } from '@/store/layout';
 import { useHotkeys } from '@/lib/useHotkeys';
@@ -176,7 +178,10 @@ export function EIGParticipationTable({ className, rows }: EIGParticipationTable
 
   // ``rows`` prop overrides the query path entirely (used in tests);
   // when not supplied, fetch via the analyze store's selected mode.
-  const query = useEigParticipation(rows === undefined ? selectedModeId : null);
+  const eigResult = useAnalyzeStore((s) => s.eigResult);
+  // The server keeps what the modes are made of for a run of one engine alone.
+  const apart = eigResult !== null && isShared(eigResult);
+  const query = useEigParticipation(rows === undefined && !apart ? selectedModeId : null);
 
   const [sort, setSort] = useState<SortState>(DEFAULT_SORT);
   const [filter, setFilter] = useState('');
@@ -251,6 +256,21 @@ export function EIGParticipationTable({ className, rows }: EIGParticipationTable
         )}
       >
         Loading participation factors…
+      </div>
+    );
+  }
+
+  if (rows === undefined && apart) {
+    return (
+      <div
+        data-testid="eig-participation-table"
+        className={cn(
+          'border-border bg-muted/20 text-muted-foreground',
+          'flex h-full min-h-[120px] items-center justify-center rounded border p-3 text-xs',
+          className,
+        )}
+      >
+        {`This result came with those of other engines, and what its modes are made of was not kept. Run the eigenvalues in ${engineLabel(eigResult.engine)} alone to read the participation factors.`}
       </div>
     );
   }

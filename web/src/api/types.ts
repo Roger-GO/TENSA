@@ -122,6 +122,7 @@ export type FfrController = components['schemas']['FfrController'];
 export type TdsControllerCatalogue = components['schemas']['TdsControllerCatalogue'];
 export type TdsControllerTarget = components['schemas']['TdsControllerTarget'];
 /** What one controller did, from a batch result or a stream's `done` frame. */
+export type TdsBatchResult = components['schemas']['TdsBatchResult'];
 export type TdsControllerResult = components['schemas']['TdsControllerResult'];
 export type MetricsSeries = components['schemas']['MetricsSeries'];
 export type ResponseMetricsRequest = components['schemas']['ResponseMetricsRequest'];

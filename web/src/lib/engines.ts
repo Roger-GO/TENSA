@@ -27,6 +27,11 @@ export function engineLabel(name: string): string {
   }
 }
 
+/** ``label`` with the engine a result is from: "TDS #3 (ANDES)". */
+export function withEngine(label: string, engine: string | undefined): string {
+  return engine === undefined ? label : `${label} (${engineLabel(engine)})`;
+}
+
 /** The load models a dynamic run can apply, in the order the server lists them. */
 export type TdsLoadModel = 'impedance' | 'power' | 'as-case';
 

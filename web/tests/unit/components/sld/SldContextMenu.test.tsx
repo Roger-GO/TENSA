@@ -34,8 +34,8 @@ import { useSessionStore } from '@/store/session';
 const TOPOLOGY: TopologySummary = {
   state: 'pre-setup',
   buses: [
-    { idx: 1, name: 'BUS1', kind: 'Bus', params: {} },
-    { idx: 2, name: 'BUS2', kind: 'Bus', params: {} },
+    { idx: 1, key: 'bus:1', name: 'BUS1', kind: 'Bus', params: {} },
+    { idx: 2, key: 'bus:2', name: 'BUS2', kind: 'Bus', params: {} },
   ],
   lines: [{ idx: 5, name: 'Line 5', kind: 'Line', params: { bus1: 1, bus2: 2 } }],
   transformers: [],
@@ -356,7 +356,7 @@ describe('Plot voltage', () => {
   });
 
   it('says the bus is not in the run when the run did not record it', async () => {
-    startRun(['Bus_2_v']);
+    startRun(['voltage|bus:2']);
     await openMenu(BUS);
     const item = screen.getByTestId('sld-context-plot-voltage');
     expect(item).toHaveAttribute('data-disabled');
@@ -364,8 +364,8 @@ describe('Plot voltage', () => {
   });
 
   it('adds the voltage to the plot of the run and brings the plot up', async () => {
-    startRun(['Bus_1_v', 'Bus_1_a', 'Bus_2_v']);
-    usePlotStore.getState().setSelection('run-1', new Set(['Bus_2_v']));
+    startRun(['voltage|bus:1', 'voltage_angle|bus:1', 'voltage|bus:2']);
+    usePlotStore.getState().setSelection('run-1', new Set(['voltage|bus:2']));
     useLayoutStore.setState({
       resultsCollapsed: true,
       drawerHasUnreadResults: true,
@@ -378,8 +378,8 @@ describe('Plot voltage', () => {
 
     // Added to what was already drawn, not in place of it.
     expect([...(usePlotStore.getState().selectedByRun['run-1'] ?? [])].sort()).toEqual([
-      'Bus_1_v',
-      'Bus_2_v',
+      'voltage|bus:1',
+      'voltage|bus:2',
     ]);
     const layout = useLayoutStore.getState();
     expect(layout.activeResultsTab).toBe('plot');
@@ -388,11 +388,11 @@ describe('Plot voltage', () => {
   });
 
   it('plots into the run that is active, not an older one', async () => {
-    useRunsStore.getState().startRun({ runId: 'old', tf: 5, columnNames: ['Bus_1_v'] });
-    useRunsStore.getState().startRun({ runId: 'new', tf: 5, columnNames: ['Bus_1_v'] });
+    useRunsStore.getState().startRun({ runId: 'old', tf: 5, columnNames: ['voltage|bus:1'] });
+    useRunsStore.getState().startRun({ runId: 'new', tf: 5, columnNames: ['voltage|bus:1'] });
     await openMenu(BUS);
     await userEvent.click(screen.getByTestId('sld-context-plot-voltage'));
-    expect(usePlotStore.getState().selectedByRun['new']?.has('Bus_1_v')).toBe(true);
+    expect(usePlotStore.getState().selectedByRun['new']?.has('voltage|bus:1')).toBe(true);
     expect(usePlotStore.getState().selectedByRun['old']).toBeUndefined();
   });
 });

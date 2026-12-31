@@ -40,6 +40,7 @@
  */
 import { create } from 'zustand';
 import type { CpfResult, EigResult, EigSweepResponse, SeResult } from '@/api/types';
+import { useStaleResultsStore } from '@/store/staleResults';
 
 /** Sub-mode picker values for the Analyze panel. */
 export type AnalyzeSubMode = 'pflow' | 'tds' | 'eig' | 'cpf' | 'se';
@@ -120,6 +121,12 @@ export interface AnalyzeState {
 
   eigResult: EigResult | null;
   setEigResult: (result: EigResult | null) => void;
+  /** The last modes each engine found, all of the same case. */
+  eigByEngine: Readonly<Record<string, EigResult>>;
+  /** Keep the modes of an engine beside the ones that are shown. */
+  keepEig: (result: EigResult) => void;
+  /** Show the modes an engine found before. */
+  showEig: (engine: string) => void;
   clearEigResult: () => void;
 
   /**
@@ -191,6 +198,12 @@ export interface AnalyzeState {
   finishSeRun: (status: 'success' | 'error') => void;
 }
 
+/** `byEngine` with a new result: of the case as it stands, so none of another case stays. */
+function withEig(byEngine: AnalyzeState['eigByEngine'], result: EigResult) {
+  const kept = useStaleResultsStore.getState().stale.has('eig') ? {} : byEngine;
+  return { ...kept, [result.engine]: result };
+}
+
 export const useAnalyzeStore = create<AnalyzeState>((set) => ({
   subMode: 'pflow',
   setSubMode: (next) => set({ subMode: next }),
@@ -207,9 +220,21 @@ export const useAnalyzeStore = create<AnalyzeState>((set) => ({
       } else if (nextSelected !== null && nextSelected >= result.mode_count) {
         nextSelected = null;
       }
-      return { eigResult: result, selectedModeId: nextSelected };
+      return {
+        eigResult: result,
+        eigByEngine: result === null ? {} : withEig(s.eigByEngine, result),
+        selectedModeId: nextSelected,
+      };
     }),
-  clearEigResult: () => set({ eigResult: null, selectedModeId: null }),
+  eigByEngine: {},
+  keepEig: (result) => set((s) => ({ eigByEngine: withEig(s.eigByEngine, result) })),
+  // A mode of one engine is not the mode of that number in another.
+  showEig: (engine) =>
+    set((s) => {
+      const result = s.eigByEngine[engine];
+      return result === undefined ? s : { eigResult: result, selectedModeId: null };
+    }),
+  clearEigResult: () => set({ eigResult: null, eigByEngine: {}, selectedModeId: null }),
 
   eigSweepResult: null,
   setEigSweepResult: (result) => set({ eigSweepResult: result }),

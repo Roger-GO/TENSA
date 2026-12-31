@@ -111,7 +111,7 @@ export function reportChartsOf(
 /**
  * The power flow a report gives. The pflow slice holds the last result on the
  * open case, but after a time-domain run that is the operating point the run
- * ended at (``loadOperatingPointIntoStore``), and after a reload it is nothing.
+ * ended at (``loadRunEndIntoStore``), and after a reload it is nothing.
  * The last power flow that was really solved is then the newest of the kept
  * ones, with the names it was kept with; its limits are checked only when it is
  * of the open case, whose limits they are. With no power flow at all, the

@@ -794,21 +794,20 @@ describe('runs store — per-run displayName + colorOverride (Unit 20 v2.0)', ()
   });
 });
 
-describe('runs store — setRunIdentity', () => {
+describe('runs store — setRunKeys', () => {
   beforeEach(reset);
   afterEach(reset);
 
-  it('records the engine and the key listing on the run', () => {
+  it('records the key listing on the run', () => {
     useRunsStore.getState().startRun({ runId: 'r1', tf: 1.0, columnNames: ['Bus_7_v'] });
     const keys = [{ key: 'bus:7', bucket: 'bus', model: 'Bus', idx: 7, source: 'file' }];
-    useRunsStore.getState().setRunIdentity('r1', 'andes', keys);
+    useRunsStore.getState().setRunKeys('r1', keys);
     const run = useRunsStore.getState().runs.r1!;
-    expect(run.engine).toBe('andes');
     expect(run.keys).toEqual(keys);
   });
 
   it('is a no-op for an unknown run id', () => {
-    useRunsStore.getState().setRunIdentity('ghost', 'andes', []);
+    useRunsStore.getState().setRunKeys('ghost', []);
     expect(useRunsStore.getState().runs.ghost).toBeUndefined();
   });
 
@@ -971,5 +970,41 @@ describe('runs store — restoreRuns', () => {
     useRunsStore.getState().setRetentionLimit(3);
     useRunsStore.getState().restoreRuns({ runs: [], retentionLimit: 12 });
     expect(useRunsStore.getState().retentionLimit).toBe(3);
+  });
+});
+
+describe('runs store: a run that is told whole', () => {
+  beforeEach(reset);
+  afterEach(reset);
+  const samples = {
+    t: Float64Array.from([0, 1]),
+    columns: { 'voltage|bus:7': Float64Array.from([1, 0.9]) },
+  };
+
+  it('shows the first and lays the next one over it', () => {
+    const add = useRunsStore.getState().addEndedRun;
+    const run = { tf: 1, samples, state: 'done' as const, converged: true };
+    add({ ...run, runId: 'a', engine: 'andes', shown: true });
+    add({ ...run, runId: 'v', engine: 'veragrid', shown: false });
+    const { runs, activeRunId, overlayRunIds } = useRunsStore.getState();
+    expect(activeRunId).toBe('a');
+    expect([...overlayRunIds]).toEqual(['v']);
+    expect(runs.v).toMatchObject({
+      engine: 'veragrid',
+      ordinal: runs.a!.ordinal! + 1,
+      seqCount: 2,
+      tCurrent: 1,
+      columnNames: ['voltage|bus:7'],
+      state: 'done',
+    });
+  });
+
+  it('fills a run that was started with no columns', () => {
+    useRunsStore.getState().startRun({ runId: 'b', tf: 1, columnNames: [] });
+    useRunsStore.getState().fillRun('b', samples);
+    const run = useRunsStore.getState().runs.b!;
+    expect(run.seqCount).toBe(2);
+    expect(run.columnNames).toEqual(['voltage|bus:7']);
+    expect(run.columns['voltage|bus:7']![1]).toBeCloseTo(0.9);
   });
 });

@@ -28,6 +28,7 @@ import { isTerminalStatus } from '@/store/jobs';
 import { useEditJournalStore } from '@/store/editJournal';
 import { useSessionStore } from '@/store/session';
 import { caseRevisionNow } from '@/lib/caseRevision';
+import { keepAbout } from '@/lib/runAbout';
 import { BUSY_READ } from './busyRead';
 import { useReadableSession } from './caseReady';
 import { failJob, reconcileJobSuccess, registerJob } from './jobGlue';
@@ -165,6 +166,7 @@ export function useRunAnalysis(): UseMutationResult<
       }),
     onMutate: ({ request, analysis }) => {
       const id = useAnalysesStore.getState().begin(request, sessionId);
+      if (request.routine === 'tds') keepAbout(id);
       if (request.engines.length > 1 && sessionId !== null) {
         followAnalysis(id, request, analysis, sessionId);
       }

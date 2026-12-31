@@ -130,7 +130,7 @@ const PUBLIC_VALUES = [
   'fetchResponseMetrics',
   'handleGlobalRecoveryError',
   'isWaitingForSession',
-  'loadOperatingPointIntoStore',
+  'loadRunEndIntoStore',
   'makeQueryClient',
   'queryKeys',
   'useAbortRun',

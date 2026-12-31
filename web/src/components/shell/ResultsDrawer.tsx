@@ -10,6 +10,7 @@ import { LazyMount, LoadingPanel } from '@/components/ui/Lazy';
 import { lazyNamed } from '@/lib/lazyNamed';
 import type { ResultRoutine } from '@/store/staleResults';
 import { DrawerStrip } from './DrawerStrip';
+import { ResultSource } from '@/components/results/ResultSource';
 import { StaleResultsNote } from './StaleResultsNote';
 
 const PlotPanelContent = lazyNamed(
@@ -201,6 +202,9 @@ function ResultContent({
       className={cn('flex min-h-0 flex-1 flex-col', scrolls && 'overflow-auto')}
     >
       {routine === undefined || active !== tab ? null : <StaleResultsNote routine={routine} />}
+      {routine === undefined || routine === 'tds' || active !== tab ? null : (
+        <ResultSource routine={routine} className="shrink-0 px-3 pt-2" />
+      )}
       <LazyMount when={active === tab} fallback={<LoadingPanel />}>
         {children}
       </LazyMount>

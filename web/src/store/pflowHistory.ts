@@ -26,6 +26,7 @@
 import { create } from 'zustand';
 import type { PflowResult } from '@/api/types';
 import type { ElementNames } from '@/lib/elementNames';
+import { withEngine } from '@/lib/engines';
 
 /** How many results are kept. */
 export const MAX_PFLOW_SNAPSHOTS = 10;
@@ -192,9 +193,11 @@ export const usePflowHistoryStore = create<PflowHistoryState>((set, get) => ({
   },
 }));
 
-/** The label a result goes by: the user's name for it, else "PF #3". */
-export function snapshotLabel(snapshot: Pick<PflowSnapshot, 'ordinal' | 'name'>): string {
-  return snapshot.name ?? `PF #${snapshot.ordinal}`;
+/** The label a result goes by: the user's name for it, else "PF #3 (pandapower)". */
+export function snapshotLabel(
+  snapshot: Pick<PflowSnapshot, 'ordinal' | 'name'> & { result?: Pick<PflowResult, 'engine'> },
+): string {
+  return snapshot.name ?? withEngine(`PF #${snapshot.ordinal}`, snapshot.result?.engine);
 }
 
 /** The two results to compare: A, the reference, and B. Either is ``null`` when there is none. */

@@ -56,10 +56,9 @@ import {
   shouldGiveUp,
 } from './reconnect';
 import { useRunsStore } from '@/store/runs';
-import { fetchKeyListing } from '@/api/queries/compare';
+import { recordKeys, type RunAbout } from '@/lib/runAbout';
 import type { TdsControllerResult } from '@/api/types';
 import type { TdsControllerSpec } from '@/lib/tdsControllers';
-import type { UnitBases } from '@/lib/units';
 
 const log = console;
 
@@ -148,6 +147,27 @@ export interface TdsArgs {
   leaveOutUnsupported?: boolean;
 }
 
+/** The fields of a run's request, in a stream's command and in a request that waits for the end. */
+export function tdsRequestFields(args: TdsArgs): Record<string, unknown> {
+  const { daeVars = [], controllers = [] } = args;
+  const fields: Record<string, unknown> = {
+    engine: args.engine,
+    tf: args.tf,
+    // TENSA's names, so that the runs of every engine are read and overlaid alike.
+    names: 'neutral',
+    leave_out_unsupported: args.leaveOutUnsupported === true ? true : undefined,
+    h: args.h,
+    vars: args.vars,
+    dae_vars: daeVars.length > 0 ? daeVars : undefined,
+    controllers: controllers.length > 0 ? controllers : undefined,
+    integrator: args.integrator,
+    tds_config_overrides: args.tdsConfigOverrides,
+    load_model: args.loadModel,
+  };
+  // Only what was asked goes, and the server keeps its own value for the rest.
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+}
+
 /** Connection-status events surfaced to the UI status badge. */
 export interface ConnectionStatusEvent {
   state: 'connected' | 'reconnecting' | 'disconnected' | 'lagged';
@@ -222,25 +242,8 @@ export interface RunStreamOptions {
    */
   wsUrl: string;
   tdsArgs: TdsArgs;
-  /**
-   * The case's unit bases as they stand when the run is launched; recorded on
-   * the run so its values can be shown in kV and Hz after the case is gone.
-   */
-  bases?: UnitBases;
-  /**
-   * What the run does to the system, in words ("fault bus 7"); recorded on the
-   * run to name it in the legend and the history. Left off for a run that
-   * schedules nothing.
-   */
-  scenario?: string;
-  /** When the run first disturbs the system (s); recorded on the run for the response metrics. */
-  disturbedAt?: number;
-  /**
-   * The name of the case the run is computed on (``ieee14``); recorded on the
-   * run so an export of it names its own case after another one is opened.
-   * Left off for a system with no file behind it.
-   */
-  caseName?: string;
+  /** What the run is of and does to it, recorded on the run (``lib/runAbout.ts``). */
+  about?: RunAbout;
   onStart?: (event: StreamStartEvent) => void;
   onFrame?: (frame: DecodedFrame) => void;
   onDone?: (event: DoneEvent) => void;
@@ -567,39 +570,12 @@ export class RunStream {
       }
       this.send({ type: 'resume', run_id: this.runId, last_seq: this.rowCount });
     } else {
-      const {
-        engine,
-        tf,
-        h,
-        vars,
-        daeVars,
-        controllers,
-        integrator,
-        tdsConfigOverrides,
-        loadModel,
-        leaveOutUnsupported,
-      } = this.opts.tdsArgs;
-      const payload: Record<string, unknown> = {
+      this.send({
         type: 'start_tds',
-        tf,
+        ...tdsRequestFields(this.opts.tdsArgs),
         decimation: this.opts.decimation ?? 'mean',
         max_rate_hz: this.opts.maxRateHz ?? 30,
-      };
-      if (engine !== undefined) payload.engine = engine;
-      if (leaveOutUnsupported === true) payload.leave_out_unsupported = true;
-      if (h !== undefined) payload.h = h;
-      if (vars !== undefined) payload.vars = vars;
-      if (daeVars !== undefined && daeVars.length > 0) payload.dae_vars = daeVars;
-      if (controllers !== undefined && controllers.length > 0) payload.controllers = controllers;
-      // Unit 16: integrator + adaptive overrides. Both are optional;
-      // omit when undefined so the wire stays minimal for the default
-      // trapezoidal-fixed-step path.
-      if (integrator !== undefined) payload.integrator = integrator;
-      if (tdsConfigOverrides !== undefined) {
-        payload.tds_config_overrides = tdsConfigOverrides;
-      }
-      if (loadModel !== undefined) payload.load_model = loadModel;
-      this.send(payload);
+      });
     }
     this.phase = 'awaiting-stream-start';
   }
@@ -634,25 +610,10 @@ export class RunStream {
         runId,
         tf: this.opts.tdsArgs.tf,
         columnNames,
-        bases: this.opts.bases,
-        ...(this.opts.scenario === undefined ? {} : { scenario: this.opts.scenario }),
-        ...(this.opts.disturbedAt === undefined ? {} : { disturbedAt: this.opts.disturbedAt }),
-        ...(this.opts.caseName === undefined ? {} : { caseName: this.opts.caseName }),
+        ...this.opts.about,
+        ...(typeof msg.engine === 'string' ? { engine: msg.engine } : {}),
       });
-      // Record the engine and the session's key listing on the run, so a later
-      // comparison can build its results document. A failed fetch leaves both
-      // unset and is only logged: the run itself does not depend on it.
-      const engine = typeof msg.engine === 'string' ? msg.engine : (this.opts.tdsArgs.engine ?? '');
-      fetchKeyListing(this.opts.sessionId).then(
-        (keys) => {
-          // The record outlives the stream; the store ignores a run it no
-          // longer holds.
-          useRunsStore.getState().setRunIdentity(runId, engine, keys);
-        },
-        (err: unknown) => {
-          log.warn('[RunStream] could not fetch the key listing for the run', err);
-        },
-      );
+      recordKeys(this.opts.sessionId, runId);
       this.opts.onStart?.({ runId, metadata });
     } else {
       // Resume: clear "reconnecting" status now that we have a fresh

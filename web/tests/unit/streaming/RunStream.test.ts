@@ -430,7 +430,7 @@ describe('RunStream — frames name no columns', () => {
     const bases = { busKv: { '1': 230 }, freqHz: 50 };
 
     const stream = new RunStream(
-      { sessionId: SESSION_ID, wsUrl: WS_URL, tdsArgs: { tf: 0.2 }, bases, onDone },
+      { sessionId: SESSION_ID, wsUrl: WS_URL, tdsArgs: { tf: 0.2 }, about: { bases }, onDone },
       { webSocketCtor: MockWebSocket as unknown as typeof WebSocket },
     );
     stream.start();
@@ -463,7 +463,7 @@ describe('RunStream — frames name no columns', () => {
         sessionId: SESSION_ID,
         wsUrl: WS_URL,
         tdsArgs: { tf: 0.2 },
-        scenario: 'fault bus 7',
+        about: { scenario: 'fault bus 7' },
         onDone,
       },
       { webSocketCtor: MockWebSocket as unknown as typeof WebSocket },
@@ -494,7 +494,13 @@ describe('RunStream — frames name no columns', () => {
     serveRun(['Bus_1_v'], [batch([0.0], { Bus_1_v: [1.0] })]);
 
     const stream = new RunStream(
-      { sessionId: SESSION_ID, wsUrl: WS_URL, tdsArgs: { tf: 0.2 }, caseName: 'ieee14', onDone },
+      {
+        sessionId: SESSION_ID,
+        wsUrl: WS_URL,
+        tdsArgs: { tf: 0.2 },
+        about: { caseName: 'ieee14' },
+        onDone,
+      },
       { webSocketCtor: MockWebSocket as unknown as typeof WebSocket },
     );
     stream.start();

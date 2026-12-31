@@ -181,7 +181,9 @@ export function wireStoreCascade(): void {
   // change and a session clear drop the system the results are of.
   usePflowStore.subscribe((state, prev) => {
     if (prev.lastRun !== null && state.lastRun === null) clearAnalysisResults();
-    if (state.lastRun !== prev.lastRun && state.lastRun !== null) markFresh('pflow');
+    // A result that is shown again is as old as it was.
+    const again = state.lastRun !== null && prev.byEngine[state.lastRun.engine] === state.lastRun;
+    if (state.lastRun !== prev.lastRun && state.lastRun !== null && !again) markFresh('pflow');
   });
 
   // A new result is of the case as it stands.
@@ -189,7 +191,14 @@ export function wireStoreCascade(): void {
     if (state.activeRunId !== prev.activeRunId && state.activeRunId !== null) markFresh('tds');
   });
   useAnalyzeStore.subscribe((state, prev) => {
-    if (state.eigResult !== prev.eigResult && state.eigResult !== null) markFresh('eig');
+    const { eigResult } = state;
+    if (
+      eigResult !== prev.eigResult &&
+      eigResult !== null &&
+      prev.eigByEngine[eigResult.engine] !== eigResult
+    ) {
+      markFresh('eig');
+    }
     if (state.cpfResult !== prev.cpfResult && state.cpfResult !== null) markFresh('cpf');
     if (state.seResult !== prev.seResult && state.seResult !== null) markFresh('se');
   });
@@ -206,6 +215,13 @@ export function wireStoreCascade(): void {
         previousAnalysisRuns[routine as keyof typeof state.runs]?.id !== run.id,
     );
     if (answered) useLayoutStore.getState().showResultsTab('engines');
+    if (state.runs !== previousAnalysisRuns) {
+      // The same answers go where those of a run on one engine do.
+      void import('@/lib/shareAnswers').then(
+        ({ shareAnswers }) => shareAnswers(),
+        (err: unknown) => console.warn('Could not show the answers with the other results', err),
+      );
+    }
     previousAnalysisRuns = state.runs;
   });
 }
@@ -244,11 +260,12 @@ export function __resetCascadeForTests(): void {
     diagramLayout: null,
     selectedElement: null,
   });
-  usePflowStore.setState({ lastRun: null, lastSolved: null, isRunning: false, error: null });
+  usePflowStore.getState().clearPflow();
   usePflowHistoryStore.getState().clear();
   usePflowOptionsStore.getState().resetForNewCase();
   useAnalyzeStore.setState({
     eigResult: null,
+    eigByEngine: {},
     eigSweepResult: null,
     selectedModeId: null,
     cpfResult: null,

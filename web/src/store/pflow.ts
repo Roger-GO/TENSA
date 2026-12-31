@@ -13,6 +13,7 @@
 import { create } from 'zustand';
 import type { PflowResult } from '@/api/types';
 import type { ProblemDetailsError } from '@/api/client';
+import { useStaleResultsStore } from '@/store/staleResults';
 
 /**
  * Whether a result is what a power flow gave. The operating point read back
@@ -36,6 +37,11 @@ export interface PflowState {
    * power flow (the Violations report) reads this, not `lastRun`.
    */
   lastSolved: PflowResult | null;
+  /**
+   * The last solution each engine found, all of the same case: the ones the page can put
+   * on the diagram in place of each other.
+   */
+  byEngine: Readonly<Record<string, PflowResult>>;
   /** True while a PF run is in flight. */
   isRunning: boolean;
   /**
@@ -46,22 +52,44 @@ export interface PflowState {
   error: ProblemDetailsError | null;
   setRunning: (running: boolean) => void;
   setLastRun: (result: PflowResult) => void;
+  /** Keep the solution of an engine beside the one that is shown. */
+  keep: (result: PflowResult) => void;
+  /** Show the solution an engine found before. */
+  show: (engine: string) => void;
   setError: (error: ProblemDetailsError | null) => void;
   clearPflow: () => void;
+}
+
+/** `byEngine` with a new power flow: of the case as it stands, so none of another case stays. */
+function withResult(byEngine: PflowState['byEngine'], result: PflowResult): PflowState['byEngine'] {
+  const kept = useStaleResultsStore.getState().stale.has('pflow') ? {} : { ...byEngine };
+  if (result.converged) kept[result.engine] = result;
+  else delete kept[result.engine];
+  return kept;
 }
 
 export const usePflowStore = create<PflowState>((set) => ({
   lastRun: null,
   lastSolved: null,
+  byEngine: {},
   isRunning: false,
   error: null,
   setRunning: (running: boolean) => set({ isRunning: running }),
   setLastRun: (result: PflowResult) =>
     set((state) => ({
       lastRun: result,
-      lastSolved: isSolvedPflow(result) ? result : state.lastSolved,
+      ...(isSolvedPflow(result)
+        ? { lastSolved: result, byEngine: withResult(state.byEngine, result) }
+        : {}),
       error: null,
     })),
+  keep: (result) => set((state) => ({ byEngine: withResult(state.byEngine, result) })),
+  show: (engine) =>
+    set((state) => {
+      const result = state.byEngine[engine];
+      return result === undefined ? state : { lastRun: result, lastSolved: result, error: null };
+    }),
   setError: (error: ProblemDetailsError | null) => set({ error }),
-  clearPflow: () => set({ lastRun: null, lastSolved: null, isRunning: false, error: null }),
+  clearPflow: () =>
+    set({ lastRun: null, lastSolved: null, byEngine: {}, isRunning: false, error: null }),
 }));

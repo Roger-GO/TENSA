@@ -104,6 +104,7 @@ import { DraftNode } from './nodes/DraftNode';
 import { TopologyEdge } from './edges/TopologyEdge';
 import { TransformerEdge } from './edges/TransformerEdge';
 import { StubEdge } from './edges/StubEdge';
+import { DiagramSource } from '@/components/results/ResultSource';
 import { SldCanvasHint } from './SldCanvasHint';
 import { SldDraftsIndicator } from './SldDraftsIndicator';
 import { deleteAllDrafts, deleteDraft, selectDraft } from './draftActions';
@@ -4437,6 +4438,7 @@ function SldCanvasInner({
                 any; and under them the values of the power flow that have
                 no clear place on it, while there are any. */}
             <div className="pointer-events-none absolute top-0.5 right-2 z-10 flex flex-col items-end gap-1.5">
+              <DiagramSource className="pointer-events-auto" />
               <SldDraftsIndicator
                 rows={draftList}
                 selectedId={pickedDraftId}

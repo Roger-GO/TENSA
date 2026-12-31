@@ -27,6 +27,8 @@ export interface FetchMatOptions {
    * may need more; the Export menu surfaces a spinner while in flight.
    */
   timeoutMs?: number;
+  /** The engine whose last run the matrix is of. */
+  engine?: string | null;
   /** Optional caller-provided abort signal (plumbed alongside the timeout). */
   signal?: AbortSignal;
 }
@@ -62,8 +64,9 @@ export async function fetchEigStateMatrixMat(
   sessionId: string,
   options: FetchMatOptions = {},
 ): Promise<Blob> {
-  const { timeoutMs = DEFAULT_TIMEOUT_MS, signal } = options;
-  const url = `${API_PREFIX}/sessions/${encodeURIComponent(sessionId)}/eig/state-matrix.mat`;
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, signal, engine } = options;
+  const of = engine == null ? '' : `?engine=${encodeURIComponent(engine)}`;
+  const url = `${API_PREFIX}/sessions/${encodeURIComponent(sessionId)}/eig/state-matrix.mat${of}`;
   const headers = new Headers();
   // Hint to the substrate that we want the binary response. The
   // endpoint always returns octet-stream regardless, but the header

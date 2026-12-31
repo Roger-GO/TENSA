@@ -3,15 +3,19 @@
  *
  * A run's id is a server-assigned hash, which tells a researcher nothing when
  * three runs are overlaid. The default label says which run it was and what it
- * did to the system, "TDS #3 - fault bus 7", and a name the researcher typed
+ * did to the system, "TDS #3 (ANDES) - fault bus 7", and a name the researcher typed
  * into the legend chip replaces it.
  */
 import type { DisturbanceSpec } from '@/api/types';
+import { withEngine } from '@/lib/engines';
 import { disturbanceTime } from '@/store/disturbance';
 import type { RunRecord } from '@/store/runs';
 
 /** The fields of a run the label is made from. */
-export type RunLabelFields = Pick<RunRecord, 'runId' | 'ordinal' | 'scenario' | 'displayName'>;
+export type RunLabelFields = Pick<
+  RunRecord,
+  'runId' | 'ordinal' | 'scenario' | 'displayName' | 'engine'
+>;
 
 /** First characters of a run id, for a run that has no number to go by. */
 export function shortRunId(runId: string, length = 8): string {
@@ -43,13 +47,13 @@ export function describeScenario(specs: readonly DisturbanceSpec[]): string | un
 }
 
 /**
- * The default label: "TDS #3 - fault bus 7", or "TDS #3" for a run that
+ * The default label: "TDS #3 (ANDES) - fault bus 7", or "TDS #3 (ANDES)" for a run that
  * scheduled nothing. A record with no number (one that never went through
  * ``startRun``) falls back to the first characters of its id.
  */
-export function autoRunLabel(run: Pick<RunLabelFields, 'runId' | 'ordinal' | 'scenario'>): string {
+export function autoRunLabel(run: Omit<RunLabelFields, 'displayName'>): string {
   if (run.ordinal === undefined) return shortRunId(run.runId);
-  const head = `TDS #${run.ordinal}`;
+  const head = withEngine(`TDS #${run.ordinal}`, run.engine);
   return run.scenario === undefined ? head : `${head} - ${run.scenario}`;
 }
 
