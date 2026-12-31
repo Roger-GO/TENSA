@@ -80,6 +80,33 @@ describe('andesClient', () => {
     expect(new Headers(init.headers).get('Content-Type')).toBe('application/octet-stream');
   });
 
+  it('sends no read of a session while a change or a run of the page holds it', async () => {
+    let opened: (response: Response) => void = () => undefined;
+    fetchSpy.mockImplementation((url) =>
+      String(url).endsWith('/s1/case')
+        ? new Promise<Response>((done) => (opened = done))
+        : Promise.resolve(jsonResponse({})),
+    );
+    const sent = () =>
+      fetchSpy.mock.calls.map(([url]) => String(url).replace('/api/sessions/', ''));
+    const load = andesClient.post('/sessions/s1/case', { body: {} });
+    const read = andesClient.get('/sessions/s1/analyses');
+    // Another session, and what is answered beside a run, wait for nothing.
+    await andesClient.get('/sessions/s2/analyses');
+    await andesClient.get('/sessions/s1/jobs');
+    await andesClient.post('/sessions/s1/abort');
+    expect(sent()).toEqual(['s1/case', 's2/analyses', 's1/jobs', 's1/abort']);
+    opened(jsonResponse({}));
+    await Promise.all([load, read]);
+    expect(sent().at(-1)).toBe('s1/analyses');
+
+    // One that was refused holds nothing up either.
+    fetchSpy.mockResolvedValueOnce(jsonResponse({}, { status: 422 }));
+    await expect(andesClient.post('/sessions/s1/pflow')).rejects.toThrow();
+    await andesClient.get('/sessions/s1/topology');
+    expect(sent().at(-1)).toBe('s1/topology');
+  });
+
   it('appends query params when provided', async () => {
     fetchSpy.mockResolvedValueOnce(jsonResponse({}));
     await andesClient.get('/workspace/layout', { query: { case_path: 'foo/bar.xlsx' } });

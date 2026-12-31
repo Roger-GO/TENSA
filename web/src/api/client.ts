@@ -298,8 +298,46 @@ function problemError(response: Response, parsed: unknown, url: string): Problem
   return new ProblemDetailsError(problem, parsed, url);
 }
 
+/**
+ * A session answers one request at a time and refuses a read (409) while it opens a case,
+ * changes it or runs a routine. The page knows of what it has asked for itself, so its reads
+ * of a session wait for that and are then sent, and none is sent to be refused. What is
+ * answered beside a run (the jobs and their messages, the stop of a run, the answers of an
+ * analysis so far) holds nothing up and waits for nothing, and neither does an analysis of
+ * the Analysis tab, whose engines calculate beside the session.
+ */
+const holding = new Map<string, Set<Promise<unknown>>>();
+const BESIDE_A_RUN = /^(jobs|messages|abort|analyses\/[^?]*so-far)/;
+
+async function sendInTurn(
+  method: Method,
+  path: string,
+  options: RequestOptions,
+): Promise<{ response: Response; url: string }> {
+  const [, session, what] = /^\/sessions\/([^/]+)\/(.+)$/.exec(path) ?? [];
+  if (session === undefined || what === undefined || BESIDE_A_RUN.test(what)) {
+    return await send(method, path, options);
+  }
+  if (method === 'GET') {
+    for (let held = holding.get(session); held !== undefined; held = holding.get(session)) {
+      await Promise.allSettled(held);
+    }
+    return await send(method, path, options);
+  }
+  const sent = send(method, path, options);
+  if (what.startsWith('analyses')) return await sent;
+  const held = holding.get(session) ?? new Set();
+  holding.set(session, held.add(sent));
+  try {
+    return await sent;
+  } finally {
+    held.delete(sent);
+    if (held.size === 0) holding.delete(session);
+  }
+}
+
 async function request<T>(method: Method, path: string, options: RequestOptions = {}): Promise<T> {
-  const { response, url } = await send(method, path, options);
+  const { response, url } = await sendInTurn(method, path, options);
 
   if (response.status === 204) {
     // No body; cast through unknown for the rare endpoint that returns 204.
@@ -325,7 +363,7 @@ async function requestBlob(
   path: string,
   options: RequestOptions = {},
 ): Promise<Blob> {
-  const { response, url } = await send(method, path, options);
+  const { response, url } = await sendInTurn(method, path, options);
   if (!response.ok) throw problemError(response, await readJson(response), url);
   return await response.blob();
 }
