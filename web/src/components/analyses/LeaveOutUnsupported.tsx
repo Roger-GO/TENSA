@@ -7,18 +7,11 @@
 import type { AnalysisRoutine } from '@/api/analysisTypes';
 import { useRunEngine } from '@/lib/chosenEngines';
 import type { KeyedElement } from '@/lib/elementKeys';
+import { LEAVE_OUT_UNSUPPORTED } from '@/lib/leaveOutUnsupported';
 import { useAnalysesStore } from '@/store/analyses';
 import { OptionFields } from './OptionFields';
 
-const NAME = 'leave_out_unsupported';
 const NO_ELEMENTS: ReadonlyMap<string, KeyedElement> = new Map();
-
-/** What was chosen for `engine`, for the request of the run. */
-// eslint-disable-next-line react-refresh/only-export-components
-export function leavesOutUnsupportedNow(routine: AnalysisRoutine, engine: string | null): boolean {
-  const drafts = useAnalysesStore.getState().forms[routine]?.engineOptions;
-  return engine !== null && drafts?.[engine]?.[NAME] === true;
-}
 
 export function LeaveOutUnsupported({ routine }: { routine: AnalysisRoutine }) {
   const engine = useRunEngine(routine);
@@ -28,7 +21,7 @@ export function LeaveOutUnsupported({ routine }: { routine: AnalysisRoutine }) {
   const options = listed
     ?.find((entry) => entry.routine === routine)
     ?.engines.find((entry) => entry.engine === engine)
-    ?.options.filter((option) => option.name === NAME);
+    ?.options.filter((option) => option.name === LEAVE_OUT_UNSUPPORTED);
   if (engine === null || options === undefined || options.length === 0) return null;
   return (
     <OptionFields

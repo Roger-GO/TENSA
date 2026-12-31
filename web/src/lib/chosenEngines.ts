@@ -8,8 +8,8 @@
 import { useMemo } from 'react';
 import type { AnalysisReadiness, AnalysisRoutine } from '@/api/analysisTypes';
 import type { EngineList, PflowRunRequest } from '@/api/types';
-import { startingEngines, unmetNeeds, withoutWaiting } from '@/components/analyses/options';
 import { enginesWithOp } from '@/lib/engines';
+import { startingEngines, unmetNeeds, withoutWaiting } from '@/lib/startingEngines';
 import { useAnalysesStore, type AnalysesState } from '@/store/analyses';
 import { useSessionStore } from '@/store/session';
 

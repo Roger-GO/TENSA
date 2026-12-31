@@ -37,7 +37,7 @@ import { useRunReadiness, type RunRoutine } from '@/lib/useRunReadiness';
 import { PFLOW_UNDER_WAY, TDS_UNDER_WAY } from '@/lib/runUnderWay';
 import { useRequestedRun } from '@/lib/useRequestedRun';
 import { engineForOpNow, runsAsStudy, useChosenEngines } from '@/lib/chosenEngines';
-import { leavesOutUnsupportedNow } from '@/components/analyses/LeaveOutUnsupported';
+import { leavesOutUnsupportedNow } from '@/lib/leaveOutUnsupported';
 import { reportAbortError } from '@/lib/abortRun';
 import { describeError } from '@/lib/describeError';
 import { toast } from '@/lib/toast';

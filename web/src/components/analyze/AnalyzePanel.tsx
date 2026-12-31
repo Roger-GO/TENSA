@@ -45,10 +45,8 @@ import { useCaseStore } from '@/store/case';
 import { usePflowStore } from '@/store/pflow';
 import { useRunEngine } from '@/lib/chosenEngines';
 import { enginesWithOp, takenLoadModel } from '@/lib/engines';
-import {
-  LeaveOutUnsupported,
-  leavesOutUnsupportedNow,
-} from '@/components/analyses/LeaveOutUnsupported';
+import { LeaveOutUnsupported } from '@/components/analyses/LeaveOutUnsupported';
+import { leavesOutUnsupportedNow } from '@/lib/leaveOutUnsupported';
 import { runReadinessNow, useRunReadiness, type RunRoutine } from '@/lib/useRunReadiness';
 import { useRequestedRun } from '@/lib/useRequestedRun';
 import { ProblemDetailsError } from '@/api/client';
