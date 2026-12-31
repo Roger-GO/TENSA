@@ -97,6 +97,10 @@ Size: S is a day or less, M a few days, L a week or more.
 | E89 | Three engines that agree to ten digits are said to be "no further apart than 0.00000008 %". | Every comparison | "The same in the first nine digits", or just "the same". | S |
 | E90 | Candidate lines and the rows of results go by keys (branch:3-4-1) where the line has a name. | Planning, protection | The name first, the key beside it. | S |
 | E91 | "Add all 7" puts the seven relays in a second time when they are there, and the run is then refused for two relays at one place. | Options with rows from the case | Leave out what is there already, and hide the button when all are. | S |
+| E92 | The first run of an engine in a session takes 20 to 100 s, most of it the engine starting: 89 s for a matrix of six buses in Sienna, 1 s the next time. | Every analysis, first run | Start an engine when its box is ticked, and say "starting Sienna" apart from "calculating". | M |
+| E93 | The button "Run optimal power flow with another aim" is wider than the right panel at 1280 px. | Analysis panel | Let the text wrap, or write "Run". | S |
+| E94 | What an engine lacks stands twice, in the form and in red over the results, a paragraph each time; the engine is ticked although its need is known. | Any analysis with several engines | First sentence and "More"; leave the engine out until its need is met, and say so. | S |
+| E95 | Ten values typed in took a system built by hand from 39 to 47 ready analyses: costs, areas and one reactance. Each was asked for in the analysis where it was missing. | Filling what is missing | One list of everything the case could still be given, with how many analyses each value opens. | M |
 
 ## Faster
 
