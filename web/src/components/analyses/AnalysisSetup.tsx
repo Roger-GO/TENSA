@@ -18,6 +18,7 @@ import { ProblemDetailsError } from '@/api/client';
 import { cn } from '@/lib/cn';
 import { useElementsByKey } from '@/lib/useElementsByKey';
 import { useChosenEngines } from '@/lib/chosenEngines';
+import { useRunUnderWay } from '@/lib/runUnderWay';
 import { useRequestedRun } from '@/lib/useRequestedRun';
 import type { RunRoutine } from '@/lib/useRunReadiness';
 import { engineLabel } from '@/lib/engines';
@@ -217,13 +218,14 @@ function GenericSetup({
   }));
   const usualCount = usualOwn.reduce((sum, entry) => sum + entry.filled, usual.filled);
   const running = activity?.state === 'running';
+  const underWay = useRunUnderWay();
   const held = !analysis.ready
     ? 'Fill in what the case still needs first.'
     : engines.length === 0
       ? analysis.engines.some((entry) => entry.available)
         ? 'Choose an engine to run it on.'
         : 'None of its engines can run it here.'
-      : null;
+      : underWay;
 
   const onRun = () => {
     setTried(true);
