@@ -8,6 +8,7 @@ from dataclasses import replace
 from typing import Any
 
 from tensa.core.errors import ElementValidationError
+from tensa.engines.keys import named
 from tensa.engines.pandapower import powermodels
 from tensa.engines.pandapower.convert import pflow_result
 from tensa.engines.pandapower.network import BuiltNetwork, follow_the_case
@@ -80,7 +81,7 @@ def _schedule(built: BuiltNetwork, *, dc: bool) -> tuple[dict[str, float | None]
     open_ones = [row.key for row in built.generators if row.in_service and planned[row.key] is None]
     if not open_ones:
         return dict(planned), ""
-    named = powermodels.named(open_ones)
+    unplanned = named(open_ones)
     net = copy.deepcopy(built.net)
     follow_the_case(built, net, dc=dc)
     try:
@@ -90,13 +91,13 @@ def _schedule(built: BuiltNetwork, *, dc: bool) -> tuple[dict[str, float | None]
             pp.runpp(net, calculate_voltage_angles=True, trafo_model="pi", numba=False)
     except LoadflowNotConverged:
         return dict(planned), (
-            f"The case plans no output for {named}, and its power flow has no solution that "
+            f"The case plans no output for {unplanned}, and its power flow has no solution that "
             "would give one, so no change is told for it."
         )
     solved = pflow_result(replace(built, net=net), dc=dc).generator_outputs
     planned |= {key: float(solved[key].p) for key in open_ones}
     return planned, (
-        f"The case plans no output for {named}: the change is from what the power flow gives it."
+        f"The case plans no output for {unplanned}: the change is from what the power flow gives it."
     )
 
 
@@ -143,7 +144,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         unplanned = [key for key in problem.generators if planned[key] is None]
         if unplanned:
             raise ElementValidationError(
-                f"the case plans no output for {powermodels.named(unplanned)}, and its power flow "
+                f"the case plans no output for {named(unplanned)}, and its power flow "
                 "has no solution that would give one; give it an active power"
             )
         request["schedule"] = {
@@ -234,5 +235,5 @@ def _note_extra_losses(problem: powermodels.Problem, solution: dict[str, Any]) -
     if more:
         problem.notes.append(
             "These branches lose more than r p^2 in the answer, which the equations allow and a "
-            f"real branch does not: {powermodels.named(more)}."
+            f"real branch does not: {named(more)}."
         )

@@ -31,7 +31,7 @@ RecoveryKind = Literal[
 RECOVERY_DEFAULT_LABELS: dict[RecoveryKind, str] = {
     "load-case": "Load a case",
     "reload-case": "Reload the case",
-    "run-pflow": "Run power flow first",
+    "run-pflow": "Run the power flow",
     "retry": "Try again",
     "add-measurements": "Add more measurements",
     "none": "No recovery action",

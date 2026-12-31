@@ -52,6 +52,7 @@ from tensa.core.errors import (
     ElementValidationError,
     NoCaseLoadedError,
     PflowRequestError,
+    SeMeasurementsMissingError,
     SeNonConvergentError,
     SePrerequisiteError,
     SessionBusyError,
@@ -78,6 +79,7 @@ _EXPECTED_MAPPING: list[tuple[type[AndesAppError], str]] = [
     (EigPrerequisiteError, "run-pflow"),
     (CpfPrerequisiteError, "run-pflow"),
     (SePrerequisiteError, "run-pflow"),
+    (SeMeasurementsMissingError, "add-measurements"),
     (EigComputationError, "retry"),
     (CpfDivergedError, "retry"),
     (SeNonConvergentError, "retry"),
@@ -154,9 +156,9 @@ def test_default_labels_cover_every_recovery_kind() -> None:
 
 
 def test_recovery_descriptor_accepts_good_payload() -> None:
-    desc = RecoveryDescriptor(kind="run-pflow", label="Run power flow first")
+    desc = RecoveryDescriptor(kind="run-pflow", label="Run the power flow")
     assert desc.kind == "run-pflow"
-    assert desc.label == "Run power flow first"
+    assert desc.label == "Run the power flow"
 
 
 def test_recovery_descriptor_rejects_unknown_kind() -> None:
@@ -185,11 +187,11 @@ def test_problem_details_accepts_recovery_descriptor() -> None:
     pd = ProblemDetails(
         title="run pflow first",
         status=409,
-        recovery=RecoveryDescriptor(kind="run-pflow", label="Run power flow first"),
+        recovery=RecoveryDescriptor(kind="run-pflow", label="Run the power flow"),
     )
     assert pd.recovery is not None
     assert pd.recovery.kind == "run-pflow"
-    assert pd.recovery.label == "Run power flow first"
+    assert pd.recovery.label == "Run the power flow"
 
 
 def test_problem_details_coerces_recovery_dict() -> None:

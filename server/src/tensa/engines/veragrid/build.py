@@ -38,7 +38,7 @@ from tensa.engines.case_doc import (
 from tensa.engines.doc_raw import on_system_base
 from tensa.engines.language import kinds
 from tensa.engines.language.holding import holding
-from tensa.engines.left_out import PARTS, starts_from_another_state
+from tensa.engines.left_out import PARTS, parameters_left_out, starts_from_another_state
 from tensa.engines.starting import starting_voltages
 from tensa.engines.veragrid.keymap import KeyMap
 
@@ -766,6 +766,10 @@ class GridBuilder:
         for what, about in lacking:
             if about:
                 self.say(f"VeraGrid has no place for {what}, so it is not in the file", *about)
+        if parameters := parameters_left_out(document):
+            self.say(
+                "VeraGrid has no place for these values of the case, so they are not in the file", parameters
+            )
         kept = {
             name
             for group in ("buses", "lines", "transformers", "generators", "loads", "shunts")

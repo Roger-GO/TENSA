@@ -167,7 +167,13 @@ class _Maker:
         keys += [f"{kind}|{i}" for i, kind in enumerate(kind_names)]
         bus_keys = [bus.key for bus in bus_records]
         bus_keys += [f"{kind}|{i}" for i, kind in enumerate(kind_names) if kind == "Bus"]
-        devices = [self.device(kind, f"{kind}|{i}", keys, bus_keys) for i, kind in enumerate(kind_names)]
+        kind_of = {f"{kind}|{i}": {kind} for i, kind in enumerate(kind_names)}
+        for part, its_kinds in (
+            (bus_records, {"Bus"}), (lines, {"Line"}), (transformers, {"Line"}),
+            (generators, {"PV", "Slack"}), (loads, {"PQ"}), (shunts, {"Shunt"}),
+        ):
+            kind_of |= {record.key: its_kinds for record in part}
+        devices = [self.device(kind, f"{kind}|{i}", keys, bus_keys, kind_of) for i, kind in enumerate(kind_names)]
         profiles = [
             SeriesProfile(applies_to=name, resolution_s=rng.choice((3600.0, 0.1, 900.0, 1e20, 1 / 3)),
                           factors=[rng.choice((0.0, 1.0, rng.random(), 1e-9)) for _ in range(rng.randint(1, 30))])
@@ -188,14 +194,20 @@ class _Maker:
             ext={self.text(): self.anything(3) for _ in range(rng.randint(0, 4))},
         )
 
-    def device(self, kind: str, key: str, keys: list[str], bus_keys: list[str]) -> DeviceRecord:
+    def device(
+        self, kind: str, key: str, keys: list[str], bus_keys: list[str], kind_of: dict[str, set[str]]
+    ) -> DeviceRecord:
         rng, refs, params = self.rng, {}, {}
         for name, item in kinds()[kind]["params"].items():
             if not self.full and rng.random() < 0.3:
                 continue
             if item["type"] == "reference":
                 pool = bus_keys if item.get("to") and kinds_in(item["to"]) == ["Bus"] else keys
-                refs[name] = rng.choice(pool) if rng.random() < 0.8 else rng.sample(pool, rng.randint(0, 3))
+                if item.get("to") and kinds_in(item["to"]):
+                    pool = [held for held in pool if kind_of.get(held, set()) & set(kinds_in(item["to"]))]
+                if not pool:
+                    continue
+                refs[name] = rng.choice(pool) if rng.random() < 0.8 else rng.sample(pool, min(len(pool), rng.randint(0, 3)))
                 continue
             natural: dict[str, Callable[[], Any]] = {
                 "number": self.number, "flag": lambda: rng.randint(0, 1), "text": self.text,

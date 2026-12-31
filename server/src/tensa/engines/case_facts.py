@@ -197,7 +197,10 @@ class CaseFacts:
     power and hold no voltage: ANDES has every unit hold one. ``shifts_of_no_ratio`` holds the
     phase shift, in degrees, of the MATPOWER branches that have one and a ratio of 0, which
     MATPOWER takes as 1 and ANDES as a line. ``bus_names`` and ``machine_bases`` (MVA, by bus and
-    id) are those of a MATPOWER file, which ANDES's reader leaves out. A MATPOWER case has a
+    id) are those of a MATPOWER file, which ANDES's reader leaves out. ``branch_names`` (the
+    ``NAME`` of a transformer, and of a line from revision 34) and ``remote_buses`` (``IREG``, by
+    bus and id, where it is another bus than the unit's own) are those of a PSS/E file, which it
+    leaves out too. A MATPOWER case has a
     single ratio per branch and gives no ``notes``.
     """
 
@@ -217,6 +220,8 @@ class CaseFacts:
     shifts_of_no_ratio: dict[tuple[int, int, str], float] = field(default_factory=dict)
     bus_names: dict[int, str] = field(default_factory=dict)
     machine_bases: dict[tuple[int, str], float] = field(default_factory=dict)
+    branch_names: dict[tuple[int, int, str], str] = field(default_factory=dict)
+    remote_buses: dict[tuple[int, str], int] = field(default_factory=dict)
     notes: tuple[str, ...] = ()
 
 
@@ -378,6 +383,8 @@ def read_psse_raw_facts(text: str, *, one_of_two: bool = False) -> CaseFacts:
     end_admittances: list[EndAdmittanceFact] = []
     load_parts: list[LoadPartsFact] = []
     load_buses: set[int] = set()
+    branch_names: dict[tuple[int, int, str], str] = {}
+    remote_buses: dict[tuple[int, str], int] = {}
     notes: list[str] = []
 
     block_idx = -1 if version >= 34 else 0
@@ -422,6 +429,8 @@ def read_psse_raw_facts(text: str, *, one_of_two: bool = False) -> CaseFacts:
                 i_bus, j_bus, ckt, ratio1 / ratio2, math.radians(ang1), z_factor=ratio2**2
             )
         )
+        if len(first) > 10 and first[10].strip():
+            branch_names[i_bus, j_bus, ckt] = first[10].strip()
         # RATA1 (RATE1 of winding 1 at revision 34): the fourth field of the
         # record's third line, after WINDV1, NOMV1, ANG1.
         rating_facts.append(RatingFact(i_bus, j_bus, ckt, _rating(winding1, 3)))
@@ -457,6 +466,9 @@ def read_psse_raw_facts(text: str, *, one_of_two: bool = False) -> CaseFacts:
                     _number(row, 10, 1.0),
                 )
             )
+            held_at = int(_number(row, 7, 0.0))
+            if held_at not in (0, gen_bus):
+                remote_buses[gen_bus, gen_id] = held_at
             if int(_number(row, 14, 1.0)) == 1:
                 _record_setpoint(v_setpoints, gen_bus, _number(row, 6, 1.0), one_of_two)
         elif block == "branch":
@@ -465,6 +477,8 @@ def read_psse_raw_facts(text: str, *, one_of_two: bool = False) -> CaseFacts:
             from_bus = _int_field(row[0])
             to_bus = abs(_int_field(row[1]))
             line_facts.append(LineFact(from_bus, to_bus, ckt, b_total))
+            if version >= 34 and len(row) > 6 and row[6].strip():
+                branch_names[from_bus, to_bus, ckt] = row[6].strip()
             # RATEA is the seventh field, after I, J, CKT, R, X, B; at
             # revision 34 a NAME field follows B, so RATE1 is the eighth.
             rating_facts.append(
@@ -536,6 +550,8 @@ def read_psse_raw_facts(text: str, *, one_of_two: bool = False) -> CaseFacts:
         end_admittances=tuple(end_admittances),
         load_parts=tuple(load_parts),
         load_buses=frozenset(load_buses),
+        branch_names=branch_names,
+        remote_buses=remote_buses,
         notes=tuple(notes),
     )
 

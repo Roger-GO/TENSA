@@ -13,8 +13,9 @@ transformer: those go in the ``.raw`` file beside it (``tensa.engines.doc_raw``)
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
+from itertools import count
 from typing import Any
 
 from tensa.engines.case_doc import (
@@ -108,6 +109,26 @@ class _Bases:
         return 1.0 / scale if quantity != one and quantity else scale
 
 
+def ratings_of_their_own(document: CaseDocument) -> dict[str, list[str]]:
+    """The devices with a rating other than that of their unit and its bus, by the parameter.
+
+    A program that has a model on the base of its unit gets the constants converted, and has no
+    place for the rating itself.
+    """
+    bases = _Bases(document)
+    found: dict[str, list[str]] = {}
+    for device in document.devices:
+        _machine, turbine, voltage = bases.ratios(device)
+        for name, off in (
+            ("Tn", not math.isclose(turbine, 1.0, rel_tol=1e-9)),
+            ("Vn", not math.isclose(voltage, 1.0, rel_tol=1e-9)),
+            ("fn", document.freq_hz is not None and device.params.get("fn") != document.freq_hz),
+        ):
+            if off and device.params.get(name) and name in kinds()[device.kind]["params"]:
+                found.setdefault(f"{name} of {device.kind}", []).append(device.key)
+    return found
+
+
 @dataclass
 class WrittenRecords:
     """A dynamic file and what could not be put in it."""
@@ -116,15 +137,24 @@ class WrittenRecords:
     written: list[str] = field(default_factory=list)
     left_out: dict[str, str] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+    with_a_name: list[str] = field(default_factory=list)
 
-    def said(self) -> list[str]:
-        """What is not in the file and what is written another way, a sentence each."""
+    def said(self, *, for_a_run: bool = False) -> list[str]:
+        """What is not in the file and what is written another way, a sentence each.
+
+        A name changes nothing ``for_a_run``, so nothing is said of names there.
+        """
         by_reason: dict[str, list[str]] = {}
         for key, reason in self.left_out.items():
             by_reason.setdefault(reason, []).append(key)
         return [
             *(f"{named(keys)}: not in the .dyr file, since {reason}" for reason, keys in by_reason.items()),
             *self.notes,
+            *(
+                [f"{named(self.with_a_name)}: a .dyr record has no name, so theirs are not in the file"]
+                if self.with_a_name and not for_a_run
+                else []
+            ),
         ]
 
 
@@ -229,11 +259,13 @@ def write_records(document: CaseDocument, taken: Callable[[str], bool] | None = 
         return ""
 
     parts: list[str] = []
+    told: dict[str, set[str]] = {}
     for record in document.devices:
         name, difference = _WRITTEN_AS.get(record.kind, (record.kind, ""))
         layout = kinds().get(name, {}).get("psse")
         if kinds()[record.kind]["group"] in _NOT_DYNAMIC:
             continue
+        said = told.setdefault(record.key, set())
         if reason := lacking(record.key):
             done.left_out[record.key] = reason
             continue
@@ -250,6 +282,7 @@ def write_records(document: CaseDocument, taken: Callable[[str], bool] | None = 
             if tuple(record.params.get(item) for item in names) == values
             for param in names
         }
+        said |= off
         params = kinds().get(name, {}).get("params", {})
         # A record that has the rating of the turbine is on it, and is written as it is.
         on_its_own = "Tn" in (layout or ())
@@ -280,6 +313,7 @@ def write_records(document: CaseDocument, taken: Callable[[str], bool] | None = 
                 if item in off or (item == "VCL" and float(value) < 0):
                     # A lower voltage threshold no voltage is under is none, which is a zero there.
                     value = 0
+                    said.add(item)
                 value = in_the_record(item, value)
             elif "param" in item:
                 value = record.params.get(item["param"], kinds()[name]["params"][item["param"]]["default"])
@@ -298,6 +332,7 @@ def write_records(document: CaseDocument, taken: Callable[[str], bool] | None = 
         for own, alike in _ONE_CONSTANT.get(name, {}).items():
             given, written = record.params.get(own), record.params.get(alike)
             if given is not None and written is not None and given != written:
+                said.add(own)
                 done.notes.append(
                     f"{record.key}: {name} has one constant for {alike} and {own}; {own} is "
                     f"{given:g} here and is read back as {written:g}"
@@ -316,12 +351,54 @@ def write_records(document: CaseDocument, taken: Callable[[str], bool] | None = 
             done.notes.append(f"{record.key}: {', '.join(missing)} of {name} is not given and is written as 0")
         if difference:
             done.notes.append(f"{record.key}: {record.kind} is written as {name}; {difference}")
+        said.update(converted, missing)
         parts.append(
             _lines([_token(place[0]), f"'{name}'", _token(_id(place[1])), *map(_token, values or record.values or [])])
         )
         done.written.append(record.key)
     done.text = "".join(parts)
+    done.notes += _without_a_place(document, done, told)
+    done.with_a_name = [key for key in done.written if devices[key].name]
     return done
+
+
+def _as_written(one: Any, other: Any) -> bool:
+    """Whether a value given and a value read back are the same one."""
+    if isinstance(one, int | float) and isinstance(other, int | float):
+        return one == other or math.isclose(one, other, rel_tol=1e-9)
+    return str(one).strip() == str(other).strip()
+
+
+def _without_a_place(
+    document: CaseDocument, done: WrittenRecords, told: Mapping[str, set[str]]
+) -> Iterator[str]:
+    """What the elements written have and their records read back do not, a sentence for each kind.
+
+    ``told`` has the constants of each element a sentence of their own says something of.
+    """
+    numbers = count()
+    back = read_records(done.text, document, lambda kind, place: str(next(numbers))).devices
+    own_keys = {read.key: key for read, key in zip(back, done.written, strict=True)}
+    devices = {record.key: record for record in document.devices}
+    lost: dict[tuple[str, str], list[str]] = {}
+    for read in back:
+        record = devices[own_keys[read.key]]
+        known = kinds()[record.kind]["params"]
+        for name, value in record.params.items():
+            there = read.params.get(name)
+            if there is None:
+                there = known.get(name, {}).get("default")
+            if value is not None and name not in told[record.key] and not _as_written(value, there):
+                lost.setdefault((record.kind, name), []).append(record.key)
+        for name, target in record.refs.items():
+            there = read.refs.get(name)
+            if target != (own_keys.get(there, there) if isinstance(there, str) else there):
+                lost.setdefault((record.kind, name), []).append(record.key)
+    alike: dict[tuple[str, tuple[str, ...]], list[str]] = {}
+    for (kind, name), keys in lost.items():
+        alike.setdefault((kind, tuple(keys)), []).append(name)
+    for (kind, without), names in alike.items():
+        yield f"{named(without)}: a .dyr record has no place for what the case gives as {', '.join(names)} of {kind}"
 
 
 def _id(value: str) -> int | str:
@@ -502,4 +579,7 @@ def read_records(text: str, document: CaseDocument, key_for: Callable[[str, str]
 _IN_WORDS: Mapping[str, str] = {"StaticGen": "generator", **IN_A_UNIT}
 
 
-__all__ = ["ReadRecords", "WrittenRecords", "read_records", "split_records", "write_records"]
+__all__ = [
+    "ReadRecords", "WrittenRecords", "ratings_of_their_own", "read_records", "split_records",
+    "write_records",
+]

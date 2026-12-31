@@ -17,8 +17,11 @@ from typing import TYPE_CHECKING, Any
 
 from tensa.core.errors import CaseSaveError
 from tensa.engines.case_doc import CaseDocument, LineRecord, TransformerRecord
+from tensa.engines.keys import named
 from tensa.engines.language.holding import holding
 from tensa.engines.language.plain import NO_RECORD_GROUPS, SWITCHED_SHUNTS
+from tensa.engines.language.psse import ratings_of_their_own
+from tensa.engines.left_out import PARTS, parameters_left_out
 from tensa.engines.one_reference import with_one_reference
 from tensa.engines.starting import starting_voltages
 from tensa.engines.to_earth import branch_scale, branch_to_earth, switched_blocks
@@ -111,6 +114,31 @@ def _switched(document: CaseDocument, base: float, vn: Mapping[int, float | None
     return found
 
 
+#: The parts of a case (:data:`~tensa.engines.left_out.PARTS`) that are in the ``ext`` of a
+#: component alone, by the fields ``_keep!`` of ``TensaSiennaCase.jl`` puts there.
+_IN_EXT = (
+    "owners", "area_slack", "source_impedance", "subtransient", "rated_power_factor",
+)
+
+
+def _only_in_ext(document: CaseDocument) -> list[str]:
+    """What the file has beside its System, where TENSA alone looks for it."""
+    held = [
+        f"{what} ({named(keys)})"
+        for part, what, having in PARTS
+        if part in _IN_EXT and (keys := having(document))
+    ]
+    held += [f"{what} ({named(keys)})" for what, keys in ratings_of_their_own(document).items()]
+    if parameters := parameters_left_out(document):
+        held.append(parameters)
+    if not held:
+        return []
+    return [
+        "PowerSystems has no place for these values of the case. The file keeps them beside its "
+        f"components, where TENSA reads them back and another program does not look: {'; '.join(held)}."
+    ]
+
+
 def write_sienna_file(
     document: CaseDocument, path: Path, *, bridge: JuliaBridge | None = None
 ) -> list[str]:
@@ -159,7 +187,7 @@ def write_sienna_file(
     ]
     if answer.get("left_out"):
         left_out.append(_KEPT_BESIDE)
-    return [*map(str, answer["notes"]), *map(str, answer["dynamics_notes"]), *left_out]
+    return [*map(str, answer["notes"]), *map(str, answer["dynamics_notes"]), *_only_in_ext(document), *left_out]
 
 
 __all__ = [

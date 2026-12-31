@@ -30,6 +30,7 @@ from tensa.core.errors import ElementValidationError, PowerModelsError
 from tensa.engines.angle_limits import angle_limits
 from tensa.engines.case_doc import GeneratorRecord
 from tensa.engines.costs import convex_polynomial, convex_segments, dispatch_cost
+from tensa.engines.keys import named
 from tensa.engines.loading import loading_pct
 from tensa.engines.pandapower.network import BranchRow, BuiltNetwork, follow_the_case
 from tensa.engines.sienna import environment
@@ -76,12 +77,6 @@ def _bridge() -> PowerModelsBridge:
 def solve(request: dict[str, Any]) -> dict[str, Any]:
     """Solve one study in this worker's Julia."""
     return _bridge().solve(request)
-
-
-def named(keys: list[str]) -> str:
-    """The first few of ``keys``, and how many more there are."""
-    more = f" and {len(keys) - 5} more" if len(keys) > 5 else ""
-    return ", ".join(keys[:5]) + more
 
 
 def failure(ending: str, what: str) -> str:

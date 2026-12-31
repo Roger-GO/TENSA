@@ -103,6 +103,7 @@ WORKER_ERROR_HTTP_MAP: dict[str, int] = {
     "RunOutdatedError": status.HTTP_409_CONFLICT,
     "CpfPrerequisiteError": status.HTTP_409_CONFLICT,
     "SePrerequisiteError": status.HTTP_409_CONFLICT,
+    "SeMeasurementsMissingError": status.HTTP_409_CONFLICT,
     "PflowNotConvergedError": status.HTTP_409_CONFLICT,
     "TdsNotRunError": status.HTTP_409_CONFLICT,
     "EigReportPrerequisiteError": status.HTTP_409_CONFLICT,

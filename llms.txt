@@ -28,6 +28,8 @@ GET /api/version and tensa --version say which version is running.
 GET /engines                               → {"engines": [...]}  (every engine the server knows, available or not, each with
                                              available, unavailable_reason, slow_reason, versions, formats it writes, routines, ops; no session needed)
 2. POST /sessions/{id}/case                {"primary_path": "ieee14_full.xlsx"}  primary_path is RELATIVE to the server's --workspace dir (put a file there with POST /workspace/files; a fresh workspace already holds ieee14_full.xlsx, kundur_full.xlsx, wscc9.xlsx, ieee39_full.xlsx and npcc.xlsx; GET /examples lists more); formats: xlsx raw dyr json m; optional "addfiles": ["...dyr"]
+                                             A parameter TENSA has no name for is kept and named in the "notes" of /case/neutral. A TENSA
+                                             workbook or document that connects an element to one of the wrong kind is refused with its place.
 3. POST /sessions/{id}/disturbances        what happens in the next run: fault, toggle and alter by model and idx, or the kinds of a
                                              study by key (bus_fault, branch_trip, branch_close, gen_trip, load_step in MW and MVAr,
                                              setpoint, set); DELETE takes them all off
@@ -86,14 +88,17 @@ runs on any engine that has it: TENSA translates the case, so there is nothing t
                                              of the case's ratings and impedances. Fill in what is null and send them in "options".
 2. POST /sessions/{id}/analyses            {"routine": "pflow", "engines": ["andes", "pandapower", "veragrid"],
                                              "options": {...}, "engine_options": {"veragrid": {...}}}
-                                             → "outcomes", one per engine in the order asked: {engine, ran, seconds, document,
-                                             problem, notes}, "unsolved" ({engine, status} of each that ran and found no solution, which
+                                             → "outcomes", one per engine in the order asked: {engine, ran, seconds, start_seconds
+                                             (what it waited for the engine to start), document, result (pflow and eig: what the
+                                             engine's own route answers), problem, notes, out_of_step}, "unsolved" ({engine, status} of each that ran and found no solution, which
                                              is in no comparison), and "comparisons" of each engine with the first that has a
                                              solution (empty with one
                                              engine or an analysis that is not comparable). One engine's failure is its own "problem"
                                              and hides no other answer. Elements are named by key in every engine. Results are in
                                              document.tables (pflow, eig, opf, short_circuit, matrix, or study with summary, tables and
-                                             curves). For eig and tds also "load_model" impedance|power for every load (left out: by the shares the
+                                             curves). "out_of_step" is null, or {t, ahead, behind} for a tds in which the rotors of two
+                                             machines of one network came half a turn apart: the first time and the two machines.
+                                             A tds can complete and be out of step, so read it before you call a run stable. For eig and tds also "load_model" impedance|power for every load (left out: by the shares the
                                              case gives each, and a constant impedance without any; the notes say which); for tds also "disturbances"
                                              (null keeps the events of the open case). 422 with "missing" when the case is not ready.
                                              A request that cannot run is a 422 before any engine starts, and says what to send: an
@@ -245,9 +250,10 @@ TDS:             POST /sessions/{id}/tds  (batch; body: tf, optional engine, h, 
                  GET /sessions/{id}/tds/controllers  (the devices of the loaded case a controller can command, each with
                  "p_limit" in MW and "variables": dae_vars names for its command "Pext", frequency "fHz", current and
                  state of charge; "coi_available" false means only "frequency":"bus" works; needs no run)
-                 POST /sessions/{id}/tds/in-step  (did the machines stay in step: {"engine", "traces": the rotor angles
-                 of a run on that engine, in the shape of the "traces" of a batch run}. Returns {"out_of_step": null or
-                 {t, ahead, behind}}, the rule and the shape of an outcome of /analyses)
+                 POST /sessions/{id}/tds/in-step  (did the machines stay in step, which the answer of POST /tds does not
+                 say and an outcome of /analyses does: {"engine", "traces": the rotor angles of a run on that engine,
+                 in the shape of the "traces" of a batch run}. Returns {"out_of_step": null or {t, ahead, behind}},
+                 by the rule of /analyses)
                  POST /sessions/{id}/tds/init  (initialise the dynamic models and stop before the first step, to find
                  what does not start from a steady state; body optional {"test_init": true}, false skips ANDES's check
                  for this call only. Returns initialized, test_ok (null when not checked, which does not mean clean;

@@ -28,7 +28,7 @@ from tensa.engines.case_doc import (
 from tensa.engines.file_numbers import device_id, numbered_for_files, numbering_notes
 from tensa.engines.keys import named
 from tensa.engines.language.holding import fixed_beside
-from tensa.engines.left_out import absent_as_zero, as_programs_read_it, left_out
+from tensa.engines.left_out import absent_as_zero, as_programs_read_it, left_out, models_of_units
 from tensa.engines.starting import starting_voltages
 from tensa.engines.to_earth import (
     Step,
@@ -69,13 +69,13 @@ def _quoted(value: str | None, length: int = 12) -> str:
 
 def _whole(value: Any, default: int) -> str:
     """A number of an owner, an area or a mode, where the case has one a file can hold."""
-    given = number(value)
+    given = float(value) if isinstance(value, str) and value.strip().isdecimal() else number(value)
     return str(int(given)) if given >= 1 and given == int(given) else str(default)
 
 
 def _owner(bus: BusRecord, record: Any = None) -> str:
     """The owner of a record, which is that of its bus where the case gives it none."""
-    return _whole(record.more.get("owner") if record is not None else None, int(_whole(bus.more.get("owner"), 1)))
+    return _whole(record.more.get("owner") if record is not None else None, int(_whole(bus.owner, 1)))
 
 
 def _ids_in_raw(document: CaseDocument) -> dict[str, str]:
@@ -428,7 +428,7 @@ RAW_CHARGING = (
 def beyond_the_network(document: CaseDocument) -> list[str]:
     """The parts of the case that a file of the network alone leaves out."""
     held = {
-        "dynamics": bool(document.dynamics),
+        "dynamics": bool(models_of_units(document)),
         "events": bool(document.events),
         "series": document.series is not None,
         "costs": any(
@@ -562,6 +562,20 @@ def _named_losses(
         notes.append(
             f"A name in a RAW file has at most {_NAME_LENGTH} characters, so these are cut: {named(cut)}."
         )
+    if long := [
+        device.key
+        for device in document.devices
+        if device.kind == "Area" and len(device.name or "") > _NAME_LENGTH
+    ]:
+        notes.append(f"The name of an area in a RAW file has at most {_NAME_LENGTH} characters, so these are cut: {named(long)}.")
+    owned: list[tuple[str, Any]] = [(bus.key, bus.owner) for bus in document.buses]
+    owned += [(item.key, item.more.get("owner")) for item in (*branches, *document.loads)]
+    if unnumbered := [key for key, owner in owned if owner is not None and _whole(owner, 0) == "0"]:
+        notes.append(f"An owner is a number from 1 in a RAW file, so that of these is not in it: {named(unnumbered)}.")
+    if of_no_area := [bus.key for bus in document.buses if bus.area_slack and bus.area is None]:
+        notes.append(
+            f"These are the interchange slack of an area the case does not name, which the file leaves out: {named(of_no_area)}."
+        )
     buses, base_mva = {bus.number: bus for bus in document.buses}, system_base(document)
     if as_lines := [
         item.key
@@ -589,7 +603,7 @@ def _named_losses(
     holds = {
         "frequency", "bus_names", "transformer_names", "areas", "zones", "emergency_ratings", "earth",
         "voltage_dependence", "remote_buses", "machine_base", "source_impedance", "source_reactance", "unit_angle",
-        "buses.owner", "lines.owner", "transformers.owner", "loads.owner", "generators.wmod",
+        "owners", "area_slack", "lines.owner", "transformers.owner", "loads.owner", "generators.wmod",
         "devices.Area", "devices.ShuntSw", "devices.ShuntTD",
     }
     return notes + left_out(document, "A RAW file", holds)
