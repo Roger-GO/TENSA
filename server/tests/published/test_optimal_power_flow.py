@@ -9,7 +9,6 @@ PowerModels' branch, and they are held to the same solver with their own.
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from typing import Any
 
@@ -17,8 +16,8 @@ import numpy as np
 import pytest
 
 from tests.published._bench import CASES, Bench
-from tests.published._net import PMAX, RATIO, SHIFT, Net, R
-from tests.published._opf import Dispatch, ac_opf, costs, dc_opf
+from tests.published._net import RATIO, SHIFT, Net, R
+from tests.published._opf import Dispatch, ac_opf, dc_opf
 from tests.published._run import EXAMPLES, andes_case, column, outcomes
 
 pytestmark = pytest.mark.integration
@@ -64,39 +63,22 @@ def _dc_best(engine: str, file: Path, notes: list[str]) -> Dispatch:
     return dc_opf(net, series=True)
 
 
-def _gap_of_pieces(net: Net, notes: list[str]) -> float:
-    """What VeraGrid's straight pieces can cost more than the least, in $/h.
-
-    A chord over a width w lies at most c2 w^2 / 4 above its curve. The pieces share the way
-    from 0 to the unit's highest output, and their number is in a note.
-    """
-    c2, _c1, _c0 = costs(net)
-    said = [found[1] for note in notes if (found := re.search(r"in (\w+) straight\s+pieces", note))]
-    if not said:
-        assert not c2.any(), notes
-        return 0.0
-    width = net.gen[net.unit_on][:, PMAX] / (4 if said[0] == "four" else int(said[0]))
-    return float((c2 * width**2 / 4).sum())
-
-
 @pytest.mark.parametrize("name", PGLIB)
 def test_pglib_dc_cost(bench: Bench, name: str) -> None:
     file, published, _ = PGLIB[name]
     assert dc_opf(Net(file), series=True).cost == pytest.approx(published, rel=_FIVE_FIGURES)
-    net = Net(file)
     bench.open(f"PGLib-OPF {name}", file)
     for engine, outcome in outcomes(bench, "opf").items():
         assert outcome["ran"], (engine, outcome["problem"])
         cost = outcome["document"]["tables"]["opf"]["objective_usd_h"]
-        room = _gap_of_pieces(net, outcome["notes"]) if engine == "veragrid" else 0.0
         least = _dc_best(engine, file, outcome["notes"])
         same = abs(least.cost / published - 1) < _FIVE_FIGURES
-        if same and not room:
+        if same:
             bench.check("opf", engine, "cost of the DC dispatch", cost, published,
                         unit="$/h", rel=_FIVE_FIGURES, source=_PGLIB)
         assert cost > least.cost * (1 - 1e-6)
         bench.check("opf", engine, "least cost of the DC dispatch", cost, least.cost,
-                    unit="$/h", abs=room, rel=1e-6, kind="independent", source=_SLSQP)
+                    unit="$/h", rel=1e-6, kind="independent", source=_SLSQP)
 
 
 @pytest.mark.parametrize("name", PGLIB)
@@ -190,11 +172,6 @@ def test_the_five_node_example_of_sun_and_tesfatsion(bench: Bench) -> None:
     np.testing.assert_allclose(least.prices, list(prices.values()), atol=0.0051)
     for engine, outcome in outcomes(bench, "opf").items():
         opf = outcome["document"]["tables"]["opf"]
-        if engine == "veragrid":
-            bench.check("opf", engine, "cost of the DC dispatch", opf["objective_usd_h"], least.cost,
-                        unit="$/h", abs=_gap_of_pieces(net, outcome["notes"]), kind="independent", source=_SLSQP)
-            assert opf["objective_usd_h"] >= least.cost - 1e-6
-            continue
         bench.check("opf", engine, "DC dispatch", column(opf["generators"], "p_mw"), dispatch,
                     unit="MW", abs=0.0051, source=_SUN)
         bench.check("opf", engine, "DC prices", column(opf["buses"], "price_usd_mwh"), prices,
@@ -211,13 +188,6 @@ def test_the_dc_dispatch_with_a_phase_shifter(bench: Bench) -> None:
     for engine, outcome in outcomes(bench, "opf").items():
         net = Net(CASES / "shifter7.m")
         opf = outcome["document"]["tables"]["opf"]
-        if engine == "veragrid":
-            least = dc_opf(net).cost
-            assert opf["objective_usd_h"] >= least - 1e-6
-            bench.check("opf", engine, "cost of the DC dispatch", opf["objective_usd_h"], least,
-                        unit="$/h", abs=_gap_of_pieces(net, outcome["notes"]), kind="independent",
-                        source=_SLSQP)
-            continue
         best = _dc_best(engine, CASES / "shifter7.m", outcome["notes"])
         bench.check("opf", engine, "cost of the DC dispatch", opf["objective_usd_h"], best.cost,
                     unit="$/h", abs=0.05, kind="independent", source=_SLSQP)

@@ -31,6 +31,11 @@ def write_sheet(path: Path, name: str, rows: Sequence[Mapping[str, Any]]) -> Non
     from openpyxl import load_workbook
 
     book = load_workbook(path)
+    # ANDES writes the method "=" of an Alter as a formula, and saving a book drops what its
+    # formulas came to. A case file has no formula of its own.
+    for cells in book:
+        for cell in (cell for row in cells.iter_rows() for cell in row if cell.data_type == "f"):
+            cell.data_type = "s"
     sheet = book.create_sheet(name)
     sheet.append(list(rows[0]))
     for row in rows:
