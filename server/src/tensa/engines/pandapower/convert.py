@@ -282,8 +282,11 @@ def pflow_result(
     bus_angles: dict[int | str, float] = {}
     for number in built.buses:
         key = f"bus:{number}"
+        angle = float(net.res_bus.at[number, "va_degree"])
+        if not math.isfinite(angle):
+            continue  # out of service, or with nothing to feed it
         bus_voltages[key] = 1.0 if dc else float(net.res_bus.at[number, "vm_pu"])
-        bus_angles[key] = math.radians(float(net.res_bus.at[number, "va_degree"]))
+        bus_angles[key] = math.radians(angle)
     line_flows = {row.key: _branch_flow(net, row, dc=dc) for row in built.branches}
     generator_values = _generator_values(built, dc=dc, limits=limits)
     generator_outputs: dict[str, GeneratorOutput] = {}
@@ -292,7 +295,7 @@ def pflow_result(
         generator_outputs[row.key] = GeneratorOutput(
             p=p_mw,
             q=q_mvar,
-            v=bus_voltages[f"bus:{row.bus}"],
+            v=bus_voltages.get(f"bus:{row.bus}", 0.0),
             bus=row.bus,
             q_min=None,
             q_max=None,

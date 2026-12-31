@@ -163,13 +163,25 @@ def test_unbalanced_ieee14_case(ieee14_state: Any) -> None:
     assert max(voltages) - min(voltages) > 1.0e-5
 
 
-def _by_hand(series: list[complex], behind: list[complex], load: list[complex]) -> list[complex]:
+def _beside(path: complex, machine: complex) -> complex:
+    return path if math.isinf(abs(machine)) else path * machine / (path + machine)
+
+
+def _by_hand(
+    series: list[complex],
+    behind: list[complex],
+    load: list[complex],
+    machine: tuple[complex, complex] = (math.inf, math.inf),
+) -> list[complex]:
     """The phase voltages of one wye load behind a reference held at 1 pu.
 
     `series` and `behind` are the impedances of the positive, negative and zero sequence, of the
     way to the load and of the source behind the reference bus; the load is per phase, in pu of a
     third of the base. The reference holds its positive-sequence voltage, so only the other two
     sequences see what is behind it.
+
+    `machine` is the negative and zero-sequence impedance of a unit at the load that is set to
+    give no power. What those two sequences bring into it, it gives back in the positive one.
     """
     a = cmath.exp(2j * math.pi / 3.0)
     volts = [1.0 + 0j, a * a, a]
@@ -178,9 +190,11 @@ def _by_hand(series: list[complex], behind: list[complex], load: list[complex]) 
         i0 = sum(amps) / 3.0
         i1 = (amps[0] + a * amps[1] + a * a * amps[2]) / 3.0
         i2 = (amps[0] + a * a * amps[1] + a * amps[2]) / 3.0
-        v1 = 1.0 - series[0] * i1
-        v2 = -(series[1] + behind[1]) * i2
-        v0 = -(series[2] + behind[2]) * i0
+        v2 = -_beside(series[1] + behind[1], machine[0]) * i2
+        v0 = -_beside(series[2] + behind[2], machine[1]) * i0
+        v1 = (volts[0] + a * volts[1] + a * a * volts[2]) / 3.0
+        brought = v2 * (v2 / machine[0]).conjugate() + v0 * (v0 / machine[1]).conjugate()
+        v1 = 1.0 - series[0] * (i1 - (brought / v1).conjugate())
         volts = [v0 + v1 + v2, v0 + a * a * v1 + a * v2, v0 + a * v1 + a * a * v2]
     return volts
 
@@ -197,12 +211,12 @@ def test_unbalanced_load_matches_the_sequence_networks_by_hand(connection: str) 
     z1 = 0.01 + 0.1j
     zero = 0.03 + 0.3j
     behind = [0.01 + 0.2j, 0.01 + 0.24j, 0.01 + 0.08j]
+    machine: tuple[complex, complex] = (math.inf, math.inf)
     if connection == "machine":
-        # A second machine at the load, 50 MVA with X0 = 0.4 x 0.25, earths that bus as well.
+        # A second machine at the load, 50 MVA with X0 = 0.4 x 0.25 and X2 = 1.2 x 0.25, earths
+        # that bus as well and takes a share of the negative sequence.
         document["generators"].append(_document()["generators"][1])
-        machine = 2.0 * (0.01 + 0.1j)
-        path = zero + behind[2]
-        zero, behind[2] = path * machine / (path + machine), 0.0
+        machine = (2.0 * (0.01 + 0.3j), 2.0 * (0.01 + 0.1j))
     elif connection != "line":
         line = document["lines"].pop()
         document["transformers"] = [
@@ -213,7 +227,7 @@ def test_unbalanced_load_matches_the_sequence_networks_by_hand(connection: str) 
     if connection == "Dyn":
         behind[2] = 0.0  # the delta keeps the source out of the load's zero sequence
     load = [3.0 * share * (0.3 + 0.06j) for share in (0.6, 0.3, 0.1)]
-    expected = _by_hand([z1, z1, zero], behind, load)
+    expected = _by_hand([z1, z1, zero], behind, load, machine)
     answer = _run(_state(document), options)
     assert answer["converged"], answer["status"]
     row = next(row for row in answer["tables"]["buses"] if row["key"] == "bus:2")

@@ -101,6 +101,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from tensa.engines.frames import unwrap_angle
+from tensa.engines.keys import named
 
 if TYPE_CHECKING:
     from tensa.engines.results_doc import (
@@ -983,9 +984,15 @@ def _short_circuit_comparison(
     ref_buses = {row.key: row for row in reference.buses}
     new_buses = {row.key: row for row in comparison.buses}
     rows: list[TableRowDifference] = []
+    one_sided: list[str] = []
     for key in sorted(ref_buses.keys() & new_buses.keys(), key=in_order):
         ref_row = ref_buses[key]
         new_row = new_buses[key]
+        if ref_row.ik_ka is None or new_row.ik_ka is None:
+            if ref_row.ik_ka is not new_row.ik_ka:
+                one_sided.append(key)
+            continue
+        assert ref_row.sk_mva is not None and new_row.sk_mva is not None  # noqa: S101
         current_diff = new_row.ik_ka - ref_row.ik_ka
         current_tolerance = SHORT_CIRCUIT_RELATIVE_TOLERANCE * abs(ref_row.ik_ka)
         rows.append(
@@ -1018,6 +1025,8 @@ def _short_circuit_comparison(
         notes.append(
             f"short-circuit methods differ: {reference.method} and {comparison.method}"
         )
+    if one_sided:
+        notes.append(f"only one of the results has a fault current at {named(one_sided)}")
     return ShortCircuitComparison(
         rows=rows,
         unmatched=UnmatchedKeys(

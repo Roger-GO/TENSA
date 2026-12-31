@@ -18,7 +18,7 @@ from tensa.engines.veragrid.sequence import (
     unturned_zero_sequence,
 )
 from tensa.engines.veragrid.static import newton_options
-from tensa.engines.zero_sequence import OPEN_PU, POWER_FLOW_FAULT, unearthed_parts
+from tensa.engines.zero_sequence import OPEN_PU, POWER_FLOW_FAULT, UNFED, fed_buses, unearthed_parts
 
 _METHOD = (
     "VeraGrid joins the positive, negative and zero-sequence networks at the fault, on the "
@@ -106,11 +106,8 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         "double_line_to_ground": (vg.FaultType.LLG, PhasesShortCircuit.bc),
     }[str(options["fault_type"])]
     position = {id(bus): i for i, bus in enumerate(grid.buses)}
-    voltage = np.abs(np.asarray(before.voltage))
-    # A bus that no machine feeds has no voltage before the fault, and no current in it.
-    live = [
-        key for key in selected if keys.buses[key].active and voltage[position[id(keys.buses[key])]]
-    ]
+    fed = fed_buses(document)
+    live = [key for key in selected if key in {bus.key for bus in document.buses if bus.number in fed}]
     found: dict[str, float] = {}
     size = max(1, _LOT // len(grid.buses))
     for start in range(0, len(live), size):
@@ -160,7 +157,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             current = float(currents[position[id(bus)], column])
             found[key] = current if current > _NOTHING_PU * base_ka else 0.0
     if len(live) < len(selected):
-        notes.append("A bus that no machine in service feeds has no fault current to give.")
+        notes.append(UNFED)
     return Answer(
         _METHOD,
         tables={"buses": [{"key": key, "ik_ka": found.get(key)} for key in selected]},

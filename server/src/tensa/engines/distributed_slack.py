@@ -35,7 +35,11 @@ def slack_weights(document: CaseDocument) -> tuple[dict[str, float], str]:
 
 
 def islands(document: CaseDocument) -> dict[int, int]:
-    """The island of every bus, named by one of its buses, over the branches in service."""
+    """The island of every bus, named by one of its buses, over the branches in service.
+
+    A bus that is off joins nothing: it is an island of its own, whatever its branches say.
+    """
+    off = {bus.number for bus in document.buses if not bus.in_service or bus.type == "isolated"}
     parent = {bus.number: bus.number for bus in document.buses}
 
     def root(bus: int) -> int:
@@ -46,7 +50,7 @@ def islands(document: CaseDocument) -> dict[int, int]:
 
     branches: list[LineRecord | TransformerRecord] = [*document.lines, *document.transformers]
     for branch in branches:
-        if branch.in_service:
+        if branch.in_service and branch.from_bus not in off and branch.to_bus not in off:
             parent[root(branch.from_bus)] = root(branch.to_bus)
     return {bus: root(bus) for bus in parent}
 

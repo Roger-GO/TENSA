@@ -354,8 +354,12 @@ class ShortCircuitBusRow(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     key: str = Field(..., description="The bus's key.")
-    ik_ka: float = Field(..., description="Initial symmetrical short-circuit current, in kA.")
-    sk_mva: float = Field(..., description="Initial short-circuit power, in MVA.")
+    ik_ka: float | None = Field(
+        ...,
+        description="Initial symmetrical short-circuit current, in kA; null at a bus that no "
+        "machine in service feeds.",
+    )
+    sk_mva: float | None = Field(..., description="Initial short-circuit power, in MVA, or null.")
 
 
 class ShortCircuitTable(BaseModel):

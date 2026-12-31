@@ -27,7 +27,7 @@ from tensa.engines.veragrid.grid import draw_at_one_per_unit, drop_empty_referen
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.sequence import no_fault_current, set_machines
 from tensa.engines.voltage_limits import opf_voltage_limits
-from tensa.engines.zero_sequence import POWER_FLOW_FAULT
+from tensa.engines.zero_sequence import POWER_FLOW_FAULT, UNFED, fed_buses
 
 # Below this, in MW, a slack variable of the linear OPF is the solver's rounding.
 _OPF_SLACK_MW = 1e-3
@@ -317,9 +317,15 @@ def _pflow_answer(
             summary[name] = None
     return {
         "bus_voltages": {
-            key: magnitude[id(bus)] for key, bus in zip(bus_keys, grid.buses, strict=True)
+            key: magnitude[id(bus)] for key, bus in zip(bus_keys, grid.buses, strict=True) if bus.active
         },
-        "bus_angles": dict(zip(bus_keys, case_angles(grid, document, voltage), strict=True)),
+        "bus_angles": {
+            key: angle
+            for key, bus, angle in zip(
+                bus_keys, grid.buses, case_angles(grid, document, voltage), strict=True
+            )
+            if bus.active
+        },
         "line_flows": flows,
         "generator_outputs": outputs,
         "load_consumption": loads,
@@ -817,8 +823,11 @@ def run_short_circuit(
     unknown = [key for key in selected if key not in keys.buses]
     if unknown:
         raise AndesAppError(f"unknown short-circuit bus key {unknown[0]}")
+    fed = fed_buses(document)
+    numbers = {bus.key: bus.number for bus in document.buses}
+    live = [key for key in selected if numbers[key] in fed]
     results = solve_faults(
-        grid, keys, document, selected, r_fault_pu=r_fault_pu, x_fault_pu=x_fault_pu
+        grid, keys, document, live, r_fault_pu=r_fault_pu, x_fault_pu=x_fault_pu
     )
     if results is None:
         return {
@@ -833,9 +842,12 @@ def run_short_circuit(
         }
     currents = np.abs(np.asarray(results.ICurrent))
     position = {id(bus): i for i, bus in enumerate(grid.buses)}
-    answers = []
-    for column, key in enumerate(selected):
-        bus = keys.buses[key]
+    answers: list[dict[str, Any]] = []
+    for key in selected:
+        if key not in live:
+            answers.append({"key": key, "ik_ka": None, "sk_mva": None})
+            continue
+        column, bus = live.index(key), keys.buses[key]
         current_ka = float(currents[position[id(bus)], column])
         if not math.isfinite(current_ka) or current_ka == 0.0:
             raise AndesAppError(f"VeraGrid could not solve the three-phase fault at {key}")
@@ -851,7 +863,11 @@ def run_short_circuit(
         "method": _FAULT_METHOD,
         "prefault": "power flow",
         "buses": answers,
-        "notes": [POWER_FLOW_FAULT, *no_fault_current(document)],
+        "notes": [
+            POWER_FLOW_FAULT,
+            *no_fault_current(document),
+            *([] if len(live) == len(selected) else [UNFED]),
+        ],
     }
 
 

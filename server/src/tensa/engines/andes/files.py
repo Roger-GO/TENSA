@@ -6,7 +6,9 @@ voltage it is set to. So the file has such a unit at the voltage the power flow 
 holding that voltage takes the reactive power the unit is set to, and a note says so. A
 sheet of TENSA's own beside it has what the case says, for TENSA to read back. A load
 that varies with the voltage has its power at 1 pu in the case, and in the file at the voltage
-the power flow finds, where ANDES takes it to be.
+the power flow finds, where ANDES takes it to be. ANDES has no id of a circuit, a unit, a load
+or a shunt either, so another sheet has the key of each: the file read again has every element
+under the name it had.
 """
 
 from __future__ import annotations
@@ -18,13 +20,31 @@ from typing import TYPE_CHECKING, Any
 
 from tensa.core.own_sheets import PREFIX, read_sheet, write_sheet
 from tensa.core.pflow_options import fixed_q
+from tensa.engines.andes.keys import is_transformer_row
 from tensa.engines.andes.loads import VoltageLoads, voltage_loads
+from tensa.engines.keys import KeyEntry
 
 #: The sheet, or the key of a JSON file, with the units that hold no voltage. ANDES skips it.
 SHEET = f"{PREFIX}FixedQ"
 
+#: The same with the key of each element of the network, by the model and the idx that has it.
+KEYS_SHEET = f"{PREFIX}Keys"
+
+#: What a key of each model is made of: the kind it begins with, the bucket of the book of the
+#: keys, and the params with the buses it names.
+_KEYED = {
+    "Line": ("branch", "line", ("bus1", "bus2")),
+    "PV": ("gen", "generator", ("bus",)),
+    "Slack": ("gen", "generator", ("bus",)),
+    "PQ": ("load", "load", ("bus",)),
+    "Shunt": ("shunt", "shunt", ("bus",)),
+    "ShuntSw": ("shunt", "shunt", ("bus",)),
+    "ShuntTD": ("shunt", "shunt", ("bus",)),
+}
+
 if TYPE_CHECKING:
     from tensa.engines.case_doc import CaseDocument
+    from tensa.engines.keys import KeyBook
     from tensa.engines.language.held import Handle
 
 
@@ -35,6 +55,27 @@ def _solved(document: CaseDocument, handles: Mapping[str, Handle]) -> Any | None
     beside = Wrapper()
     beside.load_document(document, handles)
     return beside._require_loaded() if beside.run_pflow(tolerance=1e-10).converged else None
+
+
+def take_the_keys_of(ss: Any, path: Path, book: KeyBook) -> None:
+    """Give the elements of ``ss``, which was read from ``path``, the keys the file has for them.
+
+    A row that no longer tells what it did is passed over: ANDES may have written the file
+    since, with an element deleted, or moved to another bus than its key names.
+    """
+    for row in read_sheet(path, KEYS_SHEET):
+        name, key = str(row.get("model")), str(row.get("key"))
+        if name not in _KEYED or (model := ss.models.get(name)) is None:
+            continue
+        at = {str(idx): place for place, idx in enumerate(model.idx.v)}.get(str(row.get("idx")))
+        if at is None or book.entry_of(key) is not None:
+            continue
+        kind, bucket, ends = _KEYED[name]
+        buses = {"-".join(str(getattr(model, end).v[at]) for end in way) for way in (ends, ends[::-1])}
+        if any(key.startswith(f"{kind}:{bus}-") for bus in buses):
+            if name == "Line" and is_transformer_row(ss, at):
+                bucket = "transformer"
+            book.assign(KeyEntry(key, bucket, name, model.idx.v[at], "file"))
 
 
 def with_units_that_hold_nothing(
@@ -133,6 +174,15 @@ def write_andes_file(
             {"model": name, "idx": idx, "v_set_pu": unit.v_set_pu, "bus_type": types[unit.bus]}
             for (name, idx), unit in units.items()
             if (name, idx) in fixed
+        ],
+    )
+    write_sheet(
+        path,
+        KEYS_SHEET,
+        [
+            {"model": name, "idx": idx, "key": key}
+            for key, (name, idx) in handles.items()
+            if name in _KEYED and idx in ss.models[name].idx.v
         ],
     )
     return notes
