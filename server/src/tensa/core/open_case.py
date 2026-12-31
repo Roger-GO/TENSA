@@ -48,7 +48,7 @@ from tensa.core.esd1 import log_base_notice
 from tensa.core.profiles import store_profile
 from tensa.engines.andes.events import EVENT_KINDS
 from tensa.engines.case_doc import CaseDocument, system_base
-from tensa.engines.exchange import Exchange, fingerprint, mark_of
+from tensa.engines.exchange import Exchange, fingerprint
 from tensa.engines.keys import KeyBook
 from tensa.engines.language import kinds
 from tensa.engines.language.held import (
@@ -140,12 +140,11 @@ class OpenCase(CaseBundles):
         return Exchange(
             document=document.model_dump(mode="json", by_alias=True),
             held=held,
-            fingerprint=fingerprint(document),
+            fingerprint=fingerprint(held),
             acting=acting,
             acting_notes=notes,
             case_path=None if self._case_path is None else str(self._case_path),
             folder=None if folder is None else str(folder),
-            case=mark_of(held),
         ).as_dict()
 
     def _data_folder(self) -> Path | None:

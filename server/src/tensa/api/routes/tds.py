@@ -89,6 +89,7 @@ async def run_tds(
         "tf": body.tf,
         "h": body.h,
         "integrator": body.integrator,
+        **body.start(),
     }
     # ``names`` is forwarded only when the body carried it: the schema's
     # default is "engine", and a request without the field must answer byte
@@ -261,17 +262,17 @@ async def init_tds(
     body: TdsInitRequest = TdsInitRequest(test_init=True),
 ) -> TdsInitResult:
     """Runs ANDES's ``TDS.init()`` and stops before the first step: every
-    dynamic model is initialised from the power flow (which runs first if it
-    has not), and the answer says whether the initialisation test passed and,
+    dynamic model is initialised from the power flow (which is solved first, with
+    the settings in ``pflow``), and the answer says whether the initialisation test passed and,
     when the case did not start from a steady state, which variables were
     clamped at a limit and which equations kept a residual. The next run
-    carries on from this initialisation, unless something was changed before it. A quick check rather than a run, so no job is recorded."""
+    initialises for itself. A quick check rather than a run, so no job is recorded."""
     try:
         ran = await calculate(
             request,
             session_id,
             "init_tds",
-            {"test_init": body.test_init},
+            {"test_init": body.test_init, **body.start()},
             engine=body.engine,
             leave_out_unsupported=body.leave_out_unsupported,
             timeout=300.0,

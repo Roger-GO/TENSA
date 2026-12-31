@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from tensa.core.cpf_options import CpfRun, cpf_run_applied, direction_targets, validate_cpf_options
@@ -32,6 +33,7 @@ class CpfMixin(WrapperBase):
         corrector_max_iter: int | None = None,
         step_min: float | None = None,
         step_max: float | None = None,
+        pflow: Mapping[str, Any] | None = None,
     ) -> CpfResult:
         """Run continuation power flow — Unit 12.
 
@@ -84,6 +86,9 @@ class CpfMixin(WrapperBase):
             step_max: the largest step the routine grows its step to
                 (``ss.CPF.config.step_max``). ``step_min`` above
                 ``step_max``, the request's or the case's, is refused.
+            pflow: the settings of the power flow the curve starts from, by the
+                names of :meth:`run_pflow`. With ``enforce_q_limits`` that power
+                flow keeps the limits too, unless these say otherwise.
 
         The settings apply to this run only and everything written to the
         System is put back (:mod:`tensa.core.cpf_options`, which also says
@@ -124,7 +129,10 @@ class CpfMixin(WrapperBase):
             step_min=step_min,
             step_max=step_max,
         )
-        ss = self._solved(CpfPrerequisiteError)
+        # A curve that keeps the generators within their limits starts at a point that does.
+        start = {"enforce_q_limits": True} if enforce_q_limits else {}
+        ss = self._solved(CpfPrerequisiteError, start | dict(pflow or {}))
+        self._spend()
         targets = direction_targets(
             ss,
             direction=direction,
@@ -161,6 +169,7 @@ class CpfMixin(WrapperBase):
         bus_idx: str,
         q_range: float = 5.0,
         enforce_q_limits: bool | None = None,
+        pflow: Mapping[str, Any] | None = None,
     ) -> CpfResult:
         """Run a single-bus QV-curve continuation — Unit 12.
 
@@ -170,7 +179,7 @@ class CpfMixin(WrapperBase):
             q_range: passed through to ``CPF.run_qv(q_range=...)``.
                 Default 5.0 matches ANDES's own default
                 (``cpf.py:273``).
-            enforce_q_limits: as in :meth:`run_cpf`.
+            enforce_q_limits, pflow: as in :meth:`run_cpf`.
 
         Same prerequisite gate as :meth:`run_cpf`. ``CPF.run_qv``
         requires at least one PQ device at ``bus_idx``; ANDES raises a
@@ -184,7 +193,10 @@ class CpfMixin(WrapperBase):
         ``mode``. The curve stops at its nose.
         """
         validate_cpf_options(enforce_q_limits=enforce_q_limits)
-        ss = self._solved(CpfPrerequisiteError)
+        # A curve that keeps the generators within their limits starts at a point that does.
+        start = {"enforce_q_limits": True} if enforce_q_limits else {}
+        ss = self._solved(CpfPrerequisiteError, start | dict(pflow or {}))
+        self._spend()
 
         # ANDES accepts both int and str bus idxes. Try numeric coercion
         # first (most case files use int idxes for buses), falling back

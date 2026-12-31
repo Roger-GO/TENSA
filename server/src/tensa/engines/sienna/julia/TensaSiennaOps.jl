@@ -226,7 +226,7 @@ end
 # The copy of the session's System an operation works on. The profiles of the case are taken
 # off it: every operation gives its loads the profile it was asked for, by the same name.
 function _copy_without_series(s::TS.Session)
-    sys = deepcopy(s.sys)
+    sys = TS._case_copy(s)
     PSY.clear_time_series!(sys)
     return sys
 end

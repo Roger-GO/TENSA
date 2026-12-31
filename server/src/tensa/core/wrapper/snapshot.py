@@ -75,6 +75,8 @@ class SnapshotMixin(PflowMixin):
         except AndesAppError as exc:
             return False, f"the disturbances do not fit the case: {exc}; falling back to replay+PF"
         self._ss = system
+        # It is there to be read as the run left it, and the next one starts from the case.
+        self._moved = set_up
         del before
         if set_up:
             self.note_run()

@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from tensa.api.schemas.engine_choice import RanInAnEngine, RunsTheDynamics
+from tensa.api.schemas.pflow import StartsFromAPowerFlow
 from tensa.core.dae_vars import MAX_DAE_VARS
 from tensa.core.stream import MAX_TRACE_VALUES
 from tensa.core.tds_controllers import (
@@ -19,7 +20,7 @@ from tensa.core.wrapper.tds import IntegratorName
 from tensa.engines.sienna.ext import SiennaExtSpec
 
 
-class TdsRunRequest(RunsTheDynamics):
+class TdsRunRequest(StartsFromAPowerFlow, RunsTheDynamics):
     """Request body for ``POST /sessions/{id}/tds`` (batch mode).
 
     Streaming runs use the WebSocket at ``/ws/{session_id}`` and are started
@@ -148,10 +149,7 @@ class TdsRunRequest(RunsTheDynamics):
             "named. A controller that names a device the case does not have is "
             "refused with 422 before anything runs. What each did comes back in "
             "the result's ``controllers``; when the run ends the devices' inputs "
-            "are as they were. A later run that names the same controllers and "
-            "goes on from where this one stopped (a larger ``tf``) keeps their "
-            "state, so an ``ffr`` that has fired does not fire again. After a "
-            "reload or a restored snapshot they start afresh, and it can. The "
+            "are as they were. They start afresh in every run. The "
             "streaming ``start_tds`` frame takes the same field. Sweeps do not "
             "take controllers."
         ),
@@ -526,7 +524,7 @@ class DaeVariableList(RanInAnEngine):
     )
 
 
-class TdsInitRequest(RunsTheDynamics):
+class TdsInitRequest(StartsFromAPowerFlow, RunsTheDynamics):
     """Request body for ``POST /sessions/{id}/tds/init``."""
 
     model_config = ConfigDict(extra="forbid")
@@ -578,14 +576,9 @@ class TdsInitResult(RanInAnEngine):
     initialized: bool = Field(
         ...,
         description=(
-            "``true`` means the System is ready for a time-domain run and a "
-            "later ``POST /tds`` (or a streamed run) continues from this "
-            "initialisation, with the integrator it names (QNDF included): its "
-            "record starts at the first step rather than at 0 s, and it is "
-            "reported as not converged when ``test_ok`` is ``false``. With a "
-            "fixed step it solves the steps a run from scratch does; the two "
-            "variable-step integrators choose other steps before the first "
-            "event, and the same steps after it."
+            "``true`` when the models were initialised. A later ``POST /tds`` (or a "
+            "streamed run) initialises for itself, with the settings it is given, and is "
+            "reported as not converged when its test fails."
         ),
     )
     test_ok: bool | None = Field(

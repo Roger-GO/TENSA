@@ -150,9 +150,6 @@ def test_an_analysis_of_a_changed_case_starts_from_its_own_power_flow(kundur: Wr
     kundur.edit_element("GENROU", machine, {"M": 6.0})
     second = kundur.run_eig()
     assert max(abs(a.real - b.real) for a, b in zip(first.eigenvalues, second.eigenvalues, strict=True)) > 1e-3
-    asked = kundur._pflow_settings
-    assert asked is not None
-    assert asked[1].tolerance == 1e-9
     kundur.edit_element("PQ", _first(kundur, "PQ"), {"p0": 9.0})
     assert len(kundur.run_cpf().lambdas) > 1
 

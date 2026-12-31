@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from tensa.engines.case_doc import CaseDocument, validate_case_document
+from tensa.engines.case_doc import validate_case_document
 from tensa.engines.language.held import HELD_MARK, HeldCase, from_dict, open_case
 from tensa.engines.study_doc import Disturbance
 
@@ -22,15 +22,13 @@ from tensa.engines.study_doc import Disturbance
 class Exchange:
     """One case for every engine.
 
-    ``held`` is the case as TENSA holds it, with the ids its elements go by. ``document`` is the same case in the form every engine reads, in
-    which what one of them has a device of its own for is folded into the fields of the element
-    it acts on. ``acting`` is what a time-domain run of the open case would go through: the
+    ``held`` is the case as TENSA holds it, with the ids its elements go by. ``document`` is the
+    same case in the form every engine reads, in which what one of them has a device of its own
+    for is folded into the fields of the element it acts on. ``acting`` is what a time-domain run of the open case would go through: the
     case's own events and the disturbances added in the session, each as a disturbance of the
     study document. ``acting_notes`` names what is not in it. Neither counts for
     ``fingerprint``, since no engine loads them with the case. ``case_path`` is the file the
     open case was read from and ``folder`` where the data files it names are.
-    ``case`` is a mark of the case alone: it stays when a power flow settles which blocks of a
-    switched shunt are in, which changes the document.
     """
 
     document: dict[str, Any]
@@ -40,29 +38,23 @@ class Exchange:
     acting_notes: list[str] = field(default_factory=list)
     case_path: str | None = None
     folder: str | None = None
-    case: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         """The wire shape of the exchange."""
         return asdict(self)
 
 
-def fingerprint(document: CaseDocument) -> str:
-    """Hash the document without its source and its name.
+def fingerprint(held: Mapping[str, Any]) -> str:
+    """Hash a case as it is held (:func:`~tensa.engines.language.held.as_dict`), with the ids its
+    elements go by.
 
-    Source paths and digests describe where a case came from, and its name what it is
-    called, not the case an analysis engine receives, so they cannot make an unchanged
-    case look dirty.
+    Where the case came from and what it is called are left out: neither is part of the system an
+    engine is handed.
     """
-    payload = document.model_dump(mode="json", by_alias=True, exclude={"source", "name"})
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
-
-
-def mark_of(held: Mapping[str, Any]) -> str:
-    """Hash a case as it is held, which is the same for the same case under any name."""
-    unnamed = {**held, "document": {**held["document"], "name": ""}}
-    encoded = json.dumps(unnamed, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    system = {name: value for name, value in held["document"].items() if name not in ("source", "name")}
+    encoded = json.dumps(
+        {**held, "document": system}, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
@@ -93,4 +85,4 @@ def as_disturbance(event: dict[str, Any]) -> dict[str, Any]:
     return told
 
 
-__all__ = ["Exchange", "as_disturbance", "fingerprint", "held_case_of", "mark_of"]
+__all__ = ["Exchange", "as_disturbance", "fingerprint", "held_case_of"]

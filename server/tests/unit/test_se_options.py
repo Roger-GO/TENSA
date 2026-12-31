@@ -105,6 +105,7 @@ def _wrapper_with_fake(
     ss = _FakeSystem(se)
     monkeypatch.setattr(wrapper, "_require_loaded", lambda: ss)
     monkeypatch.setattr(wrapper, "_ensure_setup", lambda: None)
+    monkeypatch.setattr(wrapper, "_solved", lambda refusal, pflow=None: ss)
     wrapper._se_measurements = cached
     return wrapper, ss, se, cached
 

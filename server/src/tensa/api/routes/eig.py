@@ -42,6 +42,7 @@ from tensa.api.schemas.engine_choice import (
     RunsInAnEngine,
     RunsTheDynamics,
 )
+from tensa.api.schemas.pflow import StartsFromAPowerFlow
 from tensa.core.session import WorkerError
 
 router = APIRouter()
@@ -50,7 +51,7 @@ router = APIRouter()
 # ---- response schemas -----------------------------------------------------
 
 
-class EigRunRequest(RunsTheDynamics):
+class EigRunRequest(StartsFromAPowerFlow, RunsTheDynamics):
     """Request body for ``POST /sessions/{id}/eig``.
 
     Empty body — ANDES's ``EIG.run()`` takes no public arguments. Kept
@@ -71,7 +72,7 @@ class EigRunRequest(RunsTheDynamics):
     )
 
 
-class EigSweepRequest(RunsInAnEngine):
+class EigSweepRequest(StartsFromAPowerFlow, RunsInAnEngine):
     """Request body for ``POST /sessions/{id}/eig/sweep``: one parameter of
     one device and the values to take the eigenvalues at."""
 
@@ -282,10 +283,8 @@ class EigSweepResponse(RanInAnEngine):
     tds_initialized: bool = Field(
         ...,
         description=(
-            "Whether the session's dynamic state is initialised, which the "
-            "sweep does not change: ``false`` unless an eigenvalue analysis "
-            "or a time-domain run of the session initialised it, so a power "
-            "flow can still run after a sweep that followed one."
+            "``false``: each point is computed on a system of its own and nothing "
+            "of the session's is initialised by it."
         ),
     )
     job_id: str | None = Field(
@@ -366,12 +365,12 @@ async def run_eig(
 ) -> EigResultResponse:
     """Synchronously run ``ss.EIG.run()`` and return the result.
 
-    Side-effect note: ANDES mutates ``dae.t`` to 0 and sets
-    ``TDS.initialized=True`` as part of EIG's pre-check. The response's
-    ``tds_initialized`` field surfaces this so the UI can render an
-    info banner ("Running EIG initialised the dynamic state...").
+    The analysis starts from the power flow of the case, which is solved for it with the
+    settings in ``pflow``, and leaves nothing that a later run would start from.
     """
-    args = {} if body.load_model is None else {"load_model": body.load_model}
+    args: dict[str, Any] = body.start()
+    if body.load_model is not None:
+        args["load_model"] = body.load_model
     ran, job_id = await calculate_as_job(
         request,
         session_id,
@@ -460,7 +459,7 @@ async def run_eig_sweep(
         session_id,
         "eig",
         "run_eig_sweep",
-        body.model_dump(exclude=set(CHOICE)),
+        body.model_dump(exclude={*CHOICE, "pflow"}) | body.start(),
         summary=body.model_dump(),
         engine=body.engine,
     )

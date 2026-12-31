@@ -66,8 +66,6 @@ SURFACE: dict[str, str] = {
     "YbusEntry": "results",
     "YbusResult": "results",
     "_TDS_OVERRIDE_ALIASES": "tds",
-    "_qndf_needs_init": "tds",
-    "_tds_unstepped": "tds",
     "tds_fixed_step": "tds",
     "validate_step_size": "tds",
     "validate_tds_overrides": "tds",
@@ -157,7 +155,7 @@ PUBLIC_METHODS: tuple[str, ...] = (
     "save_snapshot",
     # Added with the analyses of several engines (design/multiengine/analyses.md): the loads of
     # a run, and what a change of a set point writes.
-    "set_load_model",
+    "start_tds",
     "setpoint_target",
     "supported_models",
     "sweep_plan",
@@ -227,10 +225,11 @@ DECLARED: dict[type, tuple[str, ...]] = {
     CaseSnapshots: ("_dill_writer", "_has_simulated", "_solve_again", "_restore_dill", "reload_case"),
     CaseBundles: ("load_case",),
 }
-# What the wrapper adds to a method of the open case, whose own it calls, and what the open case
-# adds to one of its own parts.
-CARRIED_ON: tuple[str, ...] = ("__init__", "_forget_runs", "_rename", "keys")
-CARRIED_ON_BY: dict[type, tuple[str, ...]] = {WrapperBase: CARRIED_ON, OpenCase: ("_rename",)}
+# What a class adds to a method of the one under it, which it calls.
+CARRIED_ON: dict[type, tuple[str, ...]] = {
+    WrapperBase: ("__init__", "_forget_runs", "_rename", "keys"),
+    OpenCase: ("_rename",),
+}
 
 
 @pytest.mark.unit
@@ -242,7 +241,7 @@ def test_no_method_is_defined_by_two_of_the_mixins() -> None:
         for name in vars(klass):
             if name.startswith("__") and name.endswith("__") and name != "__init__":
                 continue
-            if name in DECLARED.get(klass, ()) or name in CARRIED_ON_BY.get(klass, ()):
+            if name in (*DECLARED.get(klass, ()), *CARRIED_ON.get(klass, ())):
                 continue
             assert name not in defined_in, (
                 f"{name} is defined by {defined_in[name]} and by {klass.__name__}"

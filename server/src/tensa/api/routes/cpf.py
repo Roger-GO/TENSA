@@ -35,6 +35,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from tensa.api.calculation import calculate_as_job
 from tensa.api.schemas import ProblemDetails
 from tensa.api.schemas.engine_choice import RanInAnEngine, RunsInAnEngine
+from tensa.api.schemas.pflow import StartsFromAPowerFlow
 from tensa.core.cpf_options import MAX_TOL, MIN_CORRECTOR_ITER
 
 router = APIRouter()
@@ -88,7 +89,7 @@ class CpfGeneratorIncrease(BaseModel):
     )
 
 
-class CpfRunRequest(RunsInAnEngine):
+class CpfRunRequest(StartsFromAPowerFlow, RunsInAnEngine):
     """Request body for ``POST /sessions/{id}/cpf``.
 
     All fields are optional, and each applies to this run only.
@@ -143,9 +144,9 @@ class CpfRunRequest(RunsInAnEngine):
             "Switch a PV or slack generator to a PQ bus held at ``qmin`` or "
             "``qmax`` when its reactive output reaches one along the path. "
             "Left out, the case's own setting stands (off unless the case "
-            "file turns ``pv2pq`` on). The continuation starts from the power "
-            "flow as solved, so run that with ``enforce_q_limits`` as well: "
-            "the request is refused with 409 when the solved power flow "
+            "file turns ``pv2pq`` on). The power flow the continuation starts "
+            "from then keeps the limits too, unless ``pflow`` turns that off: "
+            "the request is refused with 409 when it "
             "leaves a generator past a limit. Without it, the generators the "
             "power flow holds at a limit stay held and no other switches. A "
             "generator held at a limit stays held for the rest of the path "
@@ -285,7 +286,7 @@ class CpfRunRequest(RunsInAnEngine):
         return self
 
 
-class CpfQvRunRequest(RunsInAnEngine):
+class CpfQvRunRequest(StartsFromAPowerFlow, RunsInAnEngine):
     """Request body for ``POST /sessions/{id}/cpf/qv``."""
 
     model_config = ConfigDict(extra="forbid")
@@ -664,9 +665,8 @@ def _rows(raw: object) -> list[Any]:
             "description": (
                 "No case loaded, or the power flow of the case, which is solved first, does "
                 "not converge. Also when "
-                "``enforce_q_limits`` is on and the solved power flow leaves a "
-                "generator past a reactive limit: run /pflow with "
-                "``enforce_q_limits`` first."
+                "``enforce_q_limits`` is on and ``pflow`` turns it off for the power flow "
+                "the curve starts from, which leaves a generator past a reactive limit."
             ),
         },
         422: {
@@ -692,7 +692,9 @@ async def run_cpf(
     can show the "did not reach nose" note inline rather than as an
     error banner.
     """
-    args: dict[str, object] = {"direction": body.direction, "stop_at": body.stop_at}
+    args: dict[str, object] = {
+        "direction": body.direction, "stop_at": body.stop_at, **body.start(),
+    }
     if body.step is not None:
         args["step"] = body.step
     if body.max_iter is not None:
@@ -745,7 +747,7 @@ async def run_cpf_qv(
     request: Request,
 ) -> CpfResultResponse:
     """Synchronously run ``ss.CPF.run_qv(bus_idx)`` and return the trace."""
-    args: dict[str, object] = {"bus_idx": body.bus_idx}
+    args: dict[str, object] = {"bus_idx": body.bus_idx, **body.start()}
     if body.q_range is not None:
         args["q_range"] = body.q_range
     if body.enforce_q_limits is not None:

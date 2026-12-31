@@ -41,7 +41,6 @@ from tensa.core.wrapper.eig import (
     _compute_frequency_hz,
     _eig_state_names,
 )
-from tensa.core.wrapper.load_model import LoadModelMixin
 from tensa.core.wrapper.params import (
     _ALTERABLE_SERVICES,
     _CONTROLLER_MODEL_NAMES,
@@ -84,8 +83,6 @@ from tensa.core.wrapper.se import SeMixin
 from tensa.core.wrapper.sweep import SweepMixin
 from tensa.core.wrapper.tds import (
     _TDS_OVERRIDE_ALIASES,
-    _qndf_needs_init,
-    _tds_unstepped,
     tds_fixed_step,
     validate_step_size,
     validate_tds_overrides,
@@ -105,7 +102,6 @@ class Wrapper(
     PmuMixin,
     SweepMixin,
     EigMixin,
-    LoadModelMixin,
     CpfMixin,
     SeMixin,
     ConnectivityMixin,
@@ -163,7 +159,6 @@ __all__ = [
     "_first_turn",
     "_in_service_flags",
     "_is_zero",
-    "_qndf_needs_init",
     "_reference_angle_drift",
     "_safe_list",
     "_sanitize_message",
@@ -174,7 +169,6 @@ __all__ = [
     "_summarize_pflow",
     "_system_base_mva",
     "_system_frequency_hz",
-    "_tds_unstepped",
     "_validate_genrou_reactance_edit",
     "_validate_genrou_reactances",
     "allowed_param_names",

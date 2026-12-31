@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
+from typing import Any
 
 from tensa.core.errors import (
     SeNonConvergentError,
@@ -19,7 +21,7 @@ class SeMixin(WrapperBase):
     """Static state estimation: the measurement set and the WLS or LAV run on it."""
 
     def generate_measurements_from_pflow(
-        self, *, noise_seed: int | None = None
+        self, *, noise_seed: int | None = None, pflow: Mapping[str, Any] | None = None
     ) -> MeasurementsGenerated:
         """Generate the default measurement set from the PF solution.
 
@@ -31,6 +33,9 @@ class SeMixin(WrapperBase):
         subsequent ``run_se()`` call uses it without regenerating noise
         (the user might want to compare WLS vs LAV against the same
         measurement set, which requires a stable ``z``).
+
+        ``pflow`` has the settings of that power flow, by the names of
+        :meth:`run_pflow`. The estimates made of the set stand on the same one.
 
         Substrate-side gate (per Unit 1a spike): ANDES's ``SE.init`` only
         logs an error when ``ss.PFlow.converged`` is False before
@@ -49,7 +54,7 @@ class SeMixin(WrapperBase):
         """
         from andes.se import Measurements  # heavy import — kept lazy
 
-        ss = self._solved(SePrerequisiteError)
+        ss = self._solved(SePrerequisiteError, pflow)
 
         m = Measurements(ss)
         # Default measurement set mirrors ANDES's own
@@ -65,6 +70,7 @@ class SeMixin(WrapperBase):
             ) from exc
 
         self._se_measurements = m
+        self._measured_at = dict(pflow or {})
         return MeasurementsGenerated(count=int(m.nm))
 
     def run_se(
@@ -163,7 +169,7 @@ class SeMixin(WrapperBase):
                 f"noise_seed must be a non-negative integer, got {short_repr(noise_seed)}"
             )
 
-        ss = self._solved(SePrerequisiteError)
+        ss = self._solved(SePrerequisiteError, self._measured_at)
         if self._se_measurements is None:
             raise SePrerequisiteError(
                 "Generate measurements first, then run SE "

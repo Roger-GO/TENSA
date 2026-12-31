@@ -291,7 +291,7 @@ method it does not know.
 """
 function dc_pflow_json(s::TS.Session; method::AbstractString)::String
     solver = _dc_solver(method)
-    sys = deepcopy(s.sys)
+    sys = TS._case_copy(s)
     base_mva = PSY.get_base_power(sys)
 
     # PowerFlows solves the angles with the reference at 0 but works the branch

@@ -14,7 +14,8 @@ values in ``metadata.var_columns`` order; the column names are sent only in
                            column named as given, "controllers": droop and fast
                            frequency response loops, "engine": which engine runs
                            and "leave_out_unsupported": without the dynamic models
-                           it does not have, as in the REST body)
+                           it does not have, "pflow": the settings of the power
+                           flow it starts from, as in the REST body)
   server → client (text)  {"type":"stream_start","run_id":"...",    schema preamble,
                             "engine":"...","metadata":{...}}        run identifier, engine
   server → client (binary) <Arrow IPC stream chunk with frame_seq=N>
@@ -64,8 +65,10 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, Request, WebSocket, status
+from pydantic import ValidationError
 from starlette.websockets import WebSocketDisconnect, WebSocketState
 
+from tensa.api.schemas.pflow import StartsFromAPowerFlow
 from tensa.core.errors import (
     EngineUnavailableError,
     EngineUnsupportedError,
@@ -311,6 +314,15 @@ async def ws_tds_stream(websocket: WebSocket, session_id: str) -> None:
         )
         return
 
+    # Optional ``pflow``: the settings of the power flow the run starts from.
+    try:
+        start = StartsFromAPowerFlow.model_validate({"pflow": cfg.get("pflow")}).start()
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        where = ".".join(str(part) for part in first["loc"])
+        await _close_with_error(websocket, WS_CLOSE_INTERNAL_ERROR, f"'{where}': {first['msg']}")
+        return
+
     # Start the streaming run as a background task; the run survives WS
     # disconnect and can be resumed via {"type":"resume",...}.
     run_args: dict[str, Any] = {
@@ -321,6 +333,7 @@ async def ws_tds_stream(websocket: WebSocket, session_id: str) -> None:
         "max_rate_hz": max_rate_hz,
         "vars": vars_raw,
         "integrator": integrator_raw,
+        **start,
     }
     if names_raw is not None:
         run_args["names"] = names_raw
