@@ -18,7 +18,7 @@ import type {
 } from '@/api/types';
 import { useAnalyzeStore } from '@/store/analyze';
 import { useConnectivityStore } from '@/store/connectivity';
-import { useDisturbanceStore } from '@/store/disturbance';
+import { startingPowerFlow } from '@/lib/startingPowerFlow';
 import { usePflowOptionsStore } from '@/store/pflowOptions';
 import { useSessionStore } from '@/store/session';
 import { engineField, engineForOpNow, runEngineNow } from '@/lib/chosenEngines';
@@ -64,9 +64,11 @@ export function useEigRun(): UseMutationResult<EigResult, Error, SessionId | Eig
   return useMutation({
     mutationFn: async (vars: SessionId | EigRunVars) => {
       const { sessionId, loadModel, leaveOutUnsupported } = eigRunVars(vars);
+      const engine = runEngineNow('eig');
       return await andesClient.post<EigResult>(`/sessions/${encodeURIComponent(sessionId)}/eig`, {
         body: {
-          ...engineField(runEngineNow('eig')),
+          ...engineField(engine),
+          ...startingPowerFlow('eig', engine),
           ...(loadModel === undefined ? {} : { load_model: loadModel }),
           ...(leaveOutUnsupported === true ? { leave_out_unsupported: true } : {}),
         },
@@ -76,8 +78,6 @@ export function useEigRun(): UseMutationResult<EigResult, Error, SessionId | Eig
     onMutate: () => ({ jobId: registerJob('eig', engineField(runEngineNow('eig'))) }),
     onSuccess: (data, vars, ctx) => {
       useAnalyzeStore.getState().setEigResult(data);
-      // It leaves the dynamic state initialised: the next time-domain run starts afresh.
-      useDisturbanceStore.getState().setLeftovers(true);
       queryClient.setQueryData(queryKeys.eig(eigRunVars(vars).sessionId), data);
       if (ctx) reconcileJobSuccess(ctx.jobId, data);
     },
@@ -128,9 +128,8 @@ export interface EigSweepVars {
  *
  * - 404: session not found or already closed, OR the case has no such model,
  *   device or parameter.
- * - 409: no case loaded OR the session has no converged power flow. Run
- *   /pflow first: the sweep solves each point's power flow with that run's
- *   settings.
+ * - 409: no case loaded OR the power flow of the case, solved first with the settings of
+ *   the power flow form, does not converge.
  * - 422: the values are not 1 to 200 finite numbers, OR a point failed: its
  *   system did not set up, its power flow did not converge, the eigenvalue
  *   routine failed, or it has another number of eigenvalues than the first
@@ -141,6 +140,7 @@ export function useEigSweepRun(): UseMutationResult<EigSweepResponse, Error, Eig
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ sessionId, model, idx, param, values }: EigSweepVars) => {
+      const engine = engineForOpNow('eig', 'run_eig_sweep');
       return await andesClient.post<EigSweepResponse>(
         `/sessions/${encodeURIComponent(sessionId)}/eig/sweep`,
         {
@@ -149,7 +149,8 @@ export function useEigSweepRun(): UseMutationResult<EigSweepResponse, Error, Eig
             idx,
             param,
             values,
-            ...engineField(engineForOpNow('eig', 'run_eig_sweep')),
+            ...engineField(engine),
+            ...startingPowerFlow('eig', engine),
           },
           // A power flow's time, and a point's for each value.
           timeoutMs: TIMEOUTS.pflowRun + values.length * TIMEOUTS.eigSweepPoint,
@@ -213,13 +214,12 @@ export function useEigParticipation(
 /**
  * What one run of the nose curve is asked for: the session, and the settings
  * of ``CpfRunOptions`` (``lib/cpfOptions``). ``direction`` defaults to
- * ``'load'``. ``enforceQLimits`` left out takes the switch of the power-flow
- * options: the continuation starts from the power flow, so the two run under
- * one setting. ``maxIter`` maps onto ANDES's ``CPF.config.max_steps`` (which
+ * ``'load'``. Q limits follow the switch of the power-flow options: the
+ * continuation starts from the power flow, so the two run under one setting. ``maxIter`` maps onto ANDES's ``CPF.config.max_steps`` (which
  * controls truncation; the ANDES ``max_iter`` config is corrector iterations
  * per step, not total steps).
  */
-export interface CpfRunVars extends Partial<CpfRunOptions> {
+export interface CpfRunVars extends Partial<Omit<CpfRunOptions, 'enforceQLimits'>> {
   sessionId: SessionId;
 }
 
@@ -266,11 +266,11 @@ export function useCpfRun(): UseMutationResult<CpfResult, Error, CpfRunVars> {
       const body = cpfRequestBody({
         ...options,
         direction: options.direction ?? 'load',
-        enforceQLimits:
-          options.enforceQLimits === undefined ? sharedEnforceQLimits() : options.enforceQLimits,
+        enforceQLimits: sharedEnforceQLimits(),
       });
+      const engine = runEngineNow('cpf');
       return await andesClient.post<CpfResult>(`/sessions/${encodeURIComponent(sessionId)}/cpf`, {
-        body: { ...body, ...engineField(runEngineNow('cpf')) },
+        body: { ...body, ...engineField(engine), ...startingPowerFlow('cpf', engine) },
         timeoutMs: TIMEOUTS.cpfRun,
       });
     },
@@ -299,9 +299,11 @@ export function useCpfQvRun(): UseMutationResult<CpfResult, Error, CpfQvRunVars>
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ sessionId, busIdx, qRange }: CpfQvRunVars) => {
+      const engine = engineForOpNow('cpf', 'run_cpf_qv');
       const body: Partial<CpfQvRunRequest> = {
         bus_idx: busIdx,
-        ...engineField(engineForOpNow('cpf', 'run_cpf_qv')),
+        ...engineField(engine),
+        ...startingPowerFlow('cpf', engine),
       };
       if (qRange !== undefined) body.q_range = qRange;
       const enforceQLimits = sharedEnforceQLimits();
@@ -354,9 +356,11 @@ export function useSeGenerateMeasurements(): UseMutationResult<
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ sessionId, noiseSeed }: SeGenerateMeasurementsVars) => {
-      const body: Record<string, unknown> = engineField(
-        engineForOpNow('se', 'generate_measurements_from_pflow'),
-      );
+      const engine = engineForOpNow('se', 'generate_measurements_from_pflow');
+      const body: Record<string, unknown> = {
+        ...engineField(engine),
+        ...startingPowerFlow('se', engine),
+      };
       if (noiseSeed !== undefined) body.noise_seed = noiseSeed;
       return await andesClient.post<SeMeasurementsGeneratedResponse>(
         `/sessions/${encodeURIComponent(sessionId)}/se/measurements/generate`,

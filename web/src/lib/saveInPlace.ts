@@ -18,7 +18,7 @@
  * Save system as dialog can show.
  *
  * The disturbances of a run are no part of the case, and are taken off the session before
- * its system is written (`withoutRunDisturbances` in `api/queries/startAfresh.ts`).
+ * its system is written (`takeOffDisturbances` in `api/queries/heldDisturbances.ts`).
  */
 import type { CaseSelection } from '@/store/case';
 import { baseName, extensionOf } from '@/lib/paths';

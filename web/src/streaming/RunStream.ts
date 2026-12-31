@@ -57,7 +57,7 @@ import {
 } from './reconnect';
 import { useRunsStore } from '@/store/runs';
 import { recordKeys, type RunAbout } from '@/lib/runAbout';
-import type { TdsControllerResult } from '@/api/types';
+import type { PflowRunRequest, TdsControllerResult } from '@/api/types';
 import type { TdsControllerSpec } from '@/lib/tdsControllers';
 
 const log = console;
@@ -143,6 +143,8 @@ export interface TdsArgs {
    * the server.
    */
   loadModel?: string;
+  /** The settings of the power flow it starts from, where any were set. */
+  pflow?: PflowRunRequest;
   /** Whether the run goes without the dynamic models the engine does not have. */
   leaveOutUnsupported?: boolean;
 }
@@ -163,6 +165,7 @@ export function tdsRequestFields(args: TdsArgs): Record<string, unknown> {
     integrator: args.integrator,
     tds_config_overrides: args.tdsConfigOverrides,
     load_model: args.loadModel,
+    pflow: args.pflow,
   };
   // Only what was asked goes, and the server keeps its own value for the rest.
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));

@@ -185,7 +185,7 @@ export interface AnalyzeState {
   setSeMeasurementsCount: (count: number | null) => void;
   /** What took the last set of measurements away, until there is another. */
   seMeasurementsDropped: 'change' | 'run' | null;
-  /** The session holds no measurements any more: the case changed, or a run started it afresh. */
+  /** The session holds no measurements any more: the case changed, or the disturbances of a run did. */
   dropSeMeasurements: (by: 'change' | 'run') => void;
 
   seForm: SeFormState;

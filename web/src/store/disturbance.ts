@@ -38,14 +38,13 @@
  *   written to the tab's ``sessionStorage``, and once the case is open again
  *   ``useReopenAfterReload`` puts it back (``restoreAfterReload``).
  *
- * - ``leftovers``: the session holds something of a run before, so the next one
- *   has to take it back first (``useStartAfresh``): the disturbances posted for
- *   it, which posting the list again would double, or the state it ended in,
- *   which the next would carry on from.
+ * - ``held``: the session holds disturbances, posted for a run before or brought
+ *   by a snapshot. The next run takes them off before it posts the list
+ *   (``useTakeOffDisturbances``), which would otherwise double them.
  *
  * - A snapshot restore and a bundle import bring disturbances of their own into
  *   the session. They are put on the list (``adopt``), so the user sees, edits
- *   and deletes them like the others, and a run that takes the leftovers back
+ *   and deletes them like the others, and a run that takes them off
  *   posts them again with the rest.
  *
  * NO commit happens in this slice. Unit 7 wires the actual
@@ -223,8 +222,8 @@ export interface DisturbanceState {
   dirty: boolean;
   /** True when the current list (or a superset thereof) was committed. */
   committed: boolean;
-  /** True when the session holds disturbances posted to it, or the state a run ended in. */
-  leftovers: boolean;
+  /** True when the session holds disturbances: those of a run before, or of a snapshot. */
+  held: boolean;
   /** True once the disturbances a snapshot or a bundle brought are on the list. */
   adopted: boolean;
 
@@ -247,8 +246,8 @@ export interface DisturbanceState {
    */
   adopt: (specs: readonly DisturbanceSpec[]) => void;
 
-  /** Note what the session holds of a run before, or that it holds none any more. */
-  setLeftovers: (leftovers: boolean) => void;
+  /** Note that the session holds disturbances, or that it holds none any more. */
+  setHeld: (held: boolean) => void;
 
   /** Drop one disturbance by id. */
   removeDisturbance: (id: string) => void;
@@ -343,7 +342,7 @@ export const useDisturbanceStore = create<DisturbanceState>((set, get) => ({
   removedWith: {},
   dirty: false,
   committed: false,
-  leftovers: false,
+  held: false,
   adopted: false,
 
   addDisturbance: (spec) => {
@@ -381,14 +380,14 @@ export const useDisturbanceStore = create<DisturbanceState>((set, get) => ({
       ...(added.length === 0 ? {} : { disturbances: [...list, ...added] }),
       dirty: true,
       committed: false,
-      leftovers: true,
+      held: true,
       adopted: true,
     });
   },
 
-  // What was adopted is the session's own until the leftovers are taken back,
+  // What was adopted is the session's own until they are taken off,
   // and from then on it is only on the list.
-  setLeftovers: (leftovers) => set(leftovers ? { leftovers } : { leftovers, adopted: false }),
+  setHeld: (held) => set(held ? { held } : { held, adopted: false }),
 
   removeDisturbance: (id) => {
     const list = get().disturbances;
@@ -407,7 +406,7 @@ export const useDisturbanceStore = create<DisturbanceState>((set, get) => ({
       removedWith: {},
       dirty: false,
       committed: false,
-      leftovers: false,
+      held: false,
       adopted: false,
     });
   },

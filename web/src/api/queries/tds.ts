@@ -1,6 +1,6 @@
 /**
  * The time-domain run's lifecycle around the stream (commit the disturbances, check
- * the initialisation, abort, start afresh) and the two requests on a run's signals that hold no session.
+ * the initialisation, abort) and the two requests on a run's signals that hold no session.
  */
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { UseMutationResult } from '@tanstack/react-query';
@@ -18,12 +18,14 @@ import type {
   TdsInitResult,
 } from '@/api/types';
 import { engineField, engineForOpNow } from '@/lib/chosenEngines';
+import { startingPowerFlow } from '@/lib/startingPowerFlow';
+import { useAnalyzeStore } from '@/store/analyze';
 import { useDisturbanceStore } from '@/store/disturbance';
 import { useRunsStore } from '@/store/runs';
 import { isBusyRefusal } from '@/api/replayJournal';
 import { queryKeys } from './keys';
 import { failJob, reconcileJobSuccess, registerJob } from './jobGlue';
-import { startAfresh } from './startAfresh';
+import { takeOffDisturbances } from './heldDisturbances';
 
 export interface CommitDisturbancesVars {
   sessionId: SessionId;
@@ -60,12 +62,14 @@ export function useCommitDisturbances(): UseMutationResult<
       );
     },
     onMutate: ({ disturbances }) => {
-      // Posted or posted in part, the session holds them until they are taken back.
-      useDisturbanceStore.getState().setLeftovers(true);
+      // Posted or posted in part, the session holds them until they are taken off.
+      useDisturbanceStore.getState().setHeld(true);
       return { jobId: registerJob('disturbance-commit', { count: disturbances.length }) };
     },
     onSuccess: (data, _vars, ctx) => {
       useDisturbanceStore.getState().markCommitted();
+      // The engine's system is made again with them: the measurements were of the one before.
+      useAnalyzeStore.getState().dropSeMeasurements('run');
       if (ctx) reconcileJobSuccess(ctx.jobId, data);
     },
     onError: (err, _vars, ctx) => {
@@ -117,8 +121,7 @@ export interface TdsInitVars {
  *
  * A quick check rather than a run, so no job is recorded. The result is
  * returned to the caller (the RunButton keeps it in local state and opens
- * the results dialog). The route leaves the System initialised, which the
- * next run would carry on from: that run starts afresh (``leftovers``).
+ * the results dialog).
  *
  * Errors propagate as ``ProblemDetailsError``; the caller renders a 422's
  * detail in the dialog.
@@ -128,7 +131,11 @@ export function useTdsInit(): UseMutationResult<TdsInitResult, Error, TdsInitVar
   return useMutation({
     mutationFn: async ({ sessionId, testInit, leaveOutUnsupported }: TdsInitVars) => {
       // The server's default (the check on) is not sent: only what was asked.
-      const body: Partial<TdsInitRequest> = engineField(engineForOpNow('tds', 'init_tds'));
+      const engine = engineForOpNow('tds', 'init_tds');
+      const body: Partial<TdsInitRequest> = {
+        ...engineField(engine),
+        ...startingPowerFlow('tds', engine),
+      };
       if (leaveOutUnsupported === true) body.leave_out_unsupported = true;
       if (testInit !== undefined) body.test_init = testInit;
       return await andesClient.post<TdsInitResult>(
@@ -139,21 +146,20 @@ export function useTdsInit(): UseMutationResult<TdsInitResult, Error, TdsInitVar
       );
     },
     onSuccess: (_data, { sessionId }) => {
-      useDisturbanceStore.getState().setLeftovers(true);
       void queryClient.invalidateQueries({ queryKey: queryKeys.topology(sessionId) });
     },
   });
 }
 
 /**
- * What a time-domain run asks for before it posts the list of disturbances: the case as it
- * stands, at 0 s, without what an earlier run left in the session (``startAfresh``). Does
- * nothing where no run left anything.
+ * What a time-domain run asks for before it posts the list of disturbances: the session
+ * without those it has of a run before (``takeOffDisturbances``). Does nothing where it has
+ * none.
  */
-export function useStartAfresh(): UseMutationResult<void, Error, SessionId> {
+export function useTakeOffDisturbances(): UseMutationResult<void, Error, SessionId> {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (sessionId: SessionId) => startAfresh(queryClient, sessionId),
+    mutationFn: (sessionId: SessionId) => takeOffDisturbances(queryClient, sessionId),
     // The reads that follow a run (the operating point, the topology) hold the session
     // for a moment, and a run asked for right after the last one ended meets them.
     retry: (failures, error) => isBusyRefusal(error) && failures < 5,

@@ -72,7 +72,7 @@ describe('Going back to the file keeps the results', () => {
     });
     useEditJournalStore.getState().reset();
     useJobsStore.setState({ jobs: {}, dismissedJobIds: [] });
-    useDisturbanceStore.setState({ committed: true, dirty: false, leftovers: true });
+    useDisturbanceStore.setState({ committed: true, dirty: false, held: true });
     useStaleResultsStore.setState({ stale: new Set() });
     fetchSpy = vi
       .spyOn(globalThis as unknown as { fetch: typeof fetch }, 'fetch')
@@ -85,7 +85,7 @@ describe('Going back to the file keeps the results', () => {
     useCaseStore.setState({ selection: null });
     useEditJournalStore.getState().reset();
     useJobsStore.setState({ jobs: {}, dismissedJobIds: [] });
-    useDisturbanceStore.setState({ committed: false, dirty: false, leftovers: false });
+    useDisturbanceStore.setState({ committed: false, dirty: false, held: false });
   });
 
   it('leaves every run, name, pin and number in place, and the last one on the plot', async () => {
@@ -132,7 +132,7 @@ describe('Going back to the file keeps the results', () => {
     expect(useStaleResultsStore.getState().stale.has('pflow')).toBe(true);
     expect(useStaleResultsStore.getState().stale.has('tds')).toBe(true);
     // The list of disturbances is posted again with the next run, to a session without any.
-    expect(useDisturbanceStore.getState()).toMatchObject({ committed: false, leftovers: false });
+    expect(useDisturbanceStore.getState()).toMatchObject({ committed: false, held: false });
   });
 
   it('numbers the next run after the ones it kept', async () => {

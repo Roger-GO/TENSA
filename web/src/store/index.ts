@@ -115,7 +115,7 @@ export function wireStoreCascade(): void {
       useMessagesStore.getState().reset();
       useAnalysesStore.getState().clear();
       // What a run left was in the session that is gone.
-      useDisturbanceStore.getState().setLeftovers(false);
+      useDisturbanceStore.getState().setHeld(false);
       if (!state.recoveryInProgress) {
         useCaseStore.getState().clearCase();
         usePflowStore.getState().clearPflow();
@@ -286,7 +286,7 @@ export function __resetCascadeForTests(): void {
     removedWith: {},
     dirty: false,
     committed: false,
-    leftovers: false,
+    held: false,
     adopted: false,
   });
   useUiStore.getState().setTdsConfig({ daeVars: [], controllers: [] });

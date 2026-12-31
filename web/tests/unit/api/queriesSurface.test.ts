@@ -189,7 +189,7 @@ const PUBLIC_VALUES = [
   'useSeRun',
   'useStartSweep',
   'useSupportedModels',
-  'useStartAfresh',
+  'useTakeOffDisturbances',
   'useTdsControllers',
   'useTdsInit',
   'useTopology',

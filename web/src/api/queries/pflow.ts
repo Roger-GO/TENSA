@@ -29,7 +29,7 @@ function requestNow(): PflowRunRequest {
   const engines = useSessionStore.getState().engines;
   return {
     ...pflowRequestBody(usePflowOptionsStore.getState().options, {
-      methods: enginePflowMethods(engines ?? undefined, engine),
+      methods: enginePflowMethods(engines, engine),
       takes: (field) => engineTakesPflowField(engines, engine, field),
     }),
     ...engineField(engine),

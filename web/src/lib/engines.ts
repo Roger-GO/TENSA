@@ -132,6 +132,20 @@ export function engineTakesPflowField(
 }
 
 /**
+ * Whether a request for `routine` in the engine can give the settings of the power flow it
+ * starts from: `pflow` among the `fields` of the routine. An engine that does not list it
+ * solves that power flow by itself. True while the engines list is not loaded.
+ */
+export function engineStartsFromPflow(
+  engines: EngineList | null | undefined,
+  name: string | null,
+  routine: 'eig' | 'tds' | 'cpf' | 'se',
+): boolean {
+  const options = routineOptionsOf(engines, name);
+  return options === null || (options[routine]?.fields ?? []).includes('pflow');
+}
+
+/**
  * Whether the engine tells a time-domain run as it goes. One that does not answers
  * when the run has ended. True while the engines list is not loaded.
  */

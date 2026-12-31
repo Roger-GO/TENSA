@@ -132,7 +132,7 @@ describe('Check initialisation against the substrate', () => {
       disturbances: [],
       dirty: false,
       committed: false,
-      leftovers: false,
+      held: false,
     });
     useRunsStore.setState({ runs: {}, activeRunId: null });
   });
@@ -167,8 +167,6 @@ describe('Check initialisation against the substrate', () => {
     // The topology is read again, as after a power flow, and nothing is held for it.
     await waitFor(() => expect(useCaseStore.getState().topology?.state).toBe('committed'));
     expect(screen.getByTestId('edit-probe')).toHaveTextContent('open');
-    // The next run starts at 0 s, so what the check left is noted for it.
-    expect(useDisturbanceStore.getState().leftovers).toBe(true);
     expect(screen.getByTestId('tds-init-session-note')).toHaveTextContent(
       'Run TDS initialises afresh and starts at 0 s.',
     );
@@ -206,7 +204,6 @@ describe('Check initialisation against the substrate', () => {
     expect(screen.queryByTestId('tds-init-session-note')).not.toBeInTheDocument();
     expect(fetchSpy.mock.calls.some(([input]) => urlOf(input).endsWith('/topology'))).toBe(false);
     expect(screen.getByTestId('edit-probe')).toHaveTextContent('open');
-    expect(useDisturbanceStore.getState().leftovers).toBe(false);
   });
 });
 

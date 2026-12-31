@@ -6,13 +6,16 @@
   "eig": {
     "options": {
       "load_model": ["impedance", "power"]
-    }
+    },
+    "fields": ["pflow"]
   },
+  "cpf": { "fields": ["pflow"] },
+  "se": { "fields": ["pflow"] },
   "tds": {
     "streaming": true,
     "options": {
       "load_model": ["impedance", "power"]
     },
-    "fields": ["integrator", "vars", "dae_vars", "controllers", "tds_config_overrides"]
+    "fields": ["integrator", "vars", "dae_vars", "controllers", "tds_config_overrides", "pflow"]
   }
 }

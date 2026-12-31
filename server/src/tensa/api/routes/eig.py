@@ -427,8 +427,7 @@ def eig_answer(payload: dict[str, Any], engine: str, job_id: str | None = None) 
             "model": ProblemDetails,
             "description": (
                 "No case loaded, or the power flow of the case, which is solved first, does "
-                "not converge. The power flow of each point has the settings of the "
-                "last one that was asked for."
+                "not converge. The power flow of each point has the settings of ``pflow``."
             ),
         },
         422: {

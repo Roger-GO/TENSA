@@ -12,7 +12,7 @@ import {
   useAbortRun,
   useCommitDisturbances,
   useRefreshTopology,
-  useStartAfresh,
+  useTakeOffDisturbances,
   useTdsInit,
   loadRunEndIntoStore,
 } from '@/api/queries';
@@ -108,11 +108,9 @@ const TdsInitResultDialog = lazyNamed(
  * - HTTP commit-disturbances 422 → routed via ``DisturbancePanel`` per-row
  *   error (the disturbance slice carries the error keyed by index); the
  *   button surfaces a compact toast pointing the user at the panel.
- * - A run always starts at 0 s. What an earlier run left in the session (its
- *   disturbances, which posting the list again would double, and the state it
- *   ended in, which the next would carry on from) is taken back first with a
- *   reload that keeps the edits (``useStartAfresh``), and nothing is said of
- *   it: the case is the one the user sees.
+ * - A run always starts at 0 s from the case as it stands. The disturbances the
+ *   session has of a run before are taken off first (``useTakeOffDisturbances``),
+ *   which posting the list again would double.
  *
  * The component is intentionally chunky — it owns the start-flow
  * orchestration (commit → open WS → wire callbacks → cleanup on unmount)
@@ -220,7 +218,7 @@ export function RunButton({
   );
 
   const commitDisturbances = useCommitDisturbances();
-  const startAfresh = useStartAfresh();
+  const takeOffDisturbances = useTakeOffDisturbances();
   const refreshTopology = useRefreshTopology();
   const abortRun = useAbortRun();
   const tdsInit = useTdsInit();
@@ -317,10 +315,9 @@ export function RunButton({
     if (!sessionId) return;
     setTdsStarting(true);
 
-    // Step 1: take back what an earlier run left in the session, so this one
-    // starts at 0 s from the case as it stands.
+    // Step 1: take off the disturbances the session has of a run before.
     try {
-      await startAfresh.mutateAsync(sessionId);
+      await takeOffDisturbances.mutateAsync(sessionId);
     } catch (err) {
       setTdsStarting(false);
       toast.error('TDS error', { description: `The run did not start: ${describeError(err)}` });
@@ -448,8 +445,6 @@ export function RunButton({
       streamRef.current = null;
     };
     const run = { sessionId, tdsArgs, about: runAboutNow(), onStart, onDone, onError };
-    // From here on the session is in the state this run leaves it in.
-    useDisturbanceStore.getState().setLeftovers(true);
     if (engine !== null && !engineStreams(useSessionStore.getState().engines, engine)) {
       void runBatch(run);
       return;

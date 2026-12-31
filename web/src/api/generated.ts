@@ -14812,7 +14812,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description No case loaded, or the power flow of the case, which is solved first, does not converge. The power flow of each point has the settings of the last one that was asked for. */
+            /** @description No case loaded, or the power flow of the case, which is solved first, does not converge. The power flow of each point has the settings of ``pflow``. */
             409: {
                 headers: {
                     [name: string]: unknown;

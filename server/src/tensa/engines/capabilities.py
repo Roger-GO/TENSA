@@ -22,7 +22,7 @@ from tensa.engines.registry import engine_unavailable_reason
 
 #: The fields of a time-domain request that ANDES takes and another engine may not. The page
 #: offers a control for each only where the engine of the run lists it.
-_ANDES_TDS_FIELDS = ("integrator", "vars", "dae_vars", "controllers", "tds_config_overrides")
+_ANDES_TDS_FIELDS = ("integrator", "vars", "dae_vars", "controllers", "tds_config_overrides", "pflow")
 
 #: The same for the settings of a power flow, by engine.
 _PFLOW_FIELDS = {
@@ -81,7 +81,8 @@ def engine_capabilities(name: str) -> dict[str, Any]:
         if "tds" in routines:
             loads = {"load_model": ["impedance", "power"]}
             options["eig"] = {"options": loads}
-            # A run answers when it has ended, and takes a fixed step and nothing of a solver.
+            # A run answers when it has ended, takes a fixed step and nothing of a solver, and
+            # solves the power flow it starts from by itself, without settings.
             options["tds"] = {"streaming": name in STREAMING_ENGINES, "options": loads, "fields": []}
         return {
             "name": name,
@@ -137,6 +138,7 @@ def engine_capabilities(name: str) -> dict[str, Any]:
                     "profile_steps": 96,
                     "profile_step_minutes": 15,
                 },
+                "eig": {"fields": ["pflow"]},
                 "tds": {
                     "streaming": True,
                     "abort": True,
@@ -150,6 +152,7 @@ def engine_capabilities(name: str) -> dict[str, Any]:
                         "set",
                     ],
                     "options": {"load_model": ["impedance", "power", "as-case"]},
+                    "fields": ["pflow"],
                     "ext": {
                         "dynamic_branches": True,
                         "inverters": {
@@ -173,7 +176,9 @@ def engine_capabilities(name: str) -> dict[str, Any]:
                 "methods": list(METHODS),
                 "fields": list(_PFLOW_FIELDS[name]),
             },
-            "eig": {"options": {"load_model": ["impedance", "power"]}},
+            "eig": {"options": {"load_model": ["impedance", "power"]}, "fields": ["pflow"]},
+            "cpf": {"fields": ["pflow"]},
+            "se": {"fields": ["pflow"]},
             "tds": {
                 "streaming": True,
                 "options": {"load_model": ["impedance", "power"]},

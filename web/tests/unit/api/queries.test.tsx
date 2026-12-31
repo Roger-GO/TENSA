@@ -1101,18 +1101,21 @@ describe('queries hooks', () => {
       usePflowOptionsStore.getState().setOptions({ enforceQLimits: true });
       result.current.mutate({ sessionId: 'sess-9' as SessionId, direction: 'load-only' });
       await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
-      expect(sentBody(0).body).toEqual({ direction: 'load-only', enforce_q_limits: true });
+      expect(sentBody(0).body).toEqual({
+        direction: 'load-only',
+        enforce_q_limits: true,
+        pflow: { enforce_q_limits: true },
+      });
 
       // Unticked is sent too: a case that turns limits on can be run without.
       usePflowOptionsStore.getState().setOptions({ enforceQLimits: false });
       result.current.mutate({ sessionId: 'sess-9' as SessionId });
       await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
-      expect(sentBody(1).body).toEqual({ direction: 'load', enforce_q_limits: false });
-
-      // A caller that says which it wants is not overruled by the store.
-      result.current.mutate({ sessionId: 'sess-9' as SessionId, enforceQLimits: null });
-      await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(3));
-      expect(sentBody(2).body).toEqual({ direction: 'load' });
+      expect(sentBody(1).body).toEqual({
+        direction: 'load',
+        enforce_q_limits: false,
+        pflow: { enforce_q_limits: false },
+      });
     });
 
     it('useCpfQvRun sends the bus, and the same switch', async () => {
@@ -1129,7 +1132,12 @@ describe('queries hooks', () => {
       usePflowOptionsStore.getState().setOptions({ enforceQLimits: true });
       result.current.mutate({ sessionId: 'sess-9' as SessionId, busIdx: '5', qRange: 2 });
       await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
-      expect(sentBody(1).body).toEqual({ bus_idx: '5', q_range: 2, enforce_q_limits: true });
+      expect(sentBody(1).body).toEqual({
+        bus_idx: '5',
+        q_range: 2,
+        enforce_q_limits: true,
+        pflow: { enforce_q_limits: true },
+      });
     });
   });
 
@@ -1406,7 +1414,7 @@ describe('queries hooks', () => {
 
     function open() {
       useSessionStore.setState({ sessionId: session });
-      useDisturbanceStore.setState({ leftovers: false });
+      useDisturbanceStore.setState({ held: false });
       useCaseStore.setState({
         selection: { primaryPath: 'ieee14.xlsx' as WorkspacePath, addfiles: [] },
       });

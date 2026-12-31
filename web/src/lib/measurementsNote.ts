@@ -18,5 +18,5 @@ export function useMeasurementsNote(): string | null {
 export const MEASUREMENTS_DROPPED: Record<'change' | 'run', string> = {
   change:
     'The measurements were of the case before your last change and were dropped with it. Generate them again for the case as it is now.',
-  run: 'The run after them started the case afresh, which dropped the measurements. Generate them again.',
+  run: 'The disturbances of a time-domain run came or went after them, which dropped the measurements. Generate them again.',
 };
