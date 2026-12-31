@@ -75,6 +75,10 @@ Size: S is a day or less, M a few days, L a week or more.
 | E67 | A wind farm takes three forms, one after the other, and each has to be found by its model name. | Building a system | One "wind farm" and one "solar plant" that add the converter and its controls with usual values, to change afterwards. | M |
 | E68 | The impedance, the rating and the nameplate of a transformer are in two parts of its form. | Add transformer | One part for the nameplate. | S |
 | E69 | Adding an element arranges the diagram again, so what was built moves away from where it was. | Building a system | See E51. | M |
+| E70 | When one engine finds no solution, the comparison says it differs by 100 % and lists every step as answered differently. | Every comparison | Say first that the engine found no solution and compare the others with each other. | S |
+| E71 | The forms of the continuation power flow and the state estimation change shape when a second engine is ticked, and the options are not the same ones. | Analysis pane | One form for one engine or several. | M |
+| E72 | Two quantities of one table can be cut to the same text ("Buses at the nose, volt..."). | Differences table | Wrap the name. | S |
+| E73 | The price of a unit is asked for in the pane of an analysis but the case is not marked as changed, so it is easy to close without saving it. | Filling what an analysis needs | Say beside the filled values that they are in the case and not yet in its file. | S |
 
 ## Faster
 
