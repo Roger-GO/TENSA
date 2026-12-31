@@ -1141,3 +1141,285 @@ date,way,system,analysis,engines,done,result
 2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",opf_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
 2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",transfer_capacity_series,veragrid,yes,veragrid: solved
 2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",optimal_transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,page,island (built),pflow,andes+sienna+pandapower+veragrid,yes,all values agree within the tolerances; diesel 1 takes the balance
+2026-12-31,page,island (built),dcpf,sienna+pandapower+veragrid,yes,agree
+2026-12-31,page,island (built),pflow_series,sienna+pandapower+veragrid,yes,agree
+2026-12-31,page,island (built),stochastic_pflow,veragrid,yes,
+2026-12-31,page,island (built),se,andes+pandapower+veragrid,yes,within 0.0014 %
+2026-12-31,page,island (built),inputs_analysis,veragrid,yes,
+2026-12-31,page,island (built),cpf,andes+veragrid,yes,2 of 5 quantities up to 2.6 % apart
+2026-12-31,page,island (built),contingency,sienna+pandapower+veragrid,yes,same values
+2026-12-31,page,island (built),contingency_series,pandapower+veragrid,yes,same values
+2026-12-31,page,island (built),hosting_capacity,veragrid,yes,
+2026-12-31,page,island (built),reliability,veragrid,yes,
+2026-12-31,page,island (built),short_circuit,pandapower+veragrid,yes,methods differ: 2.69 kA at most at Hotels 0.4 kV
+2026-12-31,page,island (built),tds,andes+sienna,yes,battery past its limit found; after the set point both run; speeds 0.0037 pu apart because Sienna lacks ESD1 (0.0002 with the battery as constant power)
+2026-12-31,page,island (built),eig,andes+sienna,yes,2 of 17 pairs apart (ESD1 and TGOV1); 0.594 Hz and 3.279 Hz in both
+2026-12-31,page,island (built),pflow_3ph,pandapower+veragrid,yes,agree to 5e-6 %
+2026-12-31,page,island (built),pflow_taps,pandapower+veragrid,yes,same values
+2026-12-31,page,island (built),line_temperature,pandapower,yes,49.3 degC on cable A
+2026-12-31,page,island (built),overcurrent,pandapower+veragrid,yes,7.7 % apart: load current of Hotels 0.067 kA by hand in VeraGrid's
+2026-12-31,page,island (built),relay_sequence,veragrid,yes,cleared at 0.385 s
+2026-12-31,page,island (built),equivalent,pandapower+veragrid,yes,same values
+2026-12-31,page,island (built),cascading,veragrid,yes,the second cable carries it
+2026-12-31,page,island (built),investment,veragrid,yes,none built
+2026-12-31,page,island (built),conductor_choice,veragrid,yes,550000 $
+2026-12-31,page,island (built),expansion,pandapower,yes,none needed and proven
+2026-12-31,page,island (built),harmonics,veragrid,yes,4.1 % at Hotels
+2026-12-31,page,island (built),opf,sienna+pandapower+veragrid,yes,250.5 $/h in each and by hand (diesels at their minima)
+2026-12-31,page,island (built),uc,sienna+veragrid,yes,same values
+2026-12-31,page,island (built),switching,pandapower,yes,none opened
+2026-12-31,page,island (built),storage_dispatch,pandapower,yes,5949.6 $ by hand
+2026-12-31,page,island (built),opf_series,sienna+pandapower+veragrid,yes,same values
+2026-12-31,page,island (built),sddp,veragrid,yes,5856 $ by hand: the stored energy replaces the solar energy
+2026-12-31,page,island (built),sim,sienna,yes,3376 day ahead and 3378 $ in real time
+2026-12-31,page,island (built),transfer_capacity,veragrid,yes,4.2 MW by hand; 6.8 with a cable out
+2026-12-31,page,island (built),optimal_transfer_capacity,veragrid,yes,1.5 MW by hand
+2026-12-31,page,island (built),transfer_capacity_series,veragrid,yes,
+2026-12-31,page,island (built),optimal_transfer_capacity_series,veragrid,yes,0.7 MW lowest by hand
+2026-12-31,page,island (built),emt,veragrid,yes,fault at the default times
+2026-12-31,page,island (built),emt_eig,veragrid,yes,no unstable mode
+2026-12-31,http,island (built),export and reopen,nine formats,yes,static results identical; PSS/E and MATPOWER hold no costs or reactances and say so
+2026-12-31,page,hydro and mine (built),pflow,andes pandapower veragrid,yes,all agree within 1e-6 pu
+2026-12-31,page,hydro and mine (built),short_circuit,pandapower veragrid,yes,equal to a calculation by hand for each method
+2026-12-31,page,hydro and mine (built),unbalanced_fault,pandapower veragrid,yes,apart by the method (IEC 60909 or the power flow) and said
+2026-12-31,page,hydro and mine (built),eig,andes sienna,yes,the pairs that differ are explained by the models
+2026-12-31,page,hydro and mine (built),eig,andes veragrid,yes,after the default of TE was put right
+2026-12-31,page,hydro and mine (built),tds,andes sienna veragrid,yes,Sienna and VeraGrid stand equally far from ANDES which runs GENSAL as GENROU
+2026-12-31,page,hydro and mine (built),opf,sienna pandapower veragrid,yes,379 $/h as by hand
+2026-12-31,page,hydro and mine (built),contingency,pandapower veragrid,yes,same values
+2026-12-31,page,hydro and mine (built),cpf,andes veragrid,yes,margin within 0.006 %
+2026-12-31,page,hydro and mine (built),sigma,veragrid,yes,ran
+2026-12-31,page,hydro and mine (built),pflow_3ph,pandapower veragrid,yes,within 5e-7 %
+2026-12-31,page,hydro and mine (built),pflow_series,pandapower veragrid,yes,same values
+2026-12-31,page,hydro and mine (built),pflow_3ph_series,pandapower veragrid,yes,within 4e-7 %
+2026-12-31,page,hydro and mine (built),stochastic_pflow,veragrid,yes,ran
+2026-12-31,page,hydro and mine (built),tap_control,pandapower veragrid,yes,same values
+2026-12-31,page,hydro and mine (built),line_temperature,pandapower,yes,ran
+2026-12-31,page,hydro and mine (built),se,andes pandapower veragrid,yes,within 0.00033 %
+2026-12-31,page,hydro and mine (built),harmonics,veragrid,yes,ran
+2026-12-31,page,hydro and mine (built),matrices,pandapower veragrid,yes,within tolerance
+2026-12-31,page,hydro and mine (built),topology,pandapower veragrid,yes,same values
+2026-12-31,page,hydro and mine (built),diagnostic,pandapower,yes,ran
+2026-12-31,page,hydro and mine (built),inputs_analysis,veragrid,yes,ran
+2026-12-31,page,hydro and mine (built),reliability,veragrid,yes,ran
+2026-12-31,page,hydro and mine (built),contingency_series,pandapower veragrid,yes,same values
+2026-12-31,page,hydro and mine (built),nodal_capacity,veragrid,yes,ran
+2026-12-31,page,hydro and mine (built),investments,veragrid,yes,ran
+2026-12-31,page,hydro and mine (built),candidate_investments,veragrid,yes,ran
+2026-12-31,page,hydro and mine (built),expansion,pandapower,yes,ran
+2026-12-31,page,hydro and mine (built),protection,pandapower veragrid,yes,apart by the method
+2026-12-31,page,hydro and mine (built),protection_sequence,veragrid,yes,fault cleared at 0.689 s
+2026-12-31,page,hydro and mine (built),cascade,veragrid,yes,ran
+2026-12-31,page,hydro and mine (built),equivalent,pandapower veragrid,yes,within 3e-6 %
+2026-12-31,page,hydro and mine (built),clustering,veragrid,yes,ran
+2026-12-31,page,hydro and mine (built),uc,veragrid,yes,ran
+2026-12-31,page,hydro and mine (built),opf_series,pandapower veragrid,yes,within 2e-6 %
+2026-12-31,page,hydro and mine (built),eig,andes sienna veragrid,yes,differences explained by the models
+2026-12-31,page,hydro and mine (built),tds,sienna veragrid,yes,bus angles within 2.4e-4 rad
+2026-12-31,page,hydro and mine (built),uc,sienna veragrid,yes,3746.184 $ in both
+2026-12-31,page,hydro and mine (built),sim,sienna,yes,0.09 MWh not served explained by the hourly mean
+2026-12-31,page,hydro and mine (built),emt,veragrid,yes,hydro machines included
+2026-12-31,page,hydro and mine (built),emt_eig,veragrid,yes,no unstable mode
+2026-12-31,page,hydro and mine (built),ring_down,veragrid,yes,modes at 15.19 and 9.11 rad/s as in the eigenvalues
+2026-12-31,page,hydro and mine (built),dcpf,sienna pandapower veragrid,yes,within tolerance
+2026-12-31,page,hydro and mine (built),matrices,sienna pandapower veragrid,yes,within tolerance
+2026-12-31,page,hydro and mine (built),switching,pandapower,yes,nothing opened; 379 $/h as in the dispatch
+2026-12-31,page,hydro and mine (built),opf_aims,pandapower,yes,least losses 0.323 MW
+2026-12-31,page,hydro and mine (built),sddp,veragrid,yes,gap 0
+2026-12-31,page,hydro and mine (built),storage_dispatch,pandapower,yes,ran
+2026-12-31,http,hydro and mine (built),export and reopen,nine formats,yes,static results and eigenvalues kept
+2026-12-31,page,hydro and mine (built),conductors,veragrid,yes,ran; capacity checked by hand
+2026-12-31,page,hydro and mine (built),atc,veragrid,yes,ran; capacity checked by hand
+2026-12-31,page,hydro and mine (built),otc,veragrid,yes,ran; capacity checked by hand
+2026-12-31,page,hydro and mine (built),atc_series,veragrid,yes,ran; capacity checked by hand
+2026-12-31,page,hydro and mine (built),otc_series,veragrid,yes,ran; capacity checked by hand
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",pflow,andes sienna pandapower veragrid,yes,andes: completed; sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",dcpf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",eig,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",tds,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",opf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",short_circuit,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",matrices,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",cpf,andes veragrid,yes,andes: Nose point at lambda=6.837471; veragrid: nose reached
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",se,andes pandapower veragrid,yes,andes: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",contingency,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",unbalanced_fault,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",pflow_3ph,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",pflow_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",uc,sienna veragrid,yes,sienna: solved; veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",sim,sienna,yes,sienna: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",optimal_transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",stochastic_pflow,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",reliability,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",cascade,veragrid,yes,veragrid: nothing is overloaded any more
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",nodal_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",sigma,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",harmonics,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",emt,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",emt_eig,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",inputs_analysis,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",investments,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",sddp,veragrid,yes,veragrid: converged
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",protection,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",topology,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",diagnostic,pandapower,yes,pandapower: diagnosed
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",equivalent,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",clustering,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",contingency_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",opf_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",optimal_transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",pflow_3ph_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",tap_control,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",line_temperature,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",ring_down,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",protection_sequence,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",candidate_investments,veragrid,yes,"veragrid: no branch is past its rating, so nothing needs to be built"
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",conductor_choice,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",opf_aims,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",switching,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",expansion,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 30 (5 buses, made for the test)",storage_dispatch,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",pflow,andes sienna pandapower veragrid,yes,andes: completed; sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",dcpf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",eig,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",tds,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",opf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",short_circuit,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",matrices,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",cpf,andes veragrid,yes,andes: Nose point at lambda=6.837471; veragrid: nose reached
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",se,andes pandapower veragrid,yes,andes: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",contingency,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",unbalanced_fault,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",pflow_3ph,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",pflow_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",uc,sienna veragrid,yes,sienna: solved; veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",stochastic_pflow,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",reliability,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",cascade,veragrid,yes,veragrid: nothing is overloaded any more
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",nodal_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",sigma,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",harmonics,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",emt,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",emt_eig,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",inputs_analysis,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",investments,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",protection,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",topology,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",diagnostic,pandapower,yes,pandapower: diagnosed
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",equivalent,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",clustering,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",contingency_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",opf_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",pflow_3ph_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",tap_control,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",line_temperature,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",ring_down,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",protection_sequence,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",candidate_investments,veragrid,yes,"veragrid: no branch is past its rating, so nothing needs to be built"
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",conductor_choice,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",opf_aims,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",switching,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",expansion,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"varied system 31 (5 buses, made for the test)",storage_dispatch,pandapower,yes,pandapower: solved
+2026-12-31,http,"GBnetwork (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 2.2e-05@1030 of 2224/2224; veragrid: 2.2e-05@1030 of 2224/2224"
+2026-12-31,http,"GBnetwork (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 8.9e-16@139 dA 0@2223 of 2224, missing 0, off 0; pandapower: dV 5.8e-13@1714 dA 7.8e-11@1084 of 2224, missing 0, off 0; veragrid: dV 8.8e-13@1714 dA 9.8e-11@1417 of 2224, missing 0, off 0; sienna: dV 3.1e-07@2194 dA 1.9e-06@2156 of 2224, missing 0, off 0"
+2026-12-31,http,"GBreducednetwork (pandapower's own network, opened from its file)",acopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run 6751134.658874289: pandapower: 6829416.777646154 unserved None; veragrid: 6829416.755988469 unserved None"
+2026-12-31,http,"GBreducednetwork (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 6.7e-05@0 of 29/29; veragrid: 6.7e-05@0 of 29/29"
+2026-12-31,http,"GBreducednetwork (pandapower's own network, opened from its file)",dcopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run 6614955.110375057: pandapower: 6703868.265532407 unserved None; veragrid: 6703868.265539854 unserved None"
+2026-12-31,http,"GBreducednetwork (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 4.4e-16@18 dA 0@28 of 29, missing 0, off 0; pandapower: dV 6.7e-16@18 dA 9.1e-13@7 of 29, missing 0, off 0; veragrid: dV 4.9e-15@23 dA 8.5e-13@22 of 29, missing 0, off 0; sienna: dV 5.5e-14@8 dA 9.9e-12@9 of 29, missing 0, off 0"
+2026-12-31,http,"case118 (pandapower's own network, opened from its file)",acopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run 129704.74019994764: pandapower: 129668.85308589973 unserved None; veragrid: 129668.85158774092 unserved None"
+2026-12-31,http,"case118 (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0.0007@86 of 118/118; veragrid: 0.0007@86 of 118/118"
+2026-12-31,http,"case118 (pandapower's own network, opened from its file)",dcopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run 125947.87267940553: pandapower: 125949.60250524455 unserved None; veragrid: 125949.60250518814 unserved None"
+2026-12-31,http,"case118 (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 5.6e-16@107 dA 0@117 of 118, missing 0, off 0; pandapower: dV 6.7e-16@57 dA 1.7e-13@116 of 118, missing 0, off 0; veragrid: dV 9.5e-11@8 dA 1.1e-08@7 of 118, missing 0, off 0; sienna: dV 9.5e-11@8 dA 1.1e-08@7 of 118, missing 0, off 0"
+2026-12-31,http,"case11_iwamoto (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0@10 of 11/11; veragrid: 0@10 of 11/11"
+2026-12-31,http,"case11_iwamoto (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run no: andes: NO The power flow did not converge after 26 iterations. More iterations, another method or a case with less load may have a solution.; pandapower: NO The newton power flow did not converge; no previous solution is returned.; veragrid: NO The power flow did not converge after 25 iterations. More iterations, another method or a case with less load may have a solution.; sienna: NO The power flow did not converge. More iterations, another method or a case with less load may have a solution."
+2026-12-31,http,"case1354pegase (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 1.1e-13@1340 of 1354/1354; veragrid: 1e-12@1265 of 1354/1354"
+2026-12-31,http,"case1354pegase (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 6.7e-16@1336 dA 0@1353 of 1354, missing 0, off 0; pandapower: dV 1.3e-13@656 dA 4.2e-12@1316 of 1354, missing 0, off 0; veragrid: dV 1.6e-13@1143 dA 3.1e-12@1088 of 1354, missing 0, off 0; sienna: dV 6.9e-11@676 dA 5.9e-09@1089 of 1354, missing 0, off 0"
+2026-12-31,http,"case14 (pandapower's own network, opened from its file)",acopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run 8081.526613828865: pandapower: 8081.526392989428 unserved None; veragrid: 8081.5262575300385 unserved None"
+2026-12-31,http,"case14 (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0@13 of 14/14; veragrid: 0@13 of 14/14"
+2026-12-31,http,"case14 (pandapower's own network, opened from its file)",dcopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run 7642.593734939243: pandapower: 7642.593734939238 unserved None; veragrid: 7642.593734910983 unserved None"
+2026-12-31,http,"case14 (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 4.4e-16@10 dA 0@13 of 14, missing 0, off 0; pandapower: dV 1.1e-15@9 dA 0@13 of 14, missing 0, off 0; veragrid: dV 5.7e-09@8 dA 5.1e-07@5 of 14, missing 0, off 0; sienna: dV 6.2e-12@3 dA 3.8e-10@11 of 14, missing 0, off 0"
+2026-12-31,http,"case145 (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0.00022@51 of 145/145; veragrid: 0.00022@52 of 145/145"
+2026-12-31,http,"case145 (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 8.9e-16@103 dA 0@144 of 145, missing 0, off 0; pandapower: dV 3.6e-15@43 dA 4.8e-13@43 of 145, missing 0, off 0; veragrid: dV 4.1e-10@67 dA 1.2e-08@67 of 145, missing 0, off 0; sienna: dV 4.4e-11@41 dA 1.9e-09@98 of 145, missing 0, off 0"
+2026-12-31,http,"case24_ieee_rts (pandapower's own network, opened from its file)",acopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run 63425.29869589082: pandapower: 63403.88677625034 unserved None; veragrid: 63403.88110648111 unserved None"
+2026-12-31,http,"case24_ieee_rts (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0@23 of 24/24; veragrid: 0@23 of 24/24"
+2026-12-31,http,"case24_ieee_rts (pandapower's own network, opened from its file)",dcopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run 61001.240312171445: pandapower: 61001.240312171365 unserved None; veragrid: 61001.24031218229 unserved None"
+2026-12-31,http,"case24_ieee_rts (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 4.4e-16@18 dA 0@23 of 24, missing 0, off 0; pandapower: dV 4.4e-16@22 dA 5.7e-14@21 of 24, missing 0, off 0; veragrid: dV 4.4e-13@2 dA 2.9e-11@2 of 24, missing 0, off 0; sienna: dV 1.6e-14@8 dA 2.8e-13@7 of 24, missing 0, off 0"
+2026-12-31,http,"case30 (pandapower's own network, opened from its file)",acopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run 578.4862507022582: pandapower: 576.8923361980304 unserved None; veragrid: 576.892336849778 unserved None"
+2026-12-31,http,"case30 (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0@29 of 30/30; veragrid: 0@29 of 30/30"
+2026-12-31,http,"case30 (pandapower's own network, opened from its file)",dcopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run 565.205966399922: pandapower: 565.2059663999221 unserved None; veragrid: 565.2059664002735 unserved None"
+2026-12-31,http,"case30 (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 5.6e-16@18 dA 0@29 of 30, missing 0, off 0; pandapower: dV 1.7e-15@18 dA 8.5e-14@19 of 30, missing 0, off 0; veragrid: dV 8.8e-11@7 dA 1.1e-08@18 of 30, missing 0, off 0; sienna: dV 8.9e-12@7 dA 6.3e-10@21 of 30, missing 0, off 0"
+2026-12-31,http,"case300 (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0.011@136 of 300/300; veragrid: 0.011@136 of 300/300"
+2026-12-31,http,"case300 (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 5.6e-16@297 dA 0@299 of 300, missing 0, off 0; pandapower: dV 3.6e-14@281 dA 9e-12@217 of 300, missing 0, off 0; veragrid: dV 5.3e-11@281 dA 5.9e-09@281 of 300, missing 0, off 0; sienna: dV 4.8e-11@281 dA 5.4e-09@281 of 300, missing 0, off 0"
+2026-12-31,http,"case33bw (pandapower's own network, opened from its file)",acopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run 78.35354252887534: pandapower: 78.35354252911395 unserved None; veragrid: 78.35354252912485 unserved None"
+2026-12-31,http,"case33bw (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0@32 of 33/33; veragrid: 0@32 of 33/33"
+2026-12-31,http,"case33bw (pandapower's own network, opened from its file)",dcopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run 74.30000000000008: pandapower: 74.30000000000052 unserved None; veragrid: 74.30000000000034 unserved None"
+2026-12-31,http,"case33bw (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 5.6e-16@31 dA 0@32 of 33, missing 0, off 0; pandapower: dV 0@32 dA 0@32 of 33, missing 0, off 0; veragrid: dV 1.1e-09@32 dA 1.3e-07@17 of 33, missing 0, off 0; sienna: dV 3.2e-09@32 dA 1.3e-07@32 of 33, missing 0, off 0"
+2026-12-31,http,"case39 (pandapower's own network, opened from its file)",acopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run 41872.3025735884: pandapower: 41864.17759681227 unserved None; veragrid: 41864.17779159358 unserved None"
+2026-12-31,http,"case39 (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 2.8e-14@38 of 39/39; veragrid: 8.5e-14@38 of 39/39"
+2026-12-31,http,"case39 (pandapower's own network, opened from its file)",dcopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run 41263.940785926636: pandapower: 41263.940785926665 unserved None; veragrid: 41263.94078583165 unserved None"
+2026-12-31,http,"case39 (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 4.4e-16@25 dA 0@38 of 39, missing 0, off 0; pandapower: dV 3.2e-15@7 dA 1.1e-13@38 of 39, missing 0, off 0; veragrid: dV 7e-11@19 dA 8.2e-09@19 of 39, missing 0, off 0; sienna: dV 7e-11@19 dA 8.3e-09@19 of 39, missing 0, off 0"
+2026-12-31,http,"case4gs (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0@3 of 4/4; veragrid: 0@3 of 4/4"
+2026-12-31,http,"case4gs (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 4.4e-16@1 dA 0@3 of 4, missing 0, off 0; pandapower: dV 0@3 dA 0@3 of 4, missing 0, off 0; veragrid: dV 2.2e-11@2 dA 1.1e-09@2 of 4, missing 0, off 0; sienna: dV 1e-11@2 dA 2.3e-10@3 of 4, missing 0, off 0"
+2026-12-31,http,"case5 (pandapower's own network, opened from its file)",acopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run no: pandapower: 17551.891852267778 unserved None; veragrid: 17551.89092100658 unserved None"
+2026-12-31,http,"case5 (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0@4 of 5/5; veragrid: 0@4 of 5/5"
+2026-12-31,http,"case5 (pandapower's own network, opened from its file)",dcopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run 17479.896925616486: pandapower: 17479.89692636472 unserved None; veragrid: 17479.89692538093 unserved None"
+2026-12-31,http,"case5 (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 4.4e-16@4 dA 0@4 of 5, missing 0, off 0; pandapower: dV 2.2e-16@4 dA 0@4 of 5, missing 0, off 0; veragrid: dV 5.4e-13@1 dA 1.8e-11@1 of 5, missing 0, off 0; sienna: dV 7.8e-16@1 dA 2.8e-14@4 of 5, missing 0, off 0"
+2026-12-31,http,"case57 (pandapower's own network, opened from its file)",acopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run no: pandapower: NO the optimal power flow found no solution: nothing meets the load within the limits of the units, the branches and the voltages, or the solver stopped before it got there; veragrid: NO the optimal power flow found no solution: nothing meets the load within the limits of the units, the branches and the voltages, or the solver stopped before it got there"
+2026-12-31,http,"case57 (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0@56 of 57/57; veragrid: 1.4e-13@32 of 57/57"
+2026-12-31,http,"case57 (pandapower's own network, opened from its file)",dcopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run 41006.73530366288: pandapower: 41006.73530366287 unserved None; veragrid: 41006.73530366719 unserved None"
+2026-12-31,http,"case57 (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 5.6e-16@14 dA 0@56 of 57, missing 0, off 0; pandapower: dV 2.3e-15@32 dA 8.5e-14@31 of 57, missing 0, off 0; veragrid: dV 4.7e-08@30 dA 3.2e-06@30 of 57, missing 0, off 0; sienna: dV 3.1e-09@30 dA 1.8e-07@30 of 57, missing 0, off 0"
+2026-12-31,http,"case6ww (pandapower's own network, opened from its file)",acopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run 3134.3487331840633: pandapower: 3143.9746100963944 unserved None; veragrid: 3143.9745294318354 unserved None"
+2026-12-31,http,"case6ww (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0@5 of 6/6; veragrid: 0@5 of 6/6"
+2026-12-31,http,"case6ww (pandapower's own network, opened from its file)",dcopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run 3046.4125116812697: pandapower: 3046.4125116812697 unserved None; veragrid: 3046.4125116565465 unserved None"
+2026-12-31,http,"case6ww (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 4.4e-16@5 dA 0@5 of 6, missing 0, off 0; pandapower: dV 2.2e-16@5 dA 0@5 of 6, missing 0, off 0; veragrid: dV 2e-11@4 dA 1.9e-09@2 of 6, missing 0, off 0; sienna: dV 4.4e-16@2 dA 1.4e-13@5 of 6, missing 0, off 0"
+2026-12-31,http,"case89pegase (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0@88 of 89/89; veragrid: 3.1e-13@29 of 89/89"
+2026-12-31,http,"case89pegase (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 5.6e-16@0 dA 0@88 of 89, missing 0, off 0; pandapower: dV 6.6e-14@7 dA 8.5e-13@83 of 89, missing 0, off 0; veragrid: dV 4.4e-11@79 dA 4.1e-10@79 of 89, missing 0, off 0; sienna: dV 1.9e-10@34 dA 7.8e-10@49 of 89, missing 0, off 0"
+2026-12-31,http,"case9 (pandapower's own network, opened from its file)",acopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run 5311.911844174669: pandapower: 5296.686523629814 unserved None; veragrid: 5296.686204005957 unserved None"
+2026-12-31,http,"case9 (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0@8 of 9/9; veragrid: 0@8 of 9/9"
+2026-12-31,http,"case9 (pandapower's own network, opened from its file)",dcopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run 5216.026607747272: pandapower: 5216.026607747272 unserved None; veragrid: 5216.026607749991 unserved None"
+2026-12-31,http,"case9 (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 4.4e-16@8 dA 0@8 of 9, missing 0, off 0; pandapower: dV 5.6e-16@6 dA 0@8 of 9, missing 0, off 0; veragrid: dV 5.3e-08@8 dA 2.5e-06@8 of 9, missing 0, off 0; sienna: dV 3.6e-11@8 dA 1.2e-09@8 of 9, missing 0, off 0"
+2026-12-31,http,"case_illinois200 (pandapower's own network, opened from its file)",acopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run no: pandapower: NO the optimal power flow found no solution: nothing meets the load within the limits of the units, the branches and the voltages, or the solver stopped before it got there; veragrid: NO the optimal power flow found no solution: nothing meets the load within the limits of the units, the branches and the voltages, or the solver stopped before it got there"
+2026-12-31,http,"case_illinois200 (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 1.1e-13@198 of 200/200; veragrid: 3.7e-13@192 of 200/200"
+2026-12-31,http,"case_illinois200 (pandapower's own network, opened from its file)",dcopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run 36303.64503451556: pandapower: 36303.64503451576 unserved None; veragrid: 36303.64503440028 unserved None"
+2026-12-31,http,"case_illinois200 (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 5.6e-16@131 dA 0@199 of 200, missing 0, off 0; pandapower: dV 9.3e-15@18 dA 9.7e-13@37 of 200, missing 0, off 0; veragrid: dV 3.4e-08@99 dA 2.1e-06@126 of 200, missing 0, off 0; sienna: dV 3.4e-11@147 dA 9.1e-10@147 of 200, missing 0, off 0"
+2026-12-31,http,"cigre_network_hv (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0@12 of 13/13; veragrid: 5.7e-14@12 of 13/13"
+2026-12-31,http,"cigre_network_lv (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0@43 of 41/44; veragrid: 1.7e-13@41 of 41/44"
+2026-12-31,http,"cigre_network_lv (pandapower's own network, opened from its file)",sc,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0@43 of 41/44; veragrid: 1.4@2 of 41/44"
+2026-12-31,http,"cigre_network_mv (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0@14 of 15/15; veragrid: 2.8e-14@10 of 15/15"
+2026-12-31,http,"cigre_network_mv (pandapower's own network, opened from its file)",sc,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 3.6e-15@12 of 15/15; veragrid: 0.79@0 of 15/15"
+2026-12-31,http,"create_cigre_network_hv (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 4.4e-16@7 dA 0@12 of 13, missing 0, off 0; pandapower: dV 1e-14@5 dA 2.7e-12@12 of 13, missing 0, off 0; veragrid: dV 2.4e-14@6 dA 5.9e-12@6 of 13, missing 0, off 0; sienna: dV 5.1e-10@5 dA 7.5e-09@12 of 13, missing 0, off 0"
+2026-12-31,http,"create_cigre_network_lv (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 5.6e-16@33 dA 0@43 of 41, missing 3, off 0; pandapower: dV 0@43 dA 0@43 of 41, missing 3, off 0; veragrid: dV 8.1e-10@36 dA 5.4e-08@36 of 41, missing 3, off 0; sienna: dV 4.4e-09@36 dA 8e-08@36 of 41, missing 3, off 0"
+2026-12-31,http,"create_cigre_network_mv (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 1e-12@6 dA 2.8e-11@11 of 15, missing 0, off 0; pandapower: dV 5.6e-15@6 dA 1.7e-13@11 of 15, missing 0, off 0; veragrid: dV 1.3e-14@10 dA 1.7e-13@6 of 15, missing 0, off 0; sienna: dV 2.3e-12@7 dA 5.3e-10@6 of 15, missing 0, off 0"
+2026-12-31,http,"create_dickert_lv_network (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 5.6e-16@1 dA 0@2 of 3, missing 0, off 0; pandapower: dV 6.9e-14@1 dA 6.7e-12@2 of 3, missing 0, off 0; veragrid: dV 5.5e-12@2 dA 3.5e-10@2 of 3, missing 0, off 0; sienna: dV 9.4e-12@2 dA 2.9e-10@1 of 3, missing 0, off 0"
+2026-12-31,http,"create_kerber_landnetz_freileitung_1 (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 4.4e-16@8 dA 0@14 of 15, missing 0, off 0; pandapower: dV 4e-15@12 dA 1.1e-13@12 of 15, missing 0, off 0; veragrid: dV 2.3e-11@14 dA 1.6e-09@14 of 15, missing 0, off 0; sienna: dV 4e-11@14 dA 8.3e-10@14 of 15, missing 0, off 0"
+2026-12-31,http,"create_kerber_vorstadtnetz_kabel_1 (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 5.6e-16@283 dA 2.8e-14@259 of 294, missing 0, off 0; pandapower: dV 2.2e-14@27 dA 5.7e-13@160 of 294, missing 0, off 0; veragrid: dV 2.9e-08@285 dA 1.3e-06@285 of 294, missing 0, off 0; sienna: dV 3.8e-10@284 dA 7.2e-09@278 of 294, missing 0, off 0"
+2026-12-31,http,"create_synthetic_voltage_control_lv_network (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 5.6e-16@3 dA 2.8e-14@18 of 26, missing 0, off 0; pandapower: dV 3.6e-15@11 dA 2.6e-13@22 of 26, missing 0, off 0; veragrid: dV 1.2e-07@11 dA 4.2e-06@11 of 26, missing 0, off 0; sienna: dV 7.5e-12@18 dA 2.9e-10@25 of 26, missing 0, off 0"
+2026-12-31,http,"dickert_lv_network (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0.0056@1 of 3/3; veragrid: 0.0056@1 of 3/3"
+2026-12-31,http,"example_multivoltage (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0.0032@49 of 27/57; veragrid: 0.0032@56 of 27/57"
+2026-12-31,http,"example_multivoltage (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 1e-09@54 dA 6.2e-08@56 of 27, missing 30, off 0; pandapower: dV 7.8e-11@54 dA 4.9e-09@56 of 27, missing 30, off 0; veragrid: dV 6.7e-10@54 dA 4.2e-08@56 of 27, missing 30, off 0; sienna: dV 1e-09@54 dA 6.2e-08@56 of 27, missing 30, off 0"
+2026-12-31,http,"example_simple (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0.002@6 of 5/7; veragrid: 0.002@6 of 5/7"
+2026-12-31,http,"example_simple (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 1.4e-12@5 dA 2.2e-11@3 of 5, missing 2, off 0; pandapower: dV 4.4e-16@6 dA 0@6 of 5, missing 2, off 0; veragrid: dV 2.4e-12@6 dA 2.1e-09@5 of 5, missing 2, off 0; sienna: dV 5.3e-15@6 dA 2.6e-12@5 of 5, missing 2, off 0"
+2026-12-31,http,"four_loads_with_branches_out (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0.0026@9 of 10/10; veragrid: 0.0026@9 of 10/10"
+2026-12-31,http,"four_loads_with_branches_out (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 4.4e-16@5 dA 0@9 of 10, missing 0, off 0; pandapower: dV 2.9e-15@9 dA 5.7e-14@9 of 10, missing 0, off 0; veragrid: dV 8.3e-14@1 dA 1.6e-10@9 of 10, missing 0, off 0; sienna: dV 5.4e-12@9 dA 9.6e-11@1 of 10, missing 0, off 0"
+2026-12-31,http,"iceland (pandapower's own network, opened from its file)",acopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run no: pandapower: 7189.8693656549085 unserved None; veragrid: 7189.8690090936525 unserved None"
+2026-12-31,http,"iceland (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 3.8e-12@37 of 189/189; veragrid: 9.1e-13@186 of 189/189"
+2026-12-31,http,"iceland (pandapower's own network, opened from its file)",dcopf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run 6713.426882573318: pandapower: 6713.426882573158 unserved None; veragrid: 6713.426893704084 unserved None"
+2026-12-31,http,"iceland (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 5.6e-16@89 dA 0@188 of 189, missing 0, off 0; pandapower: dV 1.3e-12@183 dA 3.4e-11@185 of 189, missing 0, off 0; veragrid: dV 1.4e-09@62 dA 1.3e-07@62 of 189, missing 0, off 0; sienna: dV 1e-06@177 dA 9e-06@175 of 189, missing 0, off 0"
+2026-12-31,http,"ieee_european_lv_asymmetric (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0.36@639 of 907/907; veragrid: 0.36@639 of 907/907"
+2026-12-31,http,"ieee_european_lv_asymmetric (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 4.4e-16@906 dA 0@906 of 907, missing 0, off 0; pandapower: dV 2.4e-12@566 dA 1.3e-10@290 of 907, missing 0, off 0; veragrid: dV 1.2e-07@562 dA 1.4e-06@562 of 907, missing 0, off 0; sienna: dV 4.1e-07@639 dA 3e-06@1 of 907, missing 0, off 0"
+2026-12-31,http,"ieee_european_lv_asymmetric (pandapower's own network, opened from its file)",sc,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 5.4e-12@111 of 907/907; veragrid: 26@0 of 907/907"
+2026-12-31,http,"kerber_landnetz_freileitung_1 (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0.0026@6 of 15/15; veragrid: 0.0026@6 of 15/15"
+2026-12-31,http,"kerber_vorstadtnetz_kabel_1 (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0.0021@123 of 294/294; veragrid: 0.0021@123 of 294/294"
+2026-12-31,http,"mv_oberrhein (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0.0036@174 of 179/179; veragrid: 0.0036@79 of 179/179"
+2026-12-31,http,"mv_oberrhein (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 7e-11@159 dA 2.4e-09@159 of 179, missing 0, off 0; pandapower: dV 1.3e-13@147 dA 5.6e-12@200 of 179, missing 0, off 0; veragrid: dV 1.5e-09@190 dA 3.8e-08@190 of 179, missing 0, off 0; sienna: dV 1.5e-09@290 dA 2e-07@155 of 179, missing 0, off 0"
+2026-12-31,http,"panda_four_load_branch (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0.0026@5 of 6/6; veragrid: 0.0026@5 of 6/6"
+2026-12-31,http,"panda_four_load_branch (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 5.6e-16@3 dA 0@5 of 6, missing 0, off 0; pandapower: dV 7.8e-16@3 dA 5.7e-14@4 of 6, missing 0, off 0; veragrid: dV 1.9e-13@5 dA 9.2e-11@5 of 6, missing 0, off 0; sienna: dV 2.9e-12@5 dA 5.8e-11@1 of 6, missing 0, off 0"
+2026-12-31,http,"simple_four_bus_system (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0.0026@2 of 4/4; veragrid: 0.0026@2 of 4/4"
+2026-12-31,http,"simple_four_bus_system (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 3.3e-16@3 dA 2.8e-14@2 of 4, missing 0, off 0; pandapower: dV 9.5e-14@3 dA 3.4e-12@3 of 4, missing 0, off 0; veragrid: dV 4e-09@3 dA 1.8e-07@3 of 4, missing 0, off 0; sienna: dV 1.8e-08@3 dA 5.6e-07@3 of 4, missing 0, off 0"
+2026-12-31,http,"simple_mv_open_ring_net (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0.0019@5 of 7/7; veragrid: 0.0019@6 of 7/7"
+2026-12-31,http,"simple_mv_open_ring_net (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 4.2e-13@5 dA 2.3e-12@4 of 7, missing 0, off 0; pandapower: dV 3e-15@5 dA 1.7e-13@5 of 7, missing 0, off 0; veragrid: dV 1.8e-14@4 dA 9.4e-13@4 of 7, missing 0, off 0; sienna: dV 3.2e-11@4 dA 6.3e-11@4 of 7, missing 0, off 0"
+2026-12-31,http,"synthetic_voltage_control_lv_network (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0.0043@19 of 26/26; veragrid: 0.0043@3 of 26/26"
