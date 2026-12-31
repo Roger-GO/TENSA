@@ -839,9 +839,11 @@ describe('a device that is moved to another bus by the end of its connector', ()
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
     // Beside bus 1 it is in no line's way: the line runs as it ran, and the
-    // diagram keeps the route it kept.
+    // diagram keeps the route it had as the edit was made, and no other.
     expect(routeOf('line-L12')).toBe(before);
-    expect(useCaseStore.getState().routeOverrides).toEqual({});
+    const { routeOverrides } = useCaseStore.getState();
+    expect(Object.keys(routeOverrides)).toEqual(['line-L12']);
+    expect(JSON.stringify(routeOverrides['line-L12']!.points)).toBe(before);
   });
 
   it('brings it back beside the bus an Undo of that edit puts it on again', async () => {
