@@ -43,13 +43,8 @@ from tensa.engines.language import kinds
 from tensa.engines.language.fill import CLASSICAL, SYSTEM_KEY, FilledKind, field_text, value_of
 from tensa.engines.roles import IN_A_UNIT
 from tensa.engines.sienna.dyr_models import lacking_models, unfinished_units
-from tensa.engines.unit_models import (
-    Unfinished,
-    overtaken,
-    stands_for_unit,
-    unfinished_in_veragrid,
-    unit_name,
-)
+from tensa.engines.unit_models import overtaken, stands_for_unit, unit_name
+from tensa.engines.veragrid.beside import incomplete_units
 from tensa.engines.zero_sequence import case_power_factor, has_reactance
 
 Branch = LineRecord | TransformerRecord
@@ -531,14 +526,22 @@ def _sienna_models(view: CaseView) -> Missing | None:
     )
 
 
+def _in_sienna(document: CaseDocument) -> dict[str, str]:
+    return {one.unit.key: one.said for one in unfinished_units(document)}
+
+
+def _in_veragrid(document: CaseDocument) -> dict[str, str]:
+    return {key: one.detail for key, one in incomplete_units(document).items()}
+
+
 def _unfinished(
-    id_: str, find_in: Callable[[CaseDocument], list[Unfinished]]
+    id_: str, find_in: Callable[[CaseDocument], dict[str, str]]
 ) -> Callable[[CaseView], Missing | None]:
-    """The units that have a model and lack another one an engine puts a unit together with."""
+    """The units whose models an engine cannot put together, with what it says of each."""
 
     def find(view: CaseView) -> Missing | None:
         twice = overtaken(view.document)
-        said = [one.said for one in find_in(view.document) if one.unit.key not in twice]
+        said = [why for unit, why in find_in(view.document).items() if unit not in twice]
         return Missing("dynamics", ". ".join(said) + ".", id_) if said else None
 
     return find
@@ -1098,9 +1101,9 @@ RULES: tuple[Rule, ...] = (
     Rule(_every_machine, _DYNAMIC, _SIENNA | _VERAGRID),
     Rule(_one_for_a_unit, _DYNAMIC),
     Rule(_sienna_models, _DYNAMIC - {"ring_down"}, _SIENNA, "unless those models are left out"),
-    Rule(_unfinished("sienna-unfinished", unfinished_units), _DYNAMIC - {"ring_down"}, _SIENNA,
+    Rule(_unfinished("sienna-unfinished", _in_sienna), _DYNAMIC - {"ring_down"}, _SIENNA,
          "unless those models are left out"),
-    Rule(_unfinished("veragrid-unfinished", unfinished_in_veragrid), _DYNAMIC, _VERAGRID),
+    Rule(_unfinished("veragrid-unfinished", _in_veragrid), _DYNAMIC, _VERAGRID),
     Rule(_drawing_load, frozenset({"ring_down"})),
     Rule(_costs, _DISPATCH),
     Rule(_costs, frozenset({"opf_aims"}), when="for the least cost"),

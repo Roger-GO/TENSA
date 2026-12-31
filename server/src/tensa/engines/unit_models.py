@@ -261,23 +261,6 @@ def _as_another(kind: str) -> str:
     return str((kinds()[kind].get("sienna") or {}).get("as", kind))
 
 
-def unfinished_in_veragrid(document: CaseDocument) -> list[Unfinished]:
-    """The converters without an electrical control, which VeraGrid puts together with one alone."""
-    units = {unit.key: unit for unit in document.generators}
-    buses = {bus.number: bus for bus in document.buses}
-    found = []
-    for key, models in _models_of_units(document).items():
-        converters = [kind for kind in models.values() if _group(kind) == "RenGen"]
-        if key not in units or not converters or any(_group(kind) == "RenExciter" for kind in models.values()):
-            continue
-        said = (
-            f"{unit_name(units[key], buses)} has {_with_article(IN_A_UNIT['RenGen'])} ({_listed(converters)}) and no "
-            f"{IN_A_UNIT['RenExciter']}; VeraGrid needs one beside it"
-        )
-        found.append(Unfinished(units[key], tuple(models.items()), said))
-    return found
-
-
 __all__ = [
     "Unfinished",
     "overtaken",
@@ -285,6 +268,5 @@ __all__ = [
     "standing",
     "stands_for_unit",
     "unfinished_in_sienna",
-    "unfinished_in_veragrid",
     "unit_name",
 ]

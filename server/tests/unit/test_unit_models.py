@@ -16,6 +16,7 @@ from tensa.engines.language.plain import plain_document
 from tensa.engines.needs import needs_of, view_of
 from tensa.engines.sienna.dyr_models import lacking_devices, refusal, unfinished_units
 from tensa.engines.unit_models import overtaken, stands_for_unit
+from tensa.engines.veragrid.beside import incomplete_units
 from tests._bare_cases import whole_case, without_machine
 
 UNIT = "gen:2-1"
@@ -93,11 +94,14 @@ def test_what_a_converter_lacks_is_said_alike_in_the_needs_and_in_the_refusal(
     assert refusal(rows).startswith(f"{said}. ") and "does not support" not in refusal(rows)
 
 
-def test_veragrid_asks_for_the_control_and_andes_for_nothing() -> None:
+def test_a_converter_alone_is_enough_for_andes_and_veragrid() -> None:
     lone = _needs(_case(_converter()), ALL)
-    assert lone["veragrid-unfinished"].engines == ("veragrid",)
+    assert "veragrid-unfinished" not in lone
     assert not [found for found in lone.values() if found.need == "dynamics" and "andes" in found.engines]
-    assert "veragrid-unfinished" not in _needs(_case(_converter(), _control("REECA1")), ALL)
+    document = _case(_converter(), (f"{UNIT}/drive", "WTDTA1", {"ree": CONVERTER}))
+    found = _needs(document, ALL)["veragrid-unfinished"]
+    # The words are those of the run.
+    assert found.detail == f"{incomplete_units(document)[UNIT].detail}." and found.engines == ("veragrid",)
 
 
 def test_a_unit_whose_kinds_sienna_has_none_of_lacks_the_kinds() -> None:
