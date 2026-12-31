@@ -56,40 +56,44 @@ const drawn: {
   zoom: 1,
 };
 
-vi.mock('@xyflow/react', () => ({
-  ReactFlow: (props: {
-    nodes: DrawnNode[];
-    edges: DrawnEdge[];
-    onNodesChange: (changes: PositionChange[]) => void;
-    onNodeDragStart: DragHandler;
-    onNodeDragStop: DragHandler;
-  }) => {
-    drawn.nodes = props.nodes;
-    drawn.edges = props.edges;
-    drawn.onNodesChange = props.onNodesChange;
-    drawn.onNodeDragStart = props.onNodeDragStart;
-    drawn.onNodeDragStop = props.onNodeDragStop;
-    return null;
-  },
-  ReactFlowProvider: ({ children }: { children: ReactNode }) => children,
-  Handle: () => null,
-  Background: () => null,
-  Controls: () => null,
-  MiniMap: () => null,
-  BaseEdge: () => null,
-  BackgroundVariant: { Lines: 'lines', Dots: 'dots', Cross: 'cross' },
-  Position: { Top: 'top', Bottom: 'bottom', Left: 'left', Right: 'right' },
-  SelectionMode: { Partial: 'partial', Full: 'full' },
-  useStore: (selector: (s: { transform: [number, number, number] }) => unknown) =>
-    selector({ transform: [0, 0, 1] }),
-  useReactFlow: () => ({
-    setCenter: vi.fn(),
-    getZoom: () => drawn.zoom,
-    getNodes: () => [],
-    fitView: vi.fn(),
-    screenToFlowPosition: (p: { x: number; y: number }) => p,
-  }),
-}));
+vi.mock('@xyflow/react', async () => {
+  const { useMeasuredNodes } = await import('../../helpers/measuredNodes');
+  return {
+    ReactFlow: (props: {
+      nodes: DrawnNode[];
+      edges: DrawnEdge[];
+      onNodesChange: (changes: PositionChange[]) => void;
+      onNodeDragStart: DragHandler;
+      onNodeDragStop: DragHandler;
+    }) => {
+      useMeasuredNodes(props.nodes, props.onNodesChange);
+      drawn.nodes = props.nodes;
+      drawn.edges = props.edges;
+      drawn.onNodesChange = props.onNodesChange;
+      drawn.onNodeDragStart = props.onNodeDragStart;
+      drawn.onNodeDragStop = props.onNodeDragStop;
+      return null;
+    },
+    ReactFlowProvider: ({ children }: { children: ReactNode }) => children,
+    Handle: () => null,
+    Background: () => null,
+    Controls: () => null,
+    MiniMap: () => null,
+    BaseEdge: () => null,
+    BackgroundVariant: { Lines: 'lines', Dots: 'dots', Cross: 'cross' },
+    Position: { Top: 'top', Bottom: 'bottom', Left: 'left', Right: 'right' },
+    SelectionMode: { Partial: 'partial', Full: 'full' },
+    useStore: (selector: (s: { transform: [number, number, number] }) => unknown) =>
+      selector({ transform: [0, 0, 1] }),
+    useReactFlow: () => ({
+      setCenter: vi.fn(),
+      getZoom: () => drawn.zoom,
+      getNodes: () => [],
+      fitView: vi.fn(),
+      screenToFlowPosition: (p: { x: number; y: number }) => p,
+    }),
+  };
+});
 
 // An ELK that lays the buses out on a slope, a little off the grid. It is
 // asked for the places of the buses only: the diagram is arranged around

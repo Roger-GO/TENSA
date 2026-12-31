@@ -64,51 +64,55 @@ const drawn: {
 /** Where the canvas last sent the view. */
 const flow = vi.hoisted(() => ({ setCenter: vi.fn() }));
 
-vi.mock('@xyflow/react', () => ({
-  ReactFlow: (props: {
-    nodes: DrawnNode[];
-    edges: DrawnEdge[];
-    onNodesChange: (changes: Change[]) => void;
-    onNodeDragStart: DragHandler;
-    onNodeDragStop: DragHandler;
-    snapToGrid?: boolean;
-    snapGrid?: [number, number];
-    nodesDraggable?: boolean;
-    children?: ReactNode;
-  }) => {
-    drawn.nodes = props.nodes;
-    drawn.edges = props.edges;
-    drawn.onNodesChange = props.onNodesChange;
-    drawn.onNodeDragStart = props.onNodeDragStart;
-    drawn.onNodeDragStop = props.onNodeDragStop;
-    drawn.snapToGrid = props.snapToGrid;
-    drawn.snapGrid = props.snapGrid;
-    drawn.nodesDraggable = props.nodesDraggable;
-    return props.children;
-  },
-  ReactFlowProvider: ({ children }: { children: ReactNode }) => children,
-  Handle: () => null,
-  Background: () => null,
-  // The lock button of the real controls reports each press through this.
-  Controls: (props: { onInteractiveChange?: (interactive: boolean) => void }) => {
-    drawn.onInteractiveChange = props.onInteractiveChange ?? null;
-    return null;
-  },
-  MiniMap: () => null,
-  BaseEdge: () => null,
-  BackgroundVariant: { Lines: 'lines', Dots: 'dots', Cross: 'cross' },
-  Position: { Top: 'top', Bottom: 'bottom', Left: 'left', Right: 'right' },
-  SelectionMode: { Partial: 'partial', Full: 'full' },
-  useStore: (selector: (s: { transform: [number, number, number] }) => unknown) =>
-    selector({ transform: [0, 0, 1] }),
-  useReactFlow: () => ({
-    setCenter: flow.setCenter,
-    getZoom: () => 1,
-    getNodes: () => [],
-    fitView: vi.fn(),
-    screenToFlowPosition: (p: { x: number; y: number }) => p,
-  }),
-}));
+vi.mock('@xyflow/react', async () => {
+  const { useMeasuredNodes } = await import('../../helpers/measuredNodes');
+  return {
+    ReactFlow: (props: {
+      nodes: DrawnNode[];
+      edges: DrawnEdge[];
+      onNodesChange: (changes: Change[]) => void;
+      onNodeDragStart: DragHandler;
+      onNodeDragStop: DragHandler;
+      snapToGrid?: boolean;
+      snapGrid?: [number, number];
+      nodesDraggable?: boolean;
+      children?: ReactNode;
+    }) => {
+      useMeasuredNodes(props.nodes, props.onNodesChange);
+      drawn.nodes = props.nodes;
+      drawn.edges = props.edges;
+      drawn.onNodesChange = props.onNodesChange;
+      drawn.onNodeDragStart = props.onNodeDragStart;
+      drawn.onNodeDragStop = props.onNodeDragStop;
+      drawn.snapToGrid = props.snapToGrid;
+      drawn.snapGrid = props.snapGrid;
+      drawn.nodesDraggable = props.nodesDraggable;
+      return props.children;
+    },
+    ReactFlowProvider: ({ children }: { children: ReactNode }) => children,
+    Handle: () => null,
+    Background: () => null,
+    // The lock button of the real controls reports each press through this.
+    Controls: (props: { onInteractiveChange?: (interactive: boolean) => void }) => {
+      drawn.onInteractiveChange = props.onInteractiveChange ?? null;
+      return null;
+    },
+    MiniMap: () => null,
+    BaseEdge: () => null,
+    BackgroundVariant: { Lines: 'lines', Dots: 'dots', Cross: 'cross' },
+    Position: { Top: 'top', Bottom: 'bottom', Left: 'left', Right: 'right' },
+    SelectionMode: { Partial: 'partial', Full: 'full' },
+    useStore: (selector: (s: { transform: [number, number, number] }) => unknown) =>
+      selector({ transform: [0, 0, 1] }),
+    useReactFlow: () => ({
+      setCenter: flow.setCenter,
+      getZoom: () => 1,
+      getNodes: () => [],
+      fitView: vi.fn(),
+      screenToFlowPosition: (p: { x: number; y: number }) => p,
+    }),
+  };
+});
 
 // An ELK that lays the buses out two to a row, a little off the grid. The
 // canvas asks it for the places of the buses only: the devices and the
