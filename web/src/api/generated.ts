@@ -3564,6 +3564,13 @@ export interface components {
             events?: number[];
             /** @description Set when the series were compared over less than the run that was asked for, as when one engine stopped early: every figure holds up to ``until`` only. */
             covered?: components["schemas"]["CoveredOut"] | null;
+            /**
+             * Tripped
+             * @description When each unit that trips in the runs goes, in seconds, by its key. Its series are compared until then: what a machine does off the network is not a result of the case, and each engine gives something else for it.
+             */
+            tripped?: {
+                [key: string]: number;
+            };
         };
         /**
          * ComplexNumberModel
@@ -9874,6 +9881,11 @@ export interface components {
              * @description Last simulation time reached, in seconds.
              */
             final_t: number;
+            /**
+             * Message
+             * @description Why the run ended before its end time, where that is known: the machines of one network fell out of step, for one.
+             */
+            message?: string | null;
             /**
              * Callpert Count
              * @description Number of times the per-step ``TDS.callpert`` hook fired during the run. Useful as a sanity check that streaming is wired.

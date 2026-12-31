@@ -70,7 +70,7 @@ export function NumericalErrorBanner({ className }: NumericalErrorBannerProps) {
         hideRawDisclosure
         error={{
           title: `TDS halted at t=${run.tCurrent.toFixed(2)}s`,
-          detail: numericalErrorDetail(),
+          detail: numericalErrorDetail(run),
           recovery: null,
         }}
         extras={<NumericalErrorDetails run={run} onDismiss={onDismiss} />}

@@ -147,6 +147,17 @@ const IN_BOTH = ' in what both have, and some of the results are in one of them 
 const AT_AN_EVENT =
   'The step in which something is switched is left out: the engines record the jump a step apart.';
 
+/** The units that trip in the runs, whose series are compared until they do. */
+function trippedSentences(comparisons: readonly DocumentComparison[]): string[] {
+  const gone = new Map(
+    comparisons.flatMap((comparison) => Object.entries(comparison.tripped ?? {})),
+  );
+  return [...gone].map(
+    ([key, at]) =>
+      `${key} trips at ${Number(at.toPrecision(4))} s, and what it does is compared until then: off the network, each engine gives something else for it.`,
+  );
+}
+
 function modeSentence(comparison: DocumentComparison, base: string): string {
   const outside = comparison.eigenvalues.filter((row) => !row.within_tolerance);
   return `${engineLabel(comparison.engine)} differs from ${base} in ${outside.length} of ${comparison.eigenvalues.length} mode pairs.`;
@@ -270,6 +281,7 @@ export function differenceSentences(
     )
       ? [AT_AN_EVENT]
       : []),
+    ...trippedSentences(comparisons),
   ];
 }
 

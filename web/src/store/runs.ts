@@ -147,6 +147,8 @@ export interface RunRecord {
   abortedLocally: boolean;
   /** Optional human-facing reason when ``state === "error"``. */
   errorReason: string | null;
+  /** What the engine says of a run that ended before its end time, where it knows. */
+  endMessage?: string;
   /**
    * Whether the run's ``done`` envelope reported ``converged: true``.
    * ``null``/``undefined`` until the run completes (or for legacy
@@ -301,7 +303,7 @@ export interface RunsState {
    * ``state: "done"`` but UI should present it as halted). Omitting
    * ``converged`` leaves the record's flag as ``null`` (unknown).
    */
-  markRunDone: (runId: string, finalT: number, converged?: boolean) => void;
+  markRunDone: (runId: string, finalT: number, converged?: boolean, message?: string) => void;
 
   /** Mark a run error. ``reason`` is surfaced in the error banner. */
   markRunError: (runId: string, reason: string) => void;
@@ -704,7 +706,7 @@ export const useRunsStore = create<RunsState>((set, get) => ({
     });
   },
 
-  markRunDone: (runId, finalT, converged) => {
+  markRunDone: (runId, finalT, converged, message) => {
     const cur = get().runs[runId];
     if (!cur) return;
     // Apply retention policy on completion: the just-completed run now
@@ -718,6 +720,7 @@ export const useRunsStore = create<RunsState>((set, get) => ({
           state: 'done',
           tCurrent: Math.max(cur.tCurrent, finalT),
           converged: converged ?? null,
+          ...(message === undefined ? {} : { endMessage: message }),
         },
       },
       get().retentionLimit,
