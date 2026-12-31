@@ -820,6 +820,23 @@ function _start_from_the_case!(s::Session)
     return nothing
 end
 
+# Start this power flow, and those that follow, at other voltages: the magnitude of each bus by its
+# number and its angle in degrees. A bus that is held keeps the voltage it is held at, and a
+# reference its angle.
+function _start_from!(s::Session, start)
+    for b in PSY.get_components(PSY.ACBus, s.sys)
+        haskey(start, string(PSY.get_number(b))) || continue
+        magnitude, degrees = start[string(PSY.get_number(b))]
+        type = PSY.get_bustype(b)
+        kept_magnitude, kept_angle = s.start_voltages[PSY.get_number(b)]
+        s.start_voltages[PSY.get_number(b)] = (
+            type == PSY.ACBusTypes.PQ ? magnitude : kept_magnitude,
+            type in (PSY.ACBusTypes.REF, PSY.ACBusTypes.SLACK) ? kept_angle : deg2rad(degrees),
+        )
+    end
+    return _put_case_values!(s, s.sys)
+end
+
 # Give `sys`, the session's System or a copy of it, the voltages and powers that were kept.
 function _put_case_values!(s::Session, sys)
     for b in PSY.get_components(PSY.ACBus, sys)
@@ -952,6 +969,7 @@ function pflow_json(
     max_iterations = nothing,
     method::AbstractString = "newton",
     enforce_q_limits::Bool = false,
+    start::Union{Nothing, AbstractString} = nothing,
 )::String
     sys = s.sys
     solver = get(_AC_SOLVERS, String(method), nothing)
@@ -961,6 +979,7 @@ function pflow_json(
         ),
     )
     _start_from_the_case!(s)
+    start === nothing || _start_from!(s, JSON3.read(start, Dict{String, Tuple{Float64, Float64}}))
     base_mva = PSY.get_base_power(sys)
     tol = tolerance === nothing ? Float64(PF.DEFAULT_NR_TOL) : Float64(tolerance)
     maxiter = max_iterations === nothing ? Int(PF.DEFAULT_NR_MAX_ITER) : Int(max_iterations)

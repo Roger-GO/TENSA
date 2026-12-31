@@ -35,6 +35,7 @@ from tensa.engines.keys import named
 from tensa.engines.language import kinds, kinds_in
 from tensa.engines.language.holding import holding
 from tensa.engines.language.ratings import Ratings
+from tensa.engines.starting import starting_voltages
 
 if TYPE_CHECKING:
     from andes.system import System
@@ -227,10 +228,13 @@ def build_system(
     net = network_of(document)
     held = holding(document)
     bus_idx: dict[int, int | str] = {}
+    starts = starting_voltages(document)
     for bus in document.buses:
         bus_idx[bus.number] = handle(bus.key, "Bus", bus.number)
         on = bus.in_service and bus.type != "isolated"
-        add("Bus", bus_idx[bus.number], bus.name, on, params_of(bus, net)[1])
+        magnitude, angle = starts[bus.number]
+        start = {"v0": magnitude, "a0": math.radians(angle)}
+        add("Bus", bus_idx[bus.number], bus.name, on, start | params_of(bus, net)[1])
 
     def add_record(record: Record) -> int | str:
         wanted = known.get(record.key, (None,))[0]
