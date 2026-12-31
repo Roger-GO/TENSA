@@ -199,7 +199,7 @@ def test_the_andes_range_the_support_pages_quote_is_the_one_declared(document: s
 
 def test_the_support_pages_count_the_andes_contracts_as_the_file_does() -> None:
     text = _read("server/ANDES_VERSIONS.md")
-    assert "## The twenty-five API contracts" in text
+    assert "## The twenty-six API contracts" in text
     for document in ("SUPPORT.md", "docs/support.md"):
         assert "twenty-five" in _read(document)
 
