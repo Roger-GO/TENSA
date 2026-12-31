@@ -29,8 +29,10 @@ _BLOCK = 256
 #: Closer to one than this, the share of a branch's own transfer that comes back over it says
 #: that nothing else carries it.
 _ALONE = 1.0e-7
-#: Loadings this close, in percent, are the same: the first outage or branch is named.
+#: Loadings this close, in percent, and voltages, in per unit, are the same: the first outage,
+#: branch or bus is named. Each engine rounds its own way, and two units often hold one voltage.
 _SAME_PCT = 1.0e-6
+_SAME_PU = 1.0e-7
 #: A value this far past its limit is at it: a dispatch that ends on a limit is one the next
 #: solution is a rounding error to either side of.
 PAST_PCT = 1.0e-4
@@ -120,6 +122,27 @@ def _unsolved_row(key: str) -> dict[str, Any]:
     }
 
 
+def extremes(
+    keys: Sequence[str], loadings: Any, bus_keys: Sequence[str], volts: Any
+) -> dict[str, Any]:
+    """The highest loading, the lowest and the highest voltage of a solved outage and the first
+    element with each. A value that is not a number is of an element that carries nothing."""
+    row: dict[str, Any] = {}
+    for name, names, values, sign, within in (
+        ("max_loading", keys, loadings, 1.0, _SAME_PCT),
+        ("v_min", bus_keys, volts, -1.0, _SAME_PU),
+        ("v_max", bus_keys, volts, 1.0, _SAME_PU),
+    ):
+        sizes = sign * np.asarray(values, dtype=float)
+        if np.all(np.isnan(sizes)):
+            continue
+        most = np.nanmax(sizes)
+        unit = "pct" if name == "max_loading" else "pu"
+        row[f"{name}_{unit}"] = float(sign * most)
+        row[f"{name}_key"] = names[int(np.flatnonzero(sizes >= most - within)[0])]
+    return row
+
+
 class OutageReader:
     """Reads one solved outage for the ``contingency`` study. What counts as a violation is one
     loading limit, and each bus's own voltage limits with those of the request where the case
@@ -149,9 +172,8 @@ class OutageReader:
         """The row of one solved outage and its violations."""
         row = {**_unsolved_row(outage), "solved": True}
         found: list[tuple[str, str, float, float]] = []
-        if not np.all(np.isnan(loadings)):
-            worst = int(np.nanargmax(loadings))
-            row.update(max_loading_pct=loadings[worst], max_loading_key=self.branch_keys[worst])
+        volts = [float("nan") if size is None else size for size in voltages or []]
+        row.update(extremes(self.branch_keys, loadings, self.bus_keys, volts))
         for place in np.flatnonzero(loadings > self.loading + PAST_PCT).tolist():
             found.append((self.branch_keys[place], "loading", loadings[place], self.loading))
         # A bus without supply has no voltage to check.
@@ -160,10 +182,6 @@ class OutageReader:
         ):
             if size is None:
                 continue
-            if row["v_min_pu"] is None or size < row["v_min_pu"]:
-                row.update(v_min_pu=size, v_min_key=key)
-            if row["v_max_pu"] is None or size > row["v_max_pu"]:
-                row.update(v_max_pu=size, v_max_key=key)
             if low is not None and size < low - PAST_PU:
                 found.append((key, "v_min", size, float(low)))
             if high is not None and size > high + PAST_PU:
@@ -554,6 +572,7 @@ __all__ = [
     "OutageNetwork",
     "OutageReader",
     "dc_outages",
+    "extremes",
     "outage_answer",
     "read_outages",
     "study_outages",
