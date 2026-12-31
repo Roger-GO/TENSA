@@ -187,10 +187,14 @@ def test_giving_a_unit_a_voltage_has_it_hold_that(client: TestClient) -> None:
         assert volts == pytest.approx(1.02)
 
 
-def test_a_unit_without_a_set_point_stands_back_for_one_that_has_it(client: TestClient) -> None:
-    with _open(client, "beside") as session:
+@pytest.mark.parametrize(("name", "held_at"), [("beside", 1.01), ("alone", 1.0)])
+def test_a_unit_without_a_set_point_stands_back_for_another(
+    client: TestClient, name: str, held_at: float
+) -> None:
+    """For one that has a set point, or, where no unit has any, for the first, which holds 1 pu."""
+    with _open(client, name) as session:
         volts, powers = _alike(_bus_3(client, session))
-    assert volts == pytest.approx(1.01)
+    assert volts == pytest.approx(held_at)
     assert powers["gen:3-2"] == pytest.approx(-7.0, abs=1e-6)
 
 
@@ -210,8 +214,5 @@ def test_sienna_has_each_unit_do_the_same(client: TestClient, tmp_path: Path) ->
     assert ran.returncode == 0, ran.stderr[-4000:]
     found = json.loads(ran.stdout.strip().splitlines()[-1])
     assert list(found) == list(others)
-    # With no set point at all, the first unit holds 1 pu and the second gives what it is set to.
-    assert found["alone"][0] == pytest.approx(1.0)
-    assert found["alone"][1]["gen:3-2"] == pytest.approx(-7.0, abs=1e-6)
     for name, (volts, powers) in found.items():
         _alike(others[name] | {"sienna": (volts, powers)})

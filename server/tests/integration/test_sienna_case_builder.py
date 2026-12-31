@@ -27,12 +27,20 @@ from tensa.core.errors import (
     SiennaError,
     UnsupportedModelsError,
 )
-from tensa.engines.case_doc import CaseDocument, GeneratorRecord, validate_case_document
+from tensa.engines.case_doc import (
+    CaseDocument,
+    DeviceRecord,
+    GeneratorRecord,
+    validate_case_document,
+)
 from tensa.engines.doc_matpower import write_matpower_document
 from tensa.engines.doc_raw import write_raw_document
+from tensa.engines.language import kinds
+from tensa.engines.language.plain import SWITCHED_SHUNTS
 from tensa.engines.language.psse import write_records
 from tensa.engines.sienna.bridge import JuliaBridge
 from tensa.engines.sienna.case_builder import write_sienna_file
+from tensa.engines.sienna.dyr_models import DYR_MODELS, lacking_devices
 from tensa.engines.sienna.environment import sienna_unavailable_reason
 from tensa.engines.sienna.read import read_sienna_file
 from tensa.engines.sienna.runtime import _handle_load_document
@@ -458,6 +466,27 @@ def test_models_sienna_has_not_are_refused_or_left_out(document_of: Any, session
     state.load_document(document_of("kundur"), "drop")
     keys = {entry.key for entry in state.keys().entries()}
     assert "gen:1-1/machine" in keys and "gen:3-1/exciter" not in keys
+
+
+def test_the_models_refused_before_julia_starts_are_those_the_builder_refuses(
+    document_of: Any, session: Any
+) -> None:
+    """Every kind of the language Sienna has no equations for, each as a device of one case."""
+    document = document_of("kundur")
+    records = {"Bus", "Line", "PQ", "PV", "Shunt", "Slack"}
+    others = [kind for kind in kinds() if kind not in DYR_MODELS | records and kind != "TGOV1N"]
+    document.devices += [
+        DeviceRecord(
+            key=f"other:{kind}", kind=kind, refs={"bus": "bus:1"} if kind in SWITCHED_SHUNTS else {}
+        )
+        for kind in others
+    ]
+    with pytest.raises(UnsupportedModelsError) as refused:
+        session().load_document(document)
+    ours = [row["model"] for row in lacking_devices(document)]
+    assert sorted(row["model"] for row in refused.value.models) == sorted(ours)
+    assert "ESST3A" in ours and "IEEET1" in ours
+    assert not {*SWITCHED_SHUNTS, "BusFreq"} & set(ours)
 
 
 def test_what_no_system_can_be_made_of_is_refused(document_of: Any, session: Any) -> None:

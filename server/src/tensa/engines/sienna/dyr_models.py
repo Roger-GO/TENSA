@@ -16,7 +16,7 @@ from typing import Any, Final
 
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.language import kinds
-from tensa.engines.language.plain import unit_of
+from tensa.engines.language.plain import SWITCHED_SHUNTS, unit_of
 
 DYR_MODELS: Final = frozenset(
     {
@@ -49,12 +49,17 @@ def _simulated(kind: str) -> bool:
 
 
 def lacking_devices(document: CaseDocument) -> list[dict[str, str]]:
-    """The devices of ``document`` Sienna has no model for: ``model``, ``bus`` and ``id``."""
+    """The devices of ``document`` Sienna has no model for: ``model``, ``bus`` and ``id``.
+
+    A switched shunt is none of them: its fixed part is in the System.
+    """
     records: dict[str, Any] = {unit.key: unit for unit in document.generators}
     records |= {device.key: device for device in document.devices}
     found = []
     for device in document.devices:
-        if _simulated(device.kind) or kinds()[device.kind]["group"] in _BYSTANDERS:
+        if device.kind in SWITCHED_SHUNTS or _simulated(device.kind):
+            continue
+        if kinds()[device.kind]["group"] in _BYSTANDERS:
             continue
         unit = records.get(unit_of(device.key, records) or "")
         bus = unit.bus if unit is not None else str(device.refs.get("bus") or "").removeprefix("bus:")
