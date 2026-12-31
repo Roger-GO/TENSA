@@ -92,6 +92,11 @@ Size: S is a day or less, M a few days, L a week or more.
 | E84 | Buses a generator holds show a deviation of 1e-14 in a probabilistic power flow. | Probabilistic power flow | Show a number that is rounding noise as 0. | S |
 | E85 | The modes of zero frequency come first in a table of modes, before the ones a person looks for. | Eigenvalues, small-signal of the waveform model | Put them last, with one line that says what they are. | S |
 | E86 | The overcurrent study of a case without line ratings waits for the pick-up current of every relay and does not say it could take them from a rating. | Protection | Offer to fill the ratings, then the relays from them. | S |
+| E87 | What one engine cannot take of a plant control is a paragraph of nine parameter names in the pane. | Eigenvalues, time domain | One sentence ("VeraGrid has no equation for the plant control of Harbour wind") with the list behind "More". | S |
+| E88 | A diagnosis or a search for overloads that finds nothing shows an empty table. | Case diagnosis, candidates against overloads | "Nothing was found" in place of the table. | S |
+| E89 | Three engines that agree to ten digits are said to be "no further apart than 0.00000008 %". | Every comparison | "The same in the first nine digits", or just "the same". | S |
+| E90 | Candidate lines and the rows of results go by keys (branch:3-4-1) where the line has a name. | Planning, protection | The name first, the key beside it. | S |
+| E91 | "Add all 7" puts the seven relays in a second time when they are there, and the run is then refused for two relays at one place. | Options with rows from the case | Leave out what is there already, and hide the button when all are. | S |
 
 ## Faster
 
