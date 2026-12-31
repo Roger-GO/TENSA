@@ -18,6 +18,8 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { ElkNode } from 'elkjs/lib/elk-api';
+import { buildGraph, defaultBarLengths } from '@/components/sld/graph';
+import { autoLayout } from '@/components/sld/layout';
 import { planTidy } from '@/components/sld/tidyPlan';
 import { CASE118 } from '../../helpers/case118';
 import { drawn, opened, overlapsOf, withPlan, type Diagram } from '../../helpers/diagramStates';
@@ -74,4 +76,16 @@ describe('Tidy diagram mends the lines of a hundred buses that do not hold', () 
         expect(now.get(id)!.points, id).toEqual(was.get(id)!.points);
     }, 360_000);
   }
+});
+
+describe('a re-layout whose steps run out', () => {
+  it('routes the lines that would be drawn on something again, with the lines about their ends', async () => {
+    const elk = await autoLayout(CASE118, undefined, { routes: false });
+    const barLengths = defaultBarLengths(CASE118);
+    const graph = buildGraph(CASE118, elk.coords, { barLengths });
+    const plan = planTidy(graph, CASE118, { relayout: true, barLengths, steps: 20_000 });
+    const laidOut = withPlan({ topology: CASE118, barLengths, ...graph }, plan);
+    expect(overlapsOf(laidOut, { values: false })).toEqual([]);
+    expect(drawn(laidOut).unrouted).toEqual([]);
+  }, 60_000);
 });
