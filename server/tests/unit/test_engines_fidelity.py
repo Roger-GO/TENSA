@@ -55,6 +55,8 @@ def test_register_loads_its_entries() -> None:
         "exst1-output-limiter",
         "esst1a-stabiliser-input",
         "ieeest-second-filter",
+        "regca1-lvpl-lag",
+        "reecb1-measured-voltage",
     }
     tgov1 = entries["tgov1-torque"]
     assert tgov1.model == "TGOV1"
@@ -104,7 +106,7 @@ def test_sienna_tgov1_is_the_known_difference() -> None:
 
 
 def test_sienna_other_common_models_are_exact_once_audited(monkeypatch: pytest.MonkeyPatch) -> None:
-    differing = {entry.model for entry in fidelity.KNOWN_DIFFERENCES}
+    differing = {entry.model for entry in fidelity.KNOWN_DIFFERENCES if "sienna" in entry.engines}
     monkeypatch.setattr(fidelity, "AUDITED_MODELS", frozenset())
     for model in sorted(COMMON_MODELS - differing):
         assert model_state("sienna", model, unsupported=False) == "unverified"
