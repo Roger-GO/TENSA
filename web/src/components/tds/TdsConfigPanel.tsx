@@ -114,7 +114,7 @@ const INTEGRATOR_OPTIONS: ReadonlyArray<{
     value: 'trapezoidal',
     step: 'fixed',
     label: 'Trapezoidal (fixed-step)',
-    hint: 'ANDES default. Uses h above; ignores rtol / atol.',
+    hint: 'Uses h above; ignores rtol / atol.',
   },
   {
     value: 'backeuler',
@@ -362,7 +362,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
           error={errors.h}
           hint={
             takes('integrator')
-              ? 'Leave blank for the ANDES default (1/30 s). The variable-step integrators ignore h; use max_step.'
+              ? 'Leave blank for 1/30 s. The variable-step integrators ignore h; use max_step.'
               : "Largest step (s); leave blank for the engine's default."
           }
           placeholder="1/30 (default)"

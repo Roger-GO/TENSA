@@ -38,7 +38,7 @@ export const CPF_PARAMETERIZATIONS: readonly CpfParameterizationOption[] = [
   {
     value: 'pseudo_arclength',
     label: 'Pseudo-arclength',
-    hint: "ANDES's default and the most robust at the nose.",
+    hint: 'The most robust at the nose.',
   },
   {
     value: 'arclength',
@@ -62,7 +62,7 @@ export const CPF_DIRECTIONS: readonly CpfDirectionOption[] = [
   {
     value: 'load',
     label: 'Loads and generation',
-    hint: 'Every load and every PV generator grows in proportion to its base value. λ = 1 is twice the base case. ANDES default.',
+    hint: 'Every load and every PV generator grows in proportion to its base value. λ = 1 is twice the base case.',
   },
   {
     value: 'load-only',

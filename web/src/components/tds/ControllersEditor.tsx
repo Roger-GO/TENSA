@@ -61,8 +61,10 @@ import { useUiStore } from '@/store/ui';
 
 // The drawer the form sits in is wide and short: fields and options go side by
 // side where they fit and stack where they do not.
-const FIELD_GRID = 'grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] items-start gap-2';
-const OPTION_GRID = 'grid grid-cols-[repeat(auto-fit,minmax(16rem,1fr))] items-start gap-x-2';
+const FIELD_GRID =
+  'grid grid-cols-[repeat(auto-fit,minmax(min(13rem,100%),1fr))] items-start gap-2';
+const OPTION_GRID =
+  'grid grid-cols-[repeat(auto-fit,minmax(min(16rem,100%),1fr))] items-start gap-x-2';
 
 const FREQUENCY_OPTIONS = [
   {
