@@ -132,5 +132,4 @@ def refusal(engine: str, records: Iterable[Mapping[str, str]]) -> str:
 
 
 __all__ = ["BYSTANDERS", "LEAVE_OUT", "devices_without", "has_model_of", "is_studied", "lacking_in",
-           "refusal", "said_of",
-           "without_values"]
+           "refusal", "said_of", "without_values"]
