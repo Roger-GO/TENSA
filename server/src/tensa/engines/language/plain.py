@@ -9,7 +9,7 @@ where that is the same thing, and named in the notes where it is not.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from tensa.engines.andes.elements import network_of, on_unit_base
@@ -80,6 +80,20 @@ def idle_devices(document: CaseDocument) -> set[str]:
     while more := {key for key, refs in works_for.items() if key not in off and refs & off}:
         off |= more
     return off
+
+
+def elements_apart(devices: Iterable[DeviceRecord]) -> str | None:
+    """The note on the elements of the network that have no record, or None without any."""
+    apart = Counter(
+        device.kind for device in devices if kinds()[device.kind]["group"] in _NO_RECORD_GROUPS
+    )
+    if not apart:
+        return None
+    return (
+        "these elements act on the network and are devices of the case, which only an engine "
+        "that has them takes into account: "
+        + ", ".join(f"{kind} ({count})" for kind, count in apart.items())
+    )
 
 
 def plain_document(
@@ -158,15 +172,8 @@ def plain_document(
             "these dynamic models are out of service (u = 0), or work for one that is, and are "
             "left out: " + ", ".join(unused)
         )
-    apart = Counter(
-        device.kind for device in document.devices if kinds()[device.kind]["group"] in _NO_RECORD_GROUPS
-    )
-    if apart:
-        notes.append(
-            "these elements act on the network and are devices of the case, which only an engine "
-            "that has them takes into account: "
-            + ", ".join(f"{kind} ({count})" for kind, count in apart.items())
-        )
+    if (apart := elements_apart(document.devices)) is not None:
+        notes.append(apart)
     if dynamics:
         notes.append(DYNAMICS_NOTE)
     return document.model_copy(
@@ -239,5 +246,5 @@ def _as_number(value: Any) -> float | None:
 
 
 __all__ = [
-    "SWITCHED_SHUNT_FIXED", "idle_devices", "plain_document", "unit_of",
+    "SWITCHED_SHUNT_FIXED", "elements_apart", "idle_devices", "plain_document", "unit_of",
 ]

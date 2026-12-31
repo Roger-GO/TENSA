@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable
 from typing import Any
 
@@ -47,9 +48,10 @@ class _Walk:
                     self.parent[other] = bus
                     self.order.append(other)
 
-    def sizes(self) -> dict[int, int]:
-        """How many buses hang on each one, itself included."""
-        size = dict.fromkeys(self.order, 1)
+    def sizes(self, buses: list[int]) -> dict[int, int]:
+        """How many buses of the case hang on each one, itself included. ``buses`` is how many
+        of them each one is: several where closed jumpers join them."""
+        size = {bus: buses[bus] for bus in self.order}
         for bus in reversed(self.order):
             if bus in self.parent:
                 size[self.parent[bus]] += size[bus]
@@ -74,6 +76,17 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         neighbours[first].append(second)
         neighbours[second].append(first)
 
+    # The buses of the case at each bus of the grid, and the branches at each of those.
+    at = [state.members(key) for key in _positions(grid.buses, keys.buses)]
+    buses = [len(members) for members in at]
+    branches: Counter[str] = Counter()
+    on = {key for key, branch in keys.branches.items() if branch.active}
+    records = {bus.number: bus for bus in state.given.buses}
+    for record in (*state.given.lines, *state.given.transformers):
+        ends = (records[record.from_bus], records[record.to_bus])
+        if record.key in on and ends[0] is not ends[1] and all(end.in_service and end.type != "isolated" for end in ends):
+            branches.update(end.key for end in ends)
+
     fed = {id(unit.bus) for unit in keys.generators.values() if unit.active}
     references = [
         i for i, bus in enumerate(grid.buses) if bus.active and bus.is_slack and id(bus) in fed
@@ -92,10 +105,10 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         own = set(part).intersection(references)
         # With one reference what is cut off is the side without it, else the smaller one.
         walk = _Walk(neighbours, [min(own or part, key=lambda i: _order(grid, i))])
-        for bus, size in walk.sizes().items():
+        for bus, size in walk.sizes(buses).items():
             key = bridges.get(frozenset((bus, walk.parent.get(bus, bus))))
             if key is not None:
-                cut_off[key] = size if len(own) == 1 else min(size, len(part) - size)
+                cut_off[key] = size if len(own) == 1 else min(size, sum(buses[i] for i in part) - size)
     return Answer(
         method=(
             "VeraGrid splits the case into its islands. The distances count branches in "
@@ -109,10 +122,11 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
                     "key": key,
                     "island": island_of[i],
                     "supplied": i in distance,
-                    "branches": len(neighbours[i]),
+                    "branches": branches[key],
                     "distance": distance.get(i),
                 }
-                for i, key in enumerate(_positions(grid.buses, keys.buses))
+                for i, members in enumerate(at)
+                for key in members
             ],
             "bridges": [
                 {"key": key, "buses_cut_off": size} for key, size in sorted(cut_off.items())
