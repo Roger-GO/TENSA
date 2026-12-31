@@ -485,6 +485,7 @@ describe('the options', () => {
   });
 
   it('takes rows from the case, and shows what was worked out', async () => {
+    openCase('andes', { ...RING, loads: RING.loads.map((load) => ({ ...load, name: 'Mill' })) });
     const shares = THREE_PHASE.options[0]!;
     const offered = { ...shares, from_case: 'Every load, split evenly.', rows_of: ['load'] };
     serve([{ ...THREE_PHASE, options: [offered] }]);
@@ -511,7 +512,7 @@ describe('the options', () => {
     expect(within(fromCase).queryByRole('button', { name: /^Add/ })).toBeNull();
     // A row says the name of its element, and the key after it.
     expect(screen.getByRole('group', { name: /^Row 1 of/ })).toHaveTextContent(
-      /^1\. .+ \(load:3-1\)/,
+      /^1\. Mill \(load:3-1\)/,
     );
     expect(screen.getByText('All of these are in the table.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /^Remove row 1/ }));

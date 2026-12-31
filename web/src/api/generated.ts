@@ -5702,6 +5702,11 @@ export interface components {
              */
             holds?: ("network" | "dynamics" | "costs" | "limits" | "machine-impedance" | "every-machine" | "every-impedance" | "ratings" | "areas")[];
             /**
+             * Not Ready For
+             * @description Analyses (by routine) that wait although the case has that data, because the only engine that has them does not take the values of one of its models.
+             */
+            not_ready_for?: string[];
+            /**
              * Default
              * @description Whether the case is put in an empty workspace when the server starts.
              * @default false
@@ -9673,7 +9678,7 @@ export interface components {
             damping_ratio?: number;
             /**
              * Max Mode Distance
-             * @description The largest distance in 1/s at which two eigenvalues count as one mode.
+             * @description The largest distance in 1/s at which two eigenvalues count as one mode; a tenth of the size of the reference's where that is more.
              */
             max_mode_distance?: number;
         };
@@ -10362,7 +10367,7 @@ export interface components {
             damping_ratio?: number;
             /**
              * Max Mode Distance
-             * @description The largest distance in the complex plane, in 1/s, at which two eigenvalues still count as one mode.
+             * @description The largest distance in the complex plane, in 1/s, at which two eigenvalues still count as one mode; a tenth of the size of the reference's where that is more.
              */
             max_mode_distance?: number;
         };
