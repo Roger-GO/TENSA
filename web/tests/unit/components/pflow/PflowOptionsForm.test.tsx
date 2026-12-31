@@ -20,24 +20,17 @@ import { useCaseStore } from '@/store/case';
 import { usePflowStore } from '@/store/pflow';
 import { usePflowOptionsStore } from '@/store/pflowOptions';
 import { useSessionStore } from '@/store/session';
-import type { EngineCapabilities, EngineList } from '@/api/types';
+import { chooseEngines, engineEntry, forgetEngines } from '../../helpers/engines';
 
-function siennaEngines(): EngineList {
-  const sienna: EngineCapabilities = {
-    name: 'sienna',
-    home: true,
-    available: true,
-    unavailable_reason: null,
-    slow_start: false,
-    versions: {},
-    formats: { read: ['psse-raw'], write: [] },
-    routines: ['matrices', 'pflow', 'eig', 'tds'],
-    routine_options: { pflow: { methods: ['ac', 'dc', 'ptdf-dc'] } },
-    ops: ['network_matrix'],
-    editing: false,
-  };
-  return { engines: [sienna] };
-}
+/** A run on an engine that takes solvers and nothing else. */
+const onSienna = () =>
+  chooseEngines(
+    'pflow',
+    ['sienna'],
+    engineEntry('sienna', {
+      routine_options: { pflow: { methods: ['ac', 'dc', 'ptdf-dc'], fields: [] } },
+    }),
+  );
 
 function Wrapper({ children }: { children: ReactNode }) {
   const [client] = useState(() => makeQueryClient());
@@ -64,7 +57,8 @@ beforeEach(() => {
   fetchSpy = vi.spyOn(globalThis as unknown as { fetch: typeof fetch }, 'fetch');
   usePflowOptionsStore.getState().resetForNewCase();
   usePflowStore.setState({ lastRun: null, isRunning: false, error: null });
-  useSessionStore.setState({ sessionId: null, engine: null, engines: null });
+  useSessionStore.setState({ sessionId: null });
+  forgetEngines();
   useCaseStore.setState({ selection: null, loadingPath: null });
 });
 
@@ -74,12 +68,12 @@ afterEach(() => {
 });
 
 describe('<PflowOptionsForm /> fields', () => {
-  it('starts blank, with ANDES’s defaults as placeholders and the switches at ANDES’s own', () => {
+  it('starts blank, with every setting left to the case', () => {
     render(<PflowOptionsForm />, { wrapper: Wrapper });
     expect(field('pflow-tolerance')).toHaveValue('');
-    expect(field('pflow-tolerance')).toHaveAttribute('placeholder', '1e-6');
+    expect(field('pflow-tolerance')).toHaveAttribute('placeholder', "The case's own");
     expect(field('pflow-max-iterations')).toHaveValue('');
-    expect(field('pflow-max-iterations')).toHaveAttribute('placeholder', '25');
+    expect(field('pflow-max-iterations')).toHaveAttribute('placeholder', "The case's own");
     expect(screen.getByTestId('pflow-flat-start')).not.toBeChecked();
     expect(screen.getByTestId('pflow-enforce-q-limits')).not.toBeChecked();
     expect(screen.getByTestId('pflow-method-default')).toBeChecked();
@@ -87,8 +81,8 @@ describe('<PflowOptionsForm /> fields', () => {
     expect(screen.getByTestId('pflow-method-dishonest')).not.toBeChecked();
     expect(screen.getByTestId('pflow-method-nk')).not.toBeChecked();
     expect(field('pflow-n-factorize')).toHaveValue('');
-    expect(field('pflow-n-factorize')).toHaveAttribute('placeholder', '4');
-    // Untouched, a switch shows ANDES's own, and ANDES's line search is on.
+    expect(field('pflow-n-factorize')).toHaveAttribute('placeholder', "The case's own");
+    // Untouched, a switch shows what the engine does, and the line search is on.
     expect(screen.getByTestId('pflow-linesearch')).toBeChecked();
     expect(screen.queryByTestId('pflow-nk-note')).not.toBeInTheDocument();
     expect(screen.getByTestId('pflow-options-reset')).toBeDisabled();
@@ -98,7 +92,7 @@ describe('<PflowOptionsForm /> fields', () => {
     render(<PflowOptionsForm />, { wrapper: Wrapper });
     const group = screen.getByRole('group', { name: 'Solver method' });
     expect(group).toHaveAttribute('aria-describedby', 'pflow-method-hint');
-    expect(document.getElementById('pflow-method-hint')).toHaveTextContent(/ANDES: NR/);
+    expect(document.getElementById('pflow-method-hint')).toHaveTextContent(/Which solver runs/);
     const radios = screen.getAllByRole('radio');
     expect(radios).toHaveLength(4);
     for (const radio of radios) expect(radio).toHaveAttribute('name', 'pflow-method');
@@ -274,12 +268,12 @@ describe('<PflowOptionsForm /> fields', () => {
     await user.click(screen.getByTestId('pflow-method-dishonest'));
     expect(screen.queryByTestId('pflow-nk-note')).not.toBeInTheDocument();
     expect(screen.getByTestId('pflow-linesearch').parentElement).not.toHaveTextContent(
-      /Newton-Krylov/i,
+      /does not apply under Newton-Krylov/i,
     );
   });
 
-  it('lists the methods the session’s engine publishes, with their labels', () => {
-    useSessionStore.setState({ engine: 'sienna', engines: siennaEngines() });
+  it('lists the methods the engine of the run publishes, with their labels', () => {
+    onSienna();
     render(<PflowOptionsForm />, { wrapper: Wrapper });
     expect(screen.getByTestId('pflow-method-ac')).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'AC power flow' })).toHaveAttribute('value', 'ac');
@@ -294,8 +288,7 @@ describe('<PflowOptionsForm /> fields', () => {
     expect(screen.getByTestId('pflow-method-default')).toBeChecked();
   });
 
-  it('falls back to the ANDES list while the engines list has not arrived', () => {
-    useSessionStore.setState({ engine: 'sienna', engines: null });
+  it('has a list of its own while the engines list has not arrived', () => {
     render(<PflowOptionsForm />, { wrapper: Wrapper });
     expect(screen.getByTestId('pflow-method-nr')).toBeInTheDocument();
     expect(screen.getByTestId('pflow-method-dishonest')).toBeInTheDocument();
@@ -304,7 +297,7 @@ describe('<PflowOptionsForm /> fields', () => {
 
   it('commits a DC method to the store', async () => {
     const user = userEvent.setup();
-    useSessionStore.setState({ engine: 'sienna', engines: siennaEngines() });
+    onSienna();
     render(<PflowOptionsForm />, { wrapper: Wrapper });
     await user.click(screen.getByTestId('pflow-method-dc'));
     expect(usePflowOptionsStore.getState().options.method).toBe('dc');
@@ -312,7 +305,7 @@ describe('<PflowOptionsForm /> fields', () => {
 
   it('under a DC method disables tolerance and iterations with the note, and keeps their values', async () => {
     const user = userEvent.setup();
-    useSessionStore.setState({ engine: 'sienna', engines: siennaEngines() });
+    onSienna();
     render(<PflowOptionsForm />, { wrapper: Wrapper });
     await user.type(field('pflow-tolerance'), '1e-4');
     await user.click(screen.getByTestId('pflow-method-dc'));
@@ -342,27 +335,40 @@ describe('<PflowOptionsForm /> fields', () => {
     expect(field('pflow-tolerance')).toBeEnabled();
   });
 
-  it('hides the ANDES-only options on a Sienna session', () => {
-    useSessionStore.setState({ engine: 'sienna', engines: siennaEngines() });
+  it.each([
+    ['n_factorize', 'field-pflow-n-factorize'],
+    ['flat_start', 'pflow-flat-start'],
+    ['enforce_q_limits', 'pflow-enforce-q-limits'],
+    ['linesearch', 'pflow-linesearch'],
+    ['distributed_slack', 'pflow-distributed-slack'],
+  ])('shows %s where the engine of the run takes it, and nowhere else', (name, testId) => {
+    const taking = (fields: string[]) =>
+      chooseEngines(
+        'pflow',
+        ['one'],
+        engineEntry('one', { routine_options: { pflow: { methods: ['newton'], fields } } }),
+      );
+    taking([name]);
+    const { unmount } = render(<PflowOptionsForm />, { wrapper: Wrapper });
+    expect(screen.getByTestId(testId)).toBeInTheDocument();
+    unmount();
+    taking([]);
     render(<PflowOptionsForm />, { wrapper: Wrapper });
-    expect(screen.queryByTestId('field-pflow-n-factorize')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('pflow-flat-start')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('pflow-enforce-q-limits')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('pflow-linesearch')).not.toBeInTheDocument();
+    expect(screen.queryByTestId(testId)).not.toBeInTheDocument();
   });
 
-  it('shows the ANDES-only options on an ANDES session', () => {
-    useSessionStore.setState({ engine: 'andes' });
+  it('shows a solver of another engine as not set, and says which engine runs', () => {
+    usePflowOptionsStore.getState().setOptions({ method: 'NK' });
+    onSienna();
     render(<PflowOptionsForm />, { wrapper: Wrapper });
-    expect(screen.getByTestId('field-pflow-n-factorize')).toBeInTheDocument();
-    expect(screen.getByTestId('pflow-flat-start')).toBeInTheDocument();
-    expect(screen.getByTestId('pflow-enforce-q-limits')).toBeInTheDocument();
-    expect(screen.getByTestId('pflow-linesearch')).toBeInTheDocument();
+    expect(screen.getByTestId('pflow-method-default')).toBeChecked();
+    expect(screen.queryByTestId('pflow-nk-note')).not.toBeInTheDocument();
+    expect(document.getElementById('pflow-method-hint')).toHaveTextContent('runs in Sienna');
   });
 
   it('Reset clears a DC method back to the case’s own', async () => {
     const user = userEvent.setup();
-    useSessionStore.setState({ engine: 'sienna', engines: siennaEngines() });
+    onSienna();
     render(<PflowOptionsForm />, { wrapper: Wrapper });
     await user.click(screen.getByTestId('pflow-method-dc'));
     expect(screen.getByTestId('pflow-options-reset')).toBeEnabled();
@@ -442,6 +448,7 @@ describe('<PflowOptionsForm /> and the store', () => {
       method: null,
       nFactorize: null,
       linesearch: null,
+      distributedSlack: null,
     });
   });
 
@@ -465,6 +472,7 @@ describe('<PflowOptionsForm /> and the store', () => {
       method: null,
       nFactorize: null,
       linesearch: null,
+      distributedSlack: null,
     });
   });
 
@@ -655,11 +663,10 @@ describe('<PflowOptionsForm /> Run PF', () => {
 
   it('under a DC method sends the method and leaves the tolerance and the limit out', async () => {
     const user = userEvent.setup();
-    useSessionStore.setState({
-      sessionId: parseSessionId('sess-1'),
-      engine: 'sienna',
-      engines: siennaEngines(),
-    });
+    useSessionStore.setState({ sessionId: parseSessionId('sess-1') });
+    onSienna();
+    // Of another engine: this one is not asked for it.
+    usePflowOptionsStore.getState().setOptions({ linesearch: false });
     useCaseStore.getState().setCase({
       primaryPath: parseWorkspacePath('ieee14.raw'),
       addfiles: [],
@@ -679,7 +686,7 @@ describe('<PflowOptionsForm /> Run PF', () => {
 
     await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
     const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
-    expect(JSON.parse(String(init.body))).toEqual({ method: 'dc' });
+    expect(JSON.parse(String(init.body))).toEqual({ method: 'dc', engine: 'sienna' });
   });
 
   it('under Newton-Krylov still sends a typed tolerance and limit; the server ignores them', async () => {

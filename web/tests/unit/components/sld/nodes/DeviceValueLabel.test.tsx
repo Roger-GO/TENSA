@@ -72,6 +72,7 @@ function props<T extends typeof GeneratorNode | typeof LoadNode>(
 
 function makePflow(overrides: Partial<PflowResult> = {}): PflowResult {
   return {
+    engine: 'andes',
     run_id: parseRunId('pf-1'),
     converged: true,
     iterations: 4,

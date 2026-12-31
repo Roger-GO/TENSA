@@ -49,7 +49,7 @@ const SESSION_SCOPED_PATH_RE = /\/api\/sessions\/[^/]+(?:\/.*)?$/;
 
 /**
  * The routes that name a model (its alterable params, its documentation)
- * answer 404 for a model the session's engine does not have, with the session
+ * answer 404 for a model no engine has, with the session
  * alive and its results in it. A session that is gone is found out by the next
  * request of any other route, the heartbeat at the latest.
  */

@@ -144,6 +144,12 @@ export interface AnalysesState {
   /** Whether the list of analyses is open over the setup, which another tab does not change. */
   listOpen: boolean;
   setListOpen: (open: boolean) => void;
+  /**
+   * The analyses of the open case as the server lists them, which the Analysis tab reads.
+   * Kept here for what starts a run without the tab: a command and a request.
+   */
+  listed: readonly AnalysisReadiness[] | null;
+  setListed: (listed: readonly AnalysisReadiness[] | null) => void;
   /** The engines last chosen for an analysis, which the tab starts from. */
   engines: Partial<Record<AnalysisRoutine, string[]>>;
   /** The analyses whose engines were chosen on a case that was open before this one. */
@@ -204,6 +210,8 @@ export const useAnalysesStore = create<AnalysesState>((set, get) => ({
   },
   listOpen: true,
   setListOpen: (listOpen) => set({ listOpen }),
+  listed: null,
+  setListed: (listed) => set({ listed }),
   engines: {},
   carried: [],
   setEngines: (routine, engines) =>
@@ -338,6 +346,7 @@ export const useAnalysesStore = create<AnalysesState>((set, get) => ({
   },
   clear: () =>
     set((s) => ({
+      listed: null,
       runs: {},
       shown: null,
       forms: {},

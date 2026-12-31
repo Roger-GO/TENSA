@@ -23,6 +23,8 @@ import { DaeVariablePicker } from './DaeVariablePicker';
 import { Button } from '@/components/ui/button';
 import { useRunsStore, MAX_RETENTION_LIMIT } from '@/store/runs';
 import { useSessionStore } from '@/store/session';
+import { LeaveOutUnsupported } from '@/components/analyses/LeaveOutUnsupported';
+import { useRunEngine } from '@/lib/chosenEngines';
 import { engineLoadModels, engineTakesTdsField, type TdsField } from '@/lib/engines';
 import type { TdsLoadModel } from '@/lib/engines';
 
@@ -163,13 +165,13 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
   const resetTdsConfigOverrides = useUiStore((s) => s.resetTdsConfigOverrides);
   const retentionLimit = useRunsStore((s) => s.retentionLimit);
   const setRetentionLimit = useRunsStore((s) => s.setRetentionLimit);
-  // The load model an engine that takes one (Sienna) is asked for.
+  // The load model an engine that takes one is asked for.
   const tdsLoadModel = useUiStore((s) => s.tdsLoadModel);
   const setTdsLoadModel = useUiStore((s) => s.setTdsLoadModel);
-  const engine = useSessionStore((s) => s.engine);
+  const engine = useRunEngine('tds');
   const engines = useSessionStore((s) => s.engines);
 
-  // Only what the session's engine takes is offered: it refuses a request with
+  // Only what the engine of the run takes is offered: it refuses a request with
   // a field it does not know.
   const loadModels = engineLoadModels(engines, engine);
   const takesLoadModel = loadModels !== null && loadModels.length > 0;
@@ -352,6 +354,8 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
         error={errors.tf}
         hint="The simulated time the run stops at, in seconds. A disturbance set for a later time is never reached."
       />
+
+      <LeaveOutUnsupported routine="tds" />
 
       {!isVariableStep || !takes('integrator') ? (
         <NumberField

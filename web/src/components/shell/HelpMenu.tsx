@@ -55,9 +55,8 @@ function HelpGlyph({ className }: { className?: string }) {
  */
 function AboutBlock() {
   const { data, isPending, isError } = useVersionInfo();
-  // The same mirrored engine list the picker reads (no query of its own):
-  // one row per engine with a non-empty versions map. The ANDES engine gets
-  // none, since the ANDES row above already shows its version.
+  // The engine list the page has already (no query of its own): one row for each
+  // engine that says its versions.
   const engines = useSessionStore((s) => s.engines);
   const value = (version: string | undefined): string => {
     if (isPending) return '…';
@@ -72,17 +71,12 @@ function AboutBlock() {
         <dd data-testid="help-about-tensa" className="text-foreground font-mono">
           {value(data?.tensa)}
         </dd>
-        <dt>ANDES</dt>
-        <dd data-testid="help-about-andes" className="text-foreground font-mono">
-          {value(data?.andes)}
-        </dd>
         {engines?.engines.map((entry) => {
-          if (entry.name === 'andes') return null;
-          const line = engineVersionsLine(entry.versions);
+          const line = engineVersionsLine(entry.name, entry.versions);
           if (line === null) return null;
           return (
             <div key={entry.name} className="col-span-2 grid grid-cols-subgrid">
-              <dt>{engineLabel(entry.name)} packages</dt>
+              <dt>{engineLabel(entry.name)}</dt>
               <dd
                 data-testid={`help-about-engine-${entry.name}`}
                 className="text-foreground font-mono"

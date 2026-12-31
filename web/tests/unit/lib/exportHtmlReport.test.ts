@@ -41,6 +41,7 @@ const TOPOLOGY: TopologySummary = {
 
 function pf(id: string, overrides: Partial<PflowResult> = {}): PflowResult {
   return {
+    engine: 'andes',
     run_id: parseRunId(id),
     converged: true,
     iterations: 4,
@@ -77,6 +78,7 @@ function operatingPoint(): PflowResult {
 }
 
 const EIG: EigResult = {
+  engine: 'andes',
   eigenvalues: [{ real: -0.5, imag: 6.28 }],
   damping_ratios: [0.079],
   frequencies_hz: [1.0],

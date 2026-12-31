@@ -81,6 +81,7 @@ function resetStores() {
 }
 
 const FAKE_PFLOW_RESULT: PflowResult = {
+  engine: 'andes',
   // The narrow shape we need — the EIG sub-mode only checks
   // ``lastRun !== null`` to gate the auto-clear behaviour.
   run_id: 'pf-1',
@@ -95,6 +96,7 @@ const FAKE_PFLOW_RESULT: PflowResult = {
 };
 
 const RESULT_WITH_TDS_INIT: EigResult = {
+  engine: 'andes',
   eigenvalues: [{ real: -0.1, imag: 1.0 }],
   damping_ratios: [0.1],
   frequencies_hz: [0.159],
@@ -830,6 +832,7 @@ describe('<AnalyzePanel />', () => {
     let fetchSpy: MockInstance<typeof fetch>;
 
     const SE_RESULT: SeResult = {
+      engine: 'andes',
       converged: true,
       iterations: 3,
       mismatch: 12.34,

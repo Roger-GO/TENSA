@@ -418,6 +418,7 @@ describe('computeBusInjections', () => {
 
   it('sums what the devices of a bus inject, loads counted negative', () => {
     const map = computeBusInjections({
+      engine: 'andes',
       ...base,
       generator_outputs: { G1: { p: 100, q: 20, v: 1.0, bus: 1 } },
       load_consumption: { L1: { p: 30, q: 5, bus: 1 }, L2: { p: 70, q: 15, bus: 2 } },
@@ -428,6 +429,7 @@ describe('computeBusInjections', () => {
 
   it("leaves a bus's reactive injection null when a device on it has none (a DC power flow)", () => {
     const map = computeBusInjections({
+      engine: 'andes',
       ...base,
       generator_outputs: { G1: { p: 100, q: null, v: 1.0, bus: 1 } },
       load_consumption: { L1: { p: 30, q: null, bus: 1 } },

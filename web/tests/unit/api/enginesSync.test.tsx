@@ -33,7 +33,6 @@ const ENGINES: EngineList = {
   engines: [
     {
       name: 'andes',
-      home: true,
       available: true,
       unavailable_reason: null,
       slow_start: false,
@@ -41,7 +40,6 @@ const ENGINES: EngineList = {
       formats: { read: ['raw'], write: ['raw'] },
       routines: ['pflow', 'tds', 'eig', 'cpf', 'se'],
       ops: [],
-      editing: true,
     },
   ],
 };

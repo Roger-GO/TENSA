@@ -3,16 +3,36 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { UseMutationResult } from '@tanstack/react-query';
 import { andesClient, ProblemDetailsError, TIMEOUTS } from '@/api/client';
 import { parseRunId } from '@/api/types';
-import type { PflowResult, SessionId, TopologySummary } from '@/api/types';
+import type { PflowResult, PflowRunRequest, SessionId, TopologySummary } from '@/api/types';
 import { useCaseStore } from '@/store/case';
 import { usePflowStore } from '@/store/pflow';
 import { usePflowHistoryStore } from '@/store/pflowHistory';
 import { usePflowOptionsStore } from '@/store/pflowOptions';
 import { elementNamesOf } from '@/lib/elementNames';
 import { stemOf } from '@/lib/paths';
+import { engineField, runEngineNow } from '@/lib/chosenEngines';
+import { enginePflowMethods, engineTakesPflowField } from '@/lib/engines';
 import { caseSettingsFromRun, pflowRequestBody } from '@/lib/pflowOptions';
+import { useSessionStore } from '@/store/session';
 import { queryKeys } from './keys';
 import { failJob, reconcileJobSuccess, registerJob } from './jobGlue';
+
+/**
+ * The request of a power flow as the page is set to run one: its engine, and the settings
+ * of the form that engine takes. Read when the run starts, so every control that runs a
+ * power flow asks for the same one.
+ */
+function requestNow(): PflowRunRequest {
+  const engine = runEngineNow('pflow');
+  const engines = useSessionStore.getState().engines;
+  return {
+    ...pflowRequestBody(usePflowOptionsStore.getState().options, {
+      methods: enginePflowMethods(engines ?? undefined, engine),
+      takes: (field) => engineTakesPflowField(engines, engine, field),
+    }),
+    ...engineField(engine),
+  };
+}
 
 /**
  * `POST /sessions/{id}/pflow`. Invalidates topology, whose `state`
@@ -22,20 +42,17 @@ export function useRunPflow(): UseMutationResult<PflowResult, Error, SessionId> 
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (sessionId: SessionId) => {
-      // The options form's settings, read when the run starts so every control
-      // that runs a power flow uses the same ones.
-      const body = pflowRequestBody(usePflowOptionsStore.getState().options);
       return await andesClient.post<PflowResult>(
         `/sessions/${encodeURIComponent(sessionId)}/pflow`,
-        { body, timeoutMs: TIMEOUTS.pflowRun },
+        { body: requestNow(), timeoutMs: TIMEOUTS.pflowRun },
       );
     },
     onMutate: () => {
       usePflowStore.getState().setRunning(true);
       // What the request sets, so the reply can say what the case itself sets for
       // the rest.
-      const sent = pflowRequestBody(usePflowOptionsStore.getState().options);
-      return { jobId: registerJob('pflow'), sent };
+      const sent = requestNow();
+      return { jobId: registerJob('pflow', engineField(sent.engine ?? null)), sent };
     },
     onSuccess: (data, sessionId, ctx) => {
       const solved = { ...data, run_id: parseRunId(data.run_id) };

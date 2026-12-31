@@ -30,6 +30,7 @@ function resetAnalyzeStore() {
 }
 
 const SAMPLE_RESULT: EigResult = {
+  engine: 'andes',
   eigenvalues: [
     { real: -0.1, imag: 2.0 },
     { real: -0.5, imag: 0.0 },
@@ -168,6 +169,7 @@ describe('useAnalyzeStore — cpfResult (Unit 12)', () => {
   });
 
   const SAMPLE_CPF: CpfResult = {
+    engine: 'andes',
     lambdas: [0.0, 0.5, 1.0, 1.5, 2.0],
     voltages_per_bus: { '1': [1.06, 1.03, 1.0, 0.97, 0.93] },
     bus_idxes: ['1'],
@@ -201,6 +203,7 @@ describe('useAnalyzeStore — cpfResult (Unit 12)', () => {
 
   it('CPF and EIG results coexist independently', () => {
     const eig: EigResult = {
+      engine: 'andes',
       eigenvalues: [{ real: -0.1, imag: 1.0 }],
       damping_ratios: [0.1],
       frequencies_hz: [0.159],
@@ -220,6 +223,7 @@ describe('useAnalyzeStore — cpfResult (Unit 12)', () => {
 
 describe('eigSweepResult slice', () => {
   const SWEEP: EigSweepResponse = {
+    engine: 'andes',
     model: 'GENROU',
     idx: '1',
     param: 'M',
@@ -247,6 +251,7 @@ describe('eigSweepResult slice', () => {
 
   it('clearing the sweep touches no selection and no other result', () => {
     useAnalyzeStore.getState().setEigResult({
+      engine: 'andes',
       eigenvalues: [{ real: -0.1, imag: 1 }],
       damping_ratios: [0.1],
       frequencies_hz: [0.159],
@@ -293,6 +298,7 @@ describe('applyEigFilter', () => {
 
   it('handles an empty result', () => {
     const empty: EigResult = {
+      engine: 'andes',
       eigenvalues: [],
       damping_ratios: [],
       frequencies_hz: [],

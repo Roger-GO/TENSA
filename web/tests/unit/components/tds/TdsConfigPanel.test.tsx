@@ -13,8 +13,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TdsConfigPanel } from '@/components/tds/TdsConfigPanel';
-import { useSessionStore } from '@/store/session';
-import type { EngineCapabilities, EngineList } from '@/api/types';
+import type { EngineCapabilities } from '@/api/types';
+import { chooseEngines, engineEntry, forgetEngines } from '../../helpers/engines';
 import {
   DEFAULT_TDS_CONFIG,
   DEFAULT_TDS_CONFIG_OVERRIDES,
@@ -38,51 +38,23 @@ function resetUi() {
     tdsConfigOverrides: { ...DEFAULT_TDS_CONFIG_OVERRIDES },
     tdsLoadModel: null,
   });
-  useSessionStore.setState({ engine: null, engines: null });
+  forgetEngines();
 }
 
-/** The capabilities block of a Sienna engine, as `GET /engines` carries it. */
-function siennaEngines(): EngineList {
-  const andes: EngineCapabilities = {
-    name: 'andes',
-    home: true,
-    available: true,
-    unavailable_reason: null,
-    slow_start: false,
-    versions: {},
-    formats: { read: [], write: [] },
-    routines: ['pflow', 'tds', 'eig', 'cpf', 'se'],
-    ops: [],
-    editing: true,
-    routine_options: andesRoutineOptions,
-  };
-  const sienna = {
-    name: 'sienna',
-    home: true,
-    available: true,
-    unavailable_reason: null,
-    slow_start: false,
-    versions: {},
-    formats: { read: ['psse-raw'], write: [] },
-    routines: ['matrices', 'pflow', 'eig', 'tds'],
-    ops: [],
-    editing: false,
+const ENGINES = [
+  engineEntry('andes', { routine_options: andesRoutineOptions }),
+  engineEntry('sienna', {
     routine_options: {
-      pflow: { methods: ['ac', 'dc', 'ptdf-dc'] },
       tds: {
         streaming: true,
         abort: true,
-        disturbances: ['branch_trip', 'bus_fault', 'gen_trip'],
         options: { load_model: ['impedance', 'power', 'as-case'] },
       },
     },
-  } as unknown as EngineCapabilities;
-  return { engines: [andes, sienna] };
-}
+  }),
+];
 
-function seedSienna() {
-  useSessionStore.setState({ engine: 'sienna', engines: siennaEngines() });
-}
+const seedSienna = () => chooseEngines('tds', ['sienna'], ...ENGINES);
 
 describe('<TdsConfigPanel />', () => {
   beforeEach(() => {
@@ -109,8 +81,8 @@ describe('<TdsConfigPanel />', () => {
     expect(within(vars).getByTestId('tds-config-var-load_pq')).not.toBeChecked();
   });
 
-  it('offers an ANDES session everything ANDES lists', () => {
-    useSessionStore.setState({ engine: 'andes', engines: siennaEngines() });
+  it('offers a run in ANDES everything ANDES lists', () => {
+    chooseEngines('tds', ['andes'], ...ENGINES);
     render(<TdsConfigPanel />);
     for (const id of [
       'tds-config-integrator',
@@ -629,9 +601,9 @@ describe('<TdsConfigPanel />', () => {
     expect(screen.getByTestId('tds-config-overrides-empty')).toBeInTheDocument();
   });
 
-  // ---- Sienna session: the engine refuses the ANDES-only options ----
+  // ---- The form has what the engine chosen takes ----
 
-  it('an ANDES session shows the integrator, the var groups and the overrides, and no load model', () => {
+  it('an engine that takes them shows the integrator, the var groups and the overrides, and no load model', () => {
     render(<TdsConfigPanel />);
     expect(screen.getByTestId('tds-config-integrator')).toBeInTheDocument();
     expect(screen.getByTestId('tds-config-vars')).toBeInTheDocument();
@@ -639,7 +611,7 @@ describe('<TdsConfigPanel />', () => {
     expect(screen.queryByTestId('tds-config-load-model')).toBeNull();
   });
 
-  it('a Sienna session hides the ANDES-only options and offers the load model', () => {
+  it('an engine without them hides them and offers the load model it takes', () => {
     seedSienna();
     render(<TdsConfigPanel />);
     expect(screen.queryByTestId('tds-config-integrator')).toBeNull();

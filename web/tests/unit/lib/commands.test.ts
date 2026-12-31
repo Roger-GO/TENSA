@@ -760,6 +760,7 @@ describe('useCommandRegistry: Reports command', () => {
 
 describe('useCommandRegistry: Compare power flows command', () => {
   const PF: PflowResult = {
+    engine: 'andes',
     run_id: 'pf-1',
     converged: true,
     iterations: 3,
@@ -801,6 +802,7 @@ describe('useCommandRegistry: Compare power flows command', () => {
 
 describe('useCommandRegistry: Export HTML report command', () => {
   const PF: PflowResult = {
+    engine: 'andes',
     run_id: 'pf-1',
     converged: true,
     iterations: 3,
@@ -945,16 +947,15 @@ describe('useCommandRegistry — v3 Unit 14 auto-route on Run', () => {
     },
   );
 
-  it('Run PFlow opens the power flow in the Analysis tab, on the engine of the session', () => {
+  it('Run PFlow opens the power flow in the Analysis tab, on the engines chosen for it', () => {
     useAnalyzeStore.setState({ subMode: 'eig' });
     useAnalysesStore.setState({ routine: 'eig', engines: { pflow: ['another'] } });
-    useSessionStore.setState({ engine: 'andes' });
     const { result } = renderHook(() => useCommandRegistry(), { wrapper });
     const cmd = result.current.find((c) => c.id === 'run.pflow');
     act(() => cmd?.action());
     expect(useAnalyzeStore.getState().subMode).toBe('pflow');
     expect(useAnalysesStore.getState().routine).toBe('pflow');
-    expect(useAnalysesStore.getState().engines.pflow).toEqual(['andes']);
+    expect(useAnalysesStore.getState().engines.pflow).toEqual(['another']);
     expect(useLayoutStore.getState().rightSidebarTab).toBe('analysis');
   });
 });
@@ -1077,6 +1078,7 @@ describe('useCommandRegistry: the Run commands run', () => {
 
 /** What the eigenvalue analysis leaves in the analyze store, for a test that needs a result. */
 const AN_EIG_RESULT: EigResult = {
+  engine: 'andes',
   eigenvalues: [],
   damping_ratios: [],
   frequencies_hz: [],

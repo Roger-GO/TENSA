@@ -11,7 +11,7 @@
  * - `reload-case` → `useReloadCase().mutate(sessionId)`: the server asks for it
  *   when the worker of the session died, and for nothing else.
  * - `run-pflow` → select the PF run mode (`useRunModeStore`),
- *   open the Analysis tab on it (`openSessionAnalysis`), AND run the
+ *   open the Analysis tab on it (`openAnalysis`), AND run the
  *   power flow, so the one click does what the label says.
  * - `retry` → re-run the failed mutation. The variables live on the
  *   `JobRecord.request_summary` (Unit 6); the caller wires the actual
@@ -38,7 +38,7 @@ import { usePflowRunAction } from '@/lib/usePflowRunAction';
 import { useSessionStore } from '@/store/session';
 import { usePflowStore } from '@/store/pflow';
 import { useRunModeStore } from '@/store/runMode';
-import { openSessionAnalysis } from '@/lib/selectRoutine';
+import { openAnalysis } from '@/lib/selectRoutine';
 import { useLayoutStore } from '@/store/layout';
 import { isKnownRecoveryKind, type RecoveryDescriptor } from '@/lib/recovery';
 
@@ -114,7 +114,7 @@ function useRecoveryHandler(
       return {
         onActivate: () => {
           setActiveRoutine('pflow');
-          openSessionAnalysis('pflow');
+          openAnalysis('pflow');
           runPflow();
         },
         pending: pflowRunning,
@@ -133,7 +133,7 @@ function useRecoveryHandler(
       // "Generate measurements" control.
       return {
         onActivate: () => {
-          openSessionAnalysis('se');
+          openAnalysis('se');
         },
         pending: false,
       };

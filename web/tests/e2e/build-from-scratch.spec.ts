@@ -179,7 +179,7 @@ async function engines(page: Page, routine: string): Promise<string[]> {
 
 async function checkResults(page: Page): Promise<void> {
   const solvers = await engines(page, 'pflow');
-  // The open session's engine alone has a form of its own, whose answer is on the diagram.
+  // One engine alone runs from its own form.
   if (solvers.length < 2) {
     await page.getByTestId('run-pflow-button').click();
     await expect(page.getByTestId('pflow-success-toast')).toBeVisible({ timeout: 60_000 });

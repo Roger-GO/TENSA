@@ -143,6 +143,7 @@ function topology(state: 'pre-setup' | 'committed' = 'pre-setup'): TopologySumma
 
 function solved(voltages: Record<string, number>): PflowResult {
   return {
+    engine: 'andes',
     run_id: parseRunId('run-1'),
     converged: true,
     iterations: 3,

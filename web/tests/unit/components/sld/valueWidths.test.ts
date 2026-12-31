@@ -35,6 +35,7 @@ const EDGES: ConnectionEdge[] = [
 ];
 
 const PFLOW: PflowResult = {
+  engine: 'andes',
   run_id: 'pf',
   converged: true,
   iterations: 3,

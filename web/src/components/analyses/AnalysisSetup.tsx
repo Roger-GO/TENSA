@@ -2,9 +2,9 @@
  * The picked analysis: what it answers, what the case still lacks for it, the
  * engines it runs on and what it is asked.
  *
- * With the open session's engine alone chosen, the session runs it and its own
- * form is shown (`liveSetups.tsx`). Otherwise the form is drawn from the options
- * the server lists, and the run goes to every engine chosen.
+ * An analysis that has a form of its own on the one engine chosen shows that
+ * (`routineSetups.tsx`). Otherwise the form is drawn from the options the server
+ * lists, and the run goes to every engine chosen.
  */
 import { useId, useMemo, useRef, useState } from 'react';
 import type { AnalysisReadiness, RunAnalysisRequest } from '@/api/analysisTypes';
@@ -17,7 +17,10 @@ import { LazyMount } from '@/components/ui/Lazy';
 import { ProblemDetailsError } from '@/api/client';
 import { cn } from '@/lib/cn';
 import { useElementsByKey } from '@/lib/useElementsByKey';
-import { engineLabel, engineRoutines } from '@/lib/engines';
+import { useChosenEngines } from '@/lib/chosenEngines';
+import { useRequestedRun } from '@/lib/useRequestedRun';
+import type { RunRoutine } from '@/lib/useRunReadiness';
+import { engineLabel } from '@/lib/engines';
 import { EMPTY_FORM, useAnalysesStore } from '@/store/analyses';
 import { useCaseStore } from '@/store/case';
 import { useDisturbanceStore } from '@/store/disturbance';
@@ -25,18 +28,15 @@ import { useSessionStore } from '@/store/session';
 import { lazyNamed } from '@/lib/lazyNamed';
 import { midSentence } from '@/lib/midSentence';
 import { EngineChoice } from './EngineChoice';
-import { LIVE_SETUPS, runsLive } from './liveSetups';
+import { routineSetupFor } from './routineSetups';
 import { FIELD_CONTROL } from './fieldControl';
 import { Field, OptionFields } from './OptionFields';
 import {
   choiceProblems,
   needLabel,
-  onlyInSession,
   readOptions,
   asFilled,
-  startingEngines,
   unmetNeeds,
-  withoutWaiting,
   withTypical,
   type OptionDrafts,
 } from './options';
@@ -54,10 +54,8 @@ const AnalysisNeeds = lazyNamed(() => import('./AnalysisNeeds'), 'AnalysisNeeds'
 
 export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
   const { routine } = analysis;
-  const sessionEngine = useSessionStore((s) => s.engine);
   const engineList = useSessionStore((s) => s.engines);
   const remembered = useAnalysesStore((s) => s.engines[routine]);
-  const carried = useAnalysesStore((s) => s.carried.includes(routine));
   const setEngines = useAnalysesStore((s) => s.setEngines);
   const answered = useAnalysesStore((s) => s.answered.engines);
   const slow = useMemo(
@@ -66,26 +64,8 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
     [engineList],
   );
   const waiting = useMemo(() => unmetNeeds(analysis), [analysis]);
-  const chosen = useMemo(
-    () =>
-      startingEngines(
-        analysis.engines,
-        carried ? withoutWaiting(remembered, waiting) : remembered,
-        sessionEngine,
-        answered,
-        slow,
-        waiting,
-      ),
-    [analysis.engines, remembered, carried, sessionEngine, answered, slow, waiting],
-  );
-  const live = runsLive(
-    routine,
-    chosen,
-    sessionEngine,
-    engineRoutines(engineList ?? undefined, sessionEngine),
-  )
-    ? LIVE_SETUPS[routine]
-    : undefined;
+  const chosen = useChosenEngines(routine, analysis);
+  const own = routineSetupFor(routine, chosen, engineList);
 
   const running = useAnalysesStore((s) => s.activity[routine]?.state === 'running');
   // One that is slow to start is started ahead of a run only for a user who chose it.
@@ -93,10 +73,8 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
     (engine) =>
       !answered.includes(engine) && (!slow.includes(engine) || remembered?.includes(engine)),
   );
-  // A run in the open session needs no other worker, and a run that goes has started its own.
-  useStartEngines(
-    live !== undefined || running || analysis.missing.length > 0 || cold.length === 0 ? null : cold,
-  );
+  // A run that goes has started its own.
+  useStartEngines(running || analysis.missing.length > 0 || cold.length === 0 ? null : cold);
 
   const [foot, setFoot] = useState<HTMLElement | null>(null);
   const needs = [analysis.missing, analysis.conditional, analysis.assumed].some(
@@ -118,7 +96,6 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
           <EngineChoice
             engines={analysis.engines}
             chosen={chosen}
-            sessionEngine={sessionEngine}
             waiting={waiting}
             onChange={(engines) => setEngines(routine, engines)}
           />
@@ -134,30 +111,12 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
           />
         </LazyMount>
         <RunFooterContext value={foot}>
-          {live !== undefined ? (
-            <div data-testid="analysis-live-setup" className="border-border min-w-0 border-t">
-              <p className="text-muted-foreground px-3 pt-2 text-[11px]">
-                {live.onDiagram
-                  ? 'Runs in the open session, so its results also show on the diagram.'
-                  : 'Runs in the open session. Its results open in the Results bar.'}
-              </p>
-              {live.setup()}
+          {own !== undefined ? (
+            <div data-testid="analysis-own-setup" className="border-border min-w-0 border-t">
+              {own.setup()}
             </div>
           ) : (
-            <>
-              {sessionEngine !== null &&
-              LIVE_SETUPS[routine]?.onDiagram &&
-              analysis.engines.some((entry) => entry.engine === sessionEngine) ? (
-                <p
-                  data-testid="analysis-not-on-diagram"
-                  className="text-muted-foreground px-3 text-[11px]"
-                >
-                  The results are in the Analyses tab and leave the diagram and the tables as they
-                  are. Choose {engineLabel(sessionEngine)} alone to have them there too.
-                </p>
-              ) : null}
-              <GenericSetup analysis={analysis} engines={chosen} />
-            </>
+            <GenericSetup analysis={analysis} engines={chosen} />
           )}
         </RunFooterContext>
       </div>
@@ -258,16 +217,13 @@ function GenericSetup({
   }));
   const usualCount = usualOwn.reduce((sum, entry) => sum + entry.filled, usual.filled);
   const running = activity?.state === 'running';
-  const alone = chosenEngines.find(onlyInSession);
   const held = !analysis.ready
     ? 'Fill in what the case still needs first.'
     : engines.length === 0
       ? analysis.engines.some((entry) => entry.available)
         ? 'Choose an engine to run it on.'
         : 'None of its engines can run it here.'
-      : alone !== undefined
-        ? `${engineLabel(alone.engine)} runs this in the open session only. Choose it by itself, or leave it out.`
-        : null;
+      : null;
 
   const onRun = () => {
     setTried(true);
@@ -295,6 +251,11 @@ function GenericSetup({
     };
     run.mutate({ request, analysis });
   };
+
+  // A command that says Run ("Run power flow", Ctrl+Enter) starts what is set up here.
+  useRequestedRun([routine as RunRoutine], () => {
+    if (held === null && !running) onRun();
+  });
 
   const error = activity?.state === 'failed' ? activity.error : null;
 

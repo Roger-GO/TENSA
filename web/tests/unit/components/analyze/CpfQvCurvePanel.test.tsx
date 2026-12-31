@@ -75,6 +75,7 @@ const TOPOLOGY: TopologySummary = {
 } as unknown as TopologySummary;
 
 const QV_RESULT: CpfResult = {
+  engine: 'andes',
   lambdas: [0, 1, 2],
   voltages_per_bus: { '5': [1.0, 0.95, 0.9] },
   bus_idxes: ['5'],

@@ -17,6 +17,7 @@ import type {
   TdsInitRequest,
   TdsInitResult,
 } from '@/api/types';
+import { engineField, engineForOpNow } from '@/lib/chosenEngines';
 import { useDisturbanceStore } from '@/store/disturbance';
 import { useRunsStore } from '@/store/runs';
 import { isBusyRefusal } from '@/api/replayJournal';
@@ -103,8 +104,10 @@ export function useAbortRun(): UseMutationResult<AbortResponse, Error, SessionId
 
 export interface TdsInitVars {
   sessionId: SessionId;
-  /** ``false`` initialises without ANDES's residual check; omitted → the server checks. */
+  /** ``false`` initialises without the residual check; omitted → the server checks. */
   testInit?: boolean;
+  /** Whether it goes without the dynamic models the engine does not have. */
+  leaveOutUnsupported?: boolean;
 }
 
 /**
@@ -123,9 +126,10 @@ export interface TdsInitVars {
 export function useTdsInit(): UseMutationResult<TdsInitResult, Error, TdsInitVars> {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ sessionId, testInit }: TdsInitVars) => {
+    mutationFn: async ({ sessionId, testInit, leaveOutUnsupported }: TdsInitVars) => {
       // The server's default (the check on) is not sent: only what was asked.
-      const body: Partial<TdsInitRequest> = {};
+      const body: Partial<TdsInitRequest> = engineField(engineForOpNow('tds', 'init_tds'));
+      if (leaveOutUnsupported === true) body.leave_out_unsupported = true;
       if (testInit !== undefined) body.test_init = testInit;
       return await andesClient.post<TdsInitResult>(
         `/sessions/${encodeURIComponent(sessionId)}/tds/init`,

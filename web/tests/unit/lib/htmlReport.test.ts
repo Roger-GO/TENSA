@@ -32,6 +32,7 @@ const NAMES: ElementNames = {
 
 function pf(overrides: Partial<PflowResult> = {}): PflowResult {
   return {
+    engine: 'andes',
     run_id: parseRunId('pf-1'),
     converged: true,
     iterations: 4,
@@ -240,6 +241,7 @@ describe('buildHtmlReport: a name from a case file cannot become markup', () => 
     // it is as far as it was checked.
     const markup = '<form action="//x"><base href="//x">' as unknown as number;
     const eig: EigResult = {
+      engine: 'andes',
       eigenvalues: [{ real: -1, imag: 0 }],
       damping_ratios: [1],
       frequencies_hz: [0],
@@ -700,6 +702,7 @@ describe('buildHtmlReport: the time-domain runs', () => {
 
 describe('buildHtmlReport: the eigenvalues and the ANDES reports', () => {
   const eig: EigResult = {
+    engine: 'andes',
     eigenvalues: [
       { real: -0.5, imag: 6.2832 },
       { real: 0.02, imag: 3.1 },

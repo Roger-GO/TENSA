@@ -43,6 +43,12 @@ import { MEASUREMENTS_DROPPED, useMeasurementsNote } from '@/lib/measurementsNot
 import { useSessionStore } from '@/store/session';
 import { useCaseStore } from '@/store/case';
 import { usePflowStore } from '@/store/pflow';
+import { useRunEngine } from '@/lib/chosenEngines';
+import { enginesWithOp, takenLoadModel } from '@/lib/engines';
+import {
+  LeaveOutUnsupported,
+  leavesOutUnsupportedNow,
+} from '@/components/analyses/LeaveOutUnsupported';
 import { runReadinessNow, useRunReadiness, type RunRoutine } from '@/lib/useRunReadiness';
 import { useRequestedRun } from '@/lib/useRequestedRun';
 import { ProblemDetailsError } from '@/api/client';
@@ -258,11 +264,19 @@ export function EigSetup({ className }: { className?: string }) {
   const sessionId = useSessionStore((s) => s.sessionId);
   const casePath = useCaseStore((s) => s.selection?.primaryPath ?? null);
   const eigRun = useEigRun();
+  const engine = useRunEngine('eig');
+  const engines = useSessionStore((s) => s.engines);
+  const sweeps = engine === null || enginesWithOp(engines, 'run_eig_sweep').includes(engine);
 
   const onRun = () => {
     if (!sessionId) return;
-    const loadModel = useUiStore.getState().tdsLoadModel;
-    eigRun.mutate(loadModel === null ? sessionId : { sessionId, loadModel });
+    const loadModel = takenLoadModel(engines, engine, useUiStore.getState().tdsLoadModel);
+    const leaveOutUnsupported = leavesOutUnsupportedNow('eig', engine);
+    eigRun.mutate({
+      sessionId,
+      ...(loadModel === null ? {} : { loadModel }),
+      ...(leaveOutUnsupported ? { leaveOutUnsupported } : {}),
+    });
   };
   useRequestedRun(['eig'], () => {
     if (!eigRun.isPending && runReadinessNow('eig').ready) onRun();
@@ -283,8 +297,9 @@ export function EigSetup({ className }: { className?: string }) {
         </div>
         <RunReadinessNote routine="eig" testId="analyze-run-eig" />
       </RunFooter>
+      <LeaveOutUnsupported routine="eig" />
       <AnalyzeRoutineError routine="eig" error={eigRun.error} />
-      <EigSweepSetup key={casePath ?? 'no-case'} />
+      {sweeps ? <EigSweepSetup key={casePath ?? 'no-case'} /> : null}
     </div>
   );
 }
@@ -356,6 +371,8 @@ export function AnalyzeCpfSubMode() {
 
 /** Segmented control swapping the CPF nose / QV flow. */
 export function CpfSubModePicker({ className }: { className?: string }) {
+  const engine = useRunEngine('cpf');
+  const engines = useSessionStore((s) => s.engines);
   const activeCpfSubMode = useAnalyzeStore((s) => s.activeCpfSubMode);
   const setActiveCpfSubMode = useAnalyzeStore((s) => s.setActiveCpfSubMode);
   const options: ReadonlyArray<{ value: 'nose' | 'qv'; label: string; hint: string }> = [
@@ -366,6 +383,7 @@ export function CpfSubModePicker({ className }: { className?: string }) {
     },
     { value: 'qv', label: 'QV curve', hint: 'Single-bus reactive-margin curve' },
   ];
+  if (engine !== null && !enginesWithOp(engines, 'run_cpf_qv').includes(engine)) return null;
   return (
     <div
       role="radiogroup"

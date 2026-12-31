@@ -68,6 +68,7 @@ function nodeProps(
 
 function makePflow(overrides: Partial<PflowResult> = {}): PflowResult {
   return {
+    engine: 'andes',
     run_id: parseRunId('pf-1'),
     converged: true,
     iterations: 4,

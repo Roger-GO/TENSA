@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { andesClient, TIMEOUTS } from '@/api/client';
 import type { DaeVariableList, TdsControllerCatalogue } from '@/api/types';
+import { engineField, useRunEngine } from '@/lib/chosenEngines';
 import { useCaseStore } from '@/store/case';
 import { BUSY_QUICK_TRIES, BUSY_READ, isSessionBusy } from './busyRead';
 import { useReadableSession } from './caseReady';
@@ -43,12 +44,13 @@ export function isWaitingForSession(
 export function useDaeVariables(q: string, limit: number): UseQueryResult<DaeVariableList, Error> {
   const sessionId = useReadableSession();
   const selection = useCaseStore((s) => s.selection);
+  const engine = useRunEngine('tds');
   const enabled = sessionId !== null && selection !== null;
   // A blank system has no file; its list is still its own.
   const casePath = selection?.primaryPath ?? 'blank';
   return useQuery({
     queryKey: enabled
-      ? queryKeys.daeVariables(sessionId, casePath, q, limit)
+      ? [...queryKeys.daeVariables(sessionId, casePath, q, limit), engine]
       : ['dae-variables', 'noop'],
     enabled,
     // What is loaded can change under the same case path (an element added or
@@ -60,7 +62,11 @@ export function useDaeVariables(q: string, limit: number): UseQueryResult<DaeVar
       return await andesClient.get<DaeVariableList>(
         `/sessions/${encodeURIComponent(sessionId)}/dae-variables`,
         {
-          query: { limit: String(limit), ...(q.trim() === '' ? {} : { q: q.trim() }) },
+          query: {
+            limit: String(limit),
+            ...(q.trim() === '' ? {} : { q: q.trim() }),
+            ...engineField(engine),
+          },
           timeoutMs: TIMEOUTS.topology,
         },
       );
@@ -81,13 +87,14 @@ export function useDaeVariables(q: string, limit: number): UseQueryResult<DaeVar
 export function useTdsControllers(): UseQueryResult<TdsControllerCatalogue, Error> {
   const sessionId = useReadableSession();
   const selection = useCaseStore((s) => s.selection);
+  const engine = useRunEngine('tds');
   // The batteries the element builder adds are in the topology's controllers.
   const devices = useCaseStore((s) => s.topology?.controllers?.length ?? 0);
   const enabled = sessionId !== null && selection !== null;
   const casePath = selection?.primaryPath ?? 'blank';
   return useQuery({
     queryKey: enabled
-      ? queryKeys.tdsControllers(sessionId, casePath, devices)
+      ? [...queryKeys.tdsControllers(sessionId, casePath, devices), engine]
       : ['tds-controllers', 'noop'],
     enabled,
     // A battery added in the meantime is a device to list: do not rely on an
@@ -98,7 +105,7 @@ export function useTdsControllers(): UseQueryResult<TdsControllerCatalogue, Erro
       if (!sessionId) throw new Error('useTdsControllers enabled without a session');
       return await andesClient.get<TdsControllerCatalogue>(
         `/sessions/${encodeURIComponent(sessionId)}/tds/controllers`,
-        { timeoutMs: TIMEOUTS.topology },
+        { query: engineField(engine), timeoutMs: TIMEOUTS.topology },
       );
     },
   });

@@ -63,6 +63,7 @@ export function solved(diagram: Diagram): PflowResult {
     });
   }
   return {
+    engine: 'andes',
     run_id: 'figure',
     converged: true,
     iterations: 4,

@@ -39,6 +39,7 @@ import type {
 
 function result(over: Partial<CpfResult> = {}): CpfResult {
   return {
+    engine: 'andes',
     lambdas: [0, 0.2, 0.4, 0.3],
     voltages_per_bus: { '1': [1, 0.98, 0.9, 0.8] },
     bus_idxes: ['1'],

@@ -49,7 +49,6 @@ import { parseWorkspacePath } from './types';
 import type { WorkspacePath } from './types';
 import { baseOf, blankSelection } from '@/lib/blankSystem';
 import { describeError } from '@/lib/describeError';
-import { DEFAULT_ENGINE, engineLabel } from '@/lib/engines';
 import { pageIsLeaving } from '@/lib/pageLeaving';
 import { baseName } from '@/lib/paths';
 import { toast } from '@/lib/toast';
@@ -57,7 +56,7 @@ import { useCaseStore } from '@/store/case';
 import { useDisturbanceStore } from '@/store/disturbance';
 import { isWorkOp, journalBeforeReload, useEditJournalStore } from '@/store/editJournal';
 import type { KeptJournal } from '@/store/editJournal';
-import { isOnFile, markEngine, useReloadedCaseStore } from '@/store/reloadedCase';
+import { isOnFile, useReloadedCaseStore } from '@/store/reloadedCase';
 import { useSessionStore } from '@/store/session';
 import { useStaleResultsStore } from '@/store/staleResults';
 
@@ -88,21 +87,6 @@ function giveUp(err: unknown): { why: string; kept: boolean } {
   }
   useReloadedCaseStore.getState().postpone();
   return { why: `${describeError(err)}.`, kept: true };
-}
-
-/**
- * Drop the case a reload interrupted and what the tab kept for it: it was
- * open under another engine, and its edits are not replayed into this one.
- * The same `forget` path as a case that cannot be put back, plus the journal
- * (whose own `reset` drops the copy the tab keeps).
- */
-function forgetOtherEngine(name: string, markEngineName: string, sessionEngineName: string): void {
-  useReloadedCaseStore.getState().forget();
-  useEditJournalStore.getState().reset();
-  toast.error(`${name} was not reopened`, {
-    description: `${RELOADED} It was open under ${engineLabel(markEngineName)}, and this session is ${engineLabel(sessionEngineName)}. Open it again from the Project tab of the left sidebar.`,
-    duration: 12_000,
-  });
 }
 
 /** Whether `journal` holds work that no save had written out. */
@@ -144,18 +128,6 @@ export function useReopenAfterReload(): void {
     if (picked !== null && !(isOnFile(closed) && picked === closed.primaryPath)) {
       // The user picked another case while the page waited for its session.
       useReloadedCaseStore.getState().postpone();
-      return;
-    }
-    // A case opened under one engine is not reopened into a session of another.
-    const sessionEngine = useSessionStore.getState().engine ?? DEFAULT_ENGINE;
-    const caseEngine = markEngine(closed);
-    if (caseEngine !== sessionEngine) {
-      useCaseStore.getState().setLoadingPath(null);
-      forgetOtherEngine(
-        isOnFile(closed) ? baseName(closed.primaryPath) : 'The system you were building',
-        caseEngine,
-        sessionEngine,
-      );
       return;
     }
     const journal = journalBeforeReload();

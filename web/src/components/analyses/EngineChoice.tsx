@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { ClampedText } from '@/components/ui/ClampedText';
 import { engineLabel } from '@/lib/engines';
 import { toast } from '@/lib/toast';
-import { installCommandIn, onlyInSession } from './options';
+import { installCommandIn } from './options';
 import { ShortText } from './ShortText';
 
 async function copyCommand(command: string): Promise<void> {
@@ -20,13 +20,11 @@ async function copyCommand(command: string): Promise<void> {
 export function EngineChoice({
   engines,
   chosen,
-  sessionEngine,
   waiting,
   onChange,
 }: {
   engines: readonly AnalysisEngine[];
   chosen: readonly string[];
-  sessionEngine: string | null;
   /** What an engine needs that the case does not have, by its name. */
   waiting: ReadonlyMap<string, string>;
   onChange: (engines: string[]) => void;
@@ -69,13 +67,7 @@ export function EngineChoice({
                 </span>
               </label>
               <span id={describe} className="text-muted-foreground">
-                {!installed
-                  ? 'not available'
-                  : onlyInSession(entry)
-                    ? 'open session, by itself'
-                    : engine === sessionEngine
-                      ? 'open session'
-                      : ''}
+                {installed ? '' : 'not available'}
               </span>
             </div>
             {need !== undefined ? (

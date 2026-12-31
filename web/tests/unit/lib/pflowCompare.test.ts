@@ -42,6 +42,7 @@ const SUMMARY: PflowSummary = {
 
 function result(overrides: Partial<PflowResult> = {}): PflowResult {
   return {
+    engine: 'andes',
     run_id: parseRunId('run-a'),
     converged: true,
     iterations: 3,

@@ -1732,6 +1732,7 @@ describe('labels that keep out of the way', () => {
     act(() =>
       usePflowStore.setState({
         lastRun: {
+          engine: 'andes',
           run_id: parseRunId('pf-1'),
           converged: true,
           iterations: 4,
@@ -1764,6 +1765,7 @@ describe('labels that keep out of the way', () => {
     open('square.xlsx');
     await draw();
     const solved = {
+      engine: 'andes',
       run_id: parseRunId('pf-1'),
       converged: true,
       iterations: 4,

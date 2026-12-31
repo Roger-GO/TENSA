@@ -86,6 +86,7 @@ describe('valuesLeftOff', () => {
     { id: 'stub-load-PQ_1', type: 'stub', source: 'load-PQ_1', target: '2' },
   ];
   const pflow = {
+    engine: 'andes',
     run_id: 'run',
     converged: true,
     iterations: 3,
