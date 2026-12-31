@@ -22,6 +22,7 @@ from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument, LineRecord, TransformerRecord
 from tensa.engines.loading import dc_loading_pct
 from tensa.engines.routines import Answer
+from tensa.engines.supply import leave_load_dark, with_supply
 
 #: The outages whose flows are held at once.
 _BLOCK = 256
@@ -175,6 +176,7 @@ class OutageReader:
 
 
 def outage_answer(
+    document: CaseDocument,
     outages: Sequence[str],
     answers: dict[str, tuple[dict[str, Any], list[dict[str, Any]]]],
     *,
@@ -183,7 +185,9 @@ def outage_answer(
 ) -> Answer:
     """The ``contingency`` study: what :class:`OutageReader` read of each outage that has a
     solution, in the order they were asked for."""
-    rows = [answers[key][0] if key in answers else _unsolved_row(key) for key in outages]
+    rows = with_supply(
+        document, [answers[key][0] if key in answers else _unsolved_row(key) for key in outages]
+    )
     not_solved = len(outages) - len(answers)
     return Answer(
         method=method,
@@ -192,6 +196,7 @@ def outage_answer(
             "studied": len(rows),
             "with_violations": sum(row["violations"] > 0 for row in rows),
             "not_solved": not_solved,
+            "with_load_lost": leave_load_dark(rows),
         },
         tables={
             "outages": rows,

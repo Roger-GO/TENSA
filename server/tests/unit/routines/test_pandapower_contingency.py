@@ -124,7 +124,7 @@ def test_dc_outage_matches_hand_calculation() -> None:
             "limit": 90.0,
         },
     ]
-    assert answer["summary"] == {"studied": 1, "with_violations": 1, "not_solved": 0}
+    assert answer["summary"] == {"studied": 1, "with_violations": 1, "not_solved": 0, "with_load_lost": 0}
 
 
 def test_ac_uses_case_voltage_limits_before_options() -> None:
