@@ -331,3 +331,17 @@ def test_parallel_circuits_and_units_of_a_matpower_file_keep_their_numbers(tmp_p
     assert [float(row.split()[8]) for row in rows] == [1.02, 0.0, 1.03]
     powers = path.read_text(encoding="utf-8").split("mpc.gen = [")[1].split("];")[0].split(";")[:2]
     assert [float(row.split()[1]) for row in powers] == [10.0, 20.0]
+
+
+def test_every_cost_of_a_matpower_file_has_one_degree_with_zeros_in_front() -> None:
+    """A reader that goes by the length of a row takes two coefficients the wrong way round."""
+    from tensa.engines.doc_matpower import gencost_rows
+    from tensa.engines.op_series import CostCurveRecord
+
+    def cost(*coefficients: float) -> CostCurveRecord:
+        return CostCurveRecord(kind="polynomial", coefficients=list(coefficients))
+
+    assert gencost_rows([cost(60.0, 0.0), None]) == [[2, 0, 0, 3, 0, 60, 0], [2, 0, 0, 3, 0, 0, 0]]
+    assert gencost_rows([cost(1.0, 2.0, 3.0, 4.0), cost(5.0)]) == [
+        [2, 0, 0, 4, 1, 2, 3, 4], [2, 0, 0, 4, 0, 0, 0, 5],
+    ]

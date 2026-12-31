@@ -10,6 +10,7 @@ import pytest
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import validate_case_document
+from tensa.engines.outage_series import extremes
 from tensa.engines.pandapower.runtime import pandapower_runtime
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
@@ -320,3 +321,17 @@ def test_refusals(engine: str, awkward: dict[str, Any]) -> None:
         _run(engine, state, "contingency_series", load_profile=[1.0], outages=["load:12-1"])
     with pytest.raises(ElementValidationError, match="no branch or generator to take out"):
         _run(engine, state, "contingency_series", load_profile=[1.0], outages=[])
+
+
+def test_of_two_buses_held_at_one_voltage_every_engine_names_the_first() -> None:
+    nan = float("nan")
+    for rounding in (2.2e-16, -2.2e-16):
+        found = extremes(
+            ["a", "b", "c"], [nan, 80.0, 80.0 + rounding * 1e6],
+            ["bus:1", "bus:2", "bus:3", "bus:4"], [1.02, 1.02 + rounding, 0.97, nan],
+        )
+        assert (found["max_loading_key"], found["v_max_key"], found["v_min_key"]) == (
+            "b", "bus:1", "bus:3",
+        )
+    assert found["v_min_pu"] == 0.97
+    assert extremes(["a"], [nan], [], []) == {}

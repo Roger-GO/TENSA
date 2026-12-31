@@ -203,7 +203,8 @@ def mismatch(document: CaseDocument, answer: Mapping[str, Any], holding: set[str
     """
     base = document.base_mva or 100.0
     voltage = np.array([
-        cmath.rect(answer["bus_voltages"][bus.key], answer["bus_angles"][bus.key])
+        # A bus that is off is not in the answer.
+        cmath.rect(answer["bus_voltages"].get(bus.key, 0.0), answer["bus_angles"].get(bus.key, 0.0))
         for bus in document.buses
     ])
     flow = voltage * np.conj(admittance(document) @ voltage) * base

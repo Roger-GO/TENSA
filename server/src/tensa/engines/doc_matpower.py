@@ -163,17 +163,24 @@ def gencost_rows(costs: Sequence[CostCurveRecord | None]) -> list[list[float]]:
     """The ``mpc.gencost`` rows of generators with these costs, in their order.
 
     The table has a row for each row of ``mpc.gen``, those out of service included, and all of
-    one length: that is what the format asks for.
+    one length: that is what the format asks for. The polynomials are all of one degree, two or
+    more, with zeros in front: some readers (VeraGrid's) tell the coefficients by the length of
+    the row, and take the last two the wrong way round where there are only two.
     """
     rows: list[list[float]] = []
+    terms = max(
+        (len(cost.coefficients or []) for cost in costs if cost and cost.kind == "polynomial"),
+        default=0,
+    )
+    terms = max(terms, 3)
     for cost in costs:
         if cost is None:
-            rows.append([2, 0.0, 0.0, 1, 0.0])
+            rows.append([2, 0.0, 0.0, terms, *([0.0] * terms)])
             continue
         commitment = [cost.startup_usd or 0.0, cost.shutdown_usd or 0.0]
         if cost.kind == "polynomial":
-            coefficients = cost.coefficients or [0.0]
-            rows.append([2, *commitment, len(coefficients), *coefficients])
+            given = cost.coefficients or []
+            rows.append([2, *commitment, terms, *([0.0] * (terms - len(given))), *given])
         else:
             points = [coordinate for point in cost.points or [] for coordinate in point]
             rows.append([1, *commitment, len(points) // 2, *points])

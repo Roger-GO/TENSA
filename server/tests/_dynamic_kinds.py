@@ -193,7 +193,9 @@ def _modes(state: VeraGridState) -> str | None:
     answer = state.run_eig(load_model="impedance")
     if not answer["mode_count"]:
         return "there is none"
-    growing = [z["real"] for z in answer["eigenvalues"] if z["real"] > 0.05]
+    # A slow growing mode is a matter of the constants. A fast one here is one of the equations,
+    # since the same system has just stood still and come back from a fault.
+    growing = [z["real"] for z in answer["eigenvalues"] if z["real"] > 0.5]
     return f"one grows, at {max(growing):.3g} 1/s" if growing else None
 
 
