@@ -79,7 +79,7 @@ def test_a_reactive_limit_the_case_does_not_give_is_none(formulation: str, missi
         first, second = given["generators"]
         first.update(limits)
         second.update({"q_min_mvar": -10.0, "q_max_mvar": 10.0})
-        return study(open_case(given), "opf_aims", aim="losses", formulation=formulation)
+        return study(open_case(given), "opf_aims", aim="cost", formulation=formulation, **_LIMITS)
 
     free, wide = answer(**{missing: None}), answer(**{missing: -9000.0 if missing == "q_min_mvar" else 9000.0})
     assert free["converged"] and wide["converged"], free

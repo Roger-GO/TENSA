@@ -800,7 +800,7 @@ class _Reader:
         if type_name == "Source":
             impedance = {"r": item.get("R_th"), "x": item.get("X_th")}
             read |= {"R_th", "X_th"}
-        holds = at["type"] in ("pv", "ref")
+        holds = at["type"] in ("pv", "ref") and not self._ours(item).get("gives_q")
         record: Row = {
             "key": key,
             "bus": bus,
@@ -971,13 +971,23 @@ class _Reader:
                 continue
             taken.update(own)
             params, refs = self._params(kind, own, parts, unit)
-            for name, (given, stood) in (held.get("held") or {}).items():
+            kept = dict(held.get("held") or {})
+            left = dict(held.get("left") or {})
+            bases = held.get("bases") or {}
+            factors = bases.get("factors") or {}
+            if factors and not _same(unit.record["mbase_mva"], bases["mbase_mva"]):
+                # The unit has another rating now, and every value is per unit of that.
+                for name in (*factors, "Sn", "Vn", "Tn"):
+                    kept.pop(name, None)
+                    left.pop(name, None)
+                factors = {}
+            for name, factor in factors.items():
+                if name in params and not (name in kept and _same(params[name], kept[name][1])):
+                    params[name] = _times(params[name], 1 / factor)
+            for name, (given, stood) in kept.items():
                 if _same(params.get(name), stood):
-                    if given is None:
-                        params.pop(name, None)
-                    else:
-                        params[name] = given
-            params |= held.get("left") or {}
+                    params[name] = given
+            params |= left
             on = held.get("in_service")
             out.append(
                 {

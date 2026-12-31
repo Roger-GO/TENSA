@@ -27,7 +27,7 @@ from tensa.core.errors import (
     SiennaError,
     UnsupportedModelsError,
 )
-from tensa.engines.case_doc import CaseDocument, validate_case_document
+from tensa.engines.case_doc import CaseDocument, GeneratorRecord, validate_case_document
 from tensa.engines.doc_matpower import write_matpower_document
 from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.language.psse import write_records
@@ -389,6 +389,36 @@ def test_edits_are_edits_of_the_document(document_of: Any, session: Any, tmp_pat
     assert next(load.p_mw for load in state.case_document().loads if load.key == "load:50-1") == 20.0
     with pytest.raises(ElementNotFoundError):
         state.edit_element("load:99-1", "p_mw", 1.0)
+
+
+def test_a_unit_holds_the_voltage_it_is_given(
+    document_of: Any, session: Any, bridge: JuliaBridge, tmp_path: Path
+) -> None:
+    document = document_of("awkward")
+    given = {"id": "9", "p_mw": 2.0, "q_mvar": 1.5, "mbase_mva": 10.0}
+    # One beside a unit that holds the voltage, and one on a bus that none is held at.
+    document.generators += [
+        GeneratorRecord.model_validate({**given, "key": f"gen:{bus}-9", "bus": bus}) for bus in (20, 50)
+    ]
+    state = session()
+    state.load_document(document)
+    result = state.run_pflow()
+    powers = {key: result.generator_outputs[idx].q for idx, key in result.keys["generator"].items()}
+    assert powers["gen:20-9"] == pytest.approx(1.5) and powers["gen:50-9"] == pytest.approx(1.5)
+    assert result.bus_voltages[20] == pytest.approx(1.02)
+    state.edit_element("gen:50-9", "v_set_pu", 1.005)
+    assert state.run_pflow().bus_voltages[50] == pytest.approx(1.005)
+    state.undo_last_edit()
+    assert state.run_pflow().bus_voltages[50] == pytest.approx(result.bus_voltages[50], abs=1e-9)
+
+    path = tmp_path / "beside.json"
+    notes = write_sienna_file(document, path, bridge=bridge)
+    assert any("gen:20-9" in note and "no field for that" in note for note in notes)
+    assert not any("gen:50-9" in note and "no field for that" in note for note in notes)
+    back = read_sienna_file(path)
+    assert [(u.key, u.v_set_pu, u.q_mvar) for u in back.generators] == [
+        (u.key, u.v_set_pu, u.q_mvar) for u in document.generators
+    ]
 
 
 def test_a_study_copy_leaves_the_session_alone(document_of: Any, session: Any) -> None:

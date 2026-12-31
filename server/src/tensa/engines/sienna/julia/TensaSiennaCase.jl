@@ -35,7 +35,7 @@ using Logging
 
 const PSY = TS.PSY
 
-export build_case, export_case
+export build_case, export_case, base_rule
 
 const CATALOGUE = normpath(joinpath(@__DIR__, "..", "..", "language", "catalogue.json"))
 
@@ -164,24 +164,21 @@ const _BUS_TYPES = Dict(
 
 _is_live(bus) = bus["in_service"] && bus["type"] != "isolated"
 
-# The magnitude and the angle a bus is held at by the units on it, where it is held.
-function _held_voltage(b::_Build, bus, units)
+# The magnitude and the angle a bus is held at by the units on it, where it is held. Which
+# units hold a voltage, and at what, is `volts`.
+function _held_voltage(bus, units, volts)
     at = [u for u in units if u["bus"] == bus["number"] && u["in_service"]]
     (bus["type"] in ("pv", "ref") && _is_live(bus)) || return nothing, nothing
-    set = [(u["key"], Float64(u["v_set_pu"])) for u in at if u["v_set_pu"] !== nothing]
-    if length(set) > 1 && any(!_same(v, set[1][2]) for (_, v) in set)
-        _say!(b.said, bus["key"], "the generators on the bus have different voltage setpoints. " *
-              "PowerSystems keeps one for a bus, which is that of the first of them")
-    end
+    held = [volts[u["key"]] for u in at if haskey(volts, u["key"])]
     angle = nothing
     if bus["type"] == "ref"
         given = [Float64(u["angle_set_deg"]) for u in at if u["angle_set_deg"] !== nothing]
         isempty(given) || (angle = given[1])
     end
-    return isempty(set) ? nothing : set[1][2], angle
+    return isempty(held) ? nothing : held[1], angle
 end
 
-function _add_buses!(b::_Build, document)
+function _add_buses!(b::_Build, document, volts)
     areas = Dict{Int, PSY.Area}()
     zones = Dict{Int, PSY.LoadZone}()
     out = Dict{Int, PSY.ACBus}()
@@ -205,7 +202,7 @@ function _add_buses!(b::_Build, document)
             bus["in_service"] && _hold!(rest, "in_service", true, false)
             type = "isolated"
         end
-        v_set, a_set = _held_voltage(b, bus, document["generators"])
+        v_set, a_set = _held_voltage(bus, document["generators"], volts)
         v = _given!(b, rest, bus, "v_pu", _or(v_set, 1.0), nothing)
         a = _given!(b, rest, bus, "angle_deg", _or(a_set, 0.0), nothing)
         if v_set !== nothing && !_same(v_set, v)
@@ -556,7 +553,7 @@ const _NO_OPS = Record(
     )
 )
 
-function _add_generators!(b::_Build, document, buses)
+function _add_generators!(b::_Build, document, buses, volts, unsimulated)
     out = Dict{String, PSY.ThermalStandard}()
     for unit in document["generators"]
         rest = _Rest()
@@ -600,8 +597,14 @@ function _add_generators!(b::_Build, document, buses)
         end
         held_at = PSY.get_bustype(bus) in (PSY.ACBusTypes.PV, PSY.ACBusTypes.REF)
         v_set = _num(unit["v_set_pu"])
+        gives_q = held_at && !haskey(volts, key)
+        # In a session TENSA shares the power of the bus itself.
+        gives_q && available && unsimulated == "keep" && _say!(b.said, key,
+            "the unit gives its stated reactive power on a bus whose voltage another unit holds. " *
+            "PowerSystems has no field for that, so its own power flow shares what the bus gives " *
+            "among all the units on it")
         if v_set === nothing
-            held_at && _hold!(rest, "v_set_pu", nothing, PSY.get_magnitude(bus))
+            held_at && !gives_q && _hold!(rest, "v_set_pu", nothing, PSY.get_magnitude(bus))
         elseif !held_at
             rest.left["v_set_pu"] = v_set
         elseif !_same(v_set, PSY.get_magnitude(bus))
@@ -634,7 +637,8 @@ function _add_generators!(b::_Build, document, buses)
             time_limits = times === nothing ? nothing : (up = times[1], down = times[2]),
             prime_mover_type = PSY.PrimeMovers.OT,
             fuel = PSY.ThermalFuels.OTHER,
-            ext = _ext(rest; key = key, id = unit["id"], name = _name_rest(unit, name), rating = rating / base),
+            ext = _ext(rest; key = key, id = unit["id"], name = _name_rest(unit, name), rating = rating / base,
+                gives_q = gives_q ? true : nothing),
         )
         _add_own!(b, key, made)
         PSY.add_component!(b.sys, made)
@@ -752,21 +756,52 @@ function _unit_of(b::_Build, device, devices, units, numbers, seen = Set{String}
     return length(here) == 1 && id === nothing ? here[1] : nothing
 end
 
+# The rating in MVA and the voltage in kV a param can be per unit of, by whose they are.
+# `mbase` and `bus_vn` are the unit's, which PowerSystems holds everything on.
+struct _Bases
+    machine::Tuple{Float64, Float64}
+    turbine::Tuple{Float64, Float64}
+    device::Tuple{Float64, Float64}
+    system::Tuple{Float64, Float64}
+    mbase::Float64
+    bus_vn::Float64
+end
+
+# What a quantity on a base (s, v) is multiplied by to be on that of the unit, with
+# s = S / mbase and v = V / bus voltage.
+const _QUANTITIES = Dict(
+    "power" => (s, v) -> s,
+    "impedance" => (s, v) -> v^2 / s,
+    "admittance" => (s, v) -> s / v^2,
+    "current" => (s, v) -> s / v,
+    "voltage" => (s, v) -> v,
+)
+
+"""
+    base_rule(per_unit_of) -> (whose, quantity, inverse) or nothing
+
+The rule for a base of the catalogue ("machine power", "1 / turbine power"), or nothing where the
+builder has none. A kind of PowerSystems with a param on such a base cannot be built.
+"""
+function base_rule(per_unit_of::AbstractString)
+    inverse = startswith(per_unit_of, "1 / ")
+    words = split(chopprefix(per_unit_of, "1 / "), " "; limit = 2)
+    length(words) == 2 || return nothing
+    whose, quantity = words
+    whose in ("machine", "turbine", "device", "system") && haskey(_QUANTITIES, quantity) || return nothing
+    return Symbol(whose), String(quantity), inverse
+end
+
 # What multiplies a param to put it on the unit's `mbase_mva` and the voltage of its bus.
-function _factor(per_unit_of, sn, vn, mbase, bus_vn)
-    known = sn !== nothing && sn > 0.0
-    voltages = vn !== nothing && vn > 0.0 && bus_vn !== nothing && bus_vn > 0.0
-    s = known ? sn / mbase : 1.0
-    v = voltages ? vn / bus_vn : 1.0
+function _factor(per_unit_of, bases::_Bases)
     per_unit_of === nothing && return 1.0
-    per_unit_of == "machine power" && return s
-    per_unit_of == "1 / machine power" && return 1.0 / s
-    per_unit_of == "machine impedance" && return v^2 / s
-    per_unit_of == "machine admittance" && return s / v^2
-    per_unit_of == "machine current" && return s / v
-    per_unit_of == "machine voltage" && return v
-    throw(_LeftOut("its parameters are per unit of the $(per_unit_of), which the builder cannot put " *
-                   "on the base of the unit"))
+    rule = base_rule(per_unit_of)
+    rule === nothing && throw(_LeftOut("its parameters are per unit of the $(per_unit_of), which the " *
+                                       "builder cannot put on the base of the unit"))
+    whose, quantity, inverse = rule
+    own_s, own_v = getfield(bases, whose)
+    factor = _QUANTITIES[quantity](own_s / bases.mbase, own_v / bases.bus_vn)
+    return inverse ? 1.0 / factor : factor
 end
 
 struct _Device
@@ -776,11 +811,12 @@ struct _Device
     params::Record           # the catalogue's, of the kind it is written as
     rest::_Rest
     used::Set{String}
-    base::Tuple              # Sn, Vn, mbase, bus voltage
+    base::_Bases
     off::Set{String}
 end
 
-function _device(b::_Build, record, unit, machine, bus)
+# `rated` is the device of the unit whose rating the "machine" bases are: its machine or converter.
+function _device(b::_Build, record, unit, rated, bus)
     kind, map, differs = _written_as(b, record["kind"])
     map === nothing && throw(_LeftOut("PowerSystems has no model $(record["kind"])"))
     differs === nothing || _say!(b.said, record["key"], "$(record["kind"]) is a $(kind) in PowerSystems. $(differs)")
@@ -795,21 +831,25 @@ function _device(b::_Build, record, unit, machine, bus)
         given = merge(given, Record(name => value for (name, value) in zip(layout, values) if name isa AbstractString))
     end
     record = merge(record, Record("params" => given))
-    own = machine === nothing ? record : machine
-    at(from, name) = _num(get(from["params"], name, nothing) isa Real ? from["params"][name] : nothing)
-    sn = something(at(record, "Sn"), at(own, "Sn"), Some(nothing))
-    rated = at(record, "Tn")
-    # A governor on a turbine rating of its own; 0 is for the machine's.
-    rated !== nothing && rated > 0.0 && (sn = rated)
-    vn = something(at(record, "Vn"), at(own, "Vn"), Some(nothing))
+    # A rating of 0 is one that is not given.
+    function at(from, name, other)
+        value = from === nothing ? nothing : get(from["params"], name, nothing)
+        return value isa Real && value > 0 ? Float64(value) : other
+    end
+    mbase, held_vn = _or(_num(unit["mbase_mva"]), b.base), PSY.get_base_voltage(bus)
+    bus_vn = held_vn === nothing || held_vn <= 0.0 ? 1.0 : Float64(held_vn)
+    # Without a voltage of the bus to set them against, rated voltages change nothing.
+    volts(from, other) = bus_vn == held_vn ? at(from, "Vn", other) : 1.0
+    sn, vn = at(rated, "Sn", mbase), volts(rated, bus_vn)
+    bases = _Bases((sn, vn), (at(record, "Tn", sn), vn), (at(record, "Sn", sn), volts(record, vn)),
+        (b.base, bus_vn), mbase, bus_vn)
     off = Set{String}()
     if haskey(map, "off")
         names, values = map["off"]["params"], map["off"]["values"]
         all(_same(_num(get(given, n, params[n]["default"])), Float64(v)) for (n, v) in zip(names, values)) &&
             union!(off, names)
     end
-    base = (sn, vn, _or(_num(unit["mbase_mva"]), b.base), PSY.get_base_voltage(bus))
-    return _Device(record, kind, map, params, _Rest(), Set{String}(), base, off)
+    return _Device(record, kind, map, params, _Rest(), Set{String}(), bases, off)
 end
 
 # A param as a number on the base of the unit, and what a reader of the System finds for it.
@@ -841,7 +881,7 @@ function _param!(b::_Build, d::_Device, unit, spec)
             "$(name) of $(d.kind) is not given and is taken at its usual value, $(value)")
     end
     value isa Real || throw(_LeftOut("$(name) of $(d.kind) is $(repr(value)), which is not a number"))
-    number = Float64(value) * _factor(get(entry, "per_unit_of", nothing), d.base...)
+    number = Float64(value) * _factor(get(entry, "per_unit_of", nothing), d.base)
     name in d.off && (number = 0.0)
     least = spec isa AbstractString ? nothing : get(spec, "least", nothing)
     least !== nothing && number < least && (number = Float64(least))
@@ -976,7 +1016,7 @@ function _finish!(b::_Build, d::_Device, available)
         end
         # The base of a machine is the unit's, and the frequency the system's.
         if name == "Sn"
-            _same(_num(value), d.base[3]) || _hold!(d.rest, name, value, d.base[3])
+            _same(_num(value), d.base.mbase) || _hold!(d.rest, name, value, d.base.mbase)
             continue
         end
         d.rest.left[name] = value
@@ -994,10 +1034,15 @@ function _finish!(b::_Build, d::_Device, available)
         value = haskey(d.rest.held, twin) ? d.rest.held[twin][2] : get(record["params"], twin, nothing)
         value === nothing || _hold!(d.rest, name, nothing, value)
     end
-    haskey(d.params, "Sn") && !haskey(record["params"], "Sn") && _hold!(d.rest, "Sn", nothing, d.base[3])
+    haskey(d.params, "Sn") && !haskey(record["params"], "Sn") && _hold!(d.rest, "Sn", nothing, d.base.mbase)
     refs = Record(n => v for (n, v) in record["refs"] if !(n in d.used))
     held = _ext(d.rest; key = record["key"], kind = record["kind"], refs = refs, name = record["name"],
         in_service = record["in_service"] == available ? nothing : record["in_service"])
+    # What each value was multiplied by, for a reader that finds another one in the System.
+    factors = Record(name => _factor(d.params[name]["per_unit_of"], d.base) for name in d.used
+                     if get(get(d.params, name, Record()), "per_unit_of", nothing) !== nothing)
+    filter!(pair -> pair[2] != 1.0, factors)
+    isempty(factors) || (held["tensa"]["bases"] = Record("mbase_mva" => d.base.mbase, "factors" => factors))
     return held["tensa"]
 end
 
@@ -1069,13 +1114,15 @@ function _add_unit_dynamics!(b::_Build, unit, static, devices, numbers, branches
     end
     filter!(d -> !haskey(b.left_out, d["key"]), kept)
     isempty(kept) && return nothing
+    converters = [d for d in kept if _group(b, d["kind"]) == "RenGen"]
+    rated = machine !== nothing ? machine : isempty(converters) ? nothing : converters[1]
 
     parts = Dict{String, Tuple{Any, Dict{Symbol, Any}}}()
     made = _Device[]
     filled = Dict{String, String}()
     for device in kept
         try
-            d = _device(b, device, unit, machine, bus)
+            d = _device(b, device, unit, rated, bus)
             for part in keys(d.map)
                 part in ("off", "same") && continue
                 again = get(filled, part, nothing)
@@ -1203,7 +1250,7 @@ function _keep_document!(b::_Build, document, left_out)
 end
 
 """
-    build_case(json; scratch, unsimulated = "leave_out") -> (Session, String)
+    build_case(json, holding; scratch, unsimulated = "leave_out") -> (Session, String)
 
 Make a `PowerSystems.System` of a case document and answer it as a session of TensaSienna.jl,
 with a JSON text that says how it went: `names` (the key of every element with the bucket, the
@@ -1211,11 +1258,22 @@ model and the idx the worker knows it by), `notes` (what was changed or has no p
 sentence for each kind), `left_out` (the key of every element that is not in the System, and
 why) and `unsupported` (the dynamic models Sienna cannot simulate, as `load_case` lists them).
 
+`holding` says which units hold the voltage of their bus, as JSON: `volts`, the voltage of each by
+key, and `notes`, what a person is told of it (`engines/language/holding.py`, the rule of every
+engine). A unit on a held bus that is not among them gives the reactive power it is set to.
+
 `unsimulated` is `"leave_out"` for a session, where a model PowerSimulationsDynamics has no
 equations for would stop every study, and `"keep"` for a file, which PowerSystems can hold it in.
 """
-function build_case(json::AbstractString; scratch::AbstractString = mktempdir(), unsimulated = "leave_out")
+function build_case(
+    json::AbstractString,
+    holding::AbstractString;
+    scratch::AbstractString = mktempdir(),
+    unsimulated = "leave_out",
+)
     document = JSON3.read(json, Record)
+    held = JSON3.read(holding, Record)
+    volts = Dict{String, Float64}(held["volts"])
     catalogue = JSON3.read(read(CATALOGUE, String), Record)["kinds"]
     base = _num(document["base_mva"])
     base !== nothing && base > 0.0 || throw(ArgumentError(
@@ -1231,13 +1289,13 @@ function build_case(json::AbstractString; scratch::AbstractString = mktempdir(),
         PSY.set_name!(sys, String(document["name"]))
         b = _Build(sys, base, catalogue, said, Dict{String, String}(), Record[],
             Dict{Symbol, Set{String}}(), Record[], Record[], _own_fields(document))
-        buses = _add_buses!(b, document)
+        buses = _add_buses!(b, document, volts)
         arcs = Dict{Tuple{Int, Int}, PSY.Arc}()
         _add_lines!(b, document, buses, arcs)
         _add_transformers!(b, document, buses, arcs)
         loads = _add_loads!(b, document, buses)
         _add_shunts!(b, document, buses)
-        statics = _add_generators!(b, document, buses)
+        statics = _add_generators!(b, document, buses, volts, unsimulated)
         _add_dynamics!(b, document, statics, Symbol(unsimulated))
         _add_series!(b, document, loads)
         _say_components!(b, document)
@@ -1257,7 +1315,7 @@ function build_case(json::AbstractString; scratch::AbstractString = mktempdir(),
     for (level, text) in logger.records
         _say!(said, "PowerSystems", TS._scrub(text, (joinpath(scratch, "x"),)))
     end
-    notes = _in_words(said)
+    notes = String[held["notes"]; _in_words(said)]
     for text in notes
         TS._note!(session.notes, text; level = "info")
     end
@@ -1270,13 +1328,18 @@ function build_case(json::AbstractString; scratch::AbstractString = mktempdir(),
 end
 
 """
-    export_case(json, path; scratch) -> String
+    export_case(json, holding, path; scratch) -> String
 
 Write a case document as a file of PowerSystems (`to_json`), with its time series beside it.
 Everything PowerSystems has a type for goes in, whether a simulation has equations for it or not.
 """
-function export_case(json::AbstractString, path::AbstractString; scratch::AbstractString = mktempdir())
-    session, answer = build_case(json; scratch = scratch, unsimulated = "keep")
+function export_case(
+    json::AbstractString,
+    holding::AbstractString,
+    path::AbstractString;
+    scratch::AbstractString = mktempdir(),
+)
+    session, answer = build_case(json, holding; scratch = scratch, unsimulated = "keep")
     Logging.with_logger(TS._NoteLogger()) do
         PSY.to_json(session.sys, path; force = true)
     end

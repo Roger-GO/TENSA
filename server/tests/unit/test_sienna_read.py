@@ -318,6 +318,28 @@ def test_the_parts_of_a_machine_are_models_with_named_parameters() -> None:
     assert (params["S10"], params["S12"], params["Td10"], params["ra"]) == (0.05, 0.3, 7.0, 0.003)
 
 
+@pytest.mark.parametrize(("rating", "reactance", "inertia", "base"), [
+    (40.0, 0.4, 8.0, 80.0),  # Xd_p is 0.2 now, where 0.15 stood, and the machine is rated 80 MVA
+    (50.0, 0.2, 16.0, 50.0),  # another rating of the unit is that of every value
+])  # fmt: skip
+def test_a_value_changed_in_sienna_is_on_the_base_the_machine_has(
+    rating: float, reactance: float, inertia: float, base: float
+) -> None:
+    system = System()
+    bus = system.bus(1, "REF", 132.0)
+    unit = _thermal(system, "generator-1-1", bus, rating)
+    _machine(system, "generator-1-1", unit, machine={"type_name": "BaseMachine", "R": 0.0, "Xd_p": 0.2, "eq_p": 1.0},
+             shaft={"type_name": "SingleMass", "H": 8.0, "D": 0.0})  # fmt: skip
+    system.components[-1]["ext"] = {"tensa": {"devices": [{
+        "key": "gen:1-1/machine", "kind": "GENCLS",
+        "held": {"xd1": [0.3, 0.15], "M": [8.0, 16.0], "Sn": [80.0, 40.0]},
+        "bases": {"mbase_mva": 40.0, "factors": {"xd1": 0.5, "M": 2.0, "D": 2.0}},
+    }]}}  # fmt: skip
+    (machine,) = system.read().devices
+    params = machine.params
+    assert (params["xd1"], params["M"], params["Sn"]) == (reactance, inertia, base)
+
+
 def test_a_part_of_no_kind_is_kept_and_said() -> None:
     system = System()
     bus = system.bus(3, "REF", 230.0)

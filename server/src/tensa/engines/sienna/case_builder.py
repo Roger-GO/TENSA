@@ -9,14 +9,17 @@ only, so a write that fails leaves the file that was there.
 
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 from collections.abc import Iterable
+from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from tensa.core.errors import CaseSaveError
 from tensa.engines.case_doc import CaseDocument, LoadRecord, ShuntRecord
+from tensa.engines.language.holding import holding
 from tensa.engines.sienna.edit_log import AddElementOp, NeutralOp, SetFieldOp
 
 if TYPE_CHECKING:
@@ -31,7 +34,8 @@ def with_edits(document: CaseDocument, ops: Iterable[NeutralOp]) -> CaseDocument
 
     The fields of the edit log are the document's own (``p_mw``, ``in_service``), so an edit is
     a change of the document and the System is built from what comes out. An element that is
-    taken out takes its load profile along.
+    taken out takes its load profile along, and a unit that is given a voltage on a bus none is
+    held at holds it from then on.
     """
     ops = list(ops)
     if not ops:
@@ -45,6 +49,10 @@ def with_edits(document: CaseDocument, ops: Iterable[NeutralOp]) -> CaseDocument
                 record for name in _LISTS for record in getattr(edited, name) if record.key == op.key
             )
             setattr(record, op.field, op.value)
+            if op.field == "v_set_pu":
+                for bus in edited.buses:
+                    if bus.number == record.bus and bus.type == "pq":
+                        bus.type = "pv"
         else:
             edited.loads = [load for load in edited.loads if load.key != op.key]
             edited.shunts = [shunt for shunt in edited.shunts if shunt.key != op.key]
@@ -71,12 +79,17 @@ def build_session(
     ``unsimulated`` is what becomes of a dynamic model PowerSystems has a type for and the
     simulation no equations: ``"leave_out"`` for a session, ``"keep"`` for a file.
     """
-    return bridge.build_case(document_json(document), scratch, unsimulated)
+    return bridge.build_case(document_json(document), holding_json(document), scratch, unsimulated)
 
 
 def document_json(document: CaseDocument) -> str:
     """The document as the text Julia reads."""
     return document.model_dump_json(by_alias=True)
+
+
+def holding_json(document: CaseDocument) -> str:
+    """The voltage each unit that holds one holds, and what is said of it, as Julia reads it."""
+    return json.dumps(asdict(holding(document)))
 
 
 def operations_rows(document: CaseDocument) -> list[dict[str, Any]]:
@@ -123,7 +136,9 @@ def write_sienna_file(
         made.mkdir()
         scratch = Path(folder) / "series"
         scratch.mkdir()
-        answer = bridge.export_case(document_json(document), made / path.name, scratch)
+        answer = bridge.export_case(
+            document_json(document), holding_json(document), made / path.name, scratch
+        )
         parts = sorted(made.iterdir(), key=lambda part: part.name == path.name)
         if not any(part.name == path.name for part in parts):
             raise CaseSaveError(f"PowerSystems wrote no {path.name}")
@@ -137,6 +152,7 @@ def write_sienna_file(
 __all__ = [
     "build_session",
     "document_json",
+    "holding_json",
     "operations_rows",
     "with_edits",
     "write_sienna_file",
