@@ -1,8 +1,8 @@
 # ANDES_VERSIONS.md
 
-Phase A pins ANDES to `>=2.0,<3.0`. The substrate depends on **twenty-four API contracts** that ANDES does not formally declare as public API — they are documented here so that an ANDES upgrade can be reviewed against this matrix before it lands.
+Phase A pins ANDES to `>=2.0,<3.0`. The substrate depends on **twenty-five API contracts** that ANDES does not formally declare as public API — they are documented here so that an ANDES upgrade can be reviewed against this matrix before it lands.
 
-## The twenty-four API contracts
+## The twenty-five API contracts
 
 | # | Contract | Where the substrate uses it | Failure mode if it changes |
 |---|---|---|---|
@@ -30,6 +30,7 @@ Phase A pins ANDES to `>=2.0,<3.0`. The substrate depends on **twenty-four API c
 | 22 | **`System.setup()` converts the parameters its models mark, through `calc_pu_coeff`, and keeps what it was given in `vin`.** `NumParam.set_pu_coeff` multiplies `v` by the coefficient and leaves `vin`, `get_property` tells what a parameter is marked as, and `setup()` calls `calc_pu_coeff` after the references are linked and before the services are evaluated. | `engines/andes/bases.py` replaces `calc_pu_coeff` on the instance to convert the constants ANDES takes as they stand | A droop, a gain or a limit acts as another number on every system whose base is not the rating of the machine; `tests/integration/test_andes_bases_values.py` holds each one |
 | 23 | **A fault that clears restores the algebraic variables from the first voltage on, and a step is accepted on the size of its last correction alone.** `Fault.apply_fault` and `clear_fault` are the callbacks of its `TimerParam`s `tf` and `tc`, called at every event with the entries whose time it is; `clear_fault` writes `dae.y[Bus.n:]` and leaves the bus angles. `TDS.run` calls `self.itm_step()`, which leaves the solution in `dae.x`, `dae.y` and `dae.f` and answers whether it converged; a voltage of zero satisfies the equations of a bus with impedance loads, and is taken. | `core/fault_clearing.py` replaces the two callbacks and puts the angles back; `core/sound_steps.py` replaces `itm_step` on the instance and has a step that ends on such a voltage solved again | A run stops when a fault clears, or goes on with a dead bus and is reported as solved; `tests/integration/test_faults_that_clear.py` holds both, and says when ANDES no longer needs them |
 | 24 | **`REPCA1` finds the ends of its line with a method of its own, which fails for a bus known by a text when it watches no line.** The service `_no_line` calls `_fix_no_line` through `v_numeric`; where `line` is empty it writes the generator's bus into `bus1.v` and `bus2.v`, which are arrays of numbers by then, so `"5"` turns into 5.0 and a name raises `ValueError`. | `name_buses_without_a_line` in `engines/andes/models.py` makes the two arrays hold objects before ANDES's method runs | Every plant control without a line stops the power flow of a case whose buses are known by a text, as TENSA's are; `tests/unit/test_plant_control_without_a_line.py` fails. |
+| 25 | **`TDS.run` ends a run when the rotor angles of any two machines of the largest island are more than `TDS.config.ddelta_limit` apart, machines out of service among them.** After each solved step it calls `self.check_criteria()` and ends the run when that answers `False`, with `TDS.busted` set. `Bus.island_sets` holds the islands and is a new list after every event that changes them. | `core/in_step.py` replaces `check_criteria` on the instance with a check of the machines in service within each island, and keeps the sentence that says which two parted | A run ends some seconds after a generator trips though nothing is unstable, or an island that is not the largest loses step unseen; `tests/integration/test_machines_in_step.py` holds both |
 
 ## Verification matrix
 
@@ -43,5 +44,5 @@ Update this table as the CI matrix expands.
 
 1. Bump the version range in `pyproject.toml` deliberately (never automatic).
 2. Re-run the curl walkthrough (`pytest -m acceptance`) on a fresh venv with the new ANDES.
-3. For each row in "The twenty-four API contracts," verify the contract still holds. Add a row to the verification matrix.
+3. For each row in "The twenty-five API contracts," verify the contract still holds. Add a row to the verification matrix.
 4. If any contract changes, update the wrapper before bumping the production pin and add a regression test in `tests/integration/`.

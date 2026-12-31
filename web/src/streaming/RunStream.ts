@@ -504,6 +504,7 @@ export class RunStream {
             final_t?: number;
             callpert_count?: number;
             controllers?: unknown;
+            message?: unknown;
           },
         );
         return;
@@ -691,6 +692,7 @@ export class RunStream {
     final_t?: number;
     callpert_count?: number;
     controllers?: unknown;
+    message?: unknown;
   }): void {
     if (this.runId === null) return;
     const event: DoneEvent = {
@@ -702,7 +704,14 @@ export class RunStream {
         ? { controllers: msg.controllers as TdsControllerResult[] }
         : {}),
     };
-    useRunsStore.getState().markRunDone(this.runId, event.finalT, event.converged);
+    useRunsStore
+      .getState()
+      .markRunDone(
+        this.runId,
+        event.finalT,
+        event.converged,
+        typeof msg.message === 'string' && msg.message !== '' ? msg.message : undefined,
+      );
     this.opts.onDone?.(event);
     // The server closes the socket cleanly after ``done``; we mark phase
     // here so a subsequent close with code 1000 doesn't try to reconnect.

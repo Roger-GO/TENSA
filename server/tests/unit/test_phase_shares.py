@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from tensa.core.errors import ElementValidationError
-from tensa.engines.phase_shares import shares_of_phases
+from tensa.engines.phase_shares import most_unbalanced, shares_of_phases
 
 
 @pytest.mark.parametrize("third", [0.333, 0.3333, 1.0 / 3.0])
@@ -28,3 +28,10 @@ def test_shares_that_add_up_stay_as_they_are() -> None:
 def test_shares_that_are_none_are_refused(row: dict[str, Any]) -> None:
     with pytest.raises(ElementValidationError, match="load:1-1"):
         shares_of_phases("load:1-1", row)
+
+
+def test_no_bus_is_the_most_unbalanced_where_none_is() -> None:
+    """What the solver leaves is a different bus in each engine."""
+    assert most_unbalanced({"bus:1": 2e-9, "bus:2": 3e-9, "bus:3": None}) == (3e-9, None)
+    assert most_unbalanced({"bus:1": 0.4, "bus:2": 1.2, "bus:3": None}) == (1.2, "bus:2")
+    assert most_unbalanced({"bus:3": None}) == (None, None)

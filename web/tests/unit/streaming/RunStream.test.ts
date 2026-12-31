@@ -193,7 +193,7 @@ describe('RunStream — frames name no columns', () => {
   });
 
   /** Serve one run: ``stream_start`` naming ``columns``, then ``frames``, then done. */
-  function serveRun(columns: string[], frames: ArrayBuffer[]): void {
+  function serveRun(columns: string[], frames: ArrayBuffer[], message?: string): void {
     server.on('connection', (socket) => {
       socket.send(JSON.stringify({ type: 'ready' }));
       socket.on('message', (raw: unknown) => {
@@ -206,7 +206,7 @@ describe('RunStream — frames name no columns', () => {
           }),
         );
         for (const frame of frames) socket.send(frame);
-        socket.send(JSON.stringify({ type: 'done', converged: true, final_t: 0.2 }));
+        socket.send(JSON.stringify({ type: 'done', converged: true, final_t: 0.2, message }));
         socket.close({ code: 1000 });
       });
     });
@@ -227,6 +227,7 @@ describe('RunStream — frames name no columns', () => {
           Gen_1_omega: [1.001, 1.002],
         }),
       ],
+      'The machines fell out of step.',
     );
 
     const stream = new RunStream(
@@ -243,6 +244,8 @@ describe('RunStream — frames name no columns', () => {
     expect(Array.from(r.columns.Bus_1_v!.subarray(0, 3))).toEqual([1.0, 0.99, 0.98]);
     expect(Array.from(r.columns.Bus_1_a!.subarray(0, 3))).toEqual([0.0, -0.1, -0.2]);
     expect(Array.from(r.columns.Gen_1_omega!.subarray(0, 3))).toEqual([1.0, 1.001, 1.002]);
+    // What the engine says of the end of the run is kept with it.
+    expect(useRunsStore.getState().runs['r1']?.endMessage).toBe('The machines fell out of step.');
   });
 
   it('asks for ANDES variables by name and files their columns under those names', async () => {

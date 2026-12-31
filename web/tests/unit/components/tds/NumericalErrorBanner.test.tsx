@@ -89,6 +89,18 @@ describe('<NumericalErrorBanner />', () => {
     expect(banner).toHaveTextContent(/halted at t=1\.20s/);
   });
 
+  it('says why the run ended, where the engine knows', async () => {
+    seedRun({ state: 'streaming', tCurrent: 2.4, tf: 5 });
+    const why = 'The machines fell out of step: the run ended there.';
+    useRunsStore.getState().markRunDone('run-1', 2.4, false, why);
+    render(<NumericalErrorBanner />);
+    const banner = screen.getByTestId('numerical-error-banner');
+    expect(banner).toHaveTextContent(why);
+    await userEvent.click(screen.getByRole('button', { name: /details/i }));
+    expect(screen.getByTestId('numerical-error-details')).toHaveTextContent(why);
+    expect(banner).not.toHaveTextContent(/numerical instability/i);
+  });
+
   it('toggles the details slide-out on "View details" click', async () => {
     seedRun({ state: 'error', errorReason: 'newton diverged' });
     render(<NumericalErrorBanner />);

@@ -871,6 +871,32 @@ def test_a_series_with_the_instant_twice_is_compared_right_up_to_it() -> None:
     assert (told.max_diff, told.max_diff_t) == (pytest.approx(0.2), 1.0)
 
 
+def test_a_unit_is_compared_until_it_trips() -> None:
+    """One engine holds the speed of a machine off the network and another lets it run up."""
+    t = [0.0, 0.5, 0.9, 1.1, 1.5, 2.0]
+    acting = [{"kind": "gen_trip", "target": "gen:8-1", "t": 1.0}]
+
+    def doc(after: list[float]) -> ComparisonInput:
+        both = [
+            Series(quantity="rotor_speed", of=key, unit="pu", t=t, y=[1.0, 1.0, 1.0, *after])
+            for key in ("gen:8-1", "gen:8-10")
+        ]
+        return ComparisonInput.from_document(ResultsDocument(
+            tensa_results=1,
+            engine=EngineBlock(name="andes", versions={"andes": "2.0.0"}),
+            study={"routine": "tds", "disturbances": acting},
+            status="completed",
+            series=both,
+            tables=ResultsTables(),
+        ))
+
+    result = compare_documents(doc([1.0, 1.0, 1.0]), doc([1.02, 1.1, 1.2]), tolerances={})
+    found = {row.key: row.max_diff for row in result.series}
+    assert found["gen:8-1"] == pytest.approx(0.0, abs=1e-12)
+    assert found["gen:8-10"] == pytest.approx(0.2)
+    assert result.tripped == {"gen:8-1": 1.0}
+
+
 def test_the_events_are_those_of_the_study() -> None:
     fine, coarse = _fault(0.01, 1e-4), _fault(0.01, 0.01)
 

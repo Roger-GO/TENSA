@@ -235,6 +235,7 @@ async def compare_results(body: CompareRequest) -> CompareResponse:
         errors=result.errors,
         events=result.events,
         covered=None if result.covered is None else CoveredOut(**vars(result.covered)),
+        tripped=result.tripped,
         opf=opf,
         short_circuit=short_circuit,
         matrix=matrix,

@@ -245,6 +245,15 @@ describe('analysis differences', () => {
       'pandapower follows ANDES to within 2.4 % RMS of how far a quantity moves. The furthest apart is the bus voltage of bus:4, which moves over 0.7 pu and is 0.0171 pu RMS apart, 0.663 pu at most, at 1.0001 s. 2 of 3 series go past the tolerance at some instant.',
       'The step in which something is switched is left out: the engines record the jump a step apart.',
     ]);
+    // A unit that trips is said once, whatever number of engines is compared.
+    const tripped = { ...answer, tripped: { 'gen:2-1': 1.05 } };
+    const sentences = differenceSentences(
+      [tripped, { ...tripped, engine: 'pandapower' }],
+      'andes',
+    ).filter((sentence) => sentence.includes('gen:2-1'));
+    expect(sentences).toEqual([
+      'gen:2-1 trips at 1.05 s, and what it does is compared until then: off the network, each engine gives something else for it.',
+    ]);
     // Nothing to explain where the series agree.
     const same = comparison({
       series: [series('bus:1', 0.001, 0.0001, true)] as unknown as DocumentComparison['series'],
