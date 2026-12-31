@@ -153,8 +153,12 @@ end
 # The rows of a run's answer as a matrix of Float64, one row per time.
 rows_of(ans) = [Float64.(r) for r in ans[:rows]]
 
+# PowerNetworkMatrices holds the admittance matrix PSID takes in single precision, so the point a
+# run rests at is this far from the power flow it starts from, however tightly that was solved.
+const OF_SINGLE_PRECISION = 3e-6
+
 # Every row of a flat run sits at the power flow's operating point.
-function check_flat(ans, pf; tol = 1e-6)
+function check_flat(ans, pf; tol = OF_SINGLE_PRECISION)
     cols = ans[:columns]
     worst_w = 0.0
     worst_v = 0.0
@@ -339,10 +343,10 @@ end
             @test ans[:initialized] == true
             @test ans[:n_states] == 2 * length(pf[:buses]) + 32
             @test length(ans[:states]) == 32
-            @test all(st -> abs(Float64(st[:value]) - 1.0) <= 1e-9, [st for st in ans[:states] if String(st[:state]) == "ω"])
+            @test all(st -> abs(Float64(st[:value]) - 1.0) <= 1e-7, [st for st in ans[:states] if String(st[:state]) == "ω"])
             for b in ans[:buses]
                 want = only(x for x in pf[:buses] if Int(x[:number]) == Int(b[:bus]))
-                @test abs(Float64(b[:v_pu]) - Float64(want[:v_pu])) <= 1e-6
+                @test abs(Float64(b[:v_pu]) - Float64(want[:v_pu])) <= OF_SINGLE_PRECISION
             end
             early = JSON3.read(TSD.tds_init_json(load_fixture_case(KUNDUR)))
             @test early[:ok] == false
@@ -1014,6 +1018,15 @@ end
             g = PSY.get_component(PSY.StaticInjection, s.sys, "generator-4-1")
             PSY.remove_component!(s.sys, PSY.get_dynamic_injector(g))
             @test JSON3.read(TS.pflow_json(s))[:converged] == true
+            # Its models were left out on request, and it runs as a source of constant power.
+            left_out = copy(s.unsupported)
+            @test any(row -> string(row["bus"]) == "4", left_out)
+            @test JSON3.read(TSD.dyn_plan_json(s))[:ready] == true
+            ans = JSON3.read(TSD.eig_json(s))
+            @test ans[:ok] == true
+            @test any(note -> occursin("bus 4, id 1 runs as a source of constant power", String(note)), ans[:changed])
+            # Nothing was left out: the case has no model for it.
+            empty!(s.unsupported)
             plan = JSON3.read(TSD.dyn_plan_json(s))
             @test plan[:ready] == false
             @test occursin("bus 4 id 1", String(plan[:reason]))
