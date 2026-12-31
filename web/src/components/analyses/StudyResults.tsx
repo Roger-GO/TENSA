@@ -33,11 +33,14 @@ function StudyTableView({
   table,
   rows,
   elements,
+  solved,
   testId,
 }: {
   table: StudyTable;
   rows: readonly Row[];
   elements: ReadonlyMap<string, KeyedElement>;
+  /** Whether the analysis came to an end, so that an empty table is an answer. */
+  solved: boolean;
   testId: string;
 }) {
   const [picked, setPicked] = useKept<string | null>(`${testId}:row`, null);
@@ -94,28 +97,34 @@ function StudyTableView({
           {rows.length} {rows.length === 1 ? 'row' : 'rows'}
         </span>
       </h4>
-      <DataGrid
-        columns={columns}
-        rows={indexed}
-        rowIdAccessor={(row) => row.id}
-        emptyState="This table has no rows."
-        testId={testId}
-        ariaLabel={table.label}
-        filterable
-        copyable
-        exportPanel={testId}
-        className={ONE_OF_TABLES}
-        {...(namesElements
-          ? {
-              selectedRowId: picked,
-              onRowClick: (id: string) => {
-                setPicked(id);
-                const first = elementsOf(rows[Number(id)] ?? {})[0];
-                if (first !== undefined) selectKeyedElement(first);
-              },
-            }
-          : {})}
-      />
+      {rows.length === 0 && solved && table.empty != null ? (
+        <p className="text-foreground text-xs" data-testid={`${testId}-nothing`}>
+          Nothing was found. {table.empty}
+        </p>
+      ) : (
+        <DataGrid
+          columns={columns}
+          rows={indexed}
+          rowIdAccessor={(row) => row.id}
+          emptyState="This table has no rows."
+          testId={testId}
+          ariaLabel={table.label}
+          filterable
+          copyable
+          exportPanel={testId}
+          className={ONE_OF_TABLES}
+          {...(namesElements
+            ? {
+                selectedRowId: picked,
+                onRowClick: (id: string) => {
+                  setPicked(id);
+                  const first = elementsOf(rows[Number(id)] ?? {})[0];
+                  if (first !== undefined) selectKeyedElement(first);
+                },
+              }
+            : {})}
+        />
+      )}
       {pickedElements.length > 1 ? (
         <p className="text-muted-foreground flex flex-wrap gap-2 text-xs">
           <span>Elements of the picked row:</span>
@@ -210,6 +219,7 @@ export function StudyResults({
           table={table}
           rows={answer.tables[table.name] ?? []}
           elements={elements}
+          solved={answer.converged}
           testId={`study-${prefix}-table-${table.name}`}
         />
       ))}

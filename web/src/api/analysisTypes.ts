@@ -36,6 +36,8 @@ export interface StudyTable {
   label: string;
   by: string[];
   columns: StudyColumn[];
+  /** What it means that the table has no rows, for one that lists what was found. */
+  empty?: string | null;
 }
 
 /** Curves over one axis, a line for each key or name. */

@@ -427,6 +427,27 @@ describe('what only some wait for', () => {
   });
 });
 
+describe('a long account of what is in the way', () => {
+  it('is one sentence, with what it lists behind More', async () => {
+    const own = ['Kpg = 0.5 (it takes 0)', 'VCFlag = 1 (it takes 0)', 'line = 4 (it takes none)'];
+    const listed = own.map((item) => `REPCA1 ${item}`);
+    const detail = `Harbour wind (gen:5-1) has values VeraGrid does not take: ${listed.join(', ')}, REPCA1 Fflag = 1 by default (it takes 0)`;
+    current = opf([{ ...COSTS, detail, places: [] }]);
+    openPanel();
+    const said = await screen.findByTestId(`analysis-need-${COSTS.id}`);
+    await waitFor(() =>
+      expect(said.querySelector('p')).toHaveTextContent(
+        /: Harbour wind \(gen:5-1\) has values VeraGrid does not take\.$/,
+      ),
+    );
+    const items = within(said).getAllByRole('listitem', { hidden: true });
+    expect(items.map((item) => item.textContent)).toEqual([
+      ...listed,
+      'REPCA1 Fflag = 1 by default (it takes 0)',
+    ]);
+  });
+});
+
 describe('the session', () => {
   it('that takes no values says why, with the sentences and no fields', async () => {
     canFill = { can_fill: false, can_fill_reason: 'This session is held by Sienna.' };

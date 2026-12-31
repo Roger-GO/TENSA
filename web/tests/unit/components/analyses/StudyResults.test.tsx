@@ -282,6 +282,27 @@ describe('several engines', () => {
     );
   });
 
+  it('says that nothing was found where a list of findings is empty', () => {
+    const empty = 'No check of the data found anything that is likely to be wrong.';
+    const found = {
+      name: 'findings',
+      label: 'Findings',
+      by: ['key'],
+      columns: [column('key', 'Key', 'key')],
+    };
+    const analysis = { ...CONTINGENCY, summary: [], tables: [{ ...found, empty }] };
+    const none = answerOf('contingency', { tables: { findings: [] } });
+    show(analysis, [outcome('sienna', none)]);
+    const id = 'study-contingency-sienna-table-findings';
+    expect(screen.getByTestId(`${id}-nothing`)).toHaveTextContent(`Nothing was found. ${empty}`);
+    expect(screen.queryByTestId(id)).toBeNull();
+    cleanup();
+
+    // An analysis that came to no end looked at nothing.
+    show(analysis, [outcome('sienna', { ...none, converged: false })]);
+    expect(screen.queryByTestId(`${id}-nothing`)).toBeNull();
+  });
+
   it('says where the second differs, above the answers of both', async () => {
     show(
       CONTINGENCY,

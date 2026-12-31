@@ -66,7 +66,8 @@ class Table:
     """A table of an answer. ``by`` names the columns that tell its rows apart.
 
     An ``optional`` table is one that only some engines, or some methods, have rows for: an
-    answer that leaves it out has it empty.
+    answer that leaves it out has it empty. ``empty`` is what it means that a table which lists
+    what was found has no rows, which the page says in its place.
     """
 
     name: str
@@ -74,6 +75,7 @@ class Table:
     by: tuple[str, ...]
     columns: tuple[Column, ...]
     optional: bool = False
+    empty: str | None = None
 
 
 @dataclass(frozen=True)
@@ -424,7 +426,8 @@ ROUTINES: tuple[Routine, ...] = (
             Table("violations", "Violations", ("outage", "key", "quantity"), (
                 Column("outage", "Taken out", "key"), _key(),
                 Column("quantity", "Quantity (loading, v_min, v_max)", "text"),
-                Column("value", "Value"), Column("limit", "Limit"))),
+                Column("value", "Value"), Column("limit", "Limit")),
+                empty="None of the outages that were solved takes a branch past its loading limit or a bus out of its voltage limits."),
         ),
     ),
     Routine(
@@ -600,7 +603,8 @@ ROUTINES: tuple[Routine, ...] = (
         summary=(Column("stages", "Stages", unit="1"), Column("load_lost_mw", "Load lost", unit="MW", alarm=True),
                  Column("islands", "Islands at the end", unit="1")),
         tables=(Table("trips", "What tripped", ("key",), (
-            _key("Branch"), Column("stage", "Stage", unit="1"), Column("loading_pct", "Loading before", unit="%"))),),
+            _key("Branch"), Column("stage", "Stage", unit="1"), Column("loading_pct", "Loading before", unit="%")),
+            empty="The outage takes no branch to the loading it trips at."),),
     ),
     Routine(
         "nodal_capacity", "Hosting capacity", "Planning", ("veragrid",), ("network", "ratings"),
@@ -749,14 +753,16 @@ ROUTINES: tuple[Routine, ...] = (
                 _key("Bus"), Column("island", "Island", unit="1"), Column("supplied", "Has a reference", "flag"),
                 Column("branches", "Branches", unit="1"), Column("distance", "Branches to the reference", unit="1"))),
             Table("bridges", "Branches that split the network", ("key",), (
-                _key("Branch"), Column("buses_cut_off", "Buses cut off", unit="1"))),
+                _key("Branch"), Column("buses_cut_off", "Buses cut off", unit="1")),
+                empty="There is no branch whose outage alone would split the network."),
         ),
     ),
     Routine(
         "diagnostic", "Case diagnosis", "Data", ("pandapower",), (),
         "What in the data is likely to be wrong or to keep the power flow from solving.",
         tables=(Table("findings", "Findings", ("check", "key"), (
-            Column("check", "Check", "text"), _key(), Column("detail", "What was found", "text"))),),
+            Column("check", "Check", "text"), _key(), Column("detail", "What was found", "text")),
+            empty="No check of the data found anything that is likely to be wrong."),),
     ),
     Routine(
         "equivalent", "Network equivalent", "Data", ("pandapower", "veragrid"), ("network",),
@@ -1054,13 +1060,15 @@ ROUTINES: tuple[Routine, ...] = (
         tables=(
             Table("overloads", "Overloads", ("key", "outage"), (
                 _key("Branch"), Column("outage", "With this out", "key"),
-                Column("loading_pct", "Loading", unit="%"))),
+                Column("loading_pct", "Loading", unit="%")),
+                empty="No branch is over its rating, with all in service or with one branch out."),
             Table("candidates", "Candidates", ("name",), (
                 Column("name", "Name", "text"), Column("kind", "What", "text"),
                 Column("bus", "At bus", "key"), Column("to_bus", "To bus", "key"),
                 Column("size", "Size (MW or MVA)"), Column("cost_usd", "Cost", unit="$"),
                 Column("relieves", "Relieves", "key"),
-                Column("overloads_left", "Overloads left", unit="1"))),
+                Column("overloads_left", "Overloads left", unit="1")),
+                empty="There is no new line, unit or battery that would relieve an overload."),
         ),
     ),
     Routine(

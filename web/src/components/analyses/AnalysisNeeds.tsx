@@ -356,6 +356,35 @@ function inTables(needs: readonly AnalysisMissing[]): AnalysisMissing[][] {
   return every.length === 0 ? one : [every, ...one];
 }
 
+/** The longest account of a need that is shown whole. */
+const SHOWN_WHOLE = 160;
+
+/**
+ * A long account of what is in the way ("Wind has values VeraGrid does not take: REPCA1 Ki = 2
+ * (it takes 0), ..."; several with a semicolon between them) as what it says, and what it lists.
+ */
+function inShort(detail: string): { text: string; rest: string[] } {
+  if (detail.length <= SHOWN_WHOLE) return { text: detail, rest: [] };
+  const parts = detail.split('; ').map((part) => {
+    const at = part.search(/: /);
+    return at < 0
+      ? { said: part, listed: '' }
+      : { said: part.slice(0, at), listed: part.slice(at + 2) };
+  });
+  if (parts.every((part) => part.listed === '')) return { text: detail, rest: [] };
+  const [first, ...others] = parts;
+  const more = others.length === 0 ? '' : `, and ${others.length} more`;
+  return {
+    text: `${first!.said}${more}.`,
+    rest: parts.flatMap(({ said, listed }) => {
+      const items = listed === '' ? [] : listed.replace(/\.$/, '').split(/(?<=\)), /);
+      return others.length === 0
+        ? items
+        : [items.length === 0 ? said : `${said}: ${items.join(', ')}`];
+    }),
+  };
+}
+
 /** What a few needs say, over the tables of the values that meet them. */
 function NeedForm({
   needs,
@@ -376,8 +405,20 @@ function NeedForm({
         >
           <p className="text-muted-foreground">
             <span className="text-foreground">{needLabel(need.need)}: </span>
-            {need.detail}
+            {inShort(need.detail).text}
           </p>
+          {inShort(need.detail).rest.length > 0 ? (
+            <details className="text-muted-foreground text-[11px]">
+              <summary className="text-primary cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none">
+                More
+              </summary>
+              <ul className="ml-4 list-disc">
+                {inShort(need.detail).rest.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
           {[...new Set(need.places.map((place) => place.why))].filter(Boolean).map((why) => (
             <p key={why} className="text-muted-foreground text-[11px]">
               {why}

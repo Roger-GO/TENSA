@@ -28,6 +28,12 @@ describe('sentence', () => {
     );
   });
 
+  it('calls numbers that agree in nine digits the same', () => {
+    expect(sentence(study([-8e-8, 100], [0, 1]), 'VeraGrid', 'ANDES')).toBe(
+      'VeraGrid gives the same values as ANDES.',
+    );
+  });
+
   it('begins with the steps both answered when that is not all of them', () => {
     const covered = {
       unit: 'h',

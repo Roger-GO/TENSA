@@ -506,6 +506,48 @@ describe('the options', () => {
     expect(await screen.findByText('Split evenly.')).toBeInTheDocument();
     await user.click(runButton());
     expect(sent().options).toEqual({ load_shares: [row] });
+    // It is there now, so there is nothing to add, until it is taken out again.
+    const fromCase = screen.getByRole('group', { name: /^Rows from the case/ });
+    expect(within(fromCase).queryByRole('button', { name: /^Add/ })).toBeNull();
+    // A row says the name of its element, and the key after it.
+    expect(screen.getByRole('group', { name: /^Row 1 of/ })).toHaveTextContent(
+      /^1\. .+ \(load:3-1\)/,
+    );
+    expect(screen.getByText('All of these are in the table.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Remove row 1/ }));
+    expect(screen.getByRole('button', { name: 'Add all 1' })).toBeInTheDocument();
+  });
+
+  it('adds no row from the case a second time where a row goes by a name', async () => {
+    const named = {
+      ...THREE_PHASE.options[0]!,
+      from_case: 'A light and a heavy conductor.',
+      rows_of: [],
+      columns: [
+        {
+          ...THREE_PHASE.options[0]!.columns[1]!,
+          name: 'name',
+          label: 'Name',
+          kind: 'text' as const,
+        },
+      ],
+    };
+    serve([{ ...THREE_PHASE, options: [named] }]);
+    let made = [{ name: 'light' }];
+    post.mockImplementation(async () => ({ rows: made, notes: [] }) as never);
+    const user = userEvent.setup();
+    renderPanel();
+    await pick('pflow_3ph');
+    const fromCase = await screen.findByRole('group', { name: /^Rows from the case/ });
+    await user.click(within(fromCase).getByRole('button', { name: 'Add these rows' }));
+    expect(await screen.findByText('All of these are in the table.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Remove row 1/ }));
+    await user.click(screen.getByRole('button', { name: 'Add a row' }));
+    await user.type(screen.getByRole('textbox', { name: /^Name/ }), 'heavy');
+    made = [{ name: 'light' }, { name: 'heavy' }];
+    await user.click(within(fromCase).getByRole('button', { name: 'Add these rows' }));
+    expect(await screen.findByRole('group', { name: /^Row 2 of/ })).toHaveTextContent('light');
+    expect(screen.queryByRole('group', { name: /^Row 3 of/ })).toBeNull();
   });
 
   it('asks for a field that a choice needs only while that choice is made', async () => {

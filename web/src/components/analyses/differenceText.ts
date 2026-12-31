@@ -8,11 +8,14 @@ type Quantity = StudyComparison['quantities'][number];
 const AGREES_WITHIN = 1e-3;
 /** A difference this small is the rounding of a value that is zero. */
 const ROUNDING = 1e-9;
+/** Up to this part of the largest value, two numbers are the same in nine digits. */
+const THE_SAME = 1e-9;
 
-/** The largest difference as a part of the largest value of the quantity. */
+/** The largest difference as a part of the largest value of the quantity, 0 where they are the same. */
 export function relativeDifference(entry: Pick<Quantity, 'largest' | 'scale'>): number {
   const largest = Math.abs(entry.largest);
-  return largest <= ROUNDING ? 0 : largest / entry.scale;
+  const part = largest / entry.scale;
+  return largest <= ROUNDING || part <= THE_SAME ? 0 : part;
 }
 
 /** A part as percent, with two figures. */
