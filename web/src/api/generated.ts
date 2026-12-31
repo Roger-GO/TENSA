@@ -2680,9 +2680,11 @@ export interface components {
             } | null;
             /**
              * Notes
-             * @description Everything the exchange or run could not represent. Where the status of the document is not completed, the first says why the run ended.
+             * @description Everything the exchange or run could not represent. Where the status of the document is not completed, or out_of_step is given, the first says so in words.
              */
             notes: string[];
+            /** @description Where the rotors of two machines of one network were first half a turn apart in a time-domain run, by one rule for every engine. Null where they stayed in step. */
+            out_of_step?: components["schemas"]["OutOfStep"] | null;
         };
         /**
          * AnalysisRowsRequest
@@ -7791,6 +7793,27 @@ export interface components {
              * @description One row per element.
              */
             rows?: components["schemas"]["OptimizationRow"][];
+        };
+        /**
+         * OutOfStep
+         * @description The first instant at which two machines of one network were half a turn apart.
+         */
+        OutOfStep: {
+            /**
+             * T
+             * @description When, in seconds of the run.
+             */
+            t: number;
+            /**
+             * Ahead
+             * @description The key of the unit whose rotor was ahead.
+             */
+            ahead: string;
+            /**
+             * Behind
+             * @description The key of the unit whose rotor was behind.
+             */
+            behind: string;
         };
         /**
          * ParticipationFactorModel

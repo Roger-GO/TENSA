@@ -10,11 +10,14 @@ import andes
 import httpx
 import numpy as np
 import pytest
+from fastapi.testclient import TestClient
 
 from tensa.api.app import make_app
 from tensa.core.disturbance import FaultSpec, ToggleSpec
 from tensa.core.session import SessionManager
 from tensa.core.wrapper import Wrapper
+from tensa.engines.analyses import analysis
+from tensa.engines.registry import engine_unavailable_reason
 
 pytestmark = pytest.mark.integration
 
@@ -45,8 +48,12 @@ def test_a_tripped_machine_does_not_end_the_run(tmp_path: Path, unit: str) -> No
     assert _spread(wrapper) > 180.0
 
 
-def _two_islands(folder: Path, *, joined: bool) -> Wrapper:
-    """Two networks of one machine and one load each, and a line between them that is open."""
+def _two_islands(folder: Path, *, joined: bool, second: str = "Slack") -> Wrapper:
+    """Two networks of one machine and one load each, and a line between them that is open.
+
+    ``second`` is the kind of the static generator of the second: with the two joined, ``PV``
+    leaves one reference bus.
+    """
     wrapper = Wrapper(workspace=folder, session_id="step")
     wrapper.create_blank()
     for bus in (1, 2, 3, 4):
@@ -58,7 +65,9 @@ def _two_islands(folder: Path, *, joined: bool) -> Wrapper:
         wrapper.add_element("Line", {"idx": "tie", "bus1": 1, "bus2": 3, "r": 0.0, "x": 0.2,
                                      "b": 0.0, "Vn1": 110.0, "Vn2": 110.0})
     for bus, name in ((1, "A"), (3, "B")):
-        wrapper.add_element("Slack", {"idx": name, "bus": bus, "v0": 1.0, "Vn": 110.0, "Sn": 100.0})
+        kind, power = ("Slack", {}) if bus == 1 or second == "Slack" else (second, {"p0": 0.4})
+        given = {"idx": name, "bus": bus, "v0": 1.0, "Vn": 110.0, "Sn": 100.0, **power}
+        wrapper.add_element(kind, given)
         wrapper.add_element("GENCLS", {"idx": f"G{name}", "bus": bus, "gen": name, "Vn": 110.0,
                                        "Sn": 100.0, "M": 8.0, "xd1": 0.2, "D": 0.0})
     wrapper.add_element("PQ", {"idx": "L2", "bus": 2, "p0": 0.4, "q0": 0.1, "Vn": 110.0})
@@ -120,3 +129,47 @@ async def test_the_api_says_why_the_run_ended(tmp_path: Path) -> None:
         await manager.shutdown()
     assert body["converged"] is False and body["final_t"] < 8.0
     assert "fell out of step" in body["message"]
+
+
+def test_every_engine_says_when_and_which_machines_lost_step(tmp_path: Path) -> None:
+    """The same event in each: one ends its run there and the others go on to the end."""
+    engines = [one for one in analysis("tds").engines if engine_unavailable_reason(one) is None]
+    if len(engines) < 2:
+        pytest.skip("one engine with a time domain only")
+    built = _two_islands(tmp_path, joined=True, second="PV")
+    file = built.save_case("xlsx", str(tmp_path / "two.xlsx")).name
+    app = make_app(
+        workspace=tmp_path,
+        bind_host="127.0.0.1",
+        bind_port=8000,
+        extra_allowed_hosts=frozenset({"testserver"}),
+        extra_allowed_origins=frozenset({"http://testserver"}),
+    )
+    fault = {"kind": "bus_fault", "bus": "bus:1", "t_on": 1.0, "t_clear": 3.0, "r_pu": 0.0, "x_pu": 1e-4}
+    with TestClient(app) as client:
+        at = f"/api/sessions/{client.post('/api/sessions').json()['session_id']}"
+        opened = client.post(f"{at}/case", json={"primary_path": file})
+        assert opened.is_success, opened.text
+        body = {
+            "routine": "tds",
+            "engines": engines,
+            "options": {"t_end": 5.0},
+            "disturbances": [fault],
+        }
+        answer = client.post(f"{at}/analyses", json=body, timeout=900.0)
+        assert answer.is_success, answer.text
+        still = client.post(f"{at}/analyses", json=body | {"disturbances": []}, timeout=900.0).json()
+    outcomes = answer.json()["outcomes"]
+    assert [one["engine"] for one in outcomes] == engines
+    found = [one["out_of_step"] for one in outcomes]
+    assert all(found), [one["notes"] for one in outcomes]
+    assert {frozenset((one["ahead"], one["behind"])) for one in found} == {
+        frozenset(("gen:1-1", "gen:3-1"))
+    }
+    assert np.ptp([one["t"] for one in found]) < 0.05
+    for one in outcomes:
+        assert one["notes"][0].startswith("The machines fell out of step")
+        assert sum("fell out of step" in note for note in one["notes"]) == 1
+        ended = one["document"]["status"] != "completed"
+        assert ("The run ended there" in one["notes"][0]) is ended
+    assert [one["out_of_step"] for one in still["outcomes"]] == [None] * len(engines)
