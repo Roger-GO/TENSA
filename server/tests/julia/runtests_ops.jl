@@ -992,7 +992,7 @@ end
             e
         end
         @test err isa ErrorException
-        @test occursin("unit commitment did not", sprint(showerror, err))
+        @test occursin("unit commitment did not solve: nothing the units can give", sprint(showerror, err))
     end
 
     @testset "uc: a minimum up time keeps A off" begin

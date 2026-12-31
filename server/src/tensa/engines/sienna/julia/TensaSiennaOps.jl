@@ -45,15 +45,18 @@ function _network_model(name::AbstractString)
     throw(ArgumentError("network_model must be copper_plate, dc, ptdf or ac, got $(name)"))
 end
 
-# The optimizer of a network model: HiGHS for the linear models, Ipopt for
-# the AC model, which is nonlinear. Ipopt is run quiet; the tolerances are
-# its defaults, which the hand checks' 1e-4 MW and 1e-6 pu sit well inside.
-function _optimizer_for(network)
-    network == PSI.ACPPowerModel && return PSI.optimizer_with_attributes(
-        Ipopt.Optimizer,
-        "print_level" => 0,
-    )
-    return HiGHS.Optimizer
+# The optimizers of a network model, in the order they are tried: HiGHS for the linear models,
+# Ipopt for the AC model, which is nonlinear. Ipopt is run quiet; the tolerances are its
+# defaults, which the hand checks' 1e-4 MW and 1e-6 pu sit well inside. The method HiGHS has for
+# quadratic costs stops with an error on some problems that have a solution. The problem is
+# convex, so Ipopt finds the same least cost.
+function _optimizers_for(network)
+    network == PSI.ACPPowerModel &&
+        return [PSI.optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0)]
+    return [
+        HiGHS.Optimizer,
+        PSI.optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0, "tol" => 1e-10),
+    ]
 end
 
 # The constraint whose dual is the price of energy: the balance of each bus, or
@@ -671,6 +674,18 @@ function _first_error(dir::AbstractString, status)::String
     return string(status)
 end
 
+# Whether the solver of a model that was built found that nothing meets its limits.
+_has_no_solution(model) = PSI.JuMP.termination_status(PSI.get_jump_model(model)) in
+    (PSI.JuMP.INFEASIBLE, PSI.JuMP.LOCALLY_INFEASIBLE, PSI.JuMP.INFEASIBLE_OR_UNBOUNDED)
+
+# Why the solver of a model that was built gave no answer.
+function _why_unsolved(model, status)::String
+    _has_no_solution(model) ||
+        return "the solver ended with $(PSI.JuMP.termination_status(PSI.get_jump_model(model))) ($(status))"
+    return "nothing the units can give meets the load of every part of the network within the " *
+           "limits of the units, the branches and the voltages"
+end
+
 # An exception as a log file has it, `(MethodError(f, (1,), 0x9e44), Union{Ptr{Nothing}, ...}[...])`,
 # without the addresses that follow it, or its text where it is one.
 function _exception_alone(written::AbstractString)::String
@@ -832,26 +847,35 @@ function _dispatch_json(
         PSI.set_device_model!(template, PSY.StandardLoad, PSI.StaticPowerLoad)
         # Nor has it a phase shifter, which it would leave out of the network.
         PSI.set_device_model!(template, PSY.PhaseShiftingTransformer, PSI.StaticBranch)
-        model = PSI.DecisionModel(
-            template,
-            sys;
-            optimizer = _optimizer_for(network),
-            horizon = Hour(1),
-            name = "tensa_ed",
-            store_variable_names = true,
-            check_numerical_bounds = CHECK_NUMERICAL_BOUNDS,
-            check_components = CHECK_COMPONENTS,
-        )
-        # Spec section 12: simulation files only under the session's scratch.
-        built = PSI.build!(model; output_dir = dir)
-        built == PSI.ModelBuildStatus.BUILT || throw(
-            ErrorException("economic dispatch did not build: $(_first_error(dir, built))"),
-        )
-        solved = PSI.solve!(model)
-        solved == PSI.RunStatus.SUCCESSFULLY_FINALIZED || throw(
-            ErrorException("economic dispatch did not solve: $(solved)"),
-        )
-        PSI.OptimizationProblemResults(model)
+        optimizers = _optimizers_for(network)
+        for (n, optimizer) in enumerate(optimizers)
+            model = PSI.DecisionModel(
+                template,
+                sys;
+                optimizer = optimizer,
+                horizon = Hour(1),
+                name = "tensa_ed",
+                store_variable_names = true,
+                check_numerical_bounds = CHECK_NUMERICAL_BOUNDS,
+                check_components = CHECK_COMPONENTS,
+            )
+            # Spec section 12: simulation files only under the session's scratch.
+            out = n == 1 ? dir : mkpath(joinpath(dir, "again"))
+            built = PSI.build!(model; output_dir = out)
+            built == PSI.ModelBuildStatus.BUILT || throw(
+                ErrorException("economic dispatch did not build: $(_first_error(out, built))"),
+            )
+            solved = PSI.solve!(model)
+            if solved == PSI.RunStatus.SUCCESSFULLY_FINALIZED
+                n == 1 || push!(logger.records, (
+                    Logging.Info,
+                    "HiGHS stopped on the quadratic costs of this case with an error, so Ipopt solved it",
+                ))
+                return PSI.OptimizationProblemResults(model)
+            end
+            _has_no_solution(model) || n == length(optimizers) || (empty!(logger.records); continue)
+            throw(ErrorException("economic dispatch did not solve: $(_why_unsolved(model, solved))"))
+        end
     end
     notes = [
         Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (joinpath(s.scratch, "x"),))) for
@@ -1285,7 +1309,7 @@ function _uc_json(
         )
         solved = PSI.solve!(model)
         solved == PSI.RunStatus.SUCCESSFULLY_FINALIZED || throw(
-            ErrorException("unit commitment did not solve: $(solved)"),
+            ErrorException("unit commitment did not solve: $(_why_unsolved(model, solved))"),
         )
         PSI.OptimizationProblemResults(model)
     end
