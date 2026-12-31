@@ -118,6 +118,10 @@ Size: S is a day or less, M a few days, L a week or more.
 | E110 | While a study runs again, the results section goes on showing the last answer, a failed one too, with nothing that says a new one is on its way. | Results section | Say over it that the study is running, with the engine and the time so far. | S |
 | E111 | A unit that takes power as well as giving it, with a quadratic cost, was priced at one slope by VeraGrid in a commitment, and refused in the stochastic dispatch. | Unit commitment, stochastic dispatch | Done: straight pieces from zero to both ends of the range. | M |
 | E112 | A need offered to change the type of a bus, and the fill refused the value it had offered. | What an analysis needs | Done, with a test that sends what is suggested. | S |
+| E113 | A PSS/E or MATPOWER file is right and is read as another system by ANDES or VeraGrid on their own (lines on 100 MVA, machines at 60 Hz, units of fixed reactive power, loads that follow the voltage, ids with letters), and the export did not say so. | Export the case | Done: one sentence for each program, shown only where its own power flow would differ, with the format to take instead. | S |
+| E114 | A VeraGrid grid holds the dynamic models as equations, so TENSA finds no models in one it wrote itself. The export did not say so. | Export the case | Said now. Later: keep TENSA's own records in the file's comments, so that it comes back whole. | M |
+| E115 | The metadata file beside a Sienna system can be picked as a dynamic data file, and is then refused with a sentence about PSS/E. | Open a case | Say that the file goes with the system of the same name and is read with it, or leave it out of the list. | S |
+| E116 | A clean export closes the dialog and shows the file in the list; one with something to say stays open with Cancel and Export, which reads as if nothing had been written yet. | Export the case | Once the file is written, one button: Close. | S |
 
 ## Faster
 

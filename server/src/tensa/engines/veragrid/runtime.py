@@ -138,6 +138,13 @@ def _handle_run_tds(state: VeraGridState, args: dict[str, Any], abort_event: Any
     )
 
 
+#: What a file of a case with dynamic models holds of them.
+_AS_EQUATIONS = (
+    "The dynamic models are in the file as equations, which VeraGrid runs. Their names and "
+    "parameters are not, so a program that opens the file, TENSA included, cannot list or change them"
+)
+
+
 def _handle_export_case(state: VeraGridState, args: dict[str, Any]) -> Any:
     """Write the case as a ``.veragrid`` file, from a grid that holds more than a study's."""
     import VeraGridEngine as vg
@@ -152,6 +159,8 @@ def _handle_export_case(state: VeraGridState, args: dict[str, Any]) -> Any:
     path = requested if requested.suffix == ".veragrid" else requested.with_suffix(".veragrid")
     vg.save_file(grid, str(path))
     numbered = numbering_notes(given, numbered_for_files(given))
+    if given.dynamics:
+        notes.append(_AS_EQUATIONS)
     return {"path": str(path), "notes": [*notes, *numbered]}
 
 
