@@ -13,6 +13,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AnalyzePanel } from '@/components/analyze/AnalyzePanel';
+import { useEditJournalStore } from '@/store/editJournal';
 import { ANALYZE_SUB_MODES, DEFAULT_EIG_FILTER, useAnalyzeStore } from '@/store/analyze';
 import { DEFAULT_TDS_CONFIG, useUiStore } from '@/store/ui';
 import { usePflowStore } from '@/store/pflow';
@@ -553,6 +554,42 @@ describe('<AnalyzePanel />', () => {
         act(() => useAnalyzeStore.setState({ seMeasurementsCount: 12 }));
         act(() => useRunModeStore.getState().requestRun('se'));
         await waitFor(() => expect(posts('/se')).toHaveLength(1));
+      });
+
+      it('makes the measurements first when SE is run again for a result that is old', async () => {
+        const never = fetchSpy.getMockImplementation()!;
+        fetchSpy.mockImplementation((input, init) =>
+          String(input).endsWith('/se/measurements/generate')
+            ? Promise.resolve(json({ count: 42, per_kind: {} }))
+            : never(input, init),
+        );
+        useAnalyzeStore.getState().setSubMode('se');
+        render(withQueryClient(<AnalyzePanel />));
+        act(() => useRunModeStore.getState().requestRun('se', true));
+        await waitFor(() => expect(posts('/se')).toHaveLength(1));
+        expect(posts('/se/measurements/generate')).toHaveLength(1);
+        // With the measurements there it runs at once.
+        expect(useAnalyzeStore.getState().seMeasurementsCount).toBe(42);
+      });
+
+      it('says beside the measurements that a change drops them, and after one that it did', () => {
+        useAnalyzeStore.getState().setSubMode('se');
+        useAnalyzeStore.getState().setSeMeasurementsCount(41);
+        render(withQueryClient(<AnalyzePanel />));
+        const note = () => screen.getByTestId('se-measurements-note');
+        expect(note()).toHaveTextContent('A change of the case drops the 41 measurements');
+        act(() =>
+          useEditJournalStore
+            .getState()
+            .record({ op: 'edit', model: 'PQ', idx: 'PQ_1', params: { p0: 1 } }),
+        );
+        expect(screen.queryByTestId('se-measurements-count')).toBeNull();
+        expect(note()).toHaveTextContent('were dropped with it. Generate them again');
+        // Another change has nothing more to drop, and a new set ends the note.
+        act(() => useEditJournalStore.getState().record({ op: 'undo' }));
+        expect(note()).toHaveTextContent('before your last change');
+        act(() => useAnalyzeStore.getState().setSeMeasurementsCount(41));
+        expect(note()).toHaveTextContent('A change of the case drops the 41 measurements');
       });
     });
 

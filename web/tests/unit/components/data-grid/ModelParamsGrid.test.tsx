@@ -205,8 +205,8 @@ describe('<MachinesGrid />', () => {
     expect(cell('machines', 'GENROU-G1', 'H')).toHaveTextContent('6.5');
     expect(cell('machines', 'GENROU-G1', 'xd1')).toHaveTextContent('0.3');
     expect(cell('machines', 'GENROU-G1', 'Td20')).toHaveTextContent('0.03');
-    // A value the case does not carry reads a dash.
-    expect(cell('machines', 'GENROU-G2', 'xd1')).toHaveTextContent('—');
+    // A value the case does not carry reads as not given.
+    expect(cell('machines', 'GENROU-G2', 'xd1')).toHaveTextContent('not given');
     expect(cell('machines', 'GENROU-G2', 'H')).toHaveTextContent('6.175');
     expect(screen.getByTestId('machines-grid-header-H')).toHaveAttribute(
       'title',

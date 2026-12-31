@@ -1,5 +1,5 @@
 /**
- * The export of the open case for another engine, against the server that writes it:
+ * The export of the open case, against the server that writes it:
  * the formats it lists, the files it leaves, what it says they leave out, and the
  * question before a file is replaced.
  */
@@ -16,7 +16,7 @@ test('the open case is exported, and a file in the way is replaced only when ask
   await openCase(page, 'kundur_full.xlsx');
   await page.getByTestId('topbar-menu-workspace-trigger').click();
   await page.getByTestId('topbar-menu-workspace-export-case').click();
-  const dialog = page.getByRole('dialog', { name: 'Export for another engine' });
+  const dialog = page.getByRole('dialog', { name: 'Export the case' });
   await dialog.getByTestId('export-format-psse').check();
   const name = `export-e2e-${Date.now()}`;
   await dialog.getByTestId('export-filename').fill(name);

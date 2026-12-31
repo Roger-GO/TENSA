@@ -47,6 +47,7 @@ import { isBusyRefusal, RELOAD_RETRY_DELAYS_MS, retryWhileBusy } from './replayJ
 import { recreateBlankSystem, replayEditsInto, reportReplay } from './restoreEdits';
 import { parseWorkspacePath } from './types';
 import type { WorkspacePath } from './types';
+import { baseOf, blankSelection } from '@/lib/blankSystem';
 import { describeError } from '@/lib/describeError';
 import { DEFAULT_ENGINE, engineLabel } from '@/lib/engines';
 import { pageIsLeaving } from '@/lib/pageLeaving';
@@ -58,6 +59,7 @@ import { isWorkOp, journalBeforeReload, useEditJournalStore } from '@/store/edit
 import type { KeptJournal } from '@/store/editJournal';
 import { isOnFile, markEngine, useReloadedCaseStore } from '@/store/reloadedCase';
 import { useSessionStore } from '@/store/session';
+import { useStaleResultsStore } from '@/store/staleResults';
 
 /** What the notices of a reopening start with: why anything was opened at all. */
 export const RELOADED = 'The page was reloaded.';
@@ -166,6 +168,8 @@ export function useReopenAfterReload(): void {
       if (journal === null || entries.length === 0) return;
       const { incomplete: _, ...kept } = journal;
       useEditJournalStore.setState({ ...kept, entries: [...entries] });
+      // The results made from here on are of the case with these edits.
+      useStaleResultsStore.getState().cut(entries);
       const outcome = await replayEditsInto(sessionId, queryClient, entries);
       reportReplay(outcome, entries, target, RELOADED, also);
     };
@@ -184,7 +188,7 @@ export function useReopenAfterReload(): void {
     void (async () => {
       if (!isOnFile(closed)) {
         try {
-          await recreateBlankSystem(sessionId, queryClient);
+          await recreateBlankSystem(sessionId, queryClient, closed);
         } catch (err) {
           // Ended by the page going away: what the tab keeps is for the next page.
           if (pageIsLeaving()) return;
@@ -196,7 +200,7 @@ export function useReopenAfterReload(): void {
           return;
         }
         // Opening it resets the journal (a new selection), so the edits go in after.
-        useCaseStore.getState().setCase({ primaryPath: null, addfiles: [], blank: true });
+        useCaseStore.getState().setCase(blankSelection(baseOf(closed)));
         // The disturbances too: they are of the system before, and it comes back but for `lost`.
         if (!lost) useDisturbanceStore.getState().restoreAfterReload();
         if (lost) {

@@ -22,6 +22,7 @@ vi.mock('@/store/editJournal', async () => {
   return { ...actual, journalBeforeReload: () => kept.journal };
 });
 
+import { andesClient, TIMEOUTS } from '@/api/client';
 import { makeQueryClient } from '@/api/queries';
 import { useReopenAfterReload } from '@/api/useReopenAfterReload';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
@@ -276,6 +277,25 @@ describe('useReopenAfterReload', () => {
     expect(success).toHaveBeenCalledWith('Edits restored', {
       description: 'The page was reloaded. 3 changes replayed onto a new blank system.',
     });
+  });
+
+  it('starts a system built from scratch again on the frequency and the base it had', async () => {
+    kept.journal = journal(BUILD);
+    reloaded({ primaryPath: null, addfiles: [], blank: true, freqHz: 50, baseMva: 250 });
+    await waitFor(() => expect(success).toHaveBeenCalled());
+    expect(bodies['POST /api/sessions/s-new/blank']).toEqual({ freq_hz: 50, base_mva: 250 });
+    // And the next reload finds them again.
+    expect(useCaseStore.getState().selection).toMatchObject({ freqHz: 50, baseMva: 250 });
+    expect(readOpenCaseMark()).toMatchObject({ freqHz: 50, baseMva: 250 });
+  });
+
+  it('waits for the engine of the new session as long as a case load does', async () => {
+    const post = vi.spyOn(andesClient, 'post');
+    kept.journal = journal(BUILD);
+    reloaded(FROM_SCRATCH);
+    await waitFor(() => expect(success).toHaveBeenCalled());
+    const blank = post.mock.calls.find(([path]) => path.endsWith('/blank'));
+    expect(blank?.[1]?.timeoutMs).toBe(TIMEOUTS.caseLoad);
   });
 
   it('leaves it to the case the user picked while the page waited for its session', async () => {

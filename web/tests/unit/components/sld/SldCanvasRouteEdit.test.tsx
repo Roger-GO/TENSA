@@ -63,51 +63,55 @@ const drawn: {
   onInteractiveChange: null,
 };
 
-vi.mock('@xyflow/react', () => ({
-  ReactFlow: (props: {
-    nodes: DrawnNode[];
-    edges: DrawnEdge[];
-    onNodesChange: (changes: Change[]) => void;
-    onNodeDragStart: DragHandler;
-    onNodeDragStop: DragHandler;
-    onEdgeClick: (event: unknown, edge: DrawnEdge) => void;
-    onNodeClick: (event: unknown, node: DrawnNode) => void;
-    onPaneClick: () => void;
-    children?: ReactNode;
-  }) => {
-    drawn.nodes = props.nodes;
-    drawn.edges = props.edges;
-    drawn.onNodesChange = props.onNodesChange;
-    drawn.onNodeDragStart = props.onNodeDragStart;
-    drawn.onNodeDragStop = props.onNodeDragStop;
-    drawn.onEdgeClick = props.onEdgeClick;
-    drawn.onNodeClick = props.onNodeClick;
-    drawn.onPaneClick = props.onPaneClick;
-    return props.children;
-  },
-  ReactFlowProvider: ({ children }: { children: ReactNode }) => children,
-  Handle: () => null,
-  Background: () => null,
-  Controls: (props: { onInteractiveChange?: (interactive: boolean) => void }) => {
-    drawn.onInteractiveChange = props.onInteractiveChange ?? null;
-    return null;
-  },
-  MiniMap: () => null,
-  BaseEdge: () => null,
-  BackgroundVariant: { Lines: 'lines', Dots: 'dots', Cross: 'cross' },
-  Position: { Top: 'top', Bottom: 'bottom', Left: 'left', Right: 'right' },
-  SelectionMode: { Partial: 'partial', Full: 'full' },
-  useStore: (selector: (s: { transform: [number, number, number] }) => unknown) =>
-    selector({ transform: [0, 0, 1] }),
-  useReactFlow: () => ({
-    setCenter: vi.fn(),
-    getZoom: () => 1,
-    getNodes: () => [],
-    fitView: vi.fn(),
-    // The pane is drawn at full size from the corner of the window.
-    screenToFlowPosition: (p: { x: number; y: number }) => p,
-  }),
-}));
+vi.mock('@xyflow/react', async () => {
+  const { useMeasuredNodes } = await import('../../helpers/measuredNodes');
+  return {
+    ReactFlow: (props: {
+      nodes: DrawnNode[];
+      edges: DrawnEdge[];
+      onNodesChange: (changes: Change[]) => void;
+      onNodeDragStart: DragHandler;
+      onNodeDragStop: DragHandler;
+      onEdgeClick: (event: unknown, edge: DrawnEdge) => void;
+      onNodeClick: (event: unknown, node: DrawnNode) => void;
+      onPaneClick: () => void;
+      children?: ReactNode;
+    }) => {
+      useMeasuredNodes(props.nodes, props.onNodesChange);
+      drawn.nodes = props.nodes;
+      drawn.edges = props.edges;
+      drawn.onNodesChange = props.onNodesChange;
+      drawn.onNodeDragStart = props.onNodeDragStart;
+      drawn.onNodeDragStop = props.onNodeDragStop;
+      drawn.onEdgeClick = props.onEdgeClick;
+      drawn.onNodeClick = props.onNodeClick;
+      drawn.onPaneClick = props.onPaneClick;
+      return props.children;
+    },
+    ReactFlowProvider: ({ children }: { children: ReactNode }) => children,
+    Handle: () => null,
+    Background: () => null,
+    Controls: (props: { onInteractiveChange?: (interactive: boolean) => void }) => {
+      drawn.onInteractiveChange = props.onInteractiveChange ?? null;
+      return null;
+    },
+    MiniMap: () => null,
+    BaseEdge: () => null,
+    BackgroundVariant: { Lines: 'lines', Dots: 'dots', Cross: 'cross' },
+    Position: { Top: 'top', Bottom: 'bottom', Left: 'left', Right: 'right' },
+    SelectionMode: { Partial: 'partial', Full: 'full' },
+    useStore: (selector: (s: { transform: [number, number, number] }) => unknown) =>
+      selector({ transform: [0, 0, 1] }),
+    useReactFlow: () => ({
+      setCenter: vi.fn(),
+      getZoom: () => 1,
+      getNodes: () => [],
+      fitView: vi.fn(),
+      // The pane is drawn at full size from the corner of the window.
+      screenToFlowPosition: (p: { x: number; y: number }) => p,
+    }),
+  };
+});
 
 // An ELK that lays the buses out two to a row. The canvas asks it for the
 // places of the buses only (`useAutoLayout`).

@@ -165,6 +165,8 @@ test('the nine-bus system is built in the page, solved, saved and opened again',
   page.setDefaultTimeout(30_000);
   await page.goto('/');
   await page.getByTestId('new-system-button').click();
+  // The case is a 60 Hz one on 100 MVA, which is what the dialog comes with.
+  await page.getByTestId('new-system-start').click();
   await expect(page.getByTestId('sld-empty-system')).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('add-element-button').click();
   for (const { model, params } of build.elements) {

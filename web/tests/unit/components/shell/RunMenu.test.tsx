@@ -185,7 +185,7 @@ describe('<RunMenu /> — what an entry says and does', () => {
       render(withProviders(<RunMenu />));
       await user.click(screen.getByTestId('topbar-menu-run-trigger'));
       await user.click(await screen.findByTestId('topbar-menu-run-pflow'));
-      expect(useRunModeStore.getState().runRequest).toEqual({ routine: 'pflow' });
+      expect(useRunModeStore.getState().runRequest).toEqual({ routine: 'pflow', again: false });
     } finally {
       useCaseStore.setState({ selection: null });
       useSessionStore.setState({ sessionId: null });

@@ -183,6 +183,26 @@ describe('<CaseNav />', () => {
     expect(screen.getByTestId('case-nav-loaded-size')).toHaveTextContent('9 buses');
   });
 
+  it('says the frequency and the base of the open system, whether a file holds it or not', () => {
+    seedLoadedCase();
+    const topology = { ...loadedTopology('pre-setup'), freq_hz: 50, base_mva: 250 };
+    useCaseStore.setState({ topology });
+    fetchSpy.mockImplementation(() => new Promise(() => {}));
+    const { Wrapper } = makeWrapper();
+    render(<CaseNav />, { wrapper: Wrapper });
+    expect(screen.getByTestId('case-nav-base')).toHaveTextContent(/^50 Hz, system base 250 MVA$/);
+    act(() =>
+      useCaseStore.setState({ selection: { primaryPath: null, addfiles: [], blank: true } }),
+    );
+    expect(screen.getByText('Blank system')).toBeInTheDocument();
+    expect(screen.getByTestId('case-nav-base')).toHaveTextContent('50 Hz');
+    // What the case does not say is left out.
+    act(() => useCaseStore.setState({ topology: { ...topology, freq_hz: null } }));
+    expect(screen.getByTestId('case-nav-base')).toHaveTextContent(/^system base 250 MVA$/);
+    act(() => useCaseStore.setState({ topology: { ...topology, freq_hz: null, base_mva: null } }));
+    expect(screen.queryByTestId('case-nav-base')).toBeNull();
+  });
+
   it('says "1 bus" for a one-bus case, and nothing before the topology is known', () => {
     seedLoadedCase();
     const bus = { idx: 1, name: 'Bus 1', kind: 'Bus', params: {}, job_id: null };

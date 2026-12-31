@@ -32,17 +32,22 @@ import { useMemo } from 'react';
 import { DataGrid, type ColumnConfig } from './DataGrid';
 import { formatParamValue } from './gridCells';
 import { useGridEditing, type GridEditTarget } from './useGridEditing';
-import { useCurrentTopology } from '@/api/queries';
+import type { TopologyEntry } from '@/api/types';
+import { useCurrentTopology, useNotGiven } from '@/api/queries';
 import { usePflowStore } from '@/store/pflow';
 import { useSldStore } from '@/store/sld';
 import { useCaseStore } from '@/store/case';
 import { generatorRowKey } from '@/lib/topology';
 import { assessQLimit, qLimitText } from '@/components/sld/qLimit';
+import { isMachine } from '@/lib/modelGroups';
 import { paramNumber, paramString } from './entryParams';
 import { finiteOrNull } from '@/lib/finite';
 
 interface GeneratorRow {
   rowId: string;
+  entry: TopologyEntry;
+  /** Where the reactive limits of the row come from: the static generator of a machine. */
+  limitsOf: TopologyEntry;
   idx: string;
   name: string;
   bus: string | null;
@@ -60,6 +65,8 @@ interface GeneratorRow {
 }
 
 const OUTPUT_TITLE = 'Output from the last power flow run. Shows a dash until power flow has run.';
+
+const NO_Q_LIMIT_TITLE = 'The case sets no limit here.';
 
 const Q_LIMIT_TITLE =
   'The reactive power limit the case sets. Power flow does not enforce it unless Enforce generator Q limits is ticked in the PF options, so Q can lie past it. A dash for a generator that is switched off, and until power flow has run.';
@@ -141,6 +148,7 @@ const COLUMNS: ColumnConfig<GeneratorRow>[] = [
     key: 'q_min',
     label: 'Qmin (MVAr)',
     title: Q_LIMIT_TITLE,
+    notGivenTitle: NO_Q_LIMIT_TITLE,
     minWidth: 108,
     numeric: true,
     accessor: (r) => r.q_min,
@@ -149,6 +157,7 @@ const COLUMNS: ColumnConfig<GeneratorRow>[] = [
     key: 'q_max',
     label: 'Qmax (MVAr)',
     title: Q_LIMIT_TITLE,
+    notGivenTitle: NO_Q_LIMIT_TITLE,
     minWidth: 108,
     numeric: true,
     accessor: (r) => r.q_max,
@@ -196,6 +205,7 @@ export function GeneratorsGrid({ className }: GeneratorsGridProps) {
   // string, so we pass the idx-only suffix and adjust the row matcher.
   const selectedNodeId = useSldStore((s) => s.selectedNodeId);
   const editing = useGridEditing(EDIT_TARGET);
+  const notGiven = useNotGiven();
   const selectedIdx = selectedNodeId?.startsWith('generator-')
     ? selectedNodeId.replace(/^generator-/, '')
     : null;
@@ -203,6 +213,9 @@ export function GeneratorsGrid({ className }: GeneratorsGridProps) {
   const rows = useMemo<GeneratorRow[]>(() => {
     if (!topology) return [];
     const outputs = pflow?.converged ? pflow.generator_outputs : undefined;
+    const statics = new Map(
+      topology.generators.filter((gen) => !isMachine(gen)).map((gen) => [String(gen.idx), gen]),
+    );
     return topology.generators.map((gen) => {
       const idx = String(gen.idx);
       const kind = gen.kind;
@@ -210,6 +223,7 @@ export function GeneratorsGrid({ className }: GeneratorsGridProps) {
       // synchronous machine reads the row of the static
       // generator it names, so both of the pair show the same output.
       const output = outputs?.[generatorRowKey(gen)];
+      const limitsOf = statics.get(generatorRowKey(gen)) ?? gen;
       const p = finiteOrNull(output?.p);
       const q = finiteOrNull(output?.q);
       const qMin = finiteOrNull(output?.q_min ?? undefined);
@@ -226,6 +240,8 @@ export function GeneratorsGrid({ className }: GeneratorsGridProps) {
       // the trailing fragment.
       return {
         rowId: `${kind.toLowerCase()}-${idx}`,
+        entry: gen,
+        limitsOf,
         idx,
         name: gen.name,
         bus: paramString(gen, 'bus'),
@@ -237,7 +253,13 @@ export function GeneratorsGrid({ className }: GeneratorsGridProps) {
         q,
         q_min: qMin,
         q_max: qMax,
-        q_check: qLimitText(assessQLimit(q, qMin, qMax)),
+        q_check: qLimitText(
+          assessQLimit(
+            q,
+            notGiven(limitsOf, 'qmin') ? null : qMin,
+            notGiven(limitsOf, 'qmax') ? null : qMax,
+          ),
+        ),
         // Status (online/off) isn't surfaced per-element by the v0.1
         // substrate; render "online" as the practical default — every
         // element loaded from a case file is online unless an explicit
@@ -246,7 +268,7 @@ export function GeneratorsGrid({ className }: GeneratorsGridProps) {
         status: paramString(gen, 'u') === '0' ? 'off' : 'online',
       };
     });
-  }, [topology, pflow]);
+  }, [topology, pflow, notGiven]);
 
   const onRowClick = (id: string) => {
     // id is ``${kind.toLowerCase()}-${idx}`` (e.g. "pv-1", "genrou-1").
@@ -288,6 +310,12 @@ export function GeneratorsGrid({ className }: GeneratorsGridProps) {
       filterable
       copyable
       editing={editing}
+      notGiven={(row, column) => {
+        // Before a power flow has run the two read a dash, as the outputs beside them do.
+        if (column.key === 'q_min') return row.q_min !== null && notGiven(row.limitsOf, 'qmin');
+        if (column.key === 'q_max') return row.q_max !== null && notGiven(row.limitsOf, 'qmax');
+        return notGiven(row.entry, column.edit?.param ?? column.key);
+      }}
       className={className}
     />
   );

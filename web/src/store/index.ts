@@ -54,6 +54,7 @@ import { useReloadedCaseStore } from './reloadedCase';
 import { useExternalOverlaysStore } from './externalOverlays';
 import { useAnalysesStore } from './analyses';
 import { useLayoutStore } from './layout';
+import { useRerunStore } from './rerun';
 import { useStaleResultsStore } from './staleResults';
 
 // Re-export slices so consumers have one import surface.
@@ -164,6 +165,8 @@ export function wireStoreCascade(): void {
       // The tab's mark of the case file it has open, which is what a reload
       // of the page reads to say which case it closed.
       useReloadedCaseStore.getState().follow(next);
+      // The results that were being made again are not of this case.
+      useRerunStore.getState().stop();
     }
     prevSelection = next;
   });
@@ -247,6 +250,7 @@ export function __resetCascadeForTests(): void {
     cpfResult: null,
     seResult: null,
     seMeasurementsCount: null,
+    seMeasurementsDropped: null,
   });
   useRunsStore.setState({ runs: {}, activeRunId: null, overlayRunIds: new Set<string>() });
   useAnimationStore.setState({ busOverlayByRun: {} });
@@ -268,7 +272,7 @@ export function __resetCascadeForTests(): void {
   useSweepStore.setState({ sweeps: {}, activeSweepId: null });
   useJobsStore.setState({ jobs: {} });
   useExternalOverlaysStore.setState({ traces: [], dialogOpen: false });
-  useStaleResultsStore.setState({ stale: new Set() });
+  useStaleResultsStore.getState().reset();
 }
 
 // Side-effect: defensive auto-wire on first import. `wireStoreCascade` is

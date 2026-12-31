@@ -176,6 +176,10 @@ export interface AnalyzeState {
    */
   seMeasurementsCount: number | null;
   setSeMeasurementsCount: (count: number | null) => void;
+  /** What took the last set of measurements away, until there is another. */
+  seMeasurementsDropped: 'change' | 'run' | null;
+  /** The session holds no measurements any more: the case changed, or a run started it afresh. */
+  dropSeMeasurements: (by: 'change' | 'run') => void;
 
   seForm: SeFormState;
   setSeForm: (next: Partial<SeFormState>) => void;
@@ -237,12 +241,20 @@ export const useAnalyzeStore = create<AnalyzeState>((set) => ({
     set({
       seResult: null,
       seMeasurementsCount: null,
+      seMeasurementsDropped: null,
       seRunStatus: 'idle',
       seLastRunOptions: null,
     }),
 
   seMeasurementsCount: null,
-  setSeMeasurementsCount: (count) => set({ seMeasurementsCount: count }),
+  setSeMeasurementsCount: (count) =>
+    set({ seMeasurementsCount: count, seMeasurementsDropped: null }),
+  seMeasurementsDropped: null,
+  dropSeMeasurements: (by) =>
+    set((s) => ({
+      seMeasurementsCount: null,
+      seMeasurementsDropped: s.seMeasurementsCount === null ? s.seMeasurementsDropped : by,
+    })),
 
   seForm: { ...DEFAULT_SE_FORM },
   setSeForm: (next) => set((s) => ({ seForm: { ...s.seForm, ...next } })),

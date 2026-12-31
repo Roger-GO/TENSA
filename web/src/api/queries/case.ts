@@ -10,6 +10,7 @@ import type {
   SessionId,
   TopologySummary,
 } from '@/api/types';
+import { blankBody, type SystemBase } from '@/lib/blankSystem';
 import { useCaseStore } from '@/store/case';
 import { useDisturbanceStore } from '@/store/disturbance';
 import { useEditJournalStore } from '@/store/editJournal';
@@ -104,25 +105,35 @@ export function useReloadCase(): UseMutationResult<TopologySummary, Error, Sessi
   });
 }
 
+export interface BlankSystemVars {
+  sessionId: SessionId;
+  /** Put it in the place of the system that is open, which the server otherwise refuses. */
+  replace?: boolean;
+  /** Its frequency and its base power; the usual ones when left out. */
+  base?: SystemBase;
+}
+
 /**
- * `POST /sessions/{id}/blank`. Creates a brand-new empty `andes.System()`
- * for the session. Caller seeds the topology query cache with the
+ * `POST /sessions/{id}/blank`. Starts an empty system in the session. Caller seeds the topology query cache with the
  * returned blank summary so the canvas renders the empty-state prompt
  * without an extra round-trip.
  */
 export function useBlankSystem(): UseMutationResult<
   BlankSystemResponse,
   Error,
-  SessionId | { sessionId: SessionId; replace: boolean }
+  SessionId | BlankSystemVars
 > {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars) => {
-      const { sessionId, replace } =
-        typeof vars === 'string' ? { sessionId: vars, replace: false } : vars;
+      const { sessionId, replace, base }: BlankSystemVars =
+        typeof vars === 'string' ? { sessionId: vars } : vars;
       return await andesClient.post<BlankSystemResponse>(
         `/sessions/${encodeURIComponent(sessionId)}/blank`,
-        { body: replace ? { replace } : {}, timeoutMs: TIMEOUTS.caseLoad },
+        {
+          body: { ...blankBody(base ?? null), ...(replace ? { replace } : {}) },
+          timeoutMs: TIMEOUTS.caseLoad,
+        },
       );
     },
     onSuccess: (data, vars) => {

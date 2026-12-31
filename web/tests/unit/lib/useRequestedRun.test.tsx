@@ -32,7 +32,7 @@ describe('useRequestedRun', () => {
     expect(start).not.toHaveBeenCalled();
     act(() => useRunModeStore.getState().requestRun('tds'));
     expect(start).toHaveBeenCalledTimes(1);
-    expect(start).toHaveBeenCalledWith('tds');
+    expect(start).toHaveBeenCalledWith('tds', false);
     expect(useRunModeStore.getState().runRequest).toBeNull();
   });
 
@@ -41,7 +41,7 @@ describe('useRequestedRun', () => {
     const start = vi.fn();
     useRunModeStore.getState().requestRun('eig');
     render(<Starter routines={['eig']} start={start} />);
-    expect(start).toHaveBeenCalledWith('eig');
+    expect(start).toHaveBeenCalledWith('eig', false);
   });
 
   it('leaves a request for another routine to whoever starts that one', () => {

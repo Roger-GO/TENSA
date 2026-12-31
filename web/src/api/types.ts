@@ -25,6 +25,8 @@ export type SessionList = components['schemas']['SessionList'];
 export type LoadCaseRequest = components['schemas']['LoadCaseRequest'];
 export type TopologyEntry = components['schemas']['TopologyEntry'];
 export type TopologySummary = components['schemas']['TopologySummary'];
+/** The open case in TENSA's own terms, where a value the case does not give is null. */
+export type CaseDocument = components['schemas']['CaseDocument'];
 export type CaseEvent = components['schemas']['CaseEvent'];
 
 export type PflowRunRequest = components['schemas']['PflowRunRequest'];

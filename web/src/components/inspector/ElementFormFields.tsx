@@ -4,11 +4,13 @@ import { useCaseStore } from '@/store/case';
 import { editedParams, useEditJournalStore } from '@/store/editJournal';
 import { usePflowStore } from '@/store/pflow';
 import { useUnitsStore } from '@/store/units';
-import { useCurrentTopology, useTopologySchema } from '@/api/queries';
+import { useCurrentTopology, useNotGiven, useTopologySchema } from '@/api/queries';
 import type { ParamValue, TopologyEntry, TopologyParamMeta } from '@/api/types';
 import type { SelectedElement } from '@/store/case';
 import { findTopologyEntry } from '@/lib/topology';
 import { cn } from '@/lib/cn';
+import { NOT_GIVEN, notGivenTitle } from '@/lib/notGiven';
+import { useMeasurementsNote } from '@/lib/measurementsNote';
 import { useRunUnderWay } from '@/lib/runUnderWay';
 import {
   CONSTANTS_PARAM,
@@ -25,12 +27,10 @@ import { formatLoading, loadingCheckText } from '@/components/sld/loading';
 import { ModifiedFromOriginalDot } from './ModifiedFromOriginalDot';
 
 /**
- * ElementFormFields (v3 Unit 8 — extracted from ElementInspector).
+ * ElementFormFields.
  *
  * Renders the per-element-kind property form for the currently selected
- * element. Mounted by both the legacy ``ElementInspector`` (back-compat
- * wrapper) and the new v3 ``PropertiesAccordion`` section so the v3
- * inspector accordion shares behaviour with the v2 tabbed inspector.
+ * element. Mounted by the ``PropertiesAccordion`` section of the Inspector.
  *
  * Three render branches:
  *
@@ -141,6 +141,7 @@ function PropertiesBody({
     values: Readonly<Record<string, ParamValue>>;
   }>({ source: null, values: EMPTY_OVERRIDES });
   const unitMode = useUnitsStore((s) => s.mode);
+  const notGiven = useNotGiven();
   const [showMore, setShowMore] = useState(false);
   // The params changed since the case was opened, each marked beside its name.
   const journal = useEditJournalStore((s) => s.entries);
@@ -267,6 +268,7 @@ function PropertiesBody({
             );
           }
           const isIdentifierField = isIdentifierParam(key, meta);
+          const leftOut = !(key in overrides) && value !== '' && notGiven(entry, key);
           const canEditThisField = editable && meta !== undefined && !isIdentifierField;
           // A power per unit of the system base, in the unit a user thinks in:
           // at rest too, since the value is typed in pu whatever the display units.
@@ -289,6 +291,7 @@ function PropertiesBody({
                     idx={String(entry.idx)}
                     meta={meta}
                     value={value}
+                    notGiven={leftOut}
                     enabled
                     onUpdated={(next) =>
                       setMirror((curr) => ({
@@ -298,14 +301,22 @@ function PropertiesBody({
                     }
                   />
                 ) : (
-                  <span>
-                    {formatValue(value)}
+                  <span title={leftOut ? notGivenTitle(value) : undefined}>
+                    {leftOut ? NOT_GIVEN : formatValue(value)}
                     {meta?.unit ? (
                       <span className="text-muted-foreground ml-1 text-[10px]">{meta.unit}</span>
                     ) : null}
                   </span>
                 )}
-                {equivalent !== null ? (
+                {leftOut ? (
+                  <span
+                    data-testid={`inspector-stands-in-${key}`}
+                    className="text-muted-foreground block text-[10px]"
+                  >
+                    {`${formatValue(value)} is taken where one is needed`}
+                  </span>
+                ) : null}
+                {equivalent !== null && !leftOut ? (
                   <span
                     data-testid={`inspector-equivalent-${key}`}
                     className="text-muted-foreground block text-[10px]"
@@ -348,13 +359,13 @@ export interface ElementFormFieldsProps {
  * Renders the form-by-type body for the currently selected element.
  * Self-contained — reads topology, selection, and pflow state directly
  * from the relevant stores. Renders nothing when no case is loaded or no
- * selection exists; the parent (PropertiesAccordion or
- * ElementInspector) surfaces empty-state copy in those cases.
+ * selection exists; the parent (PropertiesAccordion) says so in those cases.
  */
 export function ElementFormFields({ className }: ElementFormFieldsProps) {
   const selectedElement = useCaseStore((s) => s.selectedElement);
   const topology = useCurrentTopology();
   const runUnderWay = useRunUnderWay();
+  const measurementsNote = useMeasurementsNote();
   const schema = useTopologySchema();
   const pflow = usePflowStore((s) => s.lastRun);
 
@@ -427,6 +438,11 @@ export function ElementFormFields({ className }: ElementFormFieldsProps) {
           {runUnderWay ?? editHint(entry.kind)}
         </p>
       ) : null}
+      {hasEditableParams && runUnderWay === null && measurementsNote !== null ? (
+        <p data-testid="inspector-measurements-note" className="text-warning text-xs">
+          {measurementsNote}
+        </p>
+      ) : null}
       <PropertiesBody
         entry={entry}
         selected={selectedElement}
@@ -443,6 +459,4 @@ export function ElementFormFields({ className }: ElementFormFieldsProps) {
 }
 
 // PropertiesBody + the helpers above are intentionally
-// kept private. Tests exercise behaviour through the public component
-// shape; the back-compat ``ElementInspector`` wrapper composes
-// ``ElementFormFields`` directly without reaching into helpers.
+// kept private. Tests exercise behaviour through the public component.

@@ -3,7 +3,7 @@
  *
  * The accordion section wraps ``ElementFormFields``; the bulk of the
  * form-by-type rendering lives there (and is exercised by
- * ElementInspector tests). This file pins the accordion shell to the
+ * the ElementFormFields tests). This file pins the accordion shell to the
  * promised contract: switching the selected element kind swaps the form
  * shape; no selection → placeholder copy.
  */

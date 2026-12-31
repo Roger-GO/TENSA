@@ -71,6 +71,7 @@ const drawn: {
 };
 
 vi.mock('@xyflow/react', async () => {
+  const { useMeasuredNodes } = await import('../../helpers/measuredNodes');
   const React = await import('react');
   return {
     ReactFlow: (props: {
@@ -83,6 +84,7 @@ vi.mock('@xyflow/react', async () => {
       onEdgeClick: (event: unknown, edge: DrawnEdge) => void;
       children?: ReactNode;
     }) => {
+      useMeasuredNodes(props.nodes, props.onNodesChange);
       Object.assign(drawn, {
         nodes: props.nodes,
         edges: props.edges,

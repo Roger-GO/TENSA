@@ -11,9 +11,12 @@
  * so canvas highlight + inspector both stay in sync.
  *
  * Columns mirror the retired v2 LOAD_COLUMNS shape (file retired in
- * v3 Unit 15) plus a status column. PQ vs ZIP load distinction
- * lives in the kind field but is omitted from the headline columns to
- * keep the grid scannable.
+ * v3 Unit 15) plus a status column.
+ *
+ * How a load varies with the voltage is a record of its own in the case (a
+ * ``ZIP``), which has no powers: it is no row but the ``voltage dependence`` of
+ * the load it names (``lib/loadDependence.ts``), and a click on that load leads
+ * to it in the Inspector. One that names no listed load keeps its row.
  *
  * P / Q are what the load draws (MW / MVAr) from the last converged power
  * flow, the same figures the diagram and the inspector print, and read
@@ -31,7 +34,9 @@ import { useMemo } from 'react';
 import { DataGrid, type ColumnConfig } from './DataGrid';
 import { formatParamValue } from './gridCells';
 import { useGridEditing, type GridEditTarget } from './useGridEditing';
-import { useCurrentTopology } from '@/api/queries';
+import type { TopologyEntry } from '@/api/types';
+import { useCurrentTopology, useNotGiven } from '@/api/queries';
+import { dependenceOf, loadOfRecord, recordsByLoad } from '@/lib/loadDependence';
 import { groupOf } from '@/lib/modelGroups';
 import { loadBusIdx } from '@/lib/topology';
 import { usePflowStore } from '@/store/pflow';
@@ -42,6 +47,7 @@ import { finiteOrNull } from '@/lib/finite';
 
 interface LoadRow {
   rowId: string;
+  entry: TopologyEntry;
   idx: string;
   name: string;
   /** The model of the load (`PQ`, `ZIP`, a motor that stands for one). */
@@ -52,6 +58,8 @@ interface LoadRow {
   p: number | null;
   q: number | null;
   status: string;
+  /** How it varies with the voltage: `null` where the case has no record of it. */
+  dependence: { short: string; full: string } | null;
 }
 
 const CONSUMPTION_TITLE =
@@ -101,9 +109,32 @@ const COLUMNS: ColumnConfig<LoadRow>[] = [
     accessor: (r) => r.q,
   },
   { key: 'status', label: 'status', minWidth: 72, accessor: (r) => r.status },
+  {
+    key: 'dependence',
+    label: 'voltage dependence',
+    title:
+      'How the load varies with the voltage in a time-domain run: constant power, constant current, constant impedance, or a mix. A dash where the case has no record of it. Select the load to see the shares in the Inspector.',
+    minWidth: 160,
+    accessor: (r) => r.dependence?.short ?? null,
+    cellTitle: (r) => r.dependence?.full,
+  },
 ];
 
 const EDIT_TARGET: GridEditTarget<LoadRow> = { model: (r) => r.kind, idx: (r) => r.idx };
+
+/** What the dependence column says of a load, from its records, or of a record on its own row. */
+function dependenceIn(
+  load: TopologyEntry,
+  records: readonly TopologyEntry[] | undefined,
+): LoadRow['dependence'] {
+  const found = (records ?? (groupOf(load) === 'DynLoad' ? [load] : [])).map(dependenceOf);
+  return found.length === 0
+    ? null
+    : {
+        short: found.map((one) => one.short).join(', '),
+        full: found.map((one) => one.full).join('\n'),
+      };
+}
 
 export interface LoadsGridProps {
   className?: string;
@@ -116,16 +147,20 @@ export function LoadsGrid({ className }: LoadsGridProps) {
   const selectedNodeId = useSldStore((s) => s.selectedNodeId);
   const setSelectedElement = useCaseStore((s) => s.setSelectedElement);
   const editing = useGridEditing(EDIT_TARGET);
+  const notGiven = useNotGiven();
 
   const rows = useMemo<LoadRow[]>(() => {
     if (!topology) return [];
     const consumption = pflow?.converged ? pflow.load_consumption : undefined;
-    return topology.loads.map((load) => {
+    const records = recordsByLoad(topology.loads);
+    const own = topology.loads.filter((load) => loadOfRecord(load, topology.loads) === null);
+    return own.map((load) => {
       const idx = String(load.idx);
       // The power flow has no row for a motor: one under its idx is a load's.
       const row = groupOf(load) === 'Motor' ? undefined : consumption?.[idx];
       return {
         rowId: `load-${idx}`,
+        entry: load,
         idx,
         name: load.name,
         kind: load.kind,
@@ -135,9 +170,21 @@ export function LoadsGrid({ className }: LoadsGridProps) {
         p: finiteOrNull(row?.p),
         q: finiteOrNull(row?.q),
         status: paramString(load, 'u') === '0' ? 'off' : 'online',
+        dependence: dependenceIn(load, records.get(load)),
       };
     });
   }, [topology, pflow]);
+
+  // A record goes by the row of its load, as it has none.
+  const selectedRowId = useMemo(() => {
+    if (selectedNodeId === null || rows.some((row) => row.rowId === selectedNodeId)) {
+      return selectedNodeId;
+    }
+    const loads = topology?.loads ?? [];
+    const record = loads.find((load) => `load-${String(load.idx)}` === selectedNodeId);
+    const load = record === undefined ? null : loadOfRecord(record, loads);
+    return load === null ? null : `load-${String(load.idx)}`;
+  }, [rows, selectedNodeId, topology]);
 
   const onRowClick = (id: string) => {
     setSelectedNodeId(id);
@@ -151,7 +198,7 @@ export function LoadsGrid({ className }: LoadsGridProps) {
       rows={rows}
       rowIdAccessor={(r) => r.rowId}
       onRowClick={onRowClick}
-      selectedRowId={selectedNodeId}
+      selectedRowId={selectedRowId}
       emptyState={topology ? 'No loads in this case.' : 'Load a case to see loads.'}
       testId="loads-grid"
       ariaLabel="Loads"
@@ -159,6 +206,7 @@ export function LoadsGrid({ className }: LoadsGridProps) {
       filterable
       copyable
       editing={editing}
+      notGiven={(row, column) => notGiven(row.entry, column.edit?.param ?? column.key)}
       className={className}
     />
   );

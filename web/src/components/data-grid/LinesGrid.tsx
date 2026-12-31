@@ -27,7 +27,7 @@ import { useMemo } from 'react';
 import { DataGrid, type ColumnConfig } from './DataGrid';
 import { formatParamValue } from './gridCells';
 import { useGridEditing, type GridEditTarget } from './useGridEditing';
-import { useCurrentTopology } from '@/api/queries';
+import { useCurrentTopology, useNotGiven } from '@/api/queries';
 import { usePflowStore } from '@/store/pflow';
 import { __requestRouteEdit, useSldStore } from '@/store/sld';
 import { useCaseStore } from '@/store/case';
@@ -38,6 +38,7 @@ import { finiteOrNull, isFiniteNumber } from '@/lib/finite';
 
 interface LineRow {
   rowId: string;
+  entry: TopologyEntry;
   idx: string;
   from_bus: string | null;
   to_bus: string | null;
@@ -166,6 +167,7 @@ export function LinesGrid({ className }: LinesGridProps) {
   const selectedNodeId = useSldStore((s) => s.selectedNodeId);
   const setSelectedElement = useCaseStore((s) => s.setSelectedElement);
   const editing = useGridEditing(EDIT_TARGET);
+  const notGiven = useNotGiven();
 
   const rows = useMemo<LineRow[]>(() => {
     if (!topology) return [];
@@ -175,6 +177,7 @@ export function LinesGrid({ className }: LinesGridProps) {
       const loading = finiteOrNull(flow?.loading_pct);
       return {
         rowId: `line-${idx}`,
+        entry: line,
         idx,
         from_bus: paramString(line, 'bus1'),
         to_bus: paramString(line, 'bus2'),
@@ -224,6 +227,7 @@ export function LinesGrid({ className }: LinesGridProps) {
       filterable
       copyable
       editing={editing}
+      notGiven={(row, column) => notGiven(row.entry, column.edit?.param ?? column.key)}
       className={className}
     />
   );

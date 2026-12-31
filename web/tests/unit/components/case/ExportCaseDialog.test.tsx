@@ -11,6 +11,7 @@ import { ProblemDetailsError } from '@/api/client';
 import type { TopologySummary } from '@/api/types';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
 import { ExportCaseDialog } from '@/components/case/ExportCaseDialog';
+import { SaveSystemDialog } from '@/components/case/SaveSystemDialog';
 import { WorkspaceMenu } from '@/components/shell/WorkspaceMenu';
 import { toast } from '@/lib/toast';
 import { useCaseStore } from '@/store/case';
@@ -281,10 +282,20 @@ describe('<ExportCaseDialog />', () => {
     await user.click(screen.getByTestId('topbar-menu-workspace-trigger'));
     const saveAs = await screen.findByTestId('topbar-menu-workspace-save-system');
     const exportItem = screen.getByTestId('topbar-menu-workspace-export-case');
+    // The menu, the Save dialog and the dialog itself call it by one name.
+    expect(exportItem).toHaveTextContent('Export the case…');
     expect(
       saveAs.compareDocumentPosition(exportItem) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     await user.click(exportItem);
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Export for another engine');
+    const dialog = await screen.findByRole('dialog', { name: 'Export the case' });
+    expect(dialog).toHaveTextContent("as TENSA's own workbook or in a format other programs read");
+  });
+
+  it('is offered under the same name by the Save system dialog', async () => {
+    const onExport = vi.fn();
+    render(withProviders(<SaveSystemDialog open onOpenChange={() => {}} onExport={onExport} />));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Export the case…' }));
+    expect(onExport).toHaveBeenCalled();
   });
 });

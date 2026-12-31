@@ -6,7 +6,7 @@
  * - Required-field validation gates submit.
  * - idx prefill from next-available logic.
  * - Duplicate-idx client-side rejection.
- * - Defaults injection (kind-pick prefill, e.g., transformer tap=1.05).
+ * - Defaults injection (kind-pick prefill, e.g., transformer tap=1).
  * - Cancel + dirty-change tracking.
  * - Optional fields collapse under "More parameters".
  * - A model with help (the ESD1 battery) gets a note, a line under the fields it

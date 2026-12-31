@@ -476,8 +476,9 @@ export function addedNodeId(group: string | null, idx: string): string | null {
 
 /**
  * The element a draft was added as, as the Inspector selects one: by the
- * model it was sent as, the group of that model and the values it was sent with. A line with a tap
- * or a phase shift is listed with the transformers.
+ * model it was sent as, the group of that model and the values it was sent with. A line that is
+ * marked as a transformer, or has a tap or a phase shift, is listed with the transformers. One
+ * that joins two voltages is as well, which the case store settles from the next topology.
  */
 export function addedElement(
   model: string,
@@ -492,7 +493,10 @@ export function addedElement(
       const value = params[name];
       return value !== undefined && Math.abs(Number(value) - nominal) > 1e-9;
     };
-    return { kind: off('tap', 1) || off('phi', 0) ? 'transformer' : 'line', idx };
+    return {
+      kind: off('trans', 0) || off('tap', 1) || off('phi', 0) ? 'transformer' : 'line',
+      idx,
+    };
   }
   if (group === 'StaticGen' || group === 'SynGen') {
     return { kind: 'generator', idx, modelClass: model };

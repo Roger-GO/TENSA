@@ -10,25 +10,30 @@ import { queryKeys } from './queries';
 import { replayJournal, retryWhileBusy } from './replayJournal';
 import type { ReplayOutcome } from './replayJournal';
 import type { BlankSystemResponse, SessionId } from './types';
+import { blankBody, baseOf } from '@/lib/blankSystem';
 import { useCaseStore } from '@/store/case';
+import type { CaseSelection } from '@/store/case';
 import { isWorkOp, useEditJournalStore, withoutKeeping } from '@/store/editJournal';
 import type { JournalEntry } from '@/store/editJournal';
 import { pageIsLeaving } from '@/lib/pageLeaving';
 import { toast } from '@/lib/toast';
 
 /**
- * ``POST /sessions/{id}/blank`` into the replacement session, seeding the topology
- * cache with the empty system the way the New system button does. Throws when the
- * substrate refuses.
+ * ``POST /sessions/{id}/blank`` into the replacement session, with the frequency and the
+ * base power ``held`` (the open case, or the mark of it) says the system was started with,
+ * seeding the topology cache with the empty system the way the New system button does.
+ * Throws when the substrate refuses.
  */
 export async function recreateBlankSystem(
   sessionId: SessionId,
   queryClient: QueryClient,
+  held: Pick<CaseSelection, 'freqHz' | 'baseMva'>,
 ): Promise<void> {
   const response = await retryWhileBusy(() =>
     andesClient.post<BlankSystemResponse>(`/sessions/${encodeURIComponent(sessionId)}/blank`, {
-      body: {},
-      timeoutMs: TIMEOUTS.workspace,
+      body: blankBody(baseOf(held)),
+      // The first request of a new session waits for its engine to start.
+      timeoutMs: TIMEOUTS.caseLoad,
     }),
   );
   queryClient.setQueryData(queryKeys.topology(sessionId), response.topology);

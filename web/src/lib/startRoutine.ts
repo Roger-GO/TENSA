@@ -30,17 +30,22 @@ export function chooseRoutine(routine: RunRoutine, cpfSubMode: 'nose' | 'qv' = '
   if (routine !== 'sweep') openSessionAnalysis(routine);
 }
 
-/** Choose a routine and start it, or say why it cannot start. */
-export function startRoutine(routine: RunRoutine): void {
+/**
+ * Choose a routine and start it, or say why it cannot start; whether it was started.
+ * `again` is for a result that is old: a state estimation whose measurements went with the
+ * change of the case then makes them again first.
+ */
+export function startRoutine(routine: RunRoutine, again = false): boolean {
   chooseRoutine(routine);
   useLayoutStore.getState().showRightSidebarTab('analysis');
-  const readiness = runReadinessNow(routine);
+  const readiness = runReadinessNow(routine, again);
   if (readiness.ready) {
-    useRunModeStore.getState().requestRun(routine);
-    return;
+    useRunModeStore.getState().requestRun(routine, again);
+    return true;
   }
   toast.warning(`${ROUTINE_NAME[routine]} was not started`, {
     description: readiness.disabledReason ?? undefined,
     duration: 8000,
   });
+  return false;
 }

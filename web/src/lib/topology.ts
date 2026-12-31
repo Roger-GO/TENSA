@@ -1,9 +1,8 @@
 /**
  * Topology lookup helpers shared by the inspector surfaces.
  *
- * `bucketFor` + `findTopologyEntry` were byte-identical across
- * `ElementFormFields`, `ElementInspector`, and (inline) `RightInspector`;
- * consolidating them here keeps the controller-disambiguation rule in one
+ * `bucketFor` + `findTopologyEntry` are shared by `ElementFormFields` and
+ * `RightInspector`, which keeps the controller-disambiguation rule in one
  * place. ANDES idx is model-local, so two controllers can share an idx —
  * controller selections therefore match on `(modelClass, idx)`, while static
  * elements match on `idx` alone within their bucket (review(phase5)).
@@ -85,6 +84,23 @@ const STATIC_KIND_OF_GROUP: Readonly<Record<string, StaticElementKind>> = {
   DynLoad: 'load',
   StaticShunt: 'shunt',
 };
+
+/**
+ * The selection as the topology lists it. A transformer is a branch the case marks as one,
+ * so an edit of its tap, or an undo, can move it from one list to the other with its idx kept,
+ * and a branch that was just added is listed by the server's rule and not by the page's.
+ */
+export function settledSelection(
+  selected: SelectedElement | null,
+  topology: TopologySummary | null,
+): SelectedElement | null {
+  if (selected === null || topology === null) return selected;
+  if (selected.kind !== 'line' && selected.kind !== 'transformer') return selected;
+  const other = selected.kind === 'line' ? 'transformer' : 'line';
+  const isIt = (entry: TopologyEntry): boolean => String(entry.idx) === selected.idx;
+  if (bucketFor(topology, selected.kind)?.some(isIt) === true) return selected;
+  return bucketFor(topology, other)?.some(isIt) === true ? { ...selected, kind: other } : selected;
+}
 
 /** Resolve the selected element to its `TopologyEntry`, or null if absent. */
 export function findTopologyEntry(
