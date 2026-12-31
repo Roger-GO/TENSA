@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from tensa.core.own_sheets import PREFIX, read_sheet, write_sheet
 from tensa.core.pflow_options import fixed_q
+from tensa.engines.andes.bases import numbers_of_andes
 from tensa.engines.andes.keys import is_transformer_row
 from tensa.engines.andes.loads import VoltageLoads, voltage_loads
 from tensa.engines.keys import KeyEntry
@@ -163,7 +164,7 @@ def write_andes_file(
                 else "the power flow does not converge, so the file has it at the voltage it was set to"
             )
         )
-    with _saying(ss, _found(solved, loads) if solved is not None else {}):
+    with _saying(ss, _found(solved, loads) if solved is not None else {}), numbers_of_andes(ss):
         (xlsx if path.suffix == ".xlsx" else json).write(ss, str(path), overwrite=True)
     units = {handles[unit.key]: unit for unit in document.generators if unit.key in handles}
     types = {bus.number: bus.type for bus in document.buses}

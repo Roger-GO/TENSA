@@ -12,8 +12,10 @@ All notable changes to TENSA are documented here. The format follows [Keep a Cha
 
 ### Changed
 - After a run the topology shows the values of a machine or a controller as the case gives them. It showed them on the system base, so a value read differently from the one typed.
+- An alter that sets or adds takes its amount in the unit the case has the parameter in, for every parameter. For one that ANDES converts, such as `VMAX` of a `TGOV1`, the amount used to be per unit of the system base. A factor (`*`, `/`) is what it was, and so is an alter in an `.xlsx` or `.json` file of ANDES.
 
 ### Fixed
+- A droop, a gain or a limit of a control that is per unit of the rating of its machine, turbine or converter acts as that in ANDES on any system base. ANDES has no conversion for some seventy of them (the gate rates of `IEEEG1`, the gate and the droops of `HYGOV`, the current gains of `REECA1`, the limits of `REPCA1`, among others) and used the number on the system base, so a case answered differently on 100 and on 250 MVA. An `.xlsx` or `.json` file of ANDES computes as it did: its numbers are read as the ones ANDES uses and shown on the rating. `server/src/tensa/engines/andes/bases.py` lists the constants with the reason for each.
 - A machine out of service (`u` of 0) stays out in every engine and in a saved `.dyr`.
 - VeraGrid solves the case as TENSA holds it and no longer a PSS/E or MATPOWER copy of it. A unit without a voltage set-point gives its stated reactive power, where it used to hold its bus at 1 pu; each reference bus has its own angle; ids and names are whole; and the conductance of a branch and the emergency ratings are kept.
 - The `.veragrid` export has the costs, the ramps, the minimum times, the angle limits of lines, the rated windings, the batteries, the steps of switched shunts and the load profiles of the case. It says what it fills in and what it leaves out.

@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from tensa.core.andes_models import ANDES_MODELS
+from tensa.engines.andes.bases import CURRENT, IMPEDANCE, NONE, POWER, QUANTITY, convert_at_setup
 from tensa.engines.language import kinds, unit_text
 from tensa.engines.language.workbook import _device_columns, _split_header
 from tests._repo import REPO_ROOT
@@ -80,7 +81,7 @@ def test_only_a_per_unit_value_or_an_inertia_has_a_base() -> None:
     for kind, name, param in _numbers():
         if base := param.get("per_unit_of"):
             bases[base.removeprefix("1 / ").split()[0]] += 1
-            assert param["unit"].startswith("p.u.") or param["unit"] == "s", f"{kind}.{name}"
+            assert "p.u." in param["unit"] or param["unit"] == "s", f"{kind}.{name}"
     assert set(bases) == {"machine", "turbine", "device", "system"}
 
 
@@ -112,12 +113,14 @@ def test_a_header_is_one_column_of_its_sheet_and_gives_its_unit_back() -> None:
 CASES = (
     "ieee14/ieee14_full.xlsx", "ieee14/ieee14_wt3.xlsx", "ieee14/ieee14_esd1.xlsx", "ieee14/ieee14_hygov4.xlsx",
     "ieee14/ieee14_ieesgo.xlsx", "ieee14/ieee14_ieeevc2.xlsx", "ieee14/ieee14_shaft5.json",
+    "ieee14/ieee14_solar.xlsx", "ieee14/ieee14_hygov.xlsx", "ieee14/ieee14_esst4b.xlsx", "ieee14/ieee14_ieeet3.xlsx",
 )  # fmt: skip
 
 
 @pytest.mark.parametrize("case", CASES)
 def test_a_base_is_the_one_andes_converts_from(case: str) -> None:
-    """The factor ANDES gives each value is the rating the catalogue names over the system base."""
+    """The factor each value gets is the rating the catalogue names over the system base, whether
+    ANDES converts it or TENSA's adapter does."""
     andes = pytest.importorskip("andes")
     system = andes.load(andes.get_case(case), setup=False, no_output=True, default_config=True)
     ratings = {"SynGen": 137.0, "RenGen": 83.0, "DG": 59.0, "Motor": 41.0, "StaticShunt": 31.0, "ACLine": 71.0}
@@ -129,6 +132,7 @@ def test_a_base_is_the_one_andes_converts_from(case: str) -> None:
     governors = system.groups["TurbineGov"].models.values()
     for model in (*governors, system.WTTQA1):
         model.Tn.v = [211.0 if index % 2 else 0.0 for index in range(model.n)]
+    convert_at_setup(system)
     system.setup()
     checked = Counter[str]()
     for kind, model in system.models.items():
@@ -140,7 +144,7 @@ def test_a_base_is_the_one_andes_converts_from(case: str) -> None:
                 continue
             param = model.params[name]
             marked = any(param.get_property(key) for key in ("power", "ipower", "z", "y", "current"))
-            if not marked:
+            if not marked and (kind, name) not in QUANTITY:
                 # A value ANDES does not convert is on the system base, or it is not used at all.
                 assert base[0] == "system" or kind in ("PV", "Slack"), f"{kind}.{name}"
                 continue
@@ -167,6 +171,8 @@ def _ratings(system: Any, model: Any, base: str) -> list[float]:
     if base == "turbine":
         pairs = zip(model.Tn.v, _rating(system, model), strict=True)
         return [float(turbine) if turbine else machine for turbine, machine in pairs]
+    if not hasattr(model, "Sn"):
+        return _rating(system, model)
     return [float(value) for value in model.Sn.v]
 
 
@@ -183,6 +189,10 @@ def _rating(system: Any, model: Any) -> list[float]:
     """The rating of the machine, or of the converter, that a turbine model belongs to."""
     if hasattr(model, "syn"):
         return [float(system.SynGen.get("Sn", idx)) for idx in model.syn.v]
+    if hasattr(model, "ree"):
+        return [float(system.RenGen.get("Sn", system.RenExciter.get("reg", idx))) for idx in model.ree.v]
+    if hasattr(model, "rego"):
+        return [float(system.RenGovernor.get("Sn", idx)) for idx in model.rego.v]
     return [float(value) for value in model.Sngo.v]
 
 
@@ -210,8 +220,8 @@ PUBLISHED = {
         "SEXS": {"TATB": "", "TB": "s", "K": "p.u.", "EMAX": "p.u."},
         "IEEEST": {"A1": "s", "A2": "s^2", "A6": "s^2", "T5": "s", "KS": "p.u.", "LSMAX": "p.u."},
         "TGOV1": {"R": "p.u., turbine base", "T1": "s", "VMAX": "p.u., turbine base", "Dt": "p.u., turbine base"},
-        "IEEEG1": {"K": "p.u., turbine base", "UO": "p.u./s", "PMAX": "p.u., turbine base", "K1": "", "T7": "s"},
-        "HYGOV": {"r": "p.u., turbine base", "VELM": "p.u./s, turbine base", "Tw": "s"},
+        "IEEEG1": {"K": "p.u., turbine base", "UO": "p.u./s, turbine base", "PMAX": "p.u., turbine base", "K1": "", "T7": "s"},
+        "HYGOV": {"r": "p.u.", "VELM": "p.u./s", "At": "p.u., turbine base", "Tw": "s"},
         "GGOV1": {"R": "p.u., turbine base", "ROPEN": "p.u./s", "TRATE": "MW", "KIGOV": "p.u./s", "ASET": "p.u./s"},
         "PIDGOV": {"RPERM": "p.u., machine base", "VELMAX": "p.u./s", "ATW": "", "TW": "s"},
         "GENSAL": {"H": "s, machine base", "Xd": "p.u., machine base", "Tdo1": "s", "S12": ""},
@@ -220,10 +230,10 @@ PUBLISHED = {
         "DERA1": {"fl": "Hz", "tfl": "s", "I_max": "p.u., device base", "Vrfrac": "", "rrpwr": "p.u./s, device base"},
     },
     WECC: {
-        "REGCA1": {"Tg": "s", "Rrpwr": "p.u./s", "Brkpt": "p.u.", "Iolim": "p.u., machine base",
+        "REGCA1": {"Tg": "s", "Rrpwr": "p.u./s, machine base", "Brkpt": "p.u.", "Iolim": "p.u., machine base",
                    "Iqrmax": "p.u./s, machine base", "Tfltr": "s"},
         "REECA1": {"Vdip": "p.u.", "Thld": "s", "PMAX": "p.u., machine base", "dPmax": "p.u./s, machine base",
-                   "Imax": "p.u., machine base", "Iq1": "p.u., machine base", "Kvi": "p.u./s"},
+                   "Imax": "p.u., machine base", "Iq1": "p.u., machine base", "Kvi": "p.u./s, machine base"},
         "REPCA1": {"Tfltr": "s", "Ki": "p.u./s", "fdbd1": "p.u.", "Vfrz": "p.u."},
         "WTDTA1": {"H": "s, machine base", "Htfrac": "", "Dshaft": "p.u., machine base"},
         "WTPTA1": {"thmax": "deg", "dthmax": "deg/s", "Tp": "s"},
@@ -258,7 +268,18 @@ def test_the_sample_is_wide_enough() -> None:
     assert {"Exciter", "TurbineGov", "SynGen", "PSS", "RenGen", "RenExciter", "DynLoad"} <= groups
 
 
-def test_a_value_andes_takes_as_written_says_so_and_has_no_base() -> None:
-    said = {f"{kind}.{name}" for kind, name, param in _numbers() if "ANDES uses it as written" in param["help"]}
-    assert {"IEESGO.K1", "IEEEVC.xc", "REPCA1.Qmax", "REECA1.Kqv", "Motor3.c1"} <= said
-    assert not [name for name in said if "per_unit_of" in kinds()[name.split(".")[0]]["params"][name.split(".")[1]]]
+def test_a_constant_the_adapter_converts_has_the_base_of_its_quantity() -> None:
+    """One that a flag decides the quantity of has no base of its own, and its text says so."""
+    bases = {POWER: " power", CURRENT: " current", IMPEDANCE: " impedance"}
+    for (kind, name), quantity in QUANTITY.items():
+        item = kinds()[kind]["params"][name]
+        base = item.get("per_unit_of", "")
+        if callable(quantity):
+            assert not base and "is per unit of" in item["help"], f"{kind}.{name}"
+        elif quantity == NONE:
+            assert not base, f"{kind}.{name}"
+        else:
+            assert base.startswith("1 / ") == quantity.startswith("1/"), f"{kind}.{name}"
+            assert base.endswith(bases[quantity.removeprefix("1/")]), f"{kind}.{name}"
+            assert "system" not in base, f"{kind}.{name}"
+    assert not [name for _, name, param in _numbers() if "as written" in param["help"]]
