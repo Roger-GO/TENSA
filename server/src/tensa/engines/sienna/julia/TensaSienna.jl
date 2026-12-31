@@ -326,7 +326,7 @@ a generator (powers, reactive limits, base power, dynamic injector), the
 loads (`PSY.ElectricLoad` that are not shunts), the file's
 `FixedAdmittance`/`SwitchedAdmittance` shunts (the adapter's `charging-...`
 admittances are left out; the branch they belong to reports the file's total
-charging as `b_pu` instead), and the `.dyr` records the System holds.
+charging as `b_pu` instead), and the dynamic models the System holds.
 """
 function topology_json(s::Session)::String
     sys = s.sys

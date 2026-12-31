@@ -1,9 +1,8 @@
 """The neutral case document of section 5 of ``design/multiengine/spec.md``.
 
 The pydantic models of the document, ``validate_case_document`` for one a
-client sends back, and ``upgrade_case_document``. One builder per engine lives
-in ``engines/andes/case_doc.py`` and ``engines/sienna/case_doc.py``. This
-module imports no engine.
+client sends back, and ``upgrade_case_document``. ``engines/open_file.py`` makes
+one of a file, and each engine builds its system from one. This module imports no engine.
 """
 
 from __future__ import annotations

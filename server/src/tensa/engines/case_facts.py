@@ -96,8 +96,7 @@ class GeneratorOpFact:
     is the gencost row: ``kind`` is "polynomial" for model 2, "piecewise" for
     model 1; ``coefficients`` or ``points`` hold the row's numbers;
     ``startup_usd`` and ``shutdown_usd`` are the row's second and third
-    columns. ``row`` is the generator's row of ``mpc.gen``, from 1, which is
-    the number PowerSystems names it by (``gen-<row>``).
+    columns. ``row`` is the generator's row of ``mpc.gen``, from 1.
     """
 
     bus: int
