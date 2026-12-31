@@ -1767,6 +1767,22 @@ describe('<ElementForm /> rates a device for the bus it is on', () => {
   }
   const bus = () => screen.getByTestId('bus-idx-select') as HTMLSelectElement;
 
+  it('takes "Required" away from a field that the form fills in itself', async () => {
+    const user = userEvent.setup();
+    renderLoad();
+    await user.click(screen.getByRole('button', { name: /add pq/i }));
+    expect(inputOf('Vn')).toHaveAttribute('aria-invalid', 'true');
+    await user.selectOptions(bus(), '7');
+    expect(inputOf('Vn').value).toBe('230');
+    expect(inputOf('Vn')).not.toHaveAttribute('aria-invalid');
+    expect(screen.queryByTestId('form-problems')?.textContent ?? '').not.toContain('Vn');
+    // What is still empty keeps its mark.
+    await user.selectOptions(bus(), '');
+    await user.clear(inputOf('Vn'));
+    await user.click(screen.getByRole('button', { name: /add pq/i }));
+    expect(inputOf('Vn')).toHaveAttribute('aria-invalid', 'true');
+  });
+
   it('fills Vn from the bus that is picked, says so, and follows the next pick', async () => {
     const user = userEvent.setup();
     renderLoad();
