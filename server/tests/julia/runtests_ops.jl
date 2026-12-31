@@ -574,13 +574,13 @@ end
     end
 
     @testset "a circuit in parallel keeps its ratio in the dc and the ac network" begin
-        # Two circuits of 0.1 pu, the second with a ratio of 1.05. The dc network with a phase
-        # shifter has the ratio: with 0.01 rad on the second circuit, f2 = (f1 - 0.1) / 1.05 and
-        # f1 + f2 = 0.82. The one without leaves it out, as its note says, and shares evenly.
+        # Two circuits of 0.1 pu, the second with a ratio of 1.05, which the dc network has with a
+        # phase shifter in the case and without: f2 = (f1 - 0.1) / 1.05 with 0.01 rad on the
+        # second circuit and f1 / 1.05 with none, and f1 + f2 = 0.82.
         shifted = two_circuits("ratio_shift"; x2 = 0.1, load = "82.0  0.0", second = "1.05  $(rad2deg(0.01))")
         path = two_circuits("ratio"; x2 = 0.1, load = "82.0  0.0", second = "1.05  0")
         first_mw = 100.0 * (0.82 + 0.1 / 1.05) / (1 + 1 / 1.05)
-        for (file, expected) in ((shifted, [82.0 - first_mw, first_mw]), (path, [41.0, 41.0]))
+        for (file, expected) in ((shifted, [82.0 - first_mw, first_mw]), (path, [40.0, 42.0]))
             answer = JSON3.read(TensaSiennaOps.dispatch_json(load_session(file); network_model = "dc"))
             flows = sort([Float64(row[:p_mw]) for row in answer[:flows]])
             @test all(abs.(flows .- expected) .<= 1e-4)
