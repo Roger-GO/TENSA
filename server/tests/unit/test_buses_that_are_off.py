@@ -7,8 +7,10 @@ from typing import Any
 
 import pytest
 
+from tensa.core.case_edits import topology_of
 from tensa.engines.case_rows import case_rows
 from tensa.engines.distributed_slack import islands
+from tensa.engines.language.held import open_case
 from tensa.engines.language.running import as_it_runs
 from tensa.engines.open_file import read_case_file
 from tensa.engines.zero_sequence import UNFED, fed_buses
@@ -143,3 +145,30 @@ def test_the_file_keeps_what_the_case_says_of_the_line_or_says_so(engine: str, t
     # pandapower itself would leave the line charged from its other end.
     said = any(end in note and "out of service in the file" in note for note in wrote["notes"])
     assert on != (engine == "pandapower") and said == (engine == "pandapower")
+
+
+def test_the_topology_says_what_a_run_has() -> None:
+    """The lists of the page read it: what stands on a bus that is off is off, though its own
+    state says otherwise, and a bus isolated by its type is off as well."""
+    document = whole_system(1)
+    spare = next(bus for bus in document.buses if bus.in_service and bus.type == "pq")
+    isolated = document.model_copy(
+        update={
+            "buses": [
+                bus.model_copy(update={"type": "isolated"}) if bus is spare else bus
+                for bus in document.buses
+            ]
+        }
+    )
+    for case in (document, isolated):
+        settled = as_it_runs(case)
+        for name in ("buses", "lines", "transformers", "generators", "loads", "shunts"):
+            listed = {
+                entry.key: entry.in_service
+                for entry in getattr(topology_of(open_case(case)), name)
+                if not str(entry.key).endswith("/machine") and entry.kind != "ZIP"
+            }
+            assert listed == {one.key: one.in_service for one in getattr(settled, name)}, name
+    entries = {entry.key: entry for entry in topology_of(open_case(isolated)).buses}
+    assert entries[spare.key].params["u"] == 1
+    assert not entries[spare.key].in_service

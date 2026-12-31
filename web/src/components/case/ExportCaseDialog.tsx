@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useExportCase, useExportFormats } from '@/api/queries';
 import type { ExportCaseRequest, ExportCaseResponse, ExportFormat } from '@/api/analysisTypes';
 import { ProblemDetailsError } from '@/api/client';
@@ -52,12 +52,16 @@ function filesInTheWay(error: Error): string | null {
   return /^(.+) already there;/.exec(error.detail ?? '')?.[1] ?? null;
 }
 
-/** Write the open case into the workspace, in the format that is chosen. */
+/**
+ * Write the open case into the workspace, in the format that is chosen. Once it is written the
+ * dialog says so and has one button, Close; another format or name brings Export back.
+ */
 export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) {
   const selection = useCaseStore((s) => s.selection);
   const formatsQuery = useExportFormats(open);
   const exportMutation = useExportCase();
   const filenameInput = useRef<HTMLInputElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const detailsId = useId();
   const [filename, setFilename] = useState(() => suggestedCopyName(selection));
   const [chosen, setChosen] = useState<string | null>(null);
@@ -75,6 +79,11 @@ export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) 
       setResult(null);
     }
   }
+
+  // The button that had the focus goes with the export, so the one that is left takes it.
+  useEffect(() => {
+    if (result !== null) closeButton.current?.focus();
+  }, [result]);
 
   const formats = formatsQuery.data?.formats ?? [];
   const selected =
@@ -98,10 +107,6 @@ export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) 
     exportMutation.mutate(body, {
       onSuccess: (response) => {
         toast.success(`Exported ${response.files.join(', ')}`);
-        if (response.notes.length === 0) {
-          onOpenChange(false);
-          return;
-        }
         setConflict(null);
         setResult(response);
       },
@@ -132,7 +137,7 @@ export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) 
           className="flex min-h-0 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
-            submit(false);
+            if (result === null) submit(false);
           }}
         >
           <div className="mt-4 min-h-24 overflow-y-auto" data-testid="export-formats-scroll">
@@ -256,17 +261,31 @@ export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) 
               data-testid="export-result"
             >
               <p>Wrote {result.files.join(', ')}.</p>
-              <p className="mt-2 font-medium">Where the file differs from the case</p>
-              <ul className="list-disc pl-5" data-testid="export-notes">
-                {result.notes.map((note) => (
-                  <li key={note}>{note}</li>
-                ))}
-              </ul>
+              {result.notes.length > 0 ? (
+                <>
+                  <p className="mt-2 font-medium">Where the file differs from the case</p>
+                  <ul className="list-disc pl-5" data-testid="export-notes">
+                    {result.notes.map((note) => (
+                      <li key={note}>{note}</li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
             </div>
           ) : null}
 
           <DialogFooter className="mt-4 shrink-0">
-            {conflict !== null ? (
+            {result !== null ? (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                ref={closeButton}
+                onClick={() => onOpenChange(false)}
+              >
+                Close
+              </Button>
+            ) : conflict !== null ? (
               <>
                 <Button
                   type="button"

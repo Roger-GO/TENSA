@@ -7,6 +7,7 @@
  */
 import type { TopologyEntry, TopologySummary } from '@/api/types';
 import { deviceLabel, subKindForControllerClass } from '@/lib/controllers';
+import { OUT_OF_SERVICE, inServiceFirst, isInService } from '@/lib/inService';
 import { midSentence } from '@/lib/midSentence';
 import { groupOf, isMachine, isStaticGenerator } from '@/lib/modelGroups';
 import { entriesOf } from '@/lib/topology';
@@ -37,10 +38,11 @@ const NOT_OFFERED: ReadonlySet<string> = new Set([
 function labelOf(entry: TopologyEntry): string {
   const idx = String(entry.idx);
   const name = String(entry.name);
-  return name === '' || name === idx ? idx : `${name} (idx ${idx})`;
+  const called = name === '' || name === idx ? idx : `${name} (idx ${idx})`;
+  return isInService(entry) ? called : `${called}, ${OUT_OF_SERVICE}`;
 }
 
-/** Those of `entries` that have a key, the first of each. */
+/** Those of `entries` that have a key, the first of each, with what is out of service last. */
 function listed(
   entries: readonly TopologyEntry[] | undefined,
   keyOf = (entry: TopologyEntry) => entry.key ?? '',
@@ -50,7 +52,7 @@ function listed(
     const key = keyOf(entry);
     if (key !== '' && !found.has(key)) found.set(key, { key, label: labelOf(entry), entry });
   }
-  return [...found.values()];
+  return inServiceFirst([...found.values()], (element) => isInService(element.entry));
 }
 
 /** The generating units, each by its static generator, or by its machine where it has none. */

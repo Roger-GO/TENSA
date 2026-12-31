@@ -79,6 +79,14 @@ class TopologyEntry(BaseModel):
             "other element."
         ),
     )
+    in_service: bool | None = Field(
+        default=None,
+        description=(
+            "Whether a run has the element: it is in service itself, and so is every bus it "
+            "stands on. ``u`` of ``params`` is its own state alone, which it goes back to when "
+            "the bus is put back in service. ``null`` for an entry made away from the case."
+        ),
+    )
     job_id: str | None = Field(
         default=None,
         description=(

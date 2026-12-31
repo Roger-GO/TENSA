@@ -236,6 +236,14 @@ const number = (key: string, label: string, minWidth = 88): ResultColumn => ({
   minWidth,
 });
 
+/** Which limit a unit or a branch stands at, as the server says it. */
+const AT_LIMIT: ResultColumn = {
+  key: 'at_limit',
+  label: 'At a limit',
+  numeric: false,
+  minWidth: 120,
+};
+
 const POWER = [KEY, number('p_mw', 'P (MW)'), number('q_mvar', 'Q (MVAr)')];
 const VOLTAGE = [KEY, number('v_pu', 'Voltage (pu)'), number('angle_deg', 'Angle (degrees)', 112)];
 
@@ -245,6 +253,11 @@ const keyed = <T extends { key: string }>(rows: readonly T[] | null | undefined)
 const atBuses = <T extends { key: string; angle_rad?: number | null }>(
   rows: readonly T[] | null | undefined,
 ) => keyed(rows).map((row) => ({ ...row, angle_deg: degrees(row.angle_rad) }));
+
+/** A row at no limit says so, as the tables of the other optimisations do. */
+const saidOfLimits = <T extends { key: string; at_limit?: string | null }>(
+  rows: readonly T[] | null | undefined,
+) => keyed(rows).map((row) => ({ ...row, at_limit: row.at_limit ?? 'No' }));
 
 /**
  * The tables of a built-in analysis, or null when the document has none for it. A matrix
@@ -304,7 +317,12 @@ export function resultTables(
   }
   if (routine === 'opf' && opf != null) {
     return [
-      { id: 'generators', label: 'Generators', rows: keyed(opf.generators), columns: POWER },
+      {
+        id: 'generators',
+        label: 'Generators',
+        rows: saidOfLimits(opf.generators),
+        columns: [...POWER, AT_LIMIT],
+      },
       {
         id: 'buses',
         label: 'Buses',
@@ -314,8 +332,13 @@ export function resultTables(
       {
         id: 'branches',
         label: 'Branches',
-        rows: keyed(opf.branches),
-        columns: [KEY, number('p_from_mw', 'P from (MW)'), number('loading_pct', 'Loading (%)')],
+        rows: saidOfLimits(opf.branches),
+        columns: [
+          KEY,
+          number('p_from_mw', 'P from (MW)'),
+          number('loading_pct', 'Loading (%)'),
+          AT_LIMIT,
+        ],
       },
     ];
   }

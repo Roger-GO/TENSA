@@ -41,14 +41,17 @@ const drawn: {
   nodes: DrawnNode[];
   onNodesChange: ((changes: Change[]) => void) | null;
   onNodeClick: ((event: unknown, node: DrawnNode) => void) | null;
-} = { nodes: [], onNodesChange: null, onNodeClick: null };
+  onMove: ((event: unknown) => void) | null;
+} = { nodes: [], onNodesChange: null, onNodeClick: null, onMove: null };
 
 vi.mock('@xyflow/react', () => ({
   ReactFlow: (props: {
     nodes: DrawnNode[];
     onNodesChange: (changes: Change[]) => void;
     onNodeClick: (event: unknown, node: DrawnNode) => void;
+    onMove: (event: unknown) => void;
   }) => {
+    drawn.onMove = props.onMove;
     drawn.nodes = props.nodes;
     drawn.onNodesChange = props.onNodesChange;
     drawn.onNodeClick = props.onNodeClick;
@@ -428,6 +431,47 @@ describe('a diagram that opens too small to read under the bottom drawer', () =>
       expect(await screen.findByTestId('sld-voltage-legend-note')).toBeInTheDocument();
     } finally {
       usePflowStore.setState({ lastRun: null });
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('fits the diagram again clear of the legends when they come, unless the view was moved', async () => {
+    const watched = new Map<Element, () => void>();
+    class Measured {
+      constructor(private readonly said: () => void) {}
+      observe(element: Element): void {
+        watched.set(element, this.said);
+      }
+      disconnect(): void {}
+    }
+    vi.stubGlobal('ResizeObserver', Measured);
+    try {
+      useLayoutStore.setState({ drawerLoweredForDiagram: true });
+      sizes.pane = { width: 1100, height: 600 };
+      // Three buses, which a fit draws from edge to edge.
+      view.bounds = { x: 0, y: 0, width: 800, height: 300 };
+      await open();
+      await waitFor(() => expect(fitViewSpy).toHaveBeenCalled());
+      expect(fitViewSpy.mock.lastCall?.[0]).toMatchObject({ padding: { left: '24px' } });
+      const legends = [...watched.keys()].find((el) => el.className.includes('w-[200px]'))!;
+      let height = 130;
+      legends.getBoundingClientRect = () => new DOMRect(8, 40, 200, height);
+
+      // The fit itself moves the view, which is no move of the user's.
+      act(() => drawn.onMove?.(null));
+      fitViewSpy.mockClear();
+      act(() => watched.get(legends)!());
+      expect(fitViewSpy).toHaveBeenCalledTimes(1);
+      // The room beside the legends, or the room under them.
+      const { left, top } = fitViewSpy.mock.lastCall![0].padding as Record<string, string>;
+      expect(parseFloat(left!) >= 208 || parseFloat(top!) >= 170).toBe(true);
+
+      // The user moved the view: it stays where it is when the legends grow.
+      act(() => drawn.onMove?.(new MouseEvent('mousemove')));
+      height = 200;
+      act(() => watched.get(legends)!());
+      expect(fitViewSpy).toHaveBeenCalledTimes(1);
+    } finally {
       vi.unstubAllGlobals();
     }
   });

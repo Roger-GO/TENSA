@@ -7,6 +7,7 @@
  * idx, and this is the way from one to the other.
  */
 import type { TopologyEntry, TopologySummary } from '@/api/types';
+import { isInService } from '@/lib/inService';
 import { subKindForControllerClass } from '@/lib/controllers';
 import { __requestRouteEdit, useSldStore } from '@/store/sld';
 import { useCaseStore } from '@/store/case';
@@ -20,6 +21,8 @@ export interface KeyedElement {
   bucket: ElementBucket;
   model: string;
   idx: string;
+  /** Whether a run has it: it is in service, and so are the buses it stands on. */
+  inService: boolean;
   /** What the Inspector is given for it. */
   target: SelectedElement;
   /** What the diagram is given for it. */
@@ -96,6 +99,7 @@ export function elementsByKey(topology: TopologySummary | null): ReadonlyMap<str
         bucket,
         model: entry.kind,
         idx: String(entry.idx),
+        inService: isInService(entry),
         ...nodeOf(bucket, entry),
       });
     }

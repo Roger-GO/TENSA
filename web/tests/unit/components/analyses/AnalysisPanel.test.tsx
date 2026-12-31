@@ -612,6 +612,23 @@ describe('the options', () => {
     expect(screen.getByRole('button', { name: 'Add all 1' })).toBeInTheDocument();
   });
 
+  it('counts the rows of the case by what is in service', async () => {
+    const mill = RING.loads[0]!;
+    openCase({ ...RING, loads: [mill, { ...mill, key: 'load:3-2', in_service: false }] });
+    const shares = THREE_PHASE.options[0]!;
+    serve([
+      { ...THREE_PHASE, options: [{ ...shares, from_case: 'Every load.', rows_of: ['load'] }] },
+    ]);
+    post.mockResolvedValue({
+      rows: [{ key: 'load:3-1', a: 0.334, b: 0.333, c: 0.333 }],
+      notes: [],
+    } as never);
+    renderPanel();
+    await pick('pflow_3ph');
+    await userEvent.click(await screen.findByRole('button', { name: 'Add all 1' }));
+    expect(await screen.findByText('All of these are in the table.')).toBeInTheDocument();
+  });
+
   it('adds no row from the case a second time where a row goes by a name', async () => {
     const named = {
       ...THREE_PHASE.options[0]!,

@@ -1,5 +1,6 @@
 import { useCurrentTopology } from '@/api/queries';
 import { cn } from '@/lib/cn';
+import { OUT_OF_SERVICE, inServiceFirst, isInService } from '@/lib/inService';
 
 /**
  * BusIdxSelect — dropdown of existing buses, used by ElementForm for
@@ -77,13 +78,15 @@ export function BusIdxSelect({
       <option value="" disabled={required !== false}>
         {required === false ? 'None' : 'Pick a bus…'}
       </option>
-      {buses.map((b) => {
+      {inServiceFirst(buses).map((b) => {
         const idx = String(b.idx);
-        const note = notes?.get(idx);
+        const said = [isInService(b) ? undefined : OUT_OF_SERVICE, notes?.get(idx)].filter(
+          (note) => note !== undefined,
+        );
         return (
           <option key={idx} value={idx}>
             {idx}: {b.name}
-            {note === undefined ? '' : ` (${note})`}
+            {said.length === 0 ? '' : ` (${said.join(', ')})`}
           </option>
         );
       })}

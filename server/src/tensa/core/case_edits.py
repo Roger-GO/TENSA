@@ -57,6 +57,7 @@ from tensa.engines.case_doc import (
 from tensa.engines.keys import branch_key, bus_key, generator_key, load_key, shunt_key
 from tensa.engines.language import kinds
 from tensa.engines.language.ratings import Ratings
+from tensa.engines.language.running import dead_buses, runs
 from tensa.engines.roles import SHARES
 
 if TYPE_CHECKING:
@@ -1045,9 +1046,11 @@ def listed_among(kind: str) -> str:
     return _listed_groups().get(str(kinds()[kind]["group"]), "others")
 
 
-def entry_of(held: HeldCase, key: str, ratings: Ratings | None = None) -> TopologyEntry:
+def entry_of(
+    held: HeldCase, key: str, ratings: Ratings | None = None, dead: Collection[int] | None = None
+) -> TopologyEntry:
     """An element as the topology has it, from the case alone. A param the case does not give is
-    not among its ``params``."""
+    not among its ``params``. ``dead`` has the buses that are off, for a caller that lists many."""
     from tensa.core.wrapper.results import TopologyEntry
     from tensa.engines.language.element_fields import fields_of
     from tensa.engines.language.held import params_with_idx
@@ -1078,6 +1081,7 @@ def entry_of(held: HeldCase, key: str, ratings: Ratings | None = None) -> Topolo
         ),
         key=key,
         fields=fields_of(record),
+        in_service=runs(record, dead_buses(held.document) if dead is None else dead),
     )
 
 
@@ -1138,14 +1142,15 @@ def topology_of(held: HeldCase) -> TopologySnapshot:
     from tensa.engines.language.held import key_entry, split_key
 
     document, ratings = held.document, Ratings(held.document)
+    dead = dead_buses(document)
     snapshot = TopologySnapshot(
         state="pre-setup",
-        buses=[entry_of(held, bus.key) for bus in document.buses],
-        lines=[entry_of(held, line.key) for line in document.lines],
-        transformers=[entry_of(held, unit.key) for unit in document.transformers],
-        generators=[entry_of(held, unit.key) for unit in document.generators],
-        loads=[entry_of(held, load.key) for load in document.loads],
-        shunts=[entry_of(held, shunt.key) for shunt in document.shunts],
+        buses=[entry_of(held, bus.key, dead=dead) for bus in document.buses],
+        lines=[entry_of(held, line.key, dead=dead) for line in document.lines],
+        transformers=[entry_of(held, unit.key, dead=dead) for unit in document.transformers],
+        generators=[entry_of(held, unit.key, dead=dead) for unit in document.generators],
+        loads=[entry_of(held, load.key, dead=dead) for load in document.loads],
+        shunts=[entry_of(held, shunt.key, dead=dead) for shunt in document.shunts],
         freq_hz=document.freq_hz,
         base_mva=document.base_mva,
         buses_without_vn=[held.handles[bus.key][1] for bus in document.buses if bus.vn_kv is None],
@@ -1155,9 +1160,9 @@ def topology_of(held: HeldCase) -> TopologySnapshot:
     )
     for load in document.loads:
         if split_key(load.key) in held.handles:
-            snapshot.loads.append(_split_entry(held, load))
+            snapshot.loads.append(_split_entry(held, load, dead))
     for device in document.devices:
-        getattr(snapshot, listed_among(device.kind)).append(entry_of(held, device.key, ratings))
+        getattr(snapshot, listed_among(device.kind)).append(entry_of(held, device.key, ratings, dead))
     snapshot.has_dynamics = any(
         key_entry(held, device.key).bucket == "dynamic" for device in document.devices
     )
@@ -1166,12 +1171,15 @@ def topology_of(held: HeldCase) -> TopologySnapshot:
 
 def entry_at(held: HeldCase, key: str) -> TopologyEntry | None:
     """The entry of an element or of an event of the case, or ``None`` for one it has not."""
+
     if key in held.records:
         return entry_of(held, key)
     if key in held.handles and held.handles[key][0] in EVENT_KINDS:
         return _event_entry(held, key)
     load = held.records.get(key.removesuffix("/zip"))
-    return _split_entry(held, load) if key in held.handles and isinstance(load, LoadRecord) else None
+    if key not in held.handles or not isinstance(load, LoadRecord):
+        return None
+    return _split_entry(held, load, dead_buses(held.document))
 
 
 def _event_entry(held: HeldCase, key: str) -> TopologyEntry | None:
@@ -1191,7 +1199,7 @@ def _event_entry(held: HeldCase, key: str) -> TopologyEntry | None:
     return None
 
 
-def _split_entry(held: HeldCase, load: LoadRecord) -> TopologyEntry:
+def _split_entry(held: HeldCase, load: LoadRecord, dead: Collection[int]) -> TopologyEntry:
     """The split of a load, which the case has as a field of the load, as the device it is given as."""
     from tensa.core.wrapper.results import TopologyEntry
     from tensa.engines.language.held import split_key
@@ -1199,4 +1207,11 @@ def _split_entry(held: HeldCase, load: LoadRecord) -> TopologyEntry:
     key = split_key(load.key)
     idx = held.handles[key][1]
     params: dict[str, Any] = {"pq": held.handles[load.key][1], **shares_held(held, key), "u": 1}
-    return TopologyEntry(idx=idx, name=str(idx), kind=SPLIT, params=params, key=key)
+    return TopologyEntry(
+        idx=idx,
+        name=str(idx),
+        kind=SPLIT,
+        params=params,
+        key=key,
+        in_service=runs(load, dead),
+    )

@@ -338,6 +338,8 @@ export function ElementForm({
     heldAdvanced(params.filter(isOperation)),
   );
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
+  // What the refused submit held: an error is of the value it was found for.
+  const [refusedValues, setRefusedValues] = useState<Record<string, ParamValue>>({});
   // Track which fields the USER has touched (vs. fields seeded by
   // prefill / defaults). Dirty state hangs off this rather than a
   // values-vs-empty comparison so prefilled idxs don't trip the
@@ -584,6 +586,7 @@ export function ElementForm({
     );
     if (Object.keys(errs).length > 0) {
       setValidationErrors(errs);
+      setRefusedValues(values);
       // In the order the fields are shown: the required ones, then the advanced.
       const first = [...required, ...optional].find((m) => m.name in errs);
       if (first !== undefined) {
@@ -597,10 +600,13 @@ export function ElementForm({
   };
 
   // What is wrong with each field: found when a submit was refused, or, for a
-  // form that is checked as it is typed, with what it holds now.
+  // form that is checked as it is typed, with what it holds now. An error goes with the value it
+  // was found for, whoever sets another: the user, or the form, which follows the bus and the case.
   const shownErrors = live
     ? checkElementValues(params, values, existingIdxs, targets).errors
-    : validationErrors;
+    : Object.fromEntries(
+        Object.entries(validationErrors).filter(([name]) => values[name] === refusedValues[name]),
+      );
   // Follows the fields as they are put right: an edit takes its field's error away.
   const problems = [...required, ...optional].filter((m) => m.name in shownErrors);
   const isEmpty = (m: TopologyParamMeta) => values[m.name] === '' || values[m.name] === undefined;

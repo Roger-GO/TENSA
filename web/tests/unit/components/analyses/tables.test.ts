@@ -15,6 +15,33 @@ describe('analysis table helpers', () => {
     expect(cellText(0)).toBe('0');
   });
 
+  it('says of an optimal power flow which units and branches stand at a limit', () => {
+    const tables = resultTables('opf', {
+      tensa_results: 1,
+      engine: { name: 'pandapower', versions: {} },
+      status: 'completed',
+      tables: {
+        opf: {
+          status: 'solved',
+          network_model: 'dc',
+          generators: [
+            { key: 'gen:1-1', p_mw: 80, at_limit: 'Highest output' },
+            { key: 'gen:2-1', p_mw: 30, at_limit: null },
+          ],
+          buses: [],
+          branches: [{ key: 'branch:1-2-1', p_from_mw: 100, at_limit: 'At its rating' }],
+        },
+      },
+    } as AnalysisDocument);
+    const said = (id: string) => {
+      const table = tables?.find((entry) => entry.id === id);
+      expect(table?.columns.map((column) => column.label)).toContain('At a limit');
+      return table?.rows.map((row) => row['at_limit']);
+    };
+    expect(said('generators')).toEqual(['Highest output', 'No']);
+    expect(said('branches')).toEqual(['At its rating']);
+  });
+
   it('windows a matrix by row and column key', () => {
     const matrix = readMatrix({
       kind: 'ptdf',

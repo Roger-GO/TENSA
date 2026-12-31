@@ -7586,6 +7586,11 @@ export interface components {
              * @description Loading, in percent.
              */
             loading_pct?: number | null;
+            /**
+             * At Limit
+             * @description Where it stands to its rating, if it is at it or above.
+             */
+            at_limit?: ("At its rating" | "Above its rating") | null;
         };
         /**
          * OpfBusRow
@@ -7647,6 +7652,11 @@ export interface components {
              * @description Reactive power injected, in MVAr.
              */
             q_mvar?: number | null;
+            /**
+             * At Limit
+             * @description The limit of its active power it stands at, if it does.
+             */
+            at_limit?: ("Lowest output" | "Highest output") | null;
         };
         /**
          * OpfTable
@@ -10724,6 +10734,11 @@ export interface components {
             fields?: {
                 [key: string]: number | string | boolean;
             };
+            /**
+             * In Service
+             * @description Whether a run has the element: it is in service itself, and so is every bus it stands on. ``u`` of ``params`` is its own state alone, which it goes back to when the bus is put back in service. ``null`` for an entry made away from the case.
+             */
+            in_service?: boolean | null;
             /**
              * Job Id
              * @description Job-registry id mirroring the mutation that produced this entry. Populated only when this ``TopologyEntry`` is the top-level response of an edit / PMU-add / profile-add routine; ``null`` for nested entries inside a ``TopologySummary``.

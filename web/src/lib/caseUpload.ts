@@ -56,6 +56,9 @@ export function uploadProblem(file: { name: string; size: number }): string | nu
   return null;
 }
 
+/** What the name of the metadata of a PowerSystems system ends in, after the system's own. */
+const METADATA = '_metadata.json';
+
 export interface OpenPlan {
   /** The case to load. */
   primary: string;
@@ -67,7 +70,9 @@ export interface OpenPlan {
  * What to open after `names` were stored together: the one case among them, with
  * the `.dyr` files that came with it when it is a `.raw` (the only format a `.dyr`
  * pairs with). `null` when there is no case, or more than one so that nothing
- * says which to open. A layout sidecar (`<case>.layout.json`) is not a case.
+ * says which to open. A layout sidecar (`<case>.layout.json`) is not a case, and
+ * neither is the metadata PowerSystems writes beside a system file, which is read
+ * with the system of the same name.
  */
 export function planOpen(names: readonly string[]): OpenPlan | null {
   const cases = names.filter((name) => {
@@ -75,7 +80,8 @@ export function planOpen(names: readonly string[]): OpenPlan | null {
     return (
       ext !== '.dyr' &&
       (CASE_FILE_EXTENSIONS as readonly string[]).includes(ext) &&
-      !name.endsWith('.layout.json')
+      !name.endsWith('.layout.json') &&
+      !(name.endsWith(METADATA) && names.includes(`${name.slice(0, -METADATA.length)}.json`))
     );
   });
   const primary = cases[0];
