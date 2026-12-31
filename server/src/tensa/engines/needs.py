@@ -20,6 +20,7 @@ one, the reactance of a line whose length is not known) there is none.
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -676,6 +677,55 @@ def _limits(names: tuple[str, ...], why: str) -> Callable[[CaseView], Missing | 
     return find
 
 
+def _too_little_power(view: CaseView) -> Missing | None:
+    """A part of the network whose units, all at their most, give less than its loads draw.
+
+    Only the part of a load that is a constant power is counted, since the rest can fall with
+    the voltage, and a part with a unit whose upper limit is not given is left out: what is
+    found has no solution whatever an engine does.
+    """
+    part = islands(view.document)
+    drawn: dict[int, float] = {}
+    for load in view.document.loads:
+        if load.in_service and load.p_mw is not None and load.bus in part:
+            steady = load.p_mw if load.zip is None else load.p_mw * load.zip.p[2]
+            drawn[part[load.bus]] = drawn.get(part[load.bus], 0.0) + steady
+    units: dict[int, list[GeneratorRecord]] = {}
+    for unit in view.units:
+        units.setdefault(part.get(unit.bus, unit.bus), []).append(unit)
+    short: list[tuple[float, float, list[GeneratorRecord]]] = []
+    for at, load_mw in drawn.items():
+        limits = [value_of(unit, "p_max_mw") for unit in units.get(at, [])]
+        if not limits or None in limits:
+            continue
+        most = math.fsum(limits)
+        if load_mw > most + 1e-6 * max(1.0, abs(most)):
+            short.append((load_mw, most, units[at]))
+    if not short:
+        return None
+    said = "; ".join(
+        f"the loads joined to {_named(found)} draw {load_mw:.4g} MW and it gives {most:.4g} MW at most"
+        if len(found) == 1
+        else f"the loads joined to {_named(found)} draw {load_mw:.4g} MW and they give {most:.4g} MW "
+        "at most together"
+        for load_mw, most, found in short
+    )
+    why = "The units of a part of the network that stands alone have to carry its loads."
+    return Missing(
+        "limits",
+        f"A part of the network cannot carry its loads: {said}. Raise a limit, put a unit in "
+        "service, join the part to the rest or lower its loads.",
+        "too-little-power", "one", 1,
+        tuple(view.place(unit, "generator", "p_max_mw", why) for _, _, found in short for unit in found),
+    )
+
+
+def too_little_power(document: CaseDocument) -> str | None:
+    """What :func:`_too_little_power` says of a case, for a run that found no solution."""
+    found = _too_little_power(view_of(document))
+    return found.detail if found is not None else None
+
+
 def _cost_shape(degree_only: bool) -> Callable[[CaseView], Missing | None]:
     """A cost an engine cannot take: one that is not convex, or, for VeraGrid, no polynomial."""
 
@@ -1132,6 +1182,7 @@ RULES: tuple[Rule, ...] = (
     Rule(_BOTH_LIMITS, _BEST_TRANSFERS, when="for the generators of the two areas"),
     Rule(_limits(("p_max_mw",), "It is the load the unit can serve."), frozenset({"reliability"}),
          when="for the study of generation adequacy"),
+    Rule(_too_little_power, frozenset({"opf"}), when="unless the network is left out (copper plate)"),
     Rule(_cost_shape(False), _DISPATCH, _SIENNA | _PANDAPOWER),
     Rule(_cost_shape(True), _DISPATCH, _VERAGRID),
     Rule(_mixed_costs, frozenset({"opf", "opf_series"}), _PANDAPOWER),
@@ -1301,5 +1352,6 @@ __all__ = [
     "Suggestion",
     "met",
     "needs_of",
+    "too_little_power",
     "view_of",
 ]

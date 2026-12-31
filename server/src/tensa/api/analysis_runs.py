@@ -34,6 +34,7 @@ from tensa.engines.angle_limits import angle_limit_notes
 from tensa.engines.capabilities import engine_capabilities
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.fidelity import model_notes
+from tensa.engines.needs import too_little_power
 from tensa.engines.ops import ENGINE_LABELS, engines_with_op
 from tensa.engines.results_doc import (
     EngineBlock,
@@ -587,7 +588,13 @@ async def _document_for_run(
         return document, notes
     if request.routine == "opf":
         dispatch = _sienna_opf_wire(payload) if engine == "sienna" else payload
-        return opf_document(dispatch, engine=block, study=study), notes
+        try:
+            return opf_document(dispatch, engine=block, study=study), notes
+        except ResultsDocError as exc:
+            why = too_little_power(CaseDocument.model_validate(exchange["document"]))
+            if why is None:
+                raise
+            raise ResultsDocError(why) from exc
     if request.routine == "short_circuit":
         return short_circuit_document(payload, engine=block, study=study), notes
     if request.routine == "matrices":
