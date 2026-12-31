@@ -660,11 +660,15 @@ async def _model_notes(
     if engine in engines_with_op("fidelity"):
         entries = await _invoke(manager, side.session_id, "fidelity", {})
     else:
+        # A row without an id is of a device on no unit, as a motor, which goes by its load.
+        on = {(device.kind, device.refs.get("bus")): device.key.split("/")[0] for device in document.devices}
         entries = [
             {
                 "state": UNSUPPORTED,
                 "model": row["model"],
-                "key": f"gen:{row['bus']}-{row['id']}" if row["id"] else f"bus:{row['bus']}",
+                "key": f"gen:{row['bus']}-{row['id']}"
+                if row["id"]
+                else on.get((row["model"], f"bus:{row['bus']}"), f"bus:{row['bus']}"),
             }
             for row in lacking
         ]

@@ -169,9 +169,14 @@ def test_a_controller_veragrid_does_not_run_is_left_out_with_the_reason() -> Non
 
 
 def test_a_unit_of_a_kind_veragrid_does_not_run_gives_its_power_and_the_reason_is_kept() -> None:
-    state = opened(network("WT4G1"))
+    document = network("WT4G1")
+    # A meter at the bus of the unit is no model of it, and no run is another without one.
+    meter = {"key": "busfreq:2-1", "kind": "BusFreq", "refs": {"bus": "bus:2"}, "params": {}}
+    given = document.model_dump(mode="json", by_alias=True)
+    state = opened(CaseDocument.model_validate(given | {"devices": [*given["devices"], meter]}))
     assert state.keys is not None
     whys = {row["model"]: row["why"] for row in state.keys.lacking}
+    assert "BusFreq" not in whys
     assert "a deep fault is cleared" in whys["WT4G1"]
     assert [unit.key for unit in state.keys.powers] == ["gen:2-1"]
     _t, series = simulate(state, until=0.2)

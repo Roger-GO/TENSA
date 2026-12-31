@@ -185,7 +185,8 @@ def test_a_comparison_runs_once_the_switch_is_on(
     unit = {CONVERTER: UNIT, REFERENCE: "gen:1-1"}.get(case)
     said = " ".join(comparison["model_notes"])
     for label in ("ANDES", "VeraGrid"):
-        assert f"{label} ran without these models, which it does not have: {model} of " in said
+        of = {"CIM5AL": "load:3-1", "WESGOV": "gen:1-1"}.get(model, unit)
+        assert f"{label} ran without these models, which it does not have: {model} of {of}." in said
     assert (unit is None) == ("Without a dynamic model in this run" not in said)
 
     disturbance = {"kind": "bus_fault", "bus": "bus:4", "t_on": 0.5, "t_clear": 0.6, "r_pu": 0.0, "x_pu": 0.8}

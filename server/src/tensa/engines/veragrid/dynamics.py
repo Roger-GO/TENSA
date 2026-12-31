@@ -31,6 +31,7 @@ from tensa.engines.case_doc import (
 from tensa.engines.doc_raw import with_raw_ids
 from tensa.engines.fidelity import difference_entry, model_notes
 from tensa.engines.keys import named
+from tensa.engines.lacking import is_studied
 from tensa.engines.language import kinds
 from tensa.engines.language.psse import write_records
 from tensa.engines.left_without import units_left_without
@@ -468,6 +469,8 @@ def _lacking(
         if record.key not in left_out or not record.in_service:
             continue
         for key, kind in kind_of.items():
+            if kind in kinds() and not is_studied(kind):
+                continue
             row = {"model": kind, "bus": str(record.bus), "id": str(record.id).strip()}
             if on.get(key) == record.key and tuple(row.values()) not in known:
                 rows.append(row | {"why": left_out[record.key]})
