@@ -37,7 +37,7 @@ from tensa.engines.to_earth import switched_blocks
 #: The parts of a case (``left_out``) the network has a column or a table for.
 _HOLDS: Final = frozenset(
     {"frequency", "bus_names", "line_names", "transformer_names", "device_names", "zones", "earth"}
-    | {"voltage_dependence", "machine_base", "source_impedance", "subtransient", "costs", "remote_buses"}
+    | {"voltage_dependence", "machine_base", "source_impedance", "subtransient", "costs", "remote_buses", "unit_angle"}
 )
 _FORM: Final = "A pandapower network"
 
