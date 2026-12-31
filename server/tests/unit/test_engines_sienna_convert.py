@@ -254,14 +254,14 @@ def test_pflow_matches_andes(name: str, tmp_path: Path) -> None:
         assert s_load.q == pytest.approx(a_load.q, abs=0.05), f"load {key} q"
 
 
-def test_the_reference_total_is_of_the_units_that_hold() -> None:
+def test_the_reference_total_is_of_the_units_that_meet_the_balance() -> None:
     topology, pflow, book = sample("kundur", "topology"), sample("kundur", "pflow"), _book("kundur")
     row = next(row for row in topology["generators"] if row["kind"] == "Slack")
     key = book.key_of("Slack", row["name"])
     assert key is not None
-    held = pflow_result(pflow, topology, book, holding={key})
+    held = pflow_result(pflow, topology, book, balance={key})
     assert held.summary is not None and held.summary.slack_p == held.generator_outputs[row["name"]].p
-    given = pflow_result(pflow, topology, book, holding=set())
+    given = pflow_result(pflow, topology, book, balance=set())
     assert given.summary is not None and given.summary.slack_p is None
 
 
