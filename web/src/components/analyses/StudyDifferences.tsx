@@ -7,9 +7,12 @@ import type {
 } from '@/api/analysisTypes';
 import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
 import { engineLabel } from '@/lib/engines';
+import { withNames } from '@/lib/keyNames';
 import { midSentence } from '@/lib/midSentence';
 import { unitText } from '@/lib/quantityLabels';
+import { useElementsByKey } from '@/lib/useElementsByKey';
 import { agree, relativeDifference, sentence } from './differenceText';
+import { elementColumn } from './elementColumn';
 import { StudyPlot } from './StudyPlot';
 import { studyShape, valueText } from './study';
 import { inFormWords } from './wording';
@@ -46,6 +49,7 @@ function EngineDifference({
   analysis: AnalysisReadiness | null;
 }) {
   const other = engineLabel(engine);
+  const elements = useElementsByKey();
   const quantityColumns: ColumnConfig<Quantity>[] = [
     {
       key: 'quantity',
@@ -84,7 +88,7 @@ function EngineDifference({
       minWidth: 64,
       accessor: (row) => unitText(row.unit),
     },
-    { key: 'at', label: 'Largest at', minWidth: 140, accessor: (row) => row.at },
+    elementColumn({ key: 'at', label: 'Largest at' }, study.quantities, (row) => row.at, elements),
     {
       key: 'compared',
       label: 'Values compared',
@@ -102,7 +106,7 @@ function EngineDifference({
       minWidth: 180,
       accessor: (row) => quantityName(row.quantity, analysis),
     },
-    { key: 'at', label: 'At', minWidth: 140, accessor: (row) => row.at },
+    elementColumn({ key: 'at', label: 'At' }, study.disagreements, (row) => row.at, elements),
     { key: 'base', label: base, minWidth: 112, accessor: (row) => text(row.reference) },
     { key: 'other', label: other, minWidth: 112, accessor: (row) => text(row.other) },
   ];
@@ -158,7 +162,7 @@ function EngineDifference({
             </summary>
             <ul className="max-h-40 overflow-auto pl-4">
               {rows.map((row) => (
-                <li key={row}>{row}</li>
+                <li key={row}>{withNames(row, elements)}</li>
               ))}
             </ul>
           </details>

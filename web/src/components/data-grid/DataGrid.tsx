@@ -142,6 +142,12 @@ export interface ColumnConfig<Row = unknown> {
   notGivenTitle?: string;
   /** How the cell reads, in place of three decimals for a number: a parameter that is small. */
   format?: (value: string | number | null) => string;
+  /**
+   * What the thing a cell names is called, for a column of keys. It reads before the
+   * value, is filtered by, and is a column of its own, under this heading and before the
+   * value's, in what is copied and exported.
+   */
+  name?: { label: string; of: (row: Row) => string };
   /** Set on a column whose cells can be changed (see ``DataGridProps.editing``). */
   edit?: ColumnEdit<Row>;
 }
@@ -225,6 +231,16 @@ export interface DataGridProps<Row = unknown> {
 
 /** Whether the case leaves the value of a cell out (`DataGridProps.notGiven`). */
 type CellNotGiven<Row> = (row: Row, column: ColumnConfig<Row>) => boolean;
+
+/** The headings a column has in a file or a copy: its name's before its own. */
+function headingsOf<Row>(col: ColumnConfig<Row>): string[] {
+  return col.name ? [col.name.label, col.label] : [col.label];
+}
+
+/** What a cell puts under those headings. */
+function carried<Row, T>(col: ColumnConfig<Row>, row: Row, value: T): (T | string)[] {
+  return col.name ? [col.name.of(row), value] : [value];
+}
 
 /** A cell as it reads: the column's own format when it has one. */
 function displayOf<Row>(
@@ -372,6 +388,7 @@ function GridRow<Row>({ row, index, style, shared }: GridRowProps<Row>) {
     >
       {columns.map((col, c) => {
         const isNotGiven = notGiven?.(row, col) === true;
+        const name = col.name?.of(row) ?? '';
         const display = displayOf(col, col.accessor(row), isNotGiven);
         const isEditing = cells?.editor?.rowId === id && cells.editor.colKey === col.key;
         const editable = cells !== null && cells.canEdit(row, col);
@@ -395,7 +412,7 @@ function GridRow<Row>({ row, index, style, shared }: GridRowProps<Row>) {
             title={
               isNotGiven
                 ? (col.notGivenTitle ?? notGivenTitle(col.accessor(row)))
-                : col.cellTitle?.(row)
+                : (col.cellTitle?.(row) ?? (name === '' ? undefined : `${name} (${display})`))
             }
             style={columnStyle(col)}
             onClick={cells ? (e) => cells.onCellClick(index, c, e.shiftKey) : undefined}
@@ -425,8 +442,13 @@ function GridRow<Row>({ row, index, style, shared }: GridRowProps<Row>) {
                 data-testid={testId ? `${testId}-editor` : undefined}
                 className="h-5 w-full px-1 py-0 text-right font-mono text-xs"
               />
-            ) : (
+            ) : name === '' ? (
               display
+            ) : (
+              <>
+                <span className="font-sans">{name}</span>{' '}
+                <span className="text-muted-foreground">{display}</span>
+              </>
             )}
           </div>
         );
@@ -501,7 +523,10 @@ export function DataGrid<Row>({
       rowMatches(
         columns.flatMap((col) => {
           const raw = valueOf(row, col);
-          return [cellText(raw), displayOf(col, raw, notGiven?.(row, col) === true)];
+          return [
+            ...carried(col, row, cellText(raw)),
+            displayOf(col, raw, notGiven?.(row, col) === true),
+          ];
         }),
         terms,
       ),
@@ -513,9 +538,12 @@ export function DataGrid<Row>({
     const col = columns.find((c) => c.key === sort.column);
     if (!col) return filteredRows;
     const direction = sort.direction;
-    return [...filteredRows].sort((a, b) =>
-      compareValues(valueOf(a, col), valueOf(b, col), direction),
-    );
+    // A column with names is sorted as it reads: by the name, and by the key within one.
+    const by = (row: Row) => {
+      const value = valueOf(row, col);
+      return col.name && value !== null ? `${col.name.of(row)} ${value}`.trim() : value;
+    };
+    return [...filteredRows].sort((a, b) => compareValues(by(a), by(b), direction));
   }, [filteredRows, columns, sort, valueOf]);
 
   // CSV export: the rows in the order shown, the column labels as headers.
@@ -525,8 +553,8 @@ export function DataGrid<Row>({
       sortedRows.length === 0
         ? null
         : recordsToCsv({
-            columns: columns.map((c) => c.label),
-            rows: sortedRows.map((row) => columns.map((c) => valueOf(row, c))),
+            columns: columns.flatMap(headingsOf),
+            rows: sortedRows.map((row) => columns.flatMap((c) => carried(c, row, valueOf(row, c)))),
           }),
     [sortedRows, columns, valueOf],
   );
@@ -803,7 +831,9 @@ export function DataGrid<Row>({
       const row = sortedRows[r];
       if (row === undefined) continue;
       matrix.push(
-        columns.slice(range.col0, range.col1 + 1).map((col) => cellText(valueOf(row, col))),
+        columns
+          .slice(range.col0, range.col1 + 1)
+          .flatMap((col) => carried(col, row, cellText(valueOf(row, col)))),
       );
     }
     e.clipboardData.setData('text/plain', toTsv(matrix));
@@ -871,8 +901,10 @@ export function DataGrid<Row>({
   /** The table as the clipboard takes it: the rows on screen with their headings. */
   const copyTable = async () => {
     const text = toTsv([
-      columns.map((col) => col.label),
-      ...sortedRows.map((row) => columns.map((col) => cellText(valueOf(row, col)))),
+      columns.flatMap(headingsOf),
+      ...sortedRows.map((row) =>
+        columns.flatMap((col) => carried(col, row, cellText(valueOf(row, col)))),
+      ),
     ]);
     try {
       await navigator.clipboard.writeText(text);

@@ -3,7 +3,9 @@ import { useMemo, useState } from 'react';
 import type { AnalysisReadiness, StudyAnswer, StudyTable, StudyValue } from '@/api/analysisTypes';
 import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
 import { selectKeyedElement, type KeyedElement } from '@/lib/elementKeys';
+import { withNames } from '@/lib/keyNames';
 import { useElementsByKey } from '@/lib/useElementsByKey';
+import { elementColumn } from './elementColumn';
 import { KeyText } from './ElementLink';
 import { ONE_OF_TABLES } from './plotStyle';
 import { StudyPlot } from './StudyPlot';
@@ -15,6 +17,9 @@ interface IndexedRow {
   id: string;
   row: Row;
 }
+
+/** The longest text one column of the summary holds without breaking it over several lines. */
+const ONE_COLUMN = 28;
 
 /** What a cell sorts and filters by. A flag reads as its word. */
 function cell(value: StudyValue | undefined): string | number | null {
@@ -46,12 +51,26 @@ function StudyTableView({
     .filter((column) => !empty.includes(column))
     .map((column): ColumnConfig<IndexedRow> => {
       const label = columnLabel(column);
+      if (column.kind === 'key') {
+        return elementColumn(
+          { key: column.name, label },
+          indexed,
+          ({ row }) => {
+            const value = row[column.name] ?? null;
+            return value === null ? null : String(value);
+          },
+          elements,
+        );
+      }
       return {
         key: column.name,
         label,
         minWidth: Math.max(80, Math.min(200, label.length * 7 + 24)),
         numeric: column.kind === 'number',
-        accessor: ({ row }) => cell(row[column.name]),
+        accessor: ({ row }) => {
+          const value = cell(row[column.name]);
+          return typeof value === 'string' ? withNames(value, elements) : value;
+        },
         format: valueText,
       };
     });
@@ -138,7 +157,7 @@ export function StudyResults({
         className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-4 gap-y-2 text-xs"
       >
         {answer.method !== '' ? (
-          <div>
+          <div className="col-span-full">
             <dt className="text-muted-foreground">Method</dt>
             <dd className="text-foreground">{inFormWords(answer.method, analysis)}</dd>
           </div>
@@ -146,7 +165,12 @@ export function StudyResults({
         {shape.summary.map((column) => {
           const value = answer.summary[column.name] ?? null;
           return (
-            <div key={column.name}>
+            <div
+              key={column.name}
+              className={
+                typeof value === 'string' && value.length > ONE_COLUMN ? 'col-span-full' : undefined
+              }
+            >
               <dt className="text-muted-foreground">{columnLabel(column)}</dt>
               <dd
                 className="text-foreground font-medium break-words"
@@ -157,7 +181,7 @@ export function StudyResults({
                 ) : column.kind === 'key' && typeof value === 'string' ? (
                   <KeyText value={value} elements={elements} />
                 ) : (
-                  valueText(value)
+                  withNames(valueText(value), elements)
                 )}
               </dd>
             </div>

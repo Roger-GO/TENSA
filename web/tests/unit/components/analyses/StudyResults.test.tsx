@@ -180,7 +180,7 @@ describe('the curves', () => {
   it('draws them all while they are few, with no picker', () => {
     show(CPF, [outcome('andes', answerOf('cpf', { curves: curves(1) }))]);
     // The nose turns back, so its one line is drawn in two pieces.
-    expect(screen.getAllByText('bus:1|')).toHaveLength(2);
+    expect(screen.getAllByText('North (bus:1)|')).toHaveLength(2);
     expect(screen.queryByRole('group', { name: /to plot/ })).toBeNull();
   });
 
@@ -188,13 +188,13 @@ describe('the curves', () => {
     show(CPF, [outcome('andes', answerOf('cpf', { curves: curves(20) }))]);
     expect(screen.getByText('12 of 20 lines drawn, up to 12 at once.')).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'bus:15' })).toBeDisabled();
-    await userEvent.click(screen.getByRole('checkbox', { name: 'bus:1' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'North (bus:1)' }));
     await userEvent.type(
       screen.getByRole('textbox', { name: 'Filter the lines of Voltage against loading' }),
       'bus:15',
     );
     await userEvent.click(screen.getByRole('checkbox', { name: 'bus:15' }));
-    expect(screen.queryAllByText('bus:1|')).toHaveLength(0);
+    expect(screen.queryAllByText('North (bus:1)|')).toHaveLength(0);
     expect(screen.getAllByText('bus:15|')).toHaveLength(2);
   });
 });
@@ -274,8 +274,8 @@ describe('several engines', () => {
     const overlay = within(screen.getByTestId('study-difference-curves-voltage'));
     expect(screen.queryByTestId('study-methods')).toBeNull();
     expect(screen.getByTestId('study-differences')).toHaveAttribute('open');
-    expect(overlay.getByText('ANDES: bus:1|')).toBeInTheDocument();
-    expect(overlay.getByText('VeraGrid: bus:1|6 4')).toBeInTheDocument();
+    expect(overlay.getByText('ANDES: North (bus:1)|')).toBeInTheDocument();
+    expect(overlay.getByText('VeraGrid: North (bus:1)|6 4')).toBeInTheDocument();
   });
 
   it('says it in one line, closed, where there are no curves to lay over each other', () => {

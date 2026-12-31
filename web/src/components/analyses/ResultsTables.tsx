@@ -3,10 +3,15 @@ import { useMemo, useState } from 'react';
 import type { AnalysisDocument, AnalysisRoutine } from '@/api/analysisTypes';
 import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/Input';
+import { namedKey } from '@/lib/keyNames';
 import { midSentence } from '@/lib/midSentence';
+import { useElementsByKey } from '@/lib/useElementsByKey';
+import { elementColumn } from './elementColumn';
 import { ONE_OF_TABLES, ONLY_TABLE } from './plotStyle';
 import {
   cellText,
+  matrixRowsWith,
   matrixWindow,
   readMatrix,
   resultLines,
@@ -85,6 +90,7 @@ function Tables({
   prefix: string;
 }) {
   const lines = resultLines(document);
+  const elements = useElementsByKey();
   return (
     <div className="flex flex-col gap-2">
       {tables.length > 3 ? (
@@ -118,7 +124,11 @@ function Tables({
           id={`${prefix}-${id}`}
           label={label}
           rows={rows}
-          columns={columns.map(gridColumn)}
+          columns={columns.map((column) =>
+            column.element === true
+              ? elementColumn(column, rows, (row) => String(row[column.key]), elements)
+              : gridColumn(column),
+          )}
           alone={tables.length === 1}
         />
       ))}
@@ -127,31 +137,43 @@ function Tables({
 }
 
 export function MatrixResult({ value, prefix }: { value: unknown; prefix: string }) {
-  const matrix = useMemo(() => readMatrix(value), [value]);
+  const elements = useElementsByKey();
+  const [typed, setTyped] = useState('');
+  const whole = useMemo(() => readMatrix(value), [value]);
+  const matrix = useMemo(
+    () => whole && matrixRowsWith(whole, typed, (key) => namedKey(key, elements)),
+    [whole, typed, elements],
+  );
   const [rowStart, setRowStart] = useState(0);
   const [columnStart, setColumnStart] = useState(0);
-  if (matrix === null) {
+  if (matrix === null || whole === null) {
     return <p className="text-muted-foreground text-xs">This result has no readable matrix.</p>;
   }
   const window = matrixWindow(matrix, rowStart, columnStart);
   const columns: ColumnConfig<TableRow>[] = [
-    {
-      key: 'row',
-      label: 'Row key',
-      minWidth: 120,
-      accessor: (row) => row['row'] ?? null,
-      format: cellText,
-    },
-    ...window.columns.map((key) => numberColumn(key, key, 96)),
+    elementColumn({ key: 'row', label: 'Row' }, window.rows, (row) => row.id, elements),
+    ...window.columns.map((key) => numberColumn(key, namedKey(key, elements), 112)),
   ];
   return (
     <section aria-label="Matrix result" className="flex flex-col gap-2">
       <p className="text-foreground text-xs" data-testid="analysis-matrix-size">
-        {matrix.kind}: {matrix.rowKeys.length} rows by {matrix.columnKeys.length} columns.
+        {whole.kind}: {whole.rowKeys.length} rows by {whole.columnKeys.length} columns.
       </p>
       <div className="flex flex-wrap items-center gap-2 text-xs">
+        <Input
+          value={typed}
+          onChange={(text) => {
+            setTyped(text);
+            setRowStart(0);
+          }}
+          aria-label="Filter the rows by key or name"
+          placeholder="Filter rows"
+          className="h-7 max-w-xs px-1.5 text-xs"
+        />
         <span>
-          Rows {rowStart + 1} to {window.rowEnd}; columns {columnStart + 1} to {window.columnEnd}
+          Rows {Math.min(rowStart + 1, window.rowEnd)} to {window.rowEnd}
+          {typed.trim() === '' ? '' : ` of the ${matrix.rowKeys.length} found`}; columns{' '}
+          {columnStart + 1} to {window.columnEnd}
         </span>
         <Button
           type="button"
@@ -194,7 +216,9 @@ export function MatrixResult({ value, prefix }: { value: unknown; prefix: string
         columns={columns}
         rows={window.rows}
         rowIdAccessor={(row) => row.id}
-        emptyState="This matrix window has no rows."
+        emptyState={
+          typed.trim() === '' ? 'This matrix window has no rows.' : 'No row matches the filter.'
+        }
         testId={`analysis-${prefix}-matrix`}
         ariaLabel="Matrix values by row and column key"
         copyable
