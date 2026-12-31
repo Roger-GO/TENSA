@@ -21,6 +21,7 @@ from tensa.api.app import make_app
 from tensa.core.session import WorkerError
 from tensa.core.session.calculate import refuse_unfit
 from tensa.engines.case_doc import CaseDocument, DeviceRecord
+from tensa.engines.language import kinds
 from tensa.engines.needs import needs_of, view_of
 from tests._bare_cases import whole_case, without_machine
 from tests._repo import REPO_ROOT
@@ -158,9 +159,11 @@ def _with_a_plant(**values: float) -> dict[str, Any]:
     document = without_machine(whole_case(machines=True), unit)
     more = [
         DeviceRecord(key=f"{unit}/converter", kind="REGCA1", refs={"gen": unit, "bus": "bus:2"}, params={}),
-        DeviceRecord(key=f"{unit}/control", kind="REECB1", refs={"reg": f"{unit}/converter"}, params=values),
+        DeviceRecord(key=f"{unit}/control", kind="REECB1", refs={"reg": f"{unit}/converter"},
+                     params={"PFFLAG": 0, "VFLAG": 0, "QFLAG": 0, "PQFLAG": 0} | values),
         DeviceRecord(key=f"{unit}/plant", kind="REPCA1",
-                     refs={"ree": f"{unit}/control", "line": "branch:1-2-1"}, params={}),
+                     refs={"ree": f"{unit}/control", "line": "branch:1-2-1"},
+                     params={"VCFlag": 0, "RefFlag": 0, "Fflag": 0, "Rc": 0.0, "Xc": 0.0}),
     ]  # fmt: skip
     changed = document.model_copy(update={"devices": [*document.devices, *more]})
     return changed.model_dump(mode="json", by_alias=True)
@@ -203,3 +206,30 @@ def test_what_an_engine_can_run_without_refuses_nothing() -> None:
     view = view_of(CaseDocument.model_validate(document))
     assert [one for one in needs_of(view, "opf", ("veragrid",)).conditional if one.when]
     refuse_unfit("veragrid", "opf", document, leave_out=False)
+
+
+def test_values_no_engine_can_assume_are_told_once_for_the_engines_that_run_the_kind() -> None:
+    """The general rule of the catalogue: a number or a switch with no usual value has to be given."""
+    from tensa.engines.lacking import without_values
+
+    document = whole_case(machines=True)
+    bare = DeviceRecord(key="gen:1-1/exciter", kind="AC7B", refs={"syn": "gen:1-1/machine"}, params={"TR": 0.01})
+    held = document.model_copy(update={"devices": [*document.devices, bare]})
+    names = without_values("veragrid", held)["gen:1-1/exciter"]
+    wanted = {name for name, item in kinds()["AC7B"]["params"].items() if item["type"] == "number"} - {"TR"}
+    assert set(names) == wanted
+    # ANDES and Sienna have no AC7B, so neither waits for its values.
+    assert "gen:1-1/exciter" not in without_values("andes", held) | without_values("sienna", held)
+    (told,) = [one for one in needs_of(view_of(held), "eig", ("andes", "veragrid")).conditional if one.id == "model-values"]
+    assert told.engines == ("veragrid",) and "gen:1-1/exciter (AC7B) has no KPR" in told.detail
+    with pytest.raises(WorkerError, match="has no KPR"):
+        refuse_unfit("veragrid", "eig", held.model_dump(mode="json", by_alias=True), leave_out=False)
+
+    # A stabiliser every engine has, without the switch none can choose for it.
+    pss = DeviceRecord(key="gen:1-1/pss", kind="IEEEST", refs={"avr": "gen:1-1/exciter"}, params={})
+    sexs = DeviceRecord(key="gen:1-1/exciter", kind="SEXS", refs={"syn": "gen:1-1/machine"}, params={})
+    every = document.model_copy(update={"devices": [*document.devices, sexs, pss]})
+    (told,) = [
+        one for one in needs_of(view_of(every), "eig", ("andes", "sienna", "veragrid")).missing if one.id == "model-values"
+    ]
+    assert told.detail.count("MODE") == 1 and told.values == 1

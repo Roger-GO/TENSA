@@ -39,6 +39,7 @@ from tensa.engines.case_doc import (
 )
 from tensa.engines.costs import convex_polynomial, convex_segments
 from tensa.engines.distributed_slack import islands
+from tensa.engines.lacking import without_values
 from tensa.engines.language import kinds
 from tensa.engines.language.fill import CLASSICAL, SYSTEM_KEY, FilledKind, field_text, value_of
 from tensa.engines.roles import IN_A_UNIT
@@ -543,6 +544,25 @@ def _unfinished(
         twice = overtaken(view.document)
         said = [why for unit, why in find_in(view.document).items() if unit not in twice]
         return Missing("dynamics", ". ".join(said) + ".", id_) if said else None
+
+    return find
+
+
+def _values_of_models(engine: str) -> Callable[[CaseView], Missing | None]:
+    """The values the dynamic models ``engine`` runs have to have, where a case leaves them out."""
+
+    def find(view: CaseView) -> Missing | None:
+        absent = without_values(engine, view.document)
+        if not absent:
+            return None
+        kind = {device.key: device.kind for device in view.document.devices}
+        said = "; ".join(f"{key} ({kind[key]}) has no {', '.join(names)}" for key, names in absent.items())
+        return Missing(
+            "dynamics",
+            f"Some dynamic models lack values that have no usual one to take in their place: {said}. "
+            "Give each its value.",
+            "model-values", "all", sum(len(names) for names in absent.values()),
+        )
 
     return find
 
@@ -1104,6 +1124,7 @@ RULES: tuple[Rule, ...] = (
     Rule(_unfinished("sienna-unfinished", _in_sienna), _DYNAMIC - {"ring_down"}, _SIENNA,
          "unless those models are left out"),
     Rule(_unfinished("veragrid-unfinished", _in_veragrid), _DYNAMIC, _VERAGRID),
+    *(Rule(_values_of_models(engine), _DYNAMIC, frozenset({engine})) for engine in ("andes", "sienna", "veragrid")),
     Rule(_drawing_load, frozenset({"ring_down"})),
     Rule(_costs, _DISPATCH),
     Rule(_costs, frozenset({"opf_aims"}), when="for the least cost"),
@@ -1207,6 +1228,7 @@ def needs_of(view: CaseView, routine: str, engines: Sequence[str]) -> Needs:
     missing: list[Missing] = []
     conditional: list[Missing] = []
     assumed: list[Missing] = []
+    asked: dict[tuple[Missing, str], list[str]] = {}
     for rule in RULES:
         if routine not in rule.routines:
             continue
@@ -1214,12 +1236,15 @@ def needs_of(view: CaseView, routine: str, engines: Sequence[str]) -> Needs:
         found = _found(view, rule) if asking else None
         if found is None:
             continue
-        if len(asking) == len(engines) and not rule.when:
+        # What several engines have a rule of their own for is told once, with all of them.
+        who = asked.setdefault((found, rule.when), [])
+        who += (engine for engine in asking if engine not in who)
+    for (found, when), who in asked.items():
+        everyone = len(who) == len(engines)
+        if everyone and not when:
             missing.append(found)
         else:
-            conditional.append(replace(
-                found, engines=asking if len(asking) < len(engines) else (), when=rule.when
-            ))
+            conditional.append(replace(found, engines=() if everyone else tuple(who), when=when))
     for rule in ASSUMED:
         if routine not in rule.routines:
             continue
