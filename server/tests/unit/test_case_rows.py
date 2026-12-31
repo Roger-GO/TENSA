@@ -6,6 +6,7 @@ import math
 
 import pytest
 
+from tensa.api.routes.analyses import _areas
 from tensa.core.errors import ElementValidationError
 from tensa.engines.analyses import ANALYSES, ENGINE_OPTIONS
 from tensa.engines.case_doc import (
@@ -128,6 +129,28 @@ def test_a_tap_changer_between_two_held_sides_is_left_out_and_named(document: Ca
     assert len(case_rows(changed, "tap_control", "controls", [changed.transformers[0].key]).rows) == 1
 
 
+@pytest.mark.parametrize(
+    ("loads", "size"),
+    [
+        ((1.8, 0.8), (0.3, 1.2)),
+        ((2400.0, 1000.0), (300.0, 1200.0)),
+        # A case without a load says nothing of its size, and the usual battery stays.
+        ((None, 0.0), (20.0, 80.0)),
+    ],
+)
+@pytest.mark.parametrize("study", ["sddp", "storage_dispatch"])
+def test_a_battery_is_sized_by_the_load_of_the_case(
+    document: CaseDocument, study: str, loads: tuple[float | None, float], size: tuple[float, float]
+) -> None:
+    drawn = [
+        load.model_copy(update={"p_mw": p}) for load, p in zip(document.loads, loads, strict=True)
+    ]
+    off = LoadRecord(key="load:1-1", bus=1, id="1", p_mw=5000.0, in_service=False)
+    case = document.model_copy(update={"loads": [*drawn, off]})
+    [row] = case_rows(case, study, "storage", ["bus:2"]).rows
+    assert (row["p_max_mw"], row["energy_mwh"]) == size
+
+
 def test_a_conductor_table_has_every_voltage_of_the_lines(document: CaseDocument) -> None:
     assert {row["vn_kv"] for row in case_rows(document, "conductor_choice", "conductors").rows} == {100.0}
     with pytest.raises(ElementValidationError, match="leave out keys"):
@@ -185,3 +208,15 @@ def test_a_usual_value_passes_the_check(name: str, option: Option) -> None:
         assert check_values(name, (option,), {option.name: option.typical})
     for column in option.columns:
         assert column.typical is None or not column.choices or column.typical in column.choices
+
+
+@pytest.mark.parametrize(
+    ("load", "said"), [(2.6, "2.6 MW"), (0.0, "0 MW"), (99.96, "100 MW"), (2734.4, "2734 MW")]
+)
+def test_the_load_of_an_area_is_told_as_finely_as_it_matters(
+    document: CaseDocument, load: float, said: str
+) -> None:
+    buses = [bus.model_copy(update={"area": 1}) for bus in document.buses]
+    loads = [document.loads[0].model_copy(update={"p_mw": load})]
+    [area] = _areas(document.model_copy(update={"buses": buses, "loads": loads}))
+    assert area.label == f"Area 1: 3 buses, {said} of load"

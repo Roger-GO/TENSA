@@ -130,6 +130,9 @@ Size: S is a day or less, M a few days, L a week or more.
 | E122 | A run whose models cannot take up the power flow said so without a name, and the modes of such a case said nothing at all. | Time domain, eigenvalues | Done in ANDES: both name the model or the unit, what the power flow has the unit give and the limit it is past. Later: offer it as a check before the run, and a button that holds the reactive limits. | M |
 | E123 | VeraGrid was offered for a case with a dynamic model it lacks, and failed after it had started. | Time domain, eigenvalues | Say it before the run, with the switch the other engines have to leave such models out. In hand. | M |
 | E124 | Sienna runs a unit whose model it lacks at the power it starts from, and refuses the same unit when it has no dynamic model at all. | Time domain, eigenvalues | Offer the same choice for a unit without a model: run it at the power it starts from, said in the notes and before the run. | M |
+| E125 | The result of an optimal power flow does not say which units are at a limit, so a cost that is higher than expected has to be worked out by hand. | Optimal power flow, unit commitment | Mark the units at their lowest or highest output, and the branches at their ratings, in the table. | S |
+| E126 | The storage studies suggested a battery of 20 MW whatever the size of the system, and an area of 2.6 MW was called 3 MW. | Dispatch with storage, transfer capacities | Done: a tenth of the load for four hours; three figures under 100 MW. | S |
+| E127 | The loads in the form of the modes from a simulation are called "As-case", in the other forms "As the case says". | Modes from a simulation | One wording. | S |
 
 ## Faster
 

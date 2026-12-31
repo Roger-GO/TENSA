@@ -173,7 +173,14 @@ def _second_circuit(case: _Case, record: Any) -> Row:
 
 
 def _battery(case: _Case, record: Any) -> Row:
-    return {"name": f"battery at {record.key}", "bus": record.key}
+    """A battery of a tenth of the load the case has, for four hours, so that it neither
+    vanishes in the system nor outweighs it. A case without a load leaves the usual size."""
+    row: Row = {"name": f"battery at {record.key}", "bus": record.key}
+    load = sum(one.p_mw or 0.0 for one in case.document.loads if one.in_service)
+    if load > 0:
+        power = _figures(load / 10.0, 1)
+        row |= {"p_max_mw": power, "energy_mwh": _figures(4.0 * power)}
+    return row
 
 
 def _conductors(case: _Case) -> list[Row]:
