@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
 
+from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import Answer
 from tensa.engines.veragrid.keymap import KeyMap
-from tensa.engines.veragrid.static import _positions, newton_options
+from tensa.engines.veragrid.static import _load_power, _positions, newton_options
 
 _METHOD = (
     "VeraGrid's continuation Newton method with pseudo-arc-length steps raises the injections "
-    "from the solved base case."
+    "from the solved base case, for each part of the network that hangs together."
 )
 
 # A reactive output this close to its limit, in MVAr, is at it and not past it.
@@ -22,75 +23,38 @@ _Q_TOLERANCE_MVAR = 1.0e-6
 _V_TOLERANCE_PU = 1.0e-7
 # How often the units of one bus may leave a limit, so that no two paths can take turns for ever.
 _MOST_RELEASES = 3
+# Steps of the continuation, along the curve in radians, pu and loading, finer than this gain
+# nothing, and neither does an attempt that brings the loading no further than this share.
+_SMALLEST_STEP = 1.0e-5
+_NO_ADVANCE = 1.0e-7
 
 
-def _logger_errors(logger: Any) -> list[str]:
-    """Read the driver's errors without depending on its logger's column order."""
-    try:
-        records = logger.to_df().to_dict(orient="records")
-    except (AttributeError, TypeError, ValueError):
-        return []
-    answer: list[str] = []
-    for record in records:
-        level = str(record.get("Severity", record.get("severity", ""))).lower()
-        if "error" in level:
-            answer.append(str(record.get("Comment", record.get("Message", record))).strip())
-    return [text for text in answer if text]
+def _hold_loads(grid: Any, keys: KeyMap, voltage: Any) -> None:
+    """Have every load be the power it draws at the solved base case, whatever the voltage.
 
-
-def _base_injections(grid: Any, result: Any) -> Any:
-    """The solved generation minus load at every bus, in MW and MVAr.
-
-    Branch flows include the slack's solved output, unlike the scheduled generator data.
-    Their sum is already the net injection; only shunt consumption is put back.
+    That power is what the loading factor multiplies. VeraGrid's continuation would count the
+    parts of a load that follow the voltage twice, and has them in none of its derivatives.
     """
-    injections = np.zeros(len(grid.buses), dtype=complex)
-    place = {id(bus): i for i, bus in enumerate(grid.buses)}
-    for i, branch in enumerate(grid.get_branches()):
-        injections[place[id(branch.bus_from)]] += complex(result.Sf[i])
-        injections[place[id(branch.bus_to)]] += complex(result.St[i])
-    voltage = np.asarray(result.voltage)
-    for shunt in grid.get_shunts():
-        if shunt.active:
-            i = place[id(shunt.bus)]
-            injections[i] += abs(complex(voltage[i])) ** 2 * complex(
-                float(shunt.G), -float(shunt.B)
-            )
-    return injections
+    size = {id(bus): abs(complex(voltage[i])) for i, bus in enumerate(grid.buses)}
+    for load in keys.loads.values():
+        drawn = _load_power(load, size[id(load.bus)])
+        load.P, load.Q = drawn.real, drawn.imag
+        load.Ir = load.Ii = load.G = load.B = 0.0
 
 
-def _target_injections(
-    grid: Any,
-    keys: KeyMap,
-    base: Any,
-    reference_buses: set[int],
-    direction: str,
-) -> Any:
-    """Injections at loading factor one, with P and Q of every load raised together."""
-    target = base.copy()
-    base_mva = float(grid.Sbase)
+def _rise(grid: Any, keys: KeyMap, direction: str) -> Any:
+    """What a loading factor of one adds to the injection of each bus, per unit of the system:
+    the loads once more and, when asked, the generation. A reference bus meets what is left."""
+    rise = np.zeros(len(grid.buses), dtype=complex)
     place = {id(bus): i for i, bus in enumerate(grid.buses)}
     for load in keys.loads.values():
         if load.active:
-            target[place[id(load.bus)]] -= complex(float(load.P), float(load.Q)) / base_mva
-    if direction != "load_and_generation":
-        return target
-
-    at_bus: dict[int, list[Any]] = {}
-    for unit in keys.generators.values():
-        if unit.active:
-            at_bus.setdefault(id(unit.bus), []).append(unit)
-    for bus_identity, units in at_bus.items():
-        i = place[bus_identity]
-        scheduled = [float(unit.P) for unit in units]
-        if int(str(units[0].bus.code)) in reference_buses:
-            # VeraGrid's slack supplies the residual; share it among the units on the bus.
-            residual = (float(base[i].real) * base_mva - sum(scheduled)) / len(units)
-            outputs = [p + residual for p in scheduled]
-        else:
-            outputs = scheduled
-        target[i] += sum(p for p in outputs if p > 0.0) / base_mva
-    return target
+            rise[place[id(load.bus)]] -= complex(float(load.P), float(load.Q))
+    if direction == "load_and_generation":
+        for unit in keys.generators.values():
+            if unit.active:
+                rise[place[id(unit.bus)]] += max(float(unit.P), 0.0)
+    return rise / float(grid.Sbase)
 
 
 @dataclass(frozen=True)
@@ -105,7 +69,6 @@ class _Path:
     voltage: Any
     reactive: Any
     turned: bool
-    errors: list[str]
 
 
 def _bus_limits(grid: Any, keys: KeyMap, reference_buses: set[int]) -> dict[int, tuple[float, float]]:
@@ -146,45 +109,91 @@ def _reactive_demand(grid: Any, keys: KeyMap) -> tuple[Any, Any]:
     return demand, growth
 
 
-def _trace(grid: Any, keys: KeyMap, base: Any, reference_buses: set[int], direction: str) -> _Path:
-    """Follow one set of voltage-holding units past the nose, with no reactive limit."""
-    from VeraGridEngine.enumerations import CpfParametrization
-    from VeraGridEngine.Simulations.ContinuationPowerFlow.continuation_power_flow_driver import (
-        ContinuationPowerFlowDriver,
-    )
-    from VeraGridEngine.Simulations.ContinuationPowerFlow.continuation_power_flow_input import (
-        ContinuationPowerFlowInput,
-    )
-    from VeraGridEngine.Simulations.ContinuationPowerFlow.continuation_power_flow_options import (
-        ContinuationPowerFlowOptions,
+@dataclass(frozen=True)
+class _Part:
+    """One part of the network that hangs together, for the units that hold a voltage now."""
+
+    circuit: Any
+    at: Any
+    """The places of its buses among those of the grid."""
+    places: Any
+    """VeraGrid's lists of the buses by what is known of them."""
+
+    def rises(self, rise: Any) -> bool:
+        """Whether anything changes with the loading at a bus other than a reference."""
+        return bool(np.any(rise[self.at][self.places.no_slack] != 0.0))
+
+
+def _parts(grid: Any) -> list[_Part]:
+    """The parts of the network with a supply."""
+    from VeraGridEngine.Compilers.circuit_to_data import compile_numerical_circuit_at
+
+    circuit = compile_numerical_circuit_at(grid, scn_idx=0, t_idx=None)
+    found = []
+    for island in circuit.split_into_islands(ignore_single_node_islands=False):
+        places = island.get_simulation_indices()
+        if len(places.vd):
+            found.append(_Part(island, np.asarray(island.bus_data.original_idx, dtype=int), places))
+    return found
+
+
+def _trace(part: _Part, voltage: Any, rise: Any) -> _Path:
+    """Follow one part with one set of voltage-holding units past its nose, with no reactive
+    limit. Each part has a curve of its own, which is why VeraGrid's driver is not used: it
+    writes the loading factors of the last part over those of the others.
+
+    The method measures how far it has come by the angles between -180 and 180 degrees, so it
+    stops where a bus passes 180 from the reference. Turning all angles of the part alike
+    changes no equation, so it goes on from there with the middle one at zero.
+    """
+    from VeraGridEngine.enumerations import CpfParametrization, CpfStopAt
+    from VeraGridEngine.Simulations.ContinuationPowerFlow.continuation_power_flow import (
+        continuation_nr,
     )
 
-    start = _base_injections(grid, base) / float(grid.Sbase)
-    driver = ContinuationPowerFlowDriver(
-        grid=grid,
-        options=ContinuationPowerFlowOptions(
-            approximation_order=CpfParametrization.PseudoArcLength, step_max=0.1, error_tol=1.0e-4
-        ),
-        inputs=ContinuationPowerFlowInput(
-            Sbase=start,
-            Vbase=np.asarray(base.voltage),
-            Starget=_target_injections(grid, keys, start, reference_buses, direction),
-        ),
-        pf_options=newton_options(control_q=False),
-        scn_idx=0,
-    )
-    results = driver.run_at(t_idx=None)
-    loading = np.asarray(results.lambdas, dtype=float)
-    solved = np.asarray(results.converged, dtype=bool) & np.isfinite(loading)
-    count = len(loading) if solved.all() else int(np.argmin(solved))
-    top = int(np.argmax(loading[:count])) + 1 if count else 0
-    return _Path(
-        loading=np.r_[0.0, loading[:top]],
-        voltage=np.abs(np.vstack([np.asarray(base.voltage)[None, :], results.voltages[:top]])),
-        reactive=np.vstack([start[None, :], np.asarray(results.Sbus)[:top]]).imag * float(grid.Sbase),
-        turned=top < count,
-        errors=_logger_errors(driver.logger),
-    )
+    circuit, places = part.circuit, part.places
+    matrices = circuit.get_admittance_matrices()
+    branches = circuit.passive_branch_data
+    v = np.asarray(voltage)[part.at]
+    more = rise[part.at]
+    nothing = np.zeros(len(v), dtype=complex)
+    loading = [0.0]
+    volts = [v]
+    powers = [v * np.conj(matrices.Ybus @ v)]
+    angles = np.angle(v)
+    turned = False
+    step = 0.01
+    while not turned and step >= _SMALLEST_STEP:
+        middle = (np.max(angles) + np.min(angles)) / 2.0
+        found = continuation_nr(
+            Ybus=matrices.Ybus, Cf=branches.Cf, Ct=branches.Ct, Yf=matrices.Yf, Yt=matrices.Yt,
+            branch_rates=branches.rates, Sbase=float(circuit.Sbase),
+            Sbus_base=powers[-1], I0=nothing, Y0=nothing, Sbus_target=powers[-1] + more,
+            V=volts[-1] * np.exp(-1j * middle), distributed_slack=False,
+            bus_installed_power=circuit.bus_data.installed_power,
+            vd=places.vd, pv=places.pv, pq=places.pq, pqv=places.pqv, p=places.p,
+            step=step, approximation_order=CpfParametrization.PseudoArcLength, adapt_step=True,
+            step_min=min(step, 1.0e-4), step_max=10.0 * step, error_tol=1.0e-4, tol=1.0e-6,
+            max_it=20, stop_at=CpfStopAt.Nose, original_bus_types=circuit.bus_data.bus_types,
+        )  # fmt: skip
+        since = loading[-1]
+        for factor, v, power in zip(found.lmbda, found.V, found.Sbus, strict=True):
+            if since + float(factor) < loading[-1]:
+                turned = True
+                break
+            v = v * np.exp(1j * middle)
+            angles = angles + np.angle(v / volts[-1])
+            loading.append(since + float(factor))
+            volts.append(v)
+            powers.append(power)
+        if loading[-1] - since <= _NO_ADVANCE * max(since, 1.0):
+            # Nothing gained from here, so the next attempt is a finer one.
+            step /= 10.0
+    size = np.zeros((len(loading), len(voltage)))
+    reactive = np.zeros((len(loading), len(voltage)))
+    size[:, part.at] = np.abs(np.array(volts))
+    reactive[:, part.at] = np.array(powers).imag * float(circuit.Sbase)
+    return _Path(np.array(loading), size, reactive, turned)
 
 
 def _first_past_limit(
@@ -257,94 +266,111 @@ def _hold_at_limit(grid: Any, keys: KeyMap, crossed: dict[int, str]) -> None:
             unit.Q = float(getattr(unit, side))
 
 
-def run(state: Any, options: dict[str, Any]) -> Answer:
-    """Trace the bus voltages to the nose, raising the loads and, when asked, the generation.
+@dataclass
+class _Curve:
+    """The voltages of one part from the base case to where its loading ends."""
 
-    A generator that reaches a reactive limit changes the network's equations. Each set of
-    units at their limits is traced as a path of its own from the same base, so the loading
-    factor means the same on every path, and the curve goes over from one to the next where a
-    unit reaches its limit, or leaves it because the voltage is back across its set-point.
-    VeraGrid's own limit control in this study starts the increase
-    again from the point of the switch and keeps the old base, which changes that meaning.
-    """
-    import VeraGridEngine as vg
+    at: Any
+    loading: list[float] = field(default_factory=list)
+    voltage: list[Any] = field(default_factory=list)
+    held: list[str] = field(default_factory=list)
+    let_go: list[str] = field(default_factory=list)
+    end: float = 0.0
+    nose_found: bool = False
+    status: str = "nose reached"
 
-    _exchange, document, _held_grid, _held_keys = state.require()
-    grid, keys = state.fresh_grid()
-    reference = {bus.number for bus in document.buses if bus.type == "ref"}
-    holders = {key for key, unit in keys.generators.items() if unit.is_controlled}
-    direction = str(options["direction"])
-    enforce = bool(options["enforce_q_limits"])
-    bus_keys = _positions(grid.buses, keys.buses)
+    def add(self, path: _Path, begin: int, end: int) -> None:
+        self.loading.extend(float(value) for value in path.loading[begin:end])
+        self.voltage.extend(path.voltage[begin:end][:, self.at])
 
-    loading: list[float] = []
-    voltage: list[Any] = []
-    notes = list(state.notes)
-    held: list[str] = []
-    let_go: list[str] = []
-    holding: dict[int, tuple[str, float]] = {}
-    since = 0.0
-    nose_found = False
-    status = "nose reached"
-    while True:
-        base = vg.power_flow(grid, newton_options(tolerance=1.0e-10))
-        if not bool(base.converged):
-            if not loading:
-                return Answer(
-                    method=_METHOD,
-                    converged=False,
-                    status=(
-                        f"the base power flow did not converge after {int(base.iterations)} "
-                        f"iterations; its final mismatch is {float(base.error)}"
-                    ),
-                )
-            status = "stopped where the last generator reached its reactive limit"
-            break
-        path = _trace(grid, keys, base, reference, direction)
-        if len(path.loading) < 2 and not loading:
-            detail = "; ".join(path.errors) or "VeraGrid returned no converged continuation point"
-            return Answer(method=_METHOD, converged=False, status=detail)
-        if loading and float(path.loading[-1]) <= since:
-            # With this unit at its limit there is no solution at a higher loading.
-            nose_found = path.turned
-            status = "nose reached where a generator came to its reactive limit"
-            break
-        begin = int(np.searchsorted(path.loading, since, side="right")) if loading else 0
-        crossing = None
-        release = None
-        if enforce:
-            demand, growth = _reactive_demand(grid, keys)
-            limits = _bus_limits(grid, keys, reference)
-            crossing = _first_past_limit(path, demand, growth, limits, begin)
-            free = {
-                bus: at for bus, at in holding.items()
-                if let_go.count(bus_keys[bus]) < _MOST_RELEASES
-            }
-            release = _first_let_go(path, free, begin)
-        if release is not None and (crossing is None or release[1] < crossing[1]):
-            loading.extend(float(value) for value in path.loading[begin : release[0]])
-            voltage.extend(path.voltage[begin : release[0]])
-            since = release[1]
-            let_go.extend(bus_keys[bus] for bus in release[2])
-            _let_go(grid, keys, release[2], holders)
-            for bus in release[2]:
-                del holding[bus]
-            continue
-        end = len(path.loading) if crossing is None else crossing[0]
-        loading.extend(float(value) for value in path.loading[begin:end])
-        voltage.extend(path.voltage[begin:end])
-        if crossing is None:
-            nose_found = path.turned
-            if not nose_found:
-                status = "stopped before the nose: VeraGrid's corrector found no further point"
-            notes.extend(path.errors)
-            break
-        since = crossing[1]
-        held.extend(bus_keys[bus] for bus in crossing[2])
-        setpoints = _setpoints(grid, keys)
-        holding.update({bus: (side, setpoints[bus]) for bus, side in crossing[2].items()})
-        _hold_at_limit(grid, keys, crossing[2])
 
+class _Study:
+    """The grid of the study, whose units hold a voltage or give a reactive limit in turn."""
+
+    def __init__(self, state: Any, options: dict[str, Any]) -> None:
+        _exchange, document, _grid, _keys = state.require()
+        self.grid, self.keys = state.fresh_grid()
+        self.reference = {bus.number for bus in document.buses if bus.type == "ref"}
+        self.holders = {key for key, unit in self.keys.generators.items() if unit.is_controlled}
+        self.enforce = bool(options["enforce_q_limits"])
+        self.direction = str(options["direction"])
+        self.bus_keys = _positions(self.grid.buses, self.keys.buses)
+
+    def solve(self) -> Any:
+        import VeraGridEngine as vg
+
+        return vg.power_flow(self.grid, newton_options(tolerance=1.0e-10))
+
+    def follow(self, at: Any, base: Any, rise: Any) -> _Curve:
+        """Trace the part with the buses ``at`` to its nose, from the solved base case.
+
+        A generator that reaches a reactive limit changes the equations. Each set of units at
+        their limits is traced as a path of its own from the same base, so the loading factor
+        means the same on every path, and the curve goes over from one to the next where a unit
+        reaches its limit, or leaves it because the voltage is back across its set-point.
+        """
+        grid, keys = self.grid, self.keys
+        curve = _Curve(at)
+        inside = set(at.tolist())
+        holding: dict[int, tuple[str, float]] = {}
+        while True:
+            if not bool(base.converged):
+                curve.status = "stopped where the last generator reached its reactive limit"
+                return curve
+            part = next(part for part in _parts(grid) if inside & set(part.at.tolist()))
+            path = _trace(part, base.voltage, rise)
+            if curve.loading and float(path.loading[-1]) <= curve.end:
+                # With this unit at its limit there is no solution at a higher loading.
+                curve.nose_found = path.turned
+                curve.status = "nose reached where a generator came to its reactive limit"
+                return curve
+            begin = int(np.searchsorted(path.loading, curve.end, side="right")) if curve.loading else 0
+            crossing = None
+            release = None
+            if self.enforce:
+                demand, growth = _reactive_demand(grid, keys)
+                limits = {
+                    bus: both
+                    for bus, both in _bus_limits(grid, keys, self.reference).items()
+                    if bus in inside
+                }
+                crossing = _first_past_limit(path, demand, growth, limits, begin)
+                free = {
+                    bus: side for bus, side in holding.items()
+                    if curve.let_go.count(self.bus_keys[bus]) < _MOST_RELEASES
+                }
+                release = _first_let_go(path, free, begin)
+            if release is not None and (crossing is None or release[1] < crossing[1]):
+                curve.add(path, begin, release[0])
+                curve.end = release[1]
+                curve.let_go.extend(self.bus_keys[bus] for bus in release[2])
+                _let_go(grid, keys, release[2], self.holders)
+                for bus in release[2]:
+                    del holding[bus]
+            elif crossing is not None:
+                curve.add(path, begin, crossing[0])
+                curve.end = crossing[1]
+                curve.held.extend(self.bus_keys[bus] for bus in crossing[2])
+                setpoints = _setpoints(grid, keys)
+                holding.update({bus: (side, setpoints[bus]) for bus, side in crossing[2].items()})
+                _hold_at_limit(grid, keys, crossing[2])
+            else:
+                curve.add(path, begin, len(path.loading))
+                curve.end = curve.loading[-1]
+                curve.nose_found = path.turned
+                if not path.turned:
+                    curve.status = (
+                        "stopped before the nose: VeraGrid's corrector found no further point"
+                    )
+                return curve
+            base = self.solve()
+
+
+def _limit_notes(curves: list[_Curve]) -> list[str]:
+    """What the units did that came to a reactive limit on the way."""
+    notes = []
+    held = [key for curve in curves for key in curve.held]
+    let_go = [key for curve in curves for key in curve.let_go]
     if held:
         notes.append(
             f"Units reached a reactive limit at {len(set(held))} buses on the way, first at "
@@ -355,20 +381,75 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             f"Units left their reactive limit again at {len(set(let_go))} buses on the way, first "
             f"at {let_go[0]}, where the voltage came back to its set-point."
         )
-    if enforce:
-        notes.append("The reference bus has no reactive limit in this study.")
-    max_loading = max(loading[-1], since)
-    base_load_mw = sum(float(load.P) for load in keys.loads.values() if load.active)
-    lines = {
-        key: [float(row[column]) for row in voltage] for column, key in enumerate(bus_keys)
-    }
+    return [*notes, "The reference bus has no reactive limit in this study."]
+
+
+def run(state: Any, options: dict[str, Any]) -> Answer:
+    """Trace the bus voltages to the nose, raising the loads and, when asked, the generation.
+
+    Parts of the network that do not hang together each have a nose. The loading factor is one
+    for the whole case, so it ends at the lowest of them.
+    """
+    study = _Study(state, options)
+    grid, keys = study.grid, study.keys
+    base = study.solve()
+    if not bool(base.converged):
+        return Answer(
+            method=_METHOD,
+            converged=False,
+            status=(
+                f"the base power flow did not converge after {int(base.iterations)} "
+                f"iterations; its final mismatch is {float(base.error)}"
+            ),
+        )
+    notes = list(state.notes)
+    if any(load.active and any((load.Ir, load.Ii, load.G, load.B)) for load in keys.loads.values()):
+        notes.append(
+            "A load that follows the voltage is raised from the power it draws in the base case, "
+            "and does not follow the voltage on the way."
+        )
+    _hold_loads(grid, keys, base.voltage)
+    rise = _rise(grid, keys, study.direction)
+    parts = _parts(grid)
+    rising = [part for part in parts if part.rises(rise)]
+    if not rising:
+        raise ElementValidationError(
+            "no load in service is at a bus other than a reference bus, so there is nothing to "
+            "raise that the network could not carry"
+        )
+    curves: list[_Curve] = []
+    for part in rising:
+        curves.append(study.follow(part.at, base if not curves else study.solve(), rise))
+    last = min(curves, key=lambda curve: curve.end)
+    if len(last.loading) < 2 and not last.held:
+        return Answer(
+            method=_METHOD, converged=False, notes=notes,
+            status="VeraGrid's corrector found no point beyond the base case",
+        )
+    if len(parts) > 1:
+        notes.append(
+            f"The network is in {len(parts)} parts that do not hang together. The loads of all of "
+            f"them rise by the same factor, and the loading ends at the nose of the part with "
+            f"{study.bus_keys[last.at[0]]}."
+        )
+    if study.enforce:
+        notes.extend(_limit_notes(curves))
+
+    # The curves of the other parts at the loadings of the one that ends first.
+    voltage = np.tile(np.abs(np.asarray(base.voltage)), (len(last.loading), 1))
+    for curve in curves:
+        own = np.asarray(curve.voltage)
+        for column, place in enumerate(curve.at):
+            voltage[:, place] = np.interp(last.loading, curve.loading, own[:, column])
+    drawn = sum(float(load.P) for load in keys.loads.values() if load.active)
+    lines = {key: voltage[:, column].tolist() for column, key in enumerate(study.bus_keys)}
     return Answer(
         method=_METHOD,
-        status=status,
+        status=last.status,
         summary={
-            "max_loading": max_loading,
-            "nose_found": nose_found,
-            "load_margin_mw": max_loading * base_load_mw,
+            "max_loading": last.end,
+            "nose_found": last.nose_found,
+            "load_margin_mw": last.end * drawn,
         },
         tables={
             "buses": [
@@ -376,6 +457,6 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
                 for key, values in lines.items()
             ]
         },
-        curves={"voltage": {"x": loading, "lines": lines}},
+        curves={"voltage": {"x": last.loading, "lines": lines}},
         notes=notes,
     )
