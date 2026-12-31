@@ -407,10 +407,15 @@ def test_topology_matches_andes_through_the_keys(name: str, tmp_path: Path) -> N
     assert set(sienna_gens) == set(andes_gens)
     for key, s_entry in sienna_gens.items():
         a_entry = andes_gens[key]
-        for param in ("p0", "v0", "qmax", "qmin", "Sn"):
+        for param in ("p0", "v0", "Sn"):
             assert float(s_entry.params[param]) == pytest.approx(
                 float(a_entry.params[param]), abs=1e-6
             ), f"generator {key} {param}"
+        for param in ("qmax", "qmin"):
+            # 9999 MVAr is a PSS/E file's word for no limit, and ANDES's is 999 pu.
+            given = (float(entry.params[param]) for entry in (s_entry, a_entry))
+            ours, theirs = (math.copysign(math.inf, v) if abs(v) >= 99.99 - 1e-6 else v for v in given)
+            assert ours == pytest.approx(theirs, abs=1e-6), f"generator {key} {param}"
 
     sienna_loads = _entries_by_key(sienna, "loads")
     andes_loads = _entries_by_key(andes, "loads")

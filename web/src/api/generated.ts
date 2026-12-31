@@ -2193,7 +2193,7 @@ export interface components {
             method: "+" | "-" | "*" | "/" | "=";
             /**
              * Amount
-             * @description Operand applied via ``method`` (the absolute value when method='=', the delta/factor otherwise).
+             * @description Operand applied via ``method`` (the absolute value when method='=', the delta/factor otherwise). A value or a delta is in the unit the case has the parameter in: per unit of the device's own rating where the parameter is.
              */
             amount: number;
         };
@@ -8852,14 +8852,14 @@ export interface components {
             key: string;
             /**
              * Ik Ka
-             * @description Initial symmetrical short-circuit current, in kA.
+             * @description Initial symmetrical short-circuit current, in kA; null at a bus that no machine in service feeds.
              */
-            ik_ka: number;
+            ik_ka: number | null;
             /**
              * Sk Mva
-             * @description Initial short-circuit power, in MVA.
+             * @description Initial short-circuit power, in MVA, or null.
              */
-            sk_mva: number;
+            sk_mva: number | null;
         };
         /**
          * ShortCircuitComparisonOut

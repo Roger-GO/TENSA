@@ -28,6 +28,7 @@ from tensa.engines.case_doc import (
 )
 from tensa.engines.keys import named
 from tensa.engines.language.holding import holding
+from tensa.engines.language.running import as_it_runs
 from tensa.engines.routines import BRANCH, ElementKind, Option, routine
 
 Row = dict[str, Any]
@@ -150,6 +151,10 @@ def _conductor_of(case: _Case, record: Any) -> Row:
     return {"key": record.key, "length_km": _length_km(case, record)}
 
 
+def _no_resistance(case: _Case, record: Any) -> bool:
+    return not record.r_pu or record.r_pu < 0.0
+
+
 def _length(case: _Case, record: Any) -> Row:
     return {"key": record.key, "km": _length_km(case, record)}
 
@@ -159,9 +164,10 @@ def _second_circuit(case: _Case, record: Any) -> Row:
         "name": f"beside {record.key}",
         "from_key": case.bus[record.from_bus].key,
         "to_key": case.bus[record.to_bus].key,
-        "r_pu": record.r_pu,
+        # What the case does not give is zero in every engine, and is to be seen as that.
+        "r_pu": record.r_pu or 0.0,
         "x_pu": record.x_pu,
-        "b_pu": record.b_pu,
+        "b_pu": record.b_pu or 0.0,
         "rate_mva": record.rate_a_mva or None,
     }
 
@@ -220,7 +226,8 @@ _BY_ELEMENT: dict[tuple[str, str], _Source] = {
         )
     ),
     ("line_temperature", "lines"): _Source(
-        ("line",), _conductor_of, ("length_km", _NO_LENGTH), _LENGTH_NOTE
+        ("line",), _conductor_of, ("length_km", _NO_LENGTH), _LENGTH_NOTE,
+        useless=(_no_resistance, "left out, with no resistance for the heat to change"),
     ),
     ("conductor_choice", "lengths"): _Source(("line",), _length, ("km", _NO_LENGTH), _LENGTH_NOTE),
     ("investments", "candidates"): _Source(
@@ -272,7 +279,7 @@ def case_rows(
     option = next((one for one in routine(name).options if one.name == option_name), None)
     if option is None:
         raise ElementValidationError(f"{name} has no option {option_name!r}")
-    case = _Case(document)
+    case = _Case(as_it_runs(document))
     whole = _BY_CASE.get((name, option_name))
     if whole is not None:
         if keys is not None:

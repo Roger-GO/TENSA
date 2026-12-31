@@ -65,6 +65,22 @@ def _reference_angle_drift(ss: System) -> float:
     return sum(finite) / len(finite)
 
 
+def _bus_solution(ss: System) -> tuple[dict[int | str, float], dict[int | str, float]]:
+    """The voltage in per unit and the angle in radians of each bus.
+
+    A bus out of service has neither and is in neither, as in every engine: ANDES leaves it
+    at the value it started from. A value that is not finite is left out as well.
+    """
+    voltages: dict[int | str, float] = {}
+    angles: dict[int | str, float] = {}
+    drift = _reference_angle_drift(ss)
+    for idx, on, v, a in zip(ss.Bus.idx.v, ss.Bus.u.v, ss.Bus.v.v, ss.Bus.a.v, strict=True):
+        if float(on) != 0.0 and math.isfinite(float(v)) and math.isfinite(float(a)):
+            voltages[idx] = float(v)
+            angles[idx] = float(a) - drift
+    return voltages, angles
+
+
 def _extract_generator_outputs(ss: System) -> dict[str, GeneratorOutput]:
     """Walk the PV and Slack devices and read each one's converged P / Q
     output + terminal voltage.

@@ -34,6 +34,7 @@ from tensa.engines.angle_limits import angle_limit_notes
 from tensa.engines.capabilities import engine_capabilities
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.fidelity import model_notes
+from tensa.engines.language.running import as_it_runs
 from tensa.engines.ops import ENGINE_LABELS, HOME_ENGINES, engines_with_op
 from tensa.engines.results_doc import (
     EngineBlock,
@@ -47,7 +48,7 @@ from tensa.engines.results_doc import (
     study_document,
     tds_document,
 )
-from tensa.engines.sienna.dyr_models import lacking_devices, refusal
+from tensa.engines.sienna.dyr_models import ASKED, lacking_devices, refusal
 from tensa.engines.study_doc import Disturbance, StudyDocError, StudyDocument
 
 #: A bound for a worker that never answers. A study of a large system is let run,
@@ -631,7 +632,9 @@ def case_given(
     if engine == "sienna":
         without = "dynamics" not in analysis(routine).needs or _leaves_out(engine_options, exchange)
         handling = "drop" if without else "refuse"
-        given = {"document": exchange["document"], "on_unsupported": handling}
+        document = as_it_runs(CaseDocument.model_validate(exchange["document"]))
+        runs = document.model_dump(mode="json", by_alias=True)
+        given = {"document": runs, "on_unsupported": handling}
         return _CaseGiven("load_document", given, f"{mark}|{handling}")
     return _CaseGiven("load_exchange", {"document": exchange["document"]}, mark)
 
@@ -650,7 +653,7 @@ def refuse_lacking_models(
         return
     lacking = lacking_devices(CaseDocument.model_validate(exchange["document"]))
     if lacking:
-        raise WorkerError("UnsupportedModelsError", refusal(lacking), extra={"unsupported": lacking})
+        raise WorkerError("UnsupportedModelsError", refusal(lacking, ASKED), extra={"unsupported": lacking})
 
 
 async def load_side_case(

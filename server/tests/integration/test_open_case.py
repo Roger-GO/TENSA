@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import random
 from collections.abc import Callable
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,7 @@ from tensa.core.errors import (
 )
 from tensa.core.wrapper import Wrapper
 from tensa.core.wrapper.params import allowed_param_names
+from tensa.engines.andes.bases import numbers_of_andes
 from tensa.engines.andes.build import build_system
 from tensa.engines.andes.read import load_system, read_with_andes
 from tensa.engines.case_doc import CaseDocument
@@ -76,7 +78,10 @@ def test_a_case_file_is_the_same_system_through_the_document(file: Path) -> None
     built = build_system(document, held.handles, str(file.parent))
 
     assert built.left_out == []
-    found = list(differences(load_system(file, dynamics, notify=False), built.system))
+    want = load_system(file, dynamics, notify=False)
+    # A file of ANDES has some constants on the base ANDES computes with, a PSS/E record none.
+    with numbers_of_andes(built.system) if not dynamics else nullcontext():
+        found = list(differences(want, built.system))
     assert found[:5] == _SAID_ANOTHER_WAY.get(file.name, [])
 
 

@@ -6,9 +6,8 @@ import contextlib
 import dataclasses
 import io
 import logging
-import math
 import weakref
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from tensa.core.cpf_options import generators_past_limits
 from tensa.core.errors import AndesAppError
@@ -16,10 +15,10 @@ from tensa.core.messages import NOTICE_LOGGER
 from tensa.core.pflow_options import pflow_options_applied, validate_pflow_options
 from tensa.core.wrapper.base import WrapperBase
 from tensa.core.wrapper.pflow_extract import (
+    _bus_solution,
     _extract_generator_outputs,
     _extract_line_flows,
     _extract_load_consumption,
-    _reference_angle_drift,
     _summarize_pflow,
 )
 from tensa.core.wrapper.results import PflowResult
@@ -245,15 +244,7 @@ class PflowMixin(WrapperBase):
         bus_voltages: dict[int | str, float] = {}
         bus_angles: dict[int | str, float] = {}
         if hasattr(ss, "Bus") and getattr(ss.Bus, "v", None) is not None:
-            drift = _reference_angle_drift(ss)
-            for i, idx in enumerate(ss.Bus.idx.v):
-                v = float(ss.Bus.v.v[i])
-                a = float(ss.Bus.a.v[i])
-                # Guard finiteness (mirrors operating_point): a dirty dae can
-                # leave NaN/Inf in Bus.a/v, which would break JSON encoding.
-                if math.isfinite(v) and math.isfinite(a):
-                    bus_voltages[idx] = v
-                    bus_angles[idx] = a - drift
+            bus_voltages, bus_angles = _bus_solution(ss)
 
         line_flows = _extract_line_flows(ss) if converged else {}
         generator_outputs = _extract_generator_outputs(ss) if converged else {}
@@ -281,18 +272,25 @@ class PflowMixin(WrapperBase):
     def _solved(self, refusal: type[AndesAppError]) -> System:
         """The System with its power flow solved, for an analysis that starts from one.
 
-        A change of the case leaves it unsolved, so it is solved here, with the settings of
-        the last power flow the session asked for. ``refusal`` is what the analysis raises
-        where it does not converge.
+        A change of the case leaves it unsolved, and a run or an eigenvalue analysis moves the
+        System on from the solution: its static generators have given way to the machines. In
+        both cases it is solved here, with the settings of the last power flow the session asked
+        for. ``refusal`` is what the analysis raises where it does not converge.
         """
         self._ensure_setup()
         ss = self._require_loaded()
-        if bool(getattr(ss.PFlow, "converged", False)):
+        if bool(getattr(ss.PFlow, "converged", False)) and not bool(ss.TDS.initialized):
             return ss
         asked = self._pflow_asked_for
         settings = {} if asked is None else dataclasses.asdict(asked)
+        measurements: Any = self._se_measurements
         if self.run_pflow(**settings).converged:
-            return self._require_loaded()
+            ss = self._require_loaded()
+            if measurements is not None:
+                # The case is the same, and so are the devices they were taken at.
+                measurements.system = ss
+                self._se_measurements = measurements
+            return ss
         raise refusal(
             "the power flow of the case does not converge, so there is no operating point to "
             "start from"
@@ -323,13 +321,7 @@ class PflowMixin(WrapperBase):
         bus_angles: dict[int | str, float] = {}
         # Before setup the buses have no values yet, so there is no point to read.
         if ss.is_setup and hasattr(ss, "Bus") and getattr(ss.Bus, "v", None) is not None:
-            drift = _reference_angle_drift(ss)
-            for i, idx in enumerate(ss.Bus.idx.v):
-                v = float(ss.Bus.v.v[i])
-                a = float(ss.Bus.a.v[i])
-                if math.isfinite(v) and math.isfinite(a):
-                    bus_voltages[idx] = v
-                    bus_angles[idx] = a - drift
+            bus_voltages, bus_angles = _bus_solution(ss)
         result = PflowResult(
             converged=len(bus_voltages) > 0,
             iterations=0,

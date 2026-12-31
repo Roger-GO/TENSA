@@ -13,7 +13,7 @@ from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import Answer
 from tensa.engines.veragrid.grid import reason_of
 from tensa.engines.veragrid.keymap import KeyMap
-from tensa.engines.veragrid.sequence import add_companion, no_fault_current
+from tensa.engines.veragrid.sequence import LOADS_IN_A_FAULT, add_companion, no_fault_current
 from tensa.engines.veragrid.static import fault_driver
 
 _METHOD = (
@@ -22,6 +22,7 @@ _METHOD = (
     "events the currents stand still and each relay goes on by its curve."
 )
 _NOTES = (
+    LOADS_IN_A_FAULT,
     "The power flow before the fault is solved again for the network as each breaker leaves it.",
     "A breaker takes its branch out at both ends.",
     "A part of the network cut off from the reference goes on with a unit of its own as reference.",

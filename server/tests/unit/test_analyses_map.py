@@ -182,7 +182,8 @@ def test_every_engine_is_given_the_case_of_tensa_and_no_file() -> None:
     assert andes.arguments == {name: _EXCHANGE[name] for name in ("held", "document", "folder")}
     sienna = case_given("sienna", "eig", {}, _EXCHANGE)
     assert sienna.op == "load_document"
-    assert sienna.arguments == {"document": {"name": "x"}, "on_unsupported": "refuse"}
+    whole = CaseDocument.model_validate(_EXCHANGE["document"]).model_dump(mode="json", by_alias=True)
+    assert sienna.arguments == {"document": whole, "on_unsupported": "refuse"}
     for engine in ("veragrid", "pandapower"):
         given = case_given(engine, "pflow", {}, _EXCHANGE)
         assert (given.op, given.arguments) == ("load_exchange", {"document": {"name": "x"}})
@@ -222,6 +223,9 @@ def test_a_model_sienna_lacks_is_refused_before_a_worker_is_asked() -> None:
     with pytest.raises(WorkerError) as caught:
         asked(lacking)
     assert caught.value.category == "UnsupportedModelsError"
+    # The way on is the option of the run, by the name the page has for it.
+    assert ENGINE_OPTIONS[("sienna", "tds")][0].label in str(caught.value)
+    assert ENGINE_OPTIONS[("sienna", "tds")][0].name in str(caught.value)
     # A TGOV1N is a TGOV1 to Sienna.
     assert caught.value.extra["unsupported"] == [
         {"model": "ESST3A", "bus": "1", "id": "1"},

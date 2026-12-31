@@ -11,14 +11,15 @@ from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import Answer
 from tensa.engines.veragrid.grid import _logger_sentences
 from tensa.engines.veragrid.sequence import (
-    add_companion,
+    LOADS_IN_A_FAULT,
+    add_companions,
     no_fault_current,
     set_branches,
     set_machines,
     unturned_zero_sequence,
 )
 from tensa.engines.veragrid.static import newton_options
-from tensa.engines.zero_sequence import OPEN_PU, POWER_FLOW_FAULT, unearthed_parts
+from tensa.engines.zero_sequence import OPEN_PU, POWER_FLOW_FAULT, UNFED, fed_buses, unearthed_parts
 
 _METHOD = (
     "VeraGrid joins the positive, negative and zero-sequence networks at the fault, on the "
@@ -31,19 +32,6 @@ _LOT = 400_000
 
 # Only this small a current, per unit, is that of the stand-in for a missing earth.
 _NOTHING_PU = 100.0 / OPEN_PU
-
-
-def _companions(grid: Any, buses: list[Any]) -> None:
-    """Give each bus that is an island of its own a second one."""
-    joined = {
-        id(bus)
-        for branch in grid.get_branches()
-        if branch.active
-        for bus in (branch.bus_from, branch.bus_to)
-    }
-    for bus in buses:
-        if id(bus) not in joined:
-            add_companion(grid, bus)
 
 
 def _weak_earth(grid: Any, buses: list[Any]) -> None:
@@ -78,14 +66,14 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     notes = [
         *state.notes,
         POWER_FLOW_FAULT,
-        "VeraGrid leaves the loads out of the impedances, and the shunts out of those of the "
-        "negative and the zero sequence.",
+        LOADS_IN_A_FAULT,
+        "VeraGrid leaves the shunts out of the impedances of the negative and the zero sequence.",
         "A machine has its source resistance in all three sequences.",
     ]
     set_branches(document, keys, options)
     set_machines(document, keys, options, float(grid.Sbase))
     notes += no_fault_current(document)
-    _companions(grid, [bus for bus in keys.buses.values() if bus.active])
+    add_companions(grid, [bus for bus in keys.buses.values() if bus.active])
     # The current is in proportion to the voltage before the fault, so that is solved closely.
     settings = newton_options(tolerance=1.0e-10)
     before = vg.power_flow(grid, settings)
@@ -106,11 +94,8 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         "double_line_to_ground": (vg.FaultType.LLG, PhasesShortCircuit.bc),
     }[str(options["fault_type"])]
     position = {id(bus): i for i, bus in enumerate(grid.buses)}
-    voltage = np.abs(np.asarray(before.voltage))
-    # A bus that no machine feeds has no voltage before the fault, and no current in it.
-    live = [
-        key for key in selected if keys.buses[key].active and voltage[position[id(keys.buses[key])]]
-    ]
+    fed = fed_buses(document)
+    live = [key for key in selected if key in {bus.key for bus in document.buses if bus.number in fed}]
     found: dict[str, float] = {}
     size = max(1, _LOT // len(grid.buses))
     for start in range(0, len(live), size):
@@ -160,7 +145,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             current = float(currents[position[id(bus)], column])
             found[key] = current if current > _NOTHING_PU * base_ka else 0.0
     if len(live) < len(selected):
-        notes.append("A bus that no machine in service feeds has no fault current to give.")
+        notes.append(UNFED)
     return Answer(
         _METHOD,
         tables={"buses": [{"key": key, "ik_ka": found.get(key)} for key in selected]},

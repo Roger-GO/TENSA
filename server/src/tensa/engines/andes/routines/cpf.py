@@ -55,17 +55,18 @@ def _base_load_mw(ss: Any) -> float:
 
 def run(state: Any, options: dict[str, Any]) -> Answer:
     """Trace the upper PV curve and report its nose and bus voltages."""
-    ss = state._require_loaded()  # noqa: SLF001 - the wrapper's loaded System
     enforce = bool(options["enforce_q_limits"])
-    if enforce or not bool(getattr(ss.PFlow, "converged", False)):
+    try:
         # A curve with limits starts at a base case that keeps them.
-        pflow = state.run_pflow(enforce_q_limits=True) if enforce else state.run_pflow()
-        if not pflow.converged:
-            return Answer(
-                method="ANDES continuation power flow with a tangent predictor and Newton corrector.",
-                converged=False,
-                status="The base power flow did not converge.",
-            )
+        if enforce and not state.run_pflow(enforce_q_limits=True).converged:
+            raise CpfPrerequisiteError("")
+        ss = state._solved(CpfPrerequisiteError)  # noqa: SLF001 - the wrapper's loaded System
+    except CpfPrerequisiteError:
+        return Answer(
+            method="ANDES continuation power flow with a tangent predictor and Newton corrector.",
+            converged=False,
+            status="The base power flow did not converge.",
+        )
 
     # The wrapper's built-in directions count lambda in units of the base case,
     # which is exactly the study's loading factor L.
