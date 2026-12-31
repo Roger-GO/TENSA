@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,7 @@ from tensa.engines.case_doc import validate_case_document
 from tensa.engines.sienna import environment
 from tensa.engines.sienna.bridge import JuliaBridge
 from tensa.engines.sienna.state import SiennaState
-from tests._exchange import make_exchange
+from tests._exchange import andes_case, exchange_of
 
 pytestmark = [
     pytest.mark.integration,
@@ -53,8 +54,14 @@ def _voltages(result: Any) -> list[float]:
     ],
 )
 def test_sienna_has_the_case_andes_has(case: str, bridge: JuliaBridge, tmp_path: Path) -> None:
-    exchange = make_exchange(tmp_path, case)
-    document = validate_case_document(exchange["document"])
+    # The power flow settles which blocks of a switched shunt are in, and the document says so.
+    file = tmp_path / Path(case).name
+    shutil.copy(andes_case(case), file)
+    wrapper = Wrapper(workspace=tmp_path)
+    wrapper.load_case(file)
+    solved = wrapper.run_pflow()
+    assert solved.converged
+    document = validate_case_document(exchange_of(wrapper)["document"])
     state = SiennaState(str(tmp_path), "test", None, bridge)
     state.load_document(document)
 
@@ -65,10 +72,6 @@ def test_sienna_has_the_case_andes_has(case: str, bridge: JuliaBridge, tmp_path:
     ):
         assert record.key in held
 
-    wrapper = Wrapper(workspace=tmp_path)
-    wrapper.load_case(tmp_path / "in" / Path(case).name)
-    solved = wrapper.run_pflow()
-    assert solved.converged
     found = state.run_pflow()
     assert found.converged
     assert _voltages(found) == pytest.approx(_voltages(solved), abs=1e-5)

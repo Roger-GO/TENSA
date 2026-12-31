@@ -104,6 +104,9 @@ def plain_document(
     """``document`` with everything in the records that can be.
 
     ``blocks`` is what each switched shunt has in by then, in MW and MVAr at 1 pu.
+
+    A document that is plain already comes back as it is: what stands in a record is not put
+    there a second time, and what is said of it is said once.
     """
     notes = list(document.notes)
     records: dict[str, Any] = {unit.key: unit for unit in document.generators}
@@ -131,8 +134,9 @@ def plain_document(
 
     shunts = [*document.shunts]
     switched: list[str] = []
+    stood_for = {shunt.key for shunt in document.shunts}
     for device in document.devices:
-        if device.kind not in SWITCHED_SHUNTS:
+        if device.kind not in SWITCHED_SHUNTS or device.key in stood_for:
             continue
         bus = net_bus(device, document)
         if bus is None:
@@ -184,7 +188,7 @@ def plain_document(
             "shunts": shunts,
             "dynamics": dynamics,
             "events": [event for event in document.events if event.get("in_service", True)],
-            "notes": notes,
+            "notes": list(dict.fromkeys(notes)),
         }
     )
 
