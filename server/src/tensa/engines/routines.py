@@ -32,12 +32,17 @@ ElementKind = Literal["bus", "line", "transformer", "generator", "load", "shunt"
 
 @dataclass(frozen=True)
 class Column:
-    """A column of an answer's table, or a value of its summary."""
+    """A column of an answer's table, or a value of its summary.
+
+    ``alarm`` marks what a reader has to see: a number above zero, a flag that is false.
+    ``none`` is what an empty value of the column says, where it says something."""
 
     name: str
     label: str
     kind: ColumnKind = "number"
     unit: str = ""
+    alarm: bool = field(default=False, kw_only=True)
+    none: str = field(default="", kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -145,6 +150,10 @@ class Routine:
     def as_dict(self) -> dict[str, Any]:
         """The row as the API lists it."""
         return {**asdict(self), "comparable": self.comparable}
+
+
+#: With the one unit of a reference bus out, each engine lets another take over in its own way.
+_BALANCE_OUT = "depends on the engine"
 
 
 def _key(label: str = "Element") -> Column:
@@ -398,20 +407,20 @@ ROUTINES: tuple[Routine, ...] = (
         ),
         summary=(
             Column("studied", "Outages studied", unit="1"),
-            Column("with_violations", "Outages past a limit", unit="1"),
-            Column("not_solved", "Outages with no solution", unit="1"),
-            Column("with_load_lost", "Outages that leave load without supply", unit="1"),
+            Column("with_violations", "Outages past a limit", unit="1", alarm=True),
+            Column("not_solved", "Outages with no solution", unit="1", alarm=True),
+            Column("with_load_lost", "Outages that leave load without supply", unit="1", alarm=True),
         ),
         tables=(
             Table("outages", "Outages", ("key",), (
-                _key("Taken out"), Column("solved", "Solved", "flag"),
-                Column("load_lost_mw", "Load without supply", unit="MW"),
-                Column("buses_without_supply", "Buses without supply", unit="1"),
+                _key("Taken out"), Column("solved", "Solved", "flag", alarm=True),
+                Column("load_lost_mw", "Load without supply", unit="MW", alarm=True, none=_BALANCE_OUT),
+                Column("buses_without_supply", "Buses without supply", unit="1", alarm=True, none=_BALANCE_OUT),
                 Column("max_loading_pct", "Highest loading", unit="%"),
                 Column("max_loading_key", "On", "key"),
                 Column("v_min_pu", "Lowest voltage", unit="pu"), Column("v_min_key", "At", "key"),
                 Column("v_max_pu", "Highest voltage", unit="pu"), Column("v_max_key", "At", "key"),
-                Column("violations", "Violations", unit="1"))),
+                Column("violations", "Violations", unit="1", alarm=True))),
             Table("violations", "Violations", ("outage", "key", "quantity"), (
                 Column("outage", "Taken out", "key"), _key(),
                 Column("quantity", "Quantity (loading, v_min, v_max)", "text"),
@@ -485,7 +494,7 @@ ROUTINES: tuple[Routine, ...] = (
             Option("network_model", "Network model", "choice", default="dc", choices=("copper_plate", "dc")),
             _UNITS_BEFORE,
         ),
-        summary=(Column("cost_usd", "Cost", unit="$"), Column("unserved_mwh", "Load not served", unit="MWh")),
+        summary=(Column("cost_usd", "Cost", unit="$"), Column("unserved_mwh", "Load not served", unit="MWh", alarm=True)),
         tables=(Table("units", "Units", ("key", "step"), (
             _key("Generator"), Column("step", "Step", unit="1"), Column("on", "On", "flag"),
             Column("p_mw", "Output", unit="MW"))),),
@@ -503,7 +512,7 @@ ROUTINES: tuple[Routine, ...] = (
         ),
         summary=(Column("day_ahead_cost_usd", "Day-ahead cost", unit="$"),
                  Column("real_time_cost_usd", "Real-time cost", unit="$"),
-                 Column("unserved_mwh", "Load not served", unit="MWh")),
+                 Column("unserved_mwh", "Load not served", unit="MWh", alarm=True)),
         tables=(Table("commitment", "Day-ahead commitment", ("key", "hour"), (
             _key("Generator"), Column("hour", "Hour", unit="1"), Column("on", "On", "flag"),
             Column("p_mw", "Output", unit="MW"))),),
@@ -588,7 +597,7 @@ ROUTINES: tuple[Routine, ...] = (
             Option("outages", "First elements out", "keys", elements=UNIT_OR_BRANCH, required=True),
             Option("trip_loading_pct", "A branch trips at", "number", "%", default=100.0, minimum=1.0),
         ),
-        summary=(Column("stages", "Stages", unit="1"), Column("load_lost_mw", "Load lost", unit="MW"),
+        summary=(Column("stages", "Stages", unit="1"), Column("load_lost_mw", "Load lost", unit="MW", alarm=True),
                  Column("islands", "Islands at the end", unit="1")),
         tables=(Table("trips", "What tripped", ("key",), (
             _key("Branch"), Column("stage", "Stage", unit="1"), Column("loading_pct", "Loading before", unit="%"))),),
@@ -789,14 +798,14 @@ ROUTINES: tuple[Routine, ...] = (
                    help="Off, the reference bus alone meets the change."),
         ),
         summary=(Column("steps", "Steps", unit="1"),
-                 Column("steps_with_violations", "Steps past a limit", unit="1"),
-                 Column("not_solved", "Outages with no solution, over all steps", unit="1")),
+                 Column("steps_with_violations", "Steps past a limit", unit="1", alarm=True),
+                 Column("not_solved", "Outages with no solution, over all steps", unit="1", alarm=True)),
         tables=(
             Table("steps", "Worst outage of each step", ("step",), (
                 Column("step", "Step", unit="1"), Column("outage", "Taken out", "key"),
                 Column("max_loading_pct", "Highest loading", unit="%"),
                 Column("max_loading_key", "On", "key"),
-                Column("violations", "Violations", unit="1"))),
+                Column("violations", "Violations", unit="1", alarm=True))),
             Table("branches", "Highest loading of each branch", ("key",), (
                 _key("Branch"), Column("max_loading_pct", "Highest loading", unit="%"),
                 Column("outage", "With this out", "key"), Column("step", "At step", unit="1"),

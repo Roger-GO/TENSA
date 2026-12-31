@@ -138,6 +138,8 @@ export interface ColumnConfig<Row = unknown> {
   sortable?: boolean;
   /** Hover text for a cell, for a value that is short for more. */
   cellTitle?: (row: Row) => string | undefined;
+  /** Whether the value of this row is to be seen at a glance: a limit passed, load left dark. */
+  alarm?: (row: Row) => boolean;
   /** Hover text of a cell the case gives no value for, where the usual words say too little. */
   notGivenTitle?: string;
   /** How the cell reads, in place of three decimals for a number: a parameter that is small. */
@@ -409,6 +411,7 @@ function GridRow<Row>({ row, index, style, shared }: GridRowProps<Row>) {
             data-active-cell={isCursor ? 'true' : undefined}
             data-in-range={inRange ? 'true' : undefined}
             data-pending={isPending ? 'true' : undefined}
+            data-alarm={col.alarm?.(row) ? 'true' : undefined}
             title={
               isNotGiven
                 ? (col.notGivenTitle ?? notGivenTitle(col.accessor(row)))
@@ -424,6 +427,7 @@ function GridRow<Row>({ row, index, style, shared }: GridRowProps<Row>) {
                 : 'text-foreground font-mono',
               !col.width && !col.minWidth ? 'flex-1' : '',
               isNotGiven ? 'text-muted-foreground' : '',
+              col.alarm?.(row) ? 'text-danger font-semibold' : '',
               editable ? 'cursor-text' : '',
               inRange ? 'bg-primary/10' : '',
               isCursor ? 'shadow-[inset_0_0_0_2px_var(--color-primary)]' : '',

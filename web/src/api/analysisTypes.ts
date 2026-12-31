@@ -24,6 +24,10 @@ export interface StudyColumn {
   kind: ColumnKind;
   /** '' for none, '1' for a plain number. */
   unit: string;
+  /** Whether a number above zero, or a flag that is false, is to be seen at a glance. */
+  alarm?: boolean;
+  /** What an empty value of the column says; '' where it says nothing. */
+  none?: string;
 }
 
 /** A table of a study's answer; `by` names the columns that tell its rows apart. */

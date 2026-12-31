@@ -16,7 +16,7 @@ import { sentence } from '@/components/analyses/differenceText';
 import { differenceSentences, outsideRows } from '@/components/analyses/differences';
 import { endOf, endText, reasonOf } from '@/components/analyses/outcomeText';
 import { MAX_LINES } from '@/components/analyses/plotStyle';
-import { columnLabel, studyShape, valueText } from '@/components/analyses/study';
+import { columnLabel, studyShape, studyText } from '@/components/analyses/study';
 import { lineNames, type EngineAnswer } from '@/components/analyses/studyCurves';
 import {
   cellText,
@@ -228,7 +228,7 @@ function studyBlocks(answer: StudyAnswer, analysis: AnalysisReadiness | null): R
             columns: [{ label: 'Quantity' }, { label: 'Value', numeric: true }],
             rows: summary.map((column) => [
               columnLabel(column),
-              valueText(answer.summary[column.name] ?? null) || 'not given',
+              studyText(column, answer.summary[column.name]) || 'not given',
             ]),
           },
         ]),
@@ -236,7 +236,7 @@ function studyBlocks(answer: StudyAnswer, analysis: AnalysisReadiness | null): R
       const rows = answer.tables[table.name] ?? [];
       // A column this engine gives nothing for takes no room on paper.
       const columns = table.columns.filter((column) =>
-        rows.some((row) => (row[column.name] ?? null) !== null),
+        rows.some((row) => studyText(column, row[column.name]) !== ''),
       );
       return {
         kind: 'table',
@@ -245,7 +245,7 @@ function studyBlocks(answer: StudyAnswer, analysis: AnalysisReadiness | null): R
           label: columnLabel(column),
           numeric: column.kind === 'number',
         })),
-        rows: rows.map((row) => columns.map((column) => valueText(row[column.name] ?? null))),
+        rows: rows.map((row) => columns.map((column) => studyText(column, row[column.name]))),
       };
     }),
   ];

@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react';
 import type { AnalysisReadiness, StudyAnswer, StudyTable, StudyValue } from '@/api/analysisTypes';
 import { DataGrid, type ColumnConfig } from '@/components/data-grid/DataGrid';
+import { cn } from '@/lib/cn';
 import { selectKeyedElement, type KeyedElement } from '@/lib/elementKeys';
 import { withNames } from '@/lib/keyNames';
 import { useElementsByKey } from '@/lib/useElementsByKey';
@@ -10,7 +11,7 @@ import { KeyText } from './ElementLink';
 import { ONE_OF_TABLES } from './plotStyle';
 import { StudyPlot } from './StudyPlot';
 import { inFormWords } from './wording';
-import { columnLabel, studyShape, valueText } from './study';
+import { columnLabel, isAlarm, studyShape, studyText, valueText } from './study';
 
 type Row = Record<string, StudyValue>;
 interface IndexedRow {
@@ -45,7 +46,7 @@ function StudyTableView({
   );
   // A column this engine gives nothing for is named under the table, not drawn empty.
   const empty = table.columns.filter(
-    (column) => rows.length > 0 && rows.every((row) => (row[column.name] ?? null) === null),
+    (column) => rows.length > 0 && rows.every((row) => studyText(column, row[column.name]) === ''),
   );
   const columns = table.columns
     .filter((column) => !empty.includes(column))
@@ -71,7 +72,8 @@ function StudyTableView({
           const value = cell(row[column.name]);
           return typeof value === 'string' ? withNames(value, elements) : value;
         },
-        format: valueText,
+        format: (value) => (value === null ? (column.none ?? '') : valueText(value)),
+        alarm: ({ row }) => isAlarm(column, row[column.name]),
       };
     });
   const elementsOf = (row: Row): KeyedElement[] =>
@@ -173,11 +175,16 @@ export function StudyResults({
             >
               <dt className="text-muted-foreground">{columnLabel(column)}</dt>
               <dd
-                className="text-foreground font-medium break-words"
+                className={cn(
+                  'font-medium break-words',
+                  isAlarm(column, value) ? 'text-danger' : 'text-foreground',
+                )}
                 data-testid={`study-${prefix}-summary-${column.name}`}
               >
                 {value === null ? (
-                  <span className="text-muted-foreground font-normal">not given</span>
+                  <span className="text-muted-foreground font-normal">
+                    {studyText(column, value) || 'not given'}
+                  </span>
                 ) : column.kind === 'key' && typeof value === 'string' ? (
                   <KeyText value={value} elements={elements} />
                 ) : (

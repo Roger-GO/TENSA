@@ -182,6 +182,16 @@ def test_an_answer_is_held_to_its_shape() -> None:
     assert failed["tables"] == {"buses": []}
 
 
+def test_an_outage_that_leaves_load_dark_is_marked_as_one_past_a_limit_is() -> None:
+    item = routine("contingency")
+    summary = {column.name: column for column in item.summary}
+    assert summary["with_violations"].alarm and summary["with_load_lost"].alarm
+    outages = {column.name: column for column in item.tables[0].columns}
+    assert outages["violations"].alarm and outages["load_lost_mw"].alarm
+    # No value is told apart from zero.
+    assert outages["load_lost_mw"].none == outages["buses_without_supply"].none == "depends on the engine"
+
+
 def test_the_comparison_finds_the_largest_difference_and_what_does_not_match() -> None:
     first = _fault({"bus:1": 1.0, "bus:2": 2.0, "bus:3": 3.0, "bus:4": 4.0})
     second = _fault({"bus:1": 1.3, "bus:2": 1.6, "bus:3": float("nan"), "bus:5": 9.0})

@@ -12,7 +12,7 @@ import { AnalysisResultsPanel } from '@/components/analyses/AnalysisResultsPanel
 import { useAnalysesStore } from '@/store/analyses';
 import { useCaseStore } from '@/store/case';
 import { useSldStore } from '@/store/sld';
-import { CONTINGENCY, CPF, RING, answerOf } from '../../helpers/analyses';
+import { CONTINGENCY, CPF, RING, answerOf, column } from '../../helpers/analyses';
 
 vi.mock('@/api/queries', () => ({}));
 vi.mock('@/components/plots/UPlot', () => ({
@@ -227,6 +227,58 @@ describe('several engines', () => {
     only: { reference: ['outages: branch:7-8-1'], other: [] },
     disagreements: [{ quantity: 'summary.secure', at: '', reference: false, other: true }],
   };
+
+  it('shows an outage that leaves load dark as plainly as one past a limit', () => {
+    const analysis = {
+      ...CONTINGENCY,
+      summary: [
+        { ...column('with_load_lost', 'Outages that leave load without supply'), alarm: true },
+        { ...column('with_violations', 'Outages past a limit'), alarm: true },
+      ],
+      tables: [
+        {
+          name: 'outages',
+          label: 'Outages',
+          by: ['key'],
+          columns: [
+            column('key', 'Taken out', 'key'),
+            {
+              ...column('load_lost_mw', 'Load without supply', 'number', 'MW'),
+              alarm: true,
+              none: 'depends on the engine',
+            },
+            { ...column('violations', 'Violations', 'number', '1'), alarm: true },
+          ],
+        },
+      ],
+    };
+    const answer = answerOf('contingency', {
+      summary: { with_load_lost: 1, with_violations: 0 },
+      tables: {
+        outages: [
+          { key: 'branch:1-2-1', load_lost_mw: 12.5, violations: 0 },
+          { key: 'branch:2-3-1', load_lost_mw: 0, violations: 2 },
+          { key: 'gen:1-1', load_lost_mw: null, violations: 0 },
+        ],
+      },
+    });
+    show(analysis, [outcome('sienna', answer)]);
+    const grid = 'study-contingency-sienna-table-outages';
+    const cell = (row: number, name: string) => screen.getByTestId(`${grid}-cell-${row}-${name}`);
+    expect(cell(0, 'load_lost_mw')).toHaveTextContent('12.5');
+    expect(cell(0, 'load_lost_mw')).toHaveClass('text-danger');
+    expect(cell(1, 'violations')).toHaveClass('text-danger');
+    expect(cell(1, 'load_lost_mw')).toHaveTextContent('0');
+    expect(cell(1, 'load_lost_mw')).not.toHaveClass('text-danger');
+    // Which unit takes over is the engine's: no number, and not zero.
+    expect(cell(2, 'load_lost_mw')).toHaveTextContent('depends on the engine');
+    expect(screen.getByTestId('study-contingency-sienna-summary-with_load_lost')).toHaveClass(
+      'text-danger',
+    );
+    expect(screen.getByTestId('study-contingency-sienna-summary-with_violations')).not.toHaveClass(
+      'text-danger',
+    );
+  });
 
   it('says where the second differs, above the answers of both', async () => {
     show(
