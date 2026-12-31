@@ -125,7 +125,8 @@ class Tolerances(BaseModel):
         allow_inf_nan=False,
         description=(
             "The largest distance in the complex plane, in 1/s, at which two "
-            "eigenvalues still count as one mode."
+            "eigenvalues still count as one mode; a tenth of the size of the reference's "
+            "where that is more."
         ),
     )
 
