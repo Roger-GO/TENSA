@@ -12,6 +12,7 @@ from tensa.engines.pandapower.routines.pflow_3ph import (
     solve_three_phase,
     three_phase_network,
 )
+from tensa.engines.phase_shares import most_unbalanced
 from tensa.engines.routines import Answer
 
 _LOADS = {
@@ -38,11 +39,7 @@ def _step(net: Any, built: Any, step: int) -> tuple[dict[str, Any], list[Any]]:
         key=lambda item: item[0],
         default=(None, None),
     )
-    worst = max(
-        ((row["unbalance_pct"], row["key"]) for row in buses if row["unbalance_pct"] is not None),
-        key=lambda item: item[0],
-        default=(None, None),
-    )
+    worst = most_unbalanced({row["key"]: row["unbalance_pct"] for row in buses})
     return {
         "step": step, "solved": True, "loss_mw": loss_mw,
         "v_min_pu": lowest[0], "v_min_key": lowest[1],
