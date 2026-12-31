@@ -81,7 +81,7 @@ test('rate a line in its table, run PF, the loading is judged against the rating
   // A toast confirms the change, and says how to take it back.
   const confirmation = page
     .locator('[data-sonner-toast]')
-    .filter({ hasText: /Changed .*rating.* of Line Line_1/i });
+    .filter({ hasText: 'Changed flow limit of Line Line_1' });
   await expect(confirmation).toBeVisible();
   await expect(confirmation).toContainText('Undo (Ctrl+Z or Edit > Undo) takes it back');
 
@@ -103,7 +103,7 @@ test('rate a line in its table, run PF, the loading is judged against the rating
   await expect(rating).toHaveText('1000');
   await page.getByTestId('results-drawer-tab-pf').click();
   const stale = page.getByTestId('stale-results-pflow');
-  await expect(stale).toContainText(/Results of the case before you changed .*rating.* of Line_1/i);
+  await expect(stale).toContainText('Results of the case before you changed flow limit of Line_1');
   await page.getByTestId('stale-results-run-pflow').click();
   await expect(stale).toBeHidden({ timeout: 90_000 });
   await expect(rating).toHaveText('1000');
