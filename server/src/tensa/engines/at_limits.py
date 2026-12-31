@@ -64,6 +64,7 @@ def mark_limits(document: ResultsDocument, case: CaseDocument) -> None:
             if loading is None and opf.network_model != "ac":
                 # A lossless flow is the same at both ends.
                 loading = loading_pct(ratings.get(flow.key), flow.p_from_mw, None, -flow.p_from_mw, None)
+                flow.loading_pct = loading
             flow.at_limit = branch_limit(loading)
     if (study := document.tables.study) is not None:
         for table in routine(str(study["routine"])).tables:

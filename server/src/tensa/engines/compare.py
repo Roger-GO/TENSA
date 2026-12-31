@@ -998,8 +998,6 @@ def _opf_comparison(
             "OPF network models differ: "
             f"{reference.network_model} and {comparison.network_model}"
         )
-    if reference.status != comparison.status:
-        notes.append(f"OPF statuses differ: {reference.status} and {comparison.status}")
     if (
         reference.network_model == comparison.network_model
         and objective is not None

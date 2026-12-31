@@ -309,6 +309,9 @@ def test_a_kind_andes_has_no_model_of_is_told_as_run_as_another_or_left_out() ->
     machine, exciter = fidelity.other_model_entries(document)
     assert (machine["key"], machine["model"], machine["state"]) == ("gen:1-1/machine", "GENSAL", "unverified")
     assert "runs it as GENROU" in machine["detail"]
+    left_out, run_as = model_notes("ANDES", [machine, exciter])
+    assert "AC7B of gen:1-1" in left_out
+    assert run_as == f"{machine['detail']}. The case has it on gen:1-1."
     assert exciter == {
         "key": "gen:1-1/exciter", "model": "AC7B", "state": "unsupported", "handling": "dropped",
         "reason": "ANDES has no model AC7B",

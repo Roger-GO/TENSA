@@ -100,6 +100,7 @@ def test_an_optimal_power_flow_marks_its_units_and_its_branches(
     opf = _outcome(opf_document(answer, engine=_ENGINE, study=None), case, "opf", monkeypatch).opf
     assert opf.generators[0].at_limit == "Highest output"
     assert opf.branches[0].at_limit == "At its rating"
+    assert opf.branches[0].loading_pct == pytest.approx(100.0)
 
     off = _case(0.0, 80.0, in_service=False)
     answer["generators"] = [{"key": unit, "p_mw": 0.0}]

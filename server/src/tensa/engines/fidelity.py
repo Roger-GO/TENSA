@@ -319,10 +319,13 @@ def model_notes(
     dropped: dict[str, list[Mapping[str, Any]]] = {}
     known: dict[str, list[Mapping[str, Any]]] = {}
     unverified: dict[str, list[Mapping[str, Any]]] = {}
+    as_another: dict[str, list[Mapping[str, Any]]] = {}
     for entry in entries:
         state = str(entry["state"])
         if state == UNSUPPORTED:
             dropped.setdefault(str(entry["model"]), []).append(entry)
+        elif state == UNVERIFIED and entry.get("detail"):
+            as_another.setdefault(str(entry["detail"]), []).append(entry)
         elif state == UNVERIFIED:
             unverified.setdefault(str(entry["model"]), []).append(entry)
         elif state.startswith(KNOWN_DIFFERENCE_PREFIX):
@@ -337,6 +340,9 @@ def model_notes(
                 f"{difference.model} is not the same model in every engine: {difference.summary} "
                 f"The case has it on {_units(rows)}."
             )
+    notes += [
+        f"{detail}. The case has it on {_units(rows)}." for detail, rows in as_another.items()
+    ]
     if unverified:
         notes.append(
             f"These models of {engine_label} have not been compared with those of another "

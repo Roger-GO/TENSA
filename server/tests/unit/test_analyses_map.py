@@ -272,16 +272,20 @@ def test_the_dispatch_of_sienna_is_read_as_the_common_answer() -> None:
         "prices_usd_mwh": {"bus:1": 10.0},
         "flows_mw": {"branch:1-2-1": 60.0},
     }
-    answer = _sienna_opf_wire(linear)
+    answer = _sienna_opf_wire(linear, {"branch:1-2-1": 80.0})
     assert answer["objective_usd_h"] == 1040.0
     assert answer["generators"] == [{"key": "gen:1-1", "p_mw": 100.0, "q_mvar": None}]
     assert answer["buses"] == [
         {"key": "bus:1", "v_pu": None, "angle_rad": None, "price_usd_mwh": 10.0}
     ]
     assert answer["branches"] == [
-        {"key": "branch:1-2-1", "p_from_mw": 60.0, "loading_pct": None}
+        {"key": "branch:1-2-1", "p_from_mw": 60.0, "loading_pct": 75.0}
     ]
     full = {**linear, "buses": {"b1": {"v_pu": 1.02, "bus": 1, "angle_rad": 0.1}}}
-    assert _sienna_opf_wire(full)["buses"] == [
+    assert _sienna_opf_wire(full, {})["buses"] == [
         {"key": "bus:1", "v_pu": 1.02, "angle_rad": 0.1, "price_usd_mwh": 10.0}
     ]
+    flow = {"p_from_mw": 30.0, "q_from_mvar": 40.0, "p_to_mw": -29.0, "q_to_mvar": -39.0}
+    ac = {**linear, "branches": {"line": flow}, "keys": {"branch": {"line": "branch:1-2-1"}}}
+    [row] = _sienna_opf_wire(ac, {"branch:1-2-1": 100.0})["branches"]
+    assert row["loading_pct"] == pytest.approx(50.0)

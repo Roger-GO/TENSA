@@ -32,7 +32,7 @@ from tensa.core.session.side import SideSessionsFullError
 from tensa.core.stream import decode_batch
 from tensa.engines import routine_unavailable
 from tensa.engines.analyses import analysis
-from tensa.engines.angle_limits import angle_limit_notes
+from tensa.engines.angle_limits import angle_limit_notes, branches_of
 from tensa.engines.at_limits import mark_limits
 from tensa.engines.capabilities import engine_capabilities
 from tensa.engines.case_doc import CaseDocument
@@ -40,6 +40,7 @@ from tensa.engines.fidelity import UNSUPPORTED, model_notes
 from tensa.engines.in_step import OutOfStep, beside_a_short, out_of_step, what_to_say
 from tensa.engines.lacking import LEAVE_OUT
 from tensa.engines.left_without import said_of_units, units_left_without
+from tensa.engines.loading import loading_pct
 from tensa.engines.needs import too_little_power
 from tensa.engines.ops import ENGINE_LABELS, engines_with_op
 from tensa.engines.results_doc import (
@@ -425,13 +426,16 @@ def _versions(engine: str, payload: Any) -> dict[str, str]:
     return {str(name): str(version) for name, version in found.items()}
 
 
-def _sienna_opf_wire(payload: Mapping[str, Any]) -> dict[str, Any]:
+def _sienna_opf_wire(
+    payload: Mapping[str, Any], ratings: Mapping[str, float | None]
+) -> dict[str, Any]:
     """Read the dispatch answer as the common OPF answer, without inventing values.
 
     The objective is the whole cost of the dispatch, the constant terms of the cost
     curves included, as every engine's is; PowerSimulations' own leaves them out. An
     AC answer has its buses and branches as rows; the linear ones have the prices and
-    the flows alone, by key, and a bus or a branch gets what there is of it.
+    the flows alone, by key, and a bus or a branch gets what there is of it. ``ratings``
+    are those of the branches in MVA, by key, which the loadings are worked out from.
     """
     raw_keys = payload.get("keys")
     keys = raw_keys if isinstance(raw_keys, dict) else {}
@@ -471,7 +475,10 @@ def _sienna_opf_wire(payload: Mapping[str, Any]) -> dict[str, Any]:
         {
             "key": row["key"],
             "p_from_mw": row.get("p_from_mw", row.get("p_from")),
-            "loading_pct": row.get("loading_pct"),
+            "loading_pct": loading_pct(
+                ratings.get(row["key"]),
+                *(row.get(name) for name in ("p_from_mw", "q_from_mvar", "p_to_mw", "q_to_mvar")),
+            ),
         }
         for row in rows("branches")
     ]
@@ -486,7 +493,12 @@ def _sienna_opf_wire(payload: Mapping[str, Any]) -> dict[str, Any]:
         ]
     if not branches:
         branches = [
-            {"key": key, "p_from_mw": flow, "loading_pct": None}
+            {
+                "key": key,
+                "p_from_mw": flow,
+                # A lossless flow is the same at both ends.
+                "loading_pct": loading_pct(ratings.get(key), flow, None, -flow, None),
+            }
             for key, flow in (payload.get("flows_mw") or {}).items()
         ]
     return {
@@ -627,7 +639,11 @@ async def _document_for_run(
             notes[1:1] = [why] if why else []
         return _Answered(document, notes, out_of_step=apart)
     if request.routine == "opf":
-        dispatch = _sienna_opf_wire(payload) if engine == "sienna" else payload
+        dispatch = payload
+        if engine == "sienna":
+            case = CaseDocument.model_validate(exchange["document"])
+            ratings = {branch.key: branch.rate_a_mva for branch in branches_of(case)}
+            dispatch = _sienna_opf_wire(payload, ratings)
         return _Answered(opf_document(dispatch, engine=block, study=study), notes)
     if request.routine == "short_circuit":
         return _Answered(short_circuit_document(payload, engine=block, study=study), notes)
