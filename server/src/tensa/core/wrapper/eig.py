@@ -112,7 +112,7 @@ class EigMixin(CaseMixin, LoadModelMixin):
             state_count=mode_count,
             state_names=state_names,
             tds_initialized=bool(getattr(ss.TDS, "initialized", False)),
-            notes=self.load_notes(),
+            notes=self._load_notes(),
         )
 
     def eig_participation(self, mode_idx: int) -> dict[str, object]:

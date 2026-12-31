@@ -510,7 +510,7 @@ class TdsMixin(LoadModelMixin):
             callpert_count=callpert_count,
             integrator=integrator,
             aborted=stopped,
-            notes=self.load_notes(),
+            notes=self._load_notes(),
         )
 
 

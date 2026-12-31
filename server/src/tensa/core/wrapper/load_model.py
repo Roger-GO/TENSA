@@ -122,7 +122,7 @@ class LoadModelMixin(WrapperBase):
         if ss.is_setup:
             hold_load_model(ss)
 
-    def load_notes(self) -> list[str]:
+    def _load_notes(self) -> list[str]:
         """What the loads are in the run or analysis of the System, by the keys of the case."""
         document = self.held.document
         loads = {load.key for load in document.loads}
