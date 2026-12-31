@@ -144,17 +144,14 @@ def test_a_phase_shifter_stops_the_unit_commitment_of_sienna_while_it_is_in_serv
 
 def test_a_unit_without_a_machine_is_told_by_what_each_engine_makes_of_it() -> None:
     case = without_machine(whole_case(machines=True), "gen:2-1")
-    assert _needs(case, "tds")["every-machine"].engines == ("veragrid",)
+    assert _needs(case, "tds")["every-machine"].engines == ("sienna", "veragrid")
     taken = {name: found for name, found in _assumed(case, "tds").items() if found.need == "dynamics"}
-    assert {name: found.engines for name, found in taken.items()} == {
-        "static-units": ("andes",), "ideal-sources": ("sienna",),
-    }
-    assert "voltage source" in taken["ideal-sources"].detail
-    assert [(place.key, place.field) for place in taken["ideal-sources"].places] == [
+    assert {name: found.engines for name, found in taken.items()} == {"static-units": ("andes",)}
+    assert [(place.key, place.field) for place in taken["static-units"].places] == [
         ("gen:2-1", "GENCLS.M"), ("gen:2-1", "GENCLS.xd1"),
     ]
     whole = whole_case(machines=True)
-    assert "every-machine" not in _needs(whole, "tds") and "ideal-sources" not in _assumed(whole, "tds")
+    assert "every-machine" not in _needs(whole, "tds") and "static-units" not in _assumed(whole, "tds")
 
 
 def test_two_areas_that_nothing_joins() -> None:

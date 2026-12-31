@@ -1045,7 +1045,7 @@ RULES: tuple[Rule, ...] = (
     Rule(_branch_reactance, _CONVERTED),
     Rule(_reference, _SOLVED),
     Rule(_dynamics, _DYNAMIC - {"ring_down"}),
-    Rule(_every_machine, _DYNAMIC, _VERAGRID),
+    Rule(_every_machine, _DYNAMIC, _SIENNA | _VERAGRID),
     Rule(_sienna_models, _DYNAMIC - {"ring_down"}, _SIENNA, "unless those models are left out"),
     Rule(_drawing_load, frozenset({"ring_down"})),
     Rule(_costs, _DISPATCH),
@@ -1088,10 +1088,6 @@ ASSUMED: tuple[Rule, ...] = (
     Rule(_static_units("static-units", "ANDES takes each as a constant power, or as a constant voltage at "
                        "the reference bus."),
          _DYNAMIC, frozenset({"andes"})),
-    # PowerSystems puts a Source in the place of a unit the .dyr file has no record of.
-    Rule(_static_units("ideal-sources", "Sienna takes each as an ideal voltage source, which holds its "
-                       "voltage and the frequency whatever happens."),
-         _DYNAMIC, _SIENNA),
     Rule(_absent("setpoint-assumed", "voltages", "generator", ("v_set_pu",),
                  "{n} of {all} generators that hold a voltage give none: 1 pu is taken.", _holding, _stored),
          _SOLVED),
