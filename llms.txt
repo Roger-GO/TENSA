@@ -208,7 +208,10 @@ Simulation:      POST /sessions/{id}/sim  (Sienna only; body {"load_profile": 96
 TDS:             POST /sessions/{id}/tds  (batch; body: tf, optional engine, h, integrator, tds_config_overrides, dae_vars, controllers, names,
                  load_model impedance|power|as-case, leave_out_unsupported)
                  leave_out_unsupported: a run is 422 with "unsupported" listing the dynamic models of the case its engine has no
-                 equations for; true runs without them (the same field on /eig, /tds/init and the start_tds frame).
+                 equations for; true runs without them (the same field on /eig, /tds/init and the start_tds frame, and in the
+                 engine_options of an analysis for eig, tds and ring_down). In every engine a generator left without a model gives
+                 the active and reactive power it starts from, and once its voltage is below 0.7 of what it was at the start, less
+                 by the square of the voltage; the notes name it.
                  sienna: tf, h and load_model, and an ext_sienna block that makes branches dynamic,
                  {"dynamic_branches": [{"target": "branch:7-8-1"}]}, and gives a generator with no dynamic model a PSID inverter,
                  {"inverters": [{"target": "gen:2-1", "parameter_set": "gfl-omib"|"gfm-omib"}]}; the run then also reports

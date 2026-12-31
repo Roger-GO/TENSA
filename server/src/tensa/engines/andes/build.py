@@ -31,12 +31,14 @@ from tensa.engines.andes.loads import hold_voltage_loads
 from tensa.engines.andes.models import name_buses_without_a_line
 from tensa.engines.andes.own_numbers import note_loads
 from tensa.engines.andes.stand_ins import STAND_INS, notes_of, runs_as, stand_ins
+from tensa.engines.andes.without_models import keep_units_without_models
 from tensa.engines.case_doc import CaseDocument, DeviceRecord, GeneratorRecord, system_base
 from tensa.engines.keys import named
 from tensa.engines.language import kinds, kinds_in
 from tensa.engines.language.holding import holding
 from tensa.engines.language.ratings import Ratings
 from tensa.engines.starting import starting_voltages
+from tensa.engines.unit_models import standing
 
 if TYPE_CHECKING:
     from andes.system import System
@@ -315,6 +317,15 @@ def build_system(
         add(model, built.handles[record.key][1], record.name, record.in_service, params | refs)
 
     name_buses_without_a_line(ss)
+    models = standing(document)
+    keep_units_without_models(
+        ss,
+        [
+            (unit, built.handles[unit.key])
+            for unit in document.generators
+            if (own := models.get(unit.key)) and not any(model.key in built.handles for model in own)
+        ],
+    )
     built.left_out[:0] = [f"{named(keys)}: ANDES has no model {kind}" for kind, keys in unknown.items()]
     built.notes = held.notes + notes_of(
         [record for record in document.devices if record.key in built.handles and here[record.key] != record.kind]

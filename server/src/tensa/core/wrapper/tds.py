@@ -37,6 +37,7 @@ from tensa.core.wrapper.results import (
     TdsInitResult,
 )
 from tensa.engines.andes.loads import let_events_reach_zip
+from tensa.engines.andes.without_models import give_their_power, notes_on_units
 
 if TYPE_CHECKING:
     from andes.system import System
@@ -137,6 +138,7 @@ class TdsMixin(WrapperBase):
         ss = self._solved(SetupFailedError, pflow)
         self._spend()
         set_load_model(ss, load_model)
+        give_their_power(ss)
         self._started = ss
         return ss
 
@@ -183,6 +185,7 @@ class TdsMixin(WrapperBase):
             )
 
         self._spend()
+        give_their_power(ss)
         # ``test_init`` for this call only, put back even when ``init()`` raises.
         old_test_init = ss.TDS.config.test_init
         ss.TDS.config.test_init = 1 if test_init else 0
@@ -400,7 +403,7 @@ class TdsMixin(WrapperBase):
             integrator=integrator,
             aborted=stopped,
             message=fell_out(ss) or moving,
-            notes=notes_on_loads(ss, self.held.document),
+            notes=[*notes_on_units(ss), *notes_on_loads(ss, self.held.document)],
         )
 
 

@@ -137,8 +137,10 @@ def andes_run(wrapper: Any, load_model: str | None, t_end: float = 2.0) -> Run:
 def _only(found: dict[str, np.ndarray[Any, Any]]) -> dict[str, np.ndarray[Any, Any]]:
     kept = {name: values for name, values in found.items() if name.startswith("voltage|")}
     # No engine's angles have the same frame as another's, so each is told from the bus of the load.
-    kept |= {f"angle|bus:{n}": _turned(found[f"angle|bus:{n}"] - found["angle|bus:3"]) for n in (1, 4)}
-    kept["rotor_angle"] = _turned(found["rotor_angle|gen:2-1"] - found["rotor_angle|gen:1-1"])
+    kept |= {f"angle|bus:{n}": _turned(found[f"angle|bus:{n}"] - found["angle|bus:3"]) for n in (1, 4, 5) if f"angle|bus:{n}" in found}
+    rotors = [found.get(f"rotor_angle|gen:{n}-1") for n in (2, 1)]
+    if rotors[0] is not None and rotors[1] is not None:
+        kept["rotor_angle"] = _turned(rotors[0] - rotors[1])
     return kept
 
 

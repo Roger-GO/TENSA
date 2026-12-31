@@ -40,6 +40,7 @@ from tensa.core.wrapper.load_model import check_load_model, notes_on_loads, set_
 from tensa.core.wrapper.pflow import solve_case
 from tensa.engines.andes.references import device_position
 from tensa.engines.andes.stand_ins import STAND_INS
+from tensa.engines.andes.without_models import give_their_power, notes_on_units
 from tensa.engines.language import kinds
 
 if TYPE_CHECKING:
@@ -76,6 +77,7 @@ class EigMixin(WrapperBase):
         ss = self._solved(EigPrerequisiteError, pflow)
         self._spend()
         set_load_model(ss, load_model)
+        give_their_power(ss)
 
         use_exact_reduction(ss.EIG)
         gives = reactive_outputs(ss)
@@ -124,7 +126,11 @@ class EigMixin(WrapperBase):
             state_count=mode_count,
             state_names=state_names,
             tds_initialized=bool(getattr(ss.TDS, "initialized", False)),
-            notes=[*([moving] if moving else []), *notes_on_loads(ss, self.held.document)],
+            notes=[
+                *([moving] if moving else []),
+                *notes_on_units(ss),
+                *notes_on_loads(ss, self.held.document),
+            ],
         )
 
     def eig_participation(self, mode_idx: int) -> dict[str, object]:
@@ -314,6 +320,7 @@ class EigMixin(WrapperBase):
         if not bool(getattr(fresh.PFlow, "converged", False)):
             raise EigComputationError("the power flow did not converge")
         use_exact_reduction(fresh.EIG)
+        give_their_power(fresh)
         if fresh.EIG.run() is False:
             raise EigComputationError("the eigenvalue routine did not run")
         return fresh.EIG.mu

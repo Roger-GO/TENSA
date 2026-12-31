@@ -12,7 +12,6 @@ import numpy as np
 import pytest
 
 import tensa
-from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.veragrid.dynamics import _each_once
 from tensa.engines.veragrid.rms import _model_refusal
@@ -169,10 +168,19 @@ def test_a_controller_veragrid_does_not_run_is_left_out_with_the_reason() -> Non
     assert max(float(np.ptp(values)) for values in series.values()) < 1e-3
 
 
-def test_a_machine_veragrid_does_not_run_stops_the_study_with_the_reason() -> None:
-    state = opened(network("WT4G1"))
-    with pytest.raises(AndesAppError, match="gen:2-1.*a deep fault is cleared"):
-        simulate(state, until=0.2)
+def test_a_unit_of_a_kind_veragrid_does_not_run_gives_its_power_and_the_reason_is_kept() -> None:
+    document = network("WT4G1")
+    # A meter at the bus of the unit is no model of it, and no run is another without one.
+    meter = {"key": "busfreq:2-1", "kind": "BusFreq", "refs": {"bus": "bus:2"}, "params": {}}
+    given = document.model_dump(mode="json", by_alias=True)
+    state = opened(CaseDocument.model_validate(given | {"devices": [*given["devices"], meter]}))
+    assert state.keys is not None
+    whys = {row["model"]: row["why"] for row in state.keys.lacking}
+    assert "BusFreq" not in whys
+    assert "a deep fault is cleared" in whys["WT4G1"]
+    assert [unit.key for unit in state.keys.powers] == ["gen:2-1"]
+    _t, series = simulate(state, until=0.2)
+    assert max(float(np.ptp(values)) for values in series.values()) < 1e-3
 
 
 def test_what_is_wrong_with_a_unit_put_together_is_said() -> None:

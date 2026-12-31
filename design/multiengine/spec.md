@@ -268,7 +268,7 @@ Four states for an element of a loaded case in a given engine:
 - `unverified`: the engine has the model and nobody has compared it yet. This is where every model starts.
 - `unsupported`: the engine cannot hold it. `handling` says what the adapter did: `refused` (the load fails), `dropped`, or `substituted:<model>`.
 
-`GET /sessions/{id}/fidelity` lists the elements that are not `exact`. A case with `unsupported` elements opens. A run that needs its dynamic models is refused in that engine, with the list, unless the request passes `leave_out_unsupported`. (PowerSystems alone would drop an unknown exciter with a log line; spike section 3.)
+`GET /sessions/{id}/fidelity` lists the elements that are not `exact`. A case with `unsupported` elements opens. A run that needs its dynamic models is refused in that engine, with the list, unless the request passes `leave_out_unsupported`. A generator left without a model then follows the one rule of `engines/left_without.py` in every engine: the power it starts from, and below 0.7 of its first voltage less by the square of the voltage. (PowerSystems alone would drop an unknown exciter with a log line; spike section 3.)
 
 Known differences live in `server/src/tensa/engines/known_differences.json`, one entry each:
 

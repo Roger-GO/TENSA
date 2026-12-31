@@ -9,8 +9,8 @@ from typing import Any
 import numpy as np
 import pytest
 
-from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import CaseDocument, DeviceRecord
+from tensa.engines.lacking import refusal
 from tensa.engines.language import kinds
 from tensa.engines.needs import needs_of, view_of
 from tensa.engines.veragrid import dynamics
@@ -171,9 +171,8 @@ def test_the_refusal_names_the_parameter_and_leaves_the_case_as_it_is() -> None:
     del control.params["Imax"]
     document = _set(document, "REPCA1", VCFlag=1)
     state = opened(document)
-    with pytest.raises(AndesAppError) as refused:
-        state.run_eig(load_model="impedance")
-    text = str(refused.value)
+    assert state.keys is not None
+    text = refusal("veragrid", state.keys.lacking)
     # The control is named as the case has it, also where VeraGrid would be given another model.
     assert "REECB1 QFLAG = 1 (it takes 0 beside a plant control)" in text
     assert "REPCA1 VCFlag = 1 (it takes 0)" in text

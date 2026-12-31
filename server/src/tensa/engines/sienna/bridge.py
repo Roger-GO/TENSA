@@ -71,6 +71,7 @@ import numpy
 
 from tensa.core.errors import EngineUnavailableError, JuliaUnavailableError, SiennaError
 from tensa.core.messages import PathScrubber
+from tensa.engines.left_without import KEEPS_DOWN_TO
 from tensa.engines.sienna import environment
 
 if TYPE_CHECKING:
@@ -395,6 +396,7 @@ class JuliaBridge(JuliaHost):
             self._ts_dyn = self._start_module(
                 "TensaSiennaDyn", environment.dynamics_module_path(), "dynamics"
             )
+            self._ts_dyn.keep_power_down_to(KEEPS_DOWN_TO)
 
     def start_network(self) -> None:
         """Include the network matrix module. Safe to call again."""

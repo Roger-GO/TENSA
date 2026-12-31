@@ -70,7 +70,8 @@ def idle_devices(document: CaseDocument) -> set[str]:
         device.key: {
             ref
             for name, ref in device.refs.items()
-            if isinstance(ref, str) and kinds()[device.kind]["params"][name].get("to") in _UNIT_GROUPS
+            if isinstance(ref, str)
+            and kinds()[device.kind]["params"].get(name, {}).get("to") in _UNIT_GROUPS
         }
         for device in document.devices
     }

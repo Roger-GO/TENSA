@@ -21,6 +21,8 @@ const JULIA_DIR = joinpath(@__DIR__, "..", "..", "src", "tensa", "engines", "sie
 include(joinpath(JULIA_DIR, "TensaSienna.jl"))
 include(joinpath(JULIA_DIR, "TensaSiennaDyn.jl"))
 include(joinpath(@__DIR__, "cases.jl"))
+# What the bridge says when it loads the module (tensa/engines/left_without.py).
+TensaSiennaDyn.keep_power_down_to(0.7)
 
 const TS = Main.TensaSienna
 const TSD = Main.TensaSiennaDyn
@@ -1022,13 +1024,25 @@ end
             g = PSY.get_component(PSY.StaticInjection, s.sys, "generator-4-1")
             PSY.remove_component!(s.sys, PSY.get_dynamic_injector(g))
             @test JSON3.read(TS.pflow_json(s))[:converged] == true
-            # Its models were left out on request, and it runs as a source of constant power.
+            # Its models were left out on request, and it gives the power of the power flow.
             left_out = copy(s.unsupported)
             @test any(row -> string(row["bus"]) == "4", left_out)
             @test JSON3.read(TSD.dyn_plan_json(s))[:ready] == true
             ans = JSON3.read(TSD.eig_json(s))
             @test ans[:ok] == true
-            @test any(note -> occursin("bus 4, id 1 runs as a source of constant power", String(note)), ans[:changed])
+            @test [(Int(x[:bus]), String(x[:id])) for x in ans[:without_models]] == [(4, "1")]
+            # A short beside it takes its voltage to nothing, where constant power has no solution.
+            near = Dict("kind" => "bus_fault", "bus" => 4, "t_on" => 0.5, "t_clear" => 0.55, "x_pu" => 1e-4)
+            ran = JSON3.read(TSD.tds_run_json(s; tf = 1.0, disturbances = J([near])))
+            @test ran[:ok] == true && ran[:status] == "completed"
+            off = Dict("kind" => "gen_trip", "bus" => 4, "id" => "1", "t" => 0.5)
+            ran = JSON3.read(TSD.tds_run_json(s; tf = 1.0, disturbances = J([off])))
+            @test ran[:ok] == true && ran[:status] == "completed"
+            ran = JSON3.read(TSD.tds_run_json(s; tf = 1.0, disturbances = J([off, off])))
+            @test ran[:ok] == false && occursin("tripped twice", String(ran[:error]))
+            moved = Dict("kind" => "setpoint", "bus" => 4, "id" => "1", "t" => 0.5, "signal" => "p_ref", "value" => 1.0)
+            ran = JSON3.read(TSD.tds_run_json(s; tf = 1.0, disturbances = J([moved])))
+            @test ran[:ok] == false && occursin("runs without a dynamic model", String(ran[:error]))
             # Nothing was left out: the case has no model for it.
             empty!(s.unsupported)
             plan = JSON3.read(TSD.dyn_plan_json(s))

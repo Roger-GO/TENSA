@@ -14,6 +14,7 @@ from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.lacking import LEAVE_OUT
 from tensa.engines.language.workbook import AnalysisReadiness
+from tensa.engines.left_without import RULE
 from tensa.engines.matrix_answer import KINDS, check_kind, kinds_of
 from tensa.engines.needs import Missing, met, needs_of, view_of
 from tensa.engines.ops import ENGINE_LABELS
@@ -257,11 +258,15 @@ ENGINE_OPTIONS.update(
                 f"Leave out models {ENGINE_LABELS[engine]} lacks",
                 "flag",
                 default=False,
-                help="A generator left without a model gives in the run the power it starts from.",
+                help=RULE,
             ),
         )
-        for engine in ("andes", "sienna")
-        for routine in ("eig", "tds")
+        for engine, routines in (
+            ("andes", ("eig", "tds")),
+            ("sienna", ("eig", "tds")),
+            ("veragrid", ("eig", "tds", "ring_down")),
+        )
+        for routine in routines
     }
 )
 
