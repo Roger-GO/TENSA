@@ -223,6 +223,7 @@ export function OptionField({
             kinds={option.elements}
             value={value}
             multiple={option.kind === 'keys'}
+            offersSelected
             invalid={shownError !== undefined}
             {...(described === undefined ? {} : { describedBy: described })}
             onChange={(keys) =>

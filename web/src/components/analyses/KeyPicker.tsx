@@ -14,6 +14,7 @@ import { cn } from '@/lib/cn';
 import { elementsOfKinds, kindsInWords, type KeyedElement } from '@/lib/elementKeys';
 import { OUT_OF_SERVICE, inServiceFirst } from '@/lib/inService';
 import { namedKey, nameOfKey } from '@/lib/keyNames';
+import { useCaseStore, type SelectedElement } from '@/store/case';
 
 /** How many matches the list draws, and how many picked keys are drawn as chips. */
 const SHOWN = 50;
@@ -27,6 +28,25 @@ function matches(element: KeyedElement, words: readonly string[]): boolean {
 
 const EVERY_KIND: readonly string[] = [];
 
+/** The model a selection names: two of a kind can share an idx, being of two models. */
+const modelOf = (element: SelectedElement): string | undefined =>
+  'modelClass' in element ? element.modelClass : undefined;
+
+/** The element of `elements` that is selected on the diagram or in a table, if it is one. */
+function selectedOf(
+  elements: ReadonlyMap<string, KeyedElement>,
+  selected: SelectedElement | null,
+): KeyedElement | undefined {
+  if (selected === null) return undefined;
+  const model = modelOf(selected);
+  return [...elements.values()].find(
+    ({ target }) =>
+      target.kind === selected.kind &&
+      target.idx === selected.idx &&
+      (model === undefined || (modelOf(target) ?? model) === model),
+  );
+}
+
 export interface KeyPickerProps {
   id: string;
   /** What the keys are for; names the field and its list. */
@@ -38,6 +58,8 @@ export interface KeyPickerProps {
   onChange: (value: string[]) => void;
   /** Whether several can be picked; one pick replaces the last otherwise. */
   multiple?: boolean;
+  /** Whether the element selected on the diagram is offered with a button of its own. */
+  offersSelected?: boolean;
   invalid?: boolean;
   describedBy?: string;
 }
@@ -50,6 +72,7 @@ export function KeyPicker({
   value,
   onChange,
   multiple = false,
+  offersSelected = false,
   invalid = false,
   describedBy,
 }: KeyPickerProps) {
@@ -61,6 +84,8 @@ export function KeyPicker({
   const [unknown, setUnknown] = useState<string | null>(null);
 
   const picked = useMemo(() => new Set(value), [value]);
+  const selection = useCaseStore((s) => (offersSelected ? s.selectedElement : null));
+  const selected = useMemo(() => selectedOf(elements, selection), [elements, selection]);
   const found = useMemo(() => {
     const words = text.toLowerCase().split(/\s+/).filter(Boolean);
     return inServiceFirst(
@@ -204,6 +229,17 @@ export function KeyPicker({
         >
           Add all {together.length} that match
           {together.length < found.length ? ' and are in service' : ''}
+        </Button>
+      ) : null}
+      {selected !== undefined && !picked.has(selected.key) ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-auto min-h-6 self-start py-0.5 text-left whitespace-normal"
+          onClick={() => pick([selected.key])}
+        >
+          Use {namedKey(selected.key, elements)}, the selected one
         </Button>
       ) : null}
       {/* Under the list: over it, each pick would push the next one from the pointer. */}

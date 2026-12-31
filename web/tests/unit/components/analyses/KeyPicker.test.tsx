@@ -1,11 +1,12 @@
 /** The search an option takes an element of the case by. */
 import { useState } from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { TopologyEntry, TopologySummary } from '@/api/types';
 import { KeyPicker } from '@/components/analyses/KeyPicker';
 import { elementsByKey } from '@/lib/elementKeys';
+import { useCaseStore } from '@/store/case';
 import { RING } from '../../helpers/analyses';
 
 const load = (name: string, inService: boolean): TopologyEntry => ({
@@ -36,6 +37,7 @@ function open(multiple: boolean, topology = CASE) {
         kinds={['load']}
         value={value}
         multiple={multiple}
+        offersSelected
         onChange={(next) => {
           picked = next;
           setValue(next);
@@ -46,6 +48,8 @@ function open(multiple: boolean, topology = CASE) {
   render(<Held />);
   return userEvent.setup();
 }
+
+afterEach(() => useCaseStore.setState({ selectedElement: null }));
 
 describe('KeyPicker', () => {
   it('lists what is in service first, and marks the rest', async () => {
@@ -73,5 +77,18 @@ describe('KeyPicker', () => {
     await user.type(screen.getByRole('combobox'), 'load');
     await user.click(screen.getByRole('button', { name: 'Add all 2 that match' }));
     expect(picked).toHaveLength(4);
+  });
+
+  it('offers the element that is selected, while it is of the kind asked for and not picked', async () => {
+    const offer = () => screen.queryByRole('button', { name: /the selected one$/ });
+    useCaseStore.setState({ selectedElement: { kind: 'bus', idx: '1' } });
+    const user = open(false);
+    expect(offer()).toBeNull();
+    act(() => useCaseStore.setState({ selectedElement: { kind: 'load', idx: 'Shop' } }));
+    await user.click(
+      screen.getByRole('button', { name: 'Use Shop (load:Shop), the selected one' }),
+    );
+    expect(picked).toEqual(['load:Shop']);
+    expect(offer()).toBeNull();
   });
 });
