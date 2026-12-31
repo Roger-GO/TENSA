@@ -92,13 +92,13 @@ On Windows the command is the `tensa.exe` in the environment's `Scripts` folder,
 | `run_eig` | Runs the small-signal eigenvalue analysis. ANDES solves the power flow first if there is none; Sienna needs `run_pflow` before it |
 | `get_keys` | Lists the key of every element (`bus:7`, `gen:1-1`), which names it the same way in every engine |
 | `describe_element` | Lists the models that can be added by group, or the parameters of one: what each is, its unit, its default, whether it is required and what a reference names |
-| `add_element` | Adds an element to the loaded case; a Sienna session adds a load or a shunt |
-| `edit_element` | Changes parameters of one element; a Sienna session edits a load, a shunt, a generator's output and voltage, and whether a branch is in service |
-| `delete_element` | Deletes an element, with what depends on it if asked; a Sienna session deletes a load or a shunt |
+| `add_element` | Adds an element to the loaded case |
+| `edit_element` | Changes parameters of one element |
+| `delete_element` | Deletes an element, with what depends on it if asked |
 | `undo_last_edit` | Takes back the last add, edit or delete |
 | `redo_edit` | Puts back the edit undo took back |
 | `network_matrix` | Reads the PTDF, LODF, Ybus or incidence matrix of the case (Sienna) |
-| `run_dispatch` | Solves the one-period economic dispatch of a MATPOWER case (Sienna) |
+| `run_dispatch` | Solves the one-period economic dispatch of the case (Sienna) |
 | `convert_result` | Turns one engine's result into a neutral results document |
 | `compare_results` | Compares two results documents: the operating point, each series and the eigenvalues |
 | `list_api` | Lists the routes of the HTTP API, for what no other tool does |
