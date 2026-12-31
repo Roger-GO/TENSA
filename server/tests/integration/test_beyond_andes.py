@@ -68,9 +68,11 @@ def test_they_are_in_the_case_with_every_constant_and_not_what_stands_for_them(w
 
 
 def test_andes_says_what_it_runs_as_another_model_and_what_it_leaves_out(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, request: pytest.FixtureRequest
+    wrapper: Wrapper, caplog: pytest.LogCaptureFixture
 ) -> None:
-    request.getfixturevalue("wrapper")
+    # The case holds them for every engine, so it is a run of ANDES that says it.
+    assert "ANDES has no" not in caplog.text
+    wrapper.run_eig()
     said = " ".join(record.message for record in caplog.records)
     assert "ANDES has no GENSAL and runs gen:2-1/machine as GENROU" in said
     assert "gen:2-1/pss: ANDES has no model PSS2A" in said
@@ -127,7 +129,7 @@ def test_the_model_andes_runs_is_not_an_element_of_the_case(wrapper: Wrapper) ->
     [
         ("GENSAL", {"bus": 2, "gen": 3, **_SALIENT, "H": "heavy"}, "GENSAL.H takes a number"),
         ("GENSAL", {"bus": 2, "gen": 3, **_SALIENT, "H": float("inf")}, "finite"),
-        ("GENSAL", {"bus": 2, "gen": 77, **_SALIENT}, "no StaticGen 77"),
+        ("GENSAL", {"bus": 2, "gen": 77, **_SALIENT}, "no generator 77. It has 2, 3, 1"),
         ("GENSAL", {"bus": 2, "gen": 3, **{k: v for k, v in _SALIENT.items() if k != "Xq"}}, "without Xq"),
         ("GENSAL", {"idx": "GENSAL_1", "bus": 2, "gen": 3, **_SALIENT}, "already"),
         ("GENSAL", {"bus": 2, "gen": 3, **_SALIENT, "Xq9": 1.0}, "Xq9"),
@@ -168,18 +170,18 @@ def test_a_file_of_andes_does_not_take_the_place_of_a_case_it_cannot_hold(
 
 def test_a_machine_andes_runs_as_another_model_can_be_tripped(wrapper: Wrapper) -> None:
     wrapper.add_disturbance(ToggleSpec(kind="toggle", model="GENSAL", dev_idx="GENSAL_1", t=0.5))
-    assert not wrapper.in_service_at("GENSAL", "GENSAL_1", 0.6)
-    assert wrapper.run_tds(tf=1.0).converged
-    machine = wrapper._require_loaded().GENROU  # noqa: SLF001
-    assert machine.u.v[0] == 0.0
-    # It is on the next run too, which has another System.
-    wrapper.edit_element("GENSAL", "GENSAL_1", {"H": 3.5})
-    assert not wrapper.in_service_at("GENSAL", "GENSAL_1", 0.6)
+    for inertia in (3.0, 3.5):
+        # The trip is on the run after an edit too, which has another System.
+        wrapper.edit_element("GENSAL", "GENSAL_1", {"H": inertia})
+        assert wrapper.run_tds(tf=1.0).converged
+        machine = wrapper._require_loaded().GENROU  # noqa: SLF001
+        assert (machine.u.v[0], machine.M.v[0]) == (0.0, 2 * inertia)
 
 
 def test_a_change_of_a_constant_reaches_the_one_that_stands_for_it(wrapper: Wrapper) -> None:
     assert {"H", "D", "Xd"} <= set(wrapper.alterable_params("GENSAL"))
-    assert wrapper.alterable_params("ESAC6A") == wrapper.alterable_params("PSS2A") == []
+    # What an engine does with a change is for the engine: the case takes one of any constant.
+    assert "Ka" in wrapper.alterable_params("ESAC6A") and "KS1" in wrapper.alterable_params("PSS2A")
 
     def after(source: str, method: str, amount: float) -> dict[str, Any]:
         wrapper.clear_disturbances()
@@ -188,6 +190,7 @@ def test_a_change_of_a_constant_reaches_the_one_that_stands_for_it(wrapper: Wrap
                 kind="alter", model="GENSAL", dev_idx="GENSAL_1", src=source, t=0.5, method=method, amount=amount
             )
         )
+        assert wrapper.run_tds(tf=1.0).converged
         alter = wrapper._require_loaded().Alter  # noqa: SLF001
         return {name: getattr(alter, name).v[0] for name in ("model", "dev", "src", "method", "amount")}
 
@@ -203,16 +206,29 @@ def test_a_change_of_a_constant_reaches_the_one_that_stands_for_it(wrapper: Wrap
     [
         ("GENSAL", "GENSAL_1", "Xd1", "no single meaning"),  # both axes take it
         ("ESAC6A", "ESAC6A_1", "Ka", "none of its values"),
-        ("PSS2A", "PSS2A_1", "KS1", "not in its runs"),
-        ("GENSAL", "GENSAL_7", "H", "It has GENSAL_1"),
+        ("PSS2A", "PSS2A_1", "KS1", "ANDES has no model for"),
     ],
 )
-def test_a_change_that_would_do_nothing_is_refused(
+def test_a_run_refuses_a_change_that_would_do_nothing_in_it(
     wrapper: Wrapper, model: str, idx: str, source: str, said: str
 ) -> None:
     spec = AlterSpec(kind="alter", model=model, dev_idx=idx, src=source, t=0.5, method="=", amount=1.0)
+    wrapper.add_disturbance(spec)
     with pytest.raises(DisturbanceValidationError, match=said):
-        wrapper.add_disturbance(spec)
+        wrapper.run_tds(tf=1.0)
+    # It is the run that is refused: another engine may have the model.
+    assert len(wrapper.list_disturbances()) == 1
+
+
+def test_a_change_of_what_the_case_does_not_have_is_refused_at_once(wrapper: Wrapper) -> None:
+    for idx, source, said in (
+        ("GENSAL_7", "H", "It has GENSAL_1"), ("GENSAL_1", "Ka", "no parameter 'Ka'"),
+    ):
+        spec = AlterSpec(
+            kind="alter", model="GENSAL", dev_idx=idx, src=source, t=0.5, method="=", amount=1.0
+        )
+        with pytest.raises(DisturbanceValidationError, match=said):
+            wrapper.add_disturbance(spec)
     assert wrapper.list_disturbances() == []
 
 
