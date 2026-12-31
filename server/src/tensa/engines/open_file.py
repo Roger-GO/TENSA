@@ -16,7 +16,8 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +36,8 @@ from tensa.engines.case_doc import (
 )
 from tensa.engines.case_facts import CaseFactsError, TransformerFact, read_case_facts
 from tensa.engines.doc_raw import on_system_base
-from tensa.engines.keys import branch_key, load_key, named
+from tensa.engines.keys import branch_key, generator_key, load_key, named
+from tensa.engines.language.check import require_devices, with_unknown_names
 from tensa.engines.language.held import HELD_MARK, book_of, follow_keys, from_dict, open_case
 from tensa.engines.language.holding import without_fixed_set_points
 from tensa.engines.language.saved import open_workbook
@@ -213,6 +215,7 @@ def _with_what_is_left_out(read: ReadCase, path: Path) -> ReadCase:
     found: dict[str, Any] = {}
     records: dict[str, Any] = {branch.key: branch for branch in branches_of(document)}
     records |= {load.key: load for load in document.loads}
+    records |= {unit.key: unit for unit in document.generators}
 
     def record_of(key: str) -> Any:
         entry = read.book.entry_of(key)
@@ -235,6 +238,14 @@ def _with_what_is_left_out(read: ReadCase, path: Path) -> ReadCase:
                 told = _with_both_windings(branch, fact, buses, base)
                 if told is not branch:
                     found[branch.key] = records[branch.key] = told
+    for ends_and_ckt, label in facts.branch_names.items():
+        branch = record_of(branch_key(*ends_and_ckt))
+        if branch is not None and not branch.name:
+            found[branch.key] = records[branch.key] = branch.model_copy(update={"name": label})
+    for (bus_number, gen_id), held_at in facts.remote_buses.items():
+        unit = record_of(generator_key(bus_number, gen_id))
+        if unit is not None and held_at in buses:
+            found[unit.key] = unit.model_copy(update={"regulated_bus": held_at})
     for ends in facts.end_admittances:
         branch = record_of(branch_key(ends.from_bus, ends.to_bus, ends.ckt))
         if branch is None:
@@ -367,8 +378,26 @@ def _with_what_it_states(read: ReadCase) -> ReadCase:
 def read_case_file(path: Path, addfiles: Sequence[Path] | None = None) -> ReadCase:
     """The open case of ``path``, with its dynamic data files where the format takes them.
 
+    What the file says in names TENSA does not have is kept, and is among the notes of the case.
+    The dynamic models are the ``devices`` of the document: its ``dynamics`` is the list an
+    engine is given (:func:`~tensa.engines.language.plain.plain_document`) and is empty here.
     Raises :class:`CaseLoadError` for a file that cannot be read.
     """
+    read = _read(path, addfiles)
+    document = with_unknown_names(read.held.document)
+    if document is read.held.document:
+        return read
+    return replace(read, held=open_case(document, read.held.handles))
+
+
+def _own_document(data: Mapping[str, Any]) -> CaseDocument:
+    """A document of TENSA's own language, which a person or any program can have written."""
+    document = validate_case_document(data)
+    require_devices(document)
+    return document
+
+
+def _read(path: Path, addfiles: Sequence[Path] | None) -> ReadCase:
     if not path.exists():
         raise CaseLoadError(str(path), "file does not exist")
     addfiles = _without_its_metadata(path, addfiles or ()) or None
@@ -382,10 +411,12 @@ def read_case_file(path: Path, addfiles: Sequence[Path] | None = None) -> ReadCa
         raise CaseLoadError(str(path), "a dynamic data file goes with a PSS/E .raw file only")
     try:
         if path.suffix.lower() == ".json" and HELD_MARK.encode() in _head(path):
-            held = from_dict(json.loads(path.read_text(encoding="utf-8")))
+            data = json.loads(path.read_text(encoding="utf-8"))
+            _own_document(data["document"])
+            held = from_dict(data)
             return ReadCase(held, book_of(held))
         if path.suffix.lower() == ".json" and _DOCUMENT_MARK in _head(path):
-            held = open_case(validate_case_document(json.loads(path.read_text(encoding="utf-8"))))
+            held = open_case(_own_document(json.loads(path.read_text(encoding="utf-8"))))
             return ReadCase(held, book_of(held))
         if path.suffix.lower() == ".xlsx" and is_tensa_workbook(path):
             held = open_workbook(path)

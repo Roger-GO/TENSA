@@ -31,7 +31,6 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
-from difflib import get_close_matches
 from functools import cache, lru_cache
 from io import BytesIO
 from pathlib import Path
@@ -59,6 +58,7 @@ from tensa.engines.case_doc import (
     validate_case_document,
 )
 from tensa.engines.language import kinds, kinds_in, unit_text
+from tensa.engines.language.check import NETWORK_KINDS, expected_kinds, near
 from tensa.engines.op_series import CaseSeries, SeriesProfile
 from tensa.engines.study_doc import Disturbance
 
@@ -66,6 +66,7 @@ __all__ = [
     "AnalysisReadiness",
     "ColumnText",
     "Problem",
+    "SHEET_OF",
     "WorkbookError",
     "column_text",
     "is_tensa_workbook",
@@ -172,6 +173,8 @@ _LISTS: Final = {
     SHUNTS: "shunts",
     DYNAMICS: "dynamics",
 }
+#: The sheet of each list of a document.
+SHEET_OF: Final = {bucket: sheet for sheet, bucket in _LISTS.items()}
 _MODELS: Final[dict[str, type[BaseModel]]] = {
     BUSES: BusRecord,
     LINES: LineRecord,
@@ -1119,9 +1122,8 @@ def _header_of(sheet: str, name: str) -> str:
 
 
 def _unknown_kind(kind: str) -> str:
-    near = get_close_matches(kind.casefold(), [name.casefold() for name in kinds()], 1, 0.6)
-    names = [name for name in kinds() if near and name.casefold() == near[0]]
-    return f"Did you mean {names[0]}?" if names else "Give the sheet the name of a kind of TENSA's catalogue"
+    meant = near(kind, kinds())
+    return f"Did you mean {meant}?" if meant else "Give the sheet the name of a kind of TENSA's catalogue"
 
 
 def _check_keys(found: _Found) -> Iterator[Problem]:
@@ -1265,7 +1267,8 @@ def _check_series(found: _Found) -> Iterator[Problem]:
 
 
 def _check_devices(found: _Found) -> Iterator[Problem]:
-    """Kinds the catalogue does not have, and connections to an element that is not there."""
+    """Kinds the catalogue does not have, and connections to an element that is not there or is
+    of another kind than the one that goes there."""
     keys = {
         row.values.get("key") for name, rows in found.rows.items() if name != COSTS for row in rows
     }
@@ -1274,6 +1277,14 @@ def _check_devices(found: _Found) -> Iterator[Problem]:
         for name in (BUSES, "Bus")
         for row in found.rows.get(name, [])
     }
+    is_a: dict[Any, tuple[frozenset[str], str]] = {}
+    for sheet, rows in found.rows.items():
+        of_the_network = NETWORK_KINDS.get(_LISTS.get(sheet, ""))
+        for row in rows:
+            if of_the_network is not None:
+                is_a[row.values.get("key")] = (of_the_network[0], f"a {of_the_network[1]}")
+            elif sheet in kinds():
+                is_a[row.values.get("key")] = (frozenset({sheet}), f"of the kind {sheet}")
     for sheet, rows in found.rows.items():
         if sheet in _MODELS:
             continue
@@ -1290,6 +1301,12 @@ def _check_devices(found: _Found) -> Iterator[Problem]:
                 to_bus = column is not None and column.form == "bus"
                 for key in held if isinstance(held, list) else [held]:
                     if key in (buses if to_bus else keys) or (to_bus and not found.numbers_known):
+                        allowed, expected = expected_kinds(sheet, name, row.values.get("params") or {})
+                        if allowed and key in is_a and not allowed & is_a[key][0]:
+                            yield Problem(
+                                row.sheet, row.row, column.header if column else f"Connected to: {name}",
+                                f"{_shown(key)} is {is_a[key][1]}", f"Write the key of {expected}",
+                            )
                         continue
                     yield Problem(
                         row.sheet, row.row, column.header if column else f"Connected to: {name}",
