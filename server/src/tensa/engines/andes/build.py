@@ -29,6 +29,7 @@ from tensa.engines.andes.elements import (
 from tensa.engines.andes.events import EVENT_KINDS, SECOND, EventDevice, event_devices
 from tensa.engines.andes.loads import hold_voltage_loads
 from tensa.engines.andes.models import name_buses_without_a_line
+from tensa.engines.andes.own_numbers import note_loads
 from tensa.engines.andes.stand_ins import STAND_INS, notes_of, runs_as, stand_ins
 from tensa.engines.case_doc import CaseDocument, DeviceRecord, GeneratorRecord, system_base
 from tensa.engines.keys import named
@@ -268,14 +269,17 @@ def build_system(
             generator = generator.model_copy(update={"v_set_pu": voltage})
         add_record(generator)
     varying = []
+    without: list[tuple[int | str, str]] = []
     for load in document.loads:
         idx = add_record(load)
+        without += [(idx, own) for own in ("vmin", "vmax") if load.more.get(own) is None]
         if load.zip is not None:
             split = handle(f"{load.key}/zip", "ZIP")
             add("ZIP", split, None, load.in_service, {"pq": idx, **shares_of(load, net)})
             if load.in_service and any((*load.zip.p[:2], *load.zip.q[:2])):
                 varying.append((bus_idx[load.bus], idx, split, *parts_at_one_pu(load, net)))
     hold_voltage_loads(ss, varying)
+    note_loads(ss, without)
     for shunt in document.shunts:
         add_record(shunt)
 

@@ -13,7 +13,12 @@ from tensa.core.case_files import Solution
 from tensa.core.cpf_options import generators_past_limits
 from tensa.core.errors import AndesAppError, NoOperatingPointError, RunOutdatedError
 from tensa.core.messages import NOTICE_LOGGER
-from tensa.core.pflow_options import PflowSettings, pflow_options_applied, validate_pflow_options
+from tensa.core.pflow_options import (
+    FIXED_Q,
+    PflowSettings,
+    pflow_options_applied,
+    validate_pflow_options,
+)
 from tensa.core.wrapper.base import WrapperBase
 from tensa.core.wrapper.pflow_extract import (
     _bus_solution,
@@ -150,6 +155,23 @@ def _lowest(ss: System) -> float:
     return min(volts, default=1.0)
 
 
+def _start_at(ss: System, held: HeldCase, starts: Mapping[int, tuple[float, float]]) -> None:
+    """Have the power flow of ``ss`` start at ``starts``, by the numbers of the buses.
+
+    ANDES starts a bus with a ``PV`` at the ``v0`` of that device. One that gives its reactive
+    power and holds no voltage has none of the case's, so it takes that of its bus."""
+    magnitudes: dict[int | str, float] = {}
+    for number, (magnitude, angle) in starts.items():
+        idx = held.idx_of_bus[number]
+        at = ss.Bus.idx2uid(idx)
+        ss.Bus.v0.v[at], ss.Bus.a0.v[at] = magnitude, math.radians(angle)
+        magnitudes[idx] = magnitude
+    for name, idx in getattr(ss, FIXED_Q, {}):
+        model = ss.models[name]
+        at = model.idx2uid(idx)
+        model.v0.v[at] = magnitudes[model.bus.v[at]]
+
+
 def solve_case(
     make: Callable[[], System], held: HeldCase | None, options: Mapping[str, Any]
 ) -> tuple[System, PflowSettings]:
@@ -161,15 +183,15 @@ def solve_case(
     for is a start of its own, and is left at that.
     """
     ss = make()
+    if held is not None and not options.get("flat_start"):
+        _start_at(ss, held, starting_voltages(held.document))
     with pflow_options_applied(ss, **options) as settings:
         solve_pflow(ss, settings.method)
     first = _lowest(ss)
     if first >= COLLAPSED_PU or settings.flat_start or held is None:
         return ss, settings
     again = make()
-    for number, (magnitude, angle) in starting_voltages(held.document, afresh=True).items():
-        at = again.Bus.idx2uid(held.idx_of_bus[number])
-        again.Bus.v0.v[at], again.Bus.a0.v[at] = magnitude, math.radians(angle)
+    _start_at(again, held, starting_voltages(held.document, afresh=True))
     with pflow_options_applied(again, **options) as settings:
         solve_pflow(again, settings.method)
     if _lowest(again) <= first:

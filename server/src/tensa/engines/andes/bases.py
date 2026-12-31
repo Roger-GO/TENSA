@@ -43,6 +43,8 @@ from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from tensa.engines.andes.own_numbers import take_out
+
 if TYPE_CHECKING:
     from andes.system import System
 
@@ -386,6 +388,7 @@ def _calc_pu_coeff(ss: Any) -> None:
     case = Ratings(ss)
     for param, factors in case.factors(case.in_a_run):
         param.set_pu_coeff(np.array(factors, dtype=float))
+    take_out(ss)
 
 
 # ----- a file of ANDES -----
