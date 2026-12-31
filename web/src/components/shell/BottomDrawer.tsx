@@ -8,6 +8,7 @@ import { DrawerStrip } from './DrawerStrip';
 const TAB_LABELS: Record<BottomDrawerTab, string> = {
   buses: 'Buses',
   lines: 'Lines',
+  transformers: 'Transformers',
   generators: 'Generators',
   loads: 'Loads',
   shunts: 'Shunts',

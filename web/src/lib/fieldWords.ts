@@ -6,6 +6,16 @@
  */
 import type { TopologyParamMeta, TopologySchema } from '@/api/types';
 
+/**
+ * The model a kind of the network is held as: a transformer has fields of its own and is a
+ * `Line` with a turns ratio for the engine. An edit names the kind and not the model, since
+ * the two have a ratio of the same name (`tap`): the case's is between the rated voltages of
+ * the transformer, the engine's between those of the buses.
+ */
+export function heldAs(kind: string): string {
+  return kind === 'Transformer' ? 'Line' : kind;
+}
+
 /** What a field is called in a sentence: `active power`, `ID`, or the name of a parameter. */
 export function saidAs(meta: TopologyParamMeta): string {
   if (meta.param === undefined || !meta.label) return meta.name;

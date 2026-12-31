@@ -51,6 +51,7 @@
  */
 import { create } from 'zustand';
 import type { ParamValue } from '@/api/types';
+import { heldAs } from '@/lib/fieldWords';
 import { pageIsLeaving } from '@/lib/pageLeaving';
 import { isSameSystem, useCaseStore } from './case';
 import { useAnalysesStore } from './analyses';
@@ -154,7 +155,8 @@ export function editedParams(
   }
   const names = new Set<string>();
   for (const entry of done) {
-    if (entry.op !== 'edit' || entry.model !== model || String(entry.idx) !== idx) continue;
+    if (entry.op !== 'edit' || String(entry.idx) !== idx) continue;
+    if (entry.model !== model && heldAs(entry.model) !== model) continue;
     for (const name of Object.keys(entry.params)) names.add(name);
   }
   return [...names];

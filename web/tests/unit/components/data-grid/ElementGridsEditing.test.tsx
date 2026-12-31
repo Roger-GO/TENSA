@@ -1,5 +1,5 @@
 /**
- * The five element tables (Buses, Lines, Generators, Loads, Shunts) as tables
+ * The element tables (Buses, Lines, Transformers, Generators, Loads, Shunts) as tables
  * whose values can be changed: which cells, which request each sends and in which
  * unit, what a table says while a run is under way, the filter and a paste.
  *
@@ -9,14 +9,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-import { parseSessionId, parseWorkspacePath } from '@/api/types';
+import { parseRunId, parseSessionId, parseWorkspacePath } from '@/api/types';
 import type { TopologySummary } from '@/api/types';
 import { useCaseStore } from '@/store/case';
 import { usePflowStore } from '@/store/pflow';
 import { useRunsStore } from '@/store/runs';
 import { useSessionStore } from '@/store/session';
-import { useSldStore } from '@/store/sld';
+import { subscribeRouteEdit, useSldStore } from '@/store/sld';
 import { useUnitsStore } from '@/store/units';
+import { lineFlow } from '../../helpers/lineFlow';
 import { renderWithQuery as render } from '../../helpers/gridQuery';
 import { withFields } from '../../helpers/withFields';
 
@@ -51,6 +52,7 @@ import { GeneratorsGrid } from '@/components/data-grid/GeneratorsGrid';
 import { LinesGrid } from '@/components/data-grid/LinesGrid';
 import { LoadsGrid } from '@/components/data-grid/LoadsGrid';
 import { ShuntsGrid } from '@/components/data-grid/ShuntsGrid';
+import { TransformersGrid } from '@/components/data-grid/TransformersGrid';
 
 const TOPOLOGY: TopologySummary = {
   state: 'pre-setup',
@@ -83,7 +85,17 @@ const TOPOLOGY: TopologySummary = {
       params: { bus1: 2, bus2: 3, r: 0.02, x: 0.2, b: 0.04, u: 1, rate_a: 0 },
     },
   ],
-  transformers: [],
+  transformers: [
+    {
+      idx: 'T1',
+      name: 'Tr1-2',
+      kind: 'Line',
+      params: {
+        ...{ bus1: 1, bus2: 2, Sn: 150, Vn1: 220, Vn2: 115, r: 0.001, x: 0.08, b: 0 },
+        ...{ tap: 1.02, phi: 0, trans: 1, u: 1, rate_a: 150 },
+      },
+    },
+  ],
   generators: [
     { idx: 1, name: 'PV_1', kind: 'PV', params: { bus: 1, p0: 0.4, v0: 1.02 } },
     { idx: 2, name: 'Slack_2', kind: 'Slack', params: { bus: 2, p0: 0.7, v0: 1.04 } },
@@ -417,6 +429,72 @@ describe('<LoadsGrid /> editing', () => {
     expect(heading('p_mw')).toHaveAttribute('title', expect.stringContaining('What it draws.'));
     expect(heading('p')).toHaveTextContent('P solved (MW)');
     expect(heading('q')).toHaveTextContent('Q solved (MVAr)');
+  });
+});
+
+describe('<TransformersGrid />', () => {
+  it('lists the transformers, which the table of the lines leaves out, with what a line has not', () => {
+    render(<TransformersGrid />);
+    expect(screen.getByRole('table', { name: 'Transformers' })).toBeInTheDocument();
+    expect(visibleRowIds('transformers')).toEqual(['transformer-T1']);
+    const shown = (key: string) => cell('transformers', 'transformer-T1', key);
+    expect(shown('rate_mva')).toHaveTextContent('150');
+    expect(shown('vn_from_kv')).toHaveTextContent('220');
+    expect(shown('vn_to_kv')).toHaveTextContent('115');
+    expect(shown('tap')).toHaveTextContent('1.02');
+    expect(shown('x_pu')).toHaveTextContent('0.08');
+    cleanup();
+    render(<LinesGrid />);
+    expect(visibleRowIds('lines')).toEqual(['line-L1', 'line-L2']);
+  });
+
+  it('writes its values as those of a transformer, whose ratio is not the one of the engine', async () => {
+    const user = userEvent.setup();
+    render(<TransformersGrid />);
+    await typeInto(user, cell('transformers', 'transformer-T1', 'tap'), '1.05');
+    await typeInto(user, cell('transformers', 'transformer-T1', 'shift_deg'), '30');
+    await typeInto(user, cell('transformers', 'transformer-T1', 'u'), '0');
+    await waitFor(() => expect(client.put).toHaveBeenCalledTimes(3));
+    expect(puts()).toEqual([
+      ['/sessions/s1/elements/Transformer/T1', { params: { tap: 1.05 } }],
+      ['/sessions/s1/elements/Transformer/T1', { params: { shift_deg: 30 } }],
+      ['/sessions/s1/elements/Transformer/T1', { params: { u: 0 } }],
+    ]);
+  });
+
+  it('shows the flow and the loading, and picks the transformer on the diagram', async () => {
+    const user = userEvent.setup();
+    const picked = vi.fn();
+    const unsubscribe = subscribeRouteEdit(picked);
+    usePflowStore.setState({
+      lastRun: {
+        engine: 'andes',
+        run_id: parseRunId('run-1'),
+        converged: true,
+        iterations: 3,
+        mismatch: 1e-8,
+        bus_voltages: {},
+        bus_angles: {},
+        line_flows: {
+          T1: lineFlow(
+            160,
+            5,
+            { from: 1, to: 2 },
+            { p_to: -159, q_to: 1, loss: 1, rate_a: 150, loading_pct: 106.7 },
+          ),
+        },
+      },
+    });
+    render(<TransformersGrid />);
+    expect(cell('transformers', 'transformer-T1', 'p_from')).toHaveTextContent('160');
+    expect(cell('transformers', 'transformer-T1', 'loading_check')).toHaveTextContent(
+      'Over rating',
+    );
+    await user.click(screen.getByTestId('transformers-grid-row-transformer-T1'));
+    expect(useCaseStore.getState().selectedElement).toEqual({ kind: 'transformer', idx: 'T1' });
+    expect(useSldStore.getState().selectedNodeId).toBe('transformer-T1');
+    expect(picked).toHaveBeenCalledWith('T1', 'edit');
+    unsubscribe();
   });
 });
 

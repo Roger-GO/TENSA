@@ -388,6 +388,14 @@ describe('editedParams', () => {
     expect(editedParams(entries, 'PQ', 'PQ_9')).toEqual([]);
   });
 
+  it('has a field of a transformer among those of the line the case holds it as', () => {
+    const entries = [
+      entry(edit('Line_17', { tap: 1.02 }, 'Transformer'), 1),
+      entry(edit('Line_17', { x_pu: 0.2 }, 'Line'), 2),
+    ];
+    expect(editedParams(entries, 'Line', 'Line_17')).toEqual(['tap', 'x_pu']);
+  });
+
   it('leaves out an edit that was taken back, and has it again once it is put back', () => {
     const entries = [
       entry(edit('PQ_3', { p0: 0.5 }), 1),
