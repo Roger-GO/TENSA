@@ -56,7 +56,6 @@ import {
   shouldGiveUp,
 } from './reconnect';
 import { useRunsStore } from '@/store/runs';
-import { useSessionStore } from '@/store/session';
 import { fetchKeyListing } from '@/api/queries/compare';
 import type { TdsControllerResult } from '@/api/types';
 import type { TdsControllerSpec } from '@/lib/tdsControllers';
@@ -103,6 +102,8 @@ export type TdsIntegratorWire = 'trapezoidal' | 'backeuler' | 'trap_adapt' | 'qn
 
 /** Args for the ``start_tds`` message; the UI clamps ``max_rate_hz`` to 30. */
 export interface TdsArgs {
+  /** The engine that runs. Left out, the server takes the first it has. */
+  engine?: string;
   /** Final sim time in seconds. Required. */
   tf: number;
   /** Optional fixed step (seconds). Substrate default if omitted. */
@@ -143,6 +144,8 @@ export interface TdsArgs {
    * the server.
    */
   loadModel?: string;
+  /** Whether the run goes without the dynamic models the engine does not have. */
+  leaveOutUnsupported?: boolean;
 }
 
 /** Connection-status events surfaced to the UI status badge. */
@@ -564,14 +567,26 @@ export class RunStream {
       }
       this.send({ type: 'resume', run_id: this.runId, last_seq: this.rowCount });
     } else {
-      const { tf, h, vars, daeVars, controllers, integrator, tdsConfigOverrides, loadModel } =
-        this.opts.tdsArgs;
+      const {
+        engine,
+        tf,
+        h,
+        vars,
+        daeVars,
+        controllers,
+        integrator,
+        tdsConfigOverrides,
+        loadModel,
+        leaveOutUnsupported,
+      } = this.opts.tdsArgs;
       const payload: Record<string, unknown> = {
         type: 'start_tds',
         tf,
         decimation: this.opts.decimation ?? 'mean',
         max_rate_hz: this.opts.maxRateHz ?? 30,
       };
+      if (engine !== undefined) payload.engine = engine;
+      if (leaveOutUnsupported === true) payload.leave_out_unsupported = true;
       if (h !== undefined) payload.h = h;
       if (vars !== undefined) payload.vars = vars;
       if (daeVars !== undefined && daeVars.length > 0) payload.dae_vars = daeVars;
@@ -592,6 +607,7 @@ export class RunStream {
   private handleStreamStart(msg: {
     type: 'stream_start';
     run_id?: string;
+    engine?: unknown;
     metadata?: unknown;
   }): void {
     const runId = typeof msg.run_id === 'string' ? msg.run_id : null;
@@ -626,7 +642,7 @@ export class RunStream {
       // Record the engine and the session's key listing on the run, so a later
       // comparison can build its results document. A failed fetch leaves both
       // unset and is only logged: the run itself does not depend on it.
-      const engine = useSessionStore.getState().engine ?? 'andes';
+      const engine = typeof msg.engine === 'string' ? msg.engine : (this.opts.tdsArgs.engine ?? '');
       fetchKeyListing(this.opts.sessionId).then(
         (keys) => {
           // The record outlives the stream; the store ignores a run it no

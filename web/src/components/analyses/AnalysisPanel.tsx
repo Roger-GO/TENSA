@@ -2,12 +2,12 @@
  * The Analysis tab: every analysis, whether the case is ready for it, and the
  * setup of the picked one. This is the one place an analysis is run from.
  */
+import { useEffect } from 'react';
 import type { AnalysisRoutine } from '@/api/analysisTypes';
 import { useAnalyses } from '@/api/queries';
 import { Button } from '@/components/ui/button';
 import { CursorIcon, EmptyState } from '@/components/ui/EmptyState';
 import { describeError } from '@/lib/describeError';
-import { engineRoutines } from '@/lib/engines';
 import { useCaseRevision } from '@/lib/caseRevision';
 import { selectRoutine } from '@/lib/selectRoutine';
 import { useAnalysesStore } from '@/store/analyses';
@@ -16,13 +16,12 @@ import { useRunsStore } from '@/store/runs';
 import { useSessionStore } from '@/store/session';
 import { AnalysisList } from './AnalysisList';
 import { AnalysisSetup } from './AnalysisSetup';
-import { sessionAnalyses, withSessionEngine } from './liveSetups';
+import { analysesWithSetups } from './routineSetups';
 import { canRun } from './options';
 
 export function AnalysisPanel() {
   const selection = useCaseStore((s) => s.selection);
   const hasTopology = useCaseStore((s) => s.topology !== null);
-  const engine = useSessionStore((s) => s.engine);
   const engineList = useSessionStore((s) => s.engines);
   // The session answers nothing while it steps a run, so the list waits for it.
   const busy = useRunsStore((s) => {
@@ -34,6 +33,10 @@ export function AnalysisPanel() {
   const setListOpen = useAnalysesStore((s) => s.setListOpen);
   const caseOpen = selection !== null && hasTopology;
   const list = useAnalyses(caseOpen && !busy, useCaseRevision());
+  // A run that is started from elsewhere reads there what its engines lack.
+  const setListed = useAnalysesStore((s) => s.setListed);
+  const answered = list.data?.analyses ?? null;
+  useEffect(() => setListed(answered), [answered, setListed]);
 
   if (selection === null) {
     return (
@@ -48,12 +51,11 @@ export function AnalysisPanel() {
     );
   }
 
-  const routines = engineRoutines(engineList ?? undefined, engine);
-  const listed = withSessionEngine(list.data?.analyses ?? [], engine, routines);
-  // Until the list is here the picked analysis can be run in the open session. The
-  // rows wait for it: one put in the place of another takes the click meant for it.
+  const listed = list.data?.analyses ?? [];
+  // Until the list is here the picked analysis can be run by what the list of engines says.
+  // The rows wait for it: one put in the place of another takes the click meant for it.
   const waiting = listed.length === 0 && !list.isError;
-  const analyses = listed.length > 0 ? listed : sessionAnalyses(engine, routines);
+  const analyses = listed.length > 0 ? listed : analysesWithSetups(engineList);
   const analysis = analyses.find((entry) => entry.routine === picked) ?? null;
   const pick = (routine: AnalysisRoutine) => selectRoutine(routine);
 
@@ -67,7 +69,7 @@ export function AnalysisPanel() {
               ? `${listed.filter(canRun).length} of ${listed.length} ready for this case`
               : waiting
                 ? 'Checking what the case is ready for…'
-                : 'Analyses of the open session'}
+                : 'Some of the analyses'}
           </span>
           <Button
             type="button"
@@ -83,8 +85,8 @@ export function AnalysisPanel() {
         {list.isError ? (
           <div role="alert" className="text-danger flex items-center gap-2 text-xs">
             <span className="min-w-0 break-words">
-              The list of analyses could not be read: {describeError(list.error)}. What the open
-              session runs itself is here.
+              The list of analyses could not be read: {describeError(list.error)}. The ones here can
+              be run without it.
             </span>
             <Button type="button" variant="outline" size="sm" onClick={() => void list.refetch()}>
               Retry

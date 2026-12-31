@@ -141,6 +141,7 @@ afterEach(() => {
 function seedConvergedPflow() {
   usePflowStore.setState({
     lastRun: {
+      engine: 'andes',
       run_id: parseRunId('pf-run-1'),
       converged: true,
       iterations: 4,
@@ -368,6 +369,7 @@ describe('<ReportDialog /> Save as HTML', () => {
     useRunsStore.setState({ runs: {}, activeRunId: null });
     usePflowHistoryStore.getState().record(
       {
+        engine: 'andes',
         run_id: parseRunId('pf-kept'),
         converged: true,
         iterations: 3,

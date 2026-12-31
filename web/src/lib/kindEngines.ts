@@ -74,7 +74,7 @@ export function enginesInFull(info: KindInfo): string {
 }
 
 /**
- * Why a form does not take the models the session's engine has none of: "ANDES
+ * Why a form does not take the models an engine has none of: "ANDES
  * has no model named ESAC6A or GENSAL, so its runs cannot act on them." `null`
  * where there is nothing to say.
  */

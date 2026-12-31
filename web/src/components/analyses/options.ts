@@ -294,15 +294,6 @@ export function canRun(analysis: AnalysisReadiness): boolean {
   return analysis.ready && analysis.engines.some((entry) => entry.available);
 }
 
-/**
- * Whether an engine runs an analysis in the open session alone: it can be chosen
- * (`withSessionEngine`), and the reason the server gave is why it cannot be run
- * beside another engine.
- */
-export function onlyInSession(entry: AnalysisEngine): boolean {
-  return entry.available && entry.reason !== null;
-}
-
 /** Whether an analysis can run now, in a few words. */
 export function readinessText(analysis: AnalysisReadiness): string {
   if (!analysis.engines.some((entry) => entry.available)) return 'Not available';
@@ -341,15 +332,14 @@ export function withoutWaiting(
 }
 
 /**
- * The engines an analysis starts on: the ones chosen last, the open session's, or one
- * that has been started, and one that is slow to start (`slow`) only where no other has
- * the analysis. One that waits for something the case lacks (`waiting`) is taken only where
- * they all do.
+ * The engines an analysis starts on: the ones chosen last, or the first that can run it.
+ * One that is slow to start (`slow`) is taken only once it has been started, or where no
+ * other has the analysis, and one that waits for something the case lacks (`waiting`) only
+ * where they all do.
  */
 export function startingEngines(
-  engines: readonly AnalysisEngine[],
+  engines: readonly Pick<AnalysisEngine, 'engine' | 'available'>[],
   remembered: readonly string[] | undefined,
-  sessionEngine: string | null,
   started: readonly string[] = [],
   slow: readonly string[] = [],
   waiting: ReadonlyMap<string, string> = new Map(),
@@ -359,11 +349,7 @@ export function startingEngines(
   if (remembered !== undefined && (kept.length > 0 || remembered.length === 0)) return kept;
   const able = available.filter((engine) => !waiting.has(engine));
   const from = able.length > 0 ? able : available;
-  if (sessionEngine !== null && from.includes(sessionEngine)) return [sessionEngine];
-  const next =
-    from.find((engine) => started.includes(engine)) ??
-    from.find((engine) => !slow.includes(engine)) ??
-    from[0];
+  const next = from.find((engine) => started.includes(engine) || !slow.includes(engine)) ?? from[0];
   return next === undefined ? [] : [next];
 }
 

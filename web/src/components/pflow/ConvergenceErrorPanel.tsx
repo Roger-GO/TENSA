@@ -5,12 +5,8 @@ import { usePflowOptionsStore } from '@/store/pflowOptions';
 import { useRunPflow } from '@/api/queries';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/button';
-import {
-  describeSettings,
-  iterationsPhrase,
-  pflowRetries,
-  settingsOrAssumed,
-} from '@/lib/pflowOptions';
+import { describeSettings, iterationsPhrase, pflowRetries } from '@/lib/pflowOptions';
+import { engineTakesPflowField } from '@/lib/engines';
 import { openPflowPanel } from '@/lib/openPflowPanel';
 import { usePflowRunAction } from '@/lib/usePflowRunAction';
 import { ProblemDetailsErrorSurface } from '@/components/error/ProblemDetailsErrorSurface';
@@ -51,6 +47,7 @@ interface ConvergencePanelProps {
 export function ConvergenceErrorPanel({ className }: ConvergencePanelProps) {
   const lastRun = usePflowStore((s) => s.lastRun);
   const sessionId = useSessionStore((s) => s.sessionId);
+  const engines = useSessionStore((s) => s.engines);
   const runPflow = useRunPflow();
   const runAndSay = usePflowRunAction();
   const options = usePflowOptionsStore((s) => s.options);
@@ -74,14 +71,10 @@ export function ConvergenceErrorPanel({ className }: ConvergencePanelProps) {
     runAndSay();
   };
 
-  // What the run used, from the server; a server that does not say is taken at
-  // the options form's word. The retries follow from it and from how it ended.
-  const settings = settingsOrAssumed(lastRun.settings, options);
-  const retries = pflowRetries({
-    iterations: lastRun.iterations,
-    mismatch: lastRun.mismatch,
-    settings,
-  });
+  // The retries follow from what the run used and from how it ended.
+  const retries = pflowRetries(lastRun, options, (field) =>
+    engineTakesPflowField(engines, lastRun.engine, field),
+  );
 
   const onRetry = (changes: (typeof retries)[number]['changes']) => {
     if (!sessionId || runPflow.isPending) return;

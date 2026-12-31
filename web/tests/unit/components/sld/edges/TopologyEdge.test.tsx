@@ -94,6 +94,7 @@ function renderEdge(props: RenderEdgeProps = {}) {
 
 function setPflow(linePMw: number, converged = true): void {
   const result: PflowResult = {
+    engine: 'andes',
     run_id: parseRunId('pf-1'),
     converged,
     iterations: 4,
@@ -108,6 +109,7 @@ function setPflow(linePMw: number, converged = true): void {
 /** A converged PF result whose lines carry the given active powers (MW), by idx. */
 function setPflowLines(pByLine: Record<string, number>): void {
   const result: PflowResult = {
+    engine: 'andes',
     run_id: parseRunId('pf-1'),
     converged: true,
     iterations: 4,
@@ -364,6 +366,7 @@ describe('<TopologyEdge /> — Unit 19 line-flow arrow integration', () => {
 /** A converged PF result with the one line `l-1` carrying `flow`. */
 function setPflowFlow(flow: LineFlow): void {
   const result: PflowResult = {
+    engine: 'andes',
     run_id: parseRunId('pf-1'),
     converged: true,
     iterations: 4,

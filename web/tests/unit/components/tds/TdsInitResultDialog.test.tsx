@@ -14,6 +14,7 @@ import type { TdsInitResult } from '@/api/types';
 
 function makeResult(overrides: Partial<TdsInitResult> = {}): TdsInitResult {
   return {
+    engine: 'andes',
     initialized: true,
     test_ok: true,
     test_init: true,

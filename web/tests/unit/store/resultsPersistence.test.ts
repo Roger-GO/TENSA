@@ -137,6 +137,7 @@ function finish(runId: string): void {
 
 function pf(id: string, v = 1.02): PflowResult {
   return {
+    engine: 'andes',
     run_id: parseRunId(id),
     converged: true,
     iterations: 3,

@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import type { UseMutationResult } from '@tanstack/react-query';
 import { andesClient, TIMEOUTS } from '@/api/client';
 import type { SessionId } from '@/api/types';
+import { engineField, engineForOpNow } from '@/lib/chosenEngines';
 import { useJobsStore } from '@/store/jobs';
 import { failJob, registerJob } from './jobGlue';
 
@@ -65,6 +66,7 @@ export function useStartSweep(): UseMutationResult<StartSweepResponse, Error, St
           vars: vars.vars ?? null,
         },
         snapshot_name: vars.snapshotName,
+        ...engineField(engineForOpNow('tds', 'run_sweep')),
       };
       return await andesClient.post<StartSweepResponse>(
         `/sessions/${encodeURIComponent(vars.sessionId)}/sweep`,

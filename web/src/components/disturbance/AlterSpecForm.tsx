@@ -2,10 +2,7 @@ import { useEffect, useMemo } from 'react';
 import type { AlterSpec } from '@/api/types';
 import { useAlterableParams, useCurrentTopology } from '@/api/queries';
 import { cn } from '@/lib/cn';
-import { lackedText } from '@/lib/kindEngines';
 import { devicesOfModel } from '@/lib/topology';
-import { useEngineLacks } from '@/lib/useEngineLacks';
-import { useSessionStore } from '@/store/session';
 import { withModelsOfCase } from './caseModels';
 import { useNumberText } from './useNumberText';
 
@@ -71,24 +68,12 @@ export interface AlterSpecFormProps {
 
 export function AlterSpecForm({ spec, onChange, onValidityChange, className }: AlterSpecFormProps) {
   const topology = useCurrentTopology();
-  const engine = useSessionStore((s) => s.engine);
-  const engineLacks = useEngineLacks();
   const devices = useMemo(() => devicesForModel(topology, spec.model), [topology, spec.model]);
   const models = useMemo(
     () => withModelsOfCase(NETWORK_MODELS, topology, { current: spec.model }),
     [topology, spec.model],
   );
-  // Said of the models the case has a device of: of the others there is nothing to pick.
-  const lacked = lackedText(
-    engine,
-    models
-      .map((m) => m.value)
-      .filter((model) => engineLacks(model) && devicesForModel(topology, model).length > 0),
-  );
-  // A model the engine has none of has no params to ask it for.
-  const paramsQuery = useAlterableParams(
-    spec.model && !engineLacks(spec.model) ? spec.model : null,
-  );
+  const paramsQuery = useAlterableParams(spec.model || null);
   const params = paramsQuery.data?.params ?? [];
 
   const [tText, setTText] = useNumberText(spec.t);
@@ -140,16 +125,11 @@ export function AlterSpecForm({ spec, onChange, onValidityChange, className }: A
           className="bg-background border-border h-7 rounded border px-2 text-xs"
         >
           {models.map((m) => (
-            <option key={m.value} value={m.value} disabled={engineLacks(m.value)}>
+            <option key={m.value} value={m.value}>
               {m.label}
             </option>
           ))}
         </select>
-        {lacked !== null ? (
-          <p data-testid="alter-model-lacked" className="text-muted-foreground text-[10px]">
-            {lacked}
-          </p>
-        ) : null}
       </div>
 
       <div className="flex flex-col gap-1">
@@ -256,7 +236,7 @@ export function AlterSpecForm({ spec, onChange, onValidityChange, className }: A
           className="bg-background border-border h-7 rounded border px-2 text-xs"
         >
           {ALTER_METHODS.map((m) => (
-            <option key={m.value} value={m.value} disabled={engineLacks(m.value)}>
+            <option key={m.value} value={m.value}>
               {m.label}
             </option>
           ))}

@@ -140,7 +140,6 @@ const LAZY_MODULES = [
   'components/ybus/YbusDialog.tsx',
   'components/networkMatrix/NetworkMatrixDialog.tsx',
   'components/models/ModelDocDialog.tsx',
-  'components/shell/SwitchEngineConfirmDialog.tsx',
   'components/tds/TdsInitResultDialog.tsx',
   'components/disturbance/AddEventDialog.tsx',
   'components/disturbance/DisturbanceForm.tsx',

@@ -125,33 +125,27 @@ describe('the words of the form', () => {
 });
 
 describe('startingEngines', () => {
-  it('starts on the open session, else on the first one there is', () => {
-    expect(startingEngines(PFLOW.engines, undefined, 'andes')).toEqual(['andes']);
-    expect(startingEngines(CONTINGENCY.engines, undefined, 'andes')).toEqual(['sienna']);
+  it('starts on the first one there is', () => {
+    expect(startingEngines(PFLOW.engines, undefined)).toEqual(['andes']);
+    expect(startingEngines(CONTINGENCY.engines, undefined)).toEqual(['sienna']);
   });
 
   it('takes one that has been started, and a slow one only where there is no other', () => {
     const both = ['sienna', 'pandapower', 'veragrid'].map((engine) => engineOf(engine));
-    expect(startingEngines(both, undefined, 'andes', [], ['sienna'])).toEqual(['pandapower']);
-    expect(startingEngines(both, undefined, 'andes', ['veragrid'], ['sienna'])).toEqual([
-      'veragrid',
-    ]);
-    expect(startingEngines(both, undefined, 'andes', ['sienna'], ['sienna'])).toEqual(['sienna']);
-    expect(startingEngines(both, undefined, 'sienna', [], ['sienna'])).toEqual(['sienna']);
-    expect(startingEngines(both.slice(0, 1), undefined, 'andes', [], ['sienna'])).toEqual([
-      'sienna',
-    ]);
-    expect(startingEngines([], undefined, 'andes')).toEqual([]);
+    expect(startingEngines(both, undefined, [], ['sienna'])).toEqual(['pandapower']);
+    expect(startingEngines(both, undefined, ['sienna'], ['sienna'])).toEqual(['sienna']);
+    expect(startingEngines(both.slice(0, 1), undefined, [], ['sienna'])).toEqual(['sienna']);
+    expect(startingEngines([], undefined)).toEqual([]);
   });
 
   it('leaves out one that waits for something the case lacks, unless they all do', () => {
     const both = ['andes', 'veragrid'].map((engine) => engineOf(engine));
     const lacks = new Map([['andes', 'It needs a cost.']]);
-    expect(startingEngines(both, undefined, 'andes', ['andes'], [], lacks)).toEqual(['veragrid']);
+    expect(startingEngines(both, undefined, ['andes'], [], lacks)).toEqual(['veragrid']);
     const all = new Map([...lacks, ['veragrid', 'It needs a limit.']]);
-    expect(startingEngines(both, undefined, 'andes', [], [], all)).toEqual(['andes']);
+    expect(startingEngines(both, undefined, [], [], all)).toEqual(['andes']);
     // One that was ticked on this case stays: its form is what takes what it needs.
-    expect(startingEngines(both, ['andes'], 'andes', [], [], lacks)).toEqual(['andes']);
+    expect(startingEngines(both, ['andes'], [], [], lacks)).toEqual(['andes']);
   });
 
   it('takes a choice of another case without what waits for something in this one', () => {
@@ -176,11 +170,9 @@ describe('startingEngines', () => {
   });
 
   it('keeps the last choice, without what is no longer installed, and an empty one', () => {
-    expect(startingEngines(PFLOW.engines, ['pandapower', 'veragrid'], 'andes')).toEqual([
-      'pandapower',
-    ]);
-    expect(startingEngines(PFLOW.engines, ['veragrid'], 'andes')).toEqual(['andes']);
-    expect(startingEngines(PFLOW.engines, [], 'andes')).toEqual([]);
+    expect(startingEngines(PFLOW.engines, ['pandapower', 'veragrid'])).toEqual(['pandapower']);
+    expect(startingEngines(PFLOW.engines, ['veragrid'])).toEqual(['andes']);
+    expect(startingEngines(PFLOW.engines, [])).toEqual([]);
   });
 });
 

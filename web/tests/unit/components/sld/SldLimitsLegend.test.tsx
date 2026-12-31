@@ -13,6 +13,7 @@ import { lineFlow } from '../../helpers/lineFlow';
 
 function pflow(overrides: Partial<PflowResult> = {}): PflowResult {
   return {
+    engine: 'andes',
     run_id: parseRunId('pf-1'),
     converged: true,
     iterations: 3,

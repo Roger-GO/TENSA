@@ -385,6 +385,12 @@ class AnalysisOutcome(BaseModel):
     ran: bool = Field(description="Whether the engine produced a results document.")
     seconds: float = Field(description="Wall-clock seconds spent on this outcome.")
     document: ResultsDocument | None = Field(description="The results document, or null on failure.")
+    result: dict[str, Any] | None = Field(
+        default=None,
+        description="The same answer as the engine's own route gives it, by the idx of the elements: "
+        "what `POST /sessions/{id}/pflow` answers for a power flow and `POST /sessions/{id}/eig` for "
+        "an eigenvalue analysis. Null for the others.",
+    )
     problem: dict[str, Any] | None = Field(
         description="The failure's status, category, detail and recovery, or null on success."
     )

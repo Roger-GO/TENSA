@@ -66,6 +66,7 @@ import { runLabel } from '@/lib/runLabel';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
 import type { CaseEvent, FaultSpec } from '@/api/types';
 import { arrowFrame } from '../../helpers/frames';
+import { chooseEngines, engineEntry, forgetEngines } from '../../helpers/engines';
 
 // A run waits for the lazily loaded Arrow decoder before it sends its command;
 // load it once so the waits below measure the flow and not the first import.
@@ -2283,19 +2284,19 @@ describe('<RunButton /> — integrator wire mapping (Unit 17)', () => {
     }
   });
 
-  it('a Sienna session with a default store sends the default integrator and nothing it refuses', async () => {
+  it('names the engine chosen for the run, and sends nothing it was not asked for', async () => {
     const { useUiStore } = await import('@/store/ui');
     useUiStore.getState().setTdsLoadModel(null);
-    useSessionStore.setState({ engine: 'sienna' });
+    chooseEngines('tds', ['sienna'], engineEntry('andes'), engineEntry('sienna'));
     try {
       const start = await captureStartTds();
-      expect(start.integrator).toBe('trapezoidal');
+      expect(start.engine).toBe('sienna');
       expect(start).not.toHaveProperty('load_model');
       expect(start).not.toHaveProperty('dae_vars');
       expect(start).not.toHaveProperty('controllers');
       expect(start).not.toHaveProperty('tds_config_overrides');
     } finally {
-      useSessionStore.setState({ engine: null });
+      forgetEngines();
     }
   });
 });
@@ -2639,7 +2640,7 @@ describe('<RunButton /> — Check initialisation (TDS-INIT)', () => {
     expect(check).not.toHaveAttribute('aria-disabled');
   });
 
-  it('click sends only the session id: no testInit key, so the default request is unchanged', async () => {
+  it('click sends no testInit key, so the default request is unchanged', async () => {
     seedReady();
     const { Wrapper } = makeWrapper();
     render(<RunButton />, { wrapper: Wrapper });
@@ -2647,7 +2648,7 @@ describe('<RunButton /> — Check initialisation (TDS-INIT)', () => {
     await userEvent.click(await openCheck());
     expect(tdsInitMutateMock).toHaveBeenCalledTimes(1);
     const [vars] = tdsInitMutateMock.mock.calls[0] as [Record<string, unknown>, unknown];
-    expect(vars).toEqual({ sessionId: SESSION_ID });
+    expect(vars).toEqual({ sessionId: SESSION_ID, leaveOutUnsupported: false });
     expect(vars).not.toHaveProperty('testInit');
   });
 

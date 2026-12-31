@@ -137,7 +137,7 @@ function isOverlayActive(state: RunRecord['state'], scrubT: number | null): bool
 }
 
 /**
- * The voltage limits of the open session's buses, read from the topology
+ * The voltage limits of the case's buses, read from the topology
  * the query cache holds (``undefined`` until it has been fetched, which
  * leaves every bus on the default limits).
  */

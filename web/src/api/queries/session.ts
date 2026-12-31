@@ -9,20 +9,16 @@ import { useSessionStore } from '@/store/session';
 /** `POST /sessions` → creates a session and writes the id to the session store. */
 export function useCreateSession(): UseMutationResult<SessionDescriptor, Error, void> {
   return useMutation({
-    mutationFn: async () => {
-      // Ask for the engine the store holds; with none the server picks its
-      // default.
-      const engine = useSessionStore.getState().engine;
-      return await andesClient.post<SessionDescriptor>('/sessions', {
-        body: engine === null ? {} : { engine },
+    // A session has no engine: each run names the one it is to run on.
+    mutationFn: async () =>
+      await andesClient.post<SessionDescriptor>('/sessions', {
+        body: {},
         timeoutMs: TIMEOUTS.sessionLifecycle,
-      });
-    },
+      }),
     onSuccess: (data) => {
       // The workspace first: what is kept by case is looked up under it as
       // soon as a case is opened, which a session is needed for.
       useSessionStore.getState().setWorkspaceId(data.workspace_id ?? null);
-      useSessionStore.getState().setEngine(data.engine ?? null);
       useSessionStore.getState().setSessionId(parseSessionId(data.session_id));
     },
   });

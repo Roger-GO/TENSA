@@ -31,7 +31,7 @@ type ModelDoc = components['schemas']['ModelDoc'];
  * Errors:
  *
  * - 404: the session was not found or is already closed.
- * - 409: the session's engine is not ANDES, and only ANDES documents its
+ * - 409: ANDES is not installed here, and only ANDES documents its
  *   models.
  */
 export function useSupportedModels(): UseQueryResult<SupportedModels, Error> {
@@ -63,7 +63,7 @@ export function useSupportedModels(): UseQueryResult<SupportedModels, Error> {
  *
  * - 404: the session was not found or is already closed, or no model ANDES
  *   ships has that name. The dialog shows the unknown model as its own state.
- * - 409: the session's engine is not ANDES, and only ANDES documents its
+ * - 409: ANDES is not installed here, and only ANDES documents its
  *   models.
  * - 422: ANDES failed to write the documentation of that model.
  */

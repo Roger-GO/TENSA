@@ -1,8 +1,6 @@
 /**
- * The engines query and the engine of a session: `useEngines` reads
- * `GET /engines`, and `useCreateSession` asks for the engine the session
- * store holds (none: the server picks its default) and keeps the engine of
- * the session it created.
+ * The engines query: `useEngines` reads `GET /engines`; and a session, which is asked
+ * for without an engine because it has none.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
@@ -32,7 +30,6 @@ const ENGINES: EngineList = {
   engines: [
     {
       name: 'andes',
-      home: true,
       available: true,
       unavailable_reason: null,
       slow_start: false,
@@ -40,7 +37,6 @@ const ENGINES: EngineList = {
       formats: { read: ['raw'], write: ['raw'] },
       routines: ['pflow', 'tds', 'eig', 'cpf', 'se'],
       ops: [],
-      editing: true,
     },
   ],
 };
@@ -50,11 +46,11 @@ describe('engine hooks', () => {
 
   beforeEach(() => {
     fetchSpy = vi.spyOn(globalThis as unknown as { fetch: typeof fetch }, 'fetch');
-    useSessionStore.setState({ sessionId: null, engine: null, workspaceId: null });
+    useSessionStore.setState({ sessionId: null, workspaceId: null });
   });
   afterEach(() => {
     fetchSpy.mockRestore();
-    useSessionStore.setState({ sessionId: null, engine: null, workspaceId: null });
+    useSessionStore.setState({ sessionId: null, workspaceId: null });
   });
 
   it('useEngines returns the list from GET /api/engines', async () => {
@@ -68,15 +64,15 @@ describe('engine hooks', () => {
     expect(init.method).toBe('GET');
   });
 
-  it('useCreateSession sends {} when the store holds no engine', async () => {
+  it('useCreateSession names no engine, whatever the page knows of them', async () => {
     fetchSpy.mockResolvedValueOnce(
       jsonResponse({
         session_id: 'sess-1',
         state: 'live',
         workspace_id: 'ws-1',
-        engine: 'andes',
       }),
     );
+    useSessionStore.setState({ engines: ENGINES });
     const { Wrapper } = makeWrapper();
     const { result } = renderHook(() => useCreateSession(), { wrapper: Wrapper });
     await act(async () => {
@@ -84,27 +80,6 @@ describe('engine hooks', () => {
     });
     const [, init] = fetchSpy.mock.calls[0]! as [string, RequestInit];
     expect(init.body).toBe('{}');
-    expect(useSessionStore.getState().engine).toBe('andes');
-  });
-
-  it('useCreateSession sends the engine the store holds and stores the one of the response', async () => {
-    useSessionStore.getState().setEngine('sienna');
-    fetchSpy.mockResolvedValueOnce(
-      jsonResponse({
-        session_id: 'sess-2',
-        state: 'live',
-        workspace_id: 'ws-1',
-        engine: 'sienna',
-      }),
-    );
-    const { Wrapper } = makeWrapper();
-    const { result } = renderHook(() => useCreateSession(), { wrapper: Wrapper });
-    await act(async () => {
-      await result.current.mutateAsync();
-    });
-    const [, init] = fetchSpy.mock.calls[0]! as [string, RequestInit];
-    expect(init.body).toBe(JSON.stringify({ engine: 'sienna' }));
-    expect(useSessionStore.getState().engine).toBe('sienna');
-    expect(useSessionStore.getState().sessionId).toBe('sess-2');
+    expect(useSessionStore.getState().sessionId).toBe('sess-1');
   });
 });

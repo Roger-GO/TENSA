@@ -43,6 +43,7 @@ import type { CpfResult, EigResult, EigSweepResponse, PflowResult } from '@/api/
 import { NO_ELEMENT_NAMES } from '@/lib/elementNames';
 
 const PF: PflowResult = {
+  engine: 'andes',
   run_id: 'pf-1',
   converged: true,
   iterations: 4,
@@ -55,6 +56,7 @@ const PF: PflowResult = {
 };
 
 const EIG: EigResult = {
+  engine: 'andes',
   eigenvalues: [{ real: -0.1, imag: 1.0 }],
   damping_ratios: [0.1],
   frequencies_hz: [0.159],
@@ -65,6 +67,7 @@ const EIG: EigResult = {
 };
 
 const EIG_SWEEP: EigSweepResponse = {
+  engine: 'andes',
   model: 'GENROU',
   idx: '1',
   param: 'M',
@@ -81,6 +84,7 @@ const EIG_SWEEP: EigSweepResponse = {
 };
 
 const CPF: CpfResult = {
+  engine: 'andes',
   lambdas: [0, 1],
   voltages_per_bus: { '1': [1.0, 0.9] },
   bus_idxes: ['1'],
@@ -184,6 +188,7 @@ describe('store cascade — case change', () => {
       method: null,
       nFactorize: null,
       linesearch: null,
+      distributedSlack: null,
     });
     expect(usePflowOptionsStore.getState().caseSettings).toEqual({
       flatStart: null,

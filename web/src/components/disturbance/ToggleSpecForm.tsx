@@ -2,12 +2,8 @@ import { useEffect, useMemo } from 'react';
 import type { ToggleSpec } from '@/api/types';
 import { useCurrentTopology } from '@/api/queries';
 import { cn } from '@/lib/cn';
-import { lackedText } from '@/lib/kindEngines';
-import { isMachine, isStaticGenerator } from '@/lib/modelGroups';
 import { devicesOfModel } from '@/lib/topology';
-import { useEngineLacks } from '@/lib/useEngineLacks';
-import { useSessionStore } from '@/store/session';
-import { withModelsOfCase, type ModelOption } from './caseModels';
+import { withModelsOfCase } from './caseModels';
 import { useNumberText } from './useNumberText';
 
 /**
@@ -38,12 +34,6 @@ export interface ToggleSpecFormProps {
   spec: ToggleSpec;
   onChange: (next: ToggleSpec) => void;
   onValidityChange?: (errors: Record<string, string>) => void;
-  /**
-   * The device kinds the session's engine takes a toggle on: branches (a line
-   * trip) and generators (a generator trip). Unset offers every model, as an
-   * ANDES session does.
-   */
-  allowedTargets?: ReadonlySet<'branch' | 'generator'>;
   className?: string;
 }
 
@@ -59,47 +49,18 @@ function devicesForModel(
   return devicesOfModel(topology, model).map((e) => ({ idx: String(e.idx), name: e.name }));
 }
 
-/** The models a toggle can name: all of them, or the ones the engine's targets keep. */
-function modelsForTargets(
-  targets: ReadonlySet<'branch' | 'generator'> | undefined,
-  topology: ReturnType<typeof useCurrentTopology>,
-  current: string,
-): ReadonlyArray<ModelOption> {
-  if (targets === undefined) return withModelsOfCase(NETWORK_MODELS, topology, { current });
-  const branches = targets.has('branch');
-  const generators = targets.has('generator');
-  return withModelsOfCase(
-    NETWORK_MODELS.filter((m) => {
-      if (m.value === 'Line') return branches;
-      return isStaticGenerator({ kind: m.value }) && generators;
-    }),
-    topology,
-    { keep: (entry) => generators && (isMachine(entry) || isStaticGenerator(entry)), current },
-  );
-}
-
 export function ToggleSpecForm({
   spec,
   onChange,
   onValidityChange,
-  allowedTargets,
   className,
 }: ToggleSpecFormProps) {
   const topology = useCurrentTopology();
-  const engine = useSessionStore((s) => s.engine);
-  const engineLacks = useEngineLacks();
   const devices = useMemo(() => devicesForModel(topology, spec.model), [topology, spec.model]);
   const [tText, setTText] = useNumberText(spec.t);
   const models = useMemo(
-    () => modelsForTargets(allowedTargets, topology, spec.model),
-    [allowedTargets, topology, spec.model],
-  );
-  // Said of the models the case has a device of: of the others there is nothing to pick.
-  const lacked = lackedText(
-    engine,
-    models
-      .map((m) => m.value)
-      .filter((model) => engineLacks(model) && devicesForModel(topology, model).length > 0),
+    () => withModelsOfCase(NETWORK_MODELS, topology, { current: spec.model }),
+    [topology, spec.model],
   );
 
   const errors = useMemo(() => {
@@ -141,16 +102,11 @@ export function ToggleSpecForm({
           className="bg-background border-border h-7 rounded border px-2 text-xs"
         >
           {models.map((m) => (
-            <option key={m.value} value={m.value} disabled={engineLacks(m.value)}>
+            <option key={m.value} value={m.value}>
               {m.label}
             </option>
           ))}
         </select>
-        {lacked !== null ? (
-          <p data-testid="toggle-model-lacked" className="text-muted-foreground text-[10px]">
-            {lacked}
-          </p>
-        ) : null}
       </div>
 
       <div className="flex flex-col gap-1">

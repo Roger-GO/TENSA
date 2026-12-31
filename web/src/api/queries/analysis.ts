@@ -21,6 +21,7 @@ import { useConnectivityStore } from '@/store/connectivity';
 import { useDisturbanceStore } from '@/store/disturbance';
 import { usePflowOptionsStore } from '@/store/pflowOptions';
 import { useSessionStore } from '@/store/session';
+import { engineField, engineForOpNow, runEngineNow } from '@/lib/chosenEngines';
 import { cpfRequestBody, type CpfRunOptions } from '@/lib/cpfOptions';
 import { queryKeys } from './keys';
 import { useReadableSession } from './caseReady';
@@ -37,20 +38,21 @@ import { failJob, reconcileJobSuccess, registerJob } from './jobGlue';
  * Errors:
  *
  * - 409 ``EigPrerequisiteError`` — the engine has no operating point to start
- *   from. ANDES solves the power flow itself; Sienna asks for one first. The
- *   AnalyzePanel shows what the server says, with its way out.
- * - 422 ``EigComputationError`` — ANDES routine raised (singular
+ *   from. The AnalyzePanel shows what the server says, with its way out.
+ * - 422 ``UnsupportedModelsError`` — the case has dynamic models the engine does
+ *   not have, and the run was not told to go without them.
+ * - 422 ``EigComputationError`` — the routine raised (singular
  *   Jacobian after regularization, etc.); surfaced as a banner.
  */
 /**
- * What an eigenvalue run is started with: the session, and for an engine that
- * takes one (Sienna) the load model (`load_model` in the body; left out, the
- * server's default, `impedance`). A bare session id is the run with no
- * choice, which is how most callers start it.
+ * What an eigenvalue run is started with: the session, the load model where one is asked
+ * for (left out, the server's choice), and whether the run goes without the dynamic models
+ * its engine does not have. A bare session id is the run with no choice.
  */
 export interface EigRunVars {
   sessionId: SessionId;
   loadModel?: string;
+  leaveOutUnsupported?: boolean;
 }
 
 function eigRunVars(vars: SessionId | EigRunVars): EigRunVars {
@@ -61,13 +63,17 @@ export function useEigRun(): UseMutationResult<EigResult, Error, SessionId | Eig
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars: SessionId | EigRunVars) => {
-      const { sessionId, loadModel } = eigRunVars(vars);
+      const { sessionId, loadModel, leaveOutUnsupported } = eigRunVars(vars);
       return await andesClient.post<EigResult>(`/sessions/${encodeURIComponent(sessionId)}/eig`, {
-        body: loadModel === undefined ? {} : { load_model: loadModel },
+        body: {
+          ...engineField(runEngineNow('eig')),
+          ...(loadModel === undefined ? {} : { load_model: loadModel }),
+          ...(leaveOutUnsupported === true ? { leave_out_unsupported: true } : {}),
+        },
         timeoutMs: TIMEOUTS.pflowRun,
       });
     },
-    onMutate: () => ({ jobId: registerJob('eig') }),
+    onMutate: () => ({ jobId: registerJob('eig', engineField(runEngineNow('eig'))) }),
     onSuccess: (data, vars, ctx) => {
       useAnalyzeStore.getState().setEigResult(data);
       // It leaves the dynamic state initialised: the next time-domain run starts afresh.
@@ -138,7 +144,13 @@ export function useEigSweepRun(): UseMutationResult<EigSweepResponse, Error, Eig
       return await andesClient.post<EigSweepResponse>(
         `/sessions/${encodeURIComponent(sessionId)}/eig/sweep`,
         {
-          body: { model, idx, param, values },
+          body: {
+            model,
+            idx,
+            param,
+            values,
+            ...engineField(engineForOpNow('eig', 'run_eig_sweep')),
+          },
           // A power flow's time, and a point's for each value.
           timeoutMs: TIMEOUTS.pflowRun + values.length * TIMEOUTS.eigSweepPoint,
         },
@@ -176,11 +188,13 @@ export function useEigParticipation(
   modeIdx: number | null,
 ): UseQueryResult<EigParticipationResponse, Error> {
   const sessionId = useReadableSession();
+  // The modes on screen are of the run of one engine, whose participation this is.
+  const engine = useAnalyzeStore((s) => s.eigResult?.engine ?? null);
   const enabled = sessionId !== null && modeIdx !== null;
   return useQuery({
     queryKey:
       enabled && sessionId !== null && modeIdx !== null
-        ? queryKeys.eigParticipation(sessionId, modeIdx)
+        ? [...queryKeys.eigParticipation(sessionId, modeIdx), engine]
         : ['eig-participation', 'noop'],
     enabled,
     staleTime: 60_000,
@@ -190,7 +204,7 @@ export function useEigParticipation(
       }
       return await andesClient.get<EigParticipationResponse>(
         `/sessions/${encodeURIComponent(sessionId)}/eig/modes/${modeIdx}/participation`,
-        { timeoutMs: TIMEOUTS.workspace },
+        { query: engineField(engine), timeoutMs: TIMEOUTS.workspace },
       );
     },
   });
@@ -237,7 +251,7 @@ function sharedEnforceQLimits(): boolean | null {
  *   power flow leaves a generator past one. The AnalyzePanel shows what the
  *   server says, with a button that runs the power flow with the shared switch on.
  * - 422 ``CpfRequestError`` — a custom direction the case cannot take.
- * - 422 ``CpfDivergedError`` — ANDES routine raised; surfaced as a
+ * - 422 ``CpfDivergedError`` — the routine raised; surfaced as a
  *   banner.
  *
  * Note: a clean ``False`` return from ``ss.CPF.run`` (e.g., hit
@@ -256,7 +270,7 @@ export function useCpfRun(): UseMutationResult<CpfResult, Error, CpfRunVars> {
           options.enforceQLimits === undefined ? sharedEnforceQLimits() : options.enforceQLimits,
       });
       return await andesClient.post<CpfResult>(`/sessions/${encodeURIComponent(sessionId)}/cpf`, {
-        body,
+        body: { ...body, ...engineField(runEngineNow('cpf')) },
         timeoutMs: TIMEOUTS.cpfRun,
       });
     },
@@ -285,7 +299,10 @@ export function useCpfQvRun(): UseMutationResult<CpfResult, Error, CpfQvRunVars>
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ sessionId, busIdx, qRange }: CpfQvRunVars) => {
-      const body: Partial<CpfQvRunRequest> = { bus_idx: busIdx };
+      const body: Partial<CpfQvRunRequest> = {
+        bus_idx: busIdx,
+        ...engineField(engineForOpNow('cpf', 'run_cpf_qv')),
+      };
       if (qRange !== undefined) body.q_range = qRange;
       const enforceQLimits = sharedEnforceQLimits();
       if (enforceQLimits !== null) body.enforce_q_limits = enforceQLimits;
@@ -337,7 +354,9 @@ export function useSeGenerateMeasurements(): UseMutationResult<
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ sessionId, noiseSeed }: SeGenerateMeasurementsVars) => {
-      const body: Record<string, unknown> = {};
+      const body: Record<string, unknown> = engineField(
+        engineForOpNow('se', 'generate_measurements_from_pflow'),
+      );
       if (noiseSeed !== undefined) body.noise_seed = noiseSeed;
       return await andesClient.post<SeMeasurementsGeneratedResponse>(
         `/sessions/${encodeURIComponent(sessionId)}/se/measurements/generate`,
@@ -374,7 +393,7 @@ export interface SeRunVars {
 
 /** The body of one SE run: only the options that were given, under the server's names. */
 function seRunBody({ algorithm, tol, maxIter, noiseSeed }: SeRunVars): Record<string, unknown> {
-  const body: Record<string, unknown> = {};
+  const body: Record<string, unknown> = engineField(runEngineNow('se'));
   if (algorithm !== undefined) body.algorithm = algorithm;
   if (tol !== undefined) body.tol = tol;
   if (maxIter !== undefined) body.max_iter = maxIter;

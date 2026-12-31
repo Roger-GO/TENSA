@@ -8,9 +8,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import type { DisturbanceSpec } from '@/api/types';
-import { blankFaultSpec, blankToggleSpec } from '@/store/disturbance';
-import { useSessionStore } from '@/store/session';
-import { allowedSpecKinds, engineDisturbanceKinds } from '@/lib/engines';
+import { blankFaultSpec } from '@/store/disturbance';
 import { useDepsChanged } from '@/lib/useDepsChanged';
 import { DisturbanceForm } from './DisturbanceForm';
 
@@ -49,36 +47,6 @@ export interface AddEventDialogProps {
   onSave: (spec: DisturbanceSpec) => void;
 }
 
-/** The sentence that lists what the dialog can add, from the allowed kinds. */
-function descriptionOf(kinds: readonly string[] | null): string {
-  const allowed = allowedSpecKinds(kinds);
-  if (kinds === null)
-    return 'A fault, a trip or reconnection, or a change of a parameter at a set time.';
-  const fragments: string[] = [];
-  if (allowed.has('fault')) fragments.push('fault on a bus');
-  if (allowed.has('toggle')) {
-    const branch = kinds.includes('branch_trip');
-    const gen = kinds.includes('gen_trip');
-    fragments.push(
-      branch && gen ? 'line trip or generator trip' : branch ? 'line trip' : 'generator trip',
-    );
-  }
-  if (allowed.has('alter')) fragments.push('change of a parameter at a set time');
-  if (fragments.length === 0) return 'No disturbance kind is available with this engine.';
-  const first = fragments[0]!;
-  const head = first.charAt(0).toUpperCase() + first.slice(1);
-  const rest = fragments.slice(1);
-  if (rest.length === 0) return `${head}.`;
-  return `${head}, ${rest.slice(0, -1).join(', ')}${rest.length > 1 ? ',' : ''} or ${rest.at(-1)}.`;
-}
-
-/** The blank spec the dialog opens with: a fault when allowed, else the first allowed kind. */
-function blankSpecOf(kinds: readonly string[] | null): DisturbanceSpec {
-  const allowed = allowedSpecKinds(kinds);
-  if (allowed.has('fault')) return blankFaultSpec();
-  return blankToggleSpec();
-}
-
 export function AddEventDialog({
   open,
   onOpenChange,
@@ -87,18 +55,15 @@ export function AddEventDialog({
   onSave,
 }: AddEventDialogProps) {
   const isEdit = initialSpec !== null && initialSpec !== undefined;
-  const engine = useSessionStore((s) => s.engine);
-  const engines = useSessionStore((s) => s.engines);
-  const disturbanceKinds = engineDisturbanceKinds(engines, engine);
   // Local draft owned by the dialog; reset each time the dialog opens so
   // closing+reopening doesn't carry the previous draft over.
   const [draft, setDraft] = useState<DisturbanceSpec>(
-    () => initialSpec ?? seedSpec ?? blankSpecOf(disturbanceKinds),
+    () => initialSpec ?? seedSpec ?? blankFaultSpec(),
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   // Reset while rendering, so the first frame of an opening holds its own draft.
-  if (useDepsChanged([open, initialSpec, seedSpec, disturbanceKinds]) && open) {
-    setDraft(initialSpec ?? seedSpec ?? blankSpecOf(disturbanceKinds));
+  if (useDepsChanged([open, initialSpec, seedSpec]) && open) {
+    setDraft(initialSpec ?? seedSpec ?? blankFaultSpec());
     setErrors({});
   }
 
@@ -114,7 +79,10 @@ export function AddEventDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent data-testid="add-event-dialog">
         <DialogTitle>{isEdit ? 'Edit disturbance' : 'Add disturbance'}</DialogTitle>
-        <DialogDescription className="mt-1">{descriptionOf(disturbanceKinds)}</DialogDescription>
+        <DialogDescription className="mt-1">
+          A fault, a trip or reconnection, or a change of a parameter at a set time. It acts in the
+          runs of every engine.
+        </DialogDescription>
         {/* A form, so that Enter in a field adds what is filled in. */}
         <form
           className="mt-3"
