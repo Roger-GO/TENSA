@@ -49,6 +49,8 @@ _HEAD = 4096
 _DOCUMENT_MARK = b'"tensa_case"'
 #: What every system of PowerSystems says at its head.
 _SYSTEM_MARK = b'"data_format_version"'
+#: What the name of the file it writes beside a system ends in, after the system's own.
+_METADATA = "_metadata.json"
 #: What the formats write for a power limit there is none of, in MW or MVAr, and the size from
 #: which a number is one too.
 _FILLERS = frozenset({9999.0, 99999.0})
@@ -90,6 +92,27 @@ def reader_of(path: Path) -> Callable[[Path], CaseDocument] | None:
         head = _head(path)
         return _sienna if _SYSTEM_MARK in head else _pandapower if b"pandapower" in head else None
     return None
+
+
+def system_of(path: Path) -> Path | None:
+    """The system file of PowerSystems that ``path`` is the metadata of, going by its name, or
+    ``None`` for any other file. PowerSystems writes the two together and reads the second with
+    the first, so it is never named by itself."""
+    whole = path.name.removesuffix(_METADATA)
+    return None if whole == path.name else path.with_name(f"{whole}.json")
+
+
+def _without_its_metadata(path: Path, addfiles: Sequence[Path]) -> list[Path]:
+    """``addfiles`` without the metadata of the system ``path``, which is read with it. That of
+    another system is refused, by the name of the file it belongs to."""
+    left = []
+    for file in addfiles:
+        system = system_of(file)
+        if system is None:
+            left.append(file)
+        elif system.name != path.name:
+            raise CaseLoadError(str(path), f"{file.name} goes with {system.name} and is read with it")
+    return left
 
 
 def program_of(path: Path) -> str:
@@ -348,6 +371,12 @@ def read_case_file(path: Path, addfiles: Sequence[Path] | None = None) -> ReadCa
     """
     if not path.exists():
         raise CaseLoadError(str(path), "file does not exist")
+    addfiles = _without_its_metadata(path, addfiles or ()) or None
+    system = system_of(path)
+    if system is not None and system.exists() and reader_of(system) is _sienna:
+        raise CaseLoadError(
+            str(path), f"this file goes with {system.name} and is read with it, so open {system.name}"
+        )
     try:
         if path.suffix.lower() == ".json" and HELD_MARK.encode() in _head(path):
             held = from_dict(json.loads(path.read_text(encoding="utf-8")))

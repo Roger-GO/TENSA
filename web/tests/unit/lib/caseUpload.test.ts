@@ -117,6 +117,12 @@ describe('planOpen', () => {
 
   it('does not take a layout sidecar for a case', () => {
     expect(planOpen(['a.raw.layout.json'])).toBeNull();
+    // Nor is the metadata of a PowerSystems system, which is read with the system.
+    expect(planOpen(['grid_metadata.json', 'grid.json'])).toEqual({
+      primary: 'grid.json',
+      addfiles: [],
+    });
+    expect(planOpen(['other_metadata.json', 'grid.json'])).toBeNull();
     expect(planOpen(['a.raw', 'a.raw.layout.json'])).toEqual({ primary: 'a.raw', addfiles: [] });
   });
 });

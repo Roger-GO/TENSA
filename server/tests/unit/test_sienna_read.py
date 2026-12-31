@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from tensa.core.errors import CaseLoadError
 from tensa.engines.case_doc import CaseDocument, CaseDocumentError
 from tensa.engines.open_file import program_of, read_case_file
 from tensa.engines.sienna.read import LoadProfile, document_from_system, read_sienna_file
@@ -466,3 +467,25 @@ def test_a_file_that_is_no_system_is_refused(tmp_path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
     with pytest.raises(CaseDocumentError):
         read_sienna_file(path)
+
+
+def test_the_metadata_beside_a_system_goes_with_it(tmp_path: Path) -> None:
+    """PowerSystems writes ``<name>_metadata.json`` beside a system and reads it with the system:
+    it is neither dynamic data nor a case, and whoever names it is told whose it is."""
+    system = System()
+    bus = system.bus(1, "REF", 230.0)
+    system.bus(2, "PQ", 230.0)
+    system.add("PowerLoad", "load", bus=bus, active_power=0.1, reactive_power=0.0, base_power=100.0)
+    grid, beside, other = (tmp_path / name for name in ("grid.json", "grid_metadata.json", "b_metadata.json"))
+    grid.write_text(json.dumps(system.data()), encoding="utf-8")
+    for file in (beside, other):
+        file.write_text('{"name": null}', encoding="utf-8")
+
+    assert read_case_file(grid, [beside]).held.document == read_case_file(grid).held.document
+    with pytest.raises(CaseLoadError, match=r"b_metadata\.json goes with b\.json and is read with it"):
+        read_case_file(grid, [other])
+    with pytest.raises(CaseLoadError, match=r"so open grid\.json"):
+        read_case_file(beside)
+    # Another dynamic data file is refused as before.
+    with pytest.raises(CaseLoadError, match=r"goes with a PSS/E \.raw file only"):
+        read_case_file(grid, [tmp_path / "grid.dyr"])
