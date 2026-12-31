@@ -84,6 +84,13 @@ def test_every_parameter_says_what_it_is_and_its_unit() -> None:
     assert not {name.split(".")[0] for name in unknown} & set(ANDES_MODELS)
 
 
+def test_the_default_of_a_number_is_a_number() -> None:
+    """In quotes it would go into a ``.dyr`` record as a name, which no reader takes as a constant."""
+    for kind, name, param in _numbers():
+        if param["type"] in ("number", "flag"):
+            assert param["default"] is None or type(param["default"]) in (int, float), f"{kind}.{name}"
+
+
 def test_only_a_per_unit_value_or_an_inertia_has_a_base() -> None:
     bases = Counter()
     for kind, name, param in _numbers():

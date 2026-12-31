@@ -121,6 +121,10 @@ def andes_kinds() -> dict[str, dict[str, Any]]:
                 if base := andes_base(model, own):
                     entry["per_unit_of"] = base
             entry["default"] = None if (name, own) in NOT_A_DEFAULT else default_of(param.default)
+            # ANDES's source has some of its numbers in quotes, and a flag as True.
+            if entry["type"] in ("number", "flag") and isinstance(entry["default"], str | bool):
+                value = float(entry["default"])
+                entry["default"] = int(value) if value.is_integer() else value
             if param.get_property("mandatory"):
                 entry["required"] = True
             if param.info:

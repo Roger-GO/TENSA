@@ -18945,7 +18945,7 @@
     "PLflag": {
      "type": "flag",
      "unit": "",
-     "default": true,
+     "default": 1,
      "help": "Pline ctrl. flag; 0-disable, 1-enable"
     },
     "Tfltr": {
@@ -19651,7 +19651,7 @@
     "TE": {
      "type": "number",
      "unit": "s",
-     "default": "1",
+     "default": 1,
      "help": "Time constant of the exciter."
     },
     "EMIN": {
@@ -22300,7 +22300,7 @@
     "mode": {
      "type": "number",
      "unit": "",
-     "default": "1",
+     "default": 1,
      "help": "How the series is applied: 1 at the exact times of the file. ANDES has no interpolation yet."
     },
     "path": {

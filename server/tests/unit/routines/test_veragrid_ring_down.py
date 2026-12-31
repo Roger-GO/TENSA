@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from tensa.core.errors import AndesAppError, ElementValidationError
+from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.routines.ring_down import find_modes
 from tests._exchange import loaded_state, make_exchange
@@ -135,11 +135,15 @@ def test_refusals(tmp_path: Path, kundur: dict[str, Any]) -> None:
             _run(state, load="load:7-2")
     finally:
         state.keys.loads["load:7-2"].active = True
-    # A unit without a machine has nothing to swing with.
+
+
+def test_a_unit_without_a_machine_gives_its_power(kundur: dict[str, Any]) -> None:
+    """It has nothing to swing with, so the modes are of the rest, and the answer says so."""
     document = kundur["document"]
     models = [one for one in document["devices"] if not one["key"].startswith("gen:3-1/")]
-    with pytest.raises(AndesAppError, match=r"gen:3-1 \(GENCLS: the case has its name and not its constants"):
-        _run(loaded_state("veragrid", {"document": {**document, "devices": models}}), load="load:7-2")
+    answer = _run(loaded_state("veragrid", {"document": {**document, "devices": models}}), load="load:7-2")
+    assert answer["tables"]["modes"]
+    assert any("Without a dynamic model in this run" in note and "gen:3-1" in note for note in answer["notes"])
 
 
 @pytest.mark.parametrize(
