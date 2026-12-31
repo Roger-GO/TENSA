@@ -1,11 +1,31 @@
-"""What ANDES's dynamic models leave out of a device's data."""
+"""What ANDES's dynamic models leave out of a device's data, and one they misread."""
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING, Any
+
+import numpy as np
 
 if TYPE_CHECKING:
     from tensa.core.wrapper import Wrapper
+
+
+def name_buses_without_a_line(ss: Any) -> None:
+    """Let a plant control that watches no line stand on a bus that is known by a text.
+
+    ANDES gives such a ``REPCA1`` its own bus as both ends of its line, and writes that into an
+    array of numbers: ``"5"`` becomes 5.0, which is not the bus, and ``"Quay"`` is no number.
+    """
+    for model in ss.models.values():
+        if hasattr(model, "_fix_no_line"):
+            model._no_line.v_numeric = partial(_ends_by_name, model)
+
+
+def _ends_by_name(model: Any, **given: Any) -> Any:
+    for end in (model.bus1, model.bus2):
+        end.v = np.array(end.v, dtype=object)
+    return model._fix_no_line(**given)
 
 
 def differing_devices(wrapper: Wrapper) -> list[tuple[str, str]]:

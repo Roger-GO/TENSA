@@ -92,7 +92,6 @@ imports them on first use.
 from __future__ import annotations
 
 import math
-import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -101,7 +100,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from tensa.engines.frames import unwrap_angle
-from tensa.engines.keys import named
+from tensa.engines.keys import in_order, named
 
 if TYPE_CHECKING:
     from tensa.engines.results_doc import (
@@ -117,11 +116,6 @@ if TYPE_CHECKING:
 
 _Array = NDArray[np.float64]
 
-
-def in_order(key: str) -> list[str | int]:
-    """A sort key that has ``bus:2`` before ``bus:10``."""
-    # Text and digits alternate, text first, so two of these compare like with like.
-    return [int(part) if at % 2 else part for at, part in enumerate(re.split(r"(\d+)", key))]
 
 # Default tolerances, each with its reason (the magnitudes are from
 # design/multiengine/reports/phase-1-spike.md section 1).

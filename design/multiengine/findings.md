@@ -63,6 +63,18 @@ Size: S is a day or less, M a few days, L a week or more.
 | E55 | When one engine stops early the page still reads "agrees within the tolerances", without saying up to when. | Comparison of time-domain runs | Say up to which time the two were compared. Planned as page3. | S |
 | E56 | An outage that leaves the whole load without supply was listed as solved with no violations. | Contingency analysis | Done: the load and the buses each outage leaves without supply are in the table. A next step is to sort by them and to draw them on the diagram. | S |
 | E57 | A dispatch with no solution says "did not converge", and nothing says which limit stands in the way. | Optimal power flow | Name the limits that cannot all be kept, from the solution of the relaxed problem. | M |
+| E58 | Searching the 160 kinds finds the match, and it stays inside a closed list that still shows the kind chosen before. | Add element | List what was found under the search box, with one press or Enter to take it. | S |
+| E59 | A machine asks for its rated power although the generator it belongs to has one. | Add machine, converter | Start from the rating of the generator, as the voltage starts from the bus. | S |
+| E60 | One machine form asks for the inertia H and the other for M, which is twice H. | Add machine | Ask for H everywhere and show M beside it. | S |
+| E61 | The columns of a table of outages are too narrow to tell the elements apart. | Contingency results | Wide enough for the name of the element. Planned as page3. | S |
+| E62 | The first run on Sienna took 161 s while the machine was busy, and the three other engines had answered after half a second. | Every comparison with Sienna | See F3. Until then say in the list of engines that the first run takes minutes. | S |
+| E63 | A converter form asks for the generator it stands for although the chosen bus has only one. | Add converter | Choose it, as for a machine. Planned as page3. | S |
+| E64 | Ticking an engine moves the list of engines, so the next click lands on something else. | Analysis pane | Keep what an engine still needs under the list. Planned as page3. | S |
+| E65 | A wind farm with its converter and no controls was offered the inertia of a classical machine. | Every dynamic analysis | Say which control is missing beside the converter. Being done with the maps to Sienna and VeraGrid. | M |
+| E66 | The flags of the converter controls are bare numbers under short names (PFFLAG, VFLAG, QFLAG, PQFLAG). | Add converter control | Choices in words, such as "holds reactive power" and "holds voltage". | M |
+| E67 | A wind farm takes three forms, one after the other, and each has to be found by its model name. | Building a system | One "wind farm" and one "solar plant" that add the converter and its controls with usual values, to change afterwards. | M |
+| E68 | The impedance, the rating and the nameplate of a transformer are in two parts of its form. | Add transformer | One part for the nameplate. | S |
+| E69 | Adding an element arranges the diagram again, so what was built moves away from where it was. | Building a system | See E51. | M |
 
 ## Faster
 

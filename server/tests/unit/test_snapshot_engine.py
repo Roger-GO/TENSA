@@ -101,6 +101,7 @@ class _SnapshotDouble(SnapshotMixin):
         self._ss = Mock(tensa_voltage_loads=None)
         self._ss.PFlow.converged = False
         self._ss.TDS.initialized = False
+        self._ss.tensa_voltage_loads = None  # no load follows the voltage
         self._case_path = workspace / "ieee14.raw"
         self._case_path.write_bytes(b"case bytes")
         self._disturbance_log: list[object] = []

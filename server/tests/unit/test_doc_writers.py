@@ -304,3 +304,30 @@ def test_a_note_on_the_dynamic_models_comes_only_with_an_analysis_that_uses_them
     side = SimpleNamespace(dynamics_notes=said[1:])
     for routine, notes in (("tds", said), ("ring_down", said), ("short_circuit", ["no rating"])):
         assert notes_of_a_run([*said, "no rating"], _unused_notes(routine, side)) == notes, routine
+
+
+def test_parallel_circuits_and_units_of_a_matpower_file_keep_their_numbers(tmp_path: Path) -> None:
+    """The file has no ids and its reader numbers what is parallel by the rows, a line written
+    before a transformer or not."""
+    document = CaseDocument(
+        name="parallel",
+        base_mva=100.0,
+        buses=[
+            BusRecord(key=f"bus:{n}", number=n, vn_kv=132.0, type="ref" if n == 1 else "pq") for n in (1, 2)
+        ],
+        lines=[LineRecord(key="branch:2-1-2", from_bus=2, to_bus=1, ckt="2", x_pu=0.2)],
+        transformers=[
+            TransformerRecord(key=f"branch:1-2-{n}", from_bus=1, to_bus=2, ckt=n, x_pu=0.1, tap=tap)
+            for n, tap in (("10", 1.03), ("1", 1.02))
+        ],
+        generators=[
+            GeneratorRecord(key=f"gen:1-{n}", bus=1, id=n, p_mw=p, v_set_pu=1.0) for n, p in (("2", 20.0), ("1", 10.0))
+        ],
+    )
+    path = tmp_path / "case.m"
+    write_matpower_document(document, path)
+    rows = path.read_text(encoding="utf-8").split("mpc.branch = [")[1].split("];")[0].split(";")[:3]
+    assert [float(row.split()[3]) for row in rows] == [0.1, 0.2, 0.1]
+    assert [float(row.split()[8]) for row in rows] == [1.02, 0.0, 1.03]
+    powers = path.read_text(encoding="utf-8").split("mpc.gen = [")[1].split("];")[0].split(";")[:2]
+    assert [float(row.split()[1]) for row in powers] == [10.0, 20.0]

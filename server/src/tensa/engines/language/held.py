@@ -123,6 +123,14 @@ def open_case(document: CaseDocument, handles: Mapping[str, Handle] | None = Non
     kind and the first number that is free.
     """
     known = dict(handles or {})
+    # A unit that holds no voltage gives its power, also at the bus of a reference: as a Slack it
+    # would hold the angle of the bus through a run. ANDES's readers make a Slack of every unit
+    # there.
+    holds = holding(document).volts
+    for unit in document.generators:
+        kind, own = known.get(unit.key, ("", ""))
+        if kind == "Slack" and unit.key not in holds:
+            known[unit.key] = ("PV", own)
     taken = {(kind, str(idx)) for kind, idx in known.values()}
     events = []
     used = {str(event["key"]) for event in document.events if event.get("key")}
@@ -151,9 +159,6 @@ def open_case(document: CaseDocument, handles: Mapping[str, Handle] | None = Non
         give(bus.key, "Bus", bus.number)
     for branch in branches_of(document):
         give(branch.key, "Line")
-    # A unit that holds no voltage gives its power, also at the bus of a reference: as a Slack it
-    # would hold the angle of the bus through a run.
-    holds = holding(document).volts
     for unit in document.generators:
         give(unit.key, "Slack" if unit.bus in references and unit.key in holds else "PV")
     for load in document.loads:
@@ -252,7 +257,11 @@ def device_key_for(held: HeldCase, kind: str, idx: int | str, refs: Iterable[str
         (
             found
             for ref in refs
-            if (found := ref if ref.startswith("gen:") and "/" not in ref else unit_of(ref, held.records))
+            if (
+                found := ref
+                if ref.startswith("gen:") and "/" not in ref
+                else unit_of(ref, held.records)
+            )
         ),
         None,
     )
@@ -615,9 +624,7 @@ def _bus_of(record: Any) -> int:
     return bus
 
 
-def _ident(
-    held: HeldCase, kind: str, key: str, params: Mapping[str, Any], before: Any
-) -> str:
+def _ident(held: HeldCase, kind: str, key: str, params: Mapping[str, Any], before: Any) -> str:
     """The id of an element on its bus, or the circuit of a branch between its two.
 
     It is that of its key. One that stands elsewhere than its key says, because it was moved,

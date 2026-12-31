@@ -28,6 +28,7 @@ from tensa.engines.andes.elements import (
 )
 from tensa.engines.andes.events import EVENT_KINDS, SECOND, EventDevice, event_devices
 from tensa.engines.andes.loads import hold_voltage_loads
+from tensa.engines.andes.models import name_buses_without_a_line
 from tensa.engines.andes.stand_ins import STAND_INS, notes_of, runs_as, stand_ins
 from tensa.engines.case_doc import CaseDocument, DeviceRecord, GeneratorRecord, system_base
 from tensa.engines.keys import named
@@ -333,6 +334,7 @@ def build_system(
         params = {own: _for_andes(value) for own, value in given.items() if own in has}
         add(model, built.handles[record.key][1], record.name, record.in_service, params | refs)
 
+    name_buses_without_a_line(ss)
     built.left_out[:0] = [f"{named(keys)}: ANDES has no model {kind}" for kind, keys in unknown.items()]
     built.notes = held.notes + notes_of(
         [record for record in document.devices if record.key in built.handles and here[record.key] != record.kind]
