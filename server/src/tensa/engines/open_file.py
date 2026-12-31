@@ -146,6 +146,17 @@ def _with_what_is_left_out(read: ReadCase, path: Path) -> ReadCase:
             name: number(branch.more.get(name)) + value * scale for name, value in at_ends.items() if value
         }
         found[branch.key] = branch.model_copy(update={"more": branch.more | beside})
+    shifted = [
+        entry.key
+        for branch in facts.shifts_of_no_ratio
+        if (entry := read.book.entry_of(branch_key(*branch))) is not None
+    ]
+    if shifted:
+        logging.getLogger("tensa.notice").warning(
+            "The branches %s have a phase shift in the file and a ratio of 0. They are lines without "
+            "the shift in the case, where MATPOWER takes the ratio as 1 and applies the shift.",
+            named(shifted),
+        )
     cancelled: list[str] = []
     for parts in facts.load_parts:
         load = record_of(load_key(parts.bus, parts.load_id))

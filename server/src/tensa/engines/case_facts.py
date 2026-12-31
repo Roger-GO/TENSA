@@ -1,16 +1,10 @@
-"""Read the facts of a case file an engine's own reader can get wrong.
+"""Read the facts of a PSS/E ``.raw`` or MATPOWER ``.m`` file an engine's reader can get wrong.
 
-Decision 25 of ``design/multiengine/decisions.md``: the case file is the
-reference for what a system is, and where an engine's reader departs from the
-file its adapter puts the file's value back. Comparing ANDES and PowerSystems.jl
-on six PSS/E cases found three such departures on the PowerSystems side: the
-voltage setpoint of a generator bus (the file's ``VS``, not the bus record's
-stored voltage), a transformer's off-nominal ratio (not snapped to a tap-step
-grid), and the total line charging of a branch record. This module reads those
-three facts from the file itself, without an engine, so an adapter can be handed
-them. A fourth was found later: where a branch record gives no rating (0),
-PowerSystems makes one up from the branch's impedance and voltage, so the
-module also reads each branch's first rating. It is pure Python and imports
+The case file is the reference for what a system is, and where the reader that opens it departs
+from the file, the file's value is put back into the case. This module reads those facts from
+the file itself: the voltage setpoint of a generator bus, the ratio and the charging of a
+transformer, the charging and the ratings of a branch, the limits of an angle and of a voltage,
+the source impedances, and the costs and ramps of the generators. It is pure Python and imports
 no engine.
 """
 
@@ -194,8 +188,10 @@ class CaseFacts:
     that have such a limit (``_angle_limits``); a PSS/E file has none. ``end_admittances`` and
     ``load_parts`` are those of the PSS/E records that have any, which ANDES leaves out and
     reads as a constant power. ``load_buses`` are the buses of type 1, whose units give a fixed
-    power and hold no voltage: ANDES has every unit hold one. A MATPOWER case has a single ratio per branch
-    and gives none.
+    power and hold no voltage: ANDES has every unit hold one. ``shifts_of_no_ratio`` holds the
+    phase shift, in degrees, of the MATPOWER branches that have one and a ratio of 0, which
+    MATPOWER takes as 1 and ANDES as a line. A MATPOWER case has a single ratio per branch and
+    gives no ``notes``.
     """
 
     v_setpoints: dict[int, float]
@@ -211,6 +207,7 @@ class CaseFacts:
     end_admittances: tuple[EndAdmittanceFact, ...] = ()
     load_parts: tuple[LoadPartsFact, ...] = ()
     load_buses: frozenset[int] = frozenset()
+    shifts_of_no_ratio: dict[tuple[int, int, str], float] = field(default_factory=dict)
     notes: tuple[str, ...] = ()
 
 
@@ -575,6 +572,7 @@ def read_matpower_facts(text: str, *, one_of_two: bool = False) -> CaseFacts:
     line_ratings: list[RatingFact] = []
     transformer_ratings: list[RatingFact] = []
     pair_ordinals: dict[tuple[int, int], int] = {}
+    shifts_of_no_ratio: dict[tuple[int, int, str], float] = {}
     angle_limits: dict[tuple[int, int, str], tuple[float | None, float | None]] = {}
     for row in branch_rows:
         from_bus = int(row[0])
@@ -591,8 +589,10 @@ def read_matpower_facts(text: str, *, one_of_two: bool = False) -> CaseFacts:
             rate_a = 0.0
         rating = RatingFact(from_bus, to_bus, ckt, rate_a)
         b_total = row[4] if len(row) > 4 else 0.0
+        angle = row[9] if len(row) > 9 else 0.0
+        if ratio == 0.0 and angle != 0.0:
+            shifts_of_no_ratio[(from_bus, to_bus, ckt)] = angle
         if ratio != 0.0:
-            angle = row[9] if len(row) > 9 else 0.0
             transformer_facts.append(
                 TransformerFact(from_bus, to_bus, ckt, ratio, math.radians(angle), b_total)
             )
@@ -672,6 +672,7 @@ def read_matpower_facts(text: str, *, one_of_two: bool = False) -> CaseFacts:
         generator_ops=tuple(generator_ops),
         voltage_limits=voltage_limits,
         angle_limits=angle_limits,
+        shifts_of_no_ratio=shifts_of_no_ratio,
         load_buses=frozenset(int(row[0]) for row in bus_rows if len(row) > 1 and row[1] == 1.0),
     )
 
@@ -700,76 +701,6 @@ def read_case_facts(path: str | os.PathLike[str], *, one_of_two: bool = False) -
     return read_matpower_facts(text, one_of_two=one_of_two)
 
 
-def corrections_document(facts: CaseFacts) -> dict[str, object]:
-    """The JSON-ready shape the Sienna adapter takes.
-
-    ``v_setpoints`` is keyed by the bus number as a string; ``transformers``
-    holds ``[from_bus, to_bus, ckt, tap, shift_rad]`` per two-winding
-    transformer and ``line_charging`` holds ``[from_bus, to_bus, ckt, b_total]``
-    per non-transformer branch, both in file order; ``transformer_charging``
-    holds ``[from_bus, to_bus, ckt, b_total]`` per transformer whose charging
-    is not 0 (a MATPOWER row with a ratio and a ``b``), in file order;
-    ``ratings`` holds ``[from_bus, to_bus, ckt, rate_mva]`` per two-terminal
-    branch, the rows of
-    ``line_charging`` first and those of ``transformers`` after, in the same
-    order and with the same ``[from_bus, to_bus, ckt]``; ``angle_limits`` holds
-    ``[from_bus, to_bus, ckt, min_deg, max_deg]`` per branch with a limit of the angle
-    between its ends, null for the side without one; ``generator_ops``
-    holds the operations data of each generator; ``notes`` is the
-    list of ``facts.notes``.
-    """
-    return {
-        "v_setpoints": {str(bus): vs for bus, vs in facts.v_setpoints.items()},
-        "transformers": [
-            [t.from_bus, t.to_bus, t.ckt, t.tap, t.shift_rad]
-            for t in facts.transformers
-        ],
-        "line_charging": [
-            [line.from_bus, line.to_bus, line.ckt, line.b_total]
-            for line in facts.lines
-        ],
-        "transformer_charging": [
-            [t.from_bus, t.to_bus, t.ckt, t.b_total]
-            for t in facts.transformers
-            if t.b_total != 0.0
-        ],
-        "ratings": [
-            [rating.from_bus, rating.to_bus, rating.ckt, rating.rate_mva]
-            for rating in facts.ratings
-        ],
-        "source_impedances": [
-            [fact.bus, fact.gen_id, fact.r, fact.x]
-            for fact in facts.source_impedances
-        ],
-        "voltage_limits": {
-            str(bus): [limits[0], limits[1]]
-            for bus, limits in facts.voltage_limits.items()
-        },
-        "angle_limits": [
-            [from_bus, to_bus, ckt, low, high]
-            for (from_bus, to_bus, ckt), (low, high) in facts.angle_limits.items()
-        ],
-        "generator_ops": [
-            {
-                "bus": op.bus,
-                "gen_id": op.gen_id,
-                "p_min_mw": op.p_min_mw,
-                "p_max_mw": op.p_max_mw,
-                "ramp_up_mw_per_min": op.ramp_up_mw_per_min,
-                "ramp_down_mw_per_min": op.ramp_down_mw_per_min,
-                "cost_kind": op.cost_kind,
-                "cost_coefficients": list(op.cost_coefficients) if op.cost_coefficients else None,
-                "cost_points": [list(p) for p in op.cost_points] if op.cost_points else None,
-                "startup_usd": op.startup_usd,
-                "shutdown_usd": op.shutdown_usd,
-                "row": op.row,
-            }
-            for op in facts.generator_ops
-        ],
-        "notes": list(facts.notes),
-    }
-
-
 __all__ = [
     "CaseFacts",
     "CaseFactsError",
@@ -777,7 +708,6 @@ __all__ = [
     "RatingFact",
     "SourceImpedanceFact",
     "TransformerFact",
-    "corrections_document",
     "matpower_ramp_mw_per_min",
     "read_case_facts",
     "read_matpower_facts",

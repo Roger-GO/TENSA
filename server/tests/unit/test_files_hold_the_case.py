@@ -248,6 +248,22 @@ def test_a_file_whose_facts_cannot_be_read_is_opened_with_a_notice(
     assert "line 4" in caplog.text
 
 
+def test_the_phase_shift_of_a_branch_with_a_ratio_of_0_is_not_left_out_without_a_word(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "case.m"
+    write_matpower_document(_case(), path)
+    text = path.read_text(encoding="utf-8")
+    start = text.index("mpc.branch = [")
+    row = next(line for line in text[start:].splitlines()[1:] if line.strip())
+    fields = row.strip().rstrip(";").split()
+    fields[8:10] = ["0", "3"]
+    path.write_text(text.replace(row, " ".join(fields) + ";"), encoding="utf-8")
+    with caplog.at_level(logging.WARNING, logger="tensa.notice"):
+        read_case_file(path)
+    assert "branch:1-2-1 have a phase shift" in caplog.text
+
+
 def test_a_matpower_file_has_the_names_of_the_buses(tmp_path: Path) -> None:
     document = _case()
     document.buses[1].name = "Süd's; two"
