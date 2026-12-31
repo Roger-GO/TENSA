@@ -230,7 +230,6 @@ async def test_a_sweep_after_an_eigenvalue_analysis_leaves_its_result_alone(
         client, sid, {"model": "GENROU", "idx": "GENROU_1", "param": "M", "values": [2.0, 30.0]}
     )
     assert swept.status_code == 200, swept.text
-    assert swept.json()["tds_initialized"] is True  # the analysis before did that
 
     matrix_after = await client.get(f"/api/sessions/{sid}/eig/state-matrix.mat")
     assert matrix_after.status_code == 200

@@ -114,6 +114,7 @@ METHODS: dict[str, str] = {
     "forget_stop": "side",
     # Added when the engine became a choice of each run (design/multiengine/hub.md, "A session
     # is TENSA's").
+    "get_ready": "side",
     "hand_over": "side",
     "_running_worker": "base",
     "calculate": "calculate",

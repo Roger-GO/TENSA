@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import re
-import weakref
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -25,13 +25,11 @@ from tensa.core.errors import (
 from tensa.core.klu_pattern import factorise_new_patterns
 from tensa.core.open_case import OpenCase, Stand, of_the_same
 from tensa.core.pflow_options import give_fixed_q
-from tensa.core.tds_controllers import ControllerBank
 from tensa.engines.keys import KeyBook
 
 if TYPE_CHECKING:
     from andes.system import System
 
-    from tensa.core.pflow_options import PflowSettings
     from tensa.engines.language.held import HeldCase
 
 _log = logging.getLogger("tensa.notice")
@@ -65,19 +63,14 @@ class WrapperBase(OpenCase):
         # without regenerating noise. A System built afresh has none, since
         # they go by the devices of the one before.
         self._se_measurements: object | None = None
-        # The controllers of the last time-domain run that had any (see
-        # ``tensa.core.tds_controllers``), kept so a run that carries on where
-        # that one stopped carries its controllers on too. It holds their state
-        # and no reference to the System.
-        self._controller_bank: ControllerBank | None = None
-        # The settings of the last power flow ``run_pflow`` ran, with the System it
-        # ran on (held weakly, so a System that was replaced is not kept alive). An
-        # eigenvalue sweep solves the power flow of each System it builds with them,
-        # so its points are taken at the operating point the session has.
-        self._pflow_settings: tuple[weakref.ref[System], PflowSettings] | None = None
-        # The settings of the last power flow the session asked for on this case, whatever
-        # System it was solved on: what the next one is solved with where an analysis needs it.
-        self._pflow_asked_for: PflowSettings | None = None
+        #: The settings of the power flow they were taken from.
+        self._measured_at: dict[str, Any] = {}
+        #: Whether a routine has been given the System to run on. What it leaves there is for
+        #: reading: the next one starts from a System of its own.
+        self._moved = False
+        #: The settings the System's power flow was solved with, where nothing has run since;
+        #: ``None`` where it does not stand at one.
+        self._stands_at: dict[str, Any] | None = None
         #: Whether the state the buses were left in last is that of the System, and not the
         #: power flow another engine found.
         self._andes_ran_last = True
@@ -96,6 +89,8 @@ class WrapperBase(OpenCase):
     def _ss(self, system: System | None) -> None:
         self._system = system
         self._made_of = self._stand()
+        self._moved = False
+        self._stands_at = None
 
     def _has_system(self) -> bool:
         """Whether there is a System of the case as it stands."""
@@ -133,8 +128,8 @@ class WrapperBase(OpenCase):
         self._made_of = None
         self._setup_failed = False
         self._said = set()
-        self._se_measurements = None
-        self._pflow_asked_for = None
+        self._se_measurements, self._measured_at = None, {}
+        self._stands_at = None
         self._solved_case = None
 
     def _make_system(self) -> None:
@@ -149,7 +144,7 @@ class WrapperBase(OpenCase):
         ss = self._system_of(document, handles, notify=True, notes=notes)
         self._ss = ss
         self._setup_failed = False
-        self._se_measurements = None
+        self._se_measurements, self._measured_at = None, {}
 
     def _system_of(
         self,
@@ -216,7 +211,7 @@ class WrapperBase(OpenCase):
         return self._system_of(held.document, held.handles)
 
     def _rebuild(self) -> None:
-        """Have the next routine start from a System made afresh of the case as it stands."""
+        """Have the next use of the System make it afresh of the case as it stands."""
         self._system = None
         self._made_of = None
         self._setup_failed = False
@@ -240,9 +235,45 @@ class WrapperBase(OpenCase):
 
         return {} if self._held is None else stand_ins(self._held.document, self._held.handles)
 
-    def _solved(self, refusal: type[AndesAppError]) -> System:
+    def _solved(
+        self, refusal: type[AndesAppError], pflow: Mapping[str, Any] | None = None
+    ) -> System:
         """The System with its power flow solved (``PflowMixin`` has it)."""
         raise NotImplementedError
+
+    def _fresh(self) -> System:
+        """A System of the case that nothing has run on, set up, for a routine to run on.
+
+        ANDES keeps on a System what a run leaves: the state, the limits a generator was held
+        at, the blocks of a switched shunt, the settings of a run. A routine that started there
+        would answer for what ran before it and not for the case.
+        """
+        kept: Any = self._se_measurements if self._has_system() else None
+        measured_at = self._measured_at
+        if self._moved:
+            self._rebuild()
+        self._ensure_setup()
+        ss = self._require_loaded()
+        if kept is not None:
+            # The case is the same, and so are the devices they were taken at.
+            kept.system = ss
+            self._se_measurements, self._measured_at = kept, measured_at
+        self._moved = True
+        return ss
+
+    def _spend(self) -> None:
+        """Say that a routine takes the System away from its power flow."""
+        self._stands_at = None
+
+    def _as_the_case_is(self) -> System:
+        """A System of the case that is set up and that nothing has run on, to read the case off.
+        What the last run left stays where it is."""
+        if not (self._has_system() and self._moved):
+            self._ensure_setup()
+            return self._require_loaded()
+        ss = self._build_system(self.held)
+        set_up(ss)
+        return ss
 
     def _ensure_setup(self) -> None:
         """Call ``ss.setup()`` if not yet committed.
@@ -257,23 +288,30 @@ class WrapperBase(OpenCase):
         ss = self._require_loaded()
         if ss.is_setup:
             return
-        # ANDES divides by the impedance of a fault, and a run with none ends in NaN.
-        fault = ss.Fault
-        for place, (rf, xf) in enumerate(zip(fault.rf.v, fault.xf.v, strict=True)):
-            if rf == 0.0 and xf == 0.0:
-                fault.xf.v[place] = BOLTED_FAULT_PU
-        # An entry of the Jacobian that is zero at first and not later would crash the solver.
-        factorise_new_patterns()
         try:
-            ok = ss.setup()
-        except Exception as exc:  # noqa: BLE001
+            set_up(ss)
+        except SetupFailedError:
             self._setup_failed = True
-            raise SetupFailedError(f"setup() raised: {exc}") from exc
-        if not ok:
-            self._setup_failed = True
-            raise SetupFailedError("setup() returned False")
-        give_fixed_q(ss)
+            raise
         self.note_run()
+
+
+def set_up(ss: System) -> None:
+    """``setup()`` of ``ss``, with what ANDES has to be helped with before and after it."""
+    # ANDES divides by the impedance of a fault, and a run with none ends in NaN.
+    fault = ss.Fault
+    for place, (rf, xf) in enumerate(zip(fault.rf.v, fault.xf.v, strict=True)):
+        if rf == 0.0 and xf == 0.0:
+            fault.xf.v[place] = BOLTED_FAULT_PU
+    # An entry of the Jacobian that is zero at first and not later would crash the solver.
+    factorise_new_patterns()
+    try:
+        ok = ss.setup()
+    except Exception as exc:  # noqa: BLE001
+        raise SetupFailedError(f"setup() raised: {exc}") from exc
+    if not ok:
+        raise SetupFailedError("setup() returned False")
+    give_fixed_q(ss)
 
 
 # Filesystem path patterns to strip from ANDES exception messages before

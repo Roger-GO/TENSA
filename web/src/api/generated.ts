@@ -171,7 +171,8 @@ export interface paths {
          * @description The bus admittance matrix ANDES builds from the case's lines,
          *     transformers and shunts, in per unit on the system base, as the nonzero
          *     entries with ``bus_idx`` and ``bus_key`` naming the bus of each row and
-         *     column. It reflects the status of each device at the time of the call.
+         *     column. It is of the case as it stands: a branch that is out of service has no part in it,
+         *     and one that a disturbance opened during a run has.
          *
          *     ANDES builds the matrix only on a System that is set up, so the wrapper
          *     sets it up first when it is not, as the connectivity check does. No power
@@ -610,11 +611,11 @@ export interface paths {
         /**
          * Initialise the time-domain simulation without running it, and report the initialisation diagnostics.
          * @description Runs ANDES's ``TDS.init()`` and stops before the first step: every
-         *     dynamic model is initialised from the power flow (which runs first if it
-         *     has not), and the answer says whether the initialisation test passed and,
+         *     dynamic model is initialised from the power flow (which is solved first, with
+         *     the settings in ``pflow``), and the answer says whether the initialisation test passed and,
          *     when the case did not start from a steady state, which variables were
          *     clamped at a limit and which equations kept a residual. The next run
-         *     carries on from this initialisation, unless something was changed before it. A quick check rather than a run, so no job is recorded.
+         *     initialises for itself. A quick check rather than a run, so no job is recorded.
          */
         post: operations["initTds"];
         delete?: never;
@@ -1448,10 +1449,8 @@ export interface paths {
          * Run eigenvalue analysis (small-signal stability) on the session.
          * @description Synchronously run ``ss.EIG.run()`` and return the result.
          *
-         *     Side-effect note: ANDES mutates ``dae.t`` to 0 and sets
-         *     ``TDS.initialized=True`` as part of EIG's pre-check. The response's
-         *     ``tds_initialized`` field surfaces this so the UI can render an
-         *     info banner ("Running EIG initialised the dynamic state...").
+         *     The analysis starts from the power flow of the case, which is solved for it with the
+         *     settings in ``pflow``, and leaves nothing that a later run would start from.
          */
         post: operations["runEig"];
         delete?: never;
@@ -2654,9 +2653,15 @@ export interface components {
             ran: boolean;
             /**
              * Seconds
-             * @description Wall-clock seconds spent on this outcome.
+             * @description Wall-clock seconds the engine took to read the case and calculate.
              */
             seconds: number;
+            /**
+             * Start Seconds
+             * @description Seconds this run waited before that for the engine to start, which it does once in a session. Zero where it had started.
+             * @default 0
+             */
+            start_seconds: number;
             /** @description The results document, or null on failure. */
             document: components["schemas"]["ResultsDocument"] | null;
             /**
@@ -3969,6 +3974,8 @@ export interface components {
              * @description The engine that is to do it. Left out, it is the first of ``andes``, ``sienna``, ``pandapower`` and ``veragrid`` that can and is installed, so it depends on what the server has; the answer names it. An engine that cannot is refused with 409 (category ``engine_unsupported``), and ``GET /engines`` lists what each can do.
              */
             engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
+            /** @description The settings of the power flow the analysis starts from, as ``POST /sessions/{id}/pflow`` takes them, for one that holds the generators to their reactive limits, say. Left out, it is the power flow without settings: those of a power flow that ran before are not remembered, so that the answer depends on the case and on this request alone. A DC method is refused, and so is any setting for an eigenvalue analysis or a time-domain run of VeraGrid, which solves its power flow by itself. */
+            pflow?: components["schemas"]["PflowOptions"] | null;
             /**
              * Bus Idx
              * @description Bus idx to draw the QV-curve at. Must match an entry in the loaded case's ``Bus.idx``; ANDES requires at least one PQ device at this bus (raises ``ValueError`` otherwise, surfaced as 422 here).
@@ -4137,6 +4144,8 @@ export interface components {
              * @description The engine that is to do it. Left out, it is the first of ``andes``, ``sienna``, ``pandapower`` and ``veragrid`` that can and is installed, so it depends on what the server has; the answer names it. An engine that cannot is refused with 409 (category ``engine_unsupported``), and ``GET /engines`` lists what each can do.
              */
             engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
+            /** @description The settings of the power flow the analysis starts from, as ``POST /sessions/{id}/pflow`` takes them, for one that holds the generators to their reactive limits, say. Left out, it is the power flow without settings: those of a power flow that ran before are not remembered, so that the answer depends on the case and on this request alone. A DC method is refused, and so is any setting for an eigenvalue analysis or a time-domain run of VeraGrid, which solves its power flow by itself. */
+            pflow?: components["schemas"]["PflowOptions"] | null;
             /**
              * Direction
              * @description What lambda increases. ``'load'`` (default) scales every load and every PV generator's output in proportion to its base value (``CPF.run(load_scale=2.0)``). ``'load-only'`` scales the loads and leaves the PV generators where they are, so the slack generator supplies the increase. ``'gen'`` scales the PV generators and leaves the loads. With these three, ``lambda = 1`` is twice the base value. ``'custom'`` moves the devices named in ``load_increase`` and ``generator_increase`` by the amounts given there, and ``lambda`` counts multiples of them. The slack generator is never part of a direction, and only PQ loads and PV generators move: ANDES's routine leaves every other load model as it is.
@@ -4156,7 +4165,7 @@ export interface components {
             generator_increase?: components["schemas"]["CpfGeneratorIncrease"][] | null;
             /**
              * Enforce Q Limits
-             * @description Switch a PV or slack generator to a PQ bus held at ``qmin`` or ``qmax`` when its reactive output reaches one along the path. Left out, the case's own setting stands (off unless the case file turns ``pv2pq`` on). The continuation starts from the power flow as solved, so run that with ``enforce_q_limits`` as well: the request is refused with 409 when the solved power flow leaves a generator past a limit. Without it, the generators the power flow holds at a limit stay held and no other switches. A generator held at a limit stays held for the rest of the path (ANDES's limiter does not let go); ``would_release_step`` of its entry in ``limit_events`` says from where a real exciter would have.
+             * @description Switch a PV or slack generator to a PQ bus held at ``qmin`` or ``qmax`` when its reactive output reaches one along the path. Left out, the case's own setting stands (off unless the case file turns ``pv2pq`` on). The power flow the continuation starts from then keeps the limits too, unless ``pflow`` turns that off: the request is refused with 409 when it leaves a generator past a limit. Without it, the generators the power flow holds at a limit stay held and no other switches. A generator held at a limit stays held for the rest of the path (ANDES's limiter does not let go); ``would_release_step`` of its entry in ``limit_events`` says from where a real exciter would have.
              */
             enforce_q_limits?: boolean | null;
             /**
@@ -5221,6 +5230,8 @@ export interface components {
              * @default false
              */
             leave_out_unsupported: boolean;
+            /** @description The settings of the power flow the analysis starts from, as ``POST /sessions/{id}/pflow`` takes them, for one that holds the generators to their reactive limits, say. Left out, it is the power flow without settings: those of a power flow that ran before are not remembered, so that the answer depends on the case and on this request alone. A DC method is refused, and so is any setting for an eigenvalue analysis or a time-domain run of VeraGrid, which solves its power flow by itself. */
+            pflow?: components["schemas"]["PflowOptions"] | null;
             /**
              * Load Model
              * @description How loads behave in the analysis: ``impedance`` (the default), ``power`` or ``as-case``. ANDES does ``impedance`` and refuses the other two with 422.
@@ -5264,6 +5275,8 @@ export interface components {
              * @description The engine that is to do it. Left out, it is the first of ``andes``, ``sienna``, ``pandapower`` and ``veragrid`` that can and is installed, so it depends on what the server has; the answer names it. An engine that cannot is refused with 409 (category ``engine_unsupported``), and ``GET /engines`` lists what each can do.
              */
             engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
+            /** @description The settings of the power flow the analysis starts from, as ``POST /sessions/{id}/pflow`` takes them, for one that holds the generators to their reactive limits, say. Left out, it is the power flow without settings: those of a power flow that ran before are not remembered, so that the answer depends on the case and on this request alone. A DC method is refused, and so is any setting for an eigenvalue analysis or a time-domain run of VeraGrid, which solves its power flow by itself. */
+            pflow?: components["schemas"]["PflowOptions"] | null;
             /**
              * Model
              * @description ANDES model name, e.g. 'GENROU'.
@@ -5322,7 +5335,7 @@ export interface components {
             mode_count: number;
             /**
              * Tds Initialized
-             * @description Whether the session's dynamic state is initialised, which the sweep does not change: ``false`` unless an eigenvalue analysis or a time-domain run of the session initialised it, so a power flow can still run after a sweep that followed one.
+             * @description ``false``: each point is computed on a system of its own and nothing of the session's is initialised by it.
              */
             tds_initialized: boolean;
             /**
@@ -7918,6 +7931,55 @@ export interface components {
             q_mvar?: number | null;
         };
         /**
+         * PflowOptions
+         * @description The settings of one power flow. Every field is optional:
+         *     one that is left out keeps the case's own setting (the engine's default unless
+         *     the case file says otherwise). The settings apply to
+         *     this run only; the next request starts from the case's settings again.
+         */
+        PflowOptions: {
+            /**
+             * Tolerance
+             * @description Convergence tolerance: the solver stops once the largest residual (mismatch), in pu, is below it. From 1e-12 to 0.01. ANDES's default is 1e-6.
+             */
+            tolerance?: number | null;
+            /**
+             * Max Iterations
+             * @description Iteration limit. ANDES gives up once the count passes it. From 1 to 1000. ANDES's default is 25.
+             */
+            max_iterations?: number | null;
+            /**
+             * Flat Start
+             * @description Start from 1 pu at angle 0 on every bus instead of the voltages and angles in the case. A bus with a generator holding its voltage still starts at that setpoint. Helps when the case's own starting point is far from the solution. Left out, the case's own setting stands; ``false`` turns off a flat start the case file asks for.
+             */
+            flat_start?: boolean | null;
+            /**
+             * Enforce Q Limits
+             * @description Hold a PV or slack generator at ``qmin`` or ``qmax`` when its reactive power goes past one (PV to PQ switching). Without it the limits are reported and not enforced. Left out, the case's own setting stands; ``false`` turns off enforcement the case file asks for.
+             */
+            enforce_q_limits?: boolean | null;
+            /**
+             * Method
+             * @description The solver of the engine that runs. ANDES takes ``"NR"`` Newton-Raphson (the default), ``"dishonest"`` the same but reusing the Jacobian after the first ``n_factorize`` iterations, ``"NK"`` Newton-Krylov from SciPy; one of those three, case-sensitively. ``NK`` stops by SciPy's own rule, so ``tolerance``, ``max_iterations`` and ``linesearch`` do not apply to it, and its result reports ``iterations`` as 0. Sienna takes ``"ac"`` or ``"newton"`` (the default), ``"trust_region"``, ``"levenberg_marquardt"``, ``"robust_homotopy"``, ``"gradient_descent"``, ``"dc"`` or ``"ptdf-dc"``; a DC method takes neither ``tolerance`` nor ``max_iterations``. pandapower and VeraGrid take ``"newton"`` and the methods ``GET /engines`` lists under their ``routine_options``. ``"NR"`` and ``"newton"`` are one method in every engine. Left out, the case's own setting stands.
+             */
+            method?: string | null;
+            /**
+             * N Factorize
+             * @description The first N iterations of the dishonest method that refactorize the Jacobian; ignored by ``NR`` and ``NK``; ANDES's default is 4. Left out, the case's own setting stands.
+             */
+            n_factorize?: number | null;
+            /**
+             * Linesearch
+             * @description The nonmonotone backtracking line search on the Newton step, which shortens a step whose residual would grow and can pull a run that overshoots back to convergence; read only by the NR and dishonest solvers, so without effect under ``NK``; ANDES's default is on. Left out, the case's own setting stands.
+             */
+            linesearch?: boolean | null;
+            /**
+             * Distributed Slack
+             * @description Let every generator in service cover a part of the losses, not the one at the reference bus alone. pandapower and VeraGrid take it; ANDES and Sienna refuse ``true`` with 422.
+             */
+            distributed_slack?: boolean | null;
+        };
+        /**
          * PflowResult
          * @description Power-flow run result. Bus voltages and angles are keyed by ANDES idx.
          */
@@ -8003,10 +8065,7 @@ export interface components {
         };
         /**
          * PflowRunRequest
-         * @description Request body for ``POST /sessions/{id}/pflow``. Every field is optional:
-         *     one that is left out keeps the case's own setting (ANDES's default unless
-         *     the case file's ``_config`` section says otherwise). The settings apply to
-         *     this run only; the next request starts from the case's settings again.
+         * @description Request body for ``POST /sessions/{id}/pflow``: the settings, and the engine.
          */
         PflowRunRequest: {
             /**
@@ -8668,6 +8727,8 @@ export interface components {
              * @description The engine that is to do it. Left out, it is the first of ``andes``, ``sienna``, ``pandapower`` and ``veragrid`` that can and is installed, so it depends on what the server has; the answer names it. An engine that cannot is refused with 409 (category ``engine_unsupported``), and ``GET /engines`` lists what each can do.
              */
             engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
+            /** @description The settings of the power flow the analysis starts from, as ``POST /sessions/{id}/pflow`` takes them, for one that holds the generators to their reactive limits, say. Left out, it is the power flow without settings: those of a power flow that ran before are not remembered, so that the answer depends on the case and on this request alone. A DC method is refused, and so is any setting for an eigenvalue analysis or a time-domain run of VeraGrid, which solves its power flow by itself. */
+            pflow?: components["schemas"]["PflowOptions"] | null;
             /**
              * Noise Seed
              * @description Optional non-negative integer seed for the Gaussian-noise draw inside ``Measurements.generate_from_pflow``. ``None`` (default) uses an unseeded ``np.random.default_rng``; pinning the seed lets the UI re-generate the same measurement set across page refreshes. ``ge=0`` because numpy's ``default_rng`` rejects negative seeds — a clean 422 here beats a misleading non-convergent error downstream.
@@ -10258,6 +10319,8 @@ export interface components {
              * @default false
              */
             leave_out_unsupported: boolean;
+            /** @description The settings of the power flow the analysis starts from, as ``POST /sessions/{id}/pflow`` takes them, for one that holds the generators to their reactive limits, say. Left out, it is the power flow without settings: those of a power flow that ran before are not remembered, so that the answer depends on the case and on this request alone. A DC method is refused, and so is any setting for an eigenvalue analysis or a time-domain run of VeraGrid, which solves its power flow by itself. */
+            pflow?: components["schemas"]["PflowOptions"] | null;
             /**
              * Test Init
              * @description Whether ANDES checks the initialisation residuals against ``TDS.config.tol``, gives its verdict in ``test_ok`` and logs the clamped limits and mismatched equations to the session messages when the check fails. ``false`` initialises without the check: ``test_ok`` is then ``null``, and ``clamped`` and ``residuals`` still list what the System shows. Applies to this call only; the case's own setting is put back.
@@ -10298,7 +10361,7 @@ export interface components {
             engine: string;
             /**
              * Initialized
-             * @description ``true`` means the System is ready for a time-domain run and a later ``POST /tds`` (or a streamed run) continues from this initialisation, with the integrator it names (QNDF included): its record starts at the first step rather than at 0 s, and it is reported as not converged when ``test_ok`` is ``false``. With a fixed step it solves the steps a run from scratch does; the two variable-step integrators choose other steps before the first event, and the same steps after it.
+             * @description ``true`` when the models were initialised. A later ``POST /tds`` (or a streamed run) initialises for itself, with the settings it is given, and is reported as not converged when its test fails.
              */
             initialized: boolean;
             /**
@@ -10366,6 +10429,8 @@ export interface components {
              * @default false
              */
             leave_out_unsupported: boolean;
+            /** @description The settings of the power flow the analysis starts from, as ``POST /sessions/{id}/pflow`` takes them, for one that holds the generators to their reactive limits, say. Left out, it is the power flow without settings: those of a power flow that ran before are not remembered, so that the answer depends on the case and on this request alone. A DC method is refused, and so is any setting for an eigenvalue analysis or a time-domain run of VeraGrid, which solves its power flow by itself. */
+            pflow?: components["schemas"]["PflowOptions"] | null;
             /**
              * Tf
              * @description Final simulation time, in seconds. Must be > 0.
@@ -10407,7 +10472,7 @@ export interface components {
             integrator: "trapezoidal" | "trap_adapt" | "backeuler" | "qndf";
             /**
              * Controllers
-             * @description Controllers that act while the run goes: each reads the frequency once a sample ``period`` and sets the power of a battery or another distributed generation device, on top of the device's own set-point. Two kinds, picked by ``type``: ``droop`` (power in proportion to the frequency deviation beyond a dead band) and ``ffr`` (a fixed power, once, for a set time when the frequency leaves a threshold or moves too fast). Powers are in MW, positive discharging, and frequencies in Hz. ``GET /sessions/{id}/tds/controllers`` lists the devices that can be named. A controller that names a device the case does not have is refused with 422 before anything runs. What each did comes back in the result's ``controllers``; when the run ends the devices' inputs are as they were. A later run that names the same controllers and goes on from where this one stopped (a larger ``tf``) keeps their state, so an ``ffr`` that has fired does not fire again. After a reload or a restored snapshot they start afresh, and it can. The streaming ``start_tds`` frame takes the same field. Sweeps do not take controllers.
+             * @description Controllers that act while the run goes: each reads the frequency once a sample ``period`` and sets the power of a battery or another distributed generation device, on top of the device's own set-point. Two kinds, picked by ``type``: ``droop`` (power in proportion to the frequency deviation beyond a dead band) and ``ffr`` (a fixed power, once, for a set time when the frequency leaves a threshold or moves too fast). Powers are in MW, positive discharging, and frequencies in Hz. ``GET /sessions/{id}/tds/controllers`` lists the devices that can be named. A controller that names a device the case does not have is refused with 422 before anything runs. What each did comes back in the result's ``controllers``; when the run ends the devices' inputs are as they were. They start afresh in every run. The streaming ``start_tds`` frame takes the same field. Sweeps do not take controllers.
              */
             controllers?: (components["schemas"]["DroopController"] | components["schemas"]["FfrController"])[] | null;
             /** @description Sienna-native dynamic components for this run (spec section 6.2): ``dynamic_branches`` marks branches to simulate dynamically (PSID's DynamicBranch) and ``inverters`` attaches a PSID inverter model from a published parameter set to a generator that has no dynamic record. A run in another engine refuses the field with 422, and the streaming ``start_tds`` frame has none. ``GET /engines`` lists the parameter sets under the Sienna engine's tds routine options. */
@@ -14905,7 +14970,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description No case loaded, or the power flow of the case, which is solved first, does not converge. Also when ``enforce_q_limits`` is on and the solved power flow leaves a generator past a reactive limit: run /pflow with ``enforce_q_limits`` first. */
+            /** @description No case loaded, or the power flow of the case, which is solved first, does not converge. Also when ``enforce_q_limits`` is on and ``pflow`` turns it off for the power flow the curve starts from, which leaves a generator past a reactive limit. */
             409: {
                 headers: {
                     [name: string]: unknown;

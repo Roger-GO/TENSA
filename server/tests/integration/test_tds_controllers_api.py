@@ -149,6 +149,7 @@ async def test_the_catalogue_of_a_case_without_such_devices_is_empty(
     listed = await client.get(f"/api/sessions/{empty}/tds/controllers")
     assert listed.status_code == 200, listed.text
     assert listed.json() == {
+        "engine": "andes",
         "types": ["droop", "ffr"],
         "coi_available": False,
         "freq_hz": None,

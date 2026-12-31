@@ -12,12 +12,18 @@ export function endOf(outcome: AnalysisOutcome): 'done' | 'stopped' | 'failed' {
   return status === 'aborted' ? 'stopped' : status === 'failed' ? 'failed' : 'done';
 }
 
-/** `ANDES: done in 2.9 s` */
+/** Where the run waited for its engine to start, which it does once: ` (started in 40 s)`. */
+function startText(outcome: AnalysisOutcome): string {
+  const seconds = Math.round(outcome.start_seconds);
+  return outcome.ran && seconds >= 1 ? ` (started in ${seconds} s, once)` : '';
+}
+
+/** `Sienna: done in 2.9 s (started in 40 s, once)` */
 export function endText(outcome: AnalysisOutcome): string {
   const end = endOf(outcome);
   const time = `${outcome.seconds.toFixed(1)} s`;
   const partway = outcome.ran ? ` after ${time}, with what it had` : '';
-  return `${engineLabel(outcome.engine)}: ${end === 'done' ? `done in ${time}` : `${end}${partway}`}`;
+  return `${engineLabel(outcome.engine)}: ${end === 'done' ? `done in ${time}` : `${end}${partway}`}${startText(outcome)}`;
 }
 
 /** Why a run that has an answer ended before it was through: the first of its notes. */

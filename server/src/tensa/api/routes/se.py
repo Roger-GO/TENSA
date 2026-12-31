@@ -29,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from tensa.api.calculation import calculate_as_job
 from tensa.api.schemas import ProblemDetails
 from tensa.api.schemas.engine_choice import RanInAnEngine, RunsInAnEngine
+from tensa.api.schemas.pflow import StartsFromAPowerFlow
 
 router = APIRouter()
 
@@ -36,7 +37,7 @@ router = APIRouter()
 # ---- request / response schemas -------------------------------------------
 
 
-class SeGenerateMeasurementsRequest(RunsInAnEngine):
+class SeGenerateMeasurementsRequest(StartsFromAPowerFlow, RunsInAnEngine):
     """Request body for ``POST /sessions/{id}/se/measurements/generate``.
 
     Only optional knob is the noise seed — pinning the seed makes runs
@@ -397,7 +398,7 @@ async def generate_se_measurements(
     object so a subsequent ``/se`` call doesn't have to regenerate
     noise (lets the user re-run SE against a stable measurement set).
     """
-    args: dict[str, object] = {}
+    args: dict[str, object] = {**body.start()}
     if body.noise_seed is not None:
         args["noise_seed"] = body.noise_seed
     ran, job_id = await calculate_as_job(

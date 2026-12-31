@@ -37,9 +37,9 @@ To add a case, use **Add files** in the UI, drop files on the window, copy them 
 
 A case can be changed at any time. Elements can be added, edited and deleted, an edit can be undone, and disturbances and PMUs can be added, before a run and after one. The next run is of the case as it then stands, with every edit and disturbance made up to there. The results of earlier runs are kept in the Results bar and the run history, and they are of the case as it was.
 
-TENSA holds the case itself, so it makes an engine's model of it again when something has changed. An eigenvalue analysis, a continuation power flow and a state estimation start from a solved power flow, and solve it first when a change has left it unsolved.
+TENSA holds the case itself, so it makes an engine's model of it again when something has changed. An answer depends on the case and on what the request asks, never on what ran before it. An eigenvalue analysis, a continuation power flow, a state estimation and a time-domain run each start from the power flow of the case with the settings in `pflow` of their own request, and what a power flow settles, such as the blocks of a switched shunt, stays in its result: the other engines get the position the case gives.
 
-`POST /api/sessions/{id}/reload` goes back to the case as its file has it and drops the edits and the disturbances. With `?keep_edits=true` the edits stay. A second time-domain run in ANDES carries on from where the first one stopped, so a script that wants to begin at 0 s again sends this first; the page does it by itself.
+`POST /api/sessions/{id}/reload` goes back to the case as its file has it and drops the edits and the disturbances. With `?keep_edits=true` the edits stay. It is not needed before another run, which starts at 0 s.
 
 ## Disturbances
 

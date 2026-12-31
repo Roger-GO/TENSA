@@ -49,7 +49,8 @@ async def get_bus_admittance_matrix(
     """The bus admittance matrix ANDES builds from the case's lines,
     transformers and shunts, in per unit on the system base, as the nonzero
     entries with ``bus_idx`` and ``bus_key`` naming the bus of each row and
-    column. It reflects the status of each device at the time of the call.
+    column. It is of the case as it stands: a branch that is out of service has no part in it,
+    and one that a disturbance opened during a run has.
 
     ANDES builds the matrix only on a System that is set up, so the wrapper
     sets it up first when it is not, as the connectivity check does. No power

@@ -288,7 +288,6 @@ def test_the_session_is_left_as_it_was() -> None:
     _series(state, [1.0, 0.5], network_model="ac")
     for table in ("bus", "load", "gen", "sgen", "ext_grid", "line", "trafo", "poly_cost", "res_bus"):
         assert state.built.net[table].equals(before[table])
-    assert state.last_run is None
 
 
 def _edited(field: str, value: Any, unit: int = 3) -> dict[str, Any]:

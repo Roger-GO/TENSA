@@ -12,6 +12,7 @@ function outcome(engine: string, status?: number): AnalysisOutcome {
     engine,
     ran: status === undefined,
     seconds: 1,
+    start_seconds: 0,
     document: null,
     problem:
       status === undefined ? null : { status, category: 'Any', detail: 'Why.', recovery: null },

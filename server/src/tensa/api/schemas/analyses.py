@@ -383,7 +383,14 @@ class AnalysisOutcome(BaseModel):
 
     engine: str = Field(description="The engine's registry name.")
     ran: bool = Field(description="Whether the engine produced a results document.")
-    seconds: float = Field(description="Wall-clock seconds spent on this outcome.")
+    seconds: float = Field(
+        description="Wall-clock seconds the engine took to read the case and calculate."
+    )
+    start_seconds: float = Field(
+        default=0.0,
+        description="Seconds this run waited before that for the engine to start, which it does "
+        "once in a session. Zero where it had started.",
+    )
     document: ResultsDocument | None = Field(description="The results document, or null on failure.")
     result: dict[str, Any] | None = Field(
         default=None,

@@ -386,83 +386,24 @@ def test_the_input_is_put_back_when_the_run_raises(bus_voltage: float) -> None:
     assert float(wrapper._require_loaded().ESD1.Pext0.v[0]) == 0.0  # noqa: SLF001
 
 
-# ---- a run that carries on -----------------------------------------------------
+# ---- a second run --------------------------------------------------------------
 
 
-def test_a_run_that_carries_on_keeps_its_controllers_state(bus_voltage: float, ffr: Run) -> None:
-    """Stopped at 2.5 s, half way through the FFR's hold, and carried on to 6 s
-    with the same controllers: the FFR finishes its hold and does not fire a
-    second time, although the frequency is still under its threshold."""
+@pytest.mark.parametrize("between", [None, [], [{**FFR, "hold": 1.0}]])
+def test_a_second_run_starts_its_controllers_afresh(
+    bus_voltage: float, between: list[dict[str, Any]] | None
+) -> None:
+    """It starts from the case, so an FFR that fired in the first one fires at the same time."""
     wrapper = _build(bus_voltage)
     first = _run(wrapper, [FFR], tf=2.5)
     assert first.controllers[0]["first_action_t"] == pytest.approx(1.5, abs=1e-3)
-    assert first.controllers[0]["released_t"] is None
-    assert _input(first) == 0.0  # taken back between the two runs
-
-    second = _run(wrapper, [FFR], tf=TF)
-    (controller,) = second.controllers
-    assert controller["first_action_t"] == first.controllers[0]["first_action_t"]
-    assert controller["released_t"] == pytest.approx(ffr.controllers[0]["released_t"], abs=1e-3)
-    commands = controller["trace"]["command"]
-    assert commands[0] == 30.0  # still holding at the first sample of the second run
-    assert commands[-1] == 0.0
-    assert commands.count(30.0) == 10  # the second half of a 2 s hold at 0.1 s
-    assert second.coi.min() < F0 - 0.1  # it would have triggered again
-    # The samples reported are the second run's, one a period from where it began.
-    instants = np.array(controller["trace"]["t"])
-    assert instants[0] == pytest.approx(2.5, abs=1e-3)
-    assert np.diff(instants) == pytest.approx(0.1, abs=1e-6)
-    assert controller["samples"] == len(instants)
-
-
-def test_other_controllers_on_the_same_system_start_afresh(bus_voltage: float) -> None:
-    wrapper = _build(bus_voltage)
-    first = _run(wrapper, [FFR], tf=2.5)
-    assert first.controllers[0]["first_action_t"] == pytest.approx(1.5, abs=1e-3)
-    # Not the controllers the first part had: this FFR has not fired yet. The
-    # first one's power went with its run, so the frequency sinks to the
-    # threshold again and this one triggers there, for its own hold.
-    second = _run(wrapper, [{**FFR, "hold": 1.0}], tf=5.0)
-    (controller,) = second.controllers
-    assert controller["first_action_t"] >= 2.5
-    assert controller["released_t"] - controller["first_action_t"] == pytest.approx(1.0, abs=1e-6)
-    trace = controller["trace"]
-    assert trace["t"][0] == pytest.approx(2.5, abs=1e-3)
-    assert trace["frequency"][trace["t"].index(controller["first_action_t"])] <= F0 - 0.1
-
-
-def test_a_run_without_controllers_ends_them(bus_voltage: float) -> None:
-    wrapper = _build(bus_voltage)
-    _run(wrapper, [FFR], tf=2.0)
-    plain = _run(wrapper, [], tf=3.0)
-    assert np.abs(plain.pext[2:]).max() == 0.0
-    # Naming them again after a run without them starts them afresh: the FFR
-    # that fired at 1.5 s fires again, at the first sample of this run.
-    again = _run(wrapper, [FFR], tf=4.0)
-    assert again.coi[0] < F0 - 0.1
-    assert again.controllers[0]["first_action_t"] == pytest.approx(3.0, abs=1e-3)
-
-
-def test_a_run_without_controllers_that_takes_no_step_ends_them_too(bus_voltage: float) -> None:
-    """A run to the ``tf`` the last one reached takes no step, so the System is
-    still where the controllers stopped and nothing about it says a run came
-    between. The controllers are ended all the same: named again, the FFR that
-    was half a second into its hold is one that has not fired."""
-    wrapper = _build(bus_voltage)
-    first = _run(wrapper, [FFR], tf=2.0)
-    assert first.controllers[0]["first_action_t"] == pytest.approx(1.5, abs=1e-3)
-    assert first.controllers[0]["released_t"] is None
-
-    idle = wrapper.run_tds(tf=2.0, tds_config_overrides={"criteria": 0})
-    assert idle.callpert_count == 0
-    assert idle.final_t == first.result.final_t
-
-    again = _run(wrapper, [FFR], tf=4.0)
-    (controller,) = again.controllers
-    # Carried on, it would still be holding its 30 MW at the first sample of
-    # this run, and report the 1.5 s it first acted at.
-    assert controller["trace"]["command"][0] == 0.0
-    assert controller["first_action_t"] >= 2.0
+    assert _input(first) == 0.0
+    if between is not None:
+        other = _run(wrapper, between, tf=2.0)
+        assert between or np.abs(other.pext).max() == 0.0
+    again = _run(wrapper, [FFR], tf=2.5)
+    assert again.controllers == first.controllers
+    assert np.array_equal(again.coi, first.coi)
 
 
 # ---- what is refused -----------------------------------------------------------

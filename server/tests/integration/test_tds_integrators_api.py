@@ -175,25 +175,21 @@ def test_backward_euler_runs_at_h_and_is_another_method(client: TestClient, sid:
     assert np.max(np.abs(a - b)) > 1e-5
 
 
-def test_qndf_after_an_adaptive_trapezoidal_run_asks_for_a_reload(
-    client: TestClient, sid: str
-) -> None:
-    first = client.post(
-        f"/api/sessions/{sid}/tds", json={"tf": 0.3, "integrator": "trap_adapt"}
-    )
-    assert first.status_code == 200, first.text
-    refused = client.post(f"/api/sessions/{sid}/tds", json={"tf": 0.6, "integrator": "qndf"})
-    assert refused.status_code == 422, refused.text
-    detail = refused.json()["detail"]
-    assert "QNDF cannot replace the trap_adapt integrator" in detail
-    assert detail.lower().count("reload") == 1
-    # The other two carry on from there.
-    for integrator in ("backeuler", "trapezoidal"):
-        carried = client.post(
-            f"/api/sessions/{sid}/tds", json={"tf": 0.6, "h": 0.01, "integrator": integrator}
-        )
-        assert carried.status_code == 200, carried.text
-        assert carried.json()["integrator"] == integrator
+def test_a_run_of_any_integrator_follows_one_of_any_other(client: TestClient, sid: str) -> None:
+    alone = {}
+    for before in ("trap_adapt", "qndf", "backeuler"):
+        for integrator in ("qndf", "backeuler", "trapezoidal"):
+            run = client.post(
+                f"/api/sessions/{sid}/tds",
+                json={"tf": 0.6, "integrator": integrator, "dae_vars": ["omega GENROU 1"]},
+            )
+            assert run.status_code == 200, run.text
+            told = run.json()
+            assert told["integrator"] == integrator
+            first = alone.setdefault(integrator, told["traces"])
+            assert told["traces"] == first
+        ran = client.post(f"/api/sessions/{sid}/tds", json={"tf": 0.3, "integrator": before})
+        assert ran.status_code == 200, ran.text
 
 
 @pytest.mark.parametrize("bad", ["rk4", "trapezoid", "TRAP_ADAPT", None])

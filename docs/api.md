@@ -22,7 +22,7 @@ A script usually goes through these steps.
 3. Change it, now or after any run: `POST /api/sessions/{id}/disturbances` adds faults, toggles and alters, `POST /api/sessions/{id}/elements` adds an element (`GET /api/topology/schema` lists every model a case can hold and the parameters of each), `PUT` and `DELETE` on `/api/sessions/{id}/elements/{model}/{idx}` edit and delete one, and `POST /api/sessions/{id}/undo-last-edit` takes the last edit back.
 4. `POST /api/sessions/{id}/pflow` solves the power flow and `POST /api/sessions/{id}/tds` runs a time-domain simulation. Each is of the case as it stands, with the disturbances added so far.
 5. `GET /api/sessions/{id}/operating-point` reads the result: bus voltages and angles, line flows, generator outputs and load consumption. After a time-domain run it is the final state of the run.
-6. `POST /api/sessions/{id}/reload` goes back to the case as its file has it, without the edits and the disturbances. With `?keep_edits=true` the edits stay. A change needs no reload; a time-domain run in ANDES that is to begin at 0 s again does, since a second one carries on from the first.
+6. `POST /api/sessions/{id}/reload` goes back to the case as its file has it, without the edits and the disturbances. With `?keep_edits=true` the edits stay. Neither a change nor another run needs one: every run starts from the case at 0 s.
 7. `DELETE /api/sessions/{id}` closes the session.
 
 A disturbance has a `kind` that picks its fields:
@@ -37,7 +37,7 @@ The first is a three-phase fault at bus 7 from 1.0 s to 1.1 s. The second trips 
 
 ### Power flow
 
-The body of `POST .../pflow` is optional, and each setting in it applies to that run only: `tolerance`, `max_iterations`, `flat_start` and `enforce_q_limits`. A setting left out keeps the case's own. The result has `converged`, `iterations`, the voltages and angles, the flow at both ends of every line with its loss and loading, each generator's reactive limits, a `summary` of generation, load, shunts, losses and the slack output, and the `settings` the run used. A power flow that does not converge answers 200 with `converged: false`: retry with a higher `max_iterations`, `flat_start` set to true, or a looser `tolerance`.
+The body of `POST .../pflow` is optional, and each setting in it applies to that run only: `tolerance`, `max_iterations`, `flat_start` and `enforce_q_limits`. A setting left out keeps the case's own. An analysis that starts from a power flow solves it for itself and remembers none of these settings, so it takes them as `pflow` in its own body: `{"pflow": {"enforce_q_limits": true}}`. The result has `converged`, `iterations`, the voltages and angles, the flow at both ends of every line with its loss and loading, each generator's reactive limits, a `summary` of generation, load, shunts, losses and the slack output, and the `settings` the run used. A power flow that does not converge answers 200 with `converged: false`: retry with a higher `max_iterations`, `flat_start` set to true, or a looser `tolerance`.
 
 ### Time-domain simulation
 

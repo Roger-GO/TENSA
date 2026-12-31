@@ -6,8 +6,7 @@ holds at that call is the solution of the step before, which ANDES stored (in
 ``dae.ts``) under the time that step ended at; the state at ``tf`` is solved
 after the last call and no call sees it. A step ANDES has to retry with a
 smaller size calls the hook again with the same state, and the first call of a
-run holds what the run starts from, a step of no run: the initial values, or
-the last step of the run it carries on.
+run holds what the run starts from, a step of no run: the initial values.
 
 Three things follow, and all live here.
 

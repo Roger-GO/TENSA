@@ -64,14 +64,8 @@ sample of a run from zero is the exception: it reads the initial values, which
 are a step of no run, while the row at zero is the first step ANDES solves.
 
 **What a run leaves behind.** Nothing: when the run ends, however it ends, each
-device's input is put back to what it held. A later run on the same System that
-names the same controllers and starts where this one stopped (a larger ``tf``)
-carries them on: an FFR that has fired stays fired, a ramp goes on from the
-command it had reached. Any other run starts its controllers afresh. So does a
-run on a System a reload or a restored snapshot put in this one's place: what a
-controller has done is kept beside the System and not in it, so a snapshot does
-not hold it, and an FFR that fired before the snapshot was taken can fire again
-in a run that goes on from it.
+device's input is put back to what it held, and the next run starts its
+controllers afresh, as it starts everything at 0 s.
 
 An ``Alter`` event on the same device's ``Pext0`` would be overwritten at the
 next sample, so a run with both is refused; an ``Alter`` on ``pref0`` steps the
@@ -85,7 +79,6 @@ from __future__ import annotations
 
 import logging
 import math
-import weakref
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, cast
@@ -773,12 +766,8 @@ class ControllerBank:
 
     Built from a request's controllers before the run starts, which is when a
     controller that cannot be bound is refused. ``Wrapper.run_tds`` then calls
-    :meth:`begin_run`, :meth:`step` from the per-step hook, and :meth:`end_run`
-    whatever the outcome. Between runs the bank keeps the controllers' state
-    and no reference to the System, so a run that carries on where the last one
-    stopped can be given the same bank (:meth:`continues`, :meth:`rebind`).
-    The state is the bank's alone: a System loaded or restored in that one's
-    place is another System, and its runs get a new bank.
+    :meth:`rebind` with the System it is on, :meth:`begin_run`, :meth:`step`
+    from the per-step hook, and :meth:`end_run` whatever the outcome.
     """
 
     def __init__(self, system: System, specs: Sequence[ControllerSpec]) -> None:
@@ -786,34 +775,16 @@ class ControllerBank:
         self._devices: list[_Device] | None = _bind(system, self.specs)
         # Each controller's device as the case holds its idx, for the results.
         self._idx: list[int | str] = [device.idx for device in self._devices]
-        self._system: Any = weakref.ref(system)
         self._loops = [_Loop(spec) for spec in self.specs]
         self._mva = _base_mva(system)
         self._nominal = _nominal_frequency(system)
-        self._stopped_at: float | None = None
         self._room = max(1, MAX_SAMPLE_VALUES // (_VALUES_PER_SAMPLE * max(1, len(self.specs))))
 
-    # ----- between runs -----
-
-    def continues(self, system: System, specs: Sequence[ControllerSpec]) -> bool:
-        """Whether a run of ``specs`` on ``system`` carries on from this bank's
-        last run: the same System, stopped where that run left it, with the
-        same controllers."""
-        if self._system() is not system or self._stopped_at is None:
-            return False
-        if list(specs) != self.specs:
-            return False
-        try:
-            now = float(system.dae.t)
-        except (AttributeError, TypeError, ValueError):
-            return False
-        return abs(now - self._stopped_at) <= _EPS
+    # ----- one run -----
 
     def rebind(self, system: System) -> None:
-        """Find the devices again for a run that :meth:`continues`."""
+        """Find the devices on the System the run is on."""
         self._devices = _bind(system, self.specs)
-
-    # ----- one run -----
 
     def begin_run(self) -> None:
         """Start counting a run's samples. Nothing is written until the first step."""
@@ -864,17 +835,13 @@ class ControllerBank:
         for device in {id(device): device for device in devices}.values():
             device.write((device.base or 0.0) + totals[id(device)] / self._mva)
 
-    def end_run(self, system: System) -> None:
+    def end_run(self) -> None:
         """Put every device's input back to what it held, and let go of the System."""
         devices, self._devices = self._devices, None
         for device in {id(device): device for device in devices or []}.values():
             if device.base is not None:
                 device.write(device.base)
                 device.base = None
-        try:
-            self._stopped_at = float(system.dae.t)
-        except (AttributeError, TypeError, ValueError):
-            self._stopped_at = None
 
     # ----- what the run did -----
 
@@ -882,9 +849,7 @@ class ControllerBank:
         """One entry per controller, in the order asked: what it commanded and,
         with ``traces``, its samples.
 
-        The times an FFR triggered and let go, and the peak, count from when
-        the controller started, so a run that carries an earlier one on still
-        reports them. ``samples`` and the trace are this run's.
+        The times an FFR triggered and let go are those of the run.
         """
         out: list[dict[str, Any]] = []
         for loop, idx in zip(self._loops, self._idx, strict=True):

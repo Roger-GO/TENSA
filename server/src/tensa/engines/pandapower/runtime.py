@@ -61,7 +61,6 @@ def _handle_load_exchange(state: PandapowerState, args: dict[str, Any]) -> Any:
     state.document = document
     state.built = built
     state.notes = notes
-    state.last_run = None
     return {"notes": notes}
 
 
@@ -126,7 +125,6 @@ def _handle_run_pflow(state: PandapowerState, args: dict[str, Any]) -> Any:
             for row in built.generators:
                 if row.table != "ext_grid":
                     built.net[row.table].at[row.index, "p_mw"] = before[row.key]
-    state.last_run = payload
     return payload
 
 
@@ -200,7 +198,6 @@ def _handle_run_dcpf(state: PandapowerState, args: dict[str, Any]) -> Any:
     pp.rundcpp(built.net, trafo_model="pi", numba=False)
     follow_the_case(built, built.net)
     payload = _serialize_dataclass(pflow_result(built, dc=True))
-    state.last_run = payload
     return payload
 
 
@@ -227,7 +224,6 @@ def _handle_run_opf(state: PandapowerState, args: dict[str, Any]) -> Any:
             "branches": [],
         }
     payload["notes"] = problem.notes
-    state.last_run = payload
     return payload
 
 
@@ -299,7 +295,6 @@ def _handle_run_short_circuit(state: PandapowerState, args: dict[str, Any]) -> A
             *([] if len(live) == len(numbers) else [UNFED]),
         ],
     }
-    state.last_run = payload
     return payload
 
 

@@ -18,8 +18,7 @@ from tensa.core.sound_steps import keep_voltages_sound
 from tensa.core.tds_controllers import ControllerBank, ControllerSpec, controller_catalogue
 from tensa.core.tds_steps import land_on_time
 from tensa.core.wrapper.base import WrapperBase
-from tensa.core.wrapper.load_model import aim_load_steps
-from tensa.core.wrapper.pflow import solve_pflow
+from tensa.core.wrapper.load_model import aim_load_steps, check_load_model, set_load_model
 from tensa.core.wrapper.results import (
     TdsBatchResult,
     TdsInitClamp,
@@ -60,6 +59,9 @@ class TdsMixin(WrapperBase):
     """Time-domain simulation: the request checks, the controllers a run takes,
     and the run itself."""
 
+    #: The System :meth:`start_tds` made for the run that comes next.
+    _started: System | None = None
+
     def check_tds_request(
         self,
         integrator: IntegratorName = "trapezoidal",
@@ -67,13 +69,10 @@ class TdsMixin(WrapperBase):
     ) -> None:
         """Raise if :meth:`run_tds` would refuse this request.
 
-        Covers the refusals that follow from the request and the System's
-        state: an integrator that is not one of :data:`TDS_INTEGRATORS`
-        (``TdsRequestError``), QNDF on a System that has already stepped with
-        another integrator (``SetupFailedError``, whose recovery is a reload),
-        and an override key that is neither a canonical alias nor a real
-        ``ss.TDS.config`` field, or an override value that breaks its rule
-        (:func:`validate_tds_overrides`), both ``TdsRequestError``. ``run_tds``
+        Covers the refusals that follow from the request: an integrator that is
+        not one of :data:`TDS_INTEGRATORS`, an override key that is neither a
+        canonical alias nor a real ``ss.TDS.config`` field, and an override value
+        that breaks its rule (:func:`validate_tds_overrides`), each ``TdsRequestError``. ``run_tds``
         calls it before any config write. A caller that sends something ahead of
         the run (the streaming handler's stream-start frame) calls it first, so a
         refused run never opens a stream. It writes nothing, so a refusal leaves
@@ -81,30 +80,6 @@ class TdsMixin(WrapperBase):
         """
         validate_integrator(integrator)
         ss = self._require_loaded()
-
-        # ANDES builds its integrator object once, in ``TDS.init()``, and a
-        # System that has already run keeps it. QNDF also needs the history
-        # cache ``init()`` builds. Where nothing has stepped yet (``init_tds`` and
-        # an eigenvalue analysis call ``init()`` and stop there) ``run_tds``
-        # builds the cache itself. Past the first step it cannot be swapped in, so
-        # refuse rather than run with another integrator's object under a QNDF
-        # request. The
-        # other three keep no history and are swapped in at any point.
-        if integrator == "qndf" and _qndf_needs_init(ss):
-            if not _tds_unstepped(ss):
-                raise SetupFailedError(
-                    f"QNDF cannot replace the {_live_integrator(ss) or 'current'} integrator of a "
-                    "System that has already taken time-domain steps, in a run or in "
-                    "a snapshot taken after one. Reset the run to start from 0 s: "
-                    "POST /sessions/{id}/reload?keep_edits=true keeps the edits"
-                )
-            if not int(ss.dae.n):
-                # What ``TDS.init()`` raises for QNDF on a System without
-                # differential equations; asked here so the run is refused up front.
-                raise SetupFailedError(
-                    "QNDF requires at least one differential equation (dae.n > 0); "
-                    "load the dynamic data, or use the trapezoidal integrator"
-                )
 
         for key in tds_config_overrides or {}:
             if not hasattr(ss.TDS.config, _TDS_OVERRIDE_ALIASES.get(key, key)):
@@ -119,11 +94,8 @@ class TdsMixin(WrapperBase):
         """The controllers of a time-domain run about to start, bound to the
         loaded System; ``None`` for a run that names none.
 
-        A run that names the controllers the last one had, on the same System
-        and from where that run stopped, is given that run's bank, so it carries
-        on: an FFR that has fired stays fired. Any other run gets a new one, also
-        the first on a System a reload or a restored snapshot put in place.
-        Nothing is written to the System here.
+        Nothing is written to the System here, and the run binds them to the one
+        it is on.
 
         Raises:
             TdsRequestError: a controller names a device the case does not have
@@ -131,39 +103,42 @@ class TdsMixin(WrapperBase):
                 ``tensa.core.tds_controllers``).
         """
         ss = self._require_loaded()
-        if not specs:
-            return None
-        bank = self._controller_bank
-        if bank is not None and bank.continues(ss, specs):
-            bank.rebind(ss)
-            return bank
-        return ControllerBank(ss, specs)
+        return ControllerBank(ss, specs) if specs else None
 
     def tds_controller_catalogue(self) -> dict[str, Any]:
         """The kinds of controller a time-domain run takes and the devices of
         the loaded case they can command; no devices when no case is loaded."""
         return controller_catalogue(self._ss)
 
-    def init_tds(self, test_init: bool = True) -> TdsInitResult:
+    def start_tds(
+        self, *, load_model: str | None = None, pflow: Mapping[str, Any] | None = None
+    ) -> System:
+        """The System a time-domain run is about to run on, at its power flow at 0 s.
+
+        Every run starts here, from the case and not from what ran before it. ``load_model``
+        says what the loads are in the run (:func:`set_load_model`) and ``pflow`` has the
+        settings of the power flow, by the names of :meth:`run_pflow`. A caller that reads the
+        System ahead of the run, as a stream does for its columns, calls this first, and
+        :meth:`run_tds` then runs on that System.
+        """
+        check_load_model(load_model)
+        ss = self._solved(SetupFailedError, pflow)
+        self._spend()
+        set_load_model(ss, load_model)
+        self._started = ss
+        return ss
+
+    def init_tds(
+        self, test_init: bool = True, *, pflow: Mapping[str, Any] | None = None
+    ) -> TdsInitResult:
         """Initialise the time-domain run on the loaded System without stepping it.
 
         Calls ANDES ``TDS.init()``: it restores the power-flow solution into the
         DAE, initialises every dynamic model, compacts the DAE, and builds the
         mass matrix and the integrator. No step is taken: ``dae.t`` stays 0 and
-        ``dae.kcount`` stays 0. The System is left initialised, so a later
-        :meth:`run_tds` resumes from it through ANDES's own ``init_resume()``
-        path, as ``TDS.run()`` does after ``init()``. Its record has no row at
-        0 s, which a run from scratch stores and which holds the initial values.
-        ``init()`` builds the integrator the System's config names now (the
-        case's own, the trapezoidal method); the run that follows steps with
-        the integrator it names, which :meth:`run_tds` swaps in, QNDF with its
-        history, since nothing has stepped. With a fixed step that run solves
-        the same steps as a run with no initialise before it; the two
-        variable-step integrators choose other steps before the first event
-        (a run from scratch solves the point at 0 s as its first step and grows
-        its steps from there), and the same steps after it. A run that starts
-        from an initialisation that failed its test is reported as not
-        converged, as it would be from scratch (see :meth:`run_tds`).
+        ``dae.kcount`` stays 0. It is a check of the case. A run that follows
+        initialises for itself, and one whose initialisation fails the same test
+        is reported as not converged.
 
         ``test_init`` applies to this call only and is put back afterwards, even
         when ``TDS.init()`` raises: with it on (the default) ANDES checks the
@@ -176,9 +151,8 @@ class TdsMixin(WrapperBase):
         :func:`_init_diagnostics`), so a call with the test off still names what
         did not initialise rather than reading as a clean start.
 
-        The call runs setup and a power flow first (``TDS.init()`` reads
-        ``PFlow.x_sol`` / ``y_sol``). A System that is initialised already, by a call of
-        this one, a run or an eigenvalue analysis, is built again from the case first.
+        The call solves the power flow first (``TDS.init()`` reads ``PFlow.x_sol`` /
+        ``y_sol``), with the settings in ``pflow`` where there are any.
 
         Raises:
             TdsRequestError: ``test_init`` is not a bool.
@@ -189,40 +163,19 @@ class TdsMixin(WrapperBase):
             raise TdsRequestError(
                 f"test_init must be true or false, got {short_repr(test_init)}"
             )
-        if bool(self._require_loaded().TDS.initialized):
-            # ``TDS.init()`` does nothing a second time and would answer with the first verdict.
-            self._rebuild()
-        self._ensure_setup()
-        ss = self._require_loaded()
+        ss = self._solved(SetupFailedError, pflow)
         if not _dynamic_models(ss):
             raise SetupFailedError(
                 "the loaded case has no dynamic models; there is no time-domain "
                 "run to initialise"
             )
 
-        # ANDES TDS requires a converged power-flow solution as initial
-        # conditions, exactly as ``run_tds`` does it.
-        if not bool(getattr(ss.PFlow, "converged", False)):
-            solve_pflow(ss)
-            if not bool(getattr(ss.PFlow, "converged", False)):
-                raise SetupFailedError(
-                    "power flow did not converge; TDS cannot begin"
-                )
-
+        self._spend()
         # ``test_init`` for this call only, put back even when ``init()`` raises.
         old_test_init = ss.TDS.config.test_init
         ss.TDS.config.test_init = 1 if test_init else 0
-        # Judge this call on its own, as ``run_tds`` does.
-        ss.exit_code = 0
         try:
             ss.TDS.init()
-            if not test_init:
-                # The test is also where ``init()`` leaves the Jacobians evaluated
-                # at the initial point. An eigenvalue analysis on an initialised
-                # System builds its state matrix from them without evaluating them
-                # again, so without this one that follows would read the
-                # Jacobians of the power flow.
-                ss.j_update(models=ss.exist.pflow_tds)
         except Exception as exc:  # noqa: BLE001
             raise SetupFailedError(f"TDS.init raised: {exc}") from exc
         finally:
@@ -267,7 +220,9 @@ class TdsMixin(WrapperBase):
         tds_config_overrides: dict[str, float] | None = None,
         controllers: ControllerBank | None = None,
     ) -> TdsBatchResult:
-        """Run a time-domain simulation up to ``tf`` seconds.
+        """Run a time-domain simulation from 0 s up to ``tf`` seconds.
+
+        It runs on the System :meth:`start_tds` made, or makes one so.
 
         ``on_step`` is invoked once per integration step via ANDES's
         ``TDS.callpert`` hook. ``abort_flag``, when set, causes the wrapper
@@ -278,11 +233,6 @@ class TdsMixin(WrapperBase):
         ahead of ``on_step``: each reads the frequency once a sample period and
         sets the power of its device. What they wrote is taken back when the
         run ends, however it ends.
-
-        A run on a System that :meth:`init_tds` (or an eigenvalue analysis)
-        initialised and that has not stepped since carries on from that
-        initialisation, and when its test failed the run is reported as not
-        converged, as the same run from scratch is.
 
         ``h`` (seconds) is written to ``ss.TDS.config.tstep``, the field
         ANDES 2.0.0 reads. With the trapezoidal integrator it is the fixed
@@ -309,22 +259,6 @@ class TdsMixin(WrapperBase):
         - ``"qndf"`` (``qndf``): variable-order, variable-step QNDF (NDF)
           method, with the same tolerances and bounds.
 
-        ``fixt`` is set on every run (1 for the fixed-step two, 0 for the
-        variable-step two), and so is ``method``: neither is put back after the
-        run, because every run writes both again before ANDES reads them, so no
-        run inherits an earlier run's integrator. ANDES builds
-        its integrator object once, in ``TDS.init()``, so on a System that has
-        already been initialised (a run, :meth:`init_tds`, an eigenvalue
-        analysis, a restored snapshot) the wrapper swaps the object for the one requested. The
-        trapezoidal, backward Euler and adaptive trapezoidal objects keep no
-        state between steps, and ANDES works the step bounds out again when a
-        run carries on, so any of them replaces any other at any point. QNDF
-        keeps a history that ``TDS.init()`` builds: a QNDF request on a System
-        initialised without it builds the history itself while nothing has
-        stepped (after :meth:`init_tds` or an eigenvalue analysis), and raises
-        ``SetupFailedError`` once the System has taken steps, and the caller
-        must reload the case first.
-
         ``tds_config_overrides`` (optional) is a dict of TDS config
         field names → values. Two key flavours are accepted:
 
@@ -346,8 +280,7 @@ class TdsMixin(WrapperBase):
         The step-size overrides follow the rule ``h`` does: ``tstep`` must be a
         finite number greater than zero, ``max_step`` (``dtmax``) and
         ``min_step`` (``dtmin_adapt``) finite and not negative, and ``fixt`` 0
-        or 1 (see :func:`validate_tds_overrides`). An override stays on the
-        System after the run, as it always has.
+        or 1 (see :func:`validate_tds_overrides`).
 
         A key that is neither a canonical alias nor a real ``ss.TDS.config``
         field raises ``TdsRequestError`` (the wrapper stays a strict
@@ -358,27 +291,12 @@ class TdsMixin(WrapperBase):
         defaults.
         """
         h = validate_step_size(h)
-        # Before setup is committed, like the step: a request refused for what it
-        # names must leave the System as it was.
-        validate_integrator(integrator)
-        self._ensure_setup()
-        ss = self._require_loaded()
-
-        # Refusals that depend only on the request and the System's state. They
-        # come before any config write, so a refusal leaves the System as it was.
+        # What a request is refused for is asked before the System of the last run goes.
         self.check_tds_request(integrator, tds_config_overrides)
-
-        # ANDES TDS requires a converged power-flow solution as initial conditions.
-        # Run PF first if it hasn't been solved (idempotent — re-running converged
-        # PF is fast and a no-op semantically). This one runs with the case's own
-        # settings: a power-flow request's options (``run_pflow``) apply only to a
-        # run that request makes.
-        if not bool(getattr(ss.PFlow, "converged", False)):
-            solve_pflow(ss)
-            if not bool(getattr(ss.PFlow, "converged", False)):
-                raise SetupFailedError(
-                    "power flow did not converge; TDS cannot begin"
-                )
+        if self._started is None or self._started is not self._system:
+            self.start_tds()
+        ss = self._require_loaded()
+        self._started = None
 
         # Configure the TDS endpoint and step size. ANDES 2.0.0 reads the
         # step from ``config.tstep`` (fixed step for trapezoid; QNDF ignores
@@ -396,23 +314,9 @@ class TdsMixin(WrapperBase):
 
         # Integrator selection: the ANDES ``method`` string, and ``fixt = 0`` for
         # the variable-step two so ANDES leaves the step to their error control
-        # (andes/routines/tds.py, ``set_method``). ``fixt`` is set on every run
-        # for every integrator: it lives on the System's config, so leaving it
-        # alone would carry a variable-step run's ``fixt = 0`` into a later
-        # fixed-step run and silently void its ``h``.
+        # (andes/routines/tds.py, ``set_method``).
         ss.TDS.config.method = _ANDES_METHOD[integrator]
         ss.TDS.config.fixt = 0 if integrator in _VARIABLE_STEP else 1
-        # ANDES builds the integrator object once, in ``TDS.init()``; a resumed
-        # run ignores ``config.method``. Without this a run would keep stepping
-        # with whatever integrator the System was initialised or last run with.
-        # Before ``init()`` the object is left to it. QNDF is swapped in below,
-        # with its history, and only where ``check_tds_request`` allowed it.
-        if (
-            integrator != "qndf"
-            and bool(getattr(ss.TDS, "initialized", False))
-            and _live_integrator(ss) != integrator
-        ):
-            ss.TDS.set_method(_ANDES_METHOD[integrator])
 
         # Tolerance / step-bound overrides. Four keys are wrapper-canonical
         # aliases (``rtol`` / ``atol`` / ``max_step`` / ``min_step``) that map to
@@ -426,21 +330,6 @@ class TdsMixin(WrapperBase):
         if tds_config_overrides:
             for key, value in tds_config_overrides.items():
                 setattr(ss.TDS.config, _TDS_OVERRIDE_ALIASES.get(key, key), value)
-
-        # QNDF on a System whose ``TDS.init()`` already ran, with another
-        # integrator (``init_tds`` and an eigenvalue analysis do that, with the
-        # case's own): ``init()`` is skipped, so
-        # build what it would have built for QNDF. Last, because the history takes
-        # its tolerances from the config at construction, overrides included.
-        if integrator == "qndf" and _qndf_needs_init(ss):
-            from andes.routines.qndf import QNDFCache
-
-            ss.TDS.set_method("qndf")
-            ss.TDS.qndf_cache = QNDFCache(
-                n=ss.dae.n,
-                abstol=ss.TDS.config.abstol,
-                reltol=ss.TDS.config.reltol,
-            )
 
         callpert_count = 0
         stopped = False
@@ -466,25 +355,10 @@ class TdsMixin(WrapperBase):
 
         ss.TDS.callpert = _callpert
 
-        # Reset busted flag in case of re-run on the same System
-        ss.TDS.busted = False
-
-        # Only a run that names the same controllers again carries them on; a
-        # run without any ends them.
-        self._controller_bank = controllers
         if controllers is not None:
+            controllers.rebind(ss)
             controllers.begin_run()
-        # ANDES only ever adds to ``exit_code`` (a failed continuation power flow, an eigenvalue
-        # pre-check that failed, a failed setup) and only a power flow sets it back to 0, so the
-        # code a run leaves says what the runs before it did as well. This run is judged on its
-        # own: a run that reaches its end time cleanly, in a session where a continuation power
-        # flow failed, is not one that failed. A run that starts where ``TDS.init()``
-        # left the System (``init_tds``, or an eigenvalue analysis) does not call
-        # ``init()`` again, so the failed initialisation test that adds 1 to the code
-        # of a run from scratch is carried over from that call.
-        ss.exit_code = 1 if _starts_from_failed_init(ss) else 0
-        if float(ss.dae.t) <= 0.0:
-            aim_load_steps(ss)
+        aim_load_steps(ss)
         start_from_before_the_fault(ss)
         keep_voltages_sound(ss)
         self._andes_ran_last = True
@@ -495,7 +369,7 @@ class TdsMixin(WrapperBase):
             raise SetupFailedError(f"TDS.run raised: {exc}") from exc
         finally:
             if controllers is not None:
-                controllers.end_run(ss)
+                controllers.end_run()
 
         final_t = float(ss.dae.t)
         # If ANDES set a non-zero exit code, treat as not-fully-converged but do not raise
@@ -522,22 +396,6 @@ _TDS_OVERRIDE_ALIASES: dict[str, str] = {
     "max_step": "dtmax",
     "min_step": "dtmin_adapt",
 }
-
-
-def _live_integrator(ss: System) -> str | None:
-    """The integrator ANDES steps the System with now, by its API name, or
-    ``None`` for an object of no class :data:`TDS_INTEGRATORS` names.
-
-    Read from the object, not from ``config.method``, which ANDES reads only in
-    ``TDS.init()``.
-    """
-    from andes.routines.daeint import method_map
-
-    live = type(getattr(ss.TDS, "method", None))
-    for name, andes_name in _ANDES_METHOD.items():
-        if method_map.get(andes_name) is live:
-            return name
-    return None
 
 
 def _dynamic_models(ss: System) -> list[str]:
@@ -567,18 +425,6 @@ def _checked_residuals(ss: System) -> np.ndarray:
     if unchecked:
         fg[unchecked] = 0.0
     return fg
-
-
-def _starts_from_failed_init(ss: System) -> bool:
-    """Whether a run would start where ``TDS.init()`` left the System, after
-    the initialisation test failed: initialised, no step taken, ``test_ok``
-    false. ``TDS.run()`` does not call ``init()`` on such a System."""
-    tds = ss.TDS
-    return (
-        bool(getattr(tds, "initialized", False))
-        and getattr(tds, "test_ok", None) is False
-        and _tds_unstepped(ss)
-    )
 
 
 def _init_diagnostics(ss: System) -> tuple[list[TdsInitClamp], list[TdsInitResidual], bool]:
@@ -633,36 +479,14 @@ def _init_diagnostics(ss: System) -> tuple[list[TdsInitClamp], list[TdsInitResid
     return clamped[:_INIT_DIAGNOSTICS_CAP], residuals[:_INIT_DIAGNOSTICS_CAP], truncated
 
 
-def _qndf_needs_init(ss: System) -> bool:
-    """Whether ``TDS.init()`` has already run with an integrator other than QNDF.
-
-    ANDES builds the integrator object, and for QNDF its history, in
-    ``TDS.init()`` and skips it from then on, so a QNDF run on such a System has
-    to build the history itself (:func:`_tds_unstepped`) or cannot run. The
-    name is QNDF's because only QNDF needs more than its object swapped.
-    """
-    return bool(getattr(ss.TDS, "initialized", False)) and _live_integrator(ss) != "qndf"
-
-
-def _tds_unstepped(ss: System) -> bool:
-    """Whether the DAE is where ``TDS.init()`` left it: at time 0, no step taken.
-
-    ``init_tds`` and an eigenvalue analysis leave a System like this. ``dae.t`` moves off 0 when a
-    run starts and ``dae.kcount`` counts the steps it takes, so a System that ran
-    at all, or that was restored from a snapshot taken after a run, is not.
-    """
-    return float(ss.dae.t) == 0.0 and int(ss.dae.kcount) == 0
-
-
 def tds_fixed_step(
     integrator: IntegratorName = "trapezoidal",
     tds_config_overrides: dict[str, float] | None = None,
 ) -> bool:
     """Whether :meth:`Wrapper.run_tds` steps at a fixed size for this request.
 
-    Read from the request, not from ``ss.TDS.config.fixt``: ``run_tds`` sets
-    ``fixt`` per run, so before it runs the config holds whatever an earlier
-    run (or ANDES's default of 1) left there. QNDF and the adaptive trapezoidal
+    Read from the request, not from ``ss.TDS.config.fixt``, which ``run_tds``
+    sets when it begins. QNDF and the adaptive trapezoidal
     method choose their own steps, and ANDES sets ``fixt = 0`` for them. A
     trapezoidal or backward Euler run is fixed-step unless a ``fixt`` override,
     applied after the wrapper's own, says otherwise. (A ``tstep`` override that

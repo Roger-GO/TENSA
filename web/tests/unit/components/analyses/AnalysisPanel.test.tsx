@@ -668,6 +668,7 @@ describe('a run', () => {
           engine: 'sienna',
           ran: true,
           seconds: 1,
+          start_seconds: 0,
           document: { tables: { study: answerOf('contingency') } },
           problem: null,
           notes: [],

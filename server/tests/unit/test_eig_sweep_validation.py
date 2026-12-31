@@ -12,7 +12,6 @@ case, is ``tests/integration/test_eig_sweep_api.py``.
 from __future__ import annotations
 
 import math
-import weakref
 from types import SimpleNamespace
 from typing import Any
 
@@ -21,10 +20,8 @@ from andes.core.param import ExtParam, NumParam
 
 from tensa.core.errors import (
     EigComputationError,
-    EigPrerequisiteError,
     ElementNotFoundError,
 )
-from tensa.core.pflow_options import PflowSettings
 from tensa.core.wrapper import Wrapper
 from tensa.core.wrapper.eig import _SWEEP_MAX_POINTS
 from tensa.engines.case_doc import validate_case_document
@@ -73,6 +70,7 @@ class _Built:
         self.GENROU = _Model([10.0, 12.0])
         self.models = {"GENROU": self.GENROU}
         self.Bus = SimpleNamespace(config=SimpleNamespace(flat_start=0))
+        self.Fault = SimpleNamespace(rf=SimpleNamespace(v=[]), xf=SimpleNamespace(v=[]))
         self.PFlow = SimpleNamespace(
             config=SimpleNamespace(
                 tol=1e-6, max_iter=25, method="NR", n_factorize=4, linesearch=1
@@ -229,20 +227,6 @@ def test_integers_are_taken_as_numbers() -> None:
     assert [p.value for p in result.points] == [3.0, 4.0]
 
 
-# ---- the gate ----------------------------------------------------------------
-
-
-@pytest.mark.unit
-def test_a_case_whose_power_flow_does_not_converge_is_refused(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    wrapper, made, _ = _sweeping(_Session(converged=False))
-    monkeypatch.setattr(wrapper, "run_pflow", lambda **_: SimpleNamespace(converged=False))
-    with pytest.raises(EigPrerequisiteError, match="does not converge"):
-        wrapper.run_eig_sweep("GENROU", "1", "M", [1.0, 2.0])
-    assert made == []
-
-
 # ---- the points --------------------------------------------------------------
 
 
@@ -361,21 +345,20 @@ def test_a_zero_eigenvalue_is_exactly_zero_with_a_damping_ratio_of_one() -> None
 
 
 @pytest.mark.unit
-def test_each_point_is_solved_with_the_settings_of_the_sessions_last_power_flow() -> None:
+def test_each_point_is_solved_with_the_settings_the_request_gives() -> None:
     session = _Session()
     wrapper, made, _ = _sweeping(session)
-    settings = PflowSettings(
-        tolerance=1e-9,
-        max_iterations=40,
-        flat_start=True,
-        enforce_q_limits=False,
-        method="NR",
-        n_factorize=4,
-        linesearch=True,
-    )
-    wrapper._pflow_settings = (weakref.ref(session), settings)  # type: ignore[arg-type]  # noqa: SLF001
+    settings: dict[str, Any] = {
+        "tolerance": 1e-9,
+        "max_iterations": 40,
+        "flat_start": True,
+        "enforce_q_limits": False,
+        "method": "NR",
+        "n_factorize": 4,
+        "linesearch": True,
+    }
 
-    wrapper.run_eig_sweep("GENROU", "2", "M", [4.0, 6.0])
+    wrapper.run_eig_sweep("GENROU", "2", "M", [4.0, 6.0], pflow=settings)
 
     assert [b.pflow_with for b in made] == [(1e-9, 40, 1), (1e-9, 40, 1)]
     # Each System's own settings are put back after its run.
@@ -383,44 +366,22 @@ def test_each_point_is_solved_with_the_settings_of_the_sessions_last_power_flow(
 
 
 @pytest.mark.unit
-def test_each_point_is_solved_with_the_method_of_the_sessions_last_power_flow() -> None:
+def test_each_point_is_solved_with_the_method_the_request_gives() -> None:
     session = _Session()
     wrapper, made, _ = _sweeping(session)
-    settings = PflowSettings(
-        tolerance=1e-9,
-        max_iterations=40,
-        flat_start=True,
-        enforce_q_limits=False,
-        method="dishonest",
-        n_factorize=7,
-        linesearch=False,
-    )
-    wrapper._pflow_settings = (weakref.ref(session), settings)  # type: ignore[arg-type]  # noqa: SLF001
+    settings: dict[str, Any] = {
+        "tolerance": 1e-9,
+        "max_iterations": 40,
+        "flat_start": True,
+        "enforce_q_limits": False,
+        "method": "dishonest",
+        "n_factorize": 7,
+        "linesearch": False,
+    }
 
-    wrapper.run_eig_sweep("GENROU", "2", "M", [4.0, 6.0])
+    wrapper.run_eig_sweep("GENROU", "2", "M", [4.0, 6.0], pflow=settings)
 
     assert [b.solver_with for b in made] == [("dishonest", 7, 0), ("dishonest", 7, 0)]
     # Each System's own solver settings are put back after its run.
     config = made[0].PFlow.config
     assert (config.method, config.n_factorize, config.linesearch) == ("NR", 4, 1)
-
-
-@pytest.mark.unit
-def test_settings_of_a_power_flow_on_another_system_are_not_used() -> None:
-    session = _Session()
-    other = _Session()
-    wrapper, made, _ = _sweeping(session)
-    settings = PflowSettings(
-        tolerance=1e-9,
-        max_iterations=40,
-        flat_start=True,
-        enforce_q_limits=False,
-        method="NR",
-        n_factorize=4,
-        linesearch=True,
-    )
-    wrapper._pflow_settings = (weakref.ref(other), settings)  # type: ignore[arg-type]  # noqa: SLF001
-
-    wrapper.run_eig_sweep("GENROU", "2", "M", [4.0])
-
-    assert made[0].pflow_with == (1e-6, 25, 0)

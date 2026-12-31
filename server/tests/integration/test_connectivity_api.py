@@ -150,50 +150,28 @@ async def test_connectivity_happy_path_works_without_explicit_pflow(
 
 
 @pytest.mark.integration
-async def test_connectivity_after_line_trip_returns_two_islands(
+async def test_connectivity_with_a_line_open_returns_two_islands(
     client: httpx.AsyncClient,
 ) -> None:
-    """Apply a Toggle on Line_20 (the only edge incident to bus 8 in
-    IEEE 14), run TDS to fire the toggle at t=1.0s, then call
-    /connectivity. Expected: ``island_count == 2`` with bus 8 as the
-    isolated singleton.
-
-    Per the plan: "case with line trip applied → island_count=2 after
-    running TDS".
-    """
+    """Line_20 is the only branch of bus 8 in IEEE 14. A run in which it trips changes
+    nothing here, since the check is of the case and not of where a run ended; opening it in
+    the case leaves the bus alone."""
     sid = await _create_session_and_load(client, "ieee14.raw", "ieee14.dyr")
-
-    # Add the trip toggle BEFORE setup (ANDES rejects post-setup adds).
-    add_resp = await client.post(
-        f"/api/sessions/{sid}/disturbances",
-        json={
-            "disturbances": [
-                {"kind": "toggle", "model": "Line", "dev_idx": "Line_20", "t": 1.0}
-            ]
-        },
-    )
-    assert add_resp.status_code == 200, add_resp.text
-
-    pf = await client.post(
-        f"/api/sessions/{sid}/pflow",
-        json={},
-    )
-    assert pf.status_code == 200, pf.text
-
-    # Run TDS just past the toggle time so the trip actually fires.
-    tds = await client.post(
-        f"/api/sessions/{sid}/tds",
-        json={"tf": 1.5},
-    )
+    trip = {"kind": "toggle", "model": "Line", "dev_idx": "Line_20", "t": 0.1}
+    added = await client.post(f"/api/sessions/{sid}/disturbances", json={"disturbances": [trip]})
+    assert added.status_code == 200, added.text
+    tds = await client.post(f"/api/sessions/{sid}/tds", json={"tf": 0.2})
     assert tds.status_code == 200, tds.text
+    whole = await client.get(f"/api/sessions/{sid}/connectivity")
+    assert whole.json()["island_count"] == 1, whole.text
 
-    resp = await client.get(
-        f"/api/sessions/{sid}/connectivity",
-    )
+    opened = await client.put(f"/api/sessions/{sid}/elements/Line/Line_20", json={"params": {"u": 0}})
+    assert opened.status_code == 200, opened.text
+    resp = await client.get(f"/api/sessions/{sid}/connectivity")
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["island_count"] == 2, (
-        f"expected 2 islands after Line_20 trip; body={body!r}"
+        f"expected 2 islands with Line_20 open; body={body!r}"
     )
     assert len(body["islanded_bus_idxes"]) == 1
     assert body["islanded_bus_idxes"][0] == "8", (

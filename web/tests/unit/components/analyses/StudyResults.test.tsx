@@ -37,6 +37,7 @@ function outcome(engine: string, study: StudyAnswer): AnalysisOutcome {
     engine,
     ran: true,
     seconds: 1.5,
+    start_seconds: 0,
     document: { tables: { study } } as never,
     problem: null,
     notes: [],
