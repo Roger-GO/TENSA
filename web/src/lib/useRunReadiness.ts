@@ -140,6 +140,7 @@ interface ReadinessInputs {
    * engine: the engine gate does not apply then.
    */
   engineRoutines: readonly string[] | null;
+  measuresFirst?: boolean;
 }
 
 /**
@@ -182,9 +183,10 @@ export function useRunReadiness(routine: RunRoutine): RunReadiness {
 /**
  * The readiness of a routine as the stores have it at the moment of the call,
  * for a command that starts a run (the Run menu, the palette, Ctrl/Cmd+Enter):
- * it asks when it is chosen, where a button asks at every render.
+ * it asks when it is chosen, where a button asks at every render. `measuresFirst` is for a
+ * state estimation that makes its measurements before it runs, and so needs none.
  */
-export function runReadinessNow(routine: RunRoutine): RunReadiness {
+export function runReadinessNow(routine: RunRoutine, measuresFirst = false): RunReadiness {
   const caseState = useCaseStore.getState();
   const analyze = useAnalyzeStore.getState();
   const sweep = useSweepStore.getState();
@@ -203,6 +205,7 @@ export function runReadinessNow(routine: RunRoutine): RunReadiness {
     topology: caseState.topology,
     engine,
     engineRoutines: engineRoutines(engines ?? undefined, engine),
+    measuresFirst,
   });
 }
 
@@ -218,6 +221,7 @@ function readinessFrom(routine: RunRoutine, inputs: ReadinessInputs): RunReadine
     topology,
     engine,
     engineRoutines: routinesOfEngine,
+    measuresFirst = false,
   } = inputs;
 
   // Order matters: the most fundamental gate (no case) shadows every
@@ -284,7 +288,7 @@ function readinessFrom(routine: RunRoutine, inputs: ReadinessInputs): RunReadine
   }
 
   // SE needs a measurement set (the user clicked Generate Measurements).
-  if (routine === 'se') {
+  if (routine === 'se' && !measuresFirst) {
     if (seMeasurementsCount === null || seMeasurementsCount === 0) {
       return blocked('Generate measurements first.');
     }

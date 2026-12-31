@@ -609,14 +609,14 @@ export function SeSetup({ className }: { className?: string }) {
     resetSeForm();
   }, [casePath, resetSeForm]);
 
-  const onGenerate = () => {
+  const onGenerate = (then?: () => void) => {
     if (!sessionId) return;
     if (noiseSeedError !== null) return;
     const trimmed = noiseSeedText.trim();
-    seGenerate.mutate({
-      sessionId,
-      ...(trimmed.length === 0 ? {} : { noiseSeed: Number(trimmed) }),
-    });
+    seGenerate.mutate(
+      { sessionId, ...(trimmed.length === 0 ? {} : { noiseSeed: Number(trimmed) }) },
+      { onSuccess: () => then?.() },
+    );
   };
   const runOptions = seRunOptionsOf(algorithm, tolText, maxIterText, runNoiseSeedText);
   const onRun = () => {
@@ -630,8 +630,11 @@ export function SeSetup({ className }: { className?: string }) {
       },
     );
   };
-  useRequestedRun(['se'], () => {
-    if (!seRun.isPending && !seGenerate.isPending && runReadinessNow('se').ready) onRun();
+  useRequestedRun(['se'], (_routine, again) => {
+    if (seRun.isPending || seGenerate.isPending) return;
+    if (runReadinessNow('se').ready) onRun();
+    // The change that made the result old took the measurements too.
+    else if (again && runReadinessNow('se', true).ready) onGenerate(onRun);
   });
 
   const activeError = seGenerate.error ?? seRun.error;
@@ -646,7 +649,7 @@ export function SeSetup({ className }: { className?: string }) {
             disabled={!canGenerate}
             isPending={seGenerate.isPending}
             hasMeasurements={seMeasurementsCount !== null}
-            onClick={onGenerate}
+            onClick={() => onGenerate()}
           />
           <AnalyzeRunButton
             routine="se"

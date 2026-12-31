@@ -59,6 +59,7 @@ import { isWorkOp, journalBeforeReload, useEditJournalStore } from '@/store/edit
 import type { KeptJournal } from '@/store/editJournal';
 import { isOnFile, markEngine, useReloadedCaseStore } from '@/store/reloadedCase';
 import { useSessionStore } from '@/store/session';
+import { useStaleResultsStore } from '@/store/staleResults';
 
 /** What the notices of a reopening start with: why anything was opened at all. */
 export const RELOADED = 'The page was reloaded.';
@@ -167,6 +168,8 @@ export function useReopenAfterReload(): void {
       if (journal === null || entries.length === 0) return;
       const { incomplete: _, ...kept } = journal;
       useEditJournalStore.setState({ ...kept, entries: [...entries] });
+      // The results made from here on are of the case with these edits.
+      useStaleResultsStore.getState().cut(entries);
       const outcome = await replayEditsInto(sessionId, queryClient, entries);
       reportReplay(outcome, entries, target, RELOADED, also);
     };

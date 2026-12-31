@@ -10,13 +10,15 @@ import {
 } from '@/api/analysisTypes';
 import type { AnalysisRun } from '@/store/analyses';
 import { STOPPED, useAnalysesStore } from '@/store/analyses';
+import { useStaleResultsStore } from '@/store/staleResults';
+import { RunAllAgain } from '@/components/shell/RunAllAgain';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/cn';
 import { engineLabel } from '@/lib/engines';
 import { openAnalysis } from '@/lib/selectRoutine';
-import { STALE_RESULTS_TEXT } from '@/lib/staleWording';
+import { staleResultsText } from '@/lib/staleWording';
 import { DifferencesSection } from './DifferencesSection';
 import { endOf, reasonOf, whyItEnded } from './outcomeText';
 import { ResultsTables } from './ResultsTables';
@@ -234,6 +236,7 @@ export function AnalysisResultsPanel() {
   const shown = useAnalysesStore((state) => state.shown);
   const show = useAnalysesStore((state) => state.show);
   const openSetup = useAnalysesStore((state) => state.openSetup);
+  const changes = useStaleResultsStore((state) => state.changes);
   const routines = Object.keys(runs) as AnalysisRoutine[];
   const routine = shown !== null && runs[shown] !== undefined ? shown : routines[0];
   const run = routine === undefined ? undefined : runs[routine];
@@ -285,7 +288,7 @@ export function AnalysisResultsPanel() {
         )}
         {run.stale ? (
           <span className="text-danger" data-testid="analysis-stale">
-            {STALE_RESULTS_TEXT}
+            {staleResultsText(run.madeOn, changes)}
           </span>
         ) : null}
         {run.waiting.length > 0 ? null : (
@@ -300,6 +303,7 @@ export function AnalysisResultsPanel() {
             Run again…
           </Button>
         )}
+        {run.stale ? <RunAllAgain /> : null}
       </header>
       <EngineResults key={`${routine}:${run.id}`} routine={routine} run={run} />
     </section>

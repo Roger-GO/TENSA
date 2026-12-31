@@ -4,6 +4,8 @@ import type { AnalysisOutcome, RunAnalysisRequest } from '@/api/analysisTypes';
 import type { DocumentComparison } from '@/api/analysisTypes';
 import { AnalysisResultsPanel } from '@/components/analyses/AnalysisResultsPanel';
 import { useLayoutStore } from '@/store/layout';
+import { useEditJournalStore } from '@/store/editJournal';
+import { useStaleResultsStore } from '@/store/staleResults';
 import { useAnalysesStore } from '@/store/analyses';
 import type { AnalysisRun } from '@/store/analyses';
 
@@ -153,6 +155,18 @@ describe('AnalysisResultsPanel', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Run again…' }));
     expect(useAnalysesStore.getState().routine).toBe('pflow');
+  });
+
+  it('names the change since the run, and goes on Undo', () => {
+    const { record } = useEditJournalStore.getState();
+    seed({ ...runWith([outcome('andes')]), madeOn: useStaleResultsStore.getState().changes });
+    render(<AnalysisResultsPanel />);
+    act(() => record({ op: 'edit', model: 'PQ', idx: 'PQ_1', params: { p0: 1 } }));
+    expect(screen.getByTestId('analysis-stale')).toHaveTextContent(
+      'Results of the case before you changed p0 of PQ_1',
+    );
+    act(() => record({ op: 'undo' }));
+    expect(screen.queryByTestId('analysis-stale')).toBeNull();
   });
 
   it('shows a failure with its recovery command without hiding the other engine', () => {

@@ -1009,7 +1009,7 @@ describe('useCommandRegistry: the Run commands run', () => {
   ] as const)('%s selects the routine and asks its Run button to start it', (id, routine) => {
     run(id);
     expect(useRunModeStore.getState().activeRoutine).toBe(routine);
-    expect(useRunModeStore.getState().runRequest).toEqual({ routine });
+    expect(useRunModeStore.getState().runRequest).toEqual({ routine, again: false });
   });
 
   it.each([
@@ -1020,15 +1020,15 @@ describe('useCommandRegistry: the Run commands run', () => {
     run(id);
     expect(useLayoutStore.getState().rightSidebarTab).toBe('analysis');
     expect(useAnalyzeStore.getState().subMode).toBe(routine);
-    expect(useRunModeStore.getState().runRequest).toEqual({ routine });
+    expect(useRunModeStore.getState().runRequest).toEqual({ routine, again: false });
   });
 
   it('starts a power flow after a time-domain run and an analysis with no power flow before it', () => {
     useRunsStore.setState({ activeRunId: 'run-1' });
     run('run.pflow');
-    expect(useRunModeStore.getState().runRequest).toEqual({ routine: 'pflow' });
+    expect(useRunModeStore.getState().runRequest).toEqual({ routine: 'pflow', again: false });
     run('run.cpf');
-    expect(useRunModeStore.getState().runRequest).toEqual({ routine: 'cpf' });
+    expect(useRunModeStore.getState().runRequest).toEqual({ routine: 'cpf', again: false });
   });
 
   it('does not start a routine that cannot run, and says why', () => {
@@ -1071,7 +1071,7 @@ describe('useCommandRegistry: the Run commands run', () => {
     const again = result.current.find((c) => c.id === 'run.active-routine');
     expect(again?.label).toBe('Run again: Eigenvalue analysis (EIG)');
     act(() => again!.action());
-    expect(useRunModeStore.getState().runRequest).toEqual({ routine: 'eig' });
+    expect(useRunModeStore.getState().runRequest).toEqual({ routine: 'eig', again: false });
   });
 });
 

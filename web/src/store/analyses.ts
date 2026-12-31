@@ -20,6 +20,7 @@ import type {
 } from '@/api/analysisTypes';
 import type { OptionDraft } from '@/components/analyses/options';
 import { useLayoutStore } from '@/store/layout';
+import { sameCase, useStaleResultsStore, type CaseChanges } from '@/store/staleResults';
 
 export interface AnalysisRun {
   /** Tells this run from another of the same analysis. */
@@ -35,7 +36,9 @@ export interface AnalysisRun {
   waiting: string[];
   /** When the answer arrived, in ms since the epoch. */
   at: number;
-  /** True once the case was edited after the run. */
+  /** The changes the case had when the run began (`store/staleResults.ts`). */
+  madeOn?: CaseChanges;
+  /** True while the case is another than the one the run was made on. */
   stale: boolean;
 }
 
@@ -68,7 +71,8 @@ export interface RunningAnalysis {
   starting: string[];
   /** In ms since the epoch. */
   startedAt: number;
-  /** True once the case was edited after the run began. */
+  /** As for the result it will be. */
+  madeOn?: CaseChanges;
   stale: boolean;
   /** True once the server took the user's stop. */
   stopped: boolean;
@@ -109,6 +113,12 @@ function afterStop(response: RunAnalysisResponse): RunAnalysisResponse {
 }
 
 let lastRunId = 0;
+
+/** What was done to the open case so far, which a run that begins now is made on. */
+const caseNow = (): CaseChanges => useStaleResultsStore.getState().changes;
+
+/** The case a run is of, handed on from the run under way to its result. */
+const madeAs = ({ madeOn, stale }: RunningAnalysis) => ({ madeOn, stale });
 
 /**
  * `runs` with the answer of one of them, and what the panel shows: a run opens on its
@@ -177,9 +187,9 @@ export interface AnalysesState {
     request: RunAnalysisRequest,
     response: RunAnalysisResponse,
     analysis?: AnalysisReadiness | null,
-    stale?: boolean,
   ) => void;
-  markStale: () => void;
+  /** The case changed: say of each run whether it is of the case as it is now. */
+  followCase: () => void;
   clear: () => void;
 }
 
@@ -213,6 +223,7 @@ export const useAnalysesStore = create<AnalysesState>((set, get) => ({
         engines: request.engines,
         starting: request.engines.filter((engine) => !answered.includes(engine)),
         startedAt: Date.now(),
+        madeOn: caseNow(),
         stale: false,
         stopped: false,
       };
@@ -236,7 +247,7 @@ export const useAnalysesStore = create<AnalysesState>((set, get) => ({
       if (running?.state !== 'running' || running.id !== id) return s;
       // One that was stopped says how each engine ended when all of it is there.
       if (running.stopped || response.outcomes.length === 0) return s;
-      return withRun(s, { id, request, response, analysis, waiting, stale: running.stale });
+      return withRun(s, { ...madeAs(running), id, request, response, analysis, waiting });
     }),
   end: (id, request, answer, analysis = null) => {
     const { routine } = request;
@@ -279,12 +290,12 @@ export const useAnalysesStore = create<AnalysesState>((set, get) => ({
     if (nothing) return;
     set((s) =>
       withRun(s, {
+        ...madeAs(running),
         id,
         request,
         response: result,
         analysis,
         waiting: [],
-        stale: running.stale,
       }),
     );
   },
@@ -292,24 +303,31 @@ export const useAnalysesStore = create<AnalysesState>((set, get) => ({
   runs: {},
   shown: null,
   show: (routine) => set({ shown: routine }),
-  setRun: (request, response, analysis = null, stale = false) => {
+  setRun: (request, response, analysis = null) => {
     lastRunId += 1;
     const id = lastRunId;
-    set((s) => withRun(s, { id, request, response, analysis, waiting: [], stale }));
+    const made = { madeOn: caseNow(), stale: false };
+    set((s) => withRun(s, { ...made, id, request, response, analysis, waiting: [] }));
   },
-  markStale: () =>
+  followCase: () => {
+    const now = caseNow();
+    const isStale = (madeOn: CaseChanges | undefined) =>
+      madeOn === undefined || !sameCase(madeOn, now);
     set((s) => ({
       runs: Object.fromEntries(
         Object.entries(s.runs).flatMap(([routine, run]) =>
-          run === undefined ? [] : [[routine, { ...run, stale: true }]],
+          run === undefined ? [] : [[routine, { ...run, stale: isStale(run.madeOn) }]],
         ),
       ),
       activity: Object.fromEntries(
         Object.entries(s.activity).map(([routine, activity]) => [
           routine,
-          activity?.state === 'running' ? { ...activity, stale: true } : activity,
+          activity?.state === 'running'
+            ? { ...activity, stale: isStale(activity.madeOn) }
+            : activity,
         ]),
       ),
-    })),
+    }));
+  },
   clear: () => set({ runs: {}, shown: null, forms: {}, fills: {}, activity: {} }),
 }));
