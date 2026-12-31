@@ -1,9 +1,9 @@
 # TensaSiennaDyn.jl: the dynamics of TENSA's Sienna engine, with
 # PowerSimulationsDynamics (PSID) 0.16 and Sundials' IDA.
 # Included after TensaSienna.jl, and only when a session first needs dynamics,
-# so a session that only solves power flows never loads PSID. It reaches the
-# first module as Main.TensaSienna, which is where both files live when the
-# tests and the Python worker include them into Main. Every public function
+# so a session that only solves power flows never loads PSID. It finds the
+# first module beside itself: in Main, where the tests include both files, or
+# in the package that is compiled of them (`compiled/`). Every public function
 # answers a JSON string and does not throw: a failure is
 # {"ok": false, "stage": ..., "error": ..., "notes": [...]}, with `stage` one of
 #   "not_ready"    no solved power flow, no dynamic models, or a generator in
@@ -26,7 +26,7 @@
 
 module TensaSiennaDyn
 
-import Main.TensaSienna as TS
+import ..TensaSienna as TS
 using PowerSimulationsDynamics
 using Sundials
 using SparseArrays
@@ -38,6 +38,14 @@ const PSY = TS.PSY
 const PSID = PowerSimulationsDynamics
 const PNM = TS.PNM
 const SciMLBase = PSID.SciMLBase
+const ForwardDiff = PSID.ForwardDiff
+
+# PSID works its Jacobians out with ForwardDiff, a few columns at a time. How many is a type to
+# Julia, and ForwardDiff's own choice goes with the number of states: 7 to 12 columns, whichever
+# leaves the fewest over. The equations of every device would be compiled again for each of them,
+# which takes longer than any choice saves, so there is one. The derivatives are the same.
+const COLUMNS = 8
+ForwardDiff.pickchunksize(states::Int, ::Int) = min(states, COLUMNS)
 
 export dyn_plan_json, eig_json, tds_init_json, tds_run_json
 
@@ -1771,6 +1779,16 @@ function _silence_sundials!(integrator)
     return nothing
 end
 
+# A function of any kind under one type. Julia compiles the solver anew for each type of
+# callback it is given, and every kind of disturbance and every kind of `on_step` (a Python one
+# above all) has a type of its own; behind this one they share the code.
+struct _AnyCall <: Function
+    f::Any
+end
+(call::_AnyCall)(args...) = call.f(args...)
+
+_any_call(f) = f === nothing ? nothing : _AnyCall(f)
+
 # Whether the hook asked to stop: exactly `false`. A hook written in Python
 # and called through PythonCall returns a `Py`, which is not a Julia Bool; a
 # Python False is recognised by its type's name and its text, so this module
@@ -1855,6 +1873,10 @@ function tds_run_json(
     on_step = nothing,
     results_hook = nothing,
 )::String
+    return _tds_run(s, tf, step, disturbances, load_model, ext, _any_call(on_step), _any_call(results_hook))
+end
+
+function _tds_run(s, tf, step, disturbances, load_model, ext, on_step, results_hook)::String
     return _guard(s) do
         notes = Any[]
         bad = _check_load_model(load_model)
@@ -1934,8 +1956,8 @@ function tds_run_json(
             # of the algebraic variables.
             sim.callbacks = SciMLBase.DiscreteCallback[
                 SciMLBase.DiscreteCallback(
-                    cb.condition,
-                    cb.affect!;
+                    _AnyCall(cb.condition),
+                    _AnyCall(cb.affect!);
                     save_positions = cb.save_positions,
                     initializealg = Sundials.BrownFullBasicInit(),
                 ) for cb in sim.callbacks
@@ -1972,8 +1994,8 @@ function tds_run_json(
             push!(
                 sim.callbacks,
                 SciMLBase.DiscreteCallback(
-                    (u, t, integrator) -> true,
-                    affect!;
+                    _AnyCall((u, t, integrator) -> true),
+                    _AnyCall(affect!);
                     save_positions = (false, false),
                     initialize = (c, u, t, integrator) -> _silence_sundials!(integrator),
                 ),

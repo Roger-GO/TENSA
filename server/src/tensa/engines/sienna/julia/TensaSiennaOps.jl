@@ -1,10 +1,10 @@
 # TensaSiennaOps.jl: the operations of TENSA's Sienna engine, with
 # PowerSimulations (PSI), HiGHS and Ipopt. Included after TensaSienna.jl, and
 # only when a session first asks for an operation, so a session that only
-# solves power flows never loads PowerSimulations. It reaches the first
-# module as Main.TensaSienna, which is where both files live when the tests
-# and the Python worker include them into Main. The public function answers a
-# JSON string.
+# solves power flows never loads PowerSimulations. It finds the first module
+# beside itself: in Main, where the tests include both files, or in the package
+# that is compiled of them (`compiled/`). The public functions answer a JSON
+# string.
 
 module TensaSiennaOps
 
@@ -19,7 +19,7 @@ using Logging
 const PSY = PowerSystems
 const PSI = PowerSimulations
 
-import Main.TensaSienna as TS
+import ..TensaSienna as TS
 
 export dispatch_json, uc_json, apply_series!, sim_json
 
