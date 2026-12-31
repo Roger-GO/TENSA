@@ -17,7 +17,13 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from tensa.engines.case_doc import CaseDocument, DeviceRecord, LineRecord, TransformerRecord
+from tensa.engines.case_doc import (
+    CaseDocument,
+    DeviceRecord,
+    LineRecord,
+    TransformerRecord,
+    system_base,
+)
 from tensa.engines.file_numbers import numbered_for_files
 from tensa.engines.keys import named
 from tensa.engines.language import kinds, references
@@ -43,6 +49,63 @@ _NOT_DYNAMIC = frozenset(
     {"Calculation", "Collection", "FreqMeasurement", "Information", "OutputSelect", "PhasorMeasurement"}
     | {"StaticShunt"}
 )
+
+
+class _Bases:
+    """What a constant given on the ratings of an element is in a record.
+
+    A record has no rating: its constants are on the MVA base the unit has in the ``.raw`` file
+    and on the voltage of its bus. A machine or a turbine rated otherwise has them converted.
+    """
+
+    def __init__(self, document: CaseDocument) -> None:
+        self._devices = {device.key: device for device in document.devices}
+        self._power = {
+            unit.key: unit.mbase_mva or system_base(document) for unit in document.generators
+        }
+        self._volts = {bus.key: bus.vn_kv for bus in document.buses}
+
+    def _machine_of(self, device: DeviceRecord) -> DeviceRecord | None:
+        """The machine or converter ``device`` acts on, itself where it is one."""
+        seen: set[str] = set()
+        waiting = [device]
+        while waiting:
+            at = waiting.pop(0)
+            if at.key in seen:
+                continue
+            seen.add(at.key)
+            if str(at.refs.get("gen")) in self._power:
+                return at
+            named_there = (at.refs.get(param) for param in references(at.kind))
+            waiting += [self._devices[key] for key in named_there if isinstance(key, str) and key in self._devices]
+        return None
+
+    def ratios(self, device: DeviceRecord) -> tuple[float, float, float]:
+        """The power of the machine, the power of the turbine and the voltage ``device`` is rated
+        for, each as a multiple of what its record is on. A rating not given is the one there."""
+        machine = self._machine_of(device)
+        if machine is None:
+            return 1.0, 1.0, 1.0
+        power = self._power[str(machine.refs["gen"])]
+        volts = self._volts.get(str(machine.refs.get("bus")))
+        own, of_turbine = machine.params.get("Sn"), device.params.get("Tn")
+        rated = machine.params.get("Vn")
+        s = float(own) / power if isinstance(own, int | float) and own else 1.0
+        t = float(of_turbine) / power if isinstance(of_turbine, int | float) and of_turbine else s
+        v = float(rated) / volts if isinstance(rated, int | float) and rated and volts else 1.0
+        return s, t, v
+
+    def times(self, device: DeviceRecord, quantity: str | None) -> float:
+        """What a constant per unit of ``quantity`` is multiplied by in the record of ``device``."""
+        s, t, v = self.ratios(device)
+        one = (quantity or "").removeprefix("1 / ")
+        scale = {
+            "machine power": s,
+            "turbine power": t,
+            "machine current": s / v,
+            "machine impedance": v * v / s,
+        }.get(one, 1.0)
+        return 1.0 / scale if quantity != one and quantity else scale
 
 
 @dataclass
@@ -120,6 +183,7 @@ def write_records(document: CaseDocument, taken: Callable[[str], bool] | None = 
     buses = {bus.key: bus.number for bus in document.buses}
     branches = {key: ends for ends, key in _branches(document).items()}
     done = WrittenRecords("")
+    bases = _Bases(document)
 
     def place_of(key: str, seen: frozenset[str] = frozenset()) -> tuple[int, str] | None:
         """The bus and the unit a device is on, along what it is connected to."""
@@ -186,6 +250,25 @@ def write_records(document: CaseDocument, taken: Callable[[str], bool] | None = 
             if tuple(record.params.get(item) for item in names) == values
             for param in names
         }
+        params = kinds().get(name, {}).get("params", {})
+        # A record that has the rating of the turbine is on it, and is written as it is.
+        on_its_own = "Tn" in (layout or ())
+        converted: list[str] = []
+
+        def in_the_record(
+            param: str,
+            value: Any,
+            record: DeviceRecord = record,
+            params: Mapping[str, Any] = params,
+            on_its_own: bool = on_its_own,
+            converted: list[str] = converted,
+        ) -> Any:
+            times = 1.0 if on_its_own else bases.times(record, params[param].get("per_unit_of"))
+            if not value or math.isclose(times, 1.0, rel_tol=1e-9):
+                return value
+            converted.append(param)
+            return float(value) * times
+
         values: list[Any] = []
         missing: list[str] = []
         for item in layout or ():
@@ -197,9 +280,10 @@ def write_records(document: CaseDocument, taken: Callable[[str], bool] | None = 
                 if item in off or (item == "VCL" and float(value) < 0):
                     # A lower voltage threshold no voltage is under is none, which is a zero there.
                     value = 0
+                value = in_the_record(item, value)
             elif "param" in item:
                 value = record.params.get(item["param"], kinds()[name]["params"][item["param"]]["default"])
-                value = float(value or 0) * item["times"]
+                value = in_the_record(item["param"], float(value or 0) * item["times"])
             elif "bus" in item:
                 value = buses.get(str(record.refs.get(item["bus"])), 0)
             elif "unit" in item:
@@ -218,6 +302,16 @@ def write_records(document: CaseDocument, taken: Callable[[str], bool] | None = 
                     f"{record.key}: {name} has one constant for {alike} and {own}; {own} is "
                     f"{given:g} here and is read back as {written:g}"
                 )
+        if converted:
+            done.notes.append(
+                f"{record.key}: {', '.join(converted)} of {name} are written on the MVA base of the unit "
+                "and the voltage of its bus, since a record has no rating of its own"
+            )
+        if not math.isclose(bases.ratios(record)[2], 1.0, rel_tol=1e-9) and {"S10", "S12"} & set(params):
+            done.notes.append(
+                f"{record.key}: S10 and S12 of {name} are at the rated voltage of the machine here "
+                "and are read back at the voltage of its bus"
+            )
         if missing:
             done.notes.append(f"{record.key}: {', '.join(missing)} of {name} is not given and is written as 0")
         if difference:
