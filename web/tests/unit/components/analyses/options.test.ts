@@ -105,6 +105,9 @@ describe('the words of the form', () => {
     expect(installCommandIn('Run pip install tensa[sienna], then restart.')).toBe(
       'pip install tensa[sienna]',
     );
+    expect(installCommandIn('It is slow. Run: tensa warm-cache --engine sienna')).toBe(
+      'tensa warm-cache --engine sienna',
+    );
     expect(installCommandIn('No Julia was found.')).toBeNull();
   });
 

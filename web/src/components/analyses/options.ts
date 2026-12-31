@@ -315,9 +315,12 @@ export function readinessText(analysis: AnalysisReadiness): string {
   return needs.length === 0 ? 'Not ready' : `Needs ${needs.join(', ')}`;
 }
 
-/** The command that installs an engine, out of the sentence that says it is missing. */
+/** The command that installs an engine or sets it up, out of the sentence that asks for it. */
 export function installCommandIn(reason: string): string | null {
-  return /pip install (?:"[^"]+"|'[^']+'|[^\s).,;]+)/.exec(reason)?.[0] ?? null;
+  return (
+    /pip install (?:"[^"]+"|'[^']+'|[^\s).,;]+)|tensa warm-cache --engine \w+/.exec(reason)?.[0] ??
+    null
+  );
 }
 
 /** The analyses under their groups, in the server's order, that hold every word typed. */

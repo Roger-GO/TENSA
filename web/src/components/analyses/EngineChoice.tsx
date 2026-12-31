@@ -11,7 +11,7 @@ import { ShortText } from './ShortText';
 async function copyCommand(command: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(command);
-    toast.success('Install command copied');
+    toast.success('Command copied');
   } catch {
     toast.error('The command could not be copied', { description: command });
   }
@@ -21,12 +21,15 @@ export function EngineChoice({
   engines,
   chosen,
   waiting,
+  slow,
   onChange,
 }: {
   engines: readonly AnalysisEngine[];
   chosen: readonly string[];
   /** What an engine needs that the case does not have, by its name. */
   waiting: ReadonlyMap<string, string>;
+  /** Why the first run on an engine takes minutes where it need not, by its name. */
+  slow: ReadonlyMap<string, string>;
   onChange: (engines: string[]) => void;
 }) {
   const id = useId();
@@ -38,7 +41,9 @@ export function EngineChoice({
       </legend>
       {engines.map((entry) => {
         const { engine, available: installed, reason } = entry;
-        const command = installed || reason === null ? null : installCommandIn(reason);
+        // Why it cannot run, or, for one that is chosen, why it is slow at first.
+        const said = installed ? (chosen.includes(engine) ? slow.get(engine) : undefined) : reason;
+        const command = said == null ? null : installCommandIn(said);
         const describe = `${id}-${engine}`;
         const need = installed && !chosen.includes(engine) ? waiting.get(engine) : undefined;
         return (
@@ -80,13 +85,13 @@ export function EngineChoice({
                 />
               </div>
             ) : null}
-            {!installed && reason !== null ? (
+            {said != null ? (
               <div className="text-muted-foreground ml-5 flex min-w-0 items-center gap-1 text-[11px]">
                 <ClampedText
-                  text={reason}
+                  text={said}
                   className="truncate"
                   testId={`analysis-engine-reason-${engine}`}
-                  moreLabel={`Why ${engineLabel(engine)} is not available`}
+                  moreLabel={`Why ${engineLabel(engine)} is ${installed ? 'slow at first' : 'not available'}`}
                 />
                 {command !== null ? (
                   <Button
@@ -94,7 +99,7 @@ export function EngineChoice({
                     variant="outline"
                     size="sm"
                     className="h-6 shrink-0 px-2"
-                    aria-label={`Copy the install command of ${engineLabel(engine)}`}
+                    aria-label={`Copy the ${installed ? 'setup' : 'install'} command of ${engineLabel(engine)}`}
                     onClick={() => void copyCommand(command)}
                   >
                     Copy command

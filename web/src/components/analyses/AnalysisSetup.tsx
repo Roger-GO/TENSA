@@ -67,6 +67,15 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
       (engineList?.engines ?? []).filter((entry) => entry.slow_start).map((entry) => entry.name),
     [engineList],
   );
+  const slowReasons = useMemo(
+    () =>
+      new Map(
+        (engineList?.engines ?? []).flatMap(({ name, slow_reason: why }) =>
+          why == null ? [] : [[name, why] as const],
+        ),
+      ),
+    [engineList],
+  );
   const waiting = useMemo(() => unmetNeeds(analysis), [analysis]);
   const chosen = useChosenEngines(routine, analysis);
   const own = routineSetupFor(routine, chosen, engineList);
@@ -101,6 +110,7 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
             engines={analysis.engines}
             chosen={chosen}
             waiting={waiting}
+            slow={slowReasons}
             onChange={(engines) => setEngines(routine, engines)}
           />
         </div>
