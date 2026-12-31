@@ -225,6 +225,31 @@ describe('<ExportCaseDialog />', () => {
     expect(screen.getByText('One controller has no PSS/E record.')).toBeInTheDocument();
   });
 
+  it.each([[[]], [['The diagram layout is not written.']]])(
+    'has one button, Close, once the file is written (notes: %j)',
+    async (notes: string[]) => {
+      exportMutate.mockImplementation((_body: ExportCaseRequest, callbacks?: MutationCallbacks) => {
+        callbacks?.onSuccess?.({ files: ['ieee14-copy.raw'], notes });
+      });
+      const user = userEvent.setup();
+      renderDialog();
+      await user.click(screen.getByTestId('export-confirm'));
+      expect(screen.getByRole('status')).toHaveTextContent('Wrote ieee14-copy.raw.');
+      expect(screen.queryByText('Where the file differs from the case') !== null).toBe(
+        notes.length > 0,
+      );
+      expect(screen.getAllByRole('button')).toHaveLength(1);
+      expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+      // Another name is another file, which has still to be written.
+      await user.type(screen.getByTestId('export-filename'), '2');
+      expect(screen.getByRole('button', { name: 'Export' })).toBeEnabled();
+      await user.click(screen.getByRole('button', { name: 'Export' }));
+      await user.click(screen.getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(exportMutate).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it('asks before replacing an existing name and sends overwrite on Replace', async () => {
     exportMutate
       .mockImplementationOnce((_body: ExportCaseRequest, callbacks?: MutationCallbacks) => {

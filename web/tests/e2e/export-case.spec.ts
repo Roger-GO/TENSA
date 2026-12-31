@@ -34,18 +34,18 @@ test('the open case is exported, and a file in the way is replaced only when ask
     page.locator('[data-sonner-toast]').filter({ hasText: `Exported ${name}.raw` }),
   ).toBeVisible();
 
-  // The dialog stays for what the files leave out, and closes when they leave out nothing.
-  if (answer.notes.length > 0) {
-    await expect(dialog.getByTestId('export-notes').getByRole('listitem')).toHaveCount(
-      answer.notes.length,
-    );
-  } else {
-    await expect(dialog).toHaveCount(0);
-    await page.getByTestId('topbar-menu-workspace-trigger').click();
-    await page.getByTestId('topbar-menu-workspace-export-case').click();
-    await dialog.getByTestId('export-format-psse').check();
-    await dialog.getByTestId('export-filename').fill(name);
-  }
+  // The dialog says what was written and what the files leave out, and has one button left.
+  await expect(dialog.getByTestId('export-result')).toContainText(`Wrote ${name}.raw`);
+  await expect(dialog.getByTestId('export-notes').getByRole('listitem')).toHaveCount(
+    answer.notes.length,
+  );
+  await expect(dialog.getByRole('button')).toHaveCount(1);
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByTestId('topbar-menu-workspace-trigger').click();
+  await page.getByTestId('topbar-menu-workspace-export-case').click();
+  await dialog.getByTestId('export-format-psse').check();
+  await dialog.getByTestId('export-filename').fill(name);
 
   const [refused] = await Promise.all([written(), dialog.getByTestId('export-confirm').click()]);
   expect(refused.status()).toBe(409);
