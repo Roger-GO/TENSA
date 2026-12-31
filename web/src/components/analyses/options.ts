@@ -284,9 +284,9 @@ export function pastedRows(text: string, columns: readonly OptionColumn[]): RowD
     });
 }
 
-/** `machine-impedance` as it is read: machine impedance. */
+/** `machine-impedance` as it is read: machine impedance. The group `dynamics` is of models. */
 export function needLabel(need: string): string {
-  return need.replaceAll('-', ' ');
+  return need === 'dynamics' ? 'dynamic models' : need.replaceAll('-', ' ');
 }
 
 /** Whether the case is ready for an analysis and an engine here can run it. */
