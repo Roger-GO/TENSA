@@ -60,8 +60,8 @@ async function scheduleFault(page: Page, bus: string, on: string, off: string): 
   await openAnalysis(page, 'tds');
   await page.getByTestId('scheduled-disturbances-add').click();
   await page.getByTestId('bus-idx-select').selectOption(bus);
-  await page.getByTestId('field-fault-tf').fill(on);
-  await page.getByTestId('field-fault-tc').fill(off);
+  await page.getByTestId('field-fault-on').fill(on);
+  await page.getByTestId('field-fault-clear').fill(off);
   await page.getByTestId('add-event-save').click();
   await expect(page.getByTestId('add-event-save')).toBeHidden();
 }
@@ -152,10 +152,10 @@ for (const study of STUDIES) {
     await expect(page.getByTestId('stale-results-tds')).toHaveCount(0);
     await expect
       .poll(async () => {
-        const list = (await held('/disturbances')) as { disturbances: { bus_idx: string }[] };
-        return list.disturbances.map((d) => String(d.bus_idx));
+        const list = (await held('/disturbances')) as { disturbances: { bus: string }[] };
+        return list.disturbances.map((d) => d.bus);
       })
-      .toEqual(study.faults);
+      .toEqual(study.faults.map((bus) => `bus:${bus}`));
     expect(await power()).toBeCloseTo(second!, 9);
 
     // ---- A line deleted and brought back ---------------------------------------

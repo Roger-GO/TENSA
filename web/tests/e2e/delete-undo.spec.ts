@@ -169,7 +169,7 @@ test('deleting the line the case trips warns about the trip and takes it too', a
   const warning = page.getByTestId('delete-disturbances-warning');
   await expect(warning).toContainText('1 disturbance acts on it', { timeout: 30_000 });
   await expect(page.getByTestId('delete-disturbances-list')).toContainText(
-    'Toggle of Line Line_8 at 2 s, set by the case file',
+    'Switching of line Line_8 at 2 s, set by the case file',
   );
   await page.getByTestId('delete-cascade').click();
 
@@ -187,7 +187,7 @@ test('deleting the line the case trips warns about the trip and takes it too', a
     timeout: 30_000,
   });
   await openAnalysis(page, 'tds');
-  await expect(events).toContainText('Toggle Line Line_8');
+  await expect(events).toContainText('Trip of line Line_8');
   await page.keyboard.press('Control+Shift+z');
   await expect(page.getByTestId('lines-grid-row-line-Line_8')).toHaveCount(0, {
     timeout: 30_000,

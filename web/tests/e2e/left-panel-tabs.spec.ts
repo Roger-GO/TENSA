@@ -251,7 +251,7 @@ test('a reload opens the case again, on whichever tab the sidebar is, with the e
   const toast = (text: string | RegExp) =>
     page.locator('[data-sonner-toast]').filter({ hasText: text });
   await openAnalysis(page, 'tds');
-  await expect(disturbances).toContainText('Toggle Line Line_8');
+  await expect(disturbances).toContainText('Trip of line Line_8');
 
   // An edit that no file holds: the limit of a bus, changed in its table.
   await page.getByTestId('bottom-drawer-tab-buses').click();
@@ -289,7 +289,7 @@ test('a reload opens the case again, on whichever tab the sidebar is, with the e
   await projectTab(page).click();
   await expect(sidebar).toContainText(/Loaded case\s*kundur_full\.xlsx/);
   await openAnalysis(page, 'tds');
-  await expect(disturbances).toContainText('Toggle Line Line_8');
+  await expect(disturbances).toContainText('Trip of line Line_8');
   await expect(page.getByTestId(`saved-cases-recent-${CASE_WITH_EVENT}`)).toBeVisible();
 
   // ---- A second reload opens it again, with the same edit --------------------

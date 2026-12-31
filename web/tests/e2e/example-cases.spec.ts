@@ -296,7 +296,7 @@ test('a small gallery case is added, opened with its governors and the trip its 
   await expect(page.getByTestId(/^unit-chip-TG2-\d+$/)).toHaveCount(4);
   // The trip of the second line between buses 1 and 2 at 2 s is the file's, and says so.
   await openAnalysis(page, 'tds');
-  const trip = page.getByText('Toggle Line 6');
+  const trip = page.getByText('Trip of line 6');
   await expect(trip).toBeVisible();
   await expect(page.getByText(/^Set by the case/).first()).toBeVisible();
 });
