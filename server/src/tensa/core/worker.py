@@ -558,8 +558,7 @@ def _install_strict_fs_audit_hook(
 def _run_eig_andes(wrapper: Any, args: dict[str, Any]) -> Any:
     """The ANDES ``run_eig`` handler: ``EIG.run()`` takes no public arguments,
     and ``load_model`` says what the loads are in it."""
-    wrapper.set_load_model(args.get("load_model"))
-    return wrapper.run_eig()
+    return wrapper.run_eig(load_model=args.get("load_model"))
 
 
 def _serialize_dataclass(obj: Any) -> Any:
@@ -882,8 +881,7 @@ def _handle_run_eig(wrapper: Wrapper, args: dict[str, Any]) -> Any:
 
     ``load_model`` says what the loads are in it (``impedance`` or ``power``).
     """
-    wrapper.set_load_model(args.get("load_model"))
-    return _serialize_dataclass(wrapper.run_eig())
+    return _serialize_dataclass(wrapper.run_eig(load_model=args.get("load_model")))
 
 
 def _handle_run_eig_sweep(wrapper: Wrapper, args: dict[str, Any]) -> Any:

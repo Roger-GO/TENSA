@@ -46,13 +46,14 @@ class EigMixin(CaseMixin):
     """Eigenvalue analysis: the run, one mode's participation, the state matrix,
     and a sweep of one parameter (root loci data)."""
 
-    def run_eig(self) -> EigResult:
+    def run_eig(self, load_model: str | None = None) -> EigResult:
         """Run eigenvalue analysis (small-signal stability) — Unit 6.
 
         The analysis is of the solved operating point, so a case whose power flow has not
         been solved, or was changed since, is solved first. ``EIG._pre_check`` only warns
         of one that did not converge and then crashes in ``TDS.init()``, so that is
-        refused here with :class:`EigPrerequisiteError`.
+        refused here with :class:`EigPrerequisiteError`. ``load_model`` says what the loads
+        are in it (:meth:`set_load_model`).
 
         Side effects (documented for the UI banner):
 
@@ -66,6 +67,8 @@ class EigMixin(CaseMixin):
           kundur_full → 52.
         """
         ss = self._solved(EigPrerequisiteError)
+        # Once it is solved: that can be a System built afresh.
+        self.set_load_model(load_model)
 
         use_exact_reduction(ss.EIG)
         try:
