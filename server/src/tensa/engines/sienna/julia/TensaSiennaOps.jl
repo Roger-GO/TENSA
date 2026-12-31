@@ -684,6 +684,31 @@ function _first_error(dir::AbstractString, status)::String
 end
 
 # Whether the solver of a model that was built found that nothing meets its limits.
+"""
+Let every generator of a built model go down to its own lower limit where that is below zero.
+
+PowerSimulations bounds the output of a thermal unit at zero unless the unit must run, on top of
+the constraint that has the unit's limits. A grid connection that can export and a battery that
+can charge, which the case has as generators with a negative lower limit, were held at zero.
+A unit that is off stays at zero: the constraint multiplies the limit by its commitment.
+"""
+function _let_go_below_zero!(model, sys)
+    for (key, outputs) in PSI.get_variables(PSI.get_optimization_container(model))
+        PSI.get_entry_type(key) <: PSI.ActivePowerVariable || continue
+        T = PSI.get_component_type(key)
+        T <: PSY.ThermalGen || continue
+        for name in axes(outputs, 1)
+            # The model is per unit of the system base, whatever units the system answers in.
+            low = PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
+                PSY.get_active_power_limits(PSY.get_component(T, sys, name)).min
+            end
+            low < 0.0 || continue
+            foreach(t -> PSI.JuMP.set_lower_bound(outputs[name, t], low), axes(outputs, 2))
+        end
+    end
+    return
+end
+
 _has_no_solution(model) = PSI.JuMP.termination_status(PSI.get_jump_model(model)) in
     (PSI.JuMP.INFEASIBLE, PSI.JuMP.LOCALLY_INFEASIBLE, PSI.JuMP.INFEASIBLE_OR_UNBOUNDED)
 
@@ -879,6 +904,7 @@ function _dispatch_json(
             built == PSI.ModelBuildStatus.BUILT || throw(
                 ErrorException("economic dispatch did not build: $(_first_error(out, built))"),
             )
+            _let_go_below_zero!(model, sys)
             solved = PSI.solve!(model)
             if solved == PSI.RunStatus.SUCCESSFULLY_FINALIZED
                 n == 1 || push!(logger.records, (
@@ -1317,6 +1343,7 @@ function _uc_json(
         built == PSI.ModelBuildStatus.BUILT || throw(
             ErrorException("unit commitment did not build: $(_first_error(out, built))"),
         )
+        _let_go_below_zero!(model, sys)
         solved = PSI.solve!(model)
         solved == PSI.RunStatus.SUCCESSFULLY_FINALIZED && return PSI.OptimizationProblemResults(model)
         if !short && _has_no_solution(model)
@@ -1740,6 +1767,7 @@ function _sim_json(
         built == PSI.SimulationBuildStatus.BUILT || throw(
             ErrorException("the simulation did not build: $(_first_error(out, built))"),
         )
+        foreach(model -> _let_go_below_zero!(model, sys), PSI.get_decision_models(models))
         executed = PSI.execute!(sim; enable_progress_bar = false)
         executed == PSI.RunStatus.SUCCESSFULLY_FINALIZED && return PSI.SimulationResults(sim)
         if !short && _has_no_solution(first(PSI.get_decision_models(models)))
