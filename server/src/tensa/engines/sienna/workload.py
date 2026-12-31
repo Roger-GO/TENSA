@@ -48,6 +48,22 @@ class Part:
     name: str
     package: str
     calls: list[dict[str, Any]] = field(default_factory=list)
+    #: Whether a model is left out of the System on purpose. It is a failure in any other part,
+    #: since what is left out is not compiled.
+    leaves_out: bool = False
+
+
+class _Module:
+    """A Julia module by its name, each function of which is written down when it is called."""
+
+    def __init__(self, bridge: _Recorder, name: str) -> None:
+        self._bridge, self._name = bridge, name
+
+    def __str__(self) -> str:
+        return self._name
+
+    def __getattr__(self, function: str) -> Any:
+        return lambda *args: self._bridge._call(function, *args, _module=self)
 
 
 class _Recorder(JuliaBridge):
@@ -62,13 +78,13 @@ class _Recorder(JuliaBridge):
         """Nothing: there is no Julia here."""
 
     def _start_module(self, module: str, path: Path, what: str) -> Any:
-        return module
+        return _Module(self, module)
 
     def _call(self, name: str, *args: Any, _module: Any = None, **kwargs: Any) -> Any:
         if "on_step" in kwargs:
             kwargs["on_step"] = {"hook": True}
         self.calls.append(
-            {"module": _module or self._ts, "function": name, "args": list(args), "kwargs": kwargs}
+            {"module": str(_module or self._ts), "function": name, "args": list(args), "kwargs": kwargs}
         )
         # A build answers the session, which the calls after it name, beside what it says.
         return ({"session": len(self.calls)}, "{}") if name == "build_case" else "{}"
@@ -434,6 +450,7 @@ def _static(scratch: Path) -> Iterator[Part]:
     bridge, case = _built(network(), scratch)
     bridge.pflow(case)
     bridge.pflow(case, tolerance=1e-8, max_iterations=50, enforce_q_limits=True)
+    bridge.pflow(case, start=dict.fromkeys(range(1, 8), (1.0, 0.0)))
     bridge.versions()
     yield Part("the power flow", CASE, bridge.calls)
     bridge, case = _built(network(), scratch)
@@ -520,6 +537,15 @@ def _dynamic(scratch: Path) -> Iterator[Part]:
     }  # fmt: skip
     for name, records in converters.items():
         yield part(name, dynamic_network(machines, [records]), {"disturbances": [fault]})
+    # Sienna has no equations for a GENTRA, so its unit runs as a source of power.
+    without = part(
+        "a unit left without its model",
+        dynamic_network([*machines, UnitModels("GENTRA")]),
+        {"disturbances": [fault]},
+        {"disturbances": [{"kind": "gen_trip", "bus": 3, "id": "1", "t": 0.02}]},
+    )
+    without.leaves_out = True
+    yield without
     for name in sorted(INVERTER_PARAMETER_SETS):
         ext = {
             "dynamic_branches": [{"from": 1, "to": 2, "ckt": "1"}],
@@ -648,7 +674,13 @@ def _power_models() -> Iterator[Part]:
 def workload_json(scratch: Path) -> str:
     """The work as the text ``julia/compiled/replay.jl`` reads."""
     return json.dumps(
-        [{"name": part.name, "package": part.package, "calls": part.calls} for part in parts(scratch)]
+        [
+            {
+                "name": part.name, "package": part.package, "calls": part.calls,
+                "leaves_out": part.leaves_out,
+            }
+            for part in parts(scratch)
+        ]
     )
 
 

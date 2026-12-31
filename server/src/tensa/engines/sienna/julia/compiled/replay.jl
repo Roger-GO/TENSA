@@ -20,7 +20,7 @@ end
 
 # Make one call by way of Python, as a worker does, so that what PythonCall compiles for the
 # function is kept as well.
-function _call(from::Module, others, call, at, sessions)
+function _call(from::Module, others, call, at, sessions, leaves_out)
     name = Symbol(call["module"])
     home = from
     for one in (from, others...)
@@ -33,7 +33,7 @@ function _call(from::Module, others, call, at, sessions)
         sessions[at] = answer[0]
         # A model that is left out is one that is not compiled.
         gone = JSON3.read(pyconvert(String, pybuiltins.str(answer[1])))[:left_out]
-        isempty(gone) || error("left out of the System: " * JSON3.write(gone))
+        leaves_out || isempty(gone) || error("left out of the System: " * JSON3.write(gone))
     else
         # The dynamic studies answer a failure rather than throw it.
         told = pyconvert(String, pybuiltins.str(answer))
@@ -59,7 +59,7 @@ function run(from::Module, others)
         failure = nothing
         spent = @elapsed try
             for (at, call) in enumerate(part["calls"])
-                _call(from, others, call, at, sessions)
+                _call(from, others, call, at, sessions, part["leaves_out"])
             end
         catch err
             err isa InterruptException && rethrow()
