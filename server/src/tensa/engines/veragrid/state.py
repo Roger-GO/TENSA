@@ -63,9 +63,13 @@ class VeraGridState:
         """The buses of the case that a bus of the grid is, more than one behind a closed jumper."""
         return [key] if self.joined is None else self.joined.members(key)
 
-    def fresh_grid(self, *, for_opf: bool = False, for_dc: bool = False) -> tuple[Any, KeyMap]:
+    def fresh_grid(
+        self, *, for_opf: bool = False, for_dc: bool = False, for_factors: bool = False
+    ) -> tuple[Any, KeyMap]:
         exchange, _document, _grid, _keys = self.require()
-        grid, keys, notes = build_grid(exchange, for_opf=for_opf, for_dc=for_dc)
+        grid, keys, notes = build_grid(
+            exchange, for_opf=for_opf, for_dc=for_dc, for_factors=for_factors
+        )
         self.notes = notes if self.joined is None else [*notes, *self.joined.notes]
         return grid, keys
 

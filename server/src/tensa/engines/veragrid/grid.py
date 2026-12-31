@@ -9,6 +9,7 @@ from typing import Any
 from tensa.engines.case_doc import DYNAMICS_NOTE, CaseDocument, validate_case_document
 from tensa.engines.file_numbers import numbered_for_files
 from tensa.engines.language.plain import SWITCHED_SHUNT_FIXED
+from tensa.engines.one_reference import balanced_at, with_one_reference
 from tensa.engines.veragrid.build import NO_FREQUENCY, GridBuilder
 from tensa.engines.veragrid.dynamics import attach_dynamics
 from tensa.engines.veragrid.keymap import KeyMap
@@ -68,21 +69,29 @@ def build_grid(
     for_opf: bool = False,
     for_dc: bool = False,
     for_file: bool = False,
+    for_factors: bool = False,
 ) -> tuple[Any, KeyMap, list[str]]:
     """The VeraGrid grid of the exchange's document, its devices by key, and what to say of it.
 
     One grid serves every study. An optimal power flow (``for_opf``) reads no dynamic models
     and takes each load as constant. ``for_dc`` is a study with DC equations alone, whose shunts
     draw what they do at 1 pu (``draw_at_one_per_unit``). ``for_file`` is the grid of the ``.veragrid`` file, which
-    holds more than a study is given (see ``build.py``).
+    holds more than a study is given (see ``build.py``). ``for_factors`` is a study by the factors
+    of a transfer or an outage. That and ``for_opf`` have one reference bus for each connected
+    part of the network (``one_reference.py``).
     """
     document = numbered_for_files(validate_case_document(exchange["document"]))
+    kept: list[str] = []
+    if for_opf or for_factors:
+        document, kept = with_one_reference(document)
     grid, keys, said = GridBuilder(document, for_file=for_file).build()
     notes = _of_the_case(document, steps=for_file)
     if not for_opf:
         keys.dynamics_notes = attach_dynamics(document, grid, keys)
         notes.extend(keys.dynamics_notes)
     notes.extend(said)
+    if for_factors:
+        notes.extend(balanced_at(kept))
     if for_opf:
         notes = [note for note in notes if not note.startswith(NO_FREQUENCY)]
         notes.extend(_loads_at_nominal(keys))

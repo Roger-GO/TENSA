@@ -38,13 +38,18 @@ mutable struct Session
     start_voltages::Dict{Int, Tuple{Float64, Float64}}
     # The power every unit is set to in the case, by its name, in per unit on the system base.
     start_powers::Dict{String, Tuple{Float64, Float64}}
+    # The reference buses beside the one each connected part keeps in the studies in which a
+    # reference bus is only that (`_keep_one_reference!`), by bus number.
+    other_references::Vector{Int}
 end
 
 const _Entries = Vector{Dict{String, Any}}
 
-Session(sys, scratch; unsupported = _Entries(), models = _Entries(), sourceless = Int[]) = Session(
+Session(
+    sys, scratch; unsupported = _Entries(), models = _Entries(), sourceless = Int[], other_references = Int[],
+) = Session(
     sys, _Entries(), unsupported, models, sourceless, scratch, false,
-    Dict{Int, Tuple{Float64, Float64}}(), Dict{String, Tuple{Float64, Float64}}(),
+    Dict{Int, Tuple{Float64, Float64}}(), Dict{String, Tuple{Float64, Float64}}(), other_references,
 )
 
 # ---------------------------------------------------------------------------
@@ -824,6 +829,22 @@ function _case_copy(s::Session)
     sys = deepcopy(s.sys)
     # Nothing is kept before the first power flow, and the System is the case as it was read.
     isempty(s.start_voltages) || _put_case_values!(s, sys)
+    return sys
+end
+
+"""
+    _keep_one_reference!(s, sys) -> System
+
+Hold the voltage alone at the reference buses of `sys`, a copy of the session's System, that are
+beside the one their part of the network keeps. For an optimal dispatch and for the factors of a
+transfer or an outage: `one_reference.py` has the rule, and PowerNetworkMatrices, which
+PowerSimulations builds its network from, refuses a part with two.
+"""
+function _keep_one_reference!(s::Session, sys)
+    for bus in PSY.get_components(PSY.ACBus, sys)
+        PSY.get_number(bus) in s.other_references || continue
+        PSY.set_bustype!(bus, PSY.ACBusTypes.PV)
+    end
     return sys
 end
 

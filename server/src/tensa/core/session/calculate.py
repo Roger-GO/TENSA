@@ -37,6 +37,15 @@ from tensa.engines.registry import engine_for
 
 #: The operations that use the dynamic models of a case, with the analysis each is.
 _DYNAMIC = {"run_eig": "eig", "run_tds": "tds", "init_tds": "tds"}
+#: The other analyses with an operation of their own; ``run_routine`` names its analysis.
+_ANALYSIS = {
+    "run_pflow": "pflow",
+    "run_dcpf": "dcpf",
+    "run_opf": "opf",
+    "run_dispatch": "opf",
+    "run_short_circuit": "short_circuit",
+    "network_matrix": "matrices",
+}
 #: The ones that go through what happens to the case.
 _GOES_THROUGH = frozenset({"run_tds", "init_tds"})
 #: The operations that read what an earlier one left, with that one and what it is called.
@@ -223,13 +232,15 @@ class CalculateMixin(SideMixin):
         """A run of an engine with a process of its own, from the case to the ids of the answer."""
         asked = {"runs": True, "goes_through": op in _GOES_THROUGH}
         exchange = await self._case_for(sess, asked, wait=wait)
-        if op in _DYNAMIC:
+        routine = _analysis_of(op, args)
+        if routine is not None:
             await asyncio.to_thread(
                 refuse_unfit,
                 engine,
-                _DYNAMIC[op],
+                routine,
                 exchange["document"],
-                leave_out=leave_out,
+                # A study without dynamics leaves the dynamic models aside.
+                leave_out=leave_out or op not in _DYNAMIC,
                 modelled_by_the_run=bool(args.get("ext_sienna")),
             )
         side = await self.side_session(sess.session_id, engine)
@@ -322,6 +333,15 @@ class CalculateMixin(SideMixin):
             yield
         finally:
             beside.messages = MessageLog()
+
+
+def _analysis_of(op: str, args: Mapping[str, Any]) -> str | None:
+    """The analysis an operation is a run of, by its name in the table of the analyses."""
+    if op == "run_pflow" and args.get("method") in DC_METHODS:
+        return "dcpf"
+    if op == "run_routine":
+        return str(args.get("routine"))
+    return _DYNAMIC.get(op) or _ANALYSIS.get(op)
 
 
 def _named(settings: Mapping[str, Any]) -> dict[str, Any]:
