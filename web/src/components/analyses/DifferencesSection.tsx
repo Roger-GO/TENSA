@@ -95,6 +95,12 @@ function ComparisonPart({
   const allCount =
     valueRows(comparison).length + comparison.series.length + comparison.eigenvalues.length;
   const modelNotes = comparison.model_notes ?? [];
+  // What a reader needs before the numbers: two methods, or two dispatches of one cost.
+  const tableNotes = [
+    ...(comparison.opf?.notes ?? []),
+    ...(comparison.short_circuit?.notes ?? []),
+    ...(comparison.matrix?.notes ?? []),
+  ];
   const unmatched: string[] = [];
   const sides = [
     comparison.power_flow?.unmatched,
@@ -144,6 +150,11 @@ function ComparisonPart({
           </ul>
         </div>
       ) : null}
+      {tableNotes.map((note) => (
+        <p key={note} className="text-foreground text-xs">
+          {withNames(note, elements)}
+        </p>
+      ))}
       {tableRows.length > 0 ? (
         <DataGrid
           columns={tableColumns(base, other, tableRows, elements)}
@@ -292,12 +303,7 @@ function ComparisonPart({
           {withNames(line, elements)}
         </p>
       ))}
-      {[
-        ...comparison.errors,
-        ...(comparison.opf?.notes ?? []),
-        ...(comparison.short_circuit?.notes ?? []),
-        ...(comparison.matrix?.notes ?? []),
-      ].map((error) => (
+      {comparison.errors.map((error) => (
         <p key={error} className="text-muted-foreground text-xs">
           {error}
         </p>

@@ -152,7 +152,10 @@ def test_short_circuit_relative_tolerance_unmatched_and_method_note() -> None:
     assert current.tolerance == pytest.approx(0.5)
     assert current.within_tolerance is False
     assert result.short_circuit.unmatched.missing_in_reference == ["bus:2"]
-    assert result.short_circuit.notes == ["short-circuit methods differ: iec and superposition"]
+    assert result.short_circuit.notes == [
+        "The two follow different methods, so their currents are not meant to be equal: iec, and "
+        "superposition."
+    ]
 
 
 def _matrix_answer(values: list[list[float]]) -> dict[str, object]:

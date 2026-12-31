@@ -365,6 +365,33 @@ describe('AnalysisResultsPanel', () => {
     expect(modes.textContent).not.toContain('22.000');
   });
 
+  it('says before the numbers that two engines follow different methods', () => {
+    const comparison = emptyComparison('veragrid');
+    const note = 'The two follow different methods, so their currents are not meant to be equal.';
+    comparison.short_circuit = {
+      rows: [
+        {
+          quantity: 'ik',
+          key: 'bus:9',
+          unit: 'kA',
+          reference: 10,
+          value: 12,
+          diff: 2,
+          within_tolerance: false,
+          tolerance: 0.5,
+        },
+      ],
+      unmatched: { missing_in_comparison: [], missing_in_reference: [] },
+      notes: [note],
+    };
+    seed(runWith([outcome('pandapower'), outcome('veragrid')], [comparison]));
+    render(<AnalysisResultsPanel />);
+    const table = screen.getByTestId('analysis-difference-table-veragrid');
+    expect(
+      screen.getByText(note).compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('words the refusal of a case with models an engine lacks for the page', () => {
     seed(
       runWith([

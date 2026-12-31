@@ -1067,7 +1067,8 @@ def _short_circuit_comparison(
     notes: list[str] = []
     if reference.method != comparison.method:
         notes.append(
-            f"short-circuit methods differ: {reference.method} and {comparison.method}"
+            "The two follow different methods, so their currents are not meant to be equal: "
+            f"{reference.method}, and {comparison.method}."
         )
     if one_sided:
         notes.append(f"only one of the results has a fault current at {named(one_sided)}")

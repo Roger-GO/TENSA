@@ -145,7 +145,7 @@ Size: S is a day or less, M a few days, L a week or more.
 | E137 | The list of common kinds has no salient-pole machine and no hydro governor, so a hydro plant means the list of all 160 kinds. | Add element | Done: GENSAL and HYGOV are among the common kinds. |
 | E138 | A file format that needs a number for every unit wrote 0 for the unit that meets the balance, so on opening it again two units of a plant shared the balance and the modes changed. | Export to PSS/E, MATPOWER, pandapower, VeraGrid | Done: the file has what the unit gives in the power flow, and the export says so. |
 | E139 | An exciter at its usual values was refused by VeraGrid, because its default was a text in the list of kinds. | Dynamics in VeraGrid | Done: the default of a number is a number. |
-| E140 | Two engines can give short-circuit currents 20 % apart, since one follows IEC 60909 and one puts the fault on the power flow. The page says it in the notes under the table. | Short circuit, protection | Say it in one line above the comparison, and offer the same method in both where an engine has it. |
+| E140 | Two engines can give short-circuit currents 20 % apart, since one follows IEC 60909 and one puts the fault on the power flow. The page says it in the notes under the table. | Short circuit, protection | Said in one line above the comparison. Still to do: offer the same method in both where an engine has it. |
 | E141 | A required choice that has one sensible answer is left empty: the faulted bus of a protection run, the buses to keep, the first element out. | Protection, equivalent, cascade | Done for the choices of an analysis: the element selected on the diagram is offered. |
 
 ## Faster
