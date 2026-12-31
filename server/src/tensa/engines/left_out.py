@@ -15,6 +15,7 @@ from tensa.engines.case_doc import (
     GeneratorOp,
     GeneratorRecord,
     LineRecord,
+    LoadRecord,
     TransformerRecord,
 )
 from tensa.engines.file_numbers import device_id
@@ -54,6 +55,13 @@ def _cost(unit: GeneratorRecord) -> Any:
     return _op(unit).cost
 
 
+def _has_shares_of_zero(load: LoadRecord) -> bool:
+    if load.zip is None:
+        return False
+    parts = ((load.p_mw, load.zip.p), (load.q_mvar, load.zip.q))
+    return any(not power and any(shares[:2]) for power, shares in parts)
+
+
 def _switches_on_or_off_at_a_cost(unit: GeneratorRecord) -> bool:
     cost = _cost(unit)
     return cost is not None and bool(cost.startup_usd or cost.shutdown_usd)
@@ -69,7 +77,7 @@ def starts_from_another_state(unit: GeneratorRecord) -> bool:
 
 
 #: Each part: its name, what the sentence calls it, and the keys of the elements that have it.
-_PARTS: Final[tuple[tuple[str, str, Callable[[CaseDocument], list[str]]], ...]] = (
+PARTS: Final[tuple[tuple[str, str, Callable[[CaseDocument], list[str]]], ...]] = (
     (
         "frequency",
         "the frequency of the case",
@@ -109,7 +117,18 @@ _PARTS: Final[tuple[tuple[str, str, Callable[[CaseDocument], list[str]]], ...]] 
     (
         "voltage_dependence",
         "how loads follow the voltage",
-        lambda d: _keys(d.loads, lambda r: r.zip is not None and any((*r.zip.p[:2], *r.zip.q[:2]))),
+        lambda d: _keys(d.loads, lambda r: r.zip is not None and not r.zip.constant_power()),
+    ),
+    (
+        "constant_power",
+        "the statement that loads are constant power in a simulation too (read back, the case says "
+        "nothing of it and they are a constant impedance there)",
+        lambda d: _keys(d.loads, lambda r: r.zip is not None and r.zip.constant_power()),
+    ),
+    (
+        "shares_of_zero",
+        "how loads whose power is zero follow the voltage",
+        lambda d: _keys(d.loads, _has_shares_of_zero),
     ),
     (
         "remote_buses",
@@ -241,12 +260,12 @@ def left_out(
 ) -> list[str]:
     """One sentence for each part of ``document`` that a file of the format ``form`` lacks.
 
-    ``holds`` names the parts of :data:`_PARTS` the format has, ``devices.<kind>`` for a kind of
+    ``holds`` names the parts of :data:`PARTS` the format has, ``devices.<kind>`` for a kind of
     device and ``<bucket>.<parameter>`` for a parameter of ``more``. ``but`` are keys that are in
     the file some other way.
     """
     found: list[str] = []
-    for part, what, having in _PARTS:
+    for part, what, having in PARTS:
         if part in holds:
             continue
         keys = [key for key in having(document) if key not in but]

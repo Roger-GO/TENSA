@@ -63,7 +63,7 @@ _SAID = {
     "rate_c_mva": ("rates B and C",),
     "angle_min_deg": ("limits of the angle across",),
     "angle_max_deg": ("limits of the angle across",),
-    "zip": ("follow the voltage", "constant power only"),
+    "zip": ("follow the voltage", "constant power only", "constant power in a simulation", "power is zero"),
     "angle_set_deg": ("the angle a unit holds", "the angle generators at a reference bus hold"),
     "op.cost": ("cost curves",),
     "op.startup_usd": ("starting and stopping",),

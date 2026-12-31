@@ -680,6 +680,11 @@ class _Reader:
         record = self._load_record(item, bus, ident, key, name, parts, base)
         if record is not None:
             self.load_of[self._uuid(item)] = [(record, largest)]
+            constant = not any((*record["zip"]["p"][:2], *record["zip"]["q"][:2]))
+            if constant and type_name != "ExponentialLoad" and not self._ours(item):
+                # What PowerSystems has where nobody said how the load follows the voltage. A load
+                # of TENSA's says in its ext whether the case did.
+                record["zip"] = None
             return [self._finish(record, item, read)]
         # Parts that add up to nothing have no fractions of a power.
         self.said(key, "the parts of the load cancel out at 1 pu, so each is a load of its own")
