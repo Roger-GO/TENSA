@@ -32,11 +32,10 @@ from tensa.engines.andes.events import (
 )
 from tensa.engines.exchange import as_disturbance
 from tensa.engines.language import kinds
+from tensa.engines.language.check import those_there
 from tensa.engines.language.held import HeldCase
 from tensa.engines.study_doc import Disturbance, StudyDocError
 
-#: How many of what the case holds a refusal names.
-_SHOWN = 10
 _SPECS: Mapping[str, type[FaultSpec | ToggleSpec | AlterSpec]] = {
     "fault": FaultSpec,
     "toggle": ToggleSpec,
@@ -84,15 +83,6 @@ def spec_of(data: Mapping[str, Any]) -> DisturbanceSpec | None:
     return None if made is None else made(**data)
 
 
-def _listed(held: HeldCase, model: str) -> str:
-    """What the case has of a kind, for the refusal of one it has not."""
-    found = [str(idx) for kind, idx in held.handles.values() if kind == model]
-    if not found:
-        return "It has none."
-    more = f" and {len(found) - _SHOWN} more" if len(found) > _SHOWN else ""
-    return f"It has {', '.join(found[:_SHOWN])}{more}."
-
-
 def alterable(kind: str) -> list[str]:
     """The parameters an ``Alter`` can change of a kind: its numbers, and the powers a load or a
     battery starts a run from, which are none of the parameters it is described by."""
@@ -134,7 +124,7 @@ class CaseDisturbances(CaseEdits):
         if model not in kinds():
             raise DisturbanceValidationError(f"there is no model {model!r} to disturb")
         raise DisturbanceValidationError(
-            f"no {model} with idx {idx!r} to disturb. {_listed(held, model)}"
+            f"no {model} with idx {idx!r} to disturb. {those_there(held.handles, (model,))}"
         )
 
     def alterable_params(self, model: str) -> list[str]:

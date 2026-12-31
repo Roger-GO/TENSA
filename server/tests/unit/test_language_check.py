@@ -11,7 +11,7 @@ import pytest
 from tensa.core.errors import CaseLoadError
 from tensa.engines.case_doc import CaseDocument, DeviceRecord
 from tensa.engines.language import kinds
-from tensa.engines.language.check import expected_kinds, misplaced, unknown_names
+from tensa.engines.language.check import expected_kinds, misplaced, not_there, unknown_names
 from tensa.engines.language.held import as_dict, open_case
 from tensa.engines.language.saved import save_workbook
 from tensa.engines.language.workbook import WorkbookError, read_workbook, write_workbook
@@ -132,3 +132,17 @@ def test_every_connection_of_every_kind_is_held_to_its_target(kind: str) -> None
         found = list(misplaced(document.model_copy(update={"devices": [device]})))
         allowed, _words = expected_kinds(kind, param, params)
         assert bool(found) == ("PQ" not in allowed), param
+
+
+def test_every_reference_that_finds_nothing_says_in_plain_words_what_there_is() -> None:
+    """Of every parameter of the catalogue that names another element."""
+    for kind, item in kinds().items():
+        for param, known in item["params"].items():
+            if known.get("type") != "reference" or not known.get("to"):
+                continue
+            target = sorted(expected_kinds(kind, param, {})[0])[0]
+            others = {f"key {n}": (target, n) for n in range(1, 13)}
+            said = not_there(others, kind, param, {}, 99)
+            assert said.startswith("the case has no ") and "element of" not in said, (kind, param)
+            assert said.endswith(" 99. It has 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more."), said
+            assert not_there({}, kind, param, {}, 99).endswith(" 99. It has none.")

@@ -56,6 +56,7 @@ from tensa.engines.case_doc import (
 )
 from tensa.engines.keys import branch_key, bus_key, generator_key, load_key, shunt_key
 from tensa.engines.language import kinds
+from tensa.engines.language.check import not_there
 from tensa.engines.language.ratings import Ratings
 from tensa.engines.language.running import dead_buses, runs
 from tensa.engines.roles import SHARES
@@ -511,7 +512,7 @@ def _checked(held: HeldCase, kind: str, params: Mapping[str, Any]) -> dict[str, 
                 checked[name] = value
             else:
                 raise ElementValidationError(
-                    f"{kind}.{name}: the case has no {target or 'element'} {value!r}"
+                    f"{kind}.{name}: {not_there(held.handles, kind, name, params, value)}"
                 )
         elif what == "text":
             checked[name] = value

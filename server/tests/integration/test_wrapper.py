@@ -718,7 +718,7 @@ def test_add_element_refuses_a_reference_to_no_device_and_adds_nothing() -> None
     raw, _ = _ieee14_paths()
     w = Wrapper()
     w.load_case(raw)
-    with pytest.raises(ElementValidationError, match="PQ.bus: the case has no ACNode '999'"):
+    with pytest.raises(ElementValidationError, match="PQ.bus: the case has no bus '999'. It has 1, 2, 3, "):
         w.add_element(
             "PQ", {"idx": "PQ_x", "name": "PQ_x", "bus": "999", "Vn": 69, "p0": 0.1, "q0": 0.0}
         )

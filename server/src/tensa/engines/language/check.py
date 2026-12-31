@@ -6,7 +6,7 @@ is of another element is found here, by the catalogue alone and the same way for
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from difflib import get_close_matches
 from typing import Any, Final, NamedTuple
 
@@ -27,12 +27,19 @@ NETWORK_KINDS: Final[Mapping[str, tuple[frozenset[str], str]]] = {
 _TARGETS: Final = {
     "Bus": "a bus", "ACNode": "a bus", "ACTopology": "a bus", "ACLine": "a line or a transformer",
     "StaticGen": "a generator", "StaticLoad": "a load", "PQ": "a load", "Shunt": "a shunt",
-    "SynGen": "a synchronous machine", "Exciter": "an exciter",
+    "SynGen": "a synchronous machine", "Exciter": "an exciter", "DG": "a distributed unit",
+    "RenGen": "a converter", "RenExciter": "a converter's electrical control",
+    "RenGovernor": "a wind turbine's drive train", "RenAerodynamics": "a wind turbine's aerodynamics",
+    "RenPitch": "a wind turbine's pitch control", "PLL": "a phase-locked loop",
+    "BusFreq": "a bus frequency measurement", "BusROCOF": "a measurement of the rate of change of frequency",
+    "COI": "a center of inertia", "Area": "an area", "Node": "a DC node",
 }
 #: What a device can have beside the parameters of its kind: the id of its record in a PSS/E file.
 _BESIDE: Final = frozenset({"id"})
 #: How many mistakes one message names.
 _MOST: Final = 10
+#: How many elements a refusal lists of those a name could have been.
+_SHOWN: Final = 10
 
 
 class Misplaced(NamedTuple):
@@ -54,6 +61,26 @@ def expected_kinds(kind: str, param: str, params: Mapping[str, Any]) -> tuple[fr
     target = str(item.get("to") or params.get(item.get("kind_in", ""), "") or "")
     allowed = frozenset(kinds_in("Bus" if target == "ACTopology" else target))
     return allowed, _TARGETS.get(target, f"an element of {target}")
+
+
+def those_there(handles: Mapping[str, tuple[str, int | str]], allowed: Collection[str]) -> str:
+    """What the case has of the kinds of ``allowed``, for the refusal of one it has not."""
+    found = [str(idx) for kind, idx in handles.values() if kind in allowed]
+    if not found:
+        return "It has none."
+    more = f" and {len(found) - _SHOWN} more" if len(found) > _SHOWN else ""
+    return f"It has {', '.join(found[:_SHOWN])}{more}."
+
+
+def not_there(
+    handles: Mapping[str, tuple[str, int | str]],
+    kind: str, param: str, params: Mapping[str, Any], value: Any,
+) -> str:
+    """The refusal of a reference to an element the case does not have, with those it has."""
+    allowed, called = expected_kinds(kind, param, params)
+    # "a bus" in "the case has no bus 9".
+    plain = called.removeprefix("an ").removeprefix("a ")
+    return f"the case has no {plain} {value!r}. {those_there(handles, allowed)}"
 
 
 def misplaced(document: CaseDocument) -> Iterator[Misplaced]:
@@ -173,6 +200,7 @@ def with_unknown_names(document: CaseDocument) -> CaseDocument:
 
 
 __all__ = [
-    "Misplaced", "expected_kinds", "misplaced", "near", "require_devices", "unknown_names",
+    "Misplaced", "expected_kinds", "misplaced", "near", "not_there", "require_devices", "those_there",
+    "unknown_names",
     "with_unknown_names",
 ]

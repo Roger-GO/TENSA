@@ -302,12 +302,12 @@ def test_a_device_the_other_engines_have_no_record_of_is_named(wrapper: Wrapper)
 @pytest.mark.parametrize(
     ("model", "params", "said"),
     [
-        ("IEEET1", {"syn": "nobody"}, "IEEET1.syn: the case has no SynGen 'nobody'"),
+        ("IEEET1", {"syn": "nobody"}, "IEEET1.syn: the case has no synchronous machine 'nobody'. It has M1"),
         ("IEEET1", {"syn": "M1", "KA": "high"}, "KA"),
         ("IEEET1", {"syn": "M1", "gain": 20}, "gain"),
         ("IEEET1", {}, "syn"),
         # ANDES gives neither of these references a target.
-        ("DGPRCT1", {"dev": "nobody", "busfreq": "f"}, "DGPRCT1.dev: the case has no DG 'nobody'"),
+        ("DGPRCT1", {"dev": "nobody", "busfreq": "f"}, "DGPRCT1.dev: the case has no distributed unit 'nobody'. It has"),
         ("R", {"node1": "n1", "node2": "n2", "Vdcn1": 1, "Vdcn2": 1, "R": 1}, "node1"),
         ("ShuntSw", {"bus": 1, "Vn": 110, "bs": "0.1, 0.2; 3"}, "must be a list"),
         ("ShuntSw", {"bus": 1, "Vn": 110, "bs": "[0.1, 0.2]", "ns": "[1]"}, "equally long"),

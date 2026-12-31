@@ -39,6 +39,7 @@ from tensa.engines.language.branch_data import (
     line_per_unit,
     transformer_per_unit,
 )
+from tensa.engines.language.check import those_there
 from tensa.engines.language.fill import EDIT_NAME_OF, FIELDS, FilledKind, field_text, value_of
 from tensa.engines.language.workbook import (
     BUSES,
@@ -437,7 +438,10 @@ def _blank(held: HeldCase, kind: str, sent: str, params: Mapping[str, Any]) -> A
             called = {"bus1": "from_bus", "bus2": "to_bus"}.get(name, name)
             if value is None or value == "":
                 raise ElementValidationError(f"{_said(kind, called)} is missing")
-            raise ElementValidationError(f"{_said(kind, called)}: the case has no bus {value!r}")
+            raise ElementValidationError(
+                f"{_said(kind, called)}: the case has no bus {value!r}. "
+                f"{those_there(held.handles, ('Bus',))}"
+            )
         return found
 
     ends: dict[str, Any]

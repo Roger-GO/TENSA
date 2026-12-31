@@ -140,8 +140,8 @@ def test_an_agent_finds_any_model_and_what_it_takes(agent: McpProgram) -> None:
                    params={"idx": 1, "name": "A", "Vn": 110.0})  # fmt: skip
         agent.call("add_element", session_id=session, model="Motor5",
                    params={"idx": "M", "name": "Pump", "bus": 1, "Sn": 5.0})  # fmt: skip
-        others = agent.call("get_topology", session_id=session)["others"]
-        assert [(row["kind"], row["group"]) for row in others] == [("Motor5", "Motor")]
+        loads = agent.call("get_topology", session_id=session)["loads"]
+        assert [(row["kind"], row["group"]) for row in loads] == [("Motor5", "Motor")]
     finally:
         agent.call("close_session", session_id=session)
 
@@ -167,7 +167,7 @@ def test_an_agent_builds_a_system_and_every_engine_solves_it(agent: McpProgram) 
         wrong = agent.refusal(
             "add_element", session_id=session, model="PQ", params={"bus": 9, "p0": 1, "q0": 0}
         )
-        assert "bus of the PQ names 9" in wrong and "It has 1, 2." in wrong
+        assert "the case has no bus 9. It has 1, 2." in wrong
         answer = _ended(agent, agent.call(
             "run_analysis", session_id=session, routine="pflow",
             engines=["andes", "pandapower", "veragrid"],
