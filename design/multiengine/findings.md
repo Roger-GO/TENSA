@@ -114,6 +114,10 @@ Size: S is a day or less, M a few days, L a week or more.
 | E106 | Sienna held a grid connection or a battery at 0 MW where the case lets it take power, and VeraGrid held the angles of two joined reference buses in a dispatch, which cost 5 % more on a small works. | Optimal power flow, unit commitment, operation over a day | Done: one rule for every engine (`one_reference.py`), and a unit goes down to its own lower limit. | M |
 | E107 | A network with two joined reference buses is solved by three engines, and Sienna refuses its power flow once it has started. | Power flow, dynamics | Done: said before the run, with the buses to change (see `needs.py`). | S |
 | E108 | The areas of the buses were filled in with one button and the study then offered them by name with their load. This is the way every missing value should be asked for. | Transfer capacity | Keep it as the model for the other studies. | - |
+| E109 | "Make a profile" made 24 values for a study that takes 96, and the study said so only after its engine had started. | Day-ahead and real-time operation | Done: an option says that it takes a day of steps and how long they are; the maker follows it and the count is checked before the run. | S |
+| E110 | While a study runs again, the results section goes on showing the last answer, a failed one too, with nothing that says a new one is on its way. | Results section | Say over it that the study is running, with the engine and the time so far. | S |
+| E111 | A unit that takes power as well as giving it, with a quadratic cost, was priced at one slope by VeraGrid in a commitment, and refused in the stochastic dispatch. | Unit commitment, stochastic dispatch | Done: straight pieces from zero to both ends of the range. | M |
+| E112 | A need offered to change the type of a bus, and the fill refused the value it had offered. | What an analysis needs | Done, with a test that sends what is suggested. | S |
 
 ## Faster
 
