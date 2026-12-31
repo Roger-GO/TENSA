@@ -67,7 +67,7 @@ def test_partial_textbook_set_rejected_with_actionable_message() -> None:
     msg = str(ei.value)
     assert "GENROU reactances must satisfy xd > xd1 > xd2 > xl" in msg
     assert "got xd1=0.0608 <= xd2=0.3" in msg
-    assert "xd2 is the ANDES default because you did not set it" in msg
+    assert "xd2 is the usual value because you did not set it" in msg
     assert "Set xd2/xq2" in msg
     assert "leave the whole reactance set at defaults" in msg
 
@@ -90,7 +90,7 @@ def test_explicit_violation_both_user_set_has_no_default_blame() -> None:
         _validate_genrou_reactances(params, _ANDES_DEFAULTS)
     msg = str(ei.value)
     assert "got xd1=0.1 <= xd2=0.2" in msg
-    assert "ANDES default" not in msg
+    assert "usual value" not in msg
 
 
 def test_equal_values_rejected() -> None:

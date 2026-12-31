@@ -8,12 +8,13 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from tensa.core.case_edits import entry_of, is_beyond
 from tensa.core.edit_log import step_of
 from tensa.core.errors import NoCaseLoadedError
 from tensa.core.rated_voltage import still_without_rated_voltage
 from tensa.core.unit_data import params_of
 from tensa.core.wrapper.base import WrapperBase
-from tensa.core.wrapper.beyond import add_beyond, entry_of, is_beyond
+from tensa.core.wrapper.beyond import add_beyond
 from tensa.core.wrapper.params import (
     _CONTROLLER_MODEL_NAMES,
     _GENERATOR_MODEL_NAMES,

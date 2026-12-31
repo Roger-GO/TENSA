@@ -6,38 +6,30 @@ import contextlib
 import functools
 import re
 import weakref
-from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Concatenate
 
+from tensa.core.case_edits import FileStamp
 from tensa.core.case_events import CaseEvent
+from tensa.core.case_files import CaseFiles
 from tensa.core.disturbance import BOLTED_FAULT_PU, DisturbanceSpec
-from tensa.core.edit_log import DeviceRef, Op
+from tensa.core.edit_log import DeviceRef
 from tensa.core.errors import AndesAppError, NoCaseLoadedError, SetupFailedError
 from tensa.core.klu_pattern import factorise_new_patterns
 from tensa.core.pflow_options import give_fixed_q
 from tensa.core.tds_controllers import ControllerBank
-from tensa.core.unit_data import UnitKey, unit_fact
-from tensa.engines.angle_limits import angle_limits
 from tensa.engines.keys import KeyBook
 
 if TYPE_CHECKING:
     from andes.system import System
 
     from tensa.core.pflow_options import PflowSettings
-    from tensa.engines.angle_limits import AngleLimit
-    from tensa.engines.case_facts import GeneratorOpFact
     from tensa.engines.identity import CaseIdentity
-    from tensa.engines.language.held import HeldCase
-
-#: A file as it was when it was read: its path, its modification time and its size.
-FileStamp = tuple[Path, int, int]
-#: How many edits can be taken back without applying the ones before them again.
-_STATES_KEPT = 100
 
 
-class WrapperBase:
+
+class WrapperBase(CaseFiles):
     """The state every part of the Wrapper shares, and the two checks that
     routines begin with: a System is loaded, and ``setup()`` has run.
 
@@ -73,25 +65,11 @@ class WrapperBase:
         self._workspace: Path | None = (
             Path(workspace) if workspace is not None else None
         )
-        # ``_edit_log`` records, in order, every element added, changed or
-        # deleted since the case was loaded (``tensa.core.edit_log``). The
-        # pre-setup System is always the case file, or an empty System, with
-        # this log applied: that is how an edit is taken back, how an element
-        # of the case file is deleted, and how a blank session (which has no
-        # file) comes back from ``reload_case``. It holds at most
-        # ``EDIT_LOG_MAX`` entries; an edit past that is refused, since a
-        # dropped entry would change what the next rebuild gives.
-        self._edit_log: list[Op] = []
-        # The open case itself, as TENSA's own document (``tensa.engines.language.held``): what
-        # the file gave, and that with the log applied. The System is built from the second.
-        # ``_held_before`` has it as it was before each of the last edits, newest last, so
-        # that taking one back does not apply the whole log again.
-        self._base: HeldCase | None = None
-        self._held: HeldCase | None = None
-        self._held_before: deque[HeldCase] = deque(maxlen=_STATES_KEPT)
-        # The edits ``undo_last_edit`` took back, newest last, for ``redo_edit``.
-        # A new edit empties it.
-        self._redo_log: list[Op] = []
+        # The open case itself, with the log of its edits (``tensa.core.case_edits``). The
+        # pre-setup System is always built from it: that is how an edit is taken back, how an
+        # element of the case file is deleted, and how a blank session (which has no file)
+        # comes back from ``reload_case``.
+        self._open(None)
         # The ``Fault`` / ``Toggle`` / ``Alter`` devices ``add_disturbance`` put
         # on the current System. Every other device of those models came with
         # the case file, which is what tells the two apart when one is deleted.
@@ -149,13 +127,6 @@ class WrapperBase:
             raise NoCaseLoadedError("no case has been loaded")
         return self._ss
 
-    @property
-    def held(self) -> HeldCase:
-        """The open case as TENSA's own document, with the edits of the session."""
-        if self._held is None:
-            raise NoCaseLoadedError("no case has been loaded")
-        return self._held
-
     def keys(self) -> KeyBook:
         """The keys of the loaded case's elements, assigning any not yet keyed.
 
@@ -203,28 +174,6 @@ class WrapperBase:
         from tensa.engines.andes.stand_ins import stand_ins
 
         return {} if self._held is None else stand_ins(self._held.document, self._held.handles)
-
-    def units(self) -> dict[UnitKey, GeneratorOpFact]:
-        """What each static generator costs and how it may move, by its model and its idx as
-        text."""
-        if self._held is None:
-            return {}
-        handles = self._held.handles
-        return {
-            (handles[unit.key][0], str(handles[unit.key][1])): fact
-            for unit in self._held.document.generators
-            if (fact := unit_fact(unit)) is not None
-        }
-
-    def angle_limits(self) -> dict[str, AngleLimit]:
-        """The limits of the angle across a branch, by the idx of the ``Line`` as text."""
-        if self._held is None:
-            return {}
-        return {
-            str(self._held.handles[key][1]): limit
-            for key, limit in angle_limits(self._held.document).items()
-            if limit != (None, None)
-        }
 
     def _rebuild(self) -> None:
         """Put a new System in the place of the session's (``CaseMixin`` has it)."""

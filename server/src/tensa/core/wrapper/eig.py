@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Any
 
+from tensa.core.case_edits import is_beyond
 from tensa.core.edit_log import EditOp, device_position
 from tensa.core.eig_math import (
     _AXIS_NOISE as _AXIS_NOISE,
@@ -30,7 +31,6 @@ from tensa.core.errors import EigComputationError, EigPrerequisiteError, Element
 from tensa.core.klu_pattern import factorise_new_patterns
 from tensa.core.pflow_options import pflow_options_applied
 from tensa.core.wrapper.base import _sanitize_message
-from tensa.core.wrapper.beyond import is_beyond
 from tensa.core.wrapper.case import CaseMixin
 from tensa.core.wrapper.pflow import solve_pflow
 from tensa.engines.andes.stand_ins import STAND_INS

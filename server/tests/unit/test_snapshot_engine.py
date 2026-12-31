@@ -98,7 +98,7 @@ class _SnapshotDouble(SnapshotMixin):
 
     def __init__(self, workspace: Path) -> None:
         self._workspace = workspace
-        self._ss = Mock()
+        self._ss = Mock(tensa_voltage_loads=None)
         self._ss.PFlow.converged = False
         self._ss.TDS.initialized = False
         self._case_path = workspace / "ieee14.raw"

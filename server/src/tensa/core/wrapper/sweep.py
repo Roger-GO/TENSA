@@ -8,6 +8,7 @@ from pathlib import Path
 from threading import Event
 from typing import Any
 
+from tensa.core.case_edits import file_stamp
 from tensa.core.disturbance import DisturbanceSpec
 from tensa.core.errors import NoCaseLoadedError
 from tensa.core.wrapper.base import _sanitize_message
@@ -163,7 +164,7 @@ class SweepMixin(SnapshotMixin, TdsMixin):
         """
         from tensa.core.sweep import SweepValidationError
 
-        snap_log = self._read_snapshot_record(snapshot_name).specs
+        snap_log = self._read_snapshot_record(snapshot_name).disturbances
         if parameter_target >= len(snap_log):
             raise SweepValidationError(
                 f"sweep target index {parameter_target} out of range; "
@@ -329,16 +330,13 @@ class SweepMixin(SnapshotMixin, TdsMixin):
         self._disturbance_log = []
         self._client_events = []
         self._se_measurements = None
-        self._redo_log = []
-        self._edit_log = []
-        self._held_before.clear()
         case_path, addfiles = source.get("case_path"), source.get("addfiles")
         self._case_path = Path(case_path) if case_path is not None else None
         self._addfiles = [Path(a) for a in addfiles] if addfiles else None
-        self._held = self._base = from_dict(source["case"])
-        self._key_book = book_of(self._base)
+        self._open(from_dict(source["case"]))
+        self._key_book = book_of(self.held)
         self._read_from = (
-            tuple(self._file_stamp(file) for file in (self._case_path, *(self._addfiles or [])))
+            tuple(file_stamp(file) for file in (self._case_path, *(self._addfiles or [])))
             if self._case_path is not None
             else None
         )

@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from tensa.core.case_edits import is_beyond
 from tensa.core.disturbance import AlterSpec, DisturbanceSpec, FaultSpec, ToggleSpec
 from tensa.core.errors import (
     DisturbanceValidationError,
@@ -17,7 +18,6 @@ from tensa.core.wrapper.base import (
     changes_the_case,
     held_text,
 )
-from tensa.core.wrapper.beyond import is_beyond
 from tensa.core.wrapper.params import _ALTERABLE_SERVICES
 from tensa.engines.andes.stand_ins import STAND_INS, acting_params, alteration
 

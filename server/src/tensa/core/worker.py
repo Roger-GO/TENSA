@@ -1196,11 +1196,8 @@ def _handle_export_bundle(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     """
     from pathlib import Path
 
-    # ANDES version is the only ANDES-side fact we need; lazy-import keeps
-    # the worker startup cost paid by other handlers.
-    import andes
-
     from tensa import __version__ as tensa_version
+    from tensa import andes_version
     from tensa.core.bundle import (
         BundleInputs,
         assemble_bundle,
@@ -1318,8 +1315,9 @@ def _handle_export_bundle(wrapper: Wrapper, args: dict[str, Any]) -> Any:
         sim_params=sim_params,
         results_csv=results_csv,
         run_id=run_id,
-        andes_version=str(getattr(andes, "__version__", "unknown")),
+        andes_version=andes_version(),
         tensa_version=str(tensa_version),
+        engine=wrapper.ENGINE,
         layout=layout,
         notice=licence_notice(case_files, None if case_path is None else case_path.name),
     )

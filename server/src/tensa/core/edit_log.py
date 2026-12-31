@@ -110,7 +110,8 @@ class DroppedDisturbance:
     """
 
     position: int
-    spec: DisturbanceSpec
+    #: As the session of the engine holds it.
+    spec: Any
     restored_position: int | None = None
 
 
