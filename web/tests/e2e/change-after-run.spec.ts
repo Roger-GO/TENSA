@@ -101,24 +101,28 @@ for (const study of STUDIES) {
       expect(answer.ok(), path).toBe(true);
       return (await answer.json()) as unknown;
     };
-    const p0 = async (): Promise<number> => {
+    /** The active power of the load as the server holds it, in MW as the table shows it. */
+    const power = async (): Promise<number> => {
       const topology = (await held('/topology')) as {
+        base_mva: number;
         loads: { idx: string | number; params: { p0: number } }[];
       };
-      return topology.loads.find((one) => String(one.idx) === loadIdx)!.params.p0;
+      return (
+        topology.loads.find((one) => String(one.idx) === loadIdx)!.params.p0 * topology.base_mva
+      );
     };
 
     await page.goto('/');
     await openCase(page, study.file);
     await page.getByTestId('bottom-drawer-tab-loads').click();
-    const cells = page.getByTestId(/^loads-grid-cell-load-.*-p0$/);
+    const cells = page.getByTestId(/^loads-grid-cell-load-.*-p_mw$/);
     await expect(cells.first()).toBeVisible();
     const cellId =
       study.load === ''
         ? (await cells.first().getAttribute('data-testid'))!
-        : `loads-grid-cell-load-${study.load}-p0`;
-    const loadIdx = cellId.replace('loads-grid-cell-load-', '').replace(/-p0$/, '');
-    const fromFile = await p0();
+        : `loads-grid-cell-load-${study.load}-p_mw`;
+    const loadIdx = cellId.replace('loads-grid-cell-load-', '').replace(/-p_mw$/, '');
+    const fromFile = await power();
     const [first, second] = [fromFile * 1.02, fromFile * 1.03].map((v) => Number(v.toFixed(3)));
 
     // ---- Power flow, a change, and the power flow of the changed case ----------
@@ -129,17 +133,17 @@ for (const study of STUDIES) {
     await expect(page.getByTestId('run-pflow-button')).toHaveText('Run PF', { timeout: 60_000 });
     await setLoad(page, cellId, String(first));
     const stale = page.getByTestId('stale-results-pflow');
-    await expect(stale).toContainText('Results of the case before you changed p0 of');
+    await expect(stale).toContainText('Results of the case before you changed active power of');
     await page.getByTestId('stale-results-run-pflow').click();
     await expect(stale).toBeHidden({ timeout: 60_000 });
-    expect(await p0()).toBeCloseTo(first!, 9);
+    expect(await power()).toBeCloseTo(first!, 9);
 
     // ---- A fault in time, a change and a second fault, and the run again -------
     await scheduleFault(page, study.faults[0], '0.5', '0.55');
     await runTds(page);
     await setLoad(page, cellId, String(second));
     await expect(page.getByTestId('stale-results-tds')).toContainText(
-      'Results of the case before you changed p0 of',
+      'Results of the case before you changed active power of',
     );
     await scheduleFault(page, study.faults[1], '1', '1.05');
     await runTds(page);
@@ -150,7 +154,7 @@ for (const study of STUDIES) {
         return list.disturbances.map((d) => String(d.bus_idx));
       })
       .toEqual(study.faults);
-    expect(await p0()).toBeCloseTo(second!, 9);
+    expect(await power()).toBeCloseTo(second!, 9);
 
     // ---- A line deleted and brought back ---------------------------------------
     await page.getByTestId('bottom-drawer-tab-lines').click();
@@ -175,7 +179,7 @@ for (const study of STUDIES) {
     const solved = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/pflow'));
     await page.getByTestId('run-pflow-button').click();
     expect(((await (await solved).json()) as { converged: boolean }).converged).toBe(true);
-    expect(await p0()).toBeCloseTo(second!, 9);
+    expect(await power()).toBeCloseTo(second!, 9);
 
     // ---- The run off the diagram, and the case back to its file ------------------
     await page.getByTestId('topbar-menu-run-trigger').click();
@@ -186,7 +190,7 @@ for (const study of STUDIES) {
     const ask = page.getByRole('dialog', { name: 'Go back to the file?' });
     await ask.getByRole('button', { name: 'Discard changes' }).click();
     await expect(ask).toBeHidden({ timeout: 60_000 });
-    await expect.poll(p0).toBeCloseTo(fromFile, 9);
+    await expect.poll(power).toBeCloseTo(fromFile, 9);
     expect(refused).toEqual([]);
   });
 }

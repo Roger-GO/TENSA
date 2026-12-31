@@ -189,7 +189,9 @@ test('a component dropped on the diagram is a draft: filled in the Inspector, ke
   await expect(onNoBus).toContainText('It was placed in the nearest free place.');
   await expect(draftNode(page, 'draft-2')).toBeVisible();
   await onNoBus.getByRole('button', { name: 'Pick a bus' }).click();
-  await expect(page.getByTestId('draft-inspector').getByTestId('bus-idx-select')).toBeFocused();
+  await expect(
+    page.getByTestId('draft-inspector').getByTestId('field-bus').locator('select'),
+  ).toBeFocused();
 
   // ---- A line that names both its buses is drawn as a branch -----------------
   await dropOnDiagram(page, 'Add Line', left - 160, first.nodes['11']!.y);
@@ -317,6 +319,10 @@ test('a draft leaves the lines of the system as they run: it is dropped beside t
   expect(await overlapsOnScreen(page)).toEqual([]);
 
   // ---- Dragged onto them by hand: they go round it while it stands there -----
+  // The notice of the drop may lie over it; it is read, and closed.
+  for (const close of await page.getByRole('button', { name: 'Close toast' }).all())
+    await close.click();
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
   const stands = now.nodes['draft-1']!;
   await dropInDiagram(page, 'draft-1', bus5.x + 6 - stands.x, bus5.y - 112 - stands.y);
   now = await settled(page);

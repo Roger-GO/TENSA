@@ -70,10 +70,10 @@ test('rate a line in its table, run PF, the loading is judged against the rating
   await page.getByTestId('bottom-drawer-tab-lines').click();
   await expect(page.getByTestId('lines-grid-hint')).toContainText('Double-click a value');
   // The case rates no line: the rating reads a dash.
-  const rating = page.getByTestId('lines-grid-cell-line-Line_1-rate_a');
+  const rating = page.getByTestId('lines-grid-cell-line-Line_1-rate_a_mva');
   await expect(rating).toHaveText('—');
 
-  await setCell(page, 'lines', 'line-Line_1-rate_a', '10');
+  await setCell(page, 'lines', 'line-Line_1-rate_a_mva', '10');
   // The cell is marked as pending until the topology has been read again, then it
   // reads what the server holds.
   await expect(rating).toHaveText('10');
@@ -81,7 +81,7 @@ test('rate a line in its table, run PF, the loading is judged against the rating
   // A toast confirms the change, and says how to take it back.
   const confirmation = page
     .locator('[data-sonner-toast]')
-    .filter({ hasText: 'Changed rate_a of Line Line_1' });
+    .filter({ hasText: /Changed .*rating.* of Line Line_1/i });
   await expect(confirmation).toBeVisible();
   await expect(confirmation).toContainText('Undo (Ctrl+Z or Edit > Undo) takes it back');
 
@@ -99,11 +99,11 @@ test('rate a line in its table, run PF, the loading is judged against the rating
 
   // The run leaves the table as it was to edit, and says what its result is of.
   await expect(page.getByTestId('lines-grid-hint')).toContainText('Double-click a value');
-  await setCell(page, 'lines', 'line-Line_1-rate_a', '1000');
+  await setCell(page, 'lines', 'line-Line_1-rate_a_mva', '1000');
   await expect(rating).toHaveText('1000');
   await page.getByTestId('results-drawer-tab-pf').click();
   const stale = page.getByTestId('stale-results-pflow');
-  await expect(stale).toContainText('Results of the case before you changed rate_a of Line_1');
+  await expect(stale).toContainText(/Results of the case before you changed .*rating.* of Line_1/i);
   await page.getByTestId('stale-results-run-pflow').click();
   await expect(stale).toBeHidden({ timeout: 90_000 });
   await expect(rating).toHaveText('1000');

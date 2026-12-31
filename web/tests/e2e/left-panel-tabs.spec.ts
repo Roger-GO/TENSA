@@ -255,7 +255,7 @@ test('a reload opens the case again, on whichever tab the sidebar is, with the e
 
   // An edit that no file holds: the limit of a bus, changed in its table.
   await page.getByTestId('bottom-drawer-tab-buses').click();
-  const limit = page.getByTestId('buses-grid-cell-1-vmax');
+  const limit = page.getByTestId('buses-grid-cell-1-v_max_pu');
   await limit.dblclick();
   const editor = page.getByTestId('buses-grid-editor');
   await expect(editor).toBeFocused();
@@ -264,7 +264,7 @@ test('a reload opens the case again, on whichever tab the sidebar is, with the e
   await expect(limit).toHaveText('1.07');
   await expect(limit).not.toHaveAttribute('data-pending', 'true');
   // The edit is confirmed with where it is kept: through a reload, not in the file.
-  await expect(toast('Changed vmax of Bus 1')).toContainText(
+  await expect(toast('Changed upper voltage limit of Bus 1')).toContainText(
     `A reload of the page keeps it, but it is not in ${CASE_WITH_EVENT} until you save the system`,
   );
 

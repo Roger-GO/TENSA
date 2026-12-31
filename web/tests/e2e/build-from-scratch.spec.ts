@@ -27,6 +27,54 @@ test.beforeEach(async ({ page }) => {
 
 type Params = Record<string, string | number>;
 
+/** The case is on 100 MVA. */
+const BASE_MVA = 100;
+
+/** The names the forms have for what the file of the build calls otherwise. */
+const FIELD: Record<string, string> = {
+  vmax: 'v_max_pu',
+  vmin: 'v_min_pu',
+  v0: 'v_set_pu',
+  a0: 'angle_set_deg',
+  bus1: 'from_bus',
+  bus2: 'to_bus',
+  r: 'r_pu',
+  x: 'x_pu',
+  b: 'b_pu',
+  tap: 'tap',
+  rate_a: 'rate_a_mva',
+  cost_startup: 'startup_usd',
+};
+/** The powers, which the file has per unit and the forms ask for in MW and Mvar. */
+const POWER: Record<string, string> = {
+  p0: 'p_mw',
+  q0: 'q_mvar',
+  pmax: 'p_max_mw',
+  pmin: 'p_min_mw',
+  qmax: 'q_max_mvar',
+  qmin: 'q_min_mvar',
+};
+
+/** What a person types in the form of an element for what the file of the build has. */
+function typed(model: string, params: Params): Params {
+  if (model === 'GENCLS') {
+    const { M, ...rest } = params;
+    return { ...rest, H: Number(M) / 2 };
+  }
+  const out: Params = model === 'Line' ? { given_as: 'pu' } : {};
+  for (const [name, value] of Object.entries(params)) {
+    if (name === 'Vn') {
+      // A device has the base voltage of its bus.
+      if (model === 'Bus') out.vn_kv = value;
+    } else if (name === 'Sn') out.mbase_mva = value;
+    else if (POWER[name]) out[POWER[name]] = Number((Number(value) * BASE_MVA).toFixed(6));
+    // A line has no tap of its own: one of 1 is what it is without.
+    else if (name === 'tap' && Number(value) === 1) continue;
+    else out[FIELD[name] ?? name] = value;
+  }
+  return out;
+}
+
 /** Fill the form of one element the way a user does, folded groups opened, and add it. */
 async function addElement(page: Page, model: string, params: Params): Promise<void> {
   await page.getByTestId('add-element-kind').selectOption(model);
@@ -170,7 +218,7 @@ test('the nine-bus system is built in the page, solved, saved and opened again',
   await expect(page.getByTestId('sld-empty-system')).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('add-element-button').click();
   for (const { model, params } of build.elements) {
-    await addElement(page, model, params as unknown as Params);
+    await addElement(page, model, typed(model, params as unknown as Params));
   }
   await page.getByTestId('add-element-panel').getByRole('button', { name: /close/i }).click();
   await expect(page.getByTestId(/^bus-node-\d+$/)).toHaveCount(9);
