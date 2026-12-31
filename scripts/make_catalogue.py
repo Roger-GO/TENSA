@@ -5,7 +5,9 @@ workbook are written in: every kind of element, its parameters with unit, base, 
 meaning, what each reference points at, and how each engine calls them. It is made from the
 whole of what the engines define, never from what a case happens to hold. The units and the
 meanings come from ``catalogue_units.py``, and the base of a value ANDES converts from how
-ANDES converts it. Run it again when an engine is upgraded and read the difference:
+ANDES converts it. VeraGrid is named for the kinds it runs a study with and not for all it reads:
+``try_veragrid_kinds.py`` tries each, and is run first when VeraGrid is upgraded. Run this again
+when an engine is upgraded and read the difference:
 
     python scripts/make_catalogue.py <psse_dynamic_mapping.yaml of PowerSystems>
 """
@@ -25,6 +27,9 @@ sys.path.insert(0, str(Path(__file__).parent))
 import catalogue_units
 
 OUT = Path(__file__).parents[1] / "server/src/tensa/engines/language/catalogue.json"
+
+#: What VeraGrid reads and does not run, with the reason. ``try_veragrid_kinds.py`` finds them.
+NOT_RUN = Path(__file__).parent / "veragrid_not_run.json"
 
 #: Targets ANDES declares under a name it has no model or group of.
 RENAMED = {"Synchronous": "SynGen"}
@@ -450,6 +455,9 @@ def build(mapping: Path) -> tuple[dict[str, dict[str, Any]], list[str], list[str
     held = Sienna(mapping)
     sienna = held.kinds.keys()
     groups = psse_groups()
+    left_out: dict[str, str] = json.loads(NOT_RUN.read_text(encoding="utf-8"))
+    if strange := left_out.keys() - groups.keys():
+        raise SystemExit(f"{NOT_RUN.name} names what VeraGrid does not read: {sorted(strange)}")
     for name in andes_dyr_only(kinds):
         records.setdefault(name, [])
     for name, printed in PRINTED.items():
@@ -479,7 +487,9 @@ def build(mapping: Path) -> tuple[dict[str, dict[str, Any]], list[str], list[str
         kind["psse"] = own.get(name) or constants or None
         if name in own and constants and len(constants) != len(own[name]):
             print(f"{name}: ANDES reads {len(own[name])} values, VeraGrid {len(constants)}")
-        if name in groups:
+        if name in left_out:
+            kind["not_run"] = {"veragrid": left_out[name]}
+        elif name in groups:
             kind["engines"]["veragrid"] = name
     unnamed = sorted(sienna - kinds.keys())
     for name in sienna & kinds.keys():

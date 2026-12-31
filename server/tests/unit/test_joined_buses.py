@@ -256,3 +256,19 @@ def test_what_a_jumper_does_not_join() -> None:
     data["devices"].append({**data["devices"][0], "key": "jumper:2"})
     notes = _ask(validate_case_document(data), "run_pflow", {})["notes"]
     assert any(note.startswith("What these jumpers carry is not known: jumper:1, jumper:2") for note in notes)
+
+
+def test_a_jumper_is_a_switch_in_the_file_of_veragrid() -> None:
+    """The file keeps both buses, and what is read back from it is one bus where the switch is
+    closed and two where it is open."""
+    pytest.importorskip("VeraGridEngine")
+    from tensa.engines.veragrid.grid import build_grid
+    from tensa.engines.veragrid.read import document_from_grid
+
+    for closed in (True, False):
+        data = _pair()
+        data["devices"][0]["in_service"] = closed
+        grid = build_grid({"document": data}, for_file=True)[0]
+        (switch,) = grid.switch_devices
+        assert (switch.bus_from.code, switch.bus_to.code, switch.active) == ("1", "2", closed)
+        assert len(document_from_grid(grid, "pair").buses) == (1 if closed else 2)

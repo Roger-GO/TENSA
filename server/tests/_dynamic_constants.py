@@ -8,6 +8,10 @@ the WECC guideline's and PSS/E's sample data for the first generation of wind mo
 governors and stabilisers are the values the textbooks of Kundur and of Anderson and Fouad give a
 steam or a hydro unit. A time constant of zero in those is a few milliseconds here, and a limit
 is wide enough for the unit to start inside it. ``=`` takes the line of another kind first.
+
+An underexcitation limiter is off at the start: its lowest signal is zero, since an exciter that adds
+the signal up would otherwise start with it. The chain of integrators of PSS6C and PSS7C is stable
+by its own numbers, and PSS6C has the power on its first input and the speed on its second.
 """
 
 from __future__ import annotations
@@ -261,8 +265,8 @@ _LINES: dict[str, str] = {
     "TI10=0 TI11=0 TI12=0 KI=30 VImax=0.15 VImin=-0.15 "
     "KH1=66 KH11=1 TH1=0.01513 TH2=0.01816 TH3=0 TH4=0 TH5=0 TH6=0 KH2=66 KH17=1 TH7=0.01816 TH8=0.02179 "
     "TH9=0 TH10=0 TH11=0 TH12=0 KH=120 VHmax=0.15 VHmin=-0.15 VSTMAX=0.1 VSTMIN=-0.1",
-    "PSS6C": "ICS1=1 REMBUS1=0 ICS2=3 REMBUS2=0 T1=0.01 KS2=1 T2=0.01 KS1=1 T3=0.01 MACC=8 T4=0.01 TD=2 K0=1 K1=1 K2=0.5 "
-    "K3=0 K4=0 TI1=0.5 TI2=1 KI3=1 TI3=1 KI4=1 TI4=1 KS=5 VSL1MAX=2 VSL1MIN=-2 VSL2MAX=2 VSL2MIN=-2 VSTMAX=0.1 "
+    "PSS6C": "ICS1=3 REMBUS1=0 ICS2=1 REMBUS2=0 T1=0.01 KS2=1 T2=0.01 KS1=1 T3=0.01 MACC=8 T4=0.01 TD=2 K0=1 K1=1 K2=0.5 "
+    "K3=0 K4=0 TI1=0.5 TI2=1 KI3=1 TI3=1 KI4=0.2 TI4=1 KS=5 VSL1MAX=2 VSL1MIN=-2 VSL2MAX=2 VSL2MIN=-2 VSTMAX=0.1 "
     "VSTMIN=-0.1 PSSON=0.1 PSSOFF=0.05 XCOMP=0 TCOMP=0.01",
     "PSS7C": "ICS1=1 REMBUS1=0 ICS2=3 REMBUS2=0 M=5 N=1 TW1=10 TW2=10 T6=0 TW3=10 TW4=0 T7=10 KS2=1.13 KS3=1 T8=0.5 T9=0.1 "
     "KS1=5 K0=1 K1=1 K2=0.5 K3=0 K4=0 TI1=0.5 TI2=1 KI3=1 TI3=1 KI4=1 TI4=1 VSL1MAX=2 VSL1MIN=-2 VSL2MAX=2 "
@@ -293,9 +297,9 @@ _LINES: dict[str, str] = {
     "MNLEX2": "KF2=0.1 TF2=0.5 KM=1 TM=0.1 MELMAX=0.2 Q0=0.5 Radius=1.2",
     "MNLEX3": "KF2=0.1 TF2=0.5 KM=1 TM=0.1 MELMAX=0.2 Q0=-0.5 B=0.2",
     "UEL1": "KUR=1.95 KUC=1.38 KUF=3.3 VURMAX=5.8 VUCMAX=5.8 KUI=0 KUL=100 VUIMAX=5 VUIMIN=-5 TU1=0 TU2=0.05 TU3=0 TU4=0 "
-    "VULMAX=18 VULMIN=-18",
+    "VULMAX=0.1 VULMIN=0",
     "UEL2C": "K1=0 K2=0 THIRD_QUADRANT=0 GAIN_REDUCTION=1 TUV=0.05 TUP=0.05 TUQ=0.05 KUI=0.5 KUL=0.8 VUIMAX=0.25 VUIMIN=0 KUF=0 KFB=0 "
-    "TUL=0.02 TU1=0.05 TU2=0.05 TU3=0.05 TU4=0.05 P0=0 Q0=-0.31 P1=0.3 Q1=-0.31 P2=0.6 Q2=-0.28 P3=0.9 Q3=-0.21 P4=1.02 Q4=0 "
+    "TUL=0.02 TU1=0.05 TU2=0.05 TU3=0.05 TU4=0.05 P0=0.05 Q0=-0.31 P1=0.3 Q1=-0.31 P2=0.6 Q2=-0.28 P3=0.9 Q3=-0.21 P4=1.02 Q4=0 "
     "P5=0 Q5=0 P6=0 Q6=0 P7=0 Q7=0 P8=0 Q8=0 P9=0 Q9=0 P10=0 Q10=0 VULMAX=0.25 VULMIN=0 VBIAS=1 KFIX=1 TADJ=3 "
     "TQREF=0.1 VUELMAX2=0.25 VUELMIN2=0 VUELMAX1=0.25 VUELMIN1=0 XQ=1.7",
     # Loads

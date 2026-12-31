@@ -128,7 +128,7 @@ def _expected(document: dict[str, Any]) -> dict[str, complex]:
     assert solved["converged"]
     voltage = {
         bus["number"]: cmath.rect(solved["bus_voltages"][bus["key"]], solved["bus_angles"][bus["key"]])
-        for bus in document["buses"] if solved["bus_voltages"][bus["key"]] is not None
+        for bus in document["buses"] if solved["bus_voltages"].get(bus["key"]) is not None
         and math.isfinite(solved["bus_voltages"][bus["key"]])
     }
     place = {number: i for i, number in enumerate(voltage)}
