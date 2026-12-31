@@ -1,19 +1,10 @@
 """A run that follows ``Wrapper.init_tds`` with an integrator of its own choosing.
 
-``init_tds`` initialises with the integrator the System's config names at that
-moment (the case's own, the trapezoidal method), and ANDES builds that object in
-``TDS.init()``. A run that follows and names another integrator has it swapped
-in by the wrapper, and a QNDF run has the history ``init()`` would have built
-for it made as well, since nothing has stepped. The tests hold each of the three
-other integrators after ``init_tds`` to the same run from scratch on ANDES's
-bundled IEEE 14 case with a fault: the fixed-step backward Euler solves the
-same steps and values but the row at 0 s; the two variable-step integrators
-take steps of their own before the first event (the run from scratch solves
-the point at 0 s as its first step, and the steps grow from it) and the same
-steps from the fault on, with the same values. They also hold that a failed
-initialisation is still reported through a swap, that an ``init_tds`` after a
-run with another integrator is refused, and that a streamed run after
-``init_tds`` records the rows ANDES stored.
+``init_tds`` initialises with the case's own integrator (the trapezoidal method). A run that
+follows starts from the case and not from there, so whatever integrator it names it records what
+the same run from scratch does, on ANDES's bundled IEEE 14 case with a fault. They also hold that
+a failed initialisation is reported by the run too, and that an ``init_tds`` after a run is of the
+case.
 
 Markers: ``integration``.
 """
@@ -90,6 +81,7 @@ def test_a_run_after_init_steps_with_the_integrator_it_names(integrator: str) ->
     assert type(ss.TDS.method).__name__ == "Trapezoid"
     result, t, values = _batch(w, integrator)
 
+    ss = w._require_loaded()  # noqa: SLF001
     assert type(ss.TDS.method).__name__ == ANDES_CLASS[integrator]
     assert (ss.TDS.qndf_cache is not None) is (integrator == "qndf")
     assert fresh_result["converged"] is True
@@ -97,24 +89,14 @@ def test_a_run_after_init_steps_with_the_integrator_it_names(integrator: str) ->
     assert result["integrator"] == integrator
     assert result["final_t"] == fresh_result["final_t"] == TF
     assert fresh_t[0] == 0.0
-    assert t[0] > 0.0
-    if integrator == "backeuler":
-        # A fixed step: the same steps, without the row at 0 s.
-        assert t.tolist() == fresh_t[1:].tolist()
-        np.testing.assert_allclose(values, fresh_values[1:], rtol=0, atol=1e-9)
-    else:
-        # The same steps from the fault on, and the same values wherever both
-        # runs stored a step.
-        assert t[t >= FAULT_AT].tolist() == fresh_t[fresh_t >= FAULT_AT].tolist()
-        common, mine, theirs = np.intersect1d(t, fresh_t, return_indices=True)
-        assert common.size > 0.8 * t.size
-        np.testing.assert_allclose(values[mine], fresh_values[theirs], rtol=0, atol=1e-9)
+    assert t.tolist() == fresh_t.tolist()
+    np.testing.assert_allclose(values, fresh_values, rtol=0, atol=1e-9)
     # The fault is in the run.
     assert np.ptp(values[:, 0]) > 1e-3
 
 
 @pytest.mark.parametrize("integrator", ["backeuler", "qndf"])
-def test_a_failed_initialisation_is_reported_through_an_integrator_swap(integrator: str) -> None:
+def test_a_failed_initialisation_is_reported_by_the_run_too(integrator: str) -> None:
     fresh = _kundur(vmin=0.99).run_tds(tf=0.5, **_request(integrator))
     w = _kundur(vmin=0.99)
     assert w.init_tds().test_ok is False
@@ -179,8 +161,6 @@ def test_a_streamed_run_after_init_records_the_rows_andes_stored(integrator: str
     assert result["converged"] is True
     assert t.tolist() == np.asarray(ss.dae.ts.t, dtype=float).tolist()
     assert t[-1] == TF == result["final_t"]
-    # No row at 0 s: the run starts at its first step, which a run from scratch
-    # records after its row at 0 s.
     assert fresh_t[0] == 0.0
-    assert t.tolist() == fresh_t[1:].tolist()
-    np.testing.assert_allclose(values, fresh_values[1:], rtol=0, atol=1e-9)
+    assert t.tolist() == fresh_t.tolist()
+    np.testing.assert_allclose(values, fresh_values, rtol=0, atol=1e-9)

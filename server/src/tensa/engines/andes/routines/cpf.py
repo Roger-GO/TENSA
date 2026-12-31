@@ -56,11 +56,10 @@ def _base_load_mw(ss: Any) -> float:
 def run(state: Any, options: dict[str, Any]) -> Answer:
     """Trace the upper PV curve and report its nose and bus voltages."""
     enforce = bool(options["enforce_q_limits"])
+    # A curve with limits starts at a base case that keeps them.
+    base = {"enforce_q_limits": True} if enforce else {}
     try:
-        # A curve with limits starts at a base case that keeps them.
-        if enforce and not state.run_pflow(enforce_q_limits=True).converged:
-            raise CpfPrerequisiteError("")
-        ss = state._solved(CpfPrerequisiteError)  # noqa: SLF001 - the wrapper's loaded System
+        ss = state._solved(CpfPrerequisiteError, base)  # noqa: SLF001 - the wrapper's loaded System
     except CpfPrerequisiteError:
         return Answer(
             method="ANDES continuation power flow with a tangent predictor and Newton corrector.",

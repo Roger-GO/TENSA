@@ -104,6 +104,37 @@ def test_a_disturbance_added_once_acts_in_every_engine(client: TestClient, engin
     assert {name for kind, name in ran if kind.startswith("tds")} == {"andes", engine}
 
 
+@pytest.mark.parametrize("engine", [_with("andes"), _with("sienna")])
+def test_an_analysis_starts_from_the_power_flow_its_request_describes(client: TestClient, engine: str) -> None:
+    """And not from the one that ran last. A unit of this case is far past its reactive limit."""
+    path = _session(client, "kundur.raw", "machines.dyr")
+    unit = _ok(client.get(f"{path}/topology"))["generators"][0]
+    _ok(client.put(f"{path}/elements/{unit['kind']}/{unit['idx']}", json={"params": {"qmax": 0.5, "qmin": -0.5}}))
+    limits = {"enforce_q_limits": True}
+
+    def real(**body: Any) -> list[float]:
+        found = _ok(client.post(f"{path}/eig", json={"engine": engine, **body}))
+        return sorted(one["real"] for one in found["eigenvalues"])
+
+    def start(**body: Any) -> float:
+        more = {"dae_vars": ["v Bus 1"]} if engine == "andes" else {}
+        run = _ok(client.post(f"{path}/tds", json={"engine": engine, "tf": 0.05, **more, **body}))
+        name = "v Bus 1" if engine == "andes" else "voltage|bus:1"
+        (bus,) = (v["values"] for v in run["traces"]["variables"] if v["name"] == name)
+        return float(bus[0])
+
+    free, held = real(), real(pflow=limits)
+    v_free, v_held = start(), start(pflow=limits)
+    assert abs(v_free - v_held) > 1e-3 and held != pytest.approx(free, abs=1e-6)
+    solved = _ok(client.post(f"{path}/pflow", json={"engine": engine, **limits}))
+    assert solved["bus_voltages"]["1"] == pytest.approx(v_held, abs=1e-6)
+    assert (real(), start()) == (pytest.approx(free, abs=1e-6), pytest.approx(v_free, abs=1e-6))
+    _ok(client.post(f"{path}/pflow", json={"engine": engine}))
+    assert real(pflow=limits) == pytest.approx(held, abs=1e-6)
+    refused = client.post(f"{path}/eig", json={"engine": engine, "pflow": {"method": "dc"}})
+    assert refused.status_code == 422, refused.text
+
+
 @pytest.mark.parametrize("engine", [_with("pandapower"), *BESIDE_ANDES])
 def test_an_undo_after_a_run_of_each_gives_each_the_case_before(client: TestClient, engine: str) -> None:
     path = _session(client, "kundur.raw", "machines.dyr")

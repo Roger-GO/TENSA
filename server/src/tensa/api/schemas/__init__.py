@@ -105,6 +105,7 @@ from tensa.api.schemas.elements import (
     TopologyParamMeta,
     TopologySchema,
 )
+from tensa.api.schemas.engine_choice import RanInAnEngine, RunsInAnEngine, RunsTheDynamics
 from tensa.api.schemas.engines import (
     EngineCapabilities,
     EngineFormats,
@@ -175,10 +176,12 @@ from tensa.api.schemas.pflow import (
     GeneratorOutput,
     LineFlow,
     LoadConsumption,
+    PflowOptions,
     PflowResult,
     PflowRunRequest,
     PflowSettings,
     PflowSummary,
+    StartsFromAPowerFlow,
 )
 from tensa.api.schemas.results_doc import (
     ConvertResultRequest,
@@ -405,7 +408,12 @@ __all__ = [
     "PflowGeneratorRow",
     "PflowLoadRow",
     "PflowResult",
+    "PflowOptions",
     "PflowRunRequest",
+    "RanInAnEngine",
+    "RunsInAnEngine",
+    "RunsTheDynamics",
+    "StartsFromAPowerFlow",
     "PflowSettings",
     "PflowSummary",
     "PflowTable",

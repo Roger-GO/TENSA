@@ -223,18 +223,21 @@ def test_a_mean_decimated_stream_ends_on_the_last_step_too() -> None:
     assert [f.get("tail") for f in frames[-3:]] == [None, True, True]
 
 
-def test_a_run_that_carries_on_starts_after_the_step_the_last_one_ended_on() -> None:
+def test_a_second_run_is_a_record_of_its_own_from_the_start() -> None:
     w = _ieee14()
     _, first_t, first = _batch(w, tf=0.3)
     _, second_t, second = _batch(w, tf=0.9)
     stored_t, stored = _stored(w, RECORDED)
 
     assert first_t[-1] == 0.3
-    assert second_t[0] > 0.3
+    assert second_t[0] == 0.0
     assert second_t[-1] == 0.9
-    # Together they are the whole of what ANDES kept, no step twice and none missing.
-    assert np.concatenate([first_t, second_t]).tolist() == stored_t.tolist()
-    assert np.array_equal(np.vstack([first, second]), stored)
+    assert second_t.tolist() == stored_t.tolist()
+    assert np.array_equal(second, stored)
+    # As far as the first one went, they are one run.
+    common = first_t[:-1].size
+    assert second_t[:common].tolist() == first_t[:-1].tolist()
+    np.testing.assert_allclose(second[:common], first[:-1], rtol=0, atol=1e-9)
 
 
 def test_a_run_that_is_stopped_records_every_step_andes_solved() -> None:

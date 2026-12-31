@@ -112,11 +112,9 @@ def test_a_run_after_init_solves_the_steps_a_run_from_scratch_does() -> None:
 
     assert fresh_result["converged"] is True
     assert after_result["converged"] is True
-    # The run from scratch stores the initial values at 0 s; the run that
-    # carries on from the initialisation starts at its first step.
     assert fresh_t[0] == 0.0
-    assert after_t.tolist() == fresh_t[1:].tolist()
-    np.testing.assert_allclose(after_values, fresh_values[1:], rtol=0, atol=1e-9)
+    assert after_t.tolist() == fresh_t.tolist()
+    np.testing.assert_allclose(after_values, fresh_values, rtol=0, atol=1e-9)
     # The fault is in both, at the same instants.
     assert np.ptp(after_values[:, 0]) > 1e-3
 
@@ -183,8 +181,8 @@ def test_a_run_after_a_failed_initialisation_is_not_converged_as_from_scratch() 
     assert fresh.converged is False
     assert after.converged is False
     assert after.final_t == fresh.final_t == 0.5
-    # Only the run that starts from the failed initialisation carries it.
-    assert w.run_tds(tf=0.7).converged is True
+    # So is the next one, which starts there too.
+    assert w.run_tds(tf=0.7).converged is False
 
 
 def test_an_eigenvalue_analysis_after_init_matches_one_without() -> None:
@@ -288,7 +286,7 @@ async def test_route_on_a_healthy_case_and_the_state_it_leaves(
     topology = (await client.get(f"/api/sessions/{sid}/topology")).json()
     assert topology["state"] == "committed"
 
-    # A run carries on from the initialisation.
+    # A run initialises for itself.
     run = await client.post(f"/api/sessions/{sid}/tds", json={"tf": 0.2})
     assert run.status_code == 200, run.text
     assert run.json()["converged"] is True
@@ -322,12 +320,12 @@ async def test_route_a_run_after_init_records_the_steps_of_a_fresh_run(
         traces[name] = run.json()["traces"]
     fresh_t, after_t = traces["fresh"]["t"], traces["after"]["t"]
     assert fresh_t[0] == 0.0
-    assert after_t == fresh_t[1:]
+    assert after_t == fresh_t
     for fresh_var, after_var in zip(
         traces["fresh"]["variables"], traces["after"]["variables"], strict=True
     ):
         assert fresh_var["name"] == after_var["name"]
-        np.testing.assert_allclose(after_var["values"], fresh_var["values"][1:], atol=1e-9)
+        np.testing.assert_allclose(after_var["values"], fresh_var["values"], atol=1e-9)
 
 
 async def test_route_a_failed_initialisation_is_reported_and_logged(

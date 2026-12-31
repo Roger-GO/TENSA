@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from tensa.core.case_edits import is_beyond
@@ -27,11 +28,15 @@ from tensa.core.eig_math import (
 )
 from tensa.core.eig_reduction import use_exact_reduction
 from tensa.core.eig_result import ComplexNumber, EigResult, EigSweepPoint, EigSweepResult
-from tensa.core.errors import EigComputationError, EigPrerequisiteError, ElementNotFoundError
-from tensa.core.klu_pattern import factorise_new_patterns
+from tensa.core.errors import (
+    EigComputationError,
+    EigPrerequisiteError,
+    ElementNotFoundError,
+    SetupFailedError,
+)
 from tensa.core.pflow_options import pflow_options_applied
-from tensa.core.wrapper.base import _sanitize_message
-from tensa.core.wrapper.load_model import LoadModelMixin
+from tensa.core.wrapper.base import WrapperBase, _sanitize_message, set_up
+from tensa.core.wrapper.load_model import check_load_model, set_load_model
 from tensa.core.wrapper.pflow import solve_pflow
 from tensa.engines.andes.references import device_position
 from tensa.engines.andes.stand_ins import STAND_INS
@@ -40,21 +45,21 @@ from tensa.engines.language import kinds
 if TYPE_CHECKING:
     from andes.system import System
 
-    from tensa.core.pflow_options import PflowSettings
 
-
-class EigMixin(LoadModelMixin):
+class EigMixin(WrapperBase):
     """Eigenvalue analysis: the run, one mode's participation, the state matrix,
     and a sweep of one parameter (root loci data)."""
 
-    def run_eig(self, load_model: str | None = None) -> EigResult:
+    def run_eig(
+        self, load_model: str | None = None, *, pflow: Mapping[str, Any] | None = None
+    ) -> EigResult:
         """Run eigenvalue analysis (small-signal stability) — Unit 6.
 
-        The analysis is of the solved operating point, so a case whose power flow has not
-        been solved, or was changed since, is solved first. ``EIG._pre_check`` only warns
+        The analysis is of the solved operating point, so the power flow is solved first, with
+        the settings in ``pflow`` where the request has any. ``EIG._pre_check`` only warns
         of one that did not converge and then crashes in ``TDS.init()``, so that is
         refused here with :class:`EigPrerequisiteError`. ``load_model`` says what the loads
-        are in it (:meth:`set_load_model`).
+        are in it (:func:`~tensa.core.wrapper.load_model.set_load_model`).
 
         Side effects (documented for the UI banner):
 
@@ -67,9 +72,10 @@ class EigMixin(LoadModelMixin):
           not ``dae.n``. Stock IEEE 14 → 0; full IEEE 14 + dyr → 62;
           kundur_full → 52.
         """
-        ss = self._solved(EigPrerequisiteError)
-        # Once it is solved: that can be a System built afresh.
-        self.set_load_model(load_model)
+        check_load_model(load_model)
+        ss = self._solved(EigPrerequisiteError, pflow)
+        self._spend()
+        set_load_model(ss, load_model)
 
         use_exact_reduction(ss.EIG)
         try:
@@ -167,7 +173,13 @@ class EigMixin(LoadModelMixin):
         return {"mode_idx": mode_idx, "participation": participation}
 
     def run_eig_sweep(
-        self, model: str, idx: str, param: str, values: list[float]
+        self,
+        model: str,
+        idx: str,
+        param: str,
+        values: list[float],
+        *,
+        pflow: Mapping[str, Any] | None = None,
     ) -> EigSweepResult:
         """The eigenvalues at each of a list of values of one parameter of one
         device (root loci data).
@@ -176,8 +188,7 @@ class EigMixin(LoadModelMixin):
         file, or an empty System, with the session's edits applied
         (:meth:`_build_system`, the same System an undo rebuilds), the
         parameter set to the value before ``setup()``, the power flow solved
-        with the settings of the session's last one, and ``EIG.run()``. So a
-        point is what :meth:`run_eig` gives a session that opened the case with
+        with the settings in ``pflow``, and ``EIG.run()``. So a point is what :meth:`run_eig` gives a session that opened the case with
         that value, and the session's own System is never touched: its
         parameters, its dynamic state, its ``EIG`` results and whether a power
         flow can run on it again are what they were, whether the sweep ends
@@ -199,9 +210,8 @@ class EigMixin(LoadModelMixin):
         edit of the element writes it: for a per-unit parameter, on the
         device's own base (``vin`` in ANDES), not on the system base.
 
-        Raises ``EigPrerequisiteError`` where the power flow does not converge, ``ElementNotFoundError`` for a model, a device or a parameter
-        the case does not have (a parameter is a ``NumParam`` of the model that
-        is not an ``ExtParam``, as for an edit), and ``EigComputationError`` for
+        Raises ``ElementNotFoundError`` for a model, a device or a parameter the case does not
+        have (a parameter is a ``NumParam`` of the model that is not an ``ExtParam``, as for an edit), and ``EigComputationError`` for
         values that are not a list of 1 to ``_SWEEP_MAX_POINTS`` finite numbers
         and for a point that fails (its System does not set up, its power flow
         does not converge, the eigenvalue routine fails, or it has another
@@ -209,19 +219,18 @@ class EigMixin(LoadModelMixin):
         comparable across points (ANDES's ``plot_root_loci`` says so), so each
         point carries its own list and no mode is tracked across the sweep.
         """
-        ss = self._solved(EigPrerequisiteError)
+        ss = self._as_the_case_is()
         if is_beyond(model):
             self._check_sweep_beyond(model, idx, param)
         else:
             _check_sweep_target(ss, model, idx, param)
         checked = _check_sweep_values(values)
-        settings = self._sweep_pflow_settings(ss)
         zero_tol = _zero_tolerance(ss)
 
         points: list[EigSweepPoint] = []
         for count, value in enumerate(checked):
             try:
-                mu = self._sweep_point(model, idx, param, value, settings)
+                mu = self._sweep_point(model, idx, param, value, pflow or {})
             except EigComputationError as exc:
                 raise EigComputationError(
                     f"eigenvalue sweep failed at value {value!r} (point {count}): {exc}"
@@ -246,17 +255,8 @@ class EigMixin(LoadModelMixin):
             param=param,
             points=points,
             mode_count=len(points[0].eigenvalues),
-            tds_initialized=bool(getattr(ss.TDS, "initialized", False)),
+            tds_initialized=False,
         )
-
-    def _sweep_pflow_settings(self, ss: System) -> PflowSettings | None:
-        """The settings of the power flow that gave ``ss`` its operating point,
-        or ``None`` when it was not :meth:`run_pflow` (a time-domain run solves
-        one with the System's own settings)."""
-        remembered = self._pflow_settings
-        if remembered is None or remembered[0]() is not ss:
-            return None
-        return remembered[1]
 
     def _check_sweep_beyond(self, model: str, idx: str, param: str) -> None:
         """:func:`_check_sweep_target` for an element ANDES runs as another model or not at all."""
@@ -281,7 +281,7 @@ class EigMixin(LoadModelMixin):
         idx: str,
         param: str,
         value: float,
-        settings: PflowSettings | None,
+        pflow: Mapping[str, Any],
     ) -> Any:
         """The eigenvalues (``EIG.mu``) of a System of its own with ``param`` of
         ``model`` ``idx`` at ``value``. Raises ``EigComputationError`` for a
@@ -294,19 +294,11 @@ class EigMixin(LoadModelMixin):
         fresh = self._build_system(
             self._held_after([*self._edit_log, EditOp(model=model, idx=own, params={param: value})])
         )
-        factorise_new_patterns()
-        if not fresh.setup():
-            raise EigComputationError("the system did not set up")
-        with pflow_options_applied(
-            fresh,
-            tolerance=None if settings is None else settings.tolerance,
-            max_iterations=None if settings is None else settings.max_iterations,
-            flat_start=None if settings is None else settings.flat_start,
-            enforce_q_limits=None if settings is None else settings.enforce_q_limits,
-            method=None if settings is None else settings.method,
-            n_factorize=None if settings is None else settings.n_factorize,
-            linesearch=None if settings is None else settings.linesearch,
-        ) as applied:
+        try:
+            set_up(fresh)
+        except SetupFailedError as exc:
+            raise EigComputationError(f"the system did not set up: {exc}") from exc
+        with pflow_options_applied(fresh, **pflow) as applied:
             solve_pflow(fresh, applied.method)
         if not bool(getattr(fresh.PFlow, "converged", False)):
             raise EigComputationError("the power flow did not converge")

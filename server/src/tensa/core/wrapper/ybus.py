@@ -25,21 +25,24 @@ class YbusMixin(WrapperBase):
         matrix, in per unit on the system base. The set of those models is
         taken at ``setup()``, and the parameters are converted to the system
         base there too: on a System that is not set up ANDES answers an empty
-        matrix without a word. So the System is set up first when it is not
-        (``_ensure_setup``, as the connectivity check does), which commits it:
-        no disturbance can be added until the case is reloaded.
+        matrix without a word. So it is read off one that is set up and that nothing
+        has run on: a line a disturbance opened is in the matrix, which is of the case.
 
-        Each model multiplies its admittances by its status ``u`` at the time
-        of the call, so a device switched off adds zeros that the matrix still
-        stores; those are left out, and only nonzeros are returned. Row and
+        Each model multiplies its admittances by its status ``u``, so a device out of
+        service adds zeros that the matrix still stores; those are left out, and only
+        nonzeros are returned. Row and
         column ``i`` are the bus at position ``i`` of ``Bus.idx.v``:
         ``build_ybus`` places an entry at the bus's address in ``Bus.a``, which
         ANDES numbers 0 to n - 1 in that order.
 
         Raises ``YbusTooLargeError`` past ``MAX_YBUS_ENTRIES`` nonzeros.
         """
-        ss = self._require_loaded()
-        self._ensure_setup()
+        ss = self._as_the_case_is()
+        # ANDES places the blocks of g by those of b, which it works out when b is first read. A
+        # power flow reads b first; this matrix would read g.
+        for model in ss.models.values():
+            if model.n and hasattr(model, "beff"):
+                _ = model.beff.v
         with ends_out_of_service_count(ss):
             ybus = ss.build_ybus()
         triplets = [

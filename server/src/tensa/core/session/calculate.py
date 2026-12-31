@@ -30,7 +30,7 @@ from tensa.core.session.base import _Session
 from tensa.core.session.errors import SessionExpiredError, SweepInProgressError, WorkerError
 from tensa.core.session.registry import _current_inflight_job
 from tensa.core.session.side import SideMixin, SideSession
-from tensa.engines.arguments import arguments_for
+from tensa.engines.arguments import DC_METHODS, arguments_for
 from tensa.engines.keys import bus_key
 from tensa.engines.ops import ENGINE_LABELS, READS
 from tensa.engines.registry import engine_for
@@ -44,8 +44,6 @@ _READS_OF = {
     "eig_participation": ("run_eig", "eigenvalue analysis"),
     "eig_state_matrix": ("run_eig", "eigenvalue analysis"),
 }
-#: The power flows that are no solution of the AC equations, so that nothing starts from them.
-_DC_METHODS = frozenset({"dc", "ptdf-dc"})
 
 
 @dataclass(frozen=True)
@@ -205,7 +203,7 @@ class CalculateMixin(SideMixin):
                                 f"there is no {called} of {ENGINE_LABELS[engine]} to read: run it first"
                             )
                         )
-                    if side.ran[before] != exchange["case"]:
+                    if side.ran[before] != exchange["fingerprint"]:
                         raise _worker_error(RunOutdatedError(called))
                 else:
                     await self.hand_over(side, exchange)
@@ -240,14 +238,15 @@ class CalculateMixin(SideMixin):
             sess.running_beside = side.session_id
             side.ran.pop(op, None)
             if op == "run_pflow":
-                side.solved = False
+                side.solved = None
             try:
                 with self._telling(sess, side):
                     await self.hand_over(side, exchange)
                     if op in _DYNAMIC:
                         if not leave_out:
                             refuse_left_out(side)
-                        await self._solve_first(side, op)
+                        args = dict(args)
+                        await self._solve_first(side, op, args.pop("pflow", None) or {})
                     if op in _GOES_THROUGH:
                         args = await self._goes_through(side, args, exchange["acting"])
                     if sess.stop_asked:
@@ -257,21 +256,22 @@ class CalculateMixin(SideMixin):
                 # The worker is still at it, and would keep the next run waiting.
                 await self.drop_side_session(sess.session_id, engine)
                 raise
-            side.ran[op] = exchange["case"]
+            side.ran[op] = exchange["fingerprint"]
         if op == "run_pflow":
             if engine != "sienna":  # which is told the ids with the case
                 payload = by_the_ids_of_the_case(payload, exchange["held"]["handles"])
-            solved = bool(payload.get("converged")) and args.get("method") not in _DC_METHODS
-            side.solved = solved
-            if solved:
-                await self._keep_solution(sess, engine, exchange["case"], payload)
+            if payload.get("converged") and args.get("method") not in DC_METHODS:
+                side.solved = _named(args)
+                await self._keep_solution(sess, engine, exchange["fingerprint"], payload)
         return payload
 
-    async def _solve_first(self, side: SideSession, op: str) -> None:
-        """The power flow a dynamic analysis starts from, unless the engine has it."""
-        if side.solved:
+    async def _solve_first(self, side: SideSession, op: str, settings: dict[str, Any]) -> None:
+        """The power flow a dynamic analysis starts from, unless the engine stands at the one of
+        these settings."""
+        if side.solved == _named(settings):
             return
-        found = await self.invoke(side.session_id, "run_pflow", {})
+        side.solved = None
+        found = await self.invoke(side.session_id, "run_pflow", settings)
         if not found.get("converged"):
             refusal = EigPrerequisiteError if op == "run_eig" else SetupFailedError
             raise _worker_error(
@@ -280,7 +280,7 @@ class CalculateMixin(SideMixin):
                     "to start from"
                 )
             )
-        side.solved = True
+        side.solved = _named(settings)
 
     async def _goes_through(
         self, side: SideSession, args: dict[str, Any], acting: list[dict[str, Any]]
@@ -322,6 +322,11 @@ class CalculateMixin(SideMixin):
             yield
         finally:
             beside.messages = MessageLog()
+
+
+def _named(settings: Mapping[str, Any]) -> dict[str, Any]:
+    """The settings a request names; ``None`` is one it leaves alone."""
+    return {name: value for name, value in settings.items() if value is not None}
 
 
 def _worker_error(exc: Exception) -> WorkerError:

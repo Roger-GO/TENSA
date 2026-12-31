@@ -72,14 +72,11 @@ class CaseFiles(CaseDisturbances):
         return self._solved_case[1]
 
     def case_document(self) -> CaseDocument:
-        """The open case as every engine is told it. A power flow settles what the case leaves to
-        it, which is which blocks of a switched shunt are in."""
+        """The open case as every engine is told it, which is the case alone: nothing a run found
+        is in it, so an answer does not depend on what ran before."""
         from tensa.engines.language.plain import plain_document
 
-        found = self.solution()
-        if found is None or not found.blocks:
-            return plain_document(self.held.document)
-        return plain_document(self.held.document, blocks=found.blocks)
+        return plain_document(self.held.document)
 
     def _rename(self, held: HeldCase) -> None:
         """Have the open case be ``held``, the same system under another name, which takes
@@ -100,11 +97,23 @@ class CaseFiles(CaseDisturbances):
         events = [*self.happening()[0], *silent]
         return open_case(held.document.model_copy(update={"events": events}), held.handles)
 
+    def _blocks_as_solved(self, solved: CaseDocument) -> list[str]:
+        """The switched shunts a file of the solved state has at another position than the case."""
+        given = {shunt.key: (shunt.g_mw, shunt.b_mvar) for shunt in self.case_document().shunts}
+        moved = [s.key for s in solved.shunts if given.get(s.key) != (s.g_mw, s.b_mvar)]
+        if not moved:
+            return []
+        return [f"{', '.join(moved)}: saved with the blocks the last power flow switched in"]
+
     def _as_solved(self) -> CaseDocument:
-        """That, with the voltages and outputs of the power flow when one has converged."""
-        document, found = self.case_document(), self.solution()
+        """That, with what the power flow found when one has converged: the voltages, the outputs
+        and the blocks of the switched shunts that are in."""
+        from tensa.engines.language.plain import plain_document
+
+        found = self.solution()
         if found is None:
-            return document
+            return self.case_document()
+        document = plain_document(self.held.document, blocks=found.blocks)
 
         def at(record: Any, values: Mapping[str, tuple[float, float]], *names: str) -> Any:
             solved = values.get(record.key)
@@ -285,7 +294,7 @@ class CaseFiles(CaseDisturbances):
                 from tensa.engines.language.psse import write_records
 
                 document = self._as_solved()
-                notes = write_raw_document(document, tmp_path)
+                notes = [*write_raw_document(document, tmp_path), *self._blocks_as_solved(document)]
                 # The dynamics beside the network, same stem, when the
                 # System has a dynamic device the writer writes. Written
                 # and validated the way the .raw is: a temporary file,
@@ -300,7 +309,9 @@ class CaseFiles(CaseDisturbances):
             else:  # m
                 from tensa.engines.doc_matpower import write_matpower_document
 
-                notes = write_matpower_document(self._as_solved(), tmp_path, name=target.stem)
+                document = self._as_solved()
+                notes = write_matpower_document(document, tmp_path, name=target.stem)
+                notes += self._blocks_as_solved(document)
 
             if format in ("xlsx", "json"):
                 write_units(tmp_path, self.units())

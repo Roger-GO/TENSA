@@ -67,8 +67,9 @@ that.
 
 The continuation starts from the power flow as it was solved. If that left a
 generator past a limit, holding it there from the first step would open the curve
-with a jump, so the run is refused instead and the caller is told to solve the
-power flow with the limits on (:func:`generators_past_limits`). Without
+with a jump, so the run is refused instead (:func:`generators_past_limits`): the
+power flow of a run that enforces the limits keeps them, unless the request says
+otherwise. Without
 enforcement the limiters are switched off for the run: the generators the base
 power flow holds stay held (their flags are what the solution rests on) and no
 other switches.
@@ -576,8 +577,8 @@ def _past_limits_message(past: list[PastLimit]) -> str:
     return (
         f"The power flow this continuation starts from leaves {n} "
         f"generator{'s' if n != 1 else ''} past a reactive limit ({shown}), so holding "
-        "generators to their limits would open the curve with a jump. Run the power flow "
-        "with reactive limits enforced first, then the continuation."
+        "generators to their limits would open the curve with a jump. Start it from a power "
+        "flow that keeps them: leave enforce_q_limits out of pflow, or turn it on there."
     )
 
 

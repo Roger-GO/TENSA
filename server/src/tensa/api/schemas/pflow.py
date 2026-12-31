@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from tensa.api.schemas.engine_choice import RanInAnEngine, RunsInAnEngine
@@ -387,10 +389,10 @@ class PflowResult(RanInAnEngine):
     )
 
 
-class PflowRunRequest(RunsInAnEngine):
-    """Request body for ``POST /sessions/{id}/pflow``. Every field is optional:
-    one that is left out keeps the case's own setting (ANDES's default unless
-    the case file's ``_config`` section says otherwise). The settings apply to
+class PflowOptions(BaseModel):
+    """The settings of one power flow. Every field is optional:
+    one that is left out keeps the case's own setting (the engine's default unless
+    the case file says otherwise). The settings apply to
     this run only; the next request starts from the case's settings again."""
 
     model_config = ConfigDict(extra="forbid")
@@ -474,3 +476,31 @@ class PflowRunRequest(RunsInAnEngine):
             "default is on. Left out, the case's own setting stands."
         ),
     )
+
+
+class PflowRunRequest(PflowOptions, RunsInAnEngine):
+    """Request body for ``POST /sessions/{id}/pflow``: the settings, and the engine."""
+
+
+class StartsFromAPowerFlow(BaseModel):
+    """The part of a request body for an analysis that starts from a solved power flow."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pflow: PflowOptions | None = Field(
+        default=None,
+        description=(
+            "The settings of the power flow the analysis starts from, as "
+            "``POST /sessions/{id}/pflow`` takes them, for one that holds the generators to their "
+            "reactive limits, say. Left out, it is the power flow without settings: those of a "
+            "power flow that ran before are not remembered, so that the answer depends on the "
+            "case and on this request alone. A DC method is refused, and so is any setting for "
+            "an eigenvalue analysis or a time-domain run of VeraGrid, which solves its power flow "
+            "by itself."
+        ),
+    )
+
+    def start(self) -> dict[str, Any]:
+        """The argument of the operation for it, where the request has any setting."""
+        settings = {} if self.pflow is None else self.pflow.model_dump(exclude_none=True)
+        return {"pflow": settings} if settings else {}

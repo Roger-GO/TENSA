@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import contextlib
-import dataclasses
 import io
 import logging
 import math
-import weakref
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from tensa.core.case_files import Solution
@@ -203,6 +202,11 @@ def _result_keys(wrapper: WrapperBase, result: PflowResult) -> dict[str, dict[st
     return keys
 
 
+def _named(settings: Mapping[str, Any]) -> dict[str, Any]:
+    """The settings a request names; ``None`` is one it leaves alone."""
+    return {name: value for name, value in settings.items() if value is not None}
+
+
 class PflowMixin(WrapperBase):
     """Power flow, and the operating point read back without running one."""
 
@@ -238,10 +242,10 @@ class PflowMixin(WrapperBase):
         and a value out of range raises ``PflowRequestError`` before anything is
         written. The result carries the settings the run used.
 
-        ANDES cannot solve a power flow on a System whose dynamic state has been
-        initialised, by a time-domain run or an eigenvalue analysis: it answers with NaN
-        voltages on cases like ``kundur_full``, and ``ss.reset(force=True)`` raises. So
-        such a System is built again from the case first, with its disturbances.
+        The power flow starts from the case and not from what ran before it: the System is
+        built again from the case where anything has run on it (:meth:`_fresh`). ANDES could
+        not solve one on a System a time-domain run or an eigenvalue analysis has
+        initialised in any event: it answers with NaN voltages on cases like ``kundur_full``.
         """
         validate_pflow_options(
             tolerance=tolerance,
@@ -252,11 +256,17 @@ class PflowMixin(WrapperBase):
             n_factorize=n_factorize,
             linesearch=linesearch,
         )
-        ss = self._require_loaded()
-        if bool(getattr(getattr(ss, "TDS", None), "initialized", False)):
-            self._rebuild()
-        self._ensure_setup()
-        ss = self._require_loaded()
+        asked = {
+            "tolerance": tolerance,
+            "max_iterations": max_iterations,
+            "flat_start": flat_start,
+            "enforce_q_limits": enforce_q_limits,
+            "method": method,
+            "n_factorize": n_factorize,
+            "linesearch": linesearch,
+        }
+        ss = self._fresh()
+        self._spend()
         with pflow_options_applied(
             ss,
             tolerance=tolerance,
@@ -268,13 +278,9 @@ class PflowMixin(WrapperBase):
             linesearch=linesearch,
         ) as settings:
             solve_pflow(ss, settings.method)
-        # What an eigenvalue sweep solves the power flow of its own Systems with.
-        try:
-            self._pflow_settings = (weakref.ref(ss), settings)
-        except TypeError:  # a stand-in System that takes no weak reference
-            self._pflow_settings = None
-        self._pflow_asked_for = settings
         converged = bool(getattr(ss.PFlow, "converged", False))
+        if converged:
+            self._stands_at = _named(asked)
         iterations = int(getattr(ss.PFlow, "niter", 0))
         if settings.method == "NK":
             # ``newton_krylov`` keeps neither ``niter`` nor ``mis`` (which stays
@@ -347,28 +353,21 @@ class PflowMixin(WrapperBase):
         if found is not None:
             self.keep_solution(found)
 
-    def _solved(self, refusal: type[AndesAppError]) -> System:
-        """The System with its power flow solved, for an analysis that starts from one.
+    def _solved(
+        self, refusal: type[AndesAppError], pflow: Mapping[str, Any] | None = None
+    ) -> System:
+        """The System at the power flow of the case, for an analysis that starts from one.
 
-        A change of the case leaves it unsolved, and a run or an eigenvalue analysis moves the
-        System on from the solution: its static generators have given way to the machines. In
-        both cases it is solved here, with the settings of the last power flow the session asked
-        for. ``refusal`` is what the analysis raises where it does not converge.
+        ``pflow`` has the settings the request gives for that power flow, by the names of
+        :meth:`run_pflow`; without them it is solved as a power flow with no settings is. The
+        System is as it is where it stands at just that solution, and is solved otherwise.
+        ``refusal`` is what the analysis raises where it does not converge.
         """
-        self._ensure_setup()
-        ss = self._require_loaded()
-        if bool(getattr(ss.PFlow, "converged", False)) and not bool(ss.TDS.initialized):
-            return ss
-        asked = self._pflow_asked_for
-        settings = {} if asked is None else dataclasses.asdict(asked)
-        measurements: Any = self._se_measurements
-        if self.run_pflow(**settings).converged:
-            ss = self._require_loaded()
-            if measurements is not None:
-                # The case is the same, and so are the devices they were taken at.
-                measurements.system = ss
-                self._se_measurements = measurements
-            return ss
+        asked = _named(pflow or {})
+        if self._has_system() and self._stands_at == asked:
+            return self._require_loaded()
+        if self.run_pflow(**asked).converged:
+            return self._require_loaded()
         raise refusal(
             "the power flow of the case does not converge, so there is no operating point to "
             "start from"

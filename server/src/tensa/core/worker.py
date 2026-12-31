@@ -75,10 +75,10 @@ import tempfile
 import threading
 import time
 import zoneinfo
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from multiprocessing.connection import Connection
 from multiprocessing.synchronize import Event as EventType
-from typing import Any
+from typing import Any, Final
 
 from tensa.core.dae_vars import as_dict, dae_variables, resolve_dae_vars, search_dae_variables
 from tensa.core.disturbance import AlterSpec, FaultSpec, ToggleSpec
@@ -123,7 +123,7 @@ from tensa.core.tds_controllers import ControllerBank, parse_controllers
 from tensa.core.tds_controllers import log_notices as log_controller_notices
 from tensa.core.tds_steps import StepClock, stored_step
 from tensa.core.wrapper import Wrapper, tds_fixed_step, validate_step_size
-from tensa.core.wrapper.pflow import solve_pflow
+from tensa.core.wrapper.load_model import check_load_model
 from tensa.core.wrapper.tds import validate_integrator
 from tensa.engines import frames
 from tensa.engines.base import EngineRuntime, TdsStreamPlan
@@ -666,7 +666,7 @@ def _handle_keep_solution(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     """Keep the power flow another engine found of the case, unless it was changed meanwhile."""
     from tensa.core.case_files import Solution
 
-    if wrapper.exchange()["case"] == args["case"]:
+    if wrapper.exchange()["fingerprint"] == args["case"]:
         wrapper.keep_solution(
             Solution(
                 engine=str(args["engine"]),
@@ -820,23 +820,30 @@ def _handle_model_doc(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     return {"model": model, "doc": wrapper.model_doc(model)}
 
 
+#: The settings of a power flow, which the wrapper checks the values of.
+_PFLOW_SETTINGS: Final = (
+    "tolerance",
+    "max_iterations",
+    "flat_start",
+    "enforce_q_limits",
+    "method",
+    "n_factorize",
+    "linesearch",
+)
+
+
+def _pflow_settings(given: Mapping[str, Any]) -> dict[str, Any]:
+    """The settings of a power flow a request names."""
+    return {key: given[key] for key in _PFLOW_SETTINGS if given.get(key) is not None}
+
+
+def _starts_from(args: Mapping[str, Any]) -> dict[str, Any]:
+    """The settings of the power flow an analysis starts from (``pflow`` of its request)."""
+    return _pflow_settings(args.get("pflow") or {})
+
+
 def _handle_run_pflow(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    # Only the settings the request names are forwarded; the wrapper refuses a
-    # value out of range, so the worker does not rely on the REST body's checks.
-    options = {
-        key: args[key]
-        for key in (
-            "tolerance",
-            "max_iterations",
-            "flat_start",
-            "enforce_q_limits",
-            "method",
-            "n_factorize",
-            "linesearch",
-        )
-        if args.get(key) is not None
-    }
-    result = wrapper.run_pflow(**options)
+    result = wrapper.run_pflow(**_pflow_settings(args))
     if result.converged:
         # Two effects of a solved power flow that ANDES does not log (a generator held
         # at a reactive limit, a load turned into an impedance): say them as warnings.
@@ -900,7 +907,9 @@ def _handle_run_eig(wrapper: Wrapper, args: dict[str, Any]) -> Any:
 
     ``load_model`` says what the loads are in it (``impedance`` or ``power``).
     """
-    return _serialize_dataclass(wrapper.run_eig(load_model=args.get("load_model")))
+    return _serialize_dataclass(
+        wrapper.run_eig(load_model=args.get("load_model"), pflow=_starts_from(args))
+    )
 
 
 def _handle_run_eig_sweep(wrapper: Wrapper, args: dict[str, Any]) -> Any:
@@ -917,6 +926,7 @@ def _handle_run_eig_sweep(wrapper: Wrapper, args: dict[str, Any]) -> Any:
             idx=args["idx"],
             param=args["param"],
             values=args["values"],
+            pflow=_starts_from(args),
         )
     )
 
@@ -959,6 +969,7 @@ def _handle_run_cpf(wrapper: Wrapper, args: dict[str, Any]) -> Any:
             corrector_max_iter=args.get("corrector_max_iter"),
             step_min=args.get("step_min"),
             step_max=args.get("step_max"),
+            pflow=_starts_from(args),
         )
     )
 
@@ -977,6 +988,7 @@ def _handle_run_cpf_qv(wrapper: Wrapper, args: dict[str, Any]) -> Any:
             bus_idx=bus_idx,
             q_range=q_range,
             enforce_q_limits=args.get("enforce_q_limits"),
+            pflow=_starts_from(args),
         )
     )
 
@@ -1013,7 +1025,7 @@ def _handle_generate_measurements_from_pflow(
     seed_raw = args.get("noise_seed")
     seed = int(seed_raw) if seed_raw is not None else None
     return _serialize_dataclass(
-        wrapper.generate_measurements_from_pflow(noise_seed=seed)
+        wrapper.generate_measurements_from_pflow(noise_seed=seed, pflow=_starts_from(args))
     )
 
 
@@ -1712,9 +1724,8 @@ def _andes_tds_stream_prep(wrapper: Wrapper, args: dict[str, Any]) -> _AndesStre
                 ) from exc
         tds_config_overrides = coerced
 
-    # QNDF on a System that has already stepped, an unknown override key, or an
-    # override value that breaks its rule: the same refusals ``Wrapper.run_tds``
-    # raises, asked for up front.
+    # An unknown override key, or an override value that breaks its rule: the same
+    # refusals ``Wrapper.run_tds`` raises, asked for up front.
     wrapper.check_tds_request(integrator_raw, tds_config_overrides)
 
     # The ANDES variables the run records beyond the streamed groups: each must be
@@ -1776,15 +1787,8 @@ def _andes_tds_stream_prep(wrapper: Wrapper, args: dict[str, Any]) -> _AndesStre
             "'vars' must be a list of variable-group names"
         )
 
-    # Resolve the System ONCE (after load); we need its Bus model to list
-    # the columns. If the wrapper has no System loaded the run will fail
-    # later — surface the same error path as before.
-    ss = wrapper._require_loaded()  # noqa: SLF001 — internal access by design
-    # Ensure setup so Bus.v exists; the wrapper would do this anyway when
-    # run_tds runs PF first.
-    wrapper._ensure_setup()  # noqa: SLF001
-    if not bool(getattr(ss.PFlow, "converged", False)):
-        solve_pflow(ss)
+    # The System the run is on, set up and at its power flow, for the columns to be listed off.
+    ss = wrapper.start_tds(load_model=args.get("load_model"), pflow=_starts_from(args))
 
     # Whether the run steps at a fixed size, so the algorithm label can be
     # honest: boxcar mean over adaptive-step samples is best-effort. Read
@@ -2063,13 +2067,13 @@ def _handle_run_tds(
     The final ``{"type": "result", ...}`` message lands as usual at end of run.
     """
     # Everything the run would refuse for reasons known from the request and the
-    # System's state is checked here, before any stream metadata goes out and
+    # case is checked here, before any stream metadata goes out and
     # before the abort bridge starts: a refused run must not start a stream the
     # client then sees fail, nor leave a bridge thread polling (a refusal sets
     # no ``abort_flag``). The route layers validate ``h`` and the integrator
     # too; the worker does not rely on that.
-    wrapper.set_load_model(args.get("load_model"))
     stream = bool(args.get("stream"))
+    check_load_model(args.get("load_model"))
     prep: _AndesStreamPrep | None = None
     if stream:
         if data_pipe is None or seq is None:
@@ -2112,9 +2116,8 @@ def _handle_run_tds(
                     ) from exc
             tds_config_overrides = coerced
 
-        # QNDF on a System that has already stepped, an unknown override key, or an
-        # override value that breaks its rule: the same refusals ``Wrapper.run_tds``
-        # raises, asked for up front.
+        # An unknown override key, or an override value that breaks its rule: the same
+        # refusals ``Wrapper.run_tds`` raises, asked for up front.
         wrapper.check_tds_request(integrator_raw, tds_config_overrides)
 
         # The ANDES variables the run records beyond the streamed groups.
@@ -2152,6 +2155,7 @@ def _handle_run_tds(
             trace_names = renamed_traces
         else:
             trace_names = None
+        wrapper.start_tds(load_model=args.get("load_model"), pflow=_starts_from(args))
 
     abort_flag = threading.Event()
     if abort_event.is_set():
@@ -2274,7 +2278,9 @@ def _handle_init_tds(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     """Initialise TDS without stepping and report the diagnostics. A run, not a
     read: with no case loaded it raises the same no-case error as ``run_tds``."""
     # Passed on as sent: the wrapper refuses a value that is not a bool.
-    return _serialize_dataclass(wrapper.init_tds(test_init=args.get("test_init", True)))
+    return _serialize_dataclass(
+        wrapper.init_tds(test_init=args.get("test_init", True), pflow=_starts_from(args))
+    )
 
 
 def _handle_list_tds_controllers(wrapper: Wrapper, args: dict[str, Any]) -> Any:

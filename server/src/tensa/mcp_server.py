@@ -543,9 +543,8 @@ def start_blank_system(
 def reload_case(session_id: str, keep_edits: bool = False) -> Any:
     """Go back to the case as its file has it, dropping the edits and the disturbances of the session.
 
-    keep_edits=true keeps the edits and drops only the disturbances and the
-    state the last run left. Nothing needs a reload before a change or another
-    run; a new run_tds in ANDES without one carries on from where its last run stopped.
+    keep_edits=true keeps the edits and drops only the disturbances. Nothing needs a
+    reload before a change or another run: every run starts from the case at 0 s.
     """
     query = "?keep_edits=true" if keep_edits else ""
     return _api("POST", f"/sessions/{session_id}/reload{query}", {})
@@ -667,6 +666,7 @@ def run_tds(
     load_model: str | None = None,
     engine: str | None = None,
     leave_out_unsupported: bool = False,
+    pflow: dict[str, Any] | None = None,
 ) -> Any:
     """Run a time-domain simulation from t=0 to t=tf seconds (batch; registered disturbances apply).
 
@@ -684,10 +684,10 @@ def run_tds(
     "trigger_deviation": Hz, "trigger_rocof": Hz/s, "hold": s}, both with optional
     "frequency" ("coi" or "bus"), "period" (s between samples, 0.1 by default),
     "t_start" (s) and "ramp" (MW/s). What each did, with its samples (t,
-    frequency, command, output, soc), comes back under "controllers". A later
-    run with the same controllers and a larger tf keeps their state (an ffr
-    that has fired does not fire again); after a reload or a restored snapshot
-    they start afresh.
+    frequency, command, output, soc), comes back under "controllers". They start
+    afresh in every run.
+    pflow has the settings of the power flow the run starts from, by the names run_pflow
+    has for them ({"enforce_q_limits": true}); an earlier run_pflow has no part in it.
     load_model ('impedance', 'power' or 'as-case') says how the loads behave
     in the run: Sienna takes all three (default impedance), ANDES
     impedance only. dae_vars and controllers are of ANDES; the traces of the other
@@ -704,6 +704,8 @@ def run_tds(
         body["engine"] = engine
     if leave_out_unsupported:
         body["leave_out_unsupported"] = True
+    if pflow:
+        body["pflow"] = pflow
     return _api("POST", f"/sessions/{session_id}/tds", body)
 
 
@@ -869,9 +871,15 @@ def get_messages(session_id: str, level: str = "warning", after: int = 0) -> Any
 @mcp.tool()
 @_sized
 def run_eig(
-    session_id: str, engine: str | None = None, leave_out_unsupported: bool = False
+    session_id: str,
+    engine: str | None = None,
+    leave_out_unsupported: bool = False,
+    pflow: dict[str, Any] | None = None,
 ) -> Any:
     """Run small-signal eigenvalue analysis; the power flow it stands on is solved first.
+
+    pflow has the settings of that power flow, by the names run_pflow has for them
+    ({"enforce_q_limits": true}); an earlier run_pflow has no part in it.
 
     engine is the one to run it in (list_engines); left out, the first that is available.
     A case with dynamic models the engine does not have is refused with 422 and the list of
@@ -882,6 +890,8 @@ def run_eig(
         body["engine"] = engine
     if leave_out_unsupported:
         body["leave_out_unsupported"] = True
+    if pflow:
+        body["pflow"] = pflow
     return _api("POST", f"/sessions/{session_id}/eig", body)
 
 

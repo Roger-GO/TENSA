@@ -16,6 +16,9 @@ from tensa.engines.ops import ENGINE_LABELS
 _NEWTON: Final = {"andes": "NR", "sienna": "newton", "pandapower": "newton", "veragrid": "newton"}
 _CALLED_NEWTON: Final = frozenset({"NR", "newton", "ac"})
 
+#: The power flows that are no solution of the AC equations, so that nothing starts from them.
+DC_METHODS: Final = frozenset({"dc", "ptdf-dc"})
+
 #: The settings of a power flow that only the solver of ANDES has.
 _OF_THE_ANDES_SOLVER: Final = ("flat_start", "n_factorize", "linesearch")
 
@@ -30,11 +33,28 @@ def arguments_for(engine: str, op: str, args: dict[str, Any]) -> dict[str, Any]:
     """
     if op == "run_pflow":
         return _power_flow(engine, args)
+    if args.get("pflow"):
+        args = args | {"pflow": _start(engine, args["pflow"])}
     if op == "run_tds" and engine == "veragrid":
         return _veragrid_run(args)
     if op == "run_tds" and engine != "sienna" and args.get("ext_sienna") is not None:
         raise TdsRequestError(f"ext_sienna is an option of Sienna; {ENGINE_LABELS[engine]} does not take it")
     return args
+
+
+def _start(engine: str, settings: dict[str, Any]) -> dict[str, Any]:
+    """The settings of the power flow an analysis starts from."""
+    if engine == "veragrid":
+        raise PflowRequestError(
+            "pflow has no use here: VeraGrid solves the power flow an eigenvalue analysis or a "
+            "time-domain run starts from by itself, without settings"
+        )
+    if settings.get("method") in DC_METHODS:
+        raise PflowRequestError(
+            f"nothing starts from a power flow of method {settings['method']!r}: its voltages are "
+            "no solution of the AC equations"
+        )
+    return _power_flow(engine, settings)
 
 
 def _power_flow(engine: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -71,4 +91,4 @@ def _veragrid_run(args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-__all__ = ["arguments_for"]
+__all__ = ["DC_METHODS", "arguments_for"]

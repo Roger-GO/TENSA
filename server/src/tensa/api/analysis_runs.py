@@ -690,16 +690,14 @@ async def run_on_engine(
 ) -> EngineAnalysisOutcome:
     """Run one engine under its side session's lock and answer its outcome.
 
-    What the engine would refuse of the case is refused before it is started for it. A dynamic
-    analysis sets an ANDES System up for good and leaves it where the run ended, so one starts
-    from a System read afresh and leaves none behind. An unchanged case is loaded once for
-    everything else.
+    What the engine would refuse of the case is refused before it is started for it. An unchanged
+    case is loaded once for all of them: each analysis starts from the case, whatever the one
+    before left.
     """
     started = time.monotonic()
     notes: list[str] = []
     models: list[str] = []
     side: Any = None
-    spends_system = engine == "andes" and request.routine in ("eig", "tds")
     document: ResultsDocument | None = None
     problem: dict[str, Any] | None = None
     try:
@@ -719,25 +717,19 @@ async def run_on_engine(
         async with side.lock:
             await manager.forget_stop(side.session_id)
             # What the last run left is gone, so nothing of it can be read or started from.
-            side.solved = False
+            side.solved = None
             side.ran.clear()
-            if spends_system:
-                side.loaded = None
-            try:
-                await manager.hand_over(side, exchange)
-                notes.extend(
-                    note for note in side.notes if note not in _unused_notes(request.routine, side)
-                )
-                if uses_models and not leave_out:
-                    refuse_left_out(side)
-                document, said = await _document_for_run(manager, engine, request, exchange, side)
-                said.extend(_limits_not_held(engine, request, exchange))
-                models = await _model_notes(manager, engine, request, side)
-                ended_early = document.status != "completed"
-                notes = [*said, *notes, *models] if ended_early else [*notes, *said, *models]
-            finally:
-                if spends_system:
-                    side.loaded = None
+            await manager.hand_over(side, exchange)
+            notes.extend(
+                note for note in side.notes if note not in _unused_notes(request.routine, side)
+            )
+            if uses_models and not leave_out:
+                refuse_left_out(side)
+            document, said = await _document_for_run(manager, engine, request, exchange, side)
+            said.extend(_limits_not_held(engine, request, exchange))
+            models = await _model_notes(manager, engine, request, side)
+            ended_early = document.status != "completed"
+            notes = [*said, *notes, *models] if ended_early else [*notes, *said, *models]
     except TimeoutError:
         # The worker is still at it and would keep the next analysis waiting.
         await manager.drop_side_session(owner_id, engine)

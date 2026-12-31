@@ -29,8 +29,8 @@ class SideSession:
 
     ``loaded`` is the fingerprint of the case the worker has, ``notes`` what was said when it
     was loaded, ``dynamics_notes`` those of them about the dynamic models and ``left_out`` the
-    models the engine could not take. ``solved`` says that its last power flow is a solution of
-    that case, and ``ran`` has the mark of the case each operation whose results are read later
+    models the engine could not take. ``solved`` has the settings of its last power flow where that
+    is a solution of the case, and ``ran`` has the mark of the case each operation whose results are read later
     was done on. ``lock`` serializes a complete analysis, including loading a changed case and
     running it. ``used`` orders the side sessions by their last use, so that room for a new one
     is made by closing the one idle longest.
@@ -42,7 +42,7 @@ class SideSession:
     notes: list[str] = field(default_factory=list)
     dynamics_notes: list[str] = field(default_factory=list)
     left_out: list[dict[str, str]] = field(default_factory=list)
-    solved: bool = False
+    solved: dict[str, Any] | None = None
     ran: dict[str, str] = field(default_factory=dict)
     used: float = field(default_factory=time.monotonic)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -136,7 +136,7 @@ class SideMixin(RegistryMixin):
             return
         op, given = case_given(side.engine, exchange)
         # Whatever happens to the load, the case held so far is gone.
-        side.loaded, side.solved = None, False
+        side.loaded, side.solved = None, None
         side.ran.clear()
         said = await self.invoke(side.session_id, op, given, timeout=HAND_OVER_TIMEOUT)
         side.notes = [str(note) for note in said.get("notes") or []]
