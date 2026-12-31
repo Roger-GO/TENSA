@@ -59,6 +59,7 @@
  */
 import { test, expect, type Page, reloadWithCase } from './fixtures';
 import {
+  closeNotices,
   dragInDiagram,
   drawing,
   labelProblems,
@@ -112,6 +113,7 @@ async function editedRoute(page: Page): Promise<Points> {
 
 /** A click on the edge `id`, a third of the way along its first run. */
 async function clickLine(page: Page, id: string): Promise<void> {
+  await closeNotices(page);
   const [a, b] = await pathOf(page, id);
   const at = await onScreen(page, [a![0] + (b![0] - a![0]) / 3, a![1] + (b![1] - a![1]) / 3]);
   await page.mouse.click(at.x, at.y);
@@ -120,6 +122,7 @@ async function clickLine(page: Page, id: string): Promise<void> {
 
 /** Pick the edge `id` from its right-click menu, opened where `clickLine` clicks it. */
 async function pickFromMenu(page: Page, id: string): Promise<void> {
+  await closeNotices(page);
   const [a, b] = await pathOf(page, id);
   const at = await onScreen(page, [a![0] + (b![0] - a![0]) / 3, a![1] + (b![1] - a![1]) / 3]);
   await page.mouse.click(at.x, at.y, { button: 'right' });
@@ -130,6 +133,7 @@ async function pickFromMenu(page: Page, id: string): Promise<void> {
 
 /** Drag from the point `from` of the diagram by `by`, in the diagram's own units. */
 async function dragFrom(page: Page, from: [number, number], by: [number, number]): Promise<void> {
+  await closeNotices(page);
   const start = await onScreen(page, from);
   const end = await onScreen(page, [from[0] + by[0], from[1] + by[1]]);
   await page.mouse.move(start.x, start.y);

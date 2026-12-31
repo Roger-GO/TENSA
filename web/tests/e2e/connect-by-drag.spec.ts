@@ -47,6 +47,7 @@
 import { SYMBOL_CLEAR } from '../../src/components/sld/connections';
 import { test, expect, type Page, reloadWithCase } from './fixtures';
 import {
+  closeNotices,
   drawing,
   dropInDiagram,
   onAFaceMiddle,
@@ -108,6 +109,7 @@ async function dragTo(
   to: { x: number; y: number },
   over?: () => Promise<void>,
 ): Promise<void> {
+  await closeNotices(page);
   const end = await onPage(page, to.x, to.y);
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();

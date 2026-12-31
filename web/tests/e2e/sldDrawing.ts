@@ -51,8 +51,22 @@ export async function openCopy(page: Page, stem: string): Promise<void> {
   await openCase(page, `${stem}.xlsx`);
 }
 
+/**
+ * Close the notices that are up. They lie over the upper middle of the diagram for some
+ * seconds, and a press meant for what is under one lands on it: a person reads it and
+ * closes it first.
+ */
+export async function closeNotices(page: Page): Promise<void> {
+  const close = page.getByRole('button', { name: 'Close toast' });
+  await expect(async () => {
+    if ((await close.count()) > 0) await close.first().click({ timeout: 1_000 });
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 500 });
+  }).toPass({ timeout: 20_000 });
+}
+
 /** Drag the node `id` by `dx`, `dy` on screen, and wait for the layout to be written. */
 export async function dragBy(page: Page, id: string, dx: number, dy: number): Promise<void> {
+  await closeNotices(page);
   const node = page.locator(`.react-flow__node[data-id="${id}"]`);
   const box = (await node.boundingBox())!;
   // On the bar of a bus, which is at the top of its node; in the middle of a device.
@@ -90,6 +104,7 @@ async function diagramZoom(page: Page): Promise<number> {
  * back where it stood, and nothing is written for that).
  */
 export async function dropInDiagram(page: Page, id: string, dx: number, dy: number): Promise<void> {
+  await closeNotices(page);
   const zoom = await diagramZoom(page);
   const node = page.locator(`.react-flow__node[data-id="${id}"]`);
   const box = (await node.boundingBox())!;

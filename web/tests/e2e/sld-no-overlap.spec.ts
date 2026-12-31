@@ -1,7 +1,7 @@
 /**
  * Nothing on the diagram is drawn over anything else.
  *
- *   open each example case with no saved layout -> every line and
+ *   open each example case, one with the layout it ships with and the others with none -> every line and
  *   transformer has a run and a tap of its own, none passes through a bar,
  *   a symbol or a label, and no two boxes reach into each other -> Tidy
  *   diagram and Tidy and re-layout both say there is nothing to do -> run a
@@ -129,12 +129,13 @@ const EXAMPLES: {
   /**
    * The connectors that do not drop square onto their bar, where a bus is so
    * crowded that its device has no place in line with its tap: one leaves the
-   * middle of its face for the end of the bar. None on the small cases.
+   * middle of its face for the end of the bar. None on the other small cases.
    */
   slanted?: string[];
   /**
    * Whether a re-layout of the case as it opens finds nothing to move. It does
-   * on the small cases. On the 140-bus case it puts buses on the grid that the
+   * on the small cases the app arranges. IEEE 14 opens in the layout it ships with,
+   * whose buses were placed by hand and not on the grid. On the 140-bus case it puts buses on the grid that the
    * automatic layout left off it, and writes the layout, which the later check
    * that looking at a case writes nothing would then catch.
    */
@@ -147,6 +148,9 @@ const EXAMPLES: {
       ['load-PQ_4', 70, -64],
       ['load-PQ_9', 14, -191],
     ],
+    // Bus 7 stands beside bus 6, whose bar has no room to reach under the generator.
+    slanted: ['stub-generator-4'],
+    arranged: false,
   },
   {
     file: 'kundur_full.xlsx',
@@ -604,7 +608,7 @@ const STEADY_GALLERY: [string, string, string[], string][] = [
   ['rts24', 'pglib_opf_case24_ieee_rts.m', ['stub-generator-13', 'stub-generator-33'], '5'],
   ['ieee30', 'pglib_opf_case30_ieee.m', ['stub-load-PQ_1'], '5'],
   ['ieee57', 'pglib_opf_case57_ieee.m', [], '5'],
-  ['rts_gmlc', 'RTS-GMLC.RAW', ['stub-generator-52', 'stub-generator-84'], '22'],
+  ['rts_gmlc', 'RTS-GMLC.RAW', ['stub-generator-52', 'stub-generator-84'], '20'],
   ['pegase89', 'case89pegase.m', [], '1'],
   ['activsg200', 'case_ACTIVSg200.m', [], '4'],
   ['ieee300', 'case300.m', ['stub-load-PQ_137', 'stub-shunt-Shunt_9'], '21'],

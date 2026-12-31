@@ -31,6 +31,7 @@ import {
   NEAR,
   SYMBOLS,
   branchesIntoDevices,
+  closeNotices,
   drawing,
   layoutWritten,
   openCase,
@@ -200,6 +201,7 @@ test('a connector follows its device through a drag, turns at a right angle when
   }).toPass({ timeout: 10_000 });
   const box = (await node.boundingBox())!;
   const press = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await closeNotices(page);
   await page.mouse.move(press.x, press.y);
   await page.mouse.down();
   await page.mouse.move(press.x + 90, press.y - 10, { steps: 6 });

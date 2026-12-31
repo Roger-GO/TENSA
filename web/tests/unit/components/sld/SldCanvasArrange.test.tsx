@@ -577,6 +577,21 @@ describe('a bus or device that is dropped on something', () => {
     await waitFor(() => expect(positionOf('load-PQ_1')).toEqual(before));
   });
 
+  it('says so in one notice at a time, however many moves are made', async () => {
+    const info = vi.spyOn(toast, 'info');
+    const dismiss = vi.spyOn(toast, 'dismiss');
+    open('square.xlsx');
+    await draw();
+    const machine = positionOf('generator-G1');
+    dragTo('load-PQ_1', { x: machine.x + 12, y: machine.y + 6 });
+    dismiss.mockClear();
+    const said = info.mock.lastCall![1]!.id!;
+    dragTo('load-PQ_1', { x: machine.x + 10, y: machine.y + 4 });
+    expect(info.mock.lastCall![0]).toBe('Moved to the nearest free place');
+    expect(info.mock.lastCall![1]!.id).not.toBe(said);
+    expect(dismiss).toHaveBeenCalledWith(said);
+  });
+
   it('stays where it is dropped on free ground, and nothing is said', async () => {
     const info = vi.spyOn(toast, 'info');
     open('square.xlsx');
