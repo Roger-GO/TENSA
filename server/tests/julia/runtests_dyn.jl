@@ -211,7 +211,7 @@ end
             @test plan[:ok] == true
             @test plan[:ready] == true
             @test plan[:reason] === nothing
-            @test String(plan[:load_model]) == "impedance"
+            @test String(plan[:load_model]) == "as-case"
             @test isempty(plan[:static_generators])
             @test length(plan[:machines]) == 4
             @test [(Int(m[:bus]), String(m[:id])) for m in plan[:machines]] == [(1, "1"), (2, "1"), (3, "1"), (4, "1")]
@@ -637,7 +637,9 @@ end
                 drawn() = 100.0 .* (PSID.get_P_power(w) + PSID.get_P_current(w) + PSID.get_P_impedance(w),
                                     PSID.get_Q_power(w) + PSID.get_Q_current(w) + PSID.get_Q_impedance(w))
                 @test PSY.get_base_power(sys) == 100.0
-                held = model == "impedance" ? (p0, q0) : (0.0, 0.0)
+                # A constant impedance is in the network, and so are these loads as the case has
+                # them: it gives them no shares.
+                held = model == "power" ? (0.0, 0.0) : (p0, q0)
                 @test [p.time for p in perts] == [1.0, 2.0, 3.0]
                 for (pert, wanted) in zip(perts, ((1200.0, 50.0), (500.0, -80.0), (0.0, 0.0)))
                     pert.apply(inputs)

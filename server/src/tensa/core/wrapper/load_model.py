@@ -34,8 +34,8 @@ def aim_load_steps(ss: Any) -> None:
     equations of a constant impedance load do not read them (contract 16 in
     ``ANDES_VERSIONS.md``), so the step goes to the conductance and the susceptance that draw
     that power at the voltage of the power flow. A load with a ``ZIP`` is left alone, since
-    :func:`~tensa.engines.andes.loads.let_events_reach_zip` reads its powers. For a System whose power flow is solved and
-    whose run has not started; a second call changes nothing.
+    :func:`~tensa.engines.andes.loads.let_events_reach_zip` reads its powers. For a System whose
+    power flow is solved and whose run has not started; a second call changes nothing.
     """
     config = ss.PQ.config
     if float(config.p2z) != 1.0 or float(config.q2z) != 1.0:

@@ -29,6 +29,8 @@ from tensa.core.wrapper.eig import (
     _settle_zero,
     _zero_tolerance,
 )
+from tensa.engines.case_doc import CaseDocument
+from tensa.engines.language.held import open_case
 
 pytestmark = pytest.mark.unit
 
@@ -81,8 +83,17 @@ def _system(mu: list[complex], **eig: Any) -> SimpleNamespace:
         PFlow=SimpleNamespace(converged=True),
         TDS=SimpleNamespace(initialized=False),
         EIG=_Routine(run=lambda: True, mu=mu, **eig),
-        dae=SimpleNamespace(x_name=[f"x{i}" for i in range(len(mu))]),
+        dae=SimpleNamespace(t=0.0, x_name=[f"x{i}" for i in range(len(mu))]),
+        PQ=SimpleNamespace(config=SimpleNamespace()),
+        ZIP=SimpleNamespace(n=0),
     )
+
+
+def _wrapper() -> Wrapper:
+    """A session with a case open, which has no loads."""
+    wrapper = Wrapper()
+    wrapper._held = open_case(CaseDocument(name="made up", base_mva=100.0), {})
+    return wrapper
 
 
 def test_the_tolerance_is_the_one_andes_counts_its_zeros_by() -> None:
@@ -99,7 +110,7 @@ OSCILLATING = [complex(-1.5037, 5.9612), complex(-1.5037, -5.9612), complex(-0.4
 
 @pytest.mark.parametrize("zero", NOISE, ids=["negative", "positive", "complex"])
 def test_the_result_is_the_same_whatever_the_sign_of_the_noise(zero: complex) -> None:
-    wrapper = Wrapper()
+    wrapper = _wrapper()
     wrapper._ss = _system([*OSCILLATING, zero], config=SimpleNamespace(tol=1e-6))  # type: ignore[assignment]
     result = wrapper.run_eig()
 
@@ -117,7 +128,7 @@ def test_the_result_is_the_same_whatever_the_sign_of_the_noise(zero: complex) ->
 
 
 def test_a_mode_that_does_grow_is_still_reported_as_growing() -> None:
-    wrapper = Wrapper()
+    wrapper = _wrapper()
     wrapper._ss = _system([complex(1.033, 0.0), complex(2e-6, 0.0)])  # type: ignore[assignment]
     result = wrapper.run_eig()
     assert [z.real for z in result.eigenvalues] == [1.033, 2e-6]
@@ -167,7 +178,7 @@ def test_the_result_of_an_undamped_system_is_the_same_whatever_the_sign_of_the_n
     sign: float,
 ) -> None:
     mu = [complex(sign * z.real, z.imag) for z in UNDAMPED]
-    wrapper = Wrapper()
+    wrapper = _wrapper()
     wrapper._ss = _system([*mu, complex(2.7e-16, 2.1e-7), complex(2.7e-16, -2.1e-7)])  # type: ignore[assignment]
     result = wrapper.run_eig()
 
