@@ -1461,7 +1461,8 @@ def run_analysis(
     lists them. The case is taken as it stands, edits included, and the session is not
     changed. One engine's failure hides no other's answer: each outcome says whether it
     ran, with its results document or its problem, and notes that say what the engine
-    could not represent. unsolved names the engines that ran and found no solution, with the
+    could not represent. out_of_step of a 'tds' outcome says when and which machines lost
+    step, null where they kept it. unsolved names the engines that ran and found no solution, with the
     reason; comparisons hold every other engine against the first that has a solution.
 
     For 'tds', disturbances replaces what acts in the open case; left out, the case's own

@@ -14,7 +14,6 @@ from tensa.engines.costs import dispatch_cost
 from tensa.engines.distributed_slack import islands, share_the_slack
 from tensa.engines.loading import loading_pct
 from tensa.engines.matrix_answer import (
-    SEVERAL_REFERENCES,
     check_kind,
     check_size,
     matrix_answer,
@@ -978,15 +977,10 @@ def linear_factors(grid: Any) -> Any:
     """VeraGrid's shift and outage factors, without its habit of taking those past 1.2 for zero.
 
     A network with a negative reactance, as the star of a three-winding transformer may have,
-    does have such factors. A part with two reference buses is refused: VeraGrid answers it
-    with zeros.
+    does have such factors. ``grid`` has one reference bus for each part (``for_factors``):
+    VeraGrid answers a part with two with zeros.
     """
     import VeraGridEngine as vg
-    from VeraGridEngine.Compilers.circuit_to_data import compile_numerical_circuit_at
-
-    circuit = compile_numerical_circuit_at(circuit=grid, scn_idx=0, t_idx=None)
-    if any(len(part.get_simulation_indices().vd) > 1 for part in circuit.split_into_islands()):
-        raise ElementValidationError(SEVERAL_REFERENCES)
 
     options = vg.LinearAnalysisOptions(distribute_slack=False, correct_values=False)
     return vg.linear_power_flow(grid, scn_idx=0, options=options)

@@ -2680,9 +2680,11 @@ export interface components {
             } | null;
             /**
              * Notes
-             * @description Everything the exchange or run could not represent. Where the status of the document is not completed, the first says why the run ended.
+             * @description Everything the exchange or run could not represent. Where the status of the document is not completed, or out_of_step is given, the first says so in words.
              */
             notes: string[];
+            /** @description Where the rotors of two machines of one network were first half a turn apart in a time-domain run, by one rule for every engine. Null where they stayed in step. */
+            out_of_step?: components["schemas"]["OutOfStep"] | null;
         };
         /**
          * AnalysisRowsRequest
@@ -5195,7 +5197,7 @@ export interface components {
             tds_initialized: boolean;
             /**
              * Load Model
-             * @description The load model the analysis used (``impedance``, ``power`` or ``as-case``). Set by the Sienna engine; ``null`` for ANDES, whose loads behave as the case and its own defaults leave them.
+             * @description The load model the analysis used (``impedance``, ``power`` or ``as-case``), where the engine says it; ``null`` otherwise.
              */
             load_model?: string | null;
             /**
@@ -5234,7 +5236,7 @@ export interface components {
             pflow?: components["schemas"]["PflowOptions"] | null;
             /**
              * Load Model
-             * @description How loads behave in the analysis: ``impedance`` (the default), ``power`` or ``as-case``. ANDES does ``impedance`` and refuses the other two with 422.
+             * @description How loads behave in the analysis: ``impedance`` (the default), ``power`` or ``as-case``, which Sienna alone has. The engine refuses one it has none for with 422.
              */
             load_model?: ("impedance" | "power" | "as-case") | null;
         };
@@ -5594,7 +5596,7 @@ export interface components {
             routines: string[];
             /**
              * Routine Options
-             * @description Per routine, what the engine takes where the engines differ, so a client offers only that: for ``tds``, whether runs stream (``streaming``) and can be aborted (``abort``), the disturbance kinds it takes (``disturbances``: ``branch_trip``, ``bus_fault``, ``gen_trip``) and its options with their values (``options``: ``load_model``). Empty for an engine that is not available.
+             * @description Per routine, what the engine takes where the engines differ, so a client offers only that: for ``tds``, whether runs stream (``streaming``) and can be aborted (``abort``), the disturbance kinds it takes (``disturbances``: ``branch_trip``, ``bus_fault``, ``gen_trip``) and its options with their values (``options``: ``load_model``). ``fields`` names the fields of the request that not every engine takes; ``pflow`` among those of an analysis is the settings of the power flow it starts from. Empty for an engine that is not available.
              */
             routine_options?: {
                 [key: string]: {
@@ -7791,6 +7793,27 @@ export interface components {
              * @description One row per element.
              */
             rows?: components["schemas"]["OptimizationRow"][];
+        };
+        /**
+         * OutOfStep
+         * @description The first instant at which two machines of one network were half a turn apart.
+         */
+        OutOfStep: {
+            /**
+             * T
+             * @description When, in seconds of the run.
+             */
+            t: number;
+            /**
+             * Ahead
+             * @description The key of the unit whose rotor was ahead.
+             */
+            ahead: string;
+            /**
+             * Behind
+             * @description The key of the unit whose rotor was behind.
+             */
+            behind: string;
         };
         /**
          * ParticipationFactorModel

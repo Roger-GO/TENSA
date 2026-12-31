@@ -62,11 +62,11 @@ def test_a_step_of_the_power_reference_raises_the_turbine_by_it(model: str) -> N
         {"kind": "setpoint", "target": "gen:1-1", "signal": "p_ref", "t": 0.5, "method": "+", "value": 0.03}
     )
     wrapper.run_pflow()
-    ss = wrapper._require_loaded()
-    governor = getattr(ss, model)
     wrapper.run_tds(tf=0.4)
-    before = float(governor.pout.v[0])
+    before = float(getattr(wrapper._require_loaded(), model).pout.v[0])
     wrapper.run_tds(tf=120.0)
+    # Read again: each run has a System of its own.
+    governor = getattr(wrapper._require_loaded(), model)
     gain = float(governor.K.v[0]) if model == "IEEEG1" else 1.0 / float(governor.R.v[0])
     if model == "HYGOV":
         gain *= float(governor.At.v[0])

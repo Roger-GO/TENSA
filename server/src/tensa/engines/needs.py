@@ -43,6 +43,7 @@ from tensa.engines.distributed_slack import islands
 from tensa.engines.lacking import without_values
 from tensa.engines.language import kinds
 from tensa.engines.language.fill import CLASSICAL, SYSTEM_KEY, FilledKind, field_text, value_of
+from tensa.engines.one_reference import with_one_reference
 from tensa.engines.roles import IN_A_UNIT
 from tensa.engines.sienna.dyr_models import lacking_models, unfinished_units
 from tensa.engines.unit_models import overtaken, stands_for_unit, unit_name
@@ -418,6 +419,26 @@ def _reference(view: CaseView) -> Missing | None:
             )
             for bus in able
         ),
+    )
+
+
+def _several_references(view: CaseView) -> Missing | None:
+    """Two reference buses of one network share its balance, by the angle each holds."""
+    one, kept = with_one_reference(view.document)
+    others = [
+        bus for bus, same in zip(view.document.buses, one.buses, strict=True) if bus.type != same.type
+    ]
+    if not others:
+        return None
+    why = "Its generator goes on holding the voltage, and gives the active power the case has for it."
+    return _all(
+        "several-references", "network",
+        "Reference buses that are joined share the balance of their network, and this engine solves "
+        f"a network with one. Keep {', '.join(kept)} and make these hold a voltage: {_named(others)}.",
+        [
+            view.place(bus, "bus", "type", why, Suggestion("pv", "it has a generator that holds the voltage"))
+            for bus in others
+        ],
     )
 
 
@@ -1157,6 +1178,9 @@ _CONVERTED = _SOLVED | _UNSOLVED | {"diagnostic"}
 #: Every routine these rules know. A test holds it to the table of the analyses.
 KNOWN = _CONVERTED
 
+#: What Sienna solves the case's own power flow for. The others need no more than a reference.
+_ONE_BALANCE = frozenset({"pflow", "dcpf", "eig", "tds", "pflow_series", "contingency"})
+
 _SIENNA, _PANDAPOWER, _VERAGRID = (frozenset({name}) for name in ("sienna", "pandapower", "veragrid"))
 _BOTH_LIMITS = _limits(("p_min_mw", "p_max_mw"), "A generator is moved between the two.")
 _AC = "with an AC network"
@@ -1167,6 +1191,7 @@ RULES: tuple[Rule, ...] = (
     Rule(_system_base, _CONVERTED),
     Rule(_branch_reactance, _CONVERTED),
     Rule(_reference, _SOLVED),
+    Rule(_several_references, _ONE_BALANCE, _SIENNA),
     Rule(_dynamics, _DYNAMIC - {"ring_down"}),
     Rule(_every_machine, _DYNAMIC, _SIENNA | _VERAGRID),
     Rule(_one_for_a_unit, _DYNAMIC),

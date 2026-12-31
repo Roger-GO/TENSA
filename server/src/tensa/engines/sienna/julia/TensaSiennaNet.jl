@@ -115,8 +115,9 @@ function _needs_reactances_alone(sys)
 end
 
 # The System the shift and outage factors are worked out from: the session's own where that
-# gives them.
-function _for_factors(sys)
+# gives them, with one reference bus for each connected part.
+function _for_factors(s::TS.Session)
+    sys = isempty(s.other_references) ? s.sys : TS._keep_one_reference!(s, deepcopy(s.sys))
     _needs_reactances_alone(sys) || return sys
     copy = _reactances_alone!(deepcopy(sys))
     _one_direction!(copy)
@@ -143,7 +144,7 @@ function network_matrix_json(s::TS.Session; kind::AbstractString, file::Abstract
     base = basename(String(file))
     n_entries = nothing
     if kind == "ptdf"
-        m = PNM.PTDF(_for_factors(s.sys))
+        m = PNM.PTDF(_for_factors(s))
         data = PNM.get_ptdf_data(m)
         _write_matrix(String(file), data)
         rows = [_arc_entry(a) for a in PNM.get_arc_axis(m)]
@@ -152,7 +153,7 @@ function network_matrix_json(s::TS.Session; kind::AbstractString, file::Abstract
         complex = false
         files = Any[base]
     elseif kind == "lodf"
-        m = PNM.LODF(_for_factors(s.sys))
+        m = PNM.LODF(_for_factors(s))
         data = PNM.get_lodf_data(m)
         _write_matrix(String(file), data)
         rows = [_arc_entry(a) for a in PNM.get_arc_axis(m)]
@@ -172,7 +173,7 @@ function network_matrix_json(s::TS.Session; kind::AbstractString, file::Abstract
         complex = true
         files = Any[base]
     else
-        m = PNM.IncidenceMatrix(_for_factors(s.sys))
+        m = PNM.IncidenceMatrix(_for_factors(s))
         data = Float64.(Matrix(m.data))
         _write_matrix(String(file), data)
         rows = [_arc_entry(a) for a in PNM.get_arc_axis(m)]

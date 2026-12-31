@@ -11,6 +11,8 @@ from tensa.core.errors import AndesAppError
 from tensa.engines.base import EngineRuntime
 from tensa.engines.file_numbers import numbered_for_files, numbering_notes
 from tensa.engines.joined import Joined
+from tensa.engines.matrix_answer import FACTORS
+from tensa.engines.one_reference import taken_out_at, with_one_reference
 from tensa.engines.routines import routine, run_routine
 from tensa.engines.veragrid.grid import build_grid, reason_of
 from tensa.engines.veragrid.state import VeraGridState
@@ -105,8 +107,16 @@ def _handle_run_short_circuit(state: VeraGridState, args: dict[str, Any]) -> Any
 
 
 def _handle_network_matrix(state: VeraGridState, args: dict[str, Any]) -> Any:
-    _exchange, document, grid, keys = state.require()
-    return network_matrix(grid, keys, document, args.get("kind"))
+    exchange, document, grid, keys = state.require()
+    kind = args.get("kind")
+    notes: list[str] = []
+    if kind in FACTORS:
+        document, kept = with_one_reference(document)
+        if kept:
+            grid, keys, _said = build_grid(exchange, for_factors=True)
+            notes = taken_out_at(kept) if kind != "lodf" else []
+    answer = network_matrix(grid, keys, document, kind)
+    return answer | {"notes": [*answer.get("notes", []), *notes]} if notes else answer
 
 
 def _handle_run_eig(state: VeraGridState, args: dict[str, Any]) -> Any:

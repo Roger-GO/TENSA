@@ -191,7 +191,7 @@ def test_a_small_network_by_definition(ring: dict[str, Any], engine: str, kind: 
 
 
 @pytest.mark.parametrize("engine", ENGINES)
-def test_a_network_in_parts_and_one_with_two_references(engine: str, tmp_path: Path) -> None:
+def test_a_network_in_parts(engine: str, tmp_path: Path) -> None:
     data = _document().model_dump(mode="json", by_alias=True)
     # Buses 3 and 4 are left to themselves, and then bus 4 is a reference as well.
     for line in data["lines"][1:3]:
@@ -203,13 +203,25 @@ def test_a_network_in_parts_and_one_with_two_references(engine: str, tmp_path: P
     expected[0, 1] = -1.0
     np.testing.assert_allclose(_dense(answer, apart), expected, atol=1e-12)
 
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_the_factors_of_a_network_with_two_references(engine: str, tmp_path: Path) -> None:
+    """They are for power taken out at one of them, the one with the largest units."""
     data = _document().model_dump(mode="json", by_alias=True)
     data["buses"][3]["type"] = "ref"
-    data["generators"].append({**data["generators"][0], "key": "gen:4-1", "bus": 4})
-    states = _states(_exchange(validate_case_document(data), tmp_path))
-    for kind in ("ptdf", "lodf"):
-        with pytest.raises(ElementValidationError, match="more than one reference bus"):
-            _ask(states, engine, kind=kind)
+    data["generators"][0]["mbase_mva"] = 100.0
+    unit = data["generators"][0]
+    data["generators"].append({**unit, "key": "gen:4-1", "bus": 4, "mbase_mva": 1.0})
+    document = validate_case_document(data)
+    states = _states(_exchange(document, tmp_path))
+    answer = _ask(states, engine, kind="ptdf")
+    np.testing.assert_allclose(_dense(answer, document), _expected(_document())["ptdf"], atol=1e-9)
+    assert answer["ref_buses"] == ["bus:1"]
+    assert "taken out at" in answer["notes"][0] and "bus:1" in answer["notes"][0]
+    # An outage moves the flows the same way wherever power is taken out.
+    answer = _ask(states, engine, kind="lodf")
+    np.testing.assert_allclose(_dense(answer, document), _outages(_document()), atol=1e-9)
+    assert not answer.get("notes")
 
 
 def test_the_factors_after_an_outage(ring: dict[str, Any]) -> None:

@@ -36,6 +36,7 @@ from tensa.engines.angle_limits import angle_limit_notes
 from tensa.engines.capabilities import engine_capabilities
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.fidelity import model_notes
+from tensa.engines.in_step import OutOfStep, out_of_step, what_to_say
 from tensa.engines.needs import too_little_power
 from tensa.engines.ops import ENGINE_LABELS, engines_with_op
 from tensa.engines.results_doc import (
@@ -87,6 +88,8 @@ class EngineAnalysisOutcome:
     result: dict[str, Any] | None = None
     #: How long this run waited for its engine to start.
     start_seconds: float = 0.0
+    #: Where the machines of a time-domain run fell out of step, whichever engine it is.
+    out_of_step: OutOfStep | None = None
 
 
 class _Answered(NamedTuple):
@@ -95,6 +98,7 @@ class _Answered(NamedTuple):
     document: ResultsDocument
     notes: list[str]
     result: dict[str, Any] | None = None
+    out_of_step: OutOfStep | None = None
 
 
 @dataclass(frozen=True)
@@ -607,7 +611,13 @@ async def _document_for_run(
         )
         notes.extend(document_notes)
         notes.extend(f"{item.name}: {item.reason}" for item in skipped)
-        return _Answered(document, notes)
+        case = CaseDocument.model_validate(exchange["document"])
+        apart = out_of_step(document, case, acting)
+        if apart is not None:
+            # An engine that ends its run there says so in words of its own, first of its notes.
+            ended = outcome == "failed" and "out of step" in str(payload.get("message"))
+            notes = [what_to_say(apart, case, ended=ended), *notes[1 if ended else 0 :]]
+        return _Answered(document, notes, out_of_step=apart)
     if request.routine == "opf":
         dispatch = _sienna_opf_wire(payload) if engine == "sienna" else payload
         return _Answered(opf_document(dispatch, engine=block, study=study), notes)
@@ -724,6 +734,7 @@ async def run_on_engine(
     side: Any = None
     document: ResultsDocument | None = None
     result: dict[str, Any] | None = None
+    apart: OutOfStep | None = None
     problem: dict[str, Any] | None = None
     try:
         unavailable = routine_unavailable(engine, request.routine)
@@ -752,10 +763,10 @@ async def run_on_engine(
             if uses_models and not leave_out:
                 refuse_left_out(side)
             answered = await _document_for_run(manager, engine, request, exchange, side)
-            document, said, result = answered
+            document, said, result, apart = answered
             said.extend(_limits_not_held(engine, request, exchange))
             models = await _model_notes(manager, engine, request, side)
-            ended_early = document.status != "completed"
+            ended_early = document.status != "completed" or apart is not None
             notes = [*said, *notes, *models] if ended_early else [*notes, *said, *models]
     except TimeoutError:
         # The worker is still at it and would keep the next analysis waiting.
@@ -784,6 +795,7 @@ async def run_on_engine(
         notes=notes_of_a_run(notes, [] if side is None else _unused_notes(request.routine, side)),
         model_notes=models,
         result=result,
+        out_of_step=apart,
     )
 
 
