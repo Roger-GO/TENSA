@@ -10,7 +10,7 @@ The server also publishes the API itself: `GET /openapi.json` is the OpenAPI sch
 - **JSON bodies need a content type.** A request with a JSON body must send `Content-Type: application/json`. The `json=` argument of `httpx` and `requests` does, but `curl -d` and the `data=` argument of `requests` do not, and without the header the body is not read and the route answers 422.
 - **No authentication.** The server trusts the local user and accepts only requests that name its own address in the `Host` and `Origin` headers. See [Concepts](concepts.md#trust-model).
 - **Case paths are relative to the workspace.** `"ieee14_full.xlsx"` names a file in the directory given to `--workspace`. An absolute path, or one with `..`, is refused with a 400. Put a file there with `POST /api/workspace/files?name=<file>`, whose body is the file's bytes (not a multipart form, which answers 415).
-- **Identifiers are strings.** The routes that change the case or run it in the session's own engine name a bus, line or generator by its `idx`, as in `"7"` or `"Line_6"`, which the topology lists. The analyses name it by its key, as in `bus:7` or `branch:7-8-1`, which is the same in every engine and which `GET /api/sessions/{id}/keys` lists. A reference from one device to another (`bus`, `gen`, `syn`) can be sent as `"5"` or `5`.
+- **Identifiers are strings.** The routes that change the case or run one routine name a bus, line or generator by its `idx`, as in `"7"` or `"Line_6"`, which the topology lists. The analyses name it by its key, as in `bus:7` or `branch:7-8-1`, which is the same in every engine and which `GET /api/sessions/{id}/keys` lists. A reference from one device to another (`bus`, `gen`, `syn`) can be sent as `"5"` or `5`.
 - **Health check.** `GET /api/health` needs no session and answers `{"status": "ok", ...}` with the TENSA and ANDES versions, the open sessions against the `--max-sessions` limit, and whether the code ANDES generates is ready. It never waits for a worker, so it answers while a run holds every session: it is the call for a script that waits for the server to come up, a process supervisor or a container health check.
 
 ## The workflow
@@ -19,10 +19,10 @@ A script usually goes through these steps.
 
 1. `POST /api/sessions` creates a session and answers with its `session_id`.
 2. `POST /api/sessions/{id}/case` loads a case: `{"primary_path": "ieee14_full.xlsx"}`, with an optional `"addfiles": ["ieee14.dyr"]` for the dynamic data of a `.raw` case. The answer is the topology: buses, lines, transformers, generators, loads, shunts and controllers, with every other device of the case (a motor, an area, a DC node) under `others`.
-3. Change it, now or after any run: `POST /api/sessions/{id}/disturbances` adds faults, toggles and alters, `POST /api/sessions/{id}/elements` adds an element (`GET /api/topology/schema` lists every model ANDES can hold and the parameters of each), `PUT` and `DELETE` on `/api/sessions/{id}/elements/{model}/{idx}` edit and delete one, and `POST /api/sessions/{id}/undo-last-edit` takes the last edit back.
+3. Change it, now or after any run: `POST /api/sessions/{id}/disturbances` adds faults, trips, load changes and changes of a reference or a parameter, `POST /api/sessions/{id}/elements` adds an element (`GET /api/topology/schema` lists every model a case can hold and the parameters of each), `PUT` and `DELETE` on `/api/sessions/{id}/elements/{model}/{idx}` edit and delete one, and `POST /api/sessions/{id}/undo-last-edit` takes the last edit back.
 4. `POST /api/sessions/{id}/pflow` solves the power flow and `POST /api/sessions/{id}/tds` runs a time-domain simulation. Each is of the case as it stands, with the disturbances added so far.
 5. `GET /api/sessions/{id}/operating-point` reads the result: bus voltages and angles, line flows, generator outputs and load consumption. After a time-domain run it is the final state of the run.
-6. `POST /api/sessions/{id}/reload` goes back to the case as its file has it, without the edits and the disturbances. With `?keep_edits=true` the edits stay. A change needs no reload; a time-domain run that is to begin at 0 s again does, since a second one carries on from the first.
+6. `POST /api/sessions/{id}/reload` goes back to the case as its file has it, without the edits and the disturbances. With `?keep_edits=true` the edits stay. Neither a change nor another run needs one: every run starts from the case at 0 s. For what comes after the end of a run, ask for a longer one, whose first part is the same.
 7. `DELETE /api/sessions/{id}` closes the session.
 
 A disturbance has a `kind` that picks its fields:
@@ -37,7 +37,7 @@ The first is a three-phase fault at bus 7 from 1.0 s to 1.1 s. The second trips 
 
 ### Power flow
 
-The body of `POST .../pflow` is optional, and each setting in it applies to that run only: `tolerance`, `max_iterations`, `flat_start` and `enforce_q_limits`. A setting left out keeps the case's own. The result has `converged`, `iterations`, the voltages and angles, the flow at both ends of every line with its loss and loading, each generator's reactive limits, a `summary` of generation, load, shunts, losses and the slack output, and the `settings` the run used. A power flow that does not converge answers 200 with `converged: false`: retry with a higher `max_iterations`, `flat_start` set to true, or a looser `tolerance`.
+The body of `POST .../pflow` is optional, and each setting in it applies to that run only: `tolerance`, `max_iterations`, `flat_start` and `enforce_q_limits`. A setting left out keeps the case's own. An analysis that starts from a power flow solves it for itself and remembers none of these settings, so it takes them as `pflow` in its own body: `{"pflow": {"enforce_q_limits": true}}`. The result has `converged`, `iterations`, the voltages and angles, the flow at both ends of every line with its loss and loading, each generator's reactive limits, a `summary` of generation, load, shunts, losses and the slack output, and the `settings` the run used. A power flow that does not converge answers 200 with `converged: false`: retry with a higher `max_iterations`, `flat_start` set to true, or a looser `tolerance`.
 
 ### Time-domain simulation
 
@@ -103,7 +103,7 @@ A request that cannot run is refused with a 422 before any engine starts. The an
 
 ### Filling in what an analysis needs
 
-`GET .../analyses?routine=opf` answers with one analysis and every value the case still lacks for it. `missing` is what stops it on every engine, `conditional` what stops the engines it names or matters only with an option (`when`), and `assumed` what is taken where the case says nothing. Each has its `places`: the element, the field, the unit, the sheet and column of the TENSA workbook, and a `suggestion` with its source where there is an honest one. TENSA never takes a suggestion by itself.
+`GET .../analyses?routine=opf` answers with one analysis and every value the case still lacks for it. `missing` is what stops it on every engine, `conditional` what stops the engines it names or matters only with an option (`when`; `settled_by` names the option of the engine that lets it run all the same, as `leave_out_unsupported` does for a dynamic model it has no equations for), and `assumed` what is taken where the case says nothing. Each has its `places`: the element, the field, the unit, the sheet and column of the TENSA workbook, and a `suggestion` with its source where there is an honest one. TENSA never takes a suggestion by itself.
 
 The values go back in one request, for as many elements as needed:
 
@@ -114,15 +114,15 @@ curl -s -X POST $BASE/sessions/$SID/analyses/fill \
                                      "gen:2-1": {"cost_c1": 34, "p_min_mw": 0, "p_max_mw": 50}}}'
 ```
 
-All of them are put in the case or none is. A value that cannot be taken gives a 422 whose `problems` names the element, the field and the reason. The answer has the analysis as it is now, and one `undo-last-edit` takes the values back. The route works after a run too: the system is then built again with the edits and the disturbances it had, and `reset` is true because the results before it are of the system as it was. A session of the Sienna engine cannot be filled in; `can_fill` in the listing says so.
+All of them are put in the case or none is. A value that cannot be taken gives a 422 whose `problems` names the element, the field and the reason. The answer has the analysis as it is now, and one `undo-last-edit` takes the values back. The route works after a run too; the results before it are of the system as it was.
 
 ### Routes of one analysis
 
-These act on the open session itself.
+These run one routine and answer with the engine's own result. Each that calculates takes an optional `engine`, and its answer names the one that ran ([Which engine runs](engines.md#which-engine-runs)).
 
 | Route | What it does |
 | --- | --- |
-| `POST .../eig` | Eigenvalue analysis around the solved power flow, which an ANDES session solves first if there is none. A Sienna session needs `POST .../pflow` before it |
+| `POST .../eig` | Eigenvalue analysis around the solved power flow, which is solved first if there is none |
 | `POST .../cpf`, `POST .../cpf/qv` | Continuation power flow: the nose curve and the QV curve of a bus |
 | `POST .../se/measurements/generate`, `POST .../se` | State estimation from generated measurements |
 | `POST .../sweep` | A parameter sweep over disturbance or simulation values, one time-domain run per value |

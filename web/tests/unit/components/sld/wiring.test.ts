@@ -149,18 +149,18 @@ describe('what connecting a draft to a bus sets on it', () => {
   });
 
   it('puts a device on the bus, and on another bus when it had one', () => {
-    expect(attachDraft('PQ load', metas('PQ'), {}, '5')).toEqual({
+    expect(attachDraft('Load', metas('PQ'), {}, '5')).toEqual({
       patch: { bus: '5' },
       field: 'bus',
     });
-    expect(attachDraft('PQ load', metas('PQ'), { bus: 3 }, '5')).toEqual({
+    expect(attachDraft('Load', metas('PQ'), { bus: 3 }, '5')).toEqual({
       patch: { bus: '5' },
       field: 'bus',
     });
   });
 
   it('refuses the bus a device is on already, and a kind that is on no bus', () => {
-    expect(attachDraft('PQ load', metas('PQ'), { bus: 5 }, '5')).toEqual({
+    expect(attachDraft('Load', metas('PQ'), { bus: 5 }, '5')).toEqual({
       refused: 'It is on bus 5 already.',
     });
     expect(attachDraft('Bus', metas('Bus'), {}, '5')).toEqual({
@@ -201,7 +201,7 @@ describe('what connecting a draft to a bus sets on it', () => {
   });
 
   it('starts a line that is drawn with its two buses', () => {
-    expect(branchValues('4', '9')).toEqual({ bus1: '4', bus2: '9' });
+    expect(branchValues('4', '9')).toEqual({ from_bus: '4', to_bus: '9' });
   });
 });
 
@@ -316,9 +316,9 @@ describe('what the bar says while a bus is picked', () => {
     expect(wiringTitle({ kind: 'move', nodeId: 'load-PQ_1', name: 'load PQ_1', bus: '4' })).toBe(
       'Move load PQ_1 to another bus',
     );
-    expect(
-      wiringTitle({ kind: 'move', nodeId: 'draft-1', name: 'draft PQ load 3', bus: null }),
-    ).toBe('Connect draft PQ load 3');
+    expect(wiringTitle({ kind: 'move', nodeId: 'draft-1', name: 'draft Load 3', bus: null })).toBe(
+      'Connect draft Load 3',
+    );
   });
 
   it('says what to press next, and how to stop', () => {

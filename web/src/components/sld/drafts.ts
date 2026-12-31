@@ -36,12 +36,20 @@ import type { ParamValue, TopologyParamMeta, TopologySchema, TopologySummary } f
 import { elementDefaults } from '@/components/elements/elementHelp';
 import { elementKindOf, type ElementKind } from '@/components/elements/elementKinds';
 import {
+  fieldsOf,
+  heldInOwnWords,
+  inOwnWords,
+  isMain,
+  saidAs,
+} from '@/components/elements/formFields';
+import {
   checkElementValues,
   existingIdxSetFor,
   nextAvailableIdx,
   pickTargets,
   seedElementValues,
   withBusRating,
+  withGeneratorRating,
   withHeldValues,
 } from '@/components/elements/elementValues';
 import { subKindForControllerClass } from '@/lib/controllers';
@@ -97,9 +105,9 @@ export function draftKind(draft: Pick<DraftElement, 'kind'>): ElementKind {
 export interface DraftStatus {
   /** Whether nothing is missing or refused: the draft can be added as it is. */
   ready: boolean;
-  /** The required fields that are empty, by name, in the order the form shows them. */
+  /** The required fields that are empty, as `saidAs` calls them, in the order the form shows them. */
   missing: string[];
-  /** The fields that hold a value the form refuses, by name. */
+  /** The fields that hold a value the form refuses, called the same way. */
   refused: string[];
   /** The values the form of the draft shows: what it was given, over what a form opens with. */
   values: Record<string, ParamValue>;
@@ -113,8 +121,8 @@ export function draftFields(
   schema: TopologySchema | null | undefined,
 ): readonly TopologyParamMeta[] | null {
   const kind = draftKind(draft);
-  const metas = schema?.models[kind.submitModel];
-  return metas === undefined || metas.length === 0 ? null : metas;
+  const metas = fieldsOf(schema, kind.value, kind.submitModel);
+  return metas.length === 0 ? null : metas;
 }
 
 /** What a form of `kind` opens with besides the next free idx: the kind's own values, or the model's for this case. */
@@ -182,14 +190,16 @@ export function draftStatus(
   if (metas === null) return null;
   const model = kind.submitModel;
   const defaults = draftDefaults(kind, topology?.base_mva ?? null);
-  const values = withBusRating(
+  const held = heldInOwnWords(metas, draft.values, topology?.base_mva ?? null);
+  const opened = withHeldValues(
+    model,
+    seedElementValues(model, metas, topology, defaults, reservedIdxs),
+    held,
+  );
+  const values = withGeneratorRating(
     metas,
-    withHeldValues(
-      model,
-      seedElementValues(model, metas, topology, defaults, reservedIdxs),
-      draft.values,
-    ),
-    draft.values,
+    withBusRating(metas, opened, held, topology),
+    held,
     topology,
   );
   const { errors, params } = checkElementValues(
@@ -199,29 +209,30 @@ export function draftStatus(
     pickTargets(topology),
   );
   const isEmpty = (name: string) => values[name] === '' || values[name] === undefined;
-  // In the order the form shows them: the required fields, then the others.
-  const wrong = [...metas.filter((m) => m.required), ...metas.filter((m) => !m.required)]
-    .map((m) => m.name)
-    .filter((name) => name in errors);
+  // In the order the form shows them: the ones it opens with, then the others.
+  const main = (m: TopologyParamMeta) => isMain(m, inOwnWords(metas));
+  const wrong = [...metas.filter(main), ...metas.filter((m) => !main(m))].filter(
+    (m) => m.name in errors,
+  );
   return {
     ready: wrong.length === 0,
-    missing: wrong.filter(isEmpty),
-    refused: wrong.filter((name) => !isEmpty(name)),
+    missing: wrong.filter((m) => isEmpty(m.name)).map(saidAs),
+    refused: wrong.filter((m) => !isEmpty(m.name)).map(saidAs),
     values,
     // What the form opens with goes with the add where a field was left empty.
     params: defaults ? { ...defaults, ...params } : params,
   };
 }
 
-/** "bus", "bus and Vn", "bus, Vn and p0". */
+/** "bus", "bus and active power", "bus, Vn and M". */
 function listOf(names: readonly string[]): string {
   if (names.length <= 1) return names.join('');
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
 /**
- * What a draft still lacks, in a few words: `Missing bus and Vn`, `Check
- * idx`, or `Ready to add`. For the list of drafts and the name of its node.
+ * What a draft still lacks, in a few words: `Missing bus and active power`,
+ * `Check ID`, or `Ready to add`. For the list of drafts and the name of its node.
  */
 export function draftSummary(status: DraftStatus | null): string {
   if (status === null) return 'Checking';
@@ -241,7 +252,7 @@ export interface DraftRow {
   kind: string;
   /** The group of its model, which its symbol goes by (`ElementKindGlyph`). */
   modelGroup: string | null;
-  /** What the draft is called, `PV generator 3`. */
+  /** What the draft is called, `Generator 3`. */
   name: string;
   /** Whether it can be added to the system as it is. */
   ready: boolean;
@@ -269,7 +280,7 @@ export function draftRows(
   });
 }
 
-/** What a draft is called: its kind and the idx it has now, `PV generator 3`. */
+/** What a draft is called: its kind and the idx it has now, `Generator 3`. */
 export function draftName(draft: DraftElement, status: DraftStatus | null): string {
   const label = draftKind(draft).label;
   const idx = status?.values.idx;
@@ -313,7 +324,7 @@ export function draftWiring(
     return idx !== null && buses.has(idx) ? idx : null;
   };
   if (BRANCH_KINDS.has(draft.kind)) {
-    const [from, to] = [named('bus1'), named('bus2')];
+    const [from, to] = [named('from_bus') ?? named('bus1'), named('to_bus') ?? named('bus2')];
     return { bus: null, ends: from !== null && to !== null && from !== to ? { from, to } : null };
   }
   return { bus: named('bus'), ends: null };
@@ -324,7 +335,7 @@ export interface DraftNodeData extends Record<string, unknown> {
   draft: true;
   /** The id of the draft, which is the id of the node as well. */
   idx: string;
-  /** What the draft is called, `PV generator 3`. */
+  /** What the draft is called, `Generator 3`. */
   name: string;
   /** The kind it is a draft of: a `value` of `elementKindOf`. */
   kind: string;

@@ -79,6 +79,10 @@ export interface TopologySchema {
   models: Record<string, TopologyParamMeta[]>;
   /** The ANDES group of each model and a line on it. */
   kinds?: Record<string, components['schemas']['TopologyModelMeta']>;
+  /** The elements of the network in TENSA's own words, by kind (`components/elements/formFields`). */
+  fields?: Record<string, ElementFieldMeta[]>;
+  /** The ways of giving the impedance of a line and of a transformer. */
+  given_as?: Record<string, components['schemas']['GivenAsMeta'][]>;
 }
 export type VersionInfo = components['schemas']['VersionInfo'];
 /** What one engine of `GET /engines` can do: routines, formats, versions. */
@@ -88,7 +92,16 @@ export type EngineList = components['schemas']['EngineList'];
 type ServedParamMeta = components['schemas']['TopologyParamMeta'];
 /** `more` is left out for a parameter that is shown from the start. */
 export type TopologyParamMeta = Omit<ServedParamMeta, 'more'> &
-  Partial<Pick<ServedParamMeta, 'more'>>;
+  Partial<Pick<ServedParamMeta, 'more'>> & {
+    /** Only for a field in TENSA's words: the parameter it is kept in, or `null`. */
+    param?: string | null;
+    /** The ways of giving an impedance the field belongs to; none for one that is always asked. */
+    given_as?: string[];
+  };
+type ServedFieldMeta = components['schemas']['ElementFieldMeta'];
+/** One field of an element of the network, in TENSA's words: the same shape, with a label. */
+export type ElementFieldMeta = Omit<ServedFieldMeta, 'more'> &
+  Partial<Pick<ServedFieldMeta, 'more'>>;
 export type SaveCaseRequest = components['schemas']['SaveCaseRequest'];
 export type SaveCaseResponse = components['schemas']['SaveCaseResponse'];
 export type GeneratorOutput = components['schemas']['GeneratorOutput'];
@@ -109,6 +122,7 @@ export type FfrController = components['schemas']['FfrController'];
 export type TdsControllerCatalogue = components['schemas']['TdsControllerCatalogue'];
 export type TdsControllerTarget = components['schemas']['TdsControllerTarget'];
 /** What one controller did, from a batch result or a stream's `done` frame. */
+export type TdsBatchResult = components['schemas']['TdsBatchResult'];
 export type TdsControllerResult = components['schemas']['TdsControllerResult'];
 export type MetricsSeries = components['schemas']['MetricsSeries'];
 export type ResponseMetricsRequest = components['schemas']['ResponseMetricsRequest'];
@@ -163,19 +177,61 @@ export interface AbortResponse {
   aborted: true;
 }
 
-// ---- disturbance specs (Unit 6 — mirrors substrate's discriminated union) --
+// ---- disturbances ---------------------------------------------------------
 
+/** A three-phase fault at a bus, through an impedance per unit of the system base. */
+export interface BusFaultSpec {
+  kind: 'bus_fault';
+  bus: string;
+  t_on: number;
+  t_clear: number;
+  r_pu: number;
+  x_pu: number;
+}
+/** A line or a transformer opens or closes. */
+export interface BranchSwitchSpec {
+  kind: 'branch_trip' | 'branch_close';
+  target: string;
+  t: number;
+}
+/** A generating unit is lost. */
+export interface UnitTripSpec {
+  kind: 'gen_trip';
+  target: string;
+  t: number;
+}
+/** What a load draws from `t` on, in place of what it drew. */
+export interface LoadStepSpec {
+  kind: 'load_step';
+  target: string;
+  t: number;
+  p_mw: number;
+  q_mvar: number;
+}
+/** A reference of a generating unit changes. A power is per unit of the system base. */
+export interface SetpointSpec {
+  kind: 'setpoint';
+  target: string;
+  t: number;
+  signal: 'p_ref' | 'v_ref' | 'q_ref' | 'omega_ref';
+  value: number;
+  method?: '=' | '+' | '-' | '*' | '/';
+}
+/** A parameter of an element changes. */
+export interface ParameterSpec {
+  kind: 'set';
+  target: string;
+  t: number;
+  param: string;
+  value: number;
+  method?: '=' | '+' | '-' | '*' | '/';
+}
 /**
- * Substrate's ``FaultSpec`` (``server/src/tensa/core/disturbance.py``).
- * Re-exported under a stable name so consumers don't have to dig into the
- * generated tree. The generated type is the canonical shape; this is a
- * named alias only.
+ * A disturbance of a study document, with the fields its kind takes: the server's
+ * ``Disturbance`` told apart by ``kind``. It names its element by key, in every engine.
  */
-export type FaultSpec = components['schemas']['FaultSpec'];
-export type ToggleSpec = components['schemas']['ToggleSpec'];
-export type AlterSpec = components['schemas']['AlterSpec'];
-/** Discriminated union over the three disturbance variants — mirrors the substrate. */
-export type DisturbanceSpec = FaultSpec | ToggleSpec | AlterSpec;
+export type DisturbanceSpec =
+  BusFaultSpec | BranchSwitchSpec | UnitTripSpec | LoadStepSpec | SetpointSpec | ParameterSpec;
 
 /**
  * Response body for ``GET /sessions/{id}/topology/models/{model}/alterable_params``
@@ -241,6 +297,8 @@ export interface ParticipationFactor {
  * users know the dynamic state has been initialised as a side effect.
  */
 export interface EigResult {
+  /** The engine that ran. */
+  engine: string;
   eigenvalues: ComplexNumber[];
   damping_ratios: number[];
   frequencies_hz: number[];
@@ -330,6 +388,8 @@ export type EigSweepResponse = components['schemas']['EigSweepResponse'];
  * before they existed does not have them; the server always sends them.
  */
 export interface CpfResult {
+  /** The engine that ran. */
+  engine: string;
   lambdas: number[];
   voltages_per_bus: Record<string, number[]>;
   bus_idxes: string[];
@@ -401,6 +461,8 @@ export type CpfDirection = NonNullable<CpfRunRequest['direction']>;
  * sends them.
  */
 export interface SeResult {
+  /** The engine that ran. */
+  engine: string;
   converged: boolean;
   iterations: number;
   mismatch: number;

@@ -22,6 +22,7 @@ import {
 import { entryBaseKv, formatDisplayed, unratedBusIdx, voltageDisplay } from '@/lib/units';
 import { branchBaseEquivalent, systemBaseEquivalent } from '@/components/elements/elementHelp';
 import { busRatedVoltage } from '@/components/elements/elementValues';
+import { fieldsOf, shownValue, usualValue } from '@/components/elements/formFields';
 import { assessVoltage, busVoltageLimits, voltageStatusText } from '@/components/sld/voltage';
 import { formatLoading, loadingCheckText } from '@/components/sld/loading';
 import { ModifiedFromOriginalDot } from './ModifiedFromOriginalDot';
@@ -83,20 +84,15 @@ function isIdentifierParam(key: string, meta: TopologyParamMeta | undefined): bo
 const EMPTY_OVERRIDES: Readonly<Record<string, ParamValue>> = {};
 
 const EDIT_HINT = 'Click the pencil beside a value to change it.';
-const POWER_EDIT_HINT =
-  'The powers here (p0, q0, the limits) are set in per unit of the system base, whatever the display units; the line under each is what it comes to in MW or MVAr. Click the pencil beside a value to change it.';
-/** The models whose set-points are powers on the system base (`systemBaseEquivalent`). */
-const SET_IN_SYSTEM_PU: ReadonlySet<string> = new Set(['PQ', 'PV', 'Slack']);
 const BUS_EDIT_HINT =
-  'vmin and vmax are the limits this bus is judged on. Click the pencil beside one to change it.';
+  'The bus is judged on its two voltage limits. Click the pencil beside one to change it.';
 const LINE_EDIT_HINT =
-  'rate_a is the rating the loading is judged on, and 0 means none. Click the pencil beside a value to change it.';
+  'The loading is judged on the flow limit. Click the pencil beside a value to change it.';
 
 /** The line of guidance under the Properties heading for an element of this model. */
 function editHint(kind: string): string {
   if (kind === 'Bus') return BUS_EDIT_HINT;
   if (kind === 'Line') return LINE_EDIT_HINT;
-  if (SET_IN_SYSTEM_PU.has(kind)) return POWER_EDIT_HINT;
   return EDIT_HINT;
 }
 
@@ -105,6 +101,8 @@ interface PropertiesBodyProps {
   selected: SelectedElement;
   /** Whether per-field edit affordances should render. */
   editable: boolean;
+  /** The fields the case has for an element of the network, in TENSA's words; none for another. */
+  fields: readonly TopologyParamMeta[];
   /** Per-field metadata from the topology schema; falls back to read-only when missing. */
   paramMetas: Map<string, TopologyParamMeta>;
   /** What the schema says of the model, or `null` for one it does not list. */
@@ -123,6 +121,7 @@ function PropertiesBody({
   entry,
   selected,
   editable,
+  fields,
   paramMetas,
   kindInfo,
   busReading,
@@ -158,21 +157,42 @@ function PropertiesBody({
     );
   }
   const overrides = mirror.source === entry ? mirror.values : EMPTY_OVERRIDES;
-  const params = { ...(entry.params ?? {}), ...overrides };
+  // What the case says of an element of the network, field by field, and then what an engine
+  // has of it besides, by the engine's names.
+  const own = new Map(fields.map((meta) => [meta.name, meta]));
+  const said = new Set(fields.flatMap((meta) => (meta.param ? [meta.param] : [])));
+  const fieldValues = fields.map((meta): [string, ParamValue] => [
+    meta.name,
+    overrides[meta.name] ??
+      entry.fields?.[meta.name] ??
+      (meta.kind === 'bus_idx' ? entry.params?.[meta.param ?? meta.name] : undefined) ??
+      '',
+  ]);
+  const params = {
+    ...Object.fromEntries(Object.entries(entry.params ?? {}).filter(([key]) => !said.has(key))),
+    ...Object.fromEntries(Object.entries(overrides).filter(([key]) => !own.has(key))),
+  };
   // What a unit costs and how it may move is only there once it is given, so the ones it
   // lacks have a row to give them in.
   const absent = [...paramMetas.values()].filter(
-    (meta) => editable && meta.group === 'operation' && !(meta.name in params),
+    (meta) => editable && own.size === 0 && meta.group === 'operation' && !(meta.name in params),
   );
   // The ones that are seldom set stay behind a button, but for one that is not
   // what ANDES would take by itself, or that was changed here.
   const isTuckedAway = (key: string, value: ParamValue): boolean => {
+    if (own.size > 0) {
+      const field = own.get(key);
+      if (edited.has(key)) return false;
+      if (field === undefined) return key !== CONSTANTS_PARAM;
+      return field.more === true && (value === '' || value === usualValue(field));
+    }
     const meta = paramMetas.get(key);
     if (meta?.more !== true || edited.has(key)) return false;
     const fallback = meta.default ?? null;
     return fallback === null ? value === '' : String(value) === String(fallback);
   };
   const allEntries: Array<[string, ParamValue]> = [
+    ...fieldValues,
     ...Object.entries(params),
     ...absent.map((meta): [string, ParamValue] => [meta.name, '']),
   ];
@@ -185,7 +205,7 @@ function PropertiesBody({
       data-testid="inspector-properties"
       className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm"
     >
-      <dt className="text-muted-foreground font-mono text-xs">idx</dt>
+      <dt className="text-muted-foreground font-mono text-xs">{own.size > 0 ? 'ID' : 'idx'}</dt>
       <dd className="text-foreground font-mono text-xs">{String(entry.idx)}</dd>
       <dt className="text-muted-foreground font-mono text-xs">name</dt>
       <dd className="text-foreground truncate text-xs">{entry.name}</dd>
@@ -223,7 +243,7 @@ function PropertiesBody({
           <dt className="text-muted-foreground font-mono text-xs">loading</dt>
           <dd data-testid="inspector-line-loading" className="text-foreground font-mono text-xs">
             {branchReading.loading === null
-              ? 'no rating (rate_a is 0)'
+              ? 'no rating'
               : `${formatLoading(branchReading.loading.pct)} of ${branchReading.loading.ratingMva.toFixed(1)} MVA`}
           </dd>
           {branchReading.check !== null ? (
@@ -245,7 +265,8 @@ function PropertiesBody({
         </p>
       ) : (
         entries.map(([key, value]) => {
-          const meta = paramMetas.get(key);
+          const field = own.get(key);
+          const meta = field ?? paramMetas.get(key);
           if (key === CONSTANTS_PARAM && meta === undefined) {
             return (
               <div key={key} className="contents">
@@ -268,18 +289,35 @@ function PropertiesBody({
             );
           }
           const isIdentifierField = isIdentifierParam(key, meta);
-          const leftOut = !(key in overrides) && value !== '' && notGiven(entry, key);
+          // What the case does not say of an element of the network is not among its fields.
+          const leftOut =
+            field !== undefined
+              ? value === ''
+              : !(key in overrides) && value !== '' && notGiven(entry, key);
+          // What an engine takes in its place: the same number for a voltage per unit, and one
+          // in units of its own for the rest, which would mislead beside this field.
+          const standsIn =
+            field === undefined
+              ? value
+              : field.unit === 'pu'
+                ? entry.params?.[field.param!]
+                : undefined;
           const canEditThisField = editable && meta !== undefined && !isIdentifierField;
           // A power per unit of the system base, in the unit a user thinks in:
           // at rest too, since the value is typed in pu whatever the display units.
           const equivalent =
-            systemBaseEquivalent(entry.kind, key, value, { baseMva }) ??
-            branchBaseEquivalent(entry.kind, key, params, { baseMva, busKv });
+            field !== undefined
+              ? null
+              : (systemBaseEquivalent(entry.kind, key, value, { baseMva }) ??
+                branchBaseEquivalent(entry.kind, key, params, { baseMva, busKv }));
           return (
             <div key={key} className="contents">
               <dt
-                title={meta?.info ?? undefined}
-                className="text-muted-foreground flex items-center gap-1 font-mono text-xs"
+                title={[field?.name, meta?.info].filter(Boolean).join(': ') || undefined}
+                className={cn(
+                  'text-muted-foreground flex items-center gap-1 text-xs',
+                  field === undefined && 'font-mono',
+                )}
               >
                 {meta?.label ?? key}
                 {edited.has(key) ? <ModifiedFromOriginalDot param={key} /> : null}
@@ -302,18 +340,18 @@ function PropertiesBody({
                   />
                 ) : (
                   <span title={leftOut ? notGivenTitle(value) : undefined}>
-                    {leftOut ? NOT_GIVEN : formatValue(value)}
+                    {leftOut ? NOT_GIVEN : field ? shownValue(value) : formatValue(value)}
                     {meta?.unit ? (
                       <span className="text-muted-foreground ml-1 text-[10px]">{meta.unit}</span>
                     ) : null}
                   </span>
                 )}
-                {leftOut ? (
+                {leftOut && standsIn !== undefined ? (
                   <span
                     data-testid={`inspector-stands-in-${key}`}
                     className="text-muted-foreground block text-[10px]"
                   >
-                    {`${formatValue(value)} is taken where one is needed`}
+                    {`${formatValue(standsIn)} is taken where one is needed`}
                   </span>
                 ) : null}
                 {equivalent !== null && !leftOut ? (
@@ -342,8 +380,12 @@ function PropertiesBody({
             )}
           >
             {showMore
-              ? 'Hide the parameters left at their default'
-              : `More parameters (${tuckedAway}), left at their default`}
+              ? own.size > 0
+                ? 'Hide what is seldom set'
+                : 'Hide the parameters left at their default'
+              : own.size > 0
+                ? `More (${tuckedAway}), seldom set`
+                : `More parameters (${tuckedAway}), left at their default`}
           </button>
         </div>
       ) : null}
@@ -381,6 +423,15 @@ export function ElementFormFields({ className }: ElementFormFieldsProps) {
     for (const meta of list) map.set(meta.name, meta);
     return map;
   }, [entry, schema.data]);
+
+  // The fields the case has for it. What a branch can be given by instead of its impedance
+  // per unit is no field of the case.
+  const fields = useMemo<readonly TopologyParamMeta[]>(() => {
+    if (!entry || !selectedElement || Object.keys(entry.fields ?? {}).length === 0) return [];
+    const kind = selectedElement.kind === 'transformer' ? 'Transformer2W' : entry.kind;
+    const listed = fieldsOf(schema.data, kind, entry.kind);
+    return listed.filter((m) => m.param && m.name !== 'idx' && m.name !== 'name');
+  }, [entry, selectedElement, schema.data]);
 
   // A bus's solved voltage and the verdict on it, so the limits it is edited
   // against sit beside what they are judged on.
@@ -447,6 +498,7 @@ export function ElementFormFields({ className }: ElementFormFieldsProps) {
         entry={entry}
         selected={selectedElement}
         editable={editable}
+        fields={fields}
         paramMetas={paramMetas}
         kindInfo={entry === null ? null : kindInfoOf(entry.kind, schema.data)}
         busReading={busReading}

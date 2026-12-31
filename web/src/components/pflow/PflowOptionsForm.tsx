@@ -6,9 +6,12 @@ import { RunReadinessNote } from '@/components/analyze/RunReadinessNote';
 import { usePflowStore } from '@/store/pflow';
 import { usePflowOptionsStore } from '@/store/pflowOptions';
 import { useSessionStore } from '@/store/session';
+import { RUN_WORDS, RUNNING } from '@/lib/runWords';
 import { useRunReadiness } from '@/lib/useRunReadiness';
 import { usePflowRunAction } from '@/lib/usePflowRunAction';
-import { enginePflowMethods, engineTakesAndesPflowOptions } from '@/lib/engines';
+import { useRunEngine } from '@/lib/chosenEngines';
+import { engineLabel, enginePflowMethods, engineTakesPflowField } from '@/lib/engines';
+import { useAnalysesStore } from '@/store/analyses';
 import {
   ANDES_PFLOW_DEFAULTS,
   PFLOW_LIMITS,
@@ -22,6 +25,7 @@ import {
   shownSwitch,
   type ParsedField,
 } from '@/lib/pflowOptions';
+import type { PflowField } from '@/lib/engines';
 
 /**
  * PflowOptionsForm: the settings of the next power-flow run.
@@ -36,14 +40,13 @@ import {
  *   case sets once a run has shown it.
  * - Solver method, Refactorize first N iterations and Line search: the same
  *   "blank keeps the case's own" rule. The methods listed are the ones the
- *   session's engine publishes (the ANDES list until the capabilities have
+ *   engine of the run publishes (NR, dishonest and NK until the list has
  *   arrived). Under Newton-Krylov the tolerance, the iteration limit and the
  *   line search do not apply; under a DC method the tolerance and the iteration
  *   limit do not. The form says so and leaves them set for when the user
  *   switches back; the request body leaves out what a DC method does not read.
- *   The ANDES-only settings (refactorisation count, line search, flat start, Q
- *   limits) are shown only for an ANDES session, which is the engine that reads
- *   them.
+ *   A setting is shown where the engine of the run takes it, by the fields it
+ *   lists. One set for another engine is kept, and is not sent.
  *
  * The values live in `usePflowOptionsStore`, which every control that starts a
  * power flow reads, and they reset when another case is opened. The text of the
@@ -80,27 +83,32 @@ function caseNote(choice: boolean | null, caseOwn: boolean | null): string | und
     : 'The case itself turns this on. Untick it to run without.';
 }
 
-/** The label of a method radio: a known name where one is known, the value itself otherwise. */
-function methodLabel(value: string): string {
+/** The label of a method: what the server calls it, a known name, or the value in words. */
+function methodLabel(value: string, labels: Readonly<Record<string, string>>): string {
+  const told = labels[value];
+  if (told !== undefined) return told;
   switch (value) {
     case 'NR':
-      return 'Newton-Raphson (NR)';
+    case 'newton':
+      return 'Newton-Raphson';
     case 'dishonest':
       return 'Dishonest Newton-Raphson';
     case 'NK':
-      return 'Newton-Krylov (NK)';
+      return 'Newton-Krylov';
     case 'ac':
       return 'AC power flow';
     case 'dc':
       return 'DC power flow';
     case 'ptdf-dc':
       return 'DC power flow from the PTDF matrix';
-    default:
-      return value;
+    default: {
+      const words = value.replaceAll('_', ' ');
+      return words.charAt(0).toUpperCase() + words.slice(1);
+    }
   }
 }
 
-/** The methods listed while the engine's capabilities have not arrived: the ANDES list. */
+/** The methods listed while the engine's capabilities have not arrived. */
 const FALLBACK_METHODS: readonly string[] = ['NR', 'dishonest', 'NK'];
 
 export function PflowOptionsForm({ className, runButton = true }: PflowOptionsFormProps) {
@@ -109,7 +117,8 @@ export function PflowOptionsForm({ className, runButton = true }: PflowOptionsFo
   const setOptions = usePflowOptionsStore((s) => s.setOptions);
   const resetOptions = usePflowOptionsStore((s) => s.resetOptions);
   const isRunning = usePflowStore((s) => s.isRunning);
-  const engine = useSessionStore((s) => s.engine);
+  const engine = useRunEngine('pflow');
+  const listed = useAnalysesStore((s) => s.listed);
   const engines = useSessionStore((s) => s.engines);
   const readiness = useRunReadiness('pflow');
   const runPflow = usePflowRunAction();
@@ -118,9 +127,16 @@ export function PflowOptionsForm({ className, runButton = true }: PflowOptionsFo
   const [iterDraft, setIterDraft] = useState<string | null>(null);
   const [nFactorizeDraft, setNFactorizeDraft] = useState<string | null>(null);
 
-  const method = options.method;
   const methods = enginePflowMethods(engines ?? undefined, engine) ?? FALLBACK_METHODS;
-  const andesOptions = engineTakesAndesPflowOptions(engine);
+  // One set for another engine is not this one's.
+  const method =
+    options.method !== null && methods.includes(options.method) ? options.method : null;
+  const takes = (field: PflowField) => engineTakesPflowField(engines, engine, field);
+  const methodLabels =
+    listed
+      ?.find((analysis) => analysis.routine === 'pflow')
+      ?.engines.find((entry) => entry.engine === engine)
+      ?.options.find((option) => option.name === 'method')?.choice_labels ?? {};
 
   const tolText = shownText(tolDraft, options.tolerance, parseTolerance, formatTolerance);
   const iterText = shownText(iterDraft, options.maxIterations, parseMaxIterations, String);
@@ -133,10 +149,10 @@ export function PflowOptionsForm({ className, runButton = true }: PflowOptionsFo
   const dc = dcIgnores(method);
   const nkSuffix = ' Does not apply under Newton-Krylov.';
   const dcSuffix = ' Does not apply under a DC method.';
-  const tolHint = `Stop when the largest mismatch is below this, from ${formatTolerance(PFLOW_LIMITS.toleranceMin)} to ${formatTolerance(PFLOW_LIMITS.toleranceMax)}. Blank keeps the case's own (ANDES: ${formatTolerance(ANDES_PFLOW_DEFAULTS.tolerance)}).`;
-  const iterHint = `Give up after this many, from ${PFLOW_LIMITS.maxIterationsMin} to ${PFLOW_LIMITS.maxIterationsMax}. Blank keeps the case's own (ANDES: ${ANDES_PFLOW_DEFAULTS.maxIterations}).`;
+  const tolHint = `Stop when the largest mismatch is below this, from ${formatTolerance(PFLOW_LIMITS.toleranceMin)} to ${formatTolerance(PFLOW_LIMITS.toleranceMax)}. Blank keeps the case's own.`;
+  const iterHint = `Give up after this many, from ${PFLOW_LIMITS.maxIterationsMin} to ${PFLOW_LIMITS.maxIterationsMax}. Blank keeps the case's own.`;
   const linesearchHint =
-    "Shorten a Newton step whose residual would grow; can pull a run that overshoots back to convergence. Read by NR and dishonest only. Untouched, the case's own stands (ANDES: on).";
+    "Shorten a Newton step whose residual would grow; can pull a run that overshoots back to convergence. Not read by Newton-Krylov. Untouched, the case's own stands.";
 
   const onTolerance = (text: string) => {
     setTolDraft(text);
@@ -188,9 +204,8 @@ export function PflowOptionsForm({ className, runButton = true }: PflowOptionsFo
       </header>
 
       <p className="text-muted-foreground text-xs leading-snug">
-        Used by <strong>Run PF</strong>, and kept until you open another case. A time-domain run
-        starts from the last converged power flow, so run PF first; one that has to solve it itself
-        uses the case&apos;s own settings.
+        Used by every power flow, also the one another analysis starts from, and kept until you open
+        another case. What the engine of a run does not take is left out.
       </p>
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(15rem,100%),1fr))] items-start gap-x-4 gap-y-3">
@@ -203,7 +218,7 @@ export function PflowOptionsForm({ className, runButton = true }: PflowOptionsFo
           <TextInput
             id="pflow-tolerance"
             value={tolText}
-            placeholder={formatTolerance(ANDES_PFLOW_DEFAULTS.tolerance)}
+            placeholder="The case's own"
             invalid={!tolParsed.ok}
             disabled={dc}
             onChange={onTolerance}
@@ -220,7 +235,7 @@ export function PflowOptionsForm({ className, runButton = true }: PflowOptionsFo
           <TextInput
             id="pflow-max-iterations"
             value={iterText}
-            placeholder={String(ANDES_PFLOW_DEFAULTS.maxIterations)}
+            placeholder="The case's own"
             invalid={!iterParsed.ok}
             disabled={dc}
             onChange={onMaxIterations}
@@ -243,7 +258,7 @@ export function PflowOptionsForm({ className, runButton = true }: PflowOptionsFo
           <MethodRadio
             testId="pflow-method-default"
             value=""
-            label="Case's own (NR unless the case says otherwise)"
+            label="As the case or the engine sets it"
             checked={method === null}
             onChange={() => setOptions({ method: null })}
           />
@@ -252,16 +267,14 @@ export function PflowOptionsForm({ className, runButton = true }: PflowOptionsFo
               key={value}
               testId={`pflow-method-${value.toLowerCase()}`}
               value={value}
-              label={methodLabel(value)}
+              label={methodLabel(value, methodLabels)}
               checked={method === value}
               onChange={() => setOptions({ method: value })}
             />
           ))}
           <span id="pflow-method-hint" className="text-muted-foreground text-[10px] leading-snug">
-            Which solver runs. Dishonest Newton-Raphson reuses the Jacobian after the first
-            iterations; Newton-Krylov is SciPy&apos;s solver. Case&apos;s own keeps what the case
-            sets (ANDES: NR). A Sienna session lists its own methods; DC solves directly and reads
-            neither the tolerance nor the iteration limit.
+            Which solver runs{engine === null ? '' : ` in ${engineLabel(engine)}`}. A DC method
+            solves the case directly and reads neither the tolerance nor the iteration limit.
           </span>
           {nk ? (
             <span
@@ -284,11 +297,11 @@ export function PflowOptionsForm({ className, runButton = true }: PflowOptionsFo
           ) : null}
         </fieldset>
 
-        {andesOptions ? (
+        {takes('n_factorize') ? (
           <FieldRow
             id="pflow-n-factorize"
             label="Refactorize first N iterations"
-            hint={`With the dishonest method, the Jacobian is refactorized only while the iteration count is below this, from ${PFLOW_LIMITS.nFactorizeMin} to ${PFLOW_LIMITS.nFactorizeMax}. Blank keeps the case's own (ANDES: ${ANDES_PFLOW_DEFAULTS.nFactorize}).`}
+            hint={`With the dishonest method, the Jacobian is refactorized only while the iteration count is below this, from ${PFLOW_LIMITS.nFactorizeMin} to ${PFLOW_LIMITS.nFactorizeMax}. Blank keeps the case's own.`}
             error={
               nFactorizeParsed.ok
                 ? undefined
@@ -298,7 +311,7 @@ export function PflowOptionsForm({ className, runButton = true }: PflowOptionsFo
             <TextInput
               id="pflow-n-factorize"
               value={nFactorizeText}
-              placeholder={String(ANDES_PFLOW_DEFAULTS.nFactorize)}
+              placeholder="The case's own"
               invalid={!nFactorizeParsed.ok}
               onChange={onNFactorize}
               onBlur={() => nFactorizeParsed.ok && setNFactorizeDraft(null)}
@@ -306,7 +319,7 @@ export function PflowOptionsForm({ className, runButton = true }: PflowOptionsFo
           </FieldRow>
         ) : null}
 
-        {andesOptions ? (
+        {takes('flat_start') ? (
           <CheckRow
             id="pflow-flat-start"
             label="Flat start"
@@ -317,7 +330,7 @@ export function PflowOptionsForm({ className, runButton = true }: PflowOptionsFo
           />
         ) : null}
 
-        {andesOptions ? (
+        {takes('enforce_q_limits') ? (
           <CheckRow
             id="pflow-enforce-q-limits"
             label="Enforce generator Q limits"
@@ -328,12 +341,22 @@ export function PflowOptionsForm({ className, runButton = true }: PflowOptionsFo
           />
         ) : null}
 
-        {andesOptions ? (
+        {takes('distributed_slack') ? (
+          <CheckRow
+            id="pflow-distributed-slack"
+            label="Distributed slack"
+            hint="Share what the generators have to make up among them, by their rating, and not leave all of it to the slack generator."
+            checked={options.distributedSlack ?? false}
+            onChange={(checked) => setOptions({ distributedSlack: checked })}
+          />
+        ) : null}
+
+        {takes('linesearch') ? (
           <CheckRow
             id="pflow-linesearch"
             label="Line search"
             hint={nk ? `${linesearchHint}${nkSuffix}` : linesearchHint}
-            // Untouched it shows ANDES's own, which is on, as the two switches above
+            // Untouched it shows what the engine does, which is on, as the switches above
             // show theirs (off).
             checked={options.linesearch ?? ANDES_PFLOW_DEFAULTS.linesearch}
             onChange={(checked) => setOptions({ linesearch: checked })}
@@ -353,7 +376,7 @@ export function PflowOptionsForm({ className, runButton = true }: PflowOptionsFo
               data-testid="pflow-options-run"
               aria-describedby={readiness.disabledReason ? 'pflow-options-run-hint' : undefined}
             >
-              {isRunning ? 'Running PF…' : 'Run PF'}
+              {isRunning ? RUNNING : RUN_WORDS.pflow}
             </Button>
           </div>
           <RunReadinessNote routine="pflow" testId="pflow-options-run" />

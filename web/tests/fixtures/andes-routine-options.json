@@ -1,16 +1,25 @@
 {
   "pflow": {
-    "methods": ["NR", "dishonest", "NK"]
+    "methods": ["NR", "dishonest", "NK"],
+    "fields": ["flat_start", "enforce_q_limits", "n_factorize", "linesearch"]
   },
   "eig": {
     "options": {
       "load_model": ["impedance", "power", "as-case"]
-    }
+    },
+    "fields": ["pflow"]
+  },
+  "cpf": {
+    "fields": ["pflow"]
+  },
+  "se": {
+    "fields": ["pflow"]
   },
   "tds": {
+    "streaming": true,
     "options": {
       "load_model": ["impedance", "power", "as-case"]
     },
-    "fields": ["integrator", "vars", "dae_vars", "controllers", "tds_config_overrides"]
+    "fields": ["integrator", "vars", "dae_vars", "controllers", "tds_config_overrides", "pflow"]
   }
 }

@@ -41,6 +41,7 @@ const TOPOLOGY: TopologySummary = {
 
 function pf(id: string, overrides: Partial<PflowResult> = {}): PflowResult {
   return {
+    engine: 'andes',
     run_id: parseRunId(id),
     converged: true,
     iterations: 4,
@@ -64,7 +65,7 @@ function pf(id: string, overrides: Partial<PflowResult> = {}): PflowResult {
   };
 }
 
-/** The operating point `loadOperatingPointIntoStore` writes after a time-domain run. */
+/** The operating point `loadRunEndIntoStore` writes after a time-domain run. */
 function operatingPoint(): PflowResult {
   return pf('op-1', {
     bus_voltages: { '1': 1.0, '2': 0.9 },
@@ -77,6 +78,7 @@ function operatingPoint(): PflowResult {
 }
 
 const EIG: EigResult = {
+  engine: 'andes',
   eigenvalues: [{ real: -0.5, imag: 6.28 }],
   damping_ratios: [0.079],
   frequencies_hz: [1.0],
@@ -254,7 +256,9 @@ describe('collectReportData', () => {
       expect(pflow?.result.summary).not.toBeNull();
       // With the names it was kept with.
       expect(pflow?.names.buses['1']).toBe('North (kept)');
-      expect(pflow?.origin).toMatch(/^PF #1, solved on two_bus at \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+      expect(pflow?.origin).toMatch(
+        /^PF #1 \(ANDES\), solved on two_bus at \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/,
+      );
       // It is of the open case, so its limits are that case's.
       expect(pflow?.violations?.violationCount).toBe(1);
     });
@@ -300,7 +304,7 @@ describe('collectReportData', () => {
     usePflowHistoryStore.getState().rename('pf-1', 'Base case');
     const { comparison } = collectReportData();
     expect(comparison?.a).toMatchObject({ label: 'Base case', caseName: 'two_bus' });
-    expect(comparison?.b).toMatchObject({ label: 'PF #2', caseName: 'two_bus_edited' });
+    expect(comparison?.b).toMatchObject({ label: 'PF #2 (ANDES)', caseName: 'two_bus_edited' });
     expect(comparison?.comparison.maxDV?.value).toBeCloseTo(-0.03, 12);
   });
 

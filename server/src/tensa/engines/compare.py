@@ -45,6 +45,9 @@ quantity and key:
   whole step apart, and the line drawn between two samples says nothing of when it jumped.
   A series that has the instant twice, before and after the event, has no such step. The
   instants are those of the disturbances in the two documents' ``study``.
+- The series of a unit are compared until it trips. What a machine does off the network is
+  not a result of the case: one engine holds its speed, another lets it run up on the power
+  of its turbine and a third gives zero.
 - ``swing_ref`` is the reference series' max minus min over the compared stretch,
   so a difference can be read against how far the quantity actually moved.
 - The tolerance is an absolute number in the series' unit. Relative tolerances
@@ -97,11 +100,12 @@ from __future__ import annotations
 import math
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from numpy.typing import NDArray
 
+from tensa.engines.covered import Covered, covered_time
 from tensa.engines.frames import unwrap_angle
 from tensa.engines.keys import in_order, named
 
@@ -665,6 +669,13 @@ def match_eigenvalues(
     return pairs, unmatched_ref, unmatched_new
 
 
+def _asked_until(study: Mapping[str, object] | None) -> float | None:
+    """The end time a study asked for, where it says one."""
+    options = (study or {}).get("options")
+    end = options.get("t_end") if isinstance(options, Mapping) else None
+    return float(end) if isinstance(end, int | float) and math.isfinite(end) else None
+
+
 def _events_of(study: Mapping[str, object] | None) -> tuple[float, ...]:
     """When the disturbances of a study act, each instant once."""
     acting = (study or {}).get("disturbances")
@@ -676,6 +687,26 @@ def _events_of(study: Mapping[str, object] | None) -> tuple[float, ...]:
         if isinstance(at, int | float) and math.isfinite(at)
     }
     return tuple(sorted(found))
+
+
+def _trips_of(study: Mapping[str, object] | None) -> dict[str, float]:
+    """When each unit a study trips goes, the first time."""
+    acting = (study or {}).get("disturbances")
+    found: dict[str, float] = {}
+    for item in acting if isinstance(acting, list) else []:
+        if isinstance(item, Mapping) and item.get("kind") == "gen_trip":
+            unit, at = str(item.get("target") or "").split("/", 1)[0], item.get("t")
+            if unit and isinstance(at, int | float) and math.isfinite(at):
+                found[unit] = min(float(at), found.get(unit, math.inf))
+    return found
+
+
+def _until(at: float | None, t: Sequence[float], y: Sequence[Any]) -> tuple[Sequence[float], Sequence[Any]]:
+    """A series before the instant ``at``, whole where there is none."""
+    if at is None:
+        return t, y
+    kept = [(a, b) for a, b in zip(t, y, strict=True) if a < at]
+    return [a for a, _ in kept], [b for _, b in kept]
 
 
 @dataclass(frozen=True)
@@ -691,6 +722,10 @@ class ComparisonInput:
     matrix: MatrixTable | None = None
     #: When something is switched in the run, in seconds.
     events: tuple[float, ...] = ()
+    #: When each unit that trips in the run goes, in seconds, by its key.
+    trips: Mapping[str, float] = field(default_factory=dict)
+    #: When the run was asked to end, in seconds; ``None`` where the study does not say.
+    asked_until: float | None = None
 
     @classmethod
     def from_document(cls, doc: ResultsDocument) -> ComparisonInput:
@@ -708,6 +743,8 @@ class ComparisonInput:
             short_circuit=doc.tables.short_circuit,
             matrix=doc.tables.matrix,
             events=_events_of(doc.study),
+            trips=_trips_of(doc.study),
+            asked_until=_asked_until(doc.study),
         )
 
 
@@ -811,6 +848,10 @@ class ComparisonResult:
     matrix: MatrixComparison | None = None
     #: The switching instants whose step the series were compared without.
     events: list[float] = field(default_factory=list)
+    #: When each unit that tripped went. Its series were compared until then.
+    tripped: dict[str, float] = field(default_factory=dict)
+    #: The part of the run the series were compared over; ``None`` when that is all of it.
+    covered: Covered | None = None
 
 
 def _pflow_mappings(
@@ -1230,6 +1271,7 @@ def compare_documents(
     ref_series = {(s.quantity, s.of): s for s in reference.series}
     new_series = {(s.quantity, s.of): s for s in comparison.series}
     events = sorted({*reference.events, *comparison.events})
+    trips = {**comparison.trips, **reference.trips}
     series_rows: list[SeriesDifference] = []
     not_comparable: list[NotComparable] = []
     shared = ref_series.keys() & new_series.keys()
@@ -1258,16 +1300,19 @@ def compare_documents(
                 f"and {new_s.unit} in the comparison; they must match"
             )
         tolerance = tolerances.get(quantity, DEFAULT_TOLERANCES.get(quantity))
+        gone = trips.get(of.split("/", 1)[0])
+        t_ref, y_ref = _until(gone, ref_s.t, ref_angles.get(pair_key, ref_s.y))
+        t_new, y_new = _until(gone, new_s.t, new_angles.get(pair_key, new_s.y))
         try:
             series_rows.append(
                 compare_series(
                     quantity,
                     of,
                     ref_s.unit,
-                    ref_s.t,
-                    ref_angles.get(pair_key, ref_s.y),
-                    new_s.t,
-                    new_angles.get(pair_key, new_s.y),
+                    t_ref,
+                    y_ref,
+                    t_new,
+                    y_new,
                     tolerance=tolerance,
                     events=events,
                 )
@@ -1331,4 +1376,15 @@ def compare_documents(
         short_circuit=short_circuit,
         matrix=matrix,
         events=events if series_rows else [],
+        tripped=trips if series_rows else {},
+        covered=covered_time(
+            [
+                (
+                    (ref_series[row.quantity, row.key].t, ref_series[row.quantity, row.key].y),
+                    (new_series[row.quantity, row.key].t, new_series[row.quantity, row.key].y),
+                )
+                for row in series_rows
+            ],
+            max((asked for side in (reference, comparison) if (asked := side.asked_until)), default=None),
+        ),
     )

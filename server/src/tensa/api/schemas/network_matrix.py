@@ -1,8 +1,10 @@
-"""Response models for the Sienna network matrix route."""
+"""Response models for the network matrix route."""
 
 from __future__ import annotations
 
 from pydantic import BaseModel, Field
+
+from tensa.api.schemas.engine_choice import RanInAnEngine
 
 
 class NetworkMatrixBusSchema(BaseModel):
@@ -36,36 +38,36 @@ class NetworkMatrixEntrySchema(BaseModel):
     im: float = Field(description="Imaginary part, in per unit on the system base.")
 
 
-class NetworkMatrixResponse(BaseModel):
-    """One network matrix of the loaded case, built by PowerNetworkMatrices."""
+class NetworkMatrixResponse(RanInAnEngine):
+    """One network matrix of the loaded case."""
 
-    kind: str = Field(description="ptdf, lodf, ybus or incidence.")
+    kind: str = Field(description="ptdf, lodf, ybus, incidence, or another the engine has.")
     n_rows: int = Field(description="Number of rows of the matrix.")
     n_cols: int = Field(description="Number of columns of the matrix.")
     n_entries: int = Field(
-        description="n_rows times n_cols for a dense matrix; the nonzero count for ybus."
+        description="n_rows times n_cols for a real matrix; the nonzero count for a complex one."
     )
-    complex_: bool = Field(alias="complex", description="True for ybus, which is complex.")
+    complex_: bool = Field(alias="complex", description="True for the complex kinds, such as ybus.")
     base_mva: float = Field(description="The system MVA base the per-unit values are on.")
     rows: list[NetworkMatrixBusSchema] | list[NetworkMatrixArcSchema] = Field(
-        description="Row axis: bus entries for ybus, arc entries for ptdf, lodf, incidence."
+        description="Row axis: a list of buses (ybus) or of branches (ptdf, lodf, incidence)."
     )
     cols: list[NetworkMatrixBusSchema] | list[NetworkMatrixArcSchema] = Field(
-        description="Column axis: bus entries for ptdf, ybus, incidence; arc entries for lodf."
+        description="Column axis: a list of buses (ptdf, ybus, incidence) or of branches (lodf)."
     )
     ref_buses: list[str] | None = Field(
         default=None,
-        description="Keys of the reference buses the matrix was built against; absent for ybus.",
+        description="Keys of the reference buses the matrix was built against; absent where it has none.",
     )
     distributed_slack: bool = Field(description="Always false; no distributed slack is applied.")
     values: list[list[float | None]] | None = Field(
         default=None,
-        description="The matrix, row by row, for ptdf, lodf and incidence; absent for ybus. "
+        description="The matrix, row by row, for a real kind; absent for a complex one. "
         "Null where an outage has no factor.",
     )
     entries: list[NetworkMatrixEntrySchema] | None = Field(
         default=None,
-        description="The nonzero entries for ybus; absent for the dense kinds.",
+        description="The nonzero entries of a complex kind; absent for a real one.",
     )
     notes: list[str] = Field(
         default_factory=list,

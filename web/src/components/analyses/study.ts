@@ -19,6 +19,16 @@ export function valueText(value: StudyValue): string {
   return value;
 }
 
+/** A value as it reads under its column: one that is missing says why, where the column can. */
+export function studyText(column: StudyColumn, value: StudyValue | undefined): string {
+  return valueText(value ?? null) || (column.none ?? '');
+}
+
+/** Whether a value is one the reader has to see: load without supply, a limit passed. */
+export function isAlarm(column: StudyColumn, value: StudyValue | undefined): boolean {
+  return column.alarm === true && (value === false || (typeof value === 'number' && value > 0));
+}
+
 function plainColumn(name: string, value: StudyValue | undefined): StudyColumn {
   const words = name.replaceAll('_', ' ');
   return {

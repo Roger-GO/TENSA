@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from tensa.engines.ops import ENGINE_NAMES, HOME_ENGINES, is_home_engine
+from tensa.engines.ops import ENGINE_NAMES
 from tensa.engines.results_doc import ResultsDocument
 from tensa.engines.study_doc import StudyDocument
 
@@ -34,7 +34,7 @@ def _engine_defaults() -> tuple[float, float, float]:
 
 
 class StudyCaseRef(BaseModel):
-    """The case every engine's session is created from: the primary file and
+    """The case every engine runs: the primary file and
     its addfiles, as ``POST /sessions/{id}/case`` takes them."""
 
     model_config = ConfigDict(extra="forbid")
@@ -81,7 +81,7 @@ class StudyRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    case: StudyCaseRef = Field(..., description="The case every engine's session is created from.")
+    case: StudyCaseRef = Field(..., description="The case every engine runs.")
     engines: list[str] = Field(
         ...,
         min_length=1,
@@ -100,12 +100,6 @@ class StudyRequest(BaseModel):
             if name not in ENGINE_NAMES:
                 raise ValueError(
                     f"unknown engine {name!r}; the engines are {list(ENGINE_NAMES)}"
-                )
-        for name in self.engines:
-            if not is_home_engine(name):
-                raise ValueError(
-                    f"POST /studies opens a case file per engine and takes home engines "
-                    f"only {list(HOME_ENGINES)}; {name!r} runs analyses on an open case"
                 )
         if len(set(self.engines)) != len(self.engines):
             raise ValueError("an engine is named twice")

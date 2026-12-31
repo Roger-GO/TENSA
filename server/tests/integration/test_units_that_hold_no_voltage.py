@@ -107,7 +107,7 @@ def _document(client: TestClient, session: str) -> dict[str, Any]:
 
 @contextmanager
 def _open(client: TestClient, name: str) -> Iterator[str]:
-    session = client.post("/api/sessions", json={"engine": "andes"}).json()["session_id"]
+    session = client.post("/api/sessions").json()["session_id"]
     path = f"{name}.json" if name in _WITHOUT_SET_POINT else f"{name}.raw"
     try:
         loaded = client.post(f"/api/sessions/{session}/case", json={"primary_path": path})

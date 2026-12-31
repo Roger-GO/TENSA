@@ -43,6 +43,11 @@ import { MEASUREMENTS_DROPPED, useMeasurementsNote } from '@/lib/measurementsNot
 import { useSessionStore } from '@/store/session';
 import { useCaseStore } from '@/store/case';
 import { usePflowStore } from '@/store/pflow';
+import { useRunEngine } from '@/lib/chosenEngines';
+import { enginesWithOp, takenLoadModel } from '@/lib/engines';
+import { LeaveOutUnsupported } from '@/components/analyses/LeaveOutUnsupported';
+import { leavesOutUnsupportedNow } from '@/lib/leaveOutUnsupported';
+import { RUN_WORDS, RUNNING } from '@/lib/runWords';
 import { runReadinessNow, useRunReadiness, type RunRoutine } from '@/lib/useRunReadiness';
 import { useRequestedRun } from '@/lib/useRequestedRun';
 import { ProblemDetailsError } from '@/api/client';
@@ -199,7 +204,7 @@ export function AnalyzeRoutineError({
   if (isPrerequisite) {
     const recovery: RecoveryDescriptor = error.recovery ?? {
       kind: 'run-pflow',
-      label: 'Run power flow',
+      label: RUN_WORDS.pflow,
     };
     return (
       <ProblemDetailsErrorSurface
@@ -238,7 +243,7 @@ function AnalyzePflowSubMode() {
     >
       <p>
         Power flow results show in the Results bar, and for the selected element in the Properties
-        tab. Run PF in the Analysis tab solves the power flow again.
+        tab.
       </p>
       {lastRun !== null ? (
         <div className="border-border bg-muted/20 rounded border p-2 font-mono">
@@ -258,11 +263,19 @@ export function EigSetup({ className }: { className?: string }) {
   const sessionId = useSessionStore((s) => s.sessionId);
   const casePath = useCaseStore((s) => s.selection?.primaryPath ?? null);
   const eigRun = useEigRun();
+  const engine = useRunEngine('eig');
+  const engines = useSessionStore((s) => s.engines);
+  const sweeps = engine === null || enginesWithOp(engines, 'run_eig_sweep').includes(engine);
 
   const onRun = () => {
     if (!sessionId) return;
-    const loadModel = useUiStore.getState().tdsLoadModel;
-    eigRun.mutate(loadModel === null ? sessionId : { sessionId, loadModel });
+    const loadModel = takenLoadModel(engines, engine, useUiStore.getState().tdsLoadModel);
+    const leaveOutUnsupported = leavesOutUnsupportedNow('eig', engine);
+    eigRun.mutate({
+      sessionId,
+      ...(loadModel === null ? {} : { loadModel }),
+      ...(leaveOutUnsupported ? { leaveOutUnsupported } : {}),
+    });
   };
   useRequestedRun(['eig'], () => {
     if (!eigRun.isPending && runReadinessNow('eig').ready) onRun();
@@ -274,8 +287,8 @@ export function EigSetup({ className }: { className?: string }) {
         <div className="flex flex-wrap items-center gap-2">
           <AnalyzeRunButton
             routine="eig"
-            label="Run EIG"
-            pendingLabel="Running EIG…"
+            label={RUN_WORDS.eig}
+            pendingLabel={RUNNING}
             isPending={eigRun.isPending}
             onClick={onRun}
             testId="analyze-run-eig"
@@ -283,8 +296,9 @@ export function EigSetup({ className }: { className?: string }) {
         </div>
         <RunReadinessNote routine="eig" testId="analyze-run-eig" />
       </RunFooter>
+      <LeaveOutUnsupported routine="eig" />
       <AnalyzeRoutineError routine="eig" error={eigRun.error} />
-      <EigSweepSetup key={casePath ?? 'no-case'} />
+      {sweeps ? <EigSweepSetup key={casePath ?? 'no-case'} /> : null}
     </div>
   );
 }
@@ -356,6 +370,8 @@ export function AnalyzeCpfSubMode() {
 
 /** Segmented control swapping the CPF nose / QV flow. */
 export function CpfSubModePicker({ className }: { className?: string }) {
+  const engine = useRunEngine('cpf');
+  const engines = useSessionStore((s) => s.engines);
   const activeCpfSubMode = useAnalyzeStore((s) => s.activeCpfSubMode);
   const setActiveCpfSubMode = useAnalyzeStore((s) => s.setActiveCpfSubMode);
   const options: ReadonlyArray<{ value: 'nose' | 'qv'; label: string; hint: string }> = [
@@ -366,6 +382,7 @@ export function CpfSubModePicker({ className }: { className?: string }) {
     },
     { value: 'qv', label: 'QV curve', hint: 'Single-bus reactive-margin curve' },
   ];
+  if (engine !== null && !enginesWithOp(engines, 'run_cpf_qv').includes(engine)) return null;
   return (
     <div
       role="radiogroup"
@@ -446,14 +463,14 @@ export function CpfSetup({
       <CpfConfigPanel
         key={casePath ?? 'no-case'}
         handle={form}
-        runLabel={cpfRun.isPending ? 'Running CPF…' : 'Run CPF'}
+        runLabel={cpfRun.isPending ? RUNNING : RUN_WORDS.cpf}
         runButtonTestId="analyze-run-cpf"
         runNote={<RunReadinessNote routine="cpf" testId="analyze-run-cpf" />}
         renderRunButton={({ onClick, disabled }) => (
           <AnalyzeRunButton
             routine="cpf"
-            label="Run CPF"
-            pendingLabel="Running CPF…"
+            label={RUN_WORDS.cpf}
+            pendingLabel={RUNNING}
             isPending={cpfRun.isPending}
             onClick={onClick}
             testId="analyze-run-cpf"
@@ -470,15 +487,7 @@ export function CpfSetup({
         )}
         loads={devices.loads}
         generators={devices.generators}
-        limitsSwitch={
-          <CpfQLimitsSwitch
-            idPrefix="cpf-config"
-            thenRun={{
-              label: 'Run CPF (runs the power flow with Q limits first)',
-              run: () => form.current?.run(),
-            }}
-          />
-        }
+        limitsSwitch={<CpfQLimitsSwitch idPrefix="cpf-config" />}
         onRun={(overrides) => {
           if (!sessionId) return;
           setPfAtRun(lastPf);
@@ -656,8 +665,8 @@ export function SeSetup({ className }: { className?: string }) {
           />
           <AnalyzeRunButton
             routine="se"
-            label="Run SE"
-            pendingLabel="Running SE…"
+            label={RUN_WORDS.se}
+            pendingLabel={RUNNING}
             isPending={seRun.isPending}
             onClick={onRun}
             testId="analyze-se-run"
@@ -682,7 +691,7 @@ export function SeSetup({ className }: { className?: string }) {
           testId="analyze-se-run"
           extra={
             needsMeasurements
-              ? 'Generate Measurements solves the power flow and builds the set from it, so no measurement file is required. Then click Run SE.'
+              ? 'Generate Measurements solves the power flow and builds the set from it, so no measurement file is required. Then click Run state estimation.'
               : null
           }
         />
@@ -771,8 +780,8 @@ export function SeSetup({ className }: { className?: string }) {
             </span>
           ) : (
             <span id="se-tol-hint" className="text-muted-foreground text-[10px] leading-snug">
-              Convergence tolerance on the state correction for this run. Leave blank to keep the
-              case setting (ANDES default 1e-4).
+              Convergence tolerance on the state correction for this run. Leave blank for what the
+              case sets, or 1e-4.
             </span>
           )}
         </div>
@@ -802,8 +811,7 @@ export function SeSetup({ className }: { className?: string }) {
             </span>
           ) : (
             <span id="se-max-iter-hint" className="text-muted-foreground text-[10px] leading-snug">
-              Maximum iterations for this run. Leave blank to keep the case setting (ANDES default
-              100).
+              Maximum iterations for this run. Leave blank for what the case sets, or 100.
             </span>
           )}
         </div>

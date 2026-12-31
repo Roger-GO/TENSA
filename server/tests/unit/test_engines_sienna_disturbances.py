@@ -1,26 +1,17 @@
-"""Unit tests for the Sienna disturbance store: the neutral mapping, the run
-entries, and the state's pending list. No Julia; the bridge is faked."""
+"""The disturbances of a run as PowerSimulationsDynamics takes them. No Julia."""
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tensa.core.disturbance import AlterSpec, FaultSpec, ToggleSpec
-from tensa.core.errors import DisturbanceValidationError, NoCaseLoadedError
+from tensa.core.disturbance import BOLTED_FAULT_PU
+from tensa.core.errors import DisturbanceValidationError
 from tensa.engines.keys import KeyBook, KeyEntry
-from tensa.engines.sienna.disturbances import (
-    PendingDisturbance,
-    Switching,
-    from_study,
-    run_json_entries,
-    to_pending,
-    walk_switchings,
-)
-from tensa.engines.sienna.state import SiennaState
-from tests._sienna import StandInBridge
+from tensa.engines.sienna.disturbances import from_study, islands, run_json_entries
+
+pytestmark = pytest.mark.unit
 
 
 def _book() -> KeyBook:
@@ -43,147 +34,49 @@ _SYSTEM = {
 }
 
 
-def _entries(
-    pending: list[PendingDisturbance], switched: list[Any] | None = None
-) -> list[dict[str, Any]]:
-    return run_json_entries(pending, _book(), switched, _SYSTEM)
+def _trip(target: str, t: float = 1.0) -> dict[str, Any]:
+    return {"kind": "branch_trip", "target": target, "t": t}
 
 
-def test_fault_maps_to_bus_fault() -> None:
-    spec = FaultSpec(bus_idx=7, tf=1.0, tc=1.05, xf=1e-4, rf=0.0)
-    pending = to_pending(spec, _book())
-    assert pending.spec is spec
-    assert pending.neutral == {
-        "kind": "bus_fault",
-        "bus": "bus:7",
-        "t_on": 1.0,
-        "t_clear": 1.05,
-        "r_pu": 0.0,
-        "x_pu": 0.0001,
-    }
-    assert _entries([pending]) == [
-        {
-            "kind": "bus_fault",
-            "bus": 7,
-            "t_on": 1.0,
-            "t_clear": 1.05,
-            "r_pu": 0.0,
-            "x_pu": 0.0001,
-        }
-    ]
+@pytest.mark.parametrize(
+    ("neutral", "entry"),
+    [
+        (
+            {"kind": "bus_fault", "bus": "bus:7", "t_on": 1.0, "t_clear": 1.05, "r_pu": 0.0, "x_pu": 1e-4},
+            {"kind": "bus_fault", "bus": 7, "t_on": 1.0, "t_clear": 1.05, "r_pu": 0.0, "x_pu": 1e-4},
+        ),
+        (
+            _trip("branch:7-8-1"),
+            {"kind": "branch_trip", "from": 7, "to": 8, "ckt": "1", "name": "line-7-8-1", "t": 1.0},
+        ),
+        (
+            {"kind": "gen_trip", "target": "gen:2-1", "t": 1.0},
+            {"kind": "gen_trip", "bus": 2, "id": "1", "name": "generator-2-1", "t": 1.0},
+        ),
+    ],
+)
+def test_an_event_reaches_the_run_with_the_numbers_and_ids_of_its_element(
+    neutral: dict[str, Any], entry: dict[str, Any]
+) -> None:
+    assert run_json_entries([neutral], _book(), _SYSTEM) == [entry]
 
 
-def test_toggle_on_a_line_maps_to_branch_trip() -> None:
-    spec = ToggleSpec(model="Line", dev_idx="line-7-8-1", t=1.0)
-    pending = to_pending(spec, _book())
-    assert pending.neutral == {"kind": "branch_trip", "target": "branch:7-8-1", "t": 1.0}
-    assert _entries([pending]) == [
-        {"kind": "branch_trip", "from": 7, "to": 8, "ckt": "1", "name": "line-7-8-1", "t": 1.0}
-    ]
-
-
-def test_toggle_on_a_machine_maps_to_gen_trip_on_the_unit() -> None:
-    spec = ToggleSpec(model="GENROU", dev_idx="generator-2-1/GENROU", t=1.0)
-    pending = to_pending(spec, _book())
-    assert pending.neutral == {"kind": "gen_trip", "target": "gen:2-1", "t": 1.0}
-    assert _entries([pending]) == [
-        {"kind": "gen_trip", "bus": 2, "id": "1", "name": "generator-2-1", "t": 1.0}
-    ]
-
-
-def test_toggle_on_a_static_generator_maps_to_gen_trip() -> None:
-    spec = ToggleSpec(model="PV", dev_idx="generator-2-1", t=1.0)
-    pending = to_pending(spec, _book())
-    assert pending.neutral == {"kind": "gen_trip", "target": "gen:2-1", "t": 1.0}
-    assert _entries([pending]) == [
-        {"kind": "gen_trip", "bus": 2, "id": "1", "name": "generator-2-1", "t": 1.0}
-    ]
-
-
-def test_toggle_on_a_load_is_refused_naming_what_the_engine_takes() -> None:
-    spec = ToggleSpec(model="PQ", dev_idx="load-7-1", t=1.0)
-    with pytest.raises(DisturbanceValidationError) as caught:
-        to_pending(spec, _book())
-    assert str(caught.value) == (
-        "the Sienna engine takes a Fault on a bus, a Toggle on a Line "
-        "(a branch trip) or on a generator (a generator trip); "
-        "it does not take a Toggle on PQ"
-    )
-
-
-def test_an_alter_is_refused_naming_what_the_engine_takes() -> None:
-    spec = AlterSpec(model="PQ", dev_idx="load-7-1", src="Ppf", t=1.0, method="=", amount=1.2)
-    with pytest.raises(DisturbanceValidationError) as caught:
-        to_pending(spec, _book())
-    assert str(caught.value) == (
-        "the Sienna engine takes a Fault on a bus, a Toggle on a Line "
-        "(a branch trip) or on a generator (a generator trip); "
-        "it does not take an Alter"
-    )
-
-
-def test_a_fault_on_a_bus_the_case_lacks_is_refused() -> None:
-    spec = FaultSpec(bus_idx=99, tf=1.0, tc=1.05, xf=1e-4, rf=0.0)
-    with pytest.raises(DisturbanceValidationError, match="99"):
-        to_pending(spec, _book())
-
-
-def test_a_toggle_on_a_generator_the_case_lacks_is_refused() -> None:
-    spec = ToggleSpec(model="PV", dev_idx="generator-9-1", t=1.0)
-    with pytest.raises(DisturbanceValidationError, match="generator-9-1"):
-        to_pending(spec, _book())
-
-
-def test_run_entries_refuse_a_key_the_book_dropped() -> None:
-    book = _book()
-    pending = to_pending(ToggleSpec(model="Line", dev_idx="line-7-8-1", t=1.0), book)
-    book.retain(set())
-    with pytest.raises(DisturbanceValidationError, match="branch:7-8-1"):
-        run_json_entries([pending], book)
-
-
-def test_run_entries_refuse_a_key_that_does_not_parse() -> None:
+def test_a_run_refuses_what_is_not_in_the_system() -> None:
     book = _book()
     book.assign(KeyEntry("branch:odd", "line", "Line", "line-odd", "engine"))
-    pending = PendingDisturbance(
-        spec=ToggleSpec(model="Line", dev_idx="line-odd", t=1.0),
-        neutral={"kind": "branch_trip", "target": "branch:odd", "t": 1.0},
-    )
-    with pytest.raises(DisturbanceValidationError, match="branch:odd"):
-        run_json_entries([pending], book)
+    for target in ("branch:odd", "branch:1-9-1"):
+        with pytest.raises(DisturbanceValidationError, match=target):
+            run_json_entries([_trip(target)], book, _SYSTEM)
 
 
-def _andes_cases_dir() -> Path:
-    andes = pytest.importorskip("andes")
-    return Path(andes.__file__).parent / "cases"
+def test_a_bolted_fault_gets_the_impedance_julia_can_divide_by() -> None:
+    for r, x, sent in ((0.0, 0.0, BOLTED_FAULT_PU), (0.01, 0.0, 0.0)):
+        fault = {"kind": "bus_fault", "bus": "bus:7", "t_on": 0.1, "t_clear": 0.2, "r_pu": r, "x_pu": x}
+        (entry,) = run_json_entries([fault], _book(), _SYSTEM)
+        assert (entry["r_pu"], entry["x_pu"]) == (r, sent)
 
 
-def test_state_pending_list_round_trip_and_clear(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    workspace.mkdir()
-    case = workspace / "kundur.raw"
-    case.write_bytes((_andes_cases_dir() / "kundur" / "kundur.raw").read_bytes())
-    state = SiennaState(str(workspace), "d" * 32, 1234, bridge=StandInBridge())
-
-    with pytest.raises(NoCaseLoadedError):
-        state.add_disturbance(FaultSpec(bus_idx=7, tf=1.0, tc=1.05, xf=1e-4, rf=0.0))
-
-    state.load_case(case)
-    fault = FaultSpec(bus_idx=7, tf=1.0, tc=1.05, xf=1e-4, rf=0.0)
-    assert state.add_disturbance(fault) == "0"
-    listed = state.list_disturbances()
-    assert listed == [fault]
-    assert [spec.model_dump() for spec in listed] == [fault.model_dump()]
-    state.clear_disturbances()
-    assert state.list_disturbances() == []
-
-    # A fresh load wipes the pending list, as the ANDES wrapper's does.
-    state.add_disturbance(fault)
-    state.load_case(case)
-    assert state.list_disturbances() == []
-
-
-# ---- the neutral form -------------------------------------------------------
+# ---- what a study asks for --------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -230,9 +123,8 @@ def test_state_pending_list_round_trip_and_clear(tmp_path: Path) -> None:
 def test_a_neutral_disturbance_reaches_the_run_with_its_values(
     neutral: dict[str, Any], entry: dict[str, Any]
 ) -> None:
-    pending = from_study(neutral, _book(), 100.0)
-    assert pending.spec is None
-    assert _entries([pending]) == [entry]
+    held = from_study(neutral, _book(), 100.0)
+    assert run_json_entries([held], _book(), _SYSTEM) == [entry]
 
 
 @pytest.mark.parametrize(
@@ -255,7 +147,7 @@ def test_a_neutral_disturbance_the_case_cannot_take_is_refused(
 def _set(target: str, param: str, value: float, **more: Any) -> dict[str, Any]:
     given = {"kind": "set", "target": target, "param": param, "value": value, "t": 1.0, **more}
     # A base of 50 MVA, so a value converted with any other base shows.
-    return from_study(given, _book(), 50.0).neutral
+    return from_study(given, _book(), 50.0)
 
 
 def test_a_set_becomes_the_event_it_stands_for() -> None:
@@ -307,51 +199,25 @@ def _ring(*, out: tuple[str, ...] = ()) -> dict[str, Any]:
     }
 
 
-def _switch(t: float, action: Any, ends: str) -> Switching:
-    return Switching(t=t, action=action, key=f"branch:{ends}-1")
+def _switch(t: float, action: str, ends: str) -> dict[str, Any]:
+    return {"kind": f"branch_{action}", "target": f"branch:{ends}-1", "t": t}
 
 
 def test_a_branch_that_was_closed_again_no_longer_counts_as_out() -> None:
     trips = [_switch(1.0, "trip", "1-2"), _switch(3.0, "trip", "2-3")]
-    _, refusal = walk_switchings(_ring(), trips)
+    refusal = islands(_ring(), trips)
     assert refusal is not None and "tripping branch:2-3-1 islands" in refusal
-    reclosed = [*trips, _switch(2.0, "close", "1-2")]
-    assert walk_switchings(_ring(), reclosed) == (["trip", "trip", "close"], None)
+    assert islands(_ring(), [*trips, _switch(2.0, "close", "1-2")]) is None
     # Closed only after the second trip, it is still out when that one opens.
-    late = [*trips, _switch(4.0, "close", "1-2")]
-    assert walk_switchings(_ring(), late)[1] is not None
+    assert islands(_ring(), [*trips, _switch(4.0, "close", "1-2")]) is not None
 
 
 def test_at_one_instant_what_comes_back_does_so_first() -> None:
     swap = [_switch(1.0, "trip", "2-3"), _switch(1.0, "close", "1-2")]
-    assert walk_switchings(_ring(out=("1-2",)), swap) == (["trip", "close"], None)
+    assert islands(_ring(out=("1-2",)), swap) is None
 
 
-def test_a_toggle_changes_the_branch_from_what_it_is() -> None:
-    twice = [_switch(2.0, "toggle", "1-2"), _switch(1.0, "toggle", "1-2")]
-    assert walk_switchings(_ring(), twice) == (["close", "trip"], None)
-    once = [_switch(1.0, "toggle", "1-2")]
-    assert walk_switchings(_ring(out=("1-2",)), once) == (["close"], None)
-
-
-def test_the_topology_is_left_as_it_was() -> None:
-    topology = _ring()
-    walk_switchings(topology, [_switch(1.0, "trip", "1-2")])
-    assert topology == _ring()
-
-
-def test_what_the_walk_found_is_what_the_run_is_told() -> None:
-    toggle = to_pending(ToggleSpec(model="Line", dev_idx="line-7-8-1", t=1.0), _book())
-    entries = _entries([toggle, toggle], ["trip", "close"])
-    assert [entry["kind"] for entry in entries] == ["branch_trip", "branch_close"]
-
-
-def test_a_bolted_fault_gets_the_impedance_julia_can_divide_by() -> None:
-    from tensa.core.disturbance import BOLTED_FAULT_PU
-
-    book = _book()
-    for given, sent in (((0.0, 0.0), (0.0, BOLTED_FAULT_PU)), ((0.01, 0.0), (0.01, 0.0))):
-        pending = to_pending(FaultSpec(bus_idx=7, tf=0.1, tc=0.2, rf=given[0], xf=given[1]), book)
-        assert (pending.neutral["r_pu"], pending.neutral["x_pu"]) == given
-        (entry,) = run_json_entries([pending], book)
-        assert (entry["r_pu"], entry["x_pu"]) == sent
+def test_the_network_is_left_as_it_was() -> None:
+    network = _ring()
+    islands(network, [_switch(1.0, "trip", "1-2")])
+    assert network == _ring()

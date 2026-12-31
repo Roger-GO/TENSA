@@ -240,19 +240,9 @@ def _put_unit_costs(
         unit.Cost0 = float(unit.Cost0) / float(grid.Sbase)
     if quadratic:
         notes.append(
-            f"VeraGrid takes a quadratic cost in {pieces} straight pieces over the output from 0 to "
-            "the largest, so the costs here are slightly above those of the curves."
+            f"VeraGrid takes a quadratic cost in {pieces} straight pieces from 0 to each end of "
+            "the range of a unit, so the costs here are slightly above those of the curves."
         )
-        odd = [
-            key
-            for key, unit in keys.generators.items()
-            if unit.active and unit.Cost2 and (unit.Pmin < 0.0 or unit.Pmax <= 0.0)
-        ]
-        if odd:
-            raise ElementValidationError(
-                f"{odd[0]} has a quadratic cost and can take power in, for which VeraGrid has no "
-                "pieces; give it a linear cost"
-            )
     return quadratic
 
 

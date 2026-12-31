@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -24,9 +24,6 @@ _HELD = "tensa_voltage_loads"
 
 #: The shares of a ``ZIP``: percent of the power at the voltage of the power flow.
 _SHARES = tuple(f"k{letter}{own}" for letter in "pq" for own in "zip")
-
-#: The attribute of a System that holds the shares of the case while a run has others.
-_CASE_SHARES = "tensa_case_shares"
 
 #: The attribute of a System whose events act on the ``ZIP`` of a load.
 _FOLLOWED = "tensa_events_reach_zip"
@@ -50,9 +47,6 @@ class VoltageLoads:
     #: One row for each load: constant impedance, constant current, constant power.
     p: Any
     q: Any
-    #: The parameters of each ``PQ`` and ``ZIP`` as they were before a power flow wrote what the
-    #: load draws in their place, by model and idx.
-    given: dict[tuple[str, str], dict[str, float]] = field(default_factory=dict)
 
 
 def hold_voltage_loads(
@@ -72,29 +66,8 @@ def voltage_loads(ss: Any) -> VoltageLoads | None:
     return found
 
 
-def _keep_what_was_given(ss: Any, loads: VoltageLoads) -> None:
-    for model, devices, params in (("PQ", loads.pq, ("p0", "q0")), ("ZIP", loads.zip, _SHARES)):
-        for param in params:
-            values = getattr(ss, model).get(param, devices, attr="v")
-            for idx, value in zip(devices, values, strict=True):
-                loads.given.setdefault((model, str(idx)), {})[param] = float(value)
-
-
-def loads_as_given(ss: Any) -> dict[tuple[str, str], dict[str, float]]:
-    """What the case says of each load a power flow or a run has changed, by model and idx."""
-    held: dict[str, Any] = getattr(ss, _CASE_SHARES, {})
-    given = {
-        ("ZIP", str(idx)): {name: float(values[at]) for name, values in held.items()}
-        for at, idx in enumerate(ss.ZIP.idx.v if held else ())
-    }
-    loads = voltage_loads(ss)
-    return given if loads is None else given | loads.given
-
-
 def _set_at_the_voltage(ss: Any, loads: VoltageLoads) -> float:
     """Hold each load at what it draws at the voltage of its bus; the largest change, in pu."""
-    if not loads.given:
-        _keep_what_was_given(ss, loads)
     v = np.asarray(ss.Bus.get("v", loads.buses), dtype=float)
     at = np.stack((v**2, v, np.ones_like(v)), axis=1)
     largest = 0.0
@@ -120,7 +93,6 @@ def solve_with_voltage_loads(ss: Any, solve: Callable[[], None]) -> bool:
     Whether they did, which is always so on a System with no such load. A run that does not
     converge ends it. The iterations of every round are counted.
     """
-    give_shares_back(ss)
     solve()
     loads = voltage_loads(ss)
     if loads is None:
@@ -140,23 +112,10 @@ def solve_with_voltage_loads(ss: Any, solve: Callable[[], None]) -> bool:
 # ----- the same loads in a run -----
 
 
-def give_shares_back(ss: Any) -> None:
-    """Have each ``ZIP`` follow the shares of the case again."""
-    held: dict[str, Any] | None = getattr(ss, _CASE_SHARES, None)
-    if held is not None:
-        for name, values in held.items():
-            getattr(ss.ZIP, name).v[:] = values
-        delattr(ss, _CASE_SHARES)
-
-
 def give_one_law(ss: Any, own: str) -> None:
-    """Have each ``ZIP`` of a System that is set up follow one law in a run: ``z`` for constant
-    impedance, ``p`` for constant power. :func:`give_shares_back` undoes it."""
-    give_shares_back(ss)
-    if not ss.ZIP.n:
-        return
-    setattr(ss, _CASE_SHARES, {name: np.array(getattr(ss.ZIP, name).v) for name in _SHARES})
-    for name in _SHARES:
+    """Have each ``ZIP`` of a System that is at its power flow follow one law in the run it is
+    for: ``z`` for constant impedance, ``p`` for constant power."""
+    for name in _SHARES if ss.ZIP.n else ():
         getattr(ss.ZIP, name).v[:] = 100.0 if name.endswith(own) else 0.0
 
 
@@ -224,10 +183,8 @@ def _draw(ss: Any, load: int) -> None:
 __all__ = [
     "VoltageLoads",
     "give_one_law",
-    "give_shares_back",
     "hold_voltage_loads",
     "let_events_reach_zip",
-    "loads_as_given",
     "solve_with_voltage_loads",
     "voltage_loads",
 ]

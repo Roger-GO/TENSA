@@ -1,32 +1,51 @@
-"""Writing the open case to a file, for a session on any engine.
+"""Writing the open case to a file.
 
 A file holds the case, not a system of an engine: TENSA's own workbook and the files of PSS/E and
-MATPOWER are written from the document. ANDES's two formats are written from a System of ANDES,
-which any session can have built of its case.
+MATPOWER are written from the document. ANDES's two formats are written from a System of ANDES
+that is built of the case for it.
 """
 
 from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import os
 import tempfile
 import zipfile
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from tensa.core.case_edits import CaseEdits, FileStamp, file_stamp
+from tensa.core.case_disturbances import CaseDisturbances
+from tensa.core.case_edits import FileStamp, file_stamp
 from tensa.core.errors import CaseSaveError, ElementValidationError
 from tensa.core.unit_data import UnitKey, unit_fact, write_units
 from tensa.engines.angle_limits import AngleLimit, angle_limits, write_angle_limits
 from tensa.engines.case_doc import CaseDocument
 
 if TYPE_CHECKING:
-    from tensa.engines.andes.build import BuiltSystem
     from tensa.engines.case_facts import GeneratorOpFact
+    from tensa.engines.language.held import HeldCase
 
 
-class CaseFiles(CaseEdits):
+@dataclass(frozen=True)
+class Solution:
+    """The power flow of a case, by key, whichever engine found it.
+
+    ``volts`` has the voltage of each bus and its angle in degrees, ``output`` the power of each
+    generator in MW and MVAr, and ``blocks`` what each switched shunt draws with the blocks that
+    are in. ``engine`` is the one that found it.
+    """
+
+    volts: dict[str, tuple[float, float]]
+    output: dict[str, tuple[float, float]] = field(default_factory=dict)
+    blocks: dict[str, tuple[float, float]] = field(default_factory=dict)
+    engine: str = "andes"
+
+
+class CaseFiles(CaseDisturbances):
     """The open case of a session with the file it came from, and how it is written to one."""
 
     #: The folder the session works in.
@@ -39,21 +58,77 @@ class CaseFiles(CaseEdits):
     #: What the file of the last ``save_case`` does not hold of the case, for the answer to the save.
     save_notes: list[str]
 
-    def _case_document(self) -> CaseDocument:
-        """The open case as every engine is told it."""
-        raise NotImplementedError
+    #: The last power flow that converged, with the case it is of.
+    _solved_case: tuple[HeldCase, Solution] | None = None
+
+    def keep_solution(self, found: Solution) -> None:
+        """Keep the power flow an engine found of the case as it stands."""
+        self._solved_case = (self.held, found)
+
+    def solution(self) -> Solution | None:
+        """The last power flow, where it is of the case as it stands."""
+        if self._solved_case is None or self._solved_case[0] is not self._held:
+            return None
+        return self._solved_case[1]
+
+    def case_document(self) -> CaseDocument:
+        """The open case as every engine is told it, which is the case alone: nothing a run found
+        is in it, so an answer does not depend on what ran before."""
+        from tensa.engines.language.plain import plain_document
+
+        return plain_document(self.held.document)
+
+    def _rename(self, held: HeldCase) -> None:
+        """Have the open case be ``held``, the same system under another name, which takes
+        nothing from what has run on it."""
+        if self._solved_case is not None and self._solved_case[0] is self._held:
+            self._solved_case = (held, self._solved_case[1])
+        self._held = held
+
+    def _with_what_waits(self) -> HeldCase:
+        """The case with the disturbances of its next run as events of its own, which is what a
+        file that has a place for events is written from."""
+        from tensa.engines.language.held import open_case
+
+        held = self.held
+        if not self._pending:
+            return held
+        silent = [event for event in held.document.events if event not in self._own_events()]
+        events = [*self.happening()[0], *silent]
+        return open_case(held.document.model_copy(update={"events": events}), held.handles)
+
+    def _blocks_as_solved(self, solved: CaseDocument) -> list[str]:
+        """The switched shunts a file of the solved state has at another position than the case."""
+        given = {shunt.key: (shunt.g_mw, shunt.b_mvar) for shunt in self.case_document().shunts}
+        moved = [s.key for s in solved.shunts if given.get(s.key) != (s.g_mw, s.b_mvar)]
+        if not moved:
+            return []
+        return [f"{', '.join(moved)}: saved with the blocks the last power flow switched in"]
 
     def _as_solved(self) -> CaseDocument:
-        """That, with the voltages and outputs of the power flow when one has converged."""
-        raise NotImplementedError
+        """That, with what the power flow found when one has converged: the voltages, the outputs
+        and the blocks of the switched shunts that are in."""
+        from tensa.engines.language.plain import plain_document
 
-    def _system_to_write(self, built: BuiltSystem) -> Any:
-        """The System a file of ANDES is written from. ``built`` is one of the case alone."""
-        return built.system
+        found = self.solution()
+        if found is None:
+            return self.case_document()
+        document = plain_document(self.held.document, blocks=found.blocks)
 
-    def _holds_disturbances(self) -> bool:
-        """Whether that System has disturbances of a run, which would come to be in the file."""
-        return False
+        def at(record: Any, values: Mapping[str, tuple[float, float]], *names: str) -> Any:
+            solved = values.get(record.key)
+            if solved is None or not record.in_service or not all(map(math.isfinite, solved)):
+                return record
+            return record.model_copy(update=dict(zip(names, solved, strict=True)))
+
+        return document.model_copy(
+            update={
+                "buses": [at(bus, found.volts, "v_pu", "angle_deg") for bus in document.buses],
+                "generators": [
+                    at(unit, found.output, "p_mw", "q_mvar") for unit in document.generators
+                ],
+            }
+        )
 
     def units(self) -> dict[UnitKey, GeneratorOpFact]:
         """What each static generator costs and how it may move, by its model and its idx as
@@ -144,8 +219,10 @@ class CaseFiles(CaseEdits):
         if format in ("xlsx", "json"):
             from tensa.engines.andes.build import build_system
 
-            built = build_system(held.document, held.handles)
-            ss = self._system_to_write(built)
+            # The disturbances of the session go into a new file, where they are the case's own.
+            whole = self._with_what_waits()
+            built = build_system(whole.document, whole.handles)
+            ss = built.system
             left_out = [*built.left_out, *built.notes]
             if left_out and overwrites_open_case:
                 raise CaseSaveError(
@@ -157,7 +234,7 @@ class CaseFiles(CaseEdits):
         if (
             format in ("xlsx", "json")
             and overwrites_open_case
-            and self._holds_disturbances()
+            and self._pending
         ):
             raise CaseSaveError(
                 "the system holds disturbances for a run, and saving over "
@@ -206,8 +283,8 @@ class CaseFiles(CaseEdits):
                 from tensa.engines.analyses import workbook_readiness
                 from tensa.engines.language.saved import save_workbook
 
-                readiness = workbook_readiness(self._case_document())
-                save_workbook(held, tmp_path, readiness=readiness)
+                readiness = workbook_readiness(self.case_document())
+                save_workbook(self._with_what_waits(), tmp_path, readiness=readiness)
             elif format in ("xlsx", "json"):
                 from tensa.engines.andes.files import write_andes_file
 
@@ -217,7 +294,7 @@ class CaseFiles(CaseEdits):
                 from tensa.engines.language.psse import write_records
 
                 document = self._as_solved()
-                notes = write_raw_document(document, tmp_path)
+                notes = [*write_raw_document(document, tmp_path), *self._blocks_as_solved(document)]
                 # The dynamics beside the network, same stem, when the
                 # System has a dynamic device the writer writes. Written
                 # and validated the way the .raw is: a temporary file,
@@ -232,7 +309,9 @@ class CaseFiles(CaseEdits):
             else:  # m
                 from tensa.engines.doc_matpower import write_matpower_document
 
-                notes = write_matpower_document(self._as_solved(), tmp_path, name=target.stem)
+                document = self._as_solved()
+                notes = write_matpower_document(document, tmp_path, name=target.stem)
+                notes += self._blocks_as_solved(document)
 
             if format in ("xlsx", "json"):
                 write_units(tmp_path, self.units())
@@ -303,10 +382,15 @@ class CaseFiles(CaseEdits):
             notice.warning("%s: %s", target.name, note)
         if overwrites_open_case:
             self._open(self._held)
-            self._read_from = tuple(
-                file_stamp(file) for file in (target, *(self._addfiles or []))
-            )
+            self._note_the_file(target)
         return target
+
+    def _note_the_file(self, target: Path) -> None:
+        """Keep what the file of the open case is, as it was just written. One that has the
+        disturbances of the next run as events of its own holds more than the case here does, so
+        a reload reads it."""
+        files = (target, *(self._addfiles or []))
+        self._read_from = None if self._pending else tuple(file_stamp(file) for file in files)
 
     def _is_open_case_file(self, target: Path) -> bool:
         """Whether ``target`` is the file the loaded case was read from."""

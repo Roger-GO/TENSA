@@ -8,7 +8,7 @@ import { usePflowStore } from '@/store/pflow';
 import { useRunsStore } from '@/store/runs';
 import { queryKeys } from './keys';
 import { failJob, reconcileJobSuccess, registerJob } from './jobGlue';
-import { adoptAfterTopologyRead } from './startAfresh';
+import { adoptAfterTopologyRead } from './heldDisturbances';
 
 export interface ExportBundleVars {
   sessionId: SessionId;

@@ -51,6 +51,9 @@ export function seriesQuantity(series: Pick<ParsedSeries, 'group' | 'field'>): Q
   }
 }
 
+/** What the bases of a run have the bus of a series under. */
+const busOf = (series: ParsedSeries) => series.neutral?.key ?? series.elementIdx;
+
 /** A series, with the bases of the run it belongs to. */
 export interface PlannedSeries {
   series: ParsedSeries;
@@ -97,7 +100,7 @@ export function planGroupAxes(
 
   const actual = mode === 'actual';
   const inKv =
-    actual && ofQuantity('voltage').every((p) => busBaseKv(p.bases, p.series.elementIdx) !== null);
+    actual && ofQuantity('voltage').every((p) => busBaseKv(p.bases, busOf(p.series)) !== null);
   const inHz = actual && ofQuantity('speed').every((p) => (p.bases?.freqHz ?? null) !== null);
 
   const axes: AxisPlan[] = AXIS_ORDER.filter((q) => present.has(q)).map((quantity, i) => {
@@ -141,7 +144,7 @@ export function planGroupAxes(
         case 'angle':
           return { scale, factor: RAD_TO_DEG };
         case 'voltage':
-          return { scale, factor: inKv ? (busBaseKv(bases, series.elementIdx) ?? 1) : 1 };
+          return { scale, factor: inKv ? (busBaseKv(bases, busOf(series)) ?? 1) : 1 };
         case 'speed':
           return { scale, factor: inHz ? (bases?.freqHz ?? 1) : 1 };
         case 'power':

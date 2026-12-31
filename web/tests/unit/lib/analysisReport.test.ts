@@ -28,6 +28,7 @@ const outcome = (engine: string, document: object | null, more: object = {}) => 
   engine,
   ran: true,
   seconds: 2.9,
+  start_seconds: 0,
   problem: null,
   notes: [],
   document,
@@ -153,6 +154,26 @@ describe('reportAnalyses', () => {
     expect(page).toMatch(/bus:1<\/td><td class="n">1\.04<\/td><td class="n">30</);
     expect(page).toContain('<h3>pandapower (failed)</h3>\n<p>No reference bus.</p>');
     expect(page).toContain('The case was edited after this run.');
+  });
+
+  it('says of machines out of step when and which, and not among the notes', () => {
+    ran(PFLOW, {
+      outcomes: [
+        outcome(
+          'andes',
+          { status: 'failed', tables: {} },
+          {
+            notes: ['The machines fell out of step.'],
+            out_of_step: { t: 2.5, ahead: 'gen:2-1', behind: 'gen:1-1' },
+          },
+        ),
+      ],
+    });
+    const page = html();
+    expect(page).toContain(
+      'The machines lost step at t = 2.5 s: the rotors of gen:2-1 and gen:1-1',
+    );
+    expect(page).not.toContain('fell out of step');
   });
 
   it('draws the curves of a study over their own axis, and its summary and tables', () => {

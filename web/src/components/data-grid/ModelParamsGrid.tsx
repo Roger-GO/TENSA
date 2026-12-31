@@ -133,7 +133,8 @@ function settleInertia(
   params: Record<string, ParamValue>,
 ): Record<string, ParamValue> {
   const { H: h, M: m, ...rest } = params;
-  if (row.kind !== 'GENROU' || typeof h !== 'number' || typeof m !== 'number') return params;
+  if (DERIVED[row.kind]?.H === undefined || typeof h !== 'number' || typeof m !== 'number')
+    return params;
   if (sameInertia(2 * h, m)) return { ...rest, M: m };
   const held = row.params.M;
   if (typeof held === 'number') {
@@ -151,6 +152,8 @@ const EDIT_TARGET: GridEditTarget<ModelRow> = {
   settle: settleInertia,
 };
 
+const halfOfM = (p: Readonly<Record<string, ParamValue>>) => (isFiniteNumber(p.M) ? p.M / 2 : null);
+
 /**
  * A parameter the schema lists that the model has no attribute of: its value comes
  * from others. ANDES holds a GENROU's inertia as ``M`` (= 2H); the schema lists the
@@ -160,9 +163,8 @@ const DERIVED: Record<
   string,
   Record<string, (params: Readonly<Record<string, ParamValue>>) => number | null>
 > = {
-  GENROU: {
-    H: (p) => (isFiniteNumber(p.M) ? p.M / 2 : null),
-  },
+  GENROU: { H: halfOfM },
+  GENCLS: { H: halfOfM },
 };
 
 /** What a model's table has columns for: the schema's parameters, or the entries' own when it knows none. */

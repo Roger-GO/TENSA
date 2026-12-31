@@ -884,7 +884,7 @@ def running_server(workspace: Path) -> Iterator[str]:
 
 
 class Session:
-    """A session of the server with one case loaded, and what the runs of it need."""
+    """A session of the server with one case loaded, whose runs are made in ``engine``."""
 
     def __init__(
         self, api: Api, primary: str, addfiles: list[str], engine: str = "andes"
@@ -893,9 +893,7 @@ class Session:
         self.primary = primary
         self.addfiles = addfiles
         self.engine = engine
-        # No body still means ANDES (spec section 9), so the single-engine path is unchanged.
-        body = {"engine": engine} if engine != "andes" else None
-        self.id = api.post("/sessions", body)["session_id"]
+        self.id = api.post("/sessions")["session_id"]
         try:
             self.topology = api.post(
                 f"/sessions/{self.id}/case",
@@ -927,7 +925,8 @@ class Session:
             self.api.post(f"/sessions/{self.id}/disturbances", body)
 
     def pflow(self, settings: dict[str, Any] | None = None) -> dict[str, Any]:
-        return dict(self.api.post(f"/sessions/{self.id}/pflow", settings))
+        body = {"engine": self.engine, **(settings or {})}
+        return dict(self.api.post(f"/sessions/{self.id}/pflow", body))
 
     def tds(
         self,
@@ -936,7 +935,7 @@ class Session:
         h: float | None = None,
         neutral: bool = False,
     ) -> dict[str, Any]:
-        body: dict[str, Any] = {"tf": tf}
+        body: dict[str, Any] = {"engine": self.engine, "tf": tf}
         if names is not None:
             body["dae_vars"] = list(names)
         if h is not None:
@@ -950,7 +949,7 @@ class Session:
         return list(self.api.get(f"/sessions/{self.id}/keys")["keys"])
 
     def eig(self) -> dict[str, Any]:
-        return dict(self.api.post(f"/sessions/{self.id}/eig"))
+        return dict(self.api.post(f"/sessions/{self.id}/eig", {"engine": self.engine}))
 
 
 def event_text(events: Sequence[dict[str, Any]]) -> str:

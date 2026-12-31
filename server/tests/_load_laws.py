@@ -16,6 +16,8 @@ from tests._exchange import loaded_state
 SHARED, PLAIN = "load:3-1", "load:4-1"
 SHARES = {"p": [0.4, 0.3, 0.3], "q": [0.1, 0.65, 0.25]}
 STEP = 1 / 240
+#: How the power flow a run of ANDES starts from is solved.
+FINELY = {"tolerance": 1e-10}
 FAULT = {"kind": "bus_fault", "bus": "bus:4", "t_on": 0.5, "t_clear": 0.6, "r_pu": 0.0, "x_pu": 0.8}
 
 
@@ -85,7 +87,6 @@ def _andes(document: CaseDocument, folder: Path) -> Any:
 
     wrapper = Wrapper(workspace=folder)
     wrapper.load_document(document)
-    assert wrapper.run_pflow(tolerance=1e-10).converged
     return wrapper
 
 
@@ -122,7 +123,7 @@ def run(
 
 
 def andes_run(wrapper: Any, load_model: str | None, t_end: float = 2.0) -> Run:
-    wrapper.set_load_model(load_model)
+    wrapper.start_tds(load_model=load_model, pflow=FINELY)
     answer = wrapper.run_tds(t_end, h=STEP)
     ss = wrapper._ss  # noqa: SLF001
     assert answer.converged
@@ -171,7 +172,7 @@ def law(shares: Mapping[str, Sequence[float]], ratio: np.ndarray[Any, Any], v0: 
 def modes(engine: str, document: CaseDocument, folder: Path, load_model: str | None) -> tuple[list[complex], list[str]]:
     """The eigenvalues, the largest first, and the notes."""
     if engine == "andes":
-        answer: Any = _andes(document, folder).run_eig(load_model=load_model)
+        answer: Any = _andes(document, folder).run_eig(load_model=load_model, pflow=FINELY)
         values, notes = answer.eigenvalues, answer.notes
     elif engine == "veragrid":
         state = loaded_state("veragrid", {"document": document.model_dump(mode="json", by_alias=True)})

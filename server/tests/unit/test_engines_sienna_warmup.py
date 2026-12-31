@@ -1,6 +1,6 @@
 """Unit tests for the Sienna warm-up: it runs at most once per worker, runs a
 small case through load, topology and power flow on a throwaway state, never
-fails the worker, and leaves an ANDES session untouched."""
+fails the worker, and is no part of warming ANDES."""
 
 from __future__ import annotations
 
@@ -30,7 +30,8 @@ def test_warm_up_loads_topologises_and_solves(bridge: StandInBridge) -> None:
     # The order a user's first requests make: load, topology, power flow.
     calls = [name for name, _, _ in bridge.calls]
     assert calls.index("build_case") < calls.index("topology") < calls.index("pflow")
-    assert [case["name"] for case in bridge.documents()] == ["kundur"]
+    (case,) = bridge.documents()
+    assert (len(case["buses"]), len(case["lines"]), len(case["generators"]), len(case["loads"])) == (2, 1, 1, 1)
 
 
 def test_warm_up_says_nothing_of_its_case_to_the_user(
@@ -74,16 +75,23 @@ def test_the_warm_up_line_goes_to_the_logger_the_capture_hands_on() -> None:
     assert NOTICE_LOGGER in CAPTURED_LOGGERS
     source = inspect.getsource(worker.worker_main)
     assert "The Sienna engine was started and warmed up in" in source
-    assert "logging.getLogger(NOTICE_LOGGER).info(" in source
+    assert "_notices.info(" in source
+    assert worker._notices.name == NOTICE_LOGGER  # noqa: SLF001
     assert 'logging.getLogger("tensa.worker").info(' not in source
 
 
-def test_warm_up_without_the_case_only_starts_julia(
+def test_the_warm_up_reads_no_case_file(
     monkeypatch: pytest.MonkeyPatch, bridge: StandInBridge
 ) -> None:
-    monkeypatch.setattr("tensa.core.examples._andes_cases_dir", lambda: None)
+    """Its case is a document it makes, so it needs no other engine and no file of one."""
+
+    def read(*_: Any) -> None:
+        raise AssertionError("a file was read")
+
+    monkeypatch.setattr("tensa.engines.open_file.read_case_file", read)
+    monkeypatch.setattr("tensa.core.examples._andes_cases_dir", read)
     sienna_runtime_module._warm_up()  # noqa: SLF001
-    assert bridge.started and bridge.calls == []
+    assert bridge.called("pflow")
 
 
 def test_warm_up_failure_is_swallowed(
@@ -143,7 +151,7 @@ def test_warm_up_releases_the_session(
     assert not Path(states[0]._workspace).exists()  # noqa: SLF001
 
 
-def test_andes_session_imports_no_julia() -> None:
+def test_warming_andes_imports_no_julia() -> None:
     """Creating an ANDES runtime and warming it up imports neither juliacall
     nor the Sienna bridge."""
     from tensa.core.worker import andes_runtime

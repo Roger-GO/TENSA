@@ -24,6 +24,10 @@ export interface StudyColumn {
   kind: ColumnKind;
   /** '' for none, '1' for a plain number. */
   unit: string;
+  /** Whether a number above zero, or a flag that is false, is to be seen at a glance. */
+  alarm?: boolean;
+  /** What an empty value of the column says; '' where it says nothing. */
+  none?: string;
 }
 
 /** A table of a study's answer; `by` names the columns that tell its rows apart. */
@@ -32,6 +36,8 @@ export interface StudyTable {
   label: string;
   by: string[];
   columns: StudyColumn[];
+  /** What it means that the table has no rows, for one that lists what was found. */
+  empty?: string | null;
 }
 
 /** Curves over one axis, a line for each key or name. */
@@ -135,6 +141,8 @@ export interface StudyComparison {
   }[];
   only: { reference: string[]; other: string[] };
   disagreements: { quantity: string; at: string; reference: StudyValue; other: StudyValue }[];
+  /** How much of the study both answered, when that is not all of it. */
+  covered?: Schemas['CoveredOut'] | null;
 }
 
 /** A results document with the tables of every analysis. */
@@ -184,6 +192,8 @@ export function isDocumentComparison(
 export interface RunAnalysisResponse {
   routine: AnalysisRoutine;
   outcomes: AnalysisOutcome[];
+  /** The engines that ran and found no solution, with what each says; in no comparison. */
+  unsolved?: { engine: string; status: string }[];
   comparisons: AnalysisComparison[];
 }
 

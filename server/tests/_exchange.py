@@ -36,10 +36,9 @@ def make_exchange(folder: Path, *names: str) -> dict[str, Any]:
 
 def exchange_of(wrapper: Any, folder: Path | None = None) -> dict[str, Any]:
     """What an engine is handed of the case a wrapper has open."""
-    from tensa.engines.andes.case_doc import build_case_document
 
     del folder
-    document = build_case_document(wrapper)
+    document = wrapper.case_document()
     return {"document": document.model_dump(mode="json", by_alias=True)}
 
 

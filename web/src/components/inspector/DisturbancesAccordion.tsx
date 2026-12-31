@@ -2,68 +2,39 @@ import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { BoltIcon, EmptyState } from '@/components/ui/EmptyState';
 import { useCaseStore } from '@/store/case';
-import { disturbanceSummary, sortedDisturbances, useDisturbanceStore } from '@/store/disturbance';
+import { sortedDisturbances, useDisturbanceStore } from '@/store/disturbance';
+import {
+  blankFault,
+  blankTrip,
+  disturbanceSummary,
+  disturbedCase,
+  disturbedKey,
+} from '@/lib/disturbances';
 import type { DisturbanceLocal } from '@/store/disturbance';
-import type {
-  AlterSpec,
-  DisturbanceSpec,
-  FaultSpec,
-  ToggleSpec,
-  TopologySummary,
-} from '@/api/types';
+import type { DisturbanceSpec, TopologySummary } from '@/api/types';
 import type { SelectedElement } from '@/store/case';
 import { unitGenerators } from '@/lib/generatingUnits';
-import { selectionOf } from '@/lib/topology';
+import { findTopologyEntry } from '@/lib/topology';
 import { AddEventDialog } from '@/components/disturbance/AddEventDialog';
 import { cn } from '@/lib/cn';
 
 /**
- * DisturbancesAccordion (v3 Unit 10).
+ * The disturbances that act on the selected element, with Edit and Delete, and an Add button
+ * whose form starts on the element.
  *
- * Per-element view of the disturbance editor — filters the disturbance
- * slice down to those that target the currently-selected element and
- * renders inline edit + delete affordances. The "+ Add" button opens
- * the existing ``AddEventDialog`` pre-filled with the selected element's
- * idx so the user lands on a sensible default.
- *
- * Filter logic:
- *   - Bus selected: ``FaultSpec.bus_idx === idx``.
- *   - Any other element: ``ToggleSpec`` and ``AlterSpec`` name a model and
- *     an idx, which are the ones of the selected element. A selection that
- *     says its model (a controller, a row of a table) is matched on it, and
- *     one that has an idx alone on the list the topology has the target in,
- *     so a model of any name is found (``selectionOf``).
- *
- * A generator is one with the machine that takes its place in a run (the
- * diagram draws them as one symbol), so a generator or a machine also
- * lists what acts on the other: the trip of ``GENROU_2`` shows under
- * ``PV 2``.
+ * A disturbance names its element by key, and the selection is an element of the topology, so
+ * the two are held against each other by key. A generator is one with the machine that takes
+ * its place in a run (the diagram draws them as one symbol) and with the unit a trip or a
+ * reference change names: any of them lists what acts on the others.
  */
-
-/** A line and a transformer are both a `Line` to a disturbance, and one idx is one of them. */
-function sameList(a: SelectedElement['kind'], b: SelectedElement['kind']): boolean {
-  const branch = (kind: SelectedElement['kind']) => (kind === 'transformer' ? 'line' : kind);
-  return branch(a) === branch(b);
-}
-
-function matchesElement(
-  spec: DisturbanceSpec,
-  selected: SelectedElement,
-  /** The generator and the machines of the unit a selected generator is one of. */
-  unit: ReadonlyArray<{ kind: string; idx: string }>,
-  topology: TopologySummary | null,
-): boolean {
-  if (spec.kind === 'fault') {
-    if (selected.kind !== 'bus') return false;
-    return String((spec as FaultSpec).bus_idx) === selected.idx;
-  }
-  const dev = String((spec as ToggleSpec | AlterSpec).dev_idx);
-  const model = (spec as ToggleSpec | AlterSpec).model;
-  if (unit.some((member) => member.kind === model && member.idx === dev)) return true;
-  if (dev !== selected.idx) return false;
-  if (selected.modelClass !== undefined) return selected.modelClass === model;
-  const target = selectionOf({ kind: model, idx: dev }, topology);
-  return target !== null && sameList(target.kind, selected.kind);
+/** The keys a disturbance can name the selected element by. */
+function keysOf(topology: TopologySummary | null, selected: SelectedElement): ReadonlySet<string> {
+  if (topology === null) return new Set();
+  const own = findTopologyEntry(topology, selected)?.key;
+  const unit = unitGenerators(topology, selected).map((member) => member.entry.key);
+  const keys = [own, ...unit].filter((key) => key != null);
+  const units = selected.kind === 'generator' ? keys.map((key) => key.split('/', 1)[0]!) : [];
+  return new Set([...keys, ...units]);
 }
 
 export interface DisturbancesAccordionProps {
@@ -82,30 +53,37 @@ export function DisturbancesAccordion({ className }: DisturbancesAccordionProps)
     { mode: 'closed' } | { mode: 'add' } | { mode: 'edit'; id: string; spec: DisturbanceSpec };
   const [dialog, setDialog] = useState<DialogState>({ mode: 'closed' });
 
+  const about = useMemo(() => disturbedCase(topology), [topology]);
   const filtered = useMemo<DisturbanceLocal[]>(() => {
     if (!selectedElement) return [];
-    const unit = unitGenerators(topology, selectedElement);
-    const matching = disturbances.filter((d) =>
-      matchesElement(d.spec, selectedElement, unit, topology),
-    );
+    const keys = keysOf(topology, selectedElement);
+    const matching = disturbances.filter((d) => keys.has(disturbedKey(d.spec)));
     return sortedDisturbances(matching);
   }, [disturbances, selectedElement, topology]);
 
-  // Add-mode prefill: when the dialog opens from a specific element's
-  // accordion, land the user on a spec already pointing at that element
-  // (a bus seeds a Fault on itself; a line/transformer seeds a Toggle).
-  // Memoized so the reference is stable while the dialog is open — the
-  // dialog resets its draft when this changes.
+  // What the form starts on: a fault on a bus, a change of a load, a trip of anything else that
+  // has one. Memoized, since the dialog starts again on another draft.
   const seedSpec = useMemo<DisturbanceSpec | null>(() => {
-    if (!selectedElement) return null;
-    if (selectedElement.kind === 'bus') {
-      return { kind: 'fault', bus_idx: selectedElement.idx, tf: 1.0, tc: 1.1, xf: 0.05, rf: 0.0 };
+    if (!selectedElement || topology === null) return null;
+    const entry = findTopologyEntry(topology, selectedElement);
+    const key = entry?.key ?? '';
+    switch (selectedElement.kind) {
+      case 'bus':
+        return blankFault(key);
+      case 'line':
+      case 'transformer':
+        return blankTrip(key);
+      case 'generator':
+        return { kind: 'gen_trip', target: key.split('/', 1)[0]!, t: 1 };
+      case 'load': {
+        const { p_mw, q_mvar } = entry?.fields ?? {};
+        if (typeof p_mw !== 'number' || typeof q_mvar !== 'number') return null;
+        return { kind: 'load_step', target: key, t: 1, p_mw, q_mvar };
+      }
+      default:
+        return null;
     }
-    if (selectedElement.kind === 'line' || selectedElement.kind === 'transformer') {
-      return { kind: 'toggle', model: 'Line', dev_idx: selectedElement.idx, t: 1.0 };
-    }
-    return null;
-  }, [selectedElement]);
+  }, [selectedElement, topology]);
 
   if (!selectedElement) {
     return (
@@ -162,7 +140,7 @@ export function DisturbancesAccordion({ className }: DisturbancesAccordionProps)
         <EmptyState
           icon={<BoltIcon />}
           title="No disturbances"
-          description="No disturbances on this element. Add one to model a fault, toggle, or alteration."
+          description="Nothing is scheduled on this element."
           emptyStateKey="disturbances-accordion-empty"
           className="py-4"
         />
@@ -184,12 +162,12 @@ export function DisturbancesAccordion({ className }: DisturbancesAccordionProps)
                   'focus-visible:outline-none',
                 )}
               >
-                {disturbanceSummary(d.spec)}
+                {disturbanceSummary(d.spec, about)}
               </button>
               <button
                 type="button"
                 onClick={() => removeDisturbance(d.id)}
-                aria-label={`Delete ${d.spec.kind} disturbance`}
+                aria-label={`Delete: ${disturbanceSummary(d.spec, about)}`}
                 title="Delete this disturbance"
                 data-testid={`disturbances-accordion-delete-${d.id}`}
                 className={cn(

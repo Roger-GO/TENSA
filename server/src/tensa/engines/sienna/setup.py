@@ -1,6 +1,6 @@
 """Install the Sienna engine's Julia environment (``tensa warm-cache --engine sienna``).
 
-A Sienna session needs three things on the machine: the Python package
+Sienna needs three things on the machine: the Python package
 ``juliacall``, a Julia executable, and a Julia project folder in which the
 Sienna packages are installed. This module installs the third: it copies the
 ``Project.toml`` and ``Manifest.toml`` the package ships (the exact versions
@@ -274,5 +274,5 @@ def setup_sienna(
         stamp.write_text(stamp_text(packaged_manifest) + "\n", encoding="utf-8")
     except OSError as exc:
         raise SetupError(f"could not write {stamp}: {exc}") from exc
-    echo(f"The Sienna environment is ready in {project}; a Sienna session can now be started.")
+    echo(f"The Sienna environment is ready in {project}; Sienna can run now.")
     return project

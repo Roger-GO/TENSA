@@ -1,11 +1,14 @@
 /** The time-domain plot, shared by one-engine results and the comparison. */
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type uPlot from 'uplot';
 import type { AnalysisOutcome } from '@/api/analysisTypes';
 import { UPlot } from '@/components/plots/UPlot';
 import { PALETTE_DARK, PALETTE_LIGHT } from '@/components/plots/TimeSeriesPlot';
 import { Input } from '@/components/ui/Input';
 import { engineLabel } from '@/lib/engines';
+import { namedKey } from '@/lib/keyNames';
+import { useElementsByKey } from '@/lib/useElementsByKey';
+import { useKept } from '@/lib/useKept';
 import { useTheme } from '@/lib/useTheme';
 import { buildComparisonPlot } from './differences';
 import { DASHES, PLOT_BOX } from './plotStyle';
@@ -16,6 +19,8 @@ import {
   TDS_QUANTITIES,
   type TdsQuantity,
 } from './tables';
+
+const NONE_PICKED: Partial<Record<TdsQuantity, string[]>> = {};
 
 export function ResultsTds({
   outcomes,
@@ -33,9 +38,11 @@ export function ResultsTds({
       ),
     [outcomes],
   );
-  const [quantity, setQuantity] = useState<TdsQuantity>('voltage');
-  const [filter, setFilter] = useState('');
-  const [picked, setPicked] = useState<Partial<Record<TdsQuantity, string[]>>>({});
+  const byKey = useElementsByKey();
+  const mine = `${testId}:${documents.map(({ engine }) => engine).join('+')}`;
+  const [quantity, setQuantity] = useKept<TdsQuantity>(`${mine}:quantity`, 'voltage');
+  const [filter, setFilter] = useKept(`${mine}:filter`, '');
+  const [picked, setPicked] = useKept(`${mine}:lines`, NONE_PICKED);
   const elements = useMemo(
     () =>
       seriesElements(
@@ -46,7 +53,7 @@ export function ResultsTds({
   );
   const selected = picked[quantity] ?? elements.slice(0, 12);
   const visible = elements.filter((element) =>
-    element.toLowerCase().includes(filter.trim().toLowerCase()),
+    namedKey(element, byKey).toLowerCase().includes(filter.trim().toLowerCase()),
   );
   const { resolvedTheme } = useTheme();
   const palette = resolvedTheme === 'dark' ? PALETTE_DARK : PALETTE_LIGHT;
@@ -71,10 +78,9 @@ export function ResultsTds({
     const series: uPlot.Series[] = [{ label: 'Time (s)' }];
     for (const description of chart?.series ?? []) {
       const engineIndex = documents.findIndex((entry) => entry.engine === description.engine);
+      const called = namedKey(description.element, byKey);
       series.push({
-        label: comparison
-          ? `${engineLabel(description.engine)}: ${description.element}`
-          : description.element,
+        label: comparison ? `${engineLabel(description.engine)}: ${called}` : called,
         stroke: palette[description.elementIndex % palette.length]!,
         width: 1.5,
         points: { show: false },
@@ -89,7 +95,7 @@ export function ResultsTds({
       axes: [{ label: 'Time (s)' }, { label: quantityUnit(quantity) }],
       legend: { show: true },
     };
-  }, [chart, comparison, documents, palette, quantity]);
+  }, [byKey, chart, comparison, documents, palette, quantity]);
 
   const toggle = (element: string) => {
     const current = picked[quantity] ?? elements.slice(0, 12);
@@ -98,7 +104,7 @@ export function ResultsTds({
       : current.length < 12
         ? [...current, element]
         : current;
-    setPicked((previous) => ({ ...previous, [quantity]: next }));
+    setPicked({ ...picked, [quantity]: next });
   };
 
   if (documents.length === 0) {
@@ -150,9 +156,9 @@ export function ResultsTds({
                 checked={checked}
                 disabled={!checked && selected.length >= 12}
                 onChange={() => toggle(element)}
-                aria-label={`Plot ${element}`}
+                aria-label={`Plot ${namedKey(element, byKey)}`}
               />
-              {element}
+              {namedKey(element, byKey)}
             </label>
           );
         })}

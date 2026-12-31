@@ -37,6 +37,7 @@ function seedKeptRun(runId: string): void {
 
 function seedKeptPflow(id: string): void {
   const result: PflowResult = {
+    engine: 'andes',
     run_id: parseRunId(id),
     converged: true,
     iterations: 3,

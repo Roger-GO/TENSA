@@ -54,8 +54,8 @@ describe('describeError', () => {
       '/api/x',
     );
     expect(describeError(refusal)).toBe(
-      'the engine of this session does not have these dynamic models of the case: EXDC2 at bus 1. ' +
-        `${why}. Open the case with an engine that has them.`,
+      'The engine does not have these dynamic models of the case: EXDC2 at bus 1. ' +
+        `${why}. Leave them out in the Analysis tab, or choose another engine.`,
     );
   });
 

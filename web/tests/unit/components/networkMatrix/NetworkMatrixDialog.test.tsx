@@ -42,6 +42,7 @@ function queryOf(overrides: Record<string, unknown>): void {
 
 /** A 3x3 PTDF: arcs on the rows (one with two parallel circuits), buses on the columns. */
 const PTDF: NetworkMatrixResponse = {
+  engine: 'andes',
   kind: 'ptdf',
   n_rows: 3,
   n_cols: 3,
@@ -68,6 +69,7 @@ const PTDF: NetworkMatrixResponse = {
 };
 
 const YBUS: NetworkMatrixResponse = {
+  engine: 'andes',
   kind: 'ybus',
   n_rows: 2,
   n_cols: 2,
@@ -93,6 +95,7 @@ const YBUS: NetworkMatrixResponse = {
 /** A dense matrix of `rows` x 2, the value of cell (i, j) being i + j / 10. */
 function tallMatrix(rows: number): NetworkMatrixResponse {
   return {
+    engine: 'andes',
     kind: 'ptdf',
     n_rows: rows,
     n_cols: 2,

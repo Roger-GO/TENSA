@@ -148,7 +148,7 @@ def _default(value: Any) -> Any:
 def _param(model: str, name: str, param: Any, target: str | None) -> dict[str, Any]:
     from andes.core.param import IdxParam, NumParam
 
-    from tensa.core.edit_log import is_label
+    from tensa.engines.andes.references import is_label
     from tensa.engines.language import kinds, unit_text
 
     entry: dict[str, Any] = {"name": name}
@@ -193,7 +193,7 @@ def build() -> dict[str, Any]:
     import andes
     from andes.core.param import ExtParam
 
-    from tensa.core.edit_log import reference_params
+    from tensa.engines.andes.references import reference_params
 
     system = andes.System(no_output=True, default_config=True)
     targets = reference_params(system)

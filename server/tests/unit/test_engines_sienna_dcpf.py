@@ -320,13 +320,9 @@ def test_ac_explicit_method(tmp_path: Path) -> None:
     assert result.settings.method == "NR"
 
 
-def test_operating_point_after_dc(tmp_path: Path) -> None:
-    state = _state(tmp_path, _FakeBridge())
-    state.run_pflow(method="dc")
-    point = state.operating_point()
+def test_a_dc_power_flow_has_angles_and_no_reactive_flow(tmp_path: Path) -> None:
+    point = _state(tmp_path, _FakeBridge()).run_pflow(method="dc")
     assert point.converged is True
-    assert point.settings is None
-    assert point.summary is None
     assert point.bus_angles[2] == pytest.approx(1.0 / 60.0, abs=1e-12)
     for flow in point.line_flows.values():
         assert flow.q is None

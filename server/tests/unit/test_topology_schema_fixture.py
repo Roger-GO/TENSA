@@ -42,3 +42,6 @@ def test_web_fixture_is_the_schema_the_server_serves() -> None:
         assert held["models"][model] == params, (
             f"The parameters of {model} differ from the server's. {REGENERATE}"
         )
+    # What a form of an element of the network asks, and how a branch can be given.
+    for part in ("fields", "given_as", "called"):
+        assert held.get(part) == served[part], f"`{part}` differs from the server's. {REGENERATE}"

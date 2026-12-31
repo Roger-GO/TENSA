@@ -43,7 +43,8 @@ vi.mock('@/api/client', async () => {
           idx: 1,
           name: 'BUS1',
           kind: 'Bus',
-          params: { Vn: 138, vmax: 1.1, vmin: 0.9, ...opts.body?.params },
+          params: { Vn: 138, vmax: 1.1, vmin: 0.9 },
+          fields: opts.body?.params,
         });
       },
     },
@@ -55,7 +56,7 @@ vi.mock('@/api/queries', async () => {
   const actual = await vi.importActual<typeof import('@/api/queries')>('@/api/queries');
   return {
     ...actual,
-    useCurrentTopology: () => mockTopology,
+    useCurrentTopology: () => mockTopology && withFields(mockTopology),
     useTopologySchema: () => ({
       data: {
         kinds: {
@@ -66,6 +67,8 @@ vi.mock('@/api/queries', async () => {
             andes_runs_it_as: 'SEXS',
           },
         },
+        fields: TOPOLOGY_SCHEMA.fields,
+        given_as: TOPOLOGY_SCHEMA.given_as,
         models: {
           Bus: [
             { name: 'Vn', kind: 'number', required: true, unit: 'kV' },
@@ -111,6 +114,8 @@ vi.mock('@/api/queries', async () => {
 import { CONSTANTS_TEXT } from '@/lib/kindEngines';
 import { selectionOf } from '@/lib/topology';
 import { OTHER_MODELS } from '../../helpers/otherModels';
+import { TOPOLOGY_SCHEMA } from '../../helpers/topologySchema';
+import { withFields } from '../../helpers/withFields';
 import { ElementFormFields } from '@/components/inspector/ElementFormFields';
 
 function withQueryClient(ui: ReactNode) {
@@ -138,6 +143,7 @@ function topology(state: 'pre-setup' | 'committed' = 'pre-setup'): TopologySumma
 
 function solved(voltages: Record<string, number>): PflowResult {
   return {
+    engine: 'andes',
     run_id: parseRunId('run-1'),
     converged: true,
     iterations: 3,
@@ -186,19 +192,19 @@ describe('<ElementFormFields />', () => {
       select('bus', '1');
       render(withQueryClient(<ElementFormFields />));
       expect(screen.getByTestId('inspector-edit-hint')).toHaveTextContent(
-        'vmin and vmax are the limits this bus is judged on. Click the pencil beside one to change it.',
+        'The bus is judged on its two voltage limits. Click the pencil beside one to change it.',
       );
-      expect(screen.getByTestId('edit-vmin')).toBeInTheDocument();
-      expect(screen.getByTestId('edit-vmax')).toBeInTheDocument();
+      expect(screen.getByTestId('edit-v_min_pu')).toBeInTheDocument();
+      expect(screen.getByTestId('edit-v_max_pu')).toBeInTheDocument();
     });
 
-    it('tells a line what rate_a is for while the case has not been run', () => {
+    it('tells a line what its flow limit is for while the case has not been run', () => {
       select('line', 'L1');
       render(withQueryClient(<ElementFormFields />));
       expect(screen.getByTestId('inspector-edit-hint')).toHaveTextContent(
-        'rate_a is the rating the loading is judged on, and 0 means none. Click the pencil beside a value to change it.',
+        'The loading is judged on the flow limit. Click the pencil beside a value to change it.',
       );
-      expect(screen.getByTestId('edit-rate_a')).toBeInTheDocument();
+      expect(screen.getByTestId('edit-rate_a_mva')).toBeInTheDocument();
     });
 
     it('gives another element the plain hint', () => {
@@ -207,7 +213,7 @@ describe('<ElementFormFields />', () => {
       expect(screen.getByTestId('inspector-edit-hint')).toHaveTextContent(
         'Click the pencil beside a value to change it.',
       );
-      expect(screen.getByTestId('inspector-edit-hint')).not.toHaveTextContent('rate_a');
+      expect(screen.getByTestId('inspector-edit-hint')).not.toHaveTextContent('limit');
     });
 
     it('offers the same after a run, and waits for one that is under way', () => {
@@ -215,14 +221,14 @@ describe('<ElementFormFields />', () => {
       select('bus', '1');
       const { rerender } = render(withQueryClient(<ElementFormFields />));
       expect(screen.getByTestId('inspector-edit-hint')).toHaveTextContent('Click the pencil');
-      expect(screen.getByTestId('edit-vmin')).toBeInTheDocument();
+      expect(screen.getByTestId('edit-v_min_pu')).toBeInTheDocument();
 
       act(() => usePflowStore.setState({ isRunning: true }));
       rerender(withQueryClient(<ElementFormFields />));
       expect(screen.getByTestId('inspector-edit-hint')).toHaveTextContent(
         'Wait for the power flow to finish.',
       );
-      expect(screen.queryByTestId('edit-vmin')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('edit-v_min_pu')).not.toBeInTheDocument();
     });
   });
 
@@ -373,9 +379,7 @@ describe('<ElementFormFields />', () => {
       usePflowStore.setState({ lastRun: solvedLine({ rate_a: null, loading_pct: null }) });
       select('line', 'L1');
       render(withQueryClient(<ElementFormFields />));
-      expect(screen.getByTestId('inspector-line-loading')).toHaveTextContent(
-        'no rating (rate_a is 0)',
-      );
+      expect(screen.getByTestId('inspector-line-loading')).toHaveTextContent('no rating');
       expect(screen.queryByTestId('inspector-line-loading-check')).not.toBeInTheDocument();
     });
 
@@ -419,31 +423,31 @@ describe('<ElementFormFields />', () => {
         'bus was changed since the case was opened. Undo (Ctrl+Z or Edit > Undo) takes the change back.',
       );
       // What was not changed has no mark.
-      expect(screen.queryByTestId('inspector-edited-p0')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-edited-p_mw')).not.toBeInTheDocument();
     });
 
     it('is not marked once the change is taken back, nor on another element', () => {
       const journal = useEditJournalStore.getState();
-      journal.record({ op: 'edit', model: 'PQ', idx: 'PQ1', params: { p0: 0.7 } });
+      journal.record({ op: 'edit', model: 'PQ', idx: 'PQ1', params: { p_mw: 70 } });
       select('bus', '1');
       const view = render(withQueryClient(<ElementFormFields />));
       expect(screen.queryByTestId(/^inspector-edited-/)).not.toBeInTheDocument();
       view.unmount();
       select('load', 'PQ1');
       render(withQueryClient(<ElementFormFields />));
-      expect(screen.getByTestId('inspector-edited-p0')).toBeInTheDocument();
+      expect(screen.getByTestId('inspector-edited-p_mw')).toBeInTheDocument();
       act(() => useEditJournalStore.getState().record({ op: 'undo' }));
-      expect(screen.queryByTestId('inspector-edited-p0')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-edited-p_mw')).not.toBeInTheDocument();
     });
   });
 
   describe('an edit mirrored on screen', () => {
     async function editVmin(user: ReturnType<typeof userEvent.setup>, value: string) {
-      await user.click(screen.getByTestId('edit-vmin'));
-      const input = screen.getByTestId('edit-input-vmin').querySelector('input');
+      await user.click(screen.getByTestId('edit-v_min_pu'));
+      const input = screen.getByTestId('edit-input-v_min_pu').querySelector('input');
       await user.clear(input!);
       await user.type(input!, value);
-      await user.click(screen.getByLabelText('Save vmin'));
+      await user.click(screen.getByLabelText('Save Lower voltage limit'));
       await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
     }
 
@@ -453,7 +457,7 @@ describe('<ElementFormFields />', () => {
       render(withQueryClient(<ElementFormFields />));
       await editVmin(user, '1.05');
       await waitFor(() => expect(screen.getByText('1.05')).toBeInTheDocument());
-      expect(putSpy.mock.calls[0]?.[1]).toEqual({ params: { vmin: 1.05 } });
+      expect(putSpy.mock.calls[0]?.[1]).toEqual({ params: { v_min_pu: 1.05 } });
     });
 
     it('gives way to the case once a reload replaces the topology', async () => {
@@ -486,34 +490,30 @@ describe('<ElementFormFields />', () => {
     });
   });
 
-  describe('a power set in per unit of the system base', () => {
-    // With the display units on Actual the Inspector still edits p0 in per
-    // unit, and showed what that is in MW only in the form that adds a load.
-    it('shows what p0 comes to in MW beside it, at rest, whatever the display units', () => {
+  describe('an element of the network', () => {
+    it('is shown in the words and the units of its form, whatever the display units', () => {
       mockTopology = { ...topology(), base_mva: 100 };
       useUnitsStore.setState({ mode: 'actual' });
       select('load', 'PQ1');
       render(withQueryClient(<ElementFormFields />));
-      expect(screen.getByTestId('inspector-equivalent-p0')).toHaveTextContent('= 50 MW');
-      // The bus the load is on is no power, and has no such line.
-      expect(screen.queryByTestId('inspector-equivalent-bus')).toBeNull();
-      // And the hint says which unit is typed.
-      expect(screen.getByTestId('inspector-edit-hint')).toHaveTextContent(
-        'set in per unit of the system base, whatever the display units',
-      );
+      const rows = screen.getByTestId('inspector-properties');
+      expect(rows).toHaveTextContent('Active power50MW');
+      expect(rows).toHaveTextContent('Reactive powernot givenMVAr');
+      expect(rows).not.toHaveTextContent('p0');
+      // A power that is typed in MW needs no second number beside it.
+      expect(screen.queryByTestId(/^inspector-equivalent-/)).toBeNull();
     });
 
-    it('has no MW to show for a case that gives no system base, or for another element', () => {
-      select('load', 'PQ1');
-      const view = render(withQueryClient(<ElementFormFields />));
-      expect(screen.queryByTestId('inspector-equivalent-p0')).toBeNull();
-      view.unmount();
-
-      mockTopology = { ...topology(), base_mva: 100 };
-      select('bus', '1');
+    it('has the names of the engine for what the case has no field for, behind a button', async () => {
+      const bus = { idx: 7, name: 'B7', kind: 'Bus', params: { Vn: 20, xcoord: 3 } };
+      mockTopology = { ...topology(), buses: [bus] };
+      select('bus', '7');
       render(withQueryClient(<ElementFormFields />));
-      expect(screen.queryByTestId(/^inspector-equivalent-/)).toBeNull();
-      expect(screen.getByTestId('inspector-edit-hint')).not.toHaveTextContent('system base');
+      const rows = screen.getByTestId('inspector-properties');
+      expect(rows).toHaveTextContent('Base voltage20kV');
+      expect(rows).not.toHaveTextContent('xcoord');
+      await userEvent.setup().click(screen.getByRole('button', { name: /^More \(\d+\)/ }));
+      expect(rows).toHaveTextContent('xcoord3');
     });
   });
 
@@ -523,11 +523,11 @@ describe('<ElementFormFields />', () => {
     select('generator', 'G1');
     const { unmount } = render(withQueryClient(<ElementFormFields />));
     const rows = screen.getByTestId('inspector-properties');
-    expect(rows).toHaveTextContent('Energy costnot given$/MWh');
+    expect(rows).toHaveTextContent('Cost of a MWhnot given$/MWh');
     // Any other value the unit lacks is ANDES's to report.
     expect(rows).not.toHaveTextContent('pmax');
     const user = userEvent.setup();
-    await user.click(screen.getByLabelText('Edit Energy cost'));
+    await user.click(screen.getByLabelText('Edit Cost of a MWh'));
     await user.type(screen.getByTestId('edit-input-cost_c1').querySelector('input')!, '21{Enter}');
     await waitFor(() =>
       expect(putSpy).toHaveBeenCalledWith(expect.stringContaining('/PV/G1'), {
@@ -538,7 +538,7 @@ describe('<ElementFormFields />', () => {
     // While a run is under way there is nothing to give it with.
     usePflowStore.setState({ isRunning: true });
     render(withQueryClient(<ElementFormFields />));
-    expect(screen.getByTestId('inspector-properties')).not.toHaveTextContent('Energy cost');
+    expect(screen.queryByLabelText('Edit Cost of a MWh')).not.toBeInTheDocument();
     usePflowStore.setState({ isRunning: false });
   });
 });

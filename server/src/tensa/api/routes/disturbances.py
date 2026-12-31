@@ -1,13 +1,14 @@
 """Disturbance management endpoints.
 
-- ``POST /sessions/{id}/disturbances`` accepts a list of FaultSpec /
-  ToggleSpec / AlterSpec, which act in the next run. After a run the ones
-  sent before are still there, so what the next run has is what the list says.
+- ``POST /sessions/{id}/disturbances`` accepts a list of disturbances, which act
+  in the next run. After a run the ones sent before are still there, so what the
+  next run has is what the list says.
 - ``DELETE /sessions/{id}/disturbances`` takes all of them off.
-- ``GET /sessions/{id}/disturbances`` returns the substrate's
-  ``_disturbance_log`` (every spec successfully accepted since the most
-  recent ``load_case`` / ``reload_case`` / ``clear_disturbances``). The
-  client uses this to re-sync the disturbance editor after a reload.
+- ``GET /sessions/{id}/disturbances`` lists the ones taken since the case was
+  loaded, reloaded or cleared of them, as they were sent and in neutral form.
+
+They belong to the system and to no engine: each engine that runs a simulation
+is given all of them. What one cannot do with a disturbance its run says.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from tensa.api.schemas import (
     DisturbanceAck,
     ProblemDetails,
 )
-from tensa.core.disturbance import AlterSpec, FaultSpec, ToggleSpec
+from tensa.api.schemas.disturbances import GivenDisturbance, worker_form
 from tensa.core.session import (
     SessionExpiredError,
     SessionManager,
@@ -38,19 +39,24 @@ router = APIRouter()
 class ListDisturbancesResponse(BaseModel):
     """Wire shape of ``GET /sessions/{id}/disturbances``.
 
-    Mirrors the substrate's ``Wrapper.list_disturbances()`` — the
-    discriminated union over Fault / Toggle / Alter, in the order the
-    specs were accepted. Empty list when no disturbances are pending.
+    The disturbances of the system, which every engine's next run goes through. Both lists
+    are empty when there are none.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    disturbances: list[FaultSpec | ToggleSpec | AlterSpec] = Field(
+    disturbances: list[GivenDisturbance] = Field(
         ...,
         description=(
-            "Currently-recorded disturbance specs. Same shape as the "
-            "``POST /sessions/{id}/disturbances`` request body's "
-            "``disturbances`` field."
+            "The disturbances in the order they were added, each as it was sent."
+        ),
+    )
+    neutral: list[dict[str, Any]] = Field(
+        ...,
+        description=(
+            "The same disturbances by the keys of the elements, in the order they happen, as a "
+            "study document has them (``bus_fault``, ``branch_trip``, ``set``, ...). Every engine "
+            "that runs a simulation is given this list, with the events of the case."
         ),
     )
 
@@ -80,7 +86,7 @@ def _manager(request: Request) -> SessionManager:
         },
         422: {
             "model": ProblemDetails,
-            "description": "ANDES rejected one of the disturbance specs (e.g., bad bus idx).",
+            "description": "A disturbance names something the case does not have (a bus, a parameter), or its times are out of order.",
         },
     },
 )
@@ -102,10 +108,11 @@ async def add_disturbances(
             request_summary=body.model_dump(),
         ) as job_id:
             for spec in body.disturbances:
+                given = worker_form(spec)
                 idx = await mgr.invoke(
                     session_id,
                     "add_disturbance",
-                    {"spec": spec.model_dump()},
+                    given if "neutral" in given else {"spec": given},
                 )
                 accepted.append(DisturbanceAck(kind=spec.kind, idx=idx))
     except SessionExpiredError as exc:
@@ -116,21 +123,6 @@ async def add_disturbances(
     except WorkerError as exc:
         raise map_worker_error(exc) from exc
     return AddDisturbancesResponse(accepted=accepted, job_id=job_id)
-
-
-def _spec_from_dict(spec_dict: dict[str, Any]) -> FaultSpec | ToggleSpec | AlterSpec:
-    """Re-build a Pydantic disturbance spec from the worker's dict payload."""
-    kind = spec_dict.get("kind")
-    if kind == "fault":
-        return FaultSpec(**spec_dict)
-    if kind == "toggle":
-        return ToggleSpec(**spec_dict)
-    if kind == "alter":
-        return AlterSpec(**spec_dict)
-    raise HTTPException(
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        detail=f"worker returned a disturbance with unknown kind: {kind!r}",
-    )
 
 
 @router.delete(
@@ -168,7 +160,7 @@ async def clear_disturbances(session_id: str, request: Request) -> Response:
         "x-tensa-parity-deferred": "Recorded disturbances are mirrored in the disturbance-panel Zustand store and rehydrated from snapshot restore; the web client never re-reads them via this GET (read-back endpoint kept for API/agent parity).",
     },
     operation_id="listDisturbances",
-    summary="List the disturbance specs currently recorded on the session.",
+    summary="List the disturbances of the session.",
     response_model=ListDisturbancesResponse,
     responses={
         404: {"model": ProblemDetails, "description": "Session not found or already closed."},
@@ -178,15 +170,9 @@ async def list_disturbances(
     session_id: str,
     request: Request,
 ) -> ListDisturbancesResponse:
-    """Return the wrapper's ``_disturbance_log`` for client sync.
+    """What the next run goes through beside the events of the case, whichever engine runs it.
 
-    Use case: after the client calls ``POST /sessions/{id}/reload``, the
-    substrate's disturbance log is wiped (the new System has no
-    disturbances). The client can then call ``GET`` (now empty) to confirm,
-    re-POST the originals, and re-GET to verify they were re-accepted.
-
-    No 409 path — even on a freshly-created session with no case loaded the
-    answer is well-defined (empty list).
+    A reload of the case takes them off. With no case loaded the list is empty.
     """
     mgr = _manager(request)
     try:
@@ -199,13 +185,4 @@ async def list_disturbances(
     except WorkerError as exc:
         raise map_worker_error(exc) from exc
 
-    if not isinstance(payload, list):
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=(
-                "worker returned a non-list payload for list_disturbances: "
-                f"{type(payload).__name__}"
-            ),
-        )
-    specs = [_spec_from_dict(d) for d in payload if isinstance(d, dict)]
-    return ListDisturbancesResponse(disturbances=specs)
+    return ListDisturbancesResponse(disturbances=payload["specs"], neutral=payload["neutral"])

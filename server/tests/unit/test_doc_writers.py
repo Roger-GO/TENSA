@@ -41,11 +41,10 @@ def _solution(path: Path) -> dict[int, tuple[float, float]]:
 def _document(path: Path, workspace: Path) -> CaseDocument:
     """Build the neutral document through the ANDES adapter."""
     from tensa.core.wrapper import Wrapper
-    from tensa.engines.andes.case_doc import build_case_document
 
     wrapper = Wrapper(workspace=workspace)
     wrapper.load_case(path)
-    return build_case_document(wrapper)
+    return wrapper.case_document()
 
 
 @pytest.mark.parametrize(

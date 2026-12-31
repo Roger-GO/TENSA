@@ -16,11 +16,11 @@ import andes
 import pytest
 from andes.core.param import ExtParam
 
-from tensa.core.edit_log import reference_params
 from tensa.core.wrapper import (
     _CONTROLLER_MODEL_NAMES,
     _PARAMS_BY_MODEL,
 )
+from tensa.engines.andes.references import reference_params
 
 # The R15 set, using the ANDES-native names (ST6BU->ESST1A, PSS2A->ST2CUT).
 NEW_MODELS = [

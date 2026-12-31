@@ -6,6 +6,7 @@ import type {
   SeriesDifferenceOut,
   TableRowDifferenceOut,
 } from '@/api/queries/compare';
+import { coveredLead } from '@/lib/covered';
 import { engineLabel } from '@/lib/engines';
 import { quantityInText, quantityLabel } from '@/lib/quantityLabels';
 import { quantityUnit, shownValue, type TdsQuantity } from './tables';
@@ -140,9 +141,22 @@ function percent(part: number): string {
   return `${Number((part * 100).toPrecision(2))} %`;
 }
 
+const IN_BOTH = ' in what both have, and some of the results are in one of them only';
+
 /** What of a run is not in the figures of its comparison. */
 const AT_AN_EVENT =
   'The step in which something is switched is left out: the engines record the jump a step apart.';
+
+/** The units that trip in the runs, whose series are compared until they do. */
+function trippedSentences(comparisons: readonly DocumentComparison[]): string[] {
+  const gone = new Map(
+    comparisons.flatMap((comparison) => Object.entries(comparison.tripped ?? {})),
+  );
+  return [...gone].map(
+    ([key, at]) =>
+      `${key} trips at ${Number(at.toPrecision(4))} s, and what it does is compared until then: off the network, each engine gives something else for it.`,
+  );
+}
 
 function modeSentence(comparison: DocumentComparison, base: string): string {
   const outside = comparison.eigenvalues.filter((row) => !row.within_tolerance);
@@ -190,11 +204,13 @@ function inOneOnly(comparison: DocumentComparison): unknown[] {
 
 /**
  * Whether the sentence that the engines agree is all there is to say of a comparison:
- * nothing is in one of them only, was left out, or is modelled in two ways.
+ * nothing is in one of them only, was left out, or is modelled in two ways, and both ran to
+ * the end.
  */
 export function isSettled(comparison: DocumentComparison): boolean {
   return (
     verdictOf(comparison) === 'agrees' &&
+    comparison.covered == null &&
     [
       ...inOneOnly(comparison),
       ...comparison.errors,
@@ -223,7 +239,10 @@ function sentenceOf(comparison: DocumentComparison, verdict: Verdict, base: stri
   }
 }
 
-/** What came of each comparison: one sentence for all that agree, one for each other. */
+/**
+ * What came of each comparison: one sentence for all that agree, one for each other. One that
+ * covers less than was asked begins with how far it goes.
+ */
 export function differenceSentences(
   comparisons: readonly DocumentComparison[],
   baseEngine: string,
@@ -235,26 +254,34 @@ export function differenceSentences(
     const agreeing = judged
       .filter(
         ({ comparison, verdict }) =>
-          verdict === 'agrees' && inOneOnly(comparison).length > 0 === partly,
+          verdict === 'agrees' &&
+          comparison.covered == null &&
+          inOneOnly(comparison).length > 0 === partly,
       )
       .map(({ comparison }) => engineLabel(comparison.engine));
     if (agreeing.length === 0) return [];
-    return [
-      `${names(agreeing)} ${agreeing.length === 1 ? 'agrees' : 'agree'} with ${base} within the tolerances${where}.`,
-    ];
+    return [agrees(agreeing, where)];
+  };
+  const agrees = (engines: readonly string[], where: string) =>
+    `${names(engines)} ${engines.length === 1 ? 'agrees' : 'agree'} with ${base} within the tolerances${where}.`;
+  const inPart = ({ comparison, verdict }: (typeof judged)[number]) => {
+    const label = engineLabel(comparison.engine);
+    const lead = coveredLead(comparison.covered, base, label);
+    return `${lead}${verdict === 'agrees' ? agrees([label], inOneOnly(comparison).length > 0 ? IN_BOTH : '') : sentenceOf(comparison, verdict, base)}`;
   };
   return [
     ...judged
-      .filter(({ verdict }) => verdict !== 'agrees')
-      .map(({ comparison, verdict }) => sentenceOf(comparison, verdict, base)),
+      .filter(({ comparison, verdict }) => verdict !== 'agrees' || comparison.covered != null)
+      .map(inPart),
     ...agreement(false, ''),
-    ...agreement(true, ' in what both have, and some of the results are in one of them only'),
+    ...agreement(true, IN_BOTH),
     ...(comparisons.some(
       (comparison) =>
         (comparison.events ?? []).length > 0 && outsideRows(comparison).series.length > 0,
     )
       ? [AT_AN_EVENT]
       : []),
+    ...trippedSentences(comparisons),
   ];
 }
 

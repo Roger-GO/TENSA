@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field
 
+from tensa.api.schemas.engine_choice import RanInAnEngine, RunsInAnEngine
 from tensa.core.pflow_options import (
     MAX_ITERATIONS_MAX,
     MAX_ITERATIONS_MIN,
@@ -180,12 +183,12 @@ class PflowSettings(BaseModel):
     method: str | None = Field(
         default=None,
         description=(
-            "The solver the run used. For an ANDES session: ``NR`` "
+            "The solver the run used. For ANDES: ``NR`` "
             "(Newton-Raphson), ``dishonest`` (Newton-Raphson that reuses the "
             "Jacobian after the first ``n_factorize`` iterations) or ``NK`` "
             "(Newton-Krylov from SciPy, which stops by SciPy's own rule: it "
             "reads neither ``tolerance`` nor ``max_iterations`` and keeps no "
-            "iteration count). For a Sienna session: ``NR``, ``trust_region``, "
+            "iteration count). For Sienna: ``NR``, ``trust_region``, "
             "``levenberg_marquardt``, ``robust_homotopy`` or ``gradient_descent`` "
             "for the AC power flow, ``dc`` or ``ptdf-dc`` for a DC power flow."
         ),
@@ -270,7 +273,7 @@ class PflowSummary(BaseModel):
     )
 
 
-class PflowResult(BaseModel):
+class PflowResult(RanInAnEngine):
     """Power-flow run result. Bus voltages and angles are keyed by ANDES idx."""
 
     run_id: str = Field(
@@ -386,10 +389,10 @@ class PflowResult(BaseModel):
     )
 
 
-class PflowRunRequest(BaseModel):
-    """Request body for ``POST /sessions/{id}/pflow``. Every field is optional:
-    one that is left out keeps the case's own setting (ANDES's default unless
-    the case file's ``_config`` section says otherwise). The settings apply to
+class PflowOptions(BaseModel):
+    """The settings of one power flow. Every field is optional:
+    one that is left out keeps the case's own setting (the engine's default unless
+    the case file says otherwise). The settings apply to
     this run only; the next request starts from the case's settings again."""
 
     model_config = ConfigDict(extra="forbid")
@@ -436,18 +439,21 @@ class PflowRunRequest(BaseModel):
     method: str | None = Field(
         default=None,
         description=(
-            "The solver the session's engine runs. An ANDES session takes "
+            "The solver of the engine that runs. ANDES takes "
             "``\"NR\"`` Newton-Raphson (the default), ``\"dishonest\"`` the "
             "same but reusing the Jacobian after the first ``n_factorize`` "
             "iterations, ``\"NK\"`` Newton-Krylov from SciPy; one of those "
             "three, case-sensitively. ``NK`` stops by SciPy's own rule, so "
             "``tolerance``, ``max_iterations`` and ``linesearch`` do not apply "
-            "to it, and its result reports ``iterations`` as 0. A Sienna "
-            "session takes ``\"ac\"`` or ``\"newton\"`` (the default), "
+            "to it, and its result reports ``iterations`` as 0. Sienna "
+            "takes ``\"ac\"`` or ``\"newton\"`` (the default), "
             "``\"trust_region\"``, ``\"levenberg_marquardt\"``, "
             "``\"robust_homotopy\"``, ``\"gradient_descent\"``, ``\"dc\"`` or "
             "``\"ptdf-dc\"``; a DC method takes neither ``tolerance`` nor "
-            "``max_iterations``. Left out, the case's own setting stands."
+            "``max_iterations``. pandapower and VeraGrid take ``\"newton\"`` and the "
+            "methods ``GET /engines`` lists under their ``routine_options``. "
+            "``\"NR\"`` and ``\"newton\"`` are one method in every engine. Left out, "
+            "the case's own setting stands."
         ),
     )
     n_factorize: int | None = Field(
@@ -470,3 +476,39 @@ class PflowRunRequest(BaseModel):
             "default is on. Left out, the case's own setting stands."
         ),
     )
+    distributed_slack: bool | None = Field(
+        default=None,
+        description=(
+            "Let every generator in service cover a part of the losses, not the one at the "
+            "reference bus alone. pandapower and VeraGrid take it; ANDES and Sienna refuse "
+            "``true`` with 422."
+        ),
+    )
+
+
+class PflowRunRequest(PflowOptions, RunsInAnEngine):
+    """Request body for ``POST /sessions/{id}/pflow``: the settings, and the engine."""
+
+
+class StartsFromAPowerFlow(BaseModel):
+    """The part of a request body for an analysis that starts from a solved power flow."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pflow: PflowOptions | None = Field(
+        default=None,
+        description=(
+            "The settings of the power flow the analysis starts from, as "
+            "``POST /sessions/{id}/pflow`` takes them, for one that holds the generators to their "
+            "reactive limits, say. Left out, it is the power flow without settings: those of a "
+            "power flow that ran before are not remembered, so that the answer depends on the "
+            "case and on this request alone. A DC method is refused, and so is any setting for "
+            "an eigenvalue analysis or a time-domain run of VeraGrid, which solves its power flow "
+            "by itself."
+        ),
+    )
+
+    def start(self) -> dict[str, Any]:
+        """The argument of the operation for it, where the request has any setting."""
+        settings = {} if self.pflow is None else self.pflow.model_dump(exclude_none=True)
+        return {"pflow": settings} if settings else {}

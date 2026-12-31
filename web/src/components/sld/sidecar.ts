@@ -6,8 +6,7 @@
  * diagram of one case was put. Lifecycle:
  *
  * - On case load: `GET /workspace/layout?case_path=<rel>` (`useGetSidecar`).
- *   With none, the curated layout of the case or auto-layout places the
- *   buses. With one, `mergeWithDrift` against the topology gives the
+ *   With none, auto-layout places the buses. With one, `mergeWithDrift` against the topology gives the
  *   coords the canvas renders.
  * - On user drag (debounced ~500 ms): `PUT /workspace/layout?case_path=
  *   <rel>` with the whole diagram as it now stands (`captureLayout`).
@@ -245,7 +244,7 @@ function majorOf(version: string): number {
  * Returns the layout with every section present. Throws a `TypeError`
  * with a precise path on failure: sidecar files are user-editable, so a
  * clear error message earns its keep. A top-level field the schema does
- * not have is left out (the curated layouts carry a `source_case` note).
+ * not have is left out.
  *
  * Migration from version 1 (bus and device positions only): the sections
  * version 2 added read as empty, and one repair is made. A version 1
@@ -284,7 +283,7 @@ export function parseSidecar(input: unknown): FullSidecarLayout {
     last_modified: obj.last_modified,
     coordinates,
     // `non_bus_coordinates` is optional: old sidecars without the field
-    // (incl. every curated layout shipped before v0.1.y) read as `{}`.
+    // read as `{}`.
     non_bus_coordinates: nestedMapAt(
       obj.non_bus_coordinates,
       'sidecar.non_bus_coordinates',
@@ -395,7 +394,7 @@ export function mergeWithDrift(
 /**
  * True when `stored` places every bus of the topology, so `mergeWithDrift`
  * never reads an auto-layout coordinate and running ELK would be wasted
- * work. `null` (no stored or curated layout) never covers.
+ * work. `null` (no stored layout) never covers.
  */
 export function sidecarCoversBuses(
   stored: SidecarLayout | null,
@@ -695,7 +694,7 @@ function heldBranch(
  * drawn through fixed points (`manual` for one that was drawn by hand), and
  * the points of every device connector that was. This is what goes with a
  * saved system, so a reload draws the same picture whatever placed the
- * nodes (a drag, the curated layout of the case, or auto-layout).
+ * nodes (a drag or auto-layout).
  *
  * A route that was drawn by hand is written with the places its two ends
  * stand at, which is what a reader takes it to have been drawn for

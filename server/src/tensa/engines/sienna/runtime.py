@@ -2,9 +2,8 @@
 
 Shaped like the worker's own table (``tensa.core.worker.HANDLERS``): each
 handler takes the state and the op's args and answers the payload the worker
-sends back, serialised with the worker's ``_serialize_dataclass``. The ops on
-the open case (its elements, its edits, its files, its snapshots) are the
-worker's own handlers, over a state that has the methods they call. An op outside
+sends back, serialised with the worker's ``_serialize_dataclass``. The case comes with
+``load_document`` and what its next run goes through with ``go_through``. An op outside
 the table is refused by the worker before dispatch. ``run_tds`` is dispatched directly, as the
 ANDES table special-cases it: it needs the abort event.
 """
@@ -13,17 +12,14 @@ from __future__ import annotations
 
 import logging
 import math
-import shutil
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from pydantic import TypeAdapter
 
 from tensa.core import worker
-from tensa.core.disturbance import DisturbanceSpec
-from tensa.core.errors import AndesAppError, NoCaseLoadedError, SetupFailedError, short_repr
+from tensa.core.errors import AndesAppError, SetupFailedError, short_repr
 from tensa.core.messages import NOTICE_LOGGER
 from tensa.core.stream import run_tds_stream
 from tensa.core.worker import _serialize_dataclass
@@ -33,53 +29,35 @@ from tensa.engines.sienna.bridge import JuliaBridge
 from tensa.engines.sienna.ext import SiennaExtSpec
 from tensa.engines.sienna.state import SiennaState
 
+if TYPE_CHECKING:
+    from tensa.engines.case_doc import CaseDocument
+
 log = logging.getLogger("tensa.sienna")
 
 # The load models a dynamic run takes (spec section 6.3).
 _LOAD_MODELS = ("impedance", "power", "as-case")
 
 # The default ``vars`` the WebSocket route sends when the client named none;
-# for a Sienna session it means "not given" and is accepted and ignored.
+# here it means "not given" and is accepted and ignored.
 _WS_DEFAULT_VARS = ["bus_v", "gen_state"]
 
 
-def _handle_load_case(state: SiennaState, args: dict[str, Any]) -> Any:
-    addfiles_raw = args.get("addfiles")
-    addfiles = [Path(a) for a in addfiles_raw] if addfiles_raw else None
-    on_unsupported = args.get("on_unsupported")
-    return _serialize_dataclass(
-        state.load_case(
-            Path(args["path"]),
-            addfiles=addfiles,
-            on_unsupported=on_unsupported if on_unsupported is not None else "refuse",
-        )
-    )
-
-
 def _handle_load_document(state: SiennaState, args: dict[str, Any]) -> Any:
-    """A session from a case document: ``document`` as JSON data, and ``on_unsupported``.
+    """Take a case to run: ``document`` as JSON data, and the ids its elements go by as
+    ``handles``.
 
-    The answer is the topology with ``notes`` and ``dynamics_notes``: what a user should know of
-    the System's network, and of its dynamic models.
+    The answer has ``notes`` and ``dynamics_notes``, which are what a user should know of the
+    System's network and of its dynamic models, and ``left_out``, the models it lacks.
     """
-    from tensa.core.errors import CaseLoadError
-    from tensa.engines.case_doc import CaseDocumentError, validate_case_document
+    from tensa.engines.case_doc import validate_case_document
 
-    data = args["document"]
-    try:
-        document = validate_case_document(data)
-    except CaseDocumentError as exc:
-        raise CaseLoadError(str(data.get("name") or "the case"), str(exc)) from exc
-    on_unsupported = args.get("on_unsupported")
-    topology = state.load_document(
-        document, on_unsupported=on_unsupported if on_unsupported is not None else "refuse"
-    )
-    answer: dict[str, Any] = _serialize_dataclass(topology)
-    return answer | {"notes": state.notes, "dynamics_notes": state.dynamics_notes}
-
-
-def _handle_operating_point(state: SiennaState, args: dict[str, Any]) -> Any:
-    return _serialize_dataclass(state.operating_point())
+    handles = {key: (kind, idx) for key, (kind, idx) in (args.get("handles") or {}).items()}
+    state.load_document(validate_case_document(args["document"]), handles)
+    return {
+        "notes": state.notes,
+        "dynamics_notes": state.dynamics_notes,
+        "left_out": state.left_out,
+    }
 
 
 def _handle_run_pflow(state: SiennaState, args: dict[str, Any]) -> Any:
@@ -112,27 +90,9 @@ def _handle_eig_participation(state: SiennaState, args: dict[str, Any]) -> Any:
     return state.eig_participation(int(args["mode_idx"]))
 
 
-def _handle_add_disturbance(state: SiennaState, args: dict[str, Any]) -> Any:
-    """``spec`` is a spec of the disturbance route, ``neutral`` a disturbance of
-    a study document (``study_doc.Disturbance``) without its null fields."""
-    if "neutral" in args:
-        return state.add_neutral_disturbance(dict(args["neutral"]))
-    spec = TypeAdapter(DisturbanceSpec).validate_python(args["spec"])
-    return state.add_disturbance(spec)
-
-
-def _handle_list_disturbances(state: SiennaState, args: dict[str, Any]) -> Any:
-    """The specs accepted since the last load or clear. A listing is a read:
-    with no case loaded the truthful answer is an empty list, as
-    ``_handle_list_keys`` answers."""
-    try:
-        return [spec.model_dump() for spec in state.list_disturbances()]
-    except NoCaseLoadedError:
-        return []
-
-
-def _handle_clear_disturbances(state: SiennaState, args: dict[str, Any]) -> Any:
-    state.clear_disturbances()
+def _handle_go_through(state: SiennaState, args: dict[str, Any]) -> Any:
+    """Have the next run go through the ``disturbances`` of a study document and nothing else."""
+    state.go_through(args["disturbances"])
     return None
 
 
@@ -179,7 +139,7 @@ def _handle_run_tds(
 
     A batch request is the state's own run (``SiennaState.run_tds``), which
     refuses the options the engine does not have by name. A ``start_tds``
-    frame for a Sienna session takes ``tf``, ``step`` (or
+    frame that names Sienna takes ``tf``, ``step`` (or
     ``h``, the wire's step field, mapped to the Julia ``dtmax``),
     ``load_model``, ``decimation`` and ``max_rate_hz``. Every other field the
     frame can carry (a non-default ``integrator`` or ``vars``,
@@ -372,14 +332,6 @@ def _handle_fidelity(state: SiennaState, args: dict[str, Any]) -> Any:
     return fidelity_entries("sienna", *state.dynamic_records())
 
 
-def _handle_export_exchange(state: SiennaState, args: dict[str, Any]) -> Any:
-    """The open case for the engines of an analysis; nothing of the session changes."""
-    del args
-    from tensa.engines.sienna.exchange import export_exchange
-
-    return export_exchange(state)
-
-
 def _handle_export_case(state: SiennaState, args: dict[str, Any]) -> Any:
     """Write a case as a system file of PowerSystems: the document given, or the open case."""
     from tensa.engines.case_doc import validate_case_document
@@ -390,45 +342,17 @@ def _handle_export_case(state: SiennaState, args: dict[str, Any]) -> Any:
     return {"path": str(path), "notes": state.write_system(document, path)}
 
 
-def _handle_case_document(state: SiennaState, args: dict[str, Any]) -> Any:
-    """The neutral case document of the loaded case. With no case loaded the
-    state's :class:`NoCaseLoadedError` propagates, as ``topology``'s does."""
-    return state.case_document().model_dump(mode="json", by_alias=True)
-
-
 _HANDLERS: dict[str, Any] = {
-    "load_case": _handle_load_case,
     "load_document": _handle_load_document,
-    "create_blank": worker._handle_create_blank,
-    "reload_case": worker._handle_reload_case,
-    "topology": worker._handle_topology,
-    "operating_point": _handle_operating_point,
+    "list_keys": worker._handle_list_keys,
+    "go_through": _handle_go_through,
     "fidelity": _handle_fidelity,
     "run_pflow": _handle_run_pflow,
-    "list_keys": worker._handle_list_keys,
     "network_matrix": _handle_network_matrix,
     "run_eig": _handle_run_eig,
     "eig_participation": _handle_eig_participation,
-    "add_disturbance": _handle_add_disturbance,
-    "list_disturbances": _handle_list_disturbances,
-    "clear_disturbances": _handle_clear_disturbances,
     "init_tds": _handle_init_tds,
-    "case_document": _handle_case_document,
-    "export_exchange": _handle_export_exchange,
     "export_case": _handle_export_case,
-    "add_element": worker._handle_add_element,
-    "edit_element": worker._handle_edit_element,
-    "delete_element": worker._handle_delete_element,
-    "undo_last_edit": worker._handle_undo_last_edit,
-    "redo_edit": worker._handle_redo_edit,
-    "fill_values": worker._handle_fill_values,
-    "save_case": worker._handle_save_case,
-    "save_snapshot": worker._handle_save_snapshot,
-    "restore_snapshot": worker._handle_restore_snapshot,
-    "list_snapshots": worker._handle_list_snapshots,
-    "delete_snapshot": worker._handle_delete_snapshot,
-    "export_bundle": worker._handle_export_bundle,
-    "import_bundle": worker._handle_import_bundle,
     "run_dispatch": _handle_run_dispatch,
     "run_uc": _handle_run_uc,
     "run_sim": _handle_run_sim,
@@ -452,43 +376,55 @@ def _dispatch(
     return _HANDLERS[op](state, args)
 
 
-def _warm_up() -> None:
-    """Start the bridge and run a small case through load, topology and power
-    flow, so the first op pays for neither Julia's start nor the compilation of
-    the code paths it uses.
+def _smallest_case() -> CaseDocument:
+    """Two buses with a line between them, a unit on the one and a load on the other."""
+    from tensa.engines.case_doc import validate_case_document
 
-    The case is ANDES's own ``kundur.raw``, found without importing ANDES and
-    copied into a temporary directory so the Julia session the warm-up opens is
-    released with it and never becomes the user's case. When the file is not
-    found, the warm-up only starts Julia, as before. Best effort: any failure
-    is logged and ends the warm-up; the first op then reports the real error
-    itself, as the ANDES warm-up treats one.
+    return validate_case_document(
+        {
+            "tensa_case": 1,
+            "name": "warm-up",
+            "base_mva": 100.0,
+            "freq_hz": 60.0,
+            "buses": [
+                {"key": "bus:1", "number": 1, "type": "ref", "vn_kv": 110.0, "v_pu": 1.0, "angle_deg": 0.0},
+                {"key": "bus:2", "number": 2, "type": "pq", "vn_kv": 110.0, "v_pu": 1.0, "angle_deg": 0.0},
+            ],
+            "lines": [
+                {"key": "branch:1-2-1", "from": 1, "to": 2, "ckt": "1", "r_pu": 0.01, "x_pu": 0.1, "b_pu": 0.02}
+            ],
+            "generators": [
+                {"key": "gen:1-1", "bus": 1, "id": "1", "p_mw": 50.0, "q_mvar": 0.0, "v_set_pu": 1.0}
+            ],
+            "loads": [{"key": "load:2-1", "bus": 2, "id": "1", "p_mw": 50.0, "q_mvar": 10.0}],
+        }
+    )
+
+
+def _warm_up() -> None:
+    """Start the bridge and run a small case through its load and a power flow, so the first op
+    pays for neither Julia's start nor the compilation of the code paths it uses.
+
+    The case is a document made here and given to ``load_document``, as every case an engine runs
+    is. Best effort: any failure is logged and ends the warm-up; the first op then reports the
+    real error itself, as the ANDES warm-up treats one.
     """
     try:
         bridge = JuliaBridge()
         bridge.start()
-        from tensa.core.examples import _andes_cases_dir
-
-        cases = _andes_cases_dir()
-        raw = cases / "kundur" / "kundur.raw" if cases is not None else None
-        if raw is None or not raw.is_file():
-            return
-        # The warm-up case's own notes (its slack bus, its setpoints) are about a
-        # case the user never opened, and the notice logger is what the worker's
-        # capture hands to the first reply; so it is off while the case runs.
-        # Julia can still hold a file of the folder open when it is removed,
+        # The warm-up case's own notes are about a case the user never opened, and the notice
+        # logger is what the worker's capture hands to the first reply; so it is off while the
+        # case runs. Julia can still hold a file of the folder open when it is removed,
         # which Windows refuses; that is no reason to call the warm-up failed.
         notices = logging.getLogger(NOTICE_LOGGER)
         was_disabled = notices.disabled
         notices.disabled = True
         try:
             with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-                copy = Path(tmp) / "kundur.raw"
-                shutil.copyfile(raw, copy)
                 state = SiennaState(
                     workspace=tmp, session_id="warmup", owner_pid=None, bridge=bridge
                 )
-                state.load_case(copy)
+                state.load_document(_smallest_case())
                 state.run_pflow()
         finally:
             notices.disabled = was_disabled

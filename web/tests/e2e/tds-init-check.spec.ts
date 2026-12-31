@@ -101,14 +101,14 @@ test('Check initialisation: the server’s verdict in the dialog, asked for twic
     answer.residuals.length,
   );
   await expect(dialog.getByTestId('tds-init-session-note')).toContainText(
-    'Run TDS initialises afresh and starts at 0 s.',
+    'The next run initialises afresh and starts at 0 s.',
   );
 
   // Closed, the focus goes back to the menu the check was asked from.
   await dialog.getByTestId('tds-init-close').click();
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
-  await expect(page.getByTestId('run-tds-button')).toHaveText('Run TDS');
+  await expect(page.getByTestId('run-tds-button')).toHaveText('Run time domain');
   await expect(page.getByTestId('run-tds-button')).toBeEnabled();
 
   // It can be asked for again, with the same answer.

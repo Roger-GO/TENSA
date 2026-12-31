@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 
+from tensa.core.eig_result import EigResult
 from tensa.core.wrapper import Wrapper
 from tensa.core.wrapper.eig import (
     _ZERO_EIGENVALUE_TOL,
@@ -89,11 +90,14 @@ def _system(mu: list[complex], **eig: Any) -> SimpleNamespace:
     )
 
 
-def _wrapper() -> Wrapper:
-    """A session with a case open, which has no loads."""
+def _result(system: SimpleNamespace) -> EigResult:
+    """``run_eig`` over a stand-in: its power flow is solved, so none is run."""
     wrapper = Wrapper()
+    # A case is open, which has no loads.
     wrapper._held = open_case(CaseDocument(name="made up", base_mva=100.0), {})
-    return wrapper
+    wrapper._ss = system  # type: ignore[assignment]
+    wrapper.run_pflow = lambda *_, **__: SimpleNamespace(converged=True)  # type: ignore[assignment,method-assign,return-value]
+    return wrapper.run_eig()
 
 
 def test_the_tolerance_is_the_one_andes_counts_its_zeros_by() -> None:
@@ -110,9 +114,7 @@ OSCILLATING = [complex(-1.5037, 5.9612), complex(-1.5037, -5.9612), complex(-0.4
 
 @pytest.mark.parametrize("zero", NOISE, ids=["negative", "positive", "complex"])
 def test_the_result_is_the_same_whatever_the_sign_of_the_noise(zero: complex) -> None:
-    wrapper = _wrapper()
-    wrapper._ss = _system([*OSCILLATING, zero], config=SimpleNamespace(tol=1e-6))  # type: ignore[assignment]
-    result = wrapper.run_eig()
+    result = _result(_system([*OSCILLATING, zero], config=SimpleNamespace(tol=1e-6)))
 
     assert result.mode_count == 4
     assert (result.eigenvalues[3].real, result.eigenvalues[3].imag) == (0.0, 0.0)
@@ -128,9 +130,7 @@ def test_the_result_is_the_same_whatever_the_sign_of_the_noise(zero: complex) ->
 
 
 def test_a_mode_that_does_grow_is_still_reported_as_growing() -> None:
-    wrapper = _wrapper()
-    wrapper._ss = _system([complex(1.033, 0.0), complex(2e-6, 0.0)])  # type: ignore[assignment]
-    result = wrapper.run_eig()
+    result = _result(_system([complex(1.033, 0.0), complex(2e-6, 0.0)]))
     assert [z.real for z in result.eigenvalues] == [1.033, 2e-6]
     assert result.damping_ratios == [-1.0, -1.0]
 
@@ -178,9 +178,7 @@ def test_the_result_of_an_undamped_system_is_the_same_whatever_the_sign_of_the_n
     sign: float,
 ) -> None:
     mu = [complex(sign * z.real, z.imag) for z in UNDAMPED]
-    wrapper = _wrapper()
-    wrapper._ss = _system([*mu, complex(2.7e-16, 2.1e-7), complex(2.7e-16, -2.1e-7)])  # type: ignore[assignment]
-    result = wrapper.run_eig()
+    result = _result(_system([*mu, complex(2.7e-16, 2.1e-7), complex(2.7e-16, -2.1e-7)]))
 
     assert result.mode_count == 6
     # Four modes on the axis and the two zeros of the angle reference.

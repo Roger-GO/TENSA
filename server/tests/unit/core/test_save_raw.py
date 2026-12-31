@@ -143,12 +143,8 @@ def test_a_time_domain_run_does_not_change_the_loads_or_the_dispatch(tmp_path: P
     after = _saved(wrapper, tmp_path, "after.raw")
 
     assert [r[5:11] for r in _records(after, "LOAD")] == [r[5:11] for r in _records(before, "LOAD")]
-    generators = _records(after, "GENERATOR")
-    assert [r[:2] + r[14:15] for r in generators] == [
-        r[:2] + r[14:15] for r in _records(before, "GENERATOR")
-    ]
-    dispatch = float(ss.config.mva) * float(sum(ss.PV.p0.v) + sum(ss.Slack.p0.v))
-    assert _megawatts(generators, 2) == pytest.approx(dispatch)
+    # What the power flow found is written after both, the output of the slack generator with it.
+    assert _records(after, "GENERATOR") == _records(before, "GENERATOR")
 
 
 def test_the_solution_is_written_once_there_is_one(tmp_path: Path) -> None:

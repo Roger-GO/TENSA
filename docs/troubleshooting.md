@@ -81,7 +81,7 @@ The case badge in the **Project** tab reads `Static-only`: the case has no dynam
 
 ### The results do not show a change I made
 
-A result is of the case as it was when the run was made. After a change the Results bar says so over it and names the change (**Results of the case before you changed p0 of PQ_1**), with a button that runs the analysis again. A result changes only with a new run. The line goes when **Undo** has brought back the case the result was made from.
+A result is of the case as it was when the run was made. After a change the Results bar says so over it and names the change (**Results of the case before you changed active power of PQ_1**), with a button that runs the analysis again. A result changes only with a new run. The line goes when **Undo** has brought back the case the result was made from.
 
 ### I want the case as the file has it
 
@@ -107,7 +107,7 @@ The status 429 means the server holds its limit of sessions, four by default. Ev
 
 ### The Sienna engine is not available
 
-The **Analysis** tab shows the reason under Sienna in the setup of any analysis it has. `GET /engines` reports Sienna with `available: false` and an `unavailable_reason`, and creating a Sienna session answers 409 with the same reason. The reasons, in the order they are checked:
+The **Analysis** tab shows the reason under Sienna in the setup of any analysis it has. `GET /engines` reports Sienna with `available: false` and an `unavailable_reason`, and a run that names Sienna answers 409 with the same reason. The case opens, is edited and runs in the other engines all the same. The reasons, in the order they are checked:
 
 - **`juliacall is not installed (pip install "tensa[sienna]")`.** The `sienna` extra is not installed in the environment the server runs from. Install it with `pip install "tensa[sienna]"`.
 - **`Julia was not found (set TENSA_JULIA or put julia on PATH)`.** No Julia executable. Install Julia from [julialang.org](https://julialang.org/install/) (the environment was resolved for Julia 1.13), or point `TENSA_JULIA` at the executable. A `TENSA_JULIA` that names no existing file gives this reason too.
@@ -119,9 +119,9 @@ The **Analysis** tab shows the reason under Sienna in the setup of any analysis 
 
 The command exits with status 1 and its message names the step. A missing `juliacall` or Julia is reported before anything is written. A Julia of another major.minor version than the Manifest's is refused unless you run again with `--allow-julia-mismatch`. A failure of the install step prints Julia's own output above the error, and a failure of the module check quotes the first line of Julia's error. A failed run leaves no stamp, so the engine stays unavailable until a run succeeds.
 
-### The first request of a Sienna session takes a minute or two
+### The first analysis in Sienna takes a minute or two
 
-Julia starts when the session's worker first needs it, and the first use of each Julia function compiles it: on a Windows laptop the first case load took 56 to 84 seconds and the first power flow 40 to 47 seconds. Later loads and power flows take under a second. This is expected and needs no action.
+Julia starts with the first analysis a session runs in Sienna, and the first use of each Julia function compiles it: on a Windows laptop the start took 56 to 84 seconds and the first power flow 40 to 47 seconds. Later ones take under a second. This is expected and needs no action.
 
 ### A dispatch or unit commitment answers 422 on a PSS/E case
 

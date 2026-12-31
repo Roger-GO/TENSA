@@ -65,6 +65,11 @@ export function splitNumbers(text: string): string[] {
   return text.split(/[\s,;]+/).filter((part) => part !== '');
 }
 
+/** How many values a list that is a day of steps takes, and null where any number of them fits. */
+export function stepsOfDay(option: AnalysisOption): number | null {
+  return option.step_minutes == null ? null : Math.floor((24 * 60) / option.step_minutes);
+}
+
 /** Whether nothing was typed in a row, which is then left out of the request. */
 function isBlank(row: RowDraft): boolean {
   return Object.values(row).every((cell) => typeof cell !== 'string' || cell.trim() === '');
@@ -208,6 +213,12 @@ function readDraft(option: AnalysisOption, draft: OptionDraft | undefined): Read
       if (problem !== null) return { error: `Value ${index + 1} ("${part}"): ${problem}` };
       values.push(value);
     }
+    const steps = stepsOfDay(option);
+    if (steps !== null && values.length > 0 && values.length !== steps) {
+      return {
+        error: `This needs ${steps} values, one for each ${option.step_minutes} minutes of the day, and has ${values.length}.`,
+      };
+    }
     return { value: values };
   }
   return { value: text };
@@ -284,23 +295,14 @@ export function pastedRows(text: string, columns: readonly OptionColumn[]): RowD
     });
 }
 
-/** `machine-impedance` as it is read: machine impedance. */
+/** `machine-impedance` as it is read: machine impedance. The group `dynamics` is of models. */
 export function needLabel(need: string): string {
-  return need.replaceAll('-', ' ');
+  return need === 'dynamics' ? 'dynamic models' : need.replaceAll('-', ' ');
 }
 
 /** Whether the case is ready for an analysis and an engine here can run it. */
 export function canRun(analysis: AnalysisReadiness): boolean {
   return analysis.ready && analysis.engines.some((entry) => entry.available);
-}
-
-/**
- * Whether an engine runs an analysis in the open session alone: it can be chosen
- * (`withSessionEngine`), and the reason the server gave is why it cannot be run
- * beside another engine.
- */
-export function onlyInSession(entry: AnalysisEngine): boolean {
-  return entry.available && entry.reason !== null;
 }
 
 /** Whether an analysis can run now, in a few words. */
@@ -309,36 +311,13 @@ export function readinessText(analysis: AnalysisReadiness): string {
   if (analysis.ready) return 'Ready';
   const values = analysis.missing.reduce((sum, entry) => sum + entry.values, 0);
   if (values > 0) return `Needs ${values} ${values === 1 ? 'value' : 'values'}`;
-  const needs = analysis.missing.map((entry) => needLabel(entry.need));
+  const needs = [...new Set(analysis.missing.map((entry) => needLabel(entry.need)))];
   return needs.length === 0 ? 'Not ready' : `Needs ${needs.join(', ')}`;
 }
 
 /** The command that installs an engine, out of the sentence that says it is missing. */
 export function installCommandIn(reason: string): string | null {
   return /pip install (?:"[^"]+"|'[^']+'|[^\s).,;]+)/.exec(reason)?.[0] ?? null;
-}
-
-/**
- * The engines an analysis starts on: the ones chosen last, the open session's, or one
- * that has been started, and one that is slow to start (`slow`) only where no other has
- * the analysis.
- */
-export function startingEngines(
-  engines: readonly AnalysisEngine[],
-  remembered: readonly string[] | undefined,
-  sessionEngine: string | null,
-  started: readonly string[] = [],
-  slow: readonly string[] = [],
-): string[] {
-  const available = engines.filter((entry) => entry.available).map((entry) => entry.engine);
-  const kept = (remembered ?? []).filter((engine) => available.includes(engine));
-  if (remembered !== undefined && (kept.length > 0 || remembered.length === 0)) return kept;
-  if (sessionEngine !== null && available.includes(sessionEngine)) return [sessionEngine];
-  const next =
-    available.find((engine) => started.includes(engine)) ??
-    available.find((engine) => !slow.includes(engine)) ??
-    available[0];
-  return next === undefined ? [] : [next];
 }
 
 /** The analyses under their groups, in the server's order, that hold every word typed. */
@@ -365,4 +344,32 @@ export function groupedAnalyses(
     else list.push(analysis);
   }
   return [...groups].map(([group, list]) => ({ group, analyses: list }));
+}
+
+/** How well a label answers what was typed: 0 is the label itself, and more is worse. */
+function distance(label: string, typed: string): number {
+  if (label === typed) return 0;
+  if (label.startsWith(typed)) return 1;
+  if (label.split(/[^\p{L}\p{N}]+/u).includes(typed)) return 2;
+  if (label.includes(typed)) return 3;
+  return typed.split(' ').every((word) => label.includes(word)) ? 4 : 5;
+}
+
+/**
+ * The analysis a search is most likely for, among those it found: the one of that name before
+ * one whose name begins with it, and one that only mentions it last. The first of equals, and
+ * none for an empty search.
+ */
+export function bestMatch(
+  found: readonly AnalysisReadiness[],
+  search: string,
+): AnalysisReadiness | undefined {
+  const typed = search.toLowerCase().trim().split(/\s+/).join(' ');
+  if (typed === '') return undefined;
+  let best: { analysis: AnalysisReadiness; away: number } | undefined;
+  for (const analysis of found) {
+    const away = distance(analysis.label.toLowerCase(), typed);
+    if (best === undefined || away < best.away) best = { analysis, away };
+  }
+  return best?.analysis;
 }

@@ -24,8 +24,7 @@
  *   bus banding); other algorithms produce graph-blob output that
  *   loses the visible "wedge" against PowerWorld.
  * - `elk.direction = DOWN` puts the slack bus near the top — matches
- *   the canonical IEEE 14 / 39 reference layouts so the auto-layout
- *   degrades gracefully when no curated layout exists.
+ *   the drawings these systems are published with.
  * - Spacing: `nodeNode=60` gives buses room to render their IEC 60617
  *   icons + name labels without overlap, while still fitting IEEE 39 in
  *   a single viewport at default zoom. Between two layers there is

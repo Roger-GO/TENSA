@@ -617,7 +617,7 @@ def test_the_input_is_put_back_when_the_run_ends() -> None:
     bank = _bank(system, _droop())
     _drive(bank, system, lambda _now: 59.9, until=0.05)
     assert system.ESD1.Pext0.v[0] != 0.03
-    bank.end_run(system)
+    bank.end_run()
     assert system.ESD1.Pext0.v[0] == 0.03
     # A stray call after the run changes nothing.
     bank.step(0.07, system)
@@ -628,52 +628,8 @@ def test_a_run_that_never_stepped_puts_nothing_back() -> None:
     system = _system()
     system.ESD1.Pext0.v[:] = [0.03, 0.0]
     bank = _bank(system, _droop())
-    bank.end_run(system)
+    bank.end_run()
     assert system.ESD1.Pext0.v[0] == 0.03
-
-
-def test_a_run_from_where_the_last_one_stopped_carries_its_controllers_on() -> None:
-    system = _system()
-    specs = parse_controllers([_ffr(hold=0.5)])
-    bank = ControllerBank(system, specs)
-    bank.begin_run()
-    _drive(bank, system, lambda _now: 59.5, until=0.3)
-    bank.end_run(system)
-    assert system.ESD1.Pext0.v[0] == 0.0
-
-    assert bank.continues(system, parse_controllers([_ffr(hold=0.5)]))
-    bank.rebind(system)
-    bank.begin_run()
-    seen = _drive(bank, system, lambda _now: 59.5, until=1.0, start=0.3)
-    # Still holding what it triggered in the first part, and it lets go on time.
-    assert _at(seen, 0.3) == pytest.approx(20.0)
-    assert _at(seen, 0.5) == 0.0
-    # It does not fire a second time.
-    assert {command for now, command in seen if now >= 0.5 - 1e-9} == {0.0}
-    result = bank.results(traces=True)[0]
-    assert result["first_action_t"] == pytest.approx(0.0)
-    assert result["released_t"] == pytest.approx(0.5)
-    # The samples are this run's alone.
-    assert result["trace"]["t"][0] == pytest.approx(0.3)
-
-
-def test_any_other_run_does_not_carry_them_on() -> None:
-    system = _system()
-    bank = ControllerBank(system, parse_controllers([_ffr()]))
-    # Before it has run at all.
-    assert not bank.continues(system, parse_controllers([_ffr()]))
-    bank.begin_run()
-    _drive(bank, system, lambda _now: 59.5, until=0.3)
-    bank.end_run(system)
-    assert bank.continues(system, parse_controllers([_ffr()]))
-    # Other controllers.
-    assert not bank.continues(system, parse_controllers([_ffr(hold=2.0)]))
-    assert not bank.continues(system, parse_controllers([_ffr(), _droop()]))
-    # Another System (a reload builds a new one).
-    assert not bank.continues(_system(), parse_controllers([_ffr()]))
-    # The same System somewhere else in time (a snapshot restored into it).
-    system.dae.t = 0.0
-    assert not bank.continues(system, parse_controllers([_ffr()]))
 
 
 def test_the_bank_does_not_keep_the_system_alive_between_runs() -> None:
@@ -684,7 +640,7 @@ def test_the_bank_does_not_keep_the_system_alive_between_runs() -> None:
     alive = weakref.ref(system)
     bank = _bank(system, _droop())
     _drive(bank, system, lambda _now: 59.9, until=0.05)
-    bank.end_run(system)
+    bank.end_run()
     del system
     gc.collect()
     assert alive() is None

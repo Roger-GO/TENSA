@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -11,14 +11,18 @@ import { useDeleteElement } from '@/api/queries';
 import { ProblemDetailsError } from '@/api/client';
 import { useSessionStore } from '@/store/session';
 import { useCaseStore } from '@/store/case';
+import { deletedElementKey, disturbancesActingOn, useDisturbanceStore } from '@/store/disturbance';
+import type { DisturbanceLocal } from '@/store/disturbance';
 import {
-  deletedElementKey,
+  actsOn,
+  deviceWords,
   disturbanceSummary,
   disturbanceTime,
-  disturbancesActingOn,
-  useDisturbanceStore,
-} from '@/store/disturbance';
-import type { DeviceRef, DisturbanceLocal } from '@/store/disturbance';
+  disturbedCase,
+  secondsText,
+  type DeviceRef,
+  type DisturbedCase,
+} from '@/lib/disturbances';
 import type {
   DeleteBlockedResponse,
   DeletedDisturbance,
@@ -48,7 +52,7 @@ import { UNDO } from '@/lib/undoWording';
  *
  * - ``confirm``: default — "Delete <kind> <idx>?" with Cancel + Delete
  *   (danger). It says that Undo brings the element back, and names the
- *   disturbances of the timeline that act on it, which go with it.
+ *   scheduled disturbances that act on it, which go with it.
  * - ``deleting``: appears at >200ms after the user clicks Delete. Below
  *   200ms we close the dialog directly on success without a spinner
  *   flash — ANDES delete on small cases resolves in 50-150ms.
@@ -89,36 +93,35 @@ const SOURCE_NOTE: Record<DeletedDisturbance['source'], string> = {
 
 const KIND_NOUN: Record<DeletedDisturbance['kind'], string> = {
   fault: 'Fault on',
-  toggle: 'Toggle of',
-  alter: 'Change to',
+  toggle: 'Switching of',
+  alter: 'Change of',
 };
 
-/** "Toggle of Line Line_1 at 1 s, set by the case file". */
-function deletedDisturbanceSummary(d: DeletedDisturbance): string {
-  const target = `${d.model ?? 'device'} ${d.dev_idx == null ? '?' : String(d.dev_idx)}`;
-  const when = d.t == null ? 'which never fires' : `at ${d.t} s`;
+/** "Switching of line Line_1 at 1 s, set by the case file". */
+function deletedDisturbanceSummary(d: DeletedDisturbance, about: DisturbedCase): string {
+  const target = deviceWords({ model: d.model ?? 'device', idx: d.dev_idx ?? '?' }, about);
+  const when = d.t == null ? 'which never acts' : `at ${secondsText(d.t)}`;
   return `${KIND_NOUN[d.kind]} ${target} ${when}, ${SOURCE_NOTE[d.source]}`;
 }
 
 /**
- * The timeline's disturbances to name beside the server's: the ones that act on
- * ``devices``, less those the server already lists as committed (after a commit
- * the same disturbance is in both lists).
+ * The scheduled disturbances to name beside the server's: the ones that act on
+ * ``devices``, less those the server lists itself (after a run the session has
+ * the list as well).
  */
 function timelineOnly(
   timeline: readonly DisturbanceLocal[],
   devices: readonly DeviceRef[],
   listed: readonly DeletedDisturbance[],
+  about: DisturbedCase,
 ): DisturbanceLocal[] {
-  return disturbancesActingOn(timeline, devices).filter(
+  return disturbancesActingOn(timeline, devices, about).filter(
     (local) =>
       !listed.some(
         (d) =>
           d.source === 'committed' &&
-          d.kind === local.spec.kind &&
           d.t === disturbanceTime(local.spec) &&
-          String(d.dev_idx) ===
-            String(local.spec.kind === 'fault' ? local.spec.bus_idx : local.spec.dev_idx),
+          actsOn(local.spec, { model: d.model ?? '', idx: d.dev_idx ?? '' }, about),
       ),
   );
 }
@@ -353,7 +356,7 @@ export function DeleteElementButton({
 /**
  * Say what a delete took, and that Undo brings it back: the element, what
  * depended on it, and the disturbances that acted on any of them (the server's
- * and the timeline's, which the delete hook has just taken off the list).
+ * and the scheduled ones, which the delete hook has just taken off the list).
  */
 function announceDeleted(data: DeleteElementResponse, model: string, idx: string): void {
   const others = Math.max((data.deleted ?? []).length - 1, 0);
@@ -399,6 +402,7 @@ function DeleteDialogBody({
   onCancel,
   onDependentClick,
 }: DialogBodyProps) {
+  const about = useMemo(() => disturbedCase(topology), [topology]);
   if (mode.kind === 'deleting') {
     return (
       <>
@@ -420,6 +424,7 @@ function DeleteDialogBody({
       timeline,
       [{ model, idx }, ...dependents.map((d) => ({ model: d.kind, idx: d.idx }))],
       listed,
+      about,
     );
     const disturbanceCount = listedTotal + local.length;
     return (
@@ -494,12 +499,12 @@ function DeleteDialogBody({
             >
               {listed.map((d, i) => (
                 <li key={`listed-${i}`} className={LIST_ROW}>
-                  {deletedDisturbanceSummary(d)}
+                  {deletedDisturbanceSummary(d, about)}
                 </li>
               ))}
               {local.map((d) => (
                 <li key={d.id} className={LIST_ROW}>
-                  {disturbanceSummary(d.spec)}, in the timeline
+                  {disturbanceSummary(d.spec, about)}, scheduled here
                 </li>
               ))}
             </ul>
@@ -541,7 +546,7 @@ function DeleteDialogBody({
   }
   // Default + error-other share the confirm layout; error-other layers an
   // inline message above the buttons.
-  const local = disturbancesActingOn(timeline, [{ model, idx }]);
+  const local = disturbancesActingOn(timeline, [{ model, idx }], about);
   return (
     <>
       <DialogTitle>Delete {elementTitle(kind, idx, model)}?</DialogTitle>
@@ -550,13 +555,13 @@ function DeleteDialogBody({
       {local.length > 0 ? (
         <div className="mt-3" data-testid="delete-timeline-warning">
           <p className="text-warning text-xs">
-            {count(local.length, 'disturbance')} in the timeline{' '}
-            {local.length === 1 ? 'acts' : 'act'} on it and will be removed with it:
+            {count(local.length, 'scheduled disturbance')} {local.length === 1 ? 'acts' : 'act'} on
+            it and will be removed with it:
           </p>
           <ul className="mt-2 max-h-32 space-y-1 overflow-auto">
             {local.map((d) => (
               <li key={d.id} className={LIST_ROW}>
-                {disturbanceSummary(d.spec)}
+                {disturbanceSummary(d.spec, about)}
               </li>
             ))}
           </ul>

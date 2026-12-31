@@ -8,7 +8,6 @@ No subprocess is spawned here; the integration coverage of the routes lives in
 from __future__ import annotations
 
 import json
-import typing
 from pathlib import Path
 
 import pytest
@@ -16,9 +15,8 @@ from pydantic import ValidationError
 
 from tensa.api.app import make_app
 from tensa.api.error_mapping import WORKER_ERROR_HTTP_MAP
-from tensa.api.schemas import CreateSessionRequest, SaveCaseRequest, TdsRunRequest
-from tensa.core.errors import EngineUnavailableError, EngineUnsupportedError
-from tensa.core.example_catalog import SUPPORTED_CASE_EXTENSIONS
+from tensa.api.schemas import CreateSessionRequest, PflowRunRequest, TdsRunRequest
+from tensa.core.errors import EngineUnavailableError, EngineUnsupportedError, PflowRequestError
 from tensa.core.worker import HANDLERS
 from tensa.engines import (
     ENGINE_NAMES,
@@ -29,13 +27,22 @@ from tensa.engines import (
     is_engine,
     load_runtime,
 )
+from tensa.engines.arguments import arguments_for
+from tensa.engines.export_formats import EXPORT_FORMATS
+from tensa.engines.ops import CASE_OPS, HANDED_OVER, READS, STREAMING_ENGINES
 
 
-def test_andes_ops_match_the_handler_table() -> None:
-    """The literal set cannot drift from the worker's table and special cases."""
-    assert ENGINE_OPS["andes"] == frozenset(
+def test_the_worker_of_the_case_answers_what_is_done_with_a_case_and_what_andes_runs() -> None:
+    """The literal sets cannot drift from the worker's table and special cases."""
+    assert CASE_OPS | ENGINE_OPS["andes"] | HANDED_OVER["andes"] == frozenset(
         set(HANDLERS) | {"run_tds", "run_sweep", "run_sweep_iteration"}
     )
+
+
+def test_what_is_done_with_a_case_is_an_op_of_no_engine() -> None:
+    for engine in ENGINE_NAMES:
+        assert not CASE_OPS & ENGINE_OPS[engine], engine
+        assert not HANDED_OVER[engine] & ENGINE_OPS[engine], engine
 
 
 def test_sienna_ops_match_the_handler_table() -> None:
@@ -43,7 +50,7 @@ def test_sienna_ops_match_the_handler_table() -> None:
     is dispatched directly (it needs the abort event), not through the table."""
     from tensa.engines.sienna.runtime import _HANDLERS
 
-    assert ENGINE_OPS["sienna"] == frozenset(_HANDLERS) | {"run_tds"}
+    assert ENGINE_OPS["sienna"] | HANDED_OVER["sienna"] == frozenset(_HANDLERS) | {"run_tds"}
 
 
 def test_engines_with_op() -> None:
@@ -55,71 +62,17 @@ def test_engines_with_op() -> None:
     assert engines_with_op("eig_state_matrix") == ["andes"]
     assert engines_with_op("run_tds") == ["andes", "sienna", "veragrid"]
     assert engines_with_op("init_tds") == ["andes", "sienna"]
-    assert engines_with_op("add_disturbance") == ["andes", "sienna"]
+    # What is done with the case is asked of no engine.
+    assert engines_with_op("add_disturbance") == []
     assert engines_with_op("no-such-op") == []
     # ENGINE_NAMES order, in case a later engine shares an op.
     assert list(ENGINE_NAMES) == ["andes", "sienna", "pandapower", "veragrid"]
-
-
-def test_sienna_ops_are_the_literal_set() -> None:
-    """The Sienna set is held to the literal ops the engine has."""
-    assert ENGINE_OPS["sienna"] == frozenset(
-        {
-            "load_case",
-            "load_document",
-            "reload_case",
-            "topology",
-            "operating_point",
-            "fidelity",
-            "run_pflow",
-            "list_keys",
-            "network_matrix",
-            "run_eig",
-            "eig_participation",
-            "add_disturbance",
-            "list_disturbances",
-            "clear_disturbances",
-            "init_tds",
-            "case_document",
-            "export_case",
-            "export_exchange",
-            "add_element",
-            "edit_element",
-            "delete_element",
-            "undo_last_edit",
-            "redo_edit",
-            "run_dispatch",
-            "run_uc",
-            "run_sim",
-            "run_routine",
-            "run_tds",
-            "create_blank",
-            "delete_snapshot",
-            "export_bundle",
-            "fill_values",
-            "import_bundle",
-            "list_snapshots",
-            "restore_snapshot",
-            "save_case",
-            "save_snapshot",
-        }
-    )
 
 
 def test_fidelity_is_an_op_of_both_engines() -> None:
     assert "fidelity" in ENGINE_OPS["andes"]
     assert "fidelity" in ENGINE_OPS["sienna"]
     assert engines_with_op("fidelity") == ["andes", "sienna"]
-
-
-def test_case_document_is_an_op_of_both_engines() -> None:
-    assert "case_document" in ENGINE_OPS["andes"]
-    assert "case_document" in ENGINE_OPS["sienna"]
-    assert engines_with_op("case_document") == ["andes", "sienna"]
-
-
-def test_export_exchange_is_an_op_of_both_engines() -> None:
-    assert engines_with_op("export_exchange") == ["andes", "sienna"]
 
 
 def test_engines_with_op_lists_engines_in_engine_names_order(
@@ -176,31 +129,13 @@ def test_load_runtime_sienna_is_unavailable(
     assert excinfo.value.reason == engine_unavailable_reason("sienna")
 
 
-# The extension of the files each read format of the capabilities stands for.
-_EXTENSION_OF_FORMAT = {
-    "xlsx": ".xlsx",
-    "json": ".json",
-    "psse-raw": ".raw",
-    "psse-dyr": ".dyr",
-    "matpower": ".m",
-}
-# Read by TENSA itself, whichever engine a session runs, and from ``xlsx`` too.
-_OF_TENSA = {"tensa"}
-# The capability name of each ``format`` a save request takes.
-_FORMAT_OF_SAVE = {"tensa": "tensa", "xlsx": "xlsx", "json": "json", "raw": "psse-raw", "m": "matpower"}
-
-
-def test_andes_reads_every_kind_of_case_file_the_workspace_takes() -> None:
-    read = engine_capabilities("andes")["formats"]["read"]
-    assert len(read) == len(set(read))
-    assert {_EXTENSION_OF_FORMAT[name] for name in set(read) - _OF_TENSA} == SUPPORTED_CASE_EXTENSIONS
-
-
-def test_andes_writes_the_formats_a_save_takes() -> None:
-    write = engine_capabilities("andes")["formats"]["write"]
-    save_formats = typing.get_args(SaveCaseRequest.model_fields["format"].annotation)
-    assert len(write) == len(set(write))
-    assert set(write) == {_FORMAT_OF_SAVE[name] for name in save_formats}
+def test_no_engine_reads_a_file_and_each_writes_only_its_own() -> None:
+    written = {name: engine_capabilities(name)["formats"] for name in ENGINE_NAMES}
+    for name in ENGINE_NAMES:
+        assert written[name]["read"] == [], name
+        if engine_unavailable_reason(name) is None:
+            own = [item.format for item in EXPORT_FORMATS if item.written_by == name]
+            assert written[name]["write"] == own, name
 
 
 def test_andes_routines_are_the_runs_it_has_a_route_for(tmp_path: Path) -> None:
@@ -224,7 +159,6 @@ def test_engine_capabilities_andes() -> None:
     caps = engine_capabilities("andes")
     assert set(caps) == {
         "name",
-        "home",
         "available",
         "unavailable_reason",
         "versions",
@@ -233,7 +167,6 @@ def test_engine_capabilities_andes() -> None:
         "routine_options",
         "ops",
         "models",
-        "editing",
     }
     # The power flow methods of core/pflow_options.py, by name, the load models of
     # core/wrapper/load_model.py and the fields of a run request, as the tests of the page
@@ -246,7 +179,46 @@ def test_engine_capabilities_andes() -> None:
     assert isinstance(caps["versions"]["andes"], str)
     assert caps["versions"]["andes"]
     assert caps["ops"] == sorted(ENGINE_OPS["andes"])
-    assert caps["editing"] is True
+
+
+@pytest.mark.parametrize("engine", ["pandapower", "veragrid"])
+def test_engine_capabilities_say_what_a_run_takes(engine: str) -> None:
+    """The page offers what is listed, so each of it is a field of the request and is taken."""
+    reason = engine_unavailable_reason(engine)
+    if reason is not None:
+        pytest.skip(reason)
+    options = engine_capabilities(engine)["routine_options"]
+    fields = options["pflow"]["fields"]
+    assert "distributed_slack" in fields and set(fields) <= set(PflowRunRequest.model_fields)
+    given = dict.fromkeys(fields, True) | {"method": options["pflow"]["methods"][-1]}
+    assert arguments_for(engine, "run_pflow", given) == given
+    if "tds" in options:
+        assert options["tds"]["streaming"] is (engine in STREAMING_ENGINES)
+
+
+@pytest.mark.parametrize("engine", ["andes", "sienna"])
+def test_a_shared_slack_is_refused_where_there_is_none(engine: str) -> None:
+    with pytest.raises(PflowRequestError, match="distributed_slack"):
+        arguments_for(engine, "run_pflow", {"distributed_slack": True})
+    assert arguments_for(engine, "run_pflow", {"distributed_slack": False})
+
+
+@pytest.mark.parametrize("engine", ENGINE_NAMES)
+def test_an_engine_lists_whether_its_start_takes_settings(engine: str) -> None:
+    """``pflow`` is a field of a routine where a request may give it, and only there."""
+    if engine_unavailable_reason(engine) is not None:
+        pytest.skip("not here")
+    options = engine_capabilities(engine)["routine_options"]
+    ops = {"eig": "run_eig", "tds": "run_tds", "cpf": "run_cpf", "se": "generate_measurements_from_pflow"}
+    given = {"pflow": {"enforce_q_limits": True}}
+    for routine, op in ops.items():
+        if op not in ENGINE_OPS[engine]:
+            continue
+        if "pflow" in options[routine].get("fields", []):
+            assert arguments_for(engine, op, given)["pflow"] == given["pflow"]
+        else:
+            with pytest.raises(PflowRequestError):
+                arguments_for(engine, op, given)
 
 
 def test_engine_capabilities_sienna_unavailable(
@@ -260,7 +232,6 @@ def test_engine_capabilities_sienna_unavailable(
     caps = engine_capabilities("sienna")
     assert set(caps) == {
         "name",
-        "home",
         "available",
         "unavailable_reason",
         "versions",
@@ -268,7 +239,6 @@ def test_engine_capabilities_sienna_unavailable(
         "routines",
         "ops",
         "models",
-        "editing",
     }
     assert caps["available"] is False
     assert caps["unavailable_reason"] == engine_unavailable_reason("sienna")
@@ -277,7 +247,6 @@ def test_engine_capabilities_sienna_unavailable(
     assert caps["routines"] == []
     assert caps["ops"] == []
     assert caps["models"] == {}
-    assert caps["editing"] is False
 
 
 def test_engine_capabilities_sienna_available(
@@ -292,10 +261,7 @@ def test_engine_capabilities_sienna_available(
     assert caps["available"] is True
     assert caps["unavailable_reason"] is None
     assert caps["versions"] == {}
-    assert caps["formats"] == {
-        "read": ["tensa", "xlsx", "json", "psse-raw", "psse-dyr", "matpower"],
-        "write": ["tensa", "xlsx", "json", "psse-raw", "matpower"],
-    }
+    assert caps["formats"] == {"read": [], "write": ["sienna"]}
     assert caps["routines"] == ["matrices", "pflow", "eig", "tds", "dispatch", "uc", "sim"]
     assert caps["routine_options"] == {
         "pflow": {
@@ -308,7 +274,8 @@ def test_engine_capabilities_sienna_available(
                 "gradient_descent",
                 "dc",
                 "ptdf-dc",
-            ]
+            ],
+            "fields": ["enforce_q_limits"],
         },
         "dispatch": {"network_models": ["copper_plate", "dc", "ptdf", "ac"]},
         "uc": {
@@ -316,6 +283,10 @@ def test_engine_capabilities_sienna_available(
             "resolutions_min": [15, 30, 60],
             "horizon_h": {"min": 1, "max": 168},
             "overrides": ["startup_cost", "min_up_h", "min_down_h", "must_run"],
+        },
+        "eig": {
+            "options": {"load_model": ["impedance", "power", "as-case"]},
+            "fields": ["pflow"],
         },
         "sim": {
             "network_models": ["copper_plate", "dc", "ptdf"],
@@ -335,6 +306,7 @@ def test_engine_capabilities_sienna_available(
                 "set",
             ],
             "options": {"load_model": ["impedance", "power", "as-case"]},
+            "fields": ["pflow"],
             # The ext.sienna block of a run: dynamic branches and the PSID
             # inverter parameter sets a generator can be given.
             "ext": {
@@ -350,7 +322,6 @@ def test_engine_capabilities_sienna_available(
     # GENROU agreed in its audit (model_audits.json).
     assert caps["models"]["GENROU"] == "exact"
     assert len(caps["models"]) == 14
-    assert caps["editing"] is True
 
 
 def test_every_sienna_op_has_a_dispatch_path(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -363,9 +334,10 @@ def test_every_sienna_op_has_a_dispatch_path(monkeypatch: pytest.MonkeyPatch) ->
         monkeypatch.setitem(module._HANDLERS, op, lambda *_, op=op: reached.append(op))  # noqa: SLF001
     monkeypatch.setattr(module, "_handle_run_tds", lambda *_: reached.append("run_tds"))
     runtime = module.sienna_runtime()
-    for op in ENGINE_OPS["sienna"]:
+    ops = ENGINE_OPS["sienna"] | HANDED_OVER["sienna"]
+    for op in ops:
         runtime.dispatch(object(), op, {}, None, None, 1)
-    assert sorted(reached) == sorted(ENGINE_OPS["sienna"])
+    assert sorted(reached) == sorted(ops)
     with pytest.raises(KeyError):
         runtime.dispatch(object(), "run_cpf", {}, None, None, None)
 
@@ -400,16 +372,13 @@ def test_engine_errors_map_to_409() -> None:
 
 
 def test_create_session_request_body_shapes() -> None:
-    assert CreateSessionRequest.model_validate({}).engine == "andes"
-    assert CreateSessionRequest.model_validate({"engine": "andes"}).engine == "andes"
-    assert CreateSessionRequest.model_validate({"engine": "sienna"}).engine == "sienna"
-    with pytest.raises(ValidationError):
-        CreateSessionRequest.model_validate({"engine": "x"})
+    CreateSessionRequest.model_validate({})
+    # A client of the time a session was made for an engine still names one, whichever it is.
+    for name in ("andes", "sienna", "x"):
+        CreateSessionRequest.model_validate({"engine": name})
     with pytest.raises(ValidationError):
         CreateSessionRequest.model_validate({"session_id": "x"})
 
 
-def test_every_read_is_an_op_of_some_engine() -> None:
-    from tensa.engines.ops import READS
-
-    assert set().union(*ENGINE_OPS.values()) >= READS
+def test_every_read_is_of_the_case_or_of_some_engine() -> None:
+    assert CASE_OPS.union(*ENGINE_OPS.values()) >= READS

@@ -543,50 +543,26 @@ def _bundle_with_engine(
 
 
 @pytest.mark.integration
-async def test_export_bundle_manifest_stamps_engine(
-    client: httpx.AsyncClient,
-) -> None:
-    """A bundle exported by an ANDES session stamps the manifest ``andes``."""
+async def test_a_bundle_names_no_engine(client: httpx.AsyncClient) -> None:
     sid = await _create_session_and_load(client, addfile=None)
     bundle_bytes = await _export_bundle(client, sid)
     with zipfile.ZipFile(io.BytesIO(bundle_bytes)) as zf:
-        manifest = json.loads(zf.read("manifest.json"))
-    assert manifest["engine"] == "andes"
+        assert "engine" not in json.loads(zf.read("manifest.json"))
 
 
 @pytest.mark.integration
-async def test_import_foreign_bundle_returns_409_with_pointer(
-    client: httpx.AsyncClient,
-    workspace: Path,
+@pytest.mark.parametrize("engine", [None, "andes", "sienna"])
+async def test_a_bundle_is_imported_whichever_engine_it_names(
+    client: httpx.AsyncClient, workspace: Path, engine: str | None
 ) -> None:
-    """A bundle stamped with another engine is refused with a 409 problem
-    document (not a resolvable plan) whose detail names both engines and
-    points at the case document route."""
-    sid = await _create_session(client)
-    bundle_bytes = _bundle_with_engine(workspace, "sienna")
-    resp = await _post_bundle(client, sid, bundle_bytes)
-    assert resp.status_code == 409, resp.text
-    body = resp.json()
-    assert body.get("category") == "engine-mismatch"
-    detail = body.get("detail") or ""
-    assert "written by the sienna engine" in detail
-    assert "this session runs andes" in detail
-
-
-@pytest.mark.integration
-async def test_import_pre_unit_bundle_without_engine_stamp(
-    client: httpx.AsyncClient,
-    workspace: Path,
-) -> None:
-    """A bundle written before the engine stamp existed has no ``engine``
-    key; it reads as ``andes`` and imports as before."""
-    bundle_bytes = _bundle_with_engine(workspace, None)
+    """One an older TENSA wrote on a session of either engine, or before it had a second one."""
+    bundle_bytes = _bundle_with_engine(workspace, engine)
     (workspace / "ieee14.raw").unlink()
     sid = await _create_session(client)
     resp = await _post_bundle(client, sid, bundle_bytes)
     assert resp.status_code == 200, resp.text
     assert resp.json()["status"] == "committed"
-    assert resp.json()["plan"]["engine"] == "andes"
+    assert "engine" not in resp.json()["plan"]
 
 
 # ---- ANDES version mismatch ------------------------------------------------

@@ -1,9 +1,8 @@
 """Integration tests for the Sienna warm-up, against a real Julia.
 
 Runs only in the ``sienna`` CI job, where Julia and the Sienna project are set
-up. A session created and left idle is warmed by its worker: the first reply
-carries the progress message, and a power flow right after session creation
-(which waits for the warm-up, the worker being single-threaded) succeeds.
+up. An engine started ahead of a run and left idle warms up by itself: the first run
+carries the progress message, and is as fast as any later one.
 """
 
 from __future__ import annotations
@@ -65,22 +64,28 @@ async def _messages(client: httpx.AsyncClient, session: str) -> list[str]:
     return [m["text"] for m in resp.json()["messages"]]
 
 
-async def test_first_reply_after_warmup_carries_the_message(
+async def test_an_engine_started_ahead_is_warm_when_the_run_comes(
     client: httpx.AsyncClient,
 ) -> None:
-    created = await client.post("/api/sessions", json={"engine": "sienna"})
+    created = await client.post("/api/sessions")
     assert created.status_code == 201, created.text
     session = created.json()["session_id"]
-
-    # A worker warms up only while no command waits for it, so the first op is
-    # sent once the worker has had time to start and begin warming (it starts in
-    # a few seconds); the op then waits for the warm-up to end.
-    await asyncio.sleep(15)
-    started = time.monotonic()
     loaded = await client.post(
         f"/api/sessions/{session}/case", json={"primary_path": "kundur.raw"}
     )
     assert loaded.status_code == 200, loaded.text
+    ahead = await client.post(
+        f"/api/sessions/{session}/analyses/engines", json={"engines": ["sienna"]}
+    )
+    assert ahead.json()["started"] == ["sienna"], ahead.text
+
+    # A worker warms up only while no command waits for it, so the first run is
+    # sent once the worker has had time to start and begin warming (it starts in
+    # a few seconds); the run then waits for the warm-up to end.
+    await asyncio.sleep(15)
+    started = time.monotonic()
+    first = await client.post(f"/api/sessions/{session}/pflow", json={"engine": "sienna"})
+    assert first.status_code == 200, first.text
 
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
@@ -93,7 +98,7 @@ async def test_first_reply_after_warmup_carries_the_message(
 
     # A power flow after a warm session is fast (phase-4: later runs under 1 s).
     before = time.monotonic()
-    pflow = await client.post(f"/api/sessions/{session}/pflow", json={})
+    pflow = await client.post(f"/api/sessions/{session}/pflow", json={"engine": "sienna"})
     assert pflow.status_code == 200, pflow.text
     assert pflow.json()["converged"] is True
     assert time.monotonic() - before < 20

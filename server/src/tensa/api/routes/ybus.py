@@ -2,27 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Any
+from fastapi import APIRouter, Request
 
-from fastapi import APIRouter, HTTPException, Request, status
-
+from tensa.api.calculation import calculate
 from tensa.api.error_mapping import map_worker_error
 from tensa.api.schemas import ProblemDetails, YbusResponse
-from tensa.core.session import SessionExpiredError, SessionManager, WorkerError
+from tensa.api.schemas.engine_choice import EngineQuery
+from tensa.core.session import WorkerError
 from tensa.core.wrapper.ybus import MAX_YBUS_ENTRIES
 
 router = APIRouter()
-
-
-def _manager(request: Request) -> SessionManager:
-    mgr = getattr(request.app.state, "session_manager", None)
-    if mgr is None:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="session manager is not configured",
-        )
-    assert isinstance(mgr, SessionManager)
-    return mgr
 
 
 # parity-reviewed: 2026-11-21. The Admittance matrix (Ybus) dialog, opened by the
@@ -37,7 +26,10 @@ def _manager(request: Request) -> SessionManager:
         404: {"model": ProblemDetails, "description": "Session not found or already closed."},
         409: {
             "model": ProblemDetails,
-            "description": "No case has been loaded into this session yet.",
+            "description": (
+                "No case has been loaded into this session yet, or the engine has no such matrix "
+                "or is not installed."
+            ),
         },
         422: {
             "model": ProblemDetails,
@@ -52,24 +44,20 @@ def _manager(request: Request) -> SessionManager:
 async def get_bus_admittance_matrix(
     session_id: str,
     request: Request,
+    engine: EngineQuery = None,
 ) -> YbusResponse:
     """The bus admittance matrix ANDES builds from the case's lines,
     transformers and shunts, in per unit on the system base, as the nonzero
     entries with ``bus_idx`` and ``bus_key`` naming the bus of each row and
-    column. It reflects the status of each device at the time of the call.
+    column. It is of the case as it stands: a branch that is out of service has no part in it,
+    and one that a disturbance opened during a run has.
 
     ANDES builds the matrix only on a System that is set up, so the wrapper
     sets it up first when it is not, as the connectivity check does. No power
     flow is needed. A ``SetupFailedError`` answers 422.
     """
-    mgr = _manager(request)
     try:
-        payload: Any = await mgr.invoke(session_id, "bus_admittance_matrix", {})
-    except SessionExpiredError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
+        ran = await calculate(request, session_id, "bus_admittance_matrix", engine=engine)
     except WorkerError as exc:
         raise map_worker_error(exc) from exc
-    return YbusResponse.model_validate(payload)
+    return YbusResponse.model_validate({**ran.payload, "engine": ran.engine})

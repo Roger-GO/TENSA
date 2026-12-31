@@ -3,7 +3,7 @@
  *
  * The panel composes the AnalyzeSubModePicker plus the per-routine
  * sub-mode body. We test the routing layer (sub-mode swap → which
- * subtree mounts) plus the EIG sub-mode's "Run EIG" button gating;
+ * subtree mounts) plus the EIG sub-mode's "Run eigenvalues" button gating;
  * deeper EIG result-view
  * behaviour is covered by EIGScatter.test / EIGParticipationTable.test.
  */
@@ -81,6 +81,7 @@ function resetStores() {
 }
 
 const FAKE_PFLOW_RESULT: PflowResult = {
+  engine: 'andes',
   // The narrow shape we need — the EIG sub-mode only checks
   // ``lastRun !== null`` to gate the auto-clear behaviour.
   run_id: 'pf-1',
@@ -95,6 +96,7 @@ const FAKE_PFLOW_RESULT: PflowResult = {
 };
 
 const RESULT_WITH_TDS_INIT: EigResult = {
+  engine: 'andes',
   eigenvalues: [{ real: -0.1, imag: 1.0 }],
   damping_ratios: [0.1],
   frequencies_hz: [0.159],
@@ -195,7 +197,7 @@ describe('<AnalyzePanel />', () => {
     }
   });
 
-  it('does NOT auto-run EIG on tab open (gated until user clicks Run EIG)', () => {
+  it('does NOT auto-run EIG on tab open (gated until user clicks Run eigenvalues)', () => {
     useAnalyzeStore.getState().setSubMode('eig');
     render(withQueryClient(<AnalyzePanel />));
     // No result, no participation table populated.
@@ -233,7 +235,7 @@ describe('<AnalyzePanel />', () => {
     expect(screen.getByTestId('cpf-config-lower-branch')).not.toBeChecked();
   });
 
-  it('Run SE is disabled with "Generate measurements first." when PF is converged but no measurements', async () => {
+  it('Run state estimation is disabled with "Generate measurements first." when PF is converged but no measurements', async () => {
     useAnalyzeStore.getState().setSubMode('se');
     usePflowStore.getState().setLastRun(FAKE_PFLOW_RESULT);
     // measurement count stays null.
@@ -245,7 +247,7 @@ describe('<AnalyzePanel />', () => {
     expect(matches.length).toBeGreaterThan(0);
   });
 
-  it('Run EIG / CPF / SE all show the sweep-in-progress tooltip when an active sweep is running', async () => {
+  it('Run eigenvalues / CPF / SE all show the sweep-in-progress tooltip when an active sweep is running', async () => {
     useAnalyzeStore.getState().setSubMode('eig');
     usePflowStore.getState().setLastRun(FAKE_PFLOW_RESULT);
     useAnalyzeStore.setState({ seMeasurementsCount: 5 });
@@ -415,7 +417,7 @@ describe('<AnalyzePanel />', () => {
       expect(screen.getByTestId('cpf-error')).toBeInTheDocument();
     });
 
-    it('Run CPF sends the form and the Q-limit switch it shares with the power flow', async () => {
+    it('Run continuation power flow sends the form and the Q-limit switch it shares with the power flow', async () => {
       const json = (body: unknown) =>
         new Response(JSON.stringify(body), {
           status: 200,
@@ -471,6 +473,7 @@ describe('<AnalyzePanel />', () => {
         direction: 'load-only',
         enforce_q_limits: true,
         stop_at: 'full',
+        pflow: { enforce_q_limits: true },
       });
       // What the generators did is under the curve.
       expect(screen.getByTestId('cpf-generators-summary')).toHaveTextContent(
@@ -830,6 +833,7 @@ describe('<AnalyzePanel />', () => {
     let fetchSpy: MockInstance<typeof fetch>;
 
     const SE_RESULT: SeResult = {
+      engine: 'andes',
       converged: true,
       iterations: 3,
       mismatch: 12.34,
@@ -840,11 +844,11 @@ describe('<AnalyzePanel />', () => {
 
     beforeEach(() => {
       fetchSpy = vi.spyOn(globalThis as unknown as { fetch: typeof fetch }, 'fetch');
-      // Converged PF + measurements so Run SE is enabled.
+      // Converged PF + measurements so Run state estimation is enabled.
       usePflowStore.getState().setLastRun(FAKE_PFLOW_RESULT);
       useAnalyzeStore.getState().setSubMode('se');
       useAnalyzeStore.setState({ seMeasurementsCount: 12 });
-      // Each POST settles with a result at once: Run SE is disabled while a
+      // Each POST settles with a result at once: Run state estimation is disabled while a
       // run is under way, and a test that runs twice needs the button back.
       fetchSpy.mockImplementation(() =>
         Promise.resolve(
@@ -1309,8 +1313,8 @@ describe('<AnalyzePanel /> run-readiness notes', () => {
     const note = screen.getByTestId('analyze-se-run-hint');
     expect(note).toHaveTextContent('Generate measurements first.');
     expect(note).toHaveTextContent(/no measurement file is required/i);
-    expect(note).toHaveTextContent(/then click Run SE/i);
-    // Generate is the enabled next step; Run SE waits for it.
+    expect(note).toHaveTextContent(/then click Run state estimation/i);
+    // Generate is the enabled next step; Run state estimation waits for it.
     expect(screen.getByTestId('analyze-se-generate-measurements')).toBeEnabled();
     expect(screen.getByTestId('analyze-se-run')).toBeDisabled();
   });

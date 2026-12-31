@@ -584,7 +584,7 @@ def _named_losses(
         )
     holds = {
         "frequency", "bus_names", "transformer_names", "areas", "zones", "emergency_ratings", "earth",
-        "voltage_dependence", "remote_buses", "machine_base", "source_impedance", "source_reactance",
+        "voltage_dependence", "remote_buses", "machine_base", "source_impedance", "source_reactance", "unit_angle",
         "buses.owner", "lines.owner", "transformers.owner", "loads.owner", "generators.wmod",
         "devices.Area", "devices.ShuntSw", "devices.ShuntTD",
     }

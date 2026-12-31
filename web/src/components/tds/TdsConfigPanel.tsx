@@ -23,6 +23,8 @@ import { DaeVariablePicker } from './DaeVariablePicker';
 import { Button } from '@/components/ui/button';
 import { useRunsStore, MAX_RETENTION_LIMIT } from '@/store/runs';
 import { useSessionStore } from '@/store/session';
+import { LeaveOutUnsupported } from '@/components/analyses/LeaveOutUnsupported';
+import { useRunEngine } from '@/lib/chosenEngines';
 import { engineLoadModels, engineTakesTdsField, type TdsField } from '@/lib/engines';
 import type { TdsLoadModel } from '@/lib/engines';
 
@@ -44,7 +46,7 @@ import type { TdsLoadModel } from '@/lib/engines';
  *   frequency (``gen_state`` ω) are always plottable without re-running;
  *   the remaining groups stay opt-in to keep default memory + plot
  *   clutter low. The set is fixed at run-start — pick groups BEFORE
- *   clicking Run TDS.
+ *   clicking Run time domain.
  * - ``daeVars`` (ANDES variables to record by name): picked in
  *   ``DaeVariablePicker``, any state or algebraic variable of the loaded models,
  *   fixed at run-start like the groups. Empty by default.
@@ -114,7 +116,7 @@ const INTEGRATOR_OPTIONS: ReadonlyArray<{
     value: 'trapezoidal',
     step: 'fixed',
     label: 'Trapezoidal (fixed-step)',
-    hint: 'ANDES default. Uses h above; ignores rtol / atol.',
+    hint: 'Uses h above; ignores rtol / atol.',
   },
   {
     value: 'backeuler',
@@ -163,13 +165,13 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
   const resetTdsConfigOverrides = useUiStore((s) => s.resetTdsConfigOverrides);
   const retentionLimit = useRunsStore((s) => s.retentionLimit);
   const setRetentionLimit = useRunsStore((s) => s.setRetentionLimit);
-  // The load model an engine that takes one (Sienna) is asked for.
+  // The load model an engine that takes one is asked for.
   const tdsLoadModel = useUiStore((s) => s.tdsLoadModel);
   const setTdsLoadModel = useUiStore((s) => s.setTdsLoadModel);
-  const engine = useSessionStore((s) => s.engine);
+  const engine = useRunEngine('tds');
   const engines = useSessionStore((s) => s.engines);
 
-  // Only what the session's engine takes is offered: it refuses a request with
+  // Only what the engine of the run takes is offered: it refuses a request with
   // a field it does not know.
   const loadModels = engineLoadModels(engines, engine);
   const takesLoadModel = loadModels !== null && loadModels.length > 0;
@@ -340,9 +342,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
         </Button>
       </header>
 
-      <p className="text-muted-foreground text-xs leading-snug">
-        Settings sent with the run when you click <strong>Run TDS</strong>.
-      </p>
+      <p className="text-muted-foreground text-xs leading-snug">Settings of the next run.</p>
 
       <NumberField
         id="tds-config-tf"
@@ -353,6 +353,8 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
         hint="The simulated time the run stops at, in seconds. A disturbance set for a later time is never reached."
       />
 
+      <LeaveOutUnsupported routine="tds" />
+
       {!isVariableStep || !takes('integrator') ? (
         <NumberField
           id="tds-config-h"
@@ -362,7 +364,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
           error={errors.h}
           hint={
             takes('integrator')
-              ? 'Leave blank for the ANDES default (1/30 s). The variable-step integrators ignore h; use max_step.'
+              ? 'Leave blank for 1/30 s. The variable-step integrators ignore h; use max_step.'
               : "Largest step (s); leave blank for the engine's default."
           }
           placeholder="1/30 (default)"
@@ -547,8 +549,8 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
             data-testid="tds-config-vars-fixed-hint"
             className="text-muted-foreground text-[10px] leading-snug"
           >
-            Pick the groups you want plotted before you click Run TDS: a run that has started keeps
-            the groups it was given. Voltage and frequency are on by default.
+            Pick the groups you want plotted before you run: a run that has started keeps the groups
+            it was given. Voltage and frequency are on by default.
           </p>
           {TDS_VAR_GROUPS.map((group) => {
             const id = `tds-config-var-${group}`;

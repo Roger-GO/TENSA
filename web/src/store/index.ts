@@ -34,7 +34,8 @@
  * enabling the new case's Run buttons). Tests that exercise cascade
  * behavior should `import './'` to ensure the wiring is live.
  */
-import { useCaseStore } from './case';
+import { HAS_OWN_PLACE } from '@/lib/sharedAnswers';
+import { isSameSystem, useCaseStore } from './case';
 import { useSessionStore } from './session';
 import { usePflowStore } from './pflow';
 import { usePflowHistoryStore } from './pflowHistory';
@@ -115,7 +116,7 @@ export function wireStoreCascade(): void {
       useMessagesStore.getState().reset();
       useAnalysesStore.getState().clear();
       // What a run left was in the session that is gone.
-      useDisturbanceStore.getState().setLeftovers(false);
+      useDisturbanceStore.getState().setHeld(false);
       if (!state.recoveryInProgress) {
         useCaseStore.getState().clearCase();
         usePflowStore.getState().clearPflow();
@@ -145,7 +146,11 @@ export function wireStoreCascade(): void {
   let prevSelection = useCaseStore.getState().selection;
   useCaseStore.subscribe((state) => {
     const next = state.selection;
-    if (prevSelection !== next) {
+    if (prevSelection !== next && isSameSystem(state, prevSelection)) {
+      // The first save of a system built here: it has a file now, and everything that was
+      // worked out for it stands.
+      useReloadedCaseStore.getState().follow(next);
+    } else if (prevSelection !== next) {
       useAnalysesStore.getState().clear();
       usePflowStore.getState().clearPflow();
       usePflowOptionsStore.getState().resetForNewCase();
@@ -177,7 +182,9 @@ export function wireStoreCascade(): void {
   // change and a session clear drop the system the results are of.
   usePflowStore.subscribe((state, prev) => {
     if (prev.lastRun !== null && state.lastRun === null) clearAnalysisResults();
-    if (state.lastRun !== prev.lastRun && state.lastRun !== null) markFresh('pflow');
+    // A result that is shown again is as old as it was.
+    const again = state.lastRun !== null && prev.byEngine[state.lastRun.engine] === state.lastRun;
+    if (state.lastRun !== prev.lastRun && state.lastRun !== null && !again) markFresh('pflow');
   });
 
   // A new result is of the case as it stands.
@@ -185,23 +192,37 @@ export function wireStoreCascade(): void {
     if (state.activeRunId !== prev.activeRunId && state.activeRunId !== null) markFresh('tds');
   });
   useAnalyzeStore.subscribe((state, prev) => {
-    if (state.eigResult !== prev.eigResult && state.eigResult !== null) markFresh('eig');
+    const { eigResult } = state;
+    if (
+      eigResult !== prev.eigResult &&
+      eigResult !== null &&
+      prev.eigByEngine[eigResult.engine] !== eigResult
+    ) {
+      markFresh('eig');
+    }
     if (state.cpfResult !== prev.cpfResult && state.cpfResult !== null) markFresh('cpf');
     if (state.seResult !== prev.seResult && state.seResult !== null) markFresh('se');
   });
 
-  // A multi-engine analysis opens on its first answer. The analysis setup and the
-  // Run button both record their runs here. The answers that come after it, and
-  // marking runs stale after an edit, also replace this object, but they are of the
-  // same run and open nothing.
+  // An analysis with no place of its own opens the Analyses tab on its first answer.
+  // The answers that come after it, and marking runs stale after an edit, also
+  // replace this object, but they are of the same run and open nothing.
   let previousAnalysisRuns = useAnalysesStore.getState().runs;
   useAnalysesStore.subscribe((state) => {
     const answered = Object.entries(state.runs).some(
       ([routine, run]) =>
         run !== undefined &&
+        !HAS_OWN_PLACE.has(routine) &&
         previousAnalysisRuns[routine as keyof typeof state.runs]?.id !== run.id,
     );
     if (answered) useLayoutStore.getState().showResultsTab('engines');
+    if (state.runs !== previousAnalysisRuns) {
+      // The same answers go where those of a run on one engine do.
+      void import('@/lib/shareAnswers').then(
+        ({ shareAnswers }) => shareAnswers(),
+        (err: unknown) => console.warn('Could not show the answers with the other results', err),
+      );
+    }
     previousAnalysisRuns = state.runs;
   });
 }
@@ -240,11 +261,12 @@ export function __resetCascadeForTests(): void {
     diagramLayout: null,
     selectedElement: null,
   });
-  usePflowStore.setState({ lastRun: null, lastSolved: null, isRunning: false, error: null });
+  usePflowStore.getState().clearPflow();
   usePflowHistoryStore.getState().clear();
   usePflowOptionsStore.getState().resetForNewCase();
   useAnalyzeStore.setState({
     eigResult: null,
+    eigByEngine: {},
     eigSweepResult: null,
     selectedModeId: null,
     cpfResult: null,
@@ -265,7 +287,7 @@ export function __resetCascadeForTests(): void {
     removedWith: {},
     dirty: false,
     committed: false,
-    leftovers: false,
+    held: false,
     adopted: false,
   });
   useUiStore.getState().setTdsConfig({ daeVars: [], controllers: [] });

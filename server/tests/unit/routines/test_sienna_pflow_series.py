@@ -8,7 +8,6 @@ from typing import Any
 
 import pytest
 
-from tensa.core.disturbance import FaultSpec
 from tensa.core.errors import ElementValidationError, EngineUnavailableError
 from tensa.engines.case_doc import validate_case_document
 from tensa.engines.routines import run_routine
@@ -148,13 +147,14 @@ def test_ieee14_real_engine(tmp_path_factory: pytest.TempPathFactory) -> None:
     exchange = make_exchange(folder, "ieee14/ieee14.raw", "ieee14/ieee14.dyr")
     state = SiennaState(workspace=str(folder), session_id="pflow-series", owner_pid=None)
     try:
-        state.load_document(validate_case_document(exchange["document"]), "drop")
+        state.load_document(validate_case_document(exchange["document"]))
     except EngineUnavailableError as exc:
         pytest.skip(str(exc))
     state.run_pflow()
-    before = state.operating_point()
-    state.add_disturbance(FaultSpec(bus_idx=2, tf=1.0, tc=1.1))
-    scheduled = [spec.model_dump() for spec in state.list_disturbances()]
+    before = state._pflow_json
+    fault = {"kind": "bus_fault", "bus": "bus:2", "t_on": 1.0, "t_clear": 1.1, "r_pu": 0.0, "x_pu": 0.05}
+    state.go_through([fault])
+    waiting = state._acting
     answer = run_routine(
         "sienna",
         state,
@@ -163,11 +163,10 @@ def test_ieee14_real_engine(tmp_path_factory: pytest.TempPathFactory) -> None:
             "options": {"load_profile": [1.0, 1.05], "step_min": 30.0},
         },
     )
-    # The study worked on a copy: the session's own power flow and its scheduled
-    # fault are the ones it had.
-    assert state.operating_point().bus_voltages == before.bus_voltages
-    assert state.operating_point().converged
-    assert [spec.model_dump() for spec in state.list_disturbances()] == scheduled
+    # The study worked on a copy: the power flow and the fault the engine had are there still.
+    assert before is not None and before["converged"]
+    assert state._pflow_json is before
+    assert state._acting is waiting and len(waiting) == 1
     assert answer["converged"]
     assert answer["summary"]["steps"] == 2
     assert answer["summary"]["not_solved"] == 0
@@ -191,7 +190,7 @@ def test_loads_that_fall_with_the_voltage_do_so_at_every_step(tmp_path: Path) ->
     exchange = document_exchange(tmp_path, document.model_dump(mode="json", by_alias=True))
     state = SiennaState(workspace=str(tmp_path), session_id="zip-series", owner_pid=None)
     try:
-        state.load_document(validate_case_document(exchange["document"]), "drop")
+        state.load_document(validate_case_document(exchange["document"]))
     except EngineUnavailableError as exc:
         pytest.skip(str(exc))
     request = {"routine": "pflow_series", "options": {"load_profile": [0.6, 0.8, 1.0, 0.9]}}

@@ -72,6 +72,20 @@ export function busLimitsByIdx(topology: TopologySummary): ReadonlyMap<string, V
   return limits;
 }
 
+const idxByTopology = new WeakMap<TopologySummary, ReadonlyMap<string, string>>();
+
+/** The idx of each bus by its key, which a run names it by. Built once per topology, as above. */
+export function busIdxByKey(topology: TopologySummary): ReadonlyMap<string, string> {
+  let found = idxByTopology.get(topology);
+  if (found === undefined) {
+    found = new Map(
+      topology.buses.flatMap((bus) => (bus.key == null ? [] : [[bus.key, String(bus.idx)]])),
+    );
+    idxByTopology.set(topology, found);
+  }
+  return found;
+}
+
 /** A band with the limit it is near or past. */
 export interface VoltageStatus {
   band: VoltageBand;

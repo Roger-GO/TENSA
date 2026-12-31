@@ -38,6 +38,8 @@ from tensa.api.schemas import (
     DeleteElementResponse,
     EditElementRequest,
     ElementCreated,
+    ElementFieldMeta,
+    GivenAsMeta,
     ProblemDetails,
     SaveCaseRequest,
     SaveCaseResponse,
@@ -59,6 +61,7 @@ from tensa.core.session import (
 from tensa.core.wrapper import _PARAMS_BY_MODEL
 from tensa.engines.andes.stand_ins import STAND_INS
 from tensa.engines.language import kinds
+from tensa.engines.language.element_fields import CALLED, WAYS, element_fields
 from tensa.engines.ops import ENGINE_NAMES
 from tensa.security.paths import (
     WorkspacePathError,
@@ -157,7 +160,31 @@ async def topology_schema() -> TopologySchema:
         for name, kind in kinds().items()
         if name in models
     }
-    return TopologySchema(models=models, kinds=told)
+    fields = {
+        kind: [
+            ElementFieldMeta(
+                name=item.name,
+                kind=item.kind,
+                required=item.required,
+                unit=item.unit or None,
+                label=item.label,
+                group="operation" if item.operation else None,
+                info=item.help or None,
+                default=item.default,
+                refers_to="ACNode" if item.kind == "bus_idx" else None,
+                more=item.more,
+                param=item.param,
+                given_as=list(item.given_as),
+            )
+            for item in items
+        ]
+        for kind, items in element_fields().items()
+    }
+    ways = {
+        kind: [GivenAsMeta(name=way.name, label=way.label) for way in listed]
+        for kind, listed in WAYS.items()
+    }
+    return TopologySchema(models=models, kinds=told, fields=fields, given_as=ways, called=dict(CALLED))
 
 
 # ---- mutations --------------------------------------------------------------
@@ -409,7 +436,7 @@ async def save_case(
             payload: Any = await mgr.invoke(
                 session_id,
                 "save_case",
-                {"format": body.format, "filename": str(canonical)},
+                {"format": body.format, "filename": str(canonical), "open_first": True},
             )
     except SessionExpiredError as exc:
         raise HTTPException(
@@ -432,6 +459,7 @@ async def save_case(
         bytes_written=bytes_written,
         dyr_filename=dyr_filename,
         dyr_notes=payload["notes"],
+        opened=payload.get("opened", False),
         job_id=job_id,
     )
 

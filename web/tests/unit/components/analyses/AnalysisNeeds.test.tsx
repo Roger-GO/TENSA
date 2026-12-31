@@ -6,7 +6,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { andesClient, ProblemDetailsError } from '@/api/client';
 import type { AnalysisMissing, AnalysisReadiness } from '@/api/analysisTypes';
 import { replayJournal } from '@/api/replayJournal';
@@ -116,6 +116,12 @@ function takeFill(after: AnalysisReadiness, reset = false) {
   });
 }
 
+// The form is fetched when it is first needed. Reading its code is no part of what a test waits
+// for, and takes longer than a test waits where the machine is busy.
+beforeAll(async () => {
+  await import('@/components/analyses/AnalysisNeeds');
+});
+
 beforeEach(() => {
   current = opf([COSTS], { conditional: [VOLTAGE, POWER_FACTOR], assumed: [TAKEN] });
   canFill = { can_fill: true, can_fill_reason: null };
@@ -129,7 +135,7 @@ beforeEach(() => {
   });
   useAnalysesStore.getState().clear();
   useAnalysesStore.setState({ routine: 'opf', engines: { opf: ['pandapower'] } });
-  useSessionStore.setState({ sessionId: 'sess-1' as never, engine: 'andes', engines: null });
+  useSessionStore.setState({ sessionId: 'sess-1' as never });
   useCaseStore.setState({
     selection: { primaryPath: 'ring.xlsx' as never, addfiles: [] },
     topology: RING,
@@ -140,7 +146,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   useCaseStore.setState({ selection: null, topology: null });
-  useSessionStore.setState({ sessionId: null, engine: null });
+  useSessionStore.setState({ sessionId: null });
 });
 
 describe('the form', () => {
@@ -185,6 +191,10 @@ describe('the form', () => {
     expect(told).toHaveTextContent('Filled in 4 values. Optimal power flow has all it needs.');
     expect(told).toHaveFocus();
     await waitFor(() => expect(screen.queryByTestId('analysis-missing')).toBeNull());
+    // In the case and not in its file, with the way to put them there.
+    const kept = screen.getByTestId('analysis-filled-kept');
+    expect(kept).toHaveTextContent('in the open case and not yet in ring.xlsx');
+    expect(within(kept).getByRole('button')).toHaveTextContent('Save ring.xlsx');
 
     // Taken back, it is not said any more.
     current = opf([COSTS]);
@@ -217,6 +227,58 @@ describe('the form', () => {
     expect(most('South')).toHaveValue('62.5');
     // Nothing is in the case until it is asked for.
     expect(fills()).toHaveLength(0);
+  });
+
+  it('takes every suggestion with one press, and the next step has the keyboard', async () => {
+    const user = userEvent.setup();
+    openPanel();
+    await user.type(await cost('North'), '20');
+    await user.click(screen.getByRole('button', { name: 'Use the 2 suggested values' }));
+    expect(most('North')).toHaveValue('80');
+    expect(most('South')).toHaveValue('62.5');
+    // What was typed stays, and nothing is in the case until it is asked for.
+    expect(await cost('North')).toHaveValue('20');
+    expect(fills()).toHaveLength(0);
+    await waitFor(() => expect(apply()).toHaveFocus());
+    expect(screen.queryByTestId('analysis-use-suggested')).toBeNull();
+  });
+
+  it('gives each value a row of its own where the panel has no room for the columns', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
+    const user = userEvent.setup();
+    openPanel();
+    const north = await cost('North');
+    expect(screen.getByTestId('need-table-stacked')).toBeInTheDocument();
+    // Two rows of the table for one generator, and the arrow goes to what is under the field.
+    expect(within(north.closest('tr')!).getAllByRole('textbox')).toHaveLength(1);
+    await user.click(north);
+    await user.keyboard('{ArrowDown}');
+    expect(most('North')).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(await cost('South')).toHaveFocus();
+    // The Tab key goes the way the rows are read.
+    const order = screen
+      .getAllByRole('textbox')
+      .map((el) => el.getAttribute('aria-label'))
+      .filter((label) => label?.includes('Generator 1'));
+    expect(order).toEqual([
+      'Cost of a MWh ($/MWh), Generator 1 at North',
+      'Upper active limit (MW), Generator 1 at North',
+      'Cost of a MWh ($/MWh), Generator 1 at South',
+      'Upper active limit (MW), Generator 1 at South',
+    ]);
+    await user.type(north, '20');
+    await user.click(screen.getByRole('button', { name: 'Use 20 for all 2: Cost of a MWh' }));
+    expect(await cost('South')).toHaveValue('20');
+    width.mockRestore();
+  });
+
+  it('stands under the engines, so that ticking one moves none of them', async () => {
+    openPanel();
+    await cost('North');
+    const engines = screen.getByTestId('analysis-engines');
+    const needs = screen.getByTestId('analysis-needs');
+    expect(engines.compareDocumentPosition(needs)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it('takes a block of a spreadsheet, and says what had no field', async () => {
@@ -322,7 +384,7 @@ describe('what only some wait for', () => {
 
   it('names the engine that waits when every other one is ready', async () => {
     current = opf([], { conditional: [POWER_FACTOR] });
-    useAnalysesStore.setState({ engines: { opf: ['sienna'] } });
+    useAnalysesStore.getState().setEngines('opf', ['sienna']);
     openPanel();
     expect(await screen.findByRole('heading', { name: 'Sienna still needs' })).toBeInTheDocument();
     expect(screen.getByTestId('analysis-option-opf')).toHaveTextContent('Ready');
@@ -368,6 +430,54 @@ describe('what only some wait for', () => {
     await waitFor(() =>
       expect(fills()[0]?.[1]?.body).toEqual({ values: { 'bus:2': { type: 'ref' } } }),
     );
+  });
+});
+
+describe('a long account of what is in the way', () => {
+  it('is one sentence, with what it lists behind More', async () => {
+    const own = ['Kpg = 0.5 (it takes 0)', 'VCFlag = 1 (it takes 0)', 'line = 4 (it takes none)'];
+    const listed = own.map((item) => `REPCA1 ${item}`);
+    const detail = `Harbour wind (gen:5-1) has values VeraGrid does not take: ${listed.join(', ')}, REPCA1 Fflag = 1 by default (it takes 0)`;
+    current = opf([{ ...COSTS, detail, places: [] }]);
+    openPanel();
+    const said = await screen.findByTestId(`analysis-need-${COSTS.id}`);
+    await waitFor(() =>
+      expect(said.querySelector('p')).toHaveTextContent(
+        /: Harbour wind \(gen:5-1\) has values VeraGrid does not take\.$/,
+      ),
+    );
+    await userEvent.click(within(said).getByRole('button', { name: /^More about/ }));
+    const items = screen
+      .getAllByRole('listitem')
+      .filter((item) => /^REPCA1/.test(item.textContent));
+    expect(items.map((item) => item.textContent)).toEqual([
+      ...listed,
+      'REPCA1 Fflag = 1 by default (it takes 0)',
+    ]);
+  });
+});
+
+describe('an engine that waits for something the case lacks', () => {
+  const lacks = { ...POWER_FACTOR, detail: 'The cost of Generator 1 is not convex.' };
+  const leftOut = () => screen.queryByTestId('analysis-engine-waits-sienna');
+  const box = (engine: string) => screen.findByTestId(`analysis-engine-${engine}`);
+
+  it('is not ticked by itself, and one line says why', async () => {
+    current = opf([], { conditional: [lacks] });
+    // The choice was made on a case that had all of it.
+    act(() => {
+      useAnalysesStore.getState().setEngines('opf', ['pandapower', 'sienna']);
+      useAnalysesStore.getState().clear();
+    });
+    openPanel();
+    expect(await box('pandapower')).toBeChecked();
+    expect(await box('sienna')).not.toBeChecked();
+    expect(leftOut()).toHaveTextContent(`Not chosen: ${lacks.detail}`);
+    // Ticked on this case it stays, and its form takes what it needs.
+    await userEvent.click(await box('sienna'));
+    expect(await box('sienna')).toBeChecked();
+    expect(leftOut()).toBeNull();
+    expect(await screen.findByText('Sienna still needs')).toBeInTheDocument();
   });
 });
 

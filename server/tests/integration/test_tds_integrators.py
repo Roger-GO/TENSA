@@ -232,7 +232,7 @@ def _live(w: Wrapper) -> str:
         ({"integrator": "backeuler", "h": H}, {"h": H}, "Trapezoid"),
     ],
 )
-def test_a_run_that_carries_on_steps_with_the_integrator_it_names(
+def test_a_second_run_steps_with_the_integrator_it_names(
     first: dict[str, Any], then: dict[str, Any], live: str, trapezoidal: Run
 ) -> None:
     w = _ieee14()
@@ -240,7 +240,7 @@ def test_a_run_that_carries_on_steps_with_the_integrator_it_names(
     second = Run(w, **then)
     assert second.result["converged"] is True
     assert _live(w) == live
-    assert second.t[0] > 1.0
+    assert second.t[0] == 0.0
     steps = np.diff(second.t)
     if then.get("integrator") == "trap_adapt":
         assert steps.max() > 2 * H
@@ -252,18 +252,15 @@ def test_a_run_that_carries_on_steps_with_the_integrator_it_names(
 
 
 def test_after_a_run_of_a_new_integrator_a_plain_run_is_what_it_always_was() -> None:
-    """``method`` and ``fixt`` are what a System that never ran one has, and the
-    plain run's second half matches that of a System that never did."""
     w = _ieee14()
     plain = _ieee14()
     Run(w, tf=1.0, integrator="trap_adapt", tds_config_overrides={"rtol": 1e-4})
-    Run(plain, tf=1.0, h=H)
-    ss, untouched = w._require_loaded(), plain._require_loaded()  # noqa: SLF001
     a, b = Run(w, h=H), Run(plain, h=H)
+    ss, untouched = w._require_loaded(), plain._require_loaded()  # noqa: SLF001
     assert (ss.TDS.config.method, int(ss.TDS.config.fixt)) == (
         untouched.TDS.config.method,
         int(untouched.TDS.config.fixt),
     ) == ("trapezoid", 1)
     assert _live(w) == _live(plain) == "Trapezoid"
     assert a.t.tolist() == pytest.approx(b.t.tolist(), abs=1e-12)
-    assert abs(a.omega[-1] - b.omega[-1]) < 1e-5
+    assert abs(a.omega[-1] - b.omega[-1]) < 1e-9

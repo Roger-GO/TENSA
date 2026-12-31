@@ -3,12 +3,12 @@ import { formatMvar } from '@/lib/reactivePower';
 import { ChartLineIcon, EmptyState } from '@/components/ui/EmptyState';
 import { useCaseStore } from '@/store/case';
 import type { SelectedElement } from '@/store/case';
+import { seriesName } from '@/store/plot';
 import { useRunsStore } from '@/store/runs';
 import { usePflowStore } from '@/store/pflow';
 import { useUnitsStore } from '@/store/units';
 import type { RunRecord } from '@/store/runs';
 import { cn } from '@/lib/cn';
-import { selectedUnitMember, unitGenerators } from '@/lib/generatingUnits';
 import { findTopologyEntry, generatorRowKey } from '@/lib/topology';
 import {
   busBaseKv,
@@ -28,14 +28,12 @@ import { InlineSparkline } from './InlineSparkline';
  * Three-tier data-source cascade per the F-FEAS-6 resolution:
  *
  *   1. Active TDS run + matching column → ``InlineSparkline`` from the
- *      run's history. Column-name derivation mirrors
- *      ``parseColumnName`` in ``store/plot.ts`` — bus voltage is
- *      ``Bus_<idx>_v``; generator state is ``Gen_<idx>_omega|delta``,
- *      under the idx of the machine (a static generator reads the
- *      machine of its unit); line flow is ``Line_<idx>_p|q``.
+ *      run's history, under the element's key (``seriesName`` in
+ *      ``store/plot.ts``), whichever engine ran it. A machine and its
+ *      static generator are one unit there.
  *   2. PF result (no active TDS) → static scalar badge from the
  *      ``pflow.lastRun`` summary.
- *   3. Neither → ``<EmptyState />`` ("Run PF or TDS to populate plots.")
+ *   3. Neither → ``<EmptyState />`` ("Run power flow or TDS to populate plots.")
  *
  * Voltage and speed read in pu or in kV and Hz with the display units
  * (``lib/units.ts``); angles read in degrees. A run's samples convert with the
@@ -145,18 +143,41 @@ function useActiveRunBases(): UnitBases | undefined {
   return useRunsStore((s) => (s.activeRunId ? s.runs[s.activeRunId]?.bases : undefined));
 }
 
+/** The column of a quantity of the element a run names `runKey`. */
+function columnOf(quantity: string, runKey: string | null): string | null {
+  return runKey === null ? null : seriesName(quantity, runKey);
+}
+
+/**
+ * What a run names an element by. A unit and its machine are one there, under the key of the
+ * unit; a second machine on the same unit has series of its own, under its own key.
+ */
+function runKeyOf(key: string | null | undefined): string | null {
+  if (key == null) return null;
+  return /\/machine~\d+$/.test(key) ? key : (key.split('/', 1)[0] ?? key);
+}
+
 interface KindContentProps {
   kind: SelectedKind;
   idx: string;
+  /** What a run names the element by: its key, and its unit's for a machine. */
+  runKey: string | null;
   /** Row of the PF result's `generator_outputs` that a generator reads. */
   pflowKey: string;
   /** The open case's unit bases, for the values read off the PF result. */
   bases: UnitBases | undefined;
 }
 
-function BusContent({ idx, bases }: { idx: string; bases: UnitBases | undefined }) {
-  const colName = `Bus_${idx}_v`;
-  const samples = useThrottledColumn(colName);
+function BusContent({
+  idx,
+  runKey,
+  bases,
+}: {
+  idx: string;
+  runKey: string | null;
+  bases: UnitBases | undefined;
+}) {
+  const samples = useThrottledColumn(columnOf('voltage', runKey));
   const pflow = usePflowStore((s) => s.lastRun);
   const unitMode = useUnitsStore((s) => s.mode);
   const runBases = useActiveRunBases();
@@ -192,9 +213,9 @@ function BusContent({ idx, bases }: { idx: string; bases: UnitBases | undefined 
   return <PlotsEmpty />;
 }
 
-function GeneratorContent({ idx, pflowKey }: { idx: string; pflowKey: string }) {
-  const omegaSamples = useThrottledColumn(`Gen_${idx}_omega`);
-  const deltaSamples = useThrottledColumn(`Gen_${idx}_delta`);
+function GeneratorContent({ runKey, pflowKey }: { runKey: string | null; pflowKey: string }) {
+  const omegaSamples = useThrottledColumn(columnOf('rotor_speed', runKey));
+  const deltaSamples = useThrottledColumn(columnOf('rotor_angle', runKey));
   const pflow = usePflowStore((s) => s.lastRun);
   const unitMode = useUnitsStore((s) => s.mode);
   const runBases = useActiveRunBases();
@@ -245,9 +266,9 @@ function GeneratorContent({ idx, pflowKey }: { idx: string; pflowKey: string }) 
   return <PlotsEmpty />;
 }
 
-function LineContent({ idx }: { idx: string }) {
-  const pSamples = useThrottledColumn(`Line_${idx}_p`);
-  const qSamples = useThrottledColumn(`Line_${idx}_q`);
+function LineContent({ idx, runKey }: { idx: string; runKey: string | null }) {
+  const pSamples = useThrottledColumn(columnOf('p_from', runKey));
+  const qSamples = useThrottledColumn(columnOf('q_from', runKey));
   const pflow = usePflowStore((s) => s.lastRun);
 
   const hasP = pSamples && pSamples.length >= 2;
@@ -328,15 +349,15 @@ function PlotsEmpty() {
   );
 }
 
-function KindContent({ kind, idx, pflowKey, bases }: KindContentProps) {
+function KindContent({ kind, idx, runKey, pflowKey, bases }: KindContentProps) {
   switch (kind) {
     case 'bus':
-      return <BusContent idx={idx} bases={bases} />;
+      return <BusContent idx={idx} runKey={runKey} bases={bases} />;
     case 'generator':
-      return <GeneratorContent idx={idx} pflowKey={pflowKey} />;
+      return <GeneratorContent runKey={runKey} pflowKey={pflowKey} />;
     case 'line':
     case 'transformer':
-      return <LineContent idx={idx} />;
+      return <LineContent idx={idx} runKey={runKey} />;
     case 'load':
       return <LoadContent idx={idx} />;
     case 'shunt':
@@ -352,14 +373,6 @@ export interface PlotsAccordionProps {
 export function PlotsAccordion({ className }: PlotsAccordionProps) {
   const selectedElement = useCaseStore((s) => s.selectedElement);
   const topology = useCaseStore((s) => s.topology);
-  // A run records a generator's speed and angle under the idx of its
-  // machine. A static generator has none of its own: it shows those of the
-  // machine that takes its place, which the diagram draws as one with it.
-  const runIdx = useMemo(() => {
-    const generators = unitGenerators(topology, selectedElement);
-    if (selectedUnitMember(generators, selectedElement)?.role !== 'generator') return null;
-    return generators.find((member) => member.role === 'machine')?.idx ?? null;
-  }, [topology, selectedElement]);
   if (!selectedElement) {
     return (
       <div data-testid="plots-accordion" className={cn('flex flex-col gap-2', className)}>
@@ -373,7 +386,8 @@ export function PlotsAccordion({ className }: PlotsAccordionProps) {
     <div data-testid="plots-accordion" className={cn('flex flex-col gap-2', className)}>
       <KindContent
         kind={selectedElement.kind}
-        idx={runIdx ?? selectedElement.idx}
+        idx={selectedElement.idx}
+        runKey={runKeyOf(entry?.key)}
         pflowKey={entry ? generatorRowKey(entry) : selectedElement.idx}
         bases={unitBasesOf(topology)}
       />

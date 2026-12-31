@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from tensa.engines import fidelity
+from tensa.engines.case_doc import validate_case_document
 from tensa.engines.fidelity import (
     COMMON_MODELS,
     fidelity_entries,
@@ -288,3 +289,27 @@ def test_a_difference_of_some_data_is_told_of_the_devices_that_have_them() -> No
 def test_a_condition_of_the_register_is_text(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="entry 0: when"):
         load_known_differences(_write(tmp_path, [_entry(when="")]))
+
+
+def test_a_kind_andes_has_no_model_of_is_told_as_run_as_another_or_left_out() -> None:
+    """AC7B is in no run of ANDES, a GENSAL runs as a GENROU, and what no study needs is not told."""
+    unit = {"key": "gen:1-1", "bus": 1, "id": "1", "p_mw": 0.0, "q_mvar": 0.0}
+    document = validate_case_document(
+        {
+            "tensa_case": 1, "name": "small", "base_mva": 100.0, "freq_hz": 60.0,
+            "buses": [{"key": "bus:1", "number": 1, "type": "ref", "vn_kv": 230.0}],
+            "generators": [unit],
+            "devices": [
+                {"key": "gen:1-1/machine", "kind": "GENSAL", "params": {}},
+                {"key": "gen:1-1/exciter", "kind": "AC7B", "params": {}},
+                {"key": "gen:1-1/governor", "kind": "TGOV1", "params": {}},
+            ],
+        }
+    )  # fmt: skip
+    machine, exciter = fidelity.other_model_entries(document)
+    assert (machine["key"], machine["model"], machine["state"]) == ("gen:1-1/machine", "GENSAL", "unverified")
+    assert "runs it as GENROU" in machine["detail"]
+    assert exciter == {
+        "key": "gen:1-1/exciter", "model": "AC7B", "state": "unsupported", "handling": "dropped",
+        "reason": "ANDES has no model AC7B",
+    }  # fmt: skip

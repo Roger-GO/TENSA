@@ -142,13 +142,12 @@ def test_a_custom_direction_the_case_cannot_take_is_refused(
     assert not w.run_cpf().truncated
 
 
-def test_a_bad_setting_is_refused_before_the_power_flow_is_asked_for() -> None:
+def test_a_bad_setting_is_refused_and_a_run_solves_the_power_flow_first() -> None:
     w = Wrapper()
     w.load_case(_case("ieee14/ieee14.raw"))
     with pytest.raises(CpfRequestError, match="stop_at"):
         w.run_cpf(stop_at="lower")
-    with pytest.raises(CpfPrerequisiteError, match="PFlow"):
-        w.run_cpf()
+    assert w.run_cpf().lambdas[0] == 0.0
 
 
 # ---- the generators along the path ------------------------------------------

@@ -3,6 +3,7 @@ import type { DocumentComparison, AnalysisDocument } from '@/api/analysisTypes';
 import {
   buildComparisonPlot,
   differenceSentences,
+  isSettled,
   notComparedLines,
   outsideRows,
 } from '@/components/analyses/differences';
@@ -55,6 +56,34 @@ describe('analysis differences', () => {
     expect(differenceSentences([same, { ...same, engine: 'pandapower' }], 'andes')).toEqual([
       'pandapower and VeraGrid agree with ANDES within the tolerances.',
     ]);
+  });
+
+  it('begins with how far a comparison goes when an engine stopped early', () => {
+    const early = {
+      unit: 's',
+      until: 3.2,
+      asked: 10,
+      reference_until: 10,
+      comparison_until: 3.2,
+      steps: null,
+      of_steps: null,
+    };
+    const whole = comparison({ power_flow: pflow() });
+    const part = comparison({ engine: 'sienna', power_flow: pflow(), covered: early });
+    expect(differenceSentences([whole, part], 'andes')).toEqual([
+      'Up to 3.2 s of the 10 s asked for, where Sienna stopped: Sienna agrees with ANDES within the tolerances.',
+      'VeraGrid agrees with ANDES within the tolerances.',
+    ]);
+    expect(isSettled(whole)).toBe(true);
+    // Agreement over a third of the run is not agreement on the run.
+    expect(isSettled(part)).toBe(false);
+    const both = comparison({
+      power_flow: pflow({ rows: [{ ...row, diff: 0.1, within_tolerance: false }] }),
+      covered: { ...early, reference_until: 3.2 },
+    });
+    expect(differenceSentences([both], 'andes')[0]).toMatch(
+      /^Up to 3\.2 s of the 10 s asked for, where ANDES and VeraGrid stopped: VeraGrid differs from ANDES at 1 of 1 element/,
+    );
   });
 
   it('does not call a comparison settled whose modes are mostly in one engine only', () => {
@@ -215,6 +244,15 @@ describe('analysis differences', () => {
       'VeraGrid follows ANDES to within 2.4 % RMS of how far a quantity moves. The furthest apart is the bus voltage of bus:4, which moves over 0.7 pu and is 0.0171 pu RMS apart, 0.663 pu at most, at 1.0001 s. 2 of 3 series go past the tolerance at some instant.',
       'pandapower follows ANDES to within 2.4 % RMS of how far a quantity moves. The furthest apart is the bus voltage of bus:4, which moves over 0.7 pu and is 0.0171 pu RMS apart, 0.663 pu at most, at 1.0001 s. 2 of 3 series go past the tolerance at some instant.',
       'The step in which something is switched is left out: the engines record the jump a step apart.',
+    ]);
+    // A unit that trips is said once, whatever number of engines is compared.
+    const tripped = { ...answer, tripped: { 'gen:2-1': 1.05 } };
+    const sentences = differenceSentences(
+      [tripped, { ...tripped, engine: 'pandapower' }],
+      'andes',
+    ).filter((sentence) => sentence.includes('gen:2-1'));
+    expect(sentences).toEqual([
+      'gen:2-1 trips at 1.05 s, and what it does is compared until then: off the network, each engine gives something else for it.',
     ]);
     // Nothing to explain where the series agree.
     const same = comparison({

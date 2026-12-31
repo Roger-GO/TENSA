@@ -10,7 +10,6 @@ import numpy as np
 
 from tensa.core.errors import SeNonConvergentError, SePrerequisiteError, SeUnderDeterminedError
 from tensa.core.open_lines import ends_out_of_service_count
-from tensa.engines.andes.case_doc import build_case_document
 from tensa.engines.estimation import (
     BUS_QUANTITIES,
     Estimate,
@@ -127,8 +126,9 @@ def _fit(network: _Network, rows: list[Measurement], options: Mapping[str, Any])
             measured._append("Bus", name, ss.Bus.idx.v[place], _REFERENCE_SIGMA, "direct")  # noqa: SLF001
             measured.z = np.append(measured.z, value)
     measured.finalize()
-    held, flat = wrapper._se_measurements, ss.SE.config.flat_start  # noqa: SLF001
-    wrapper._se_measurements = measured  # noqa: SLF001 - what run_se reads
+    held = wrapper._se_measurements, wrapper._measured_at  # noqa: SLF001
+    flat = ss.SE.config.flat_start
+    wrapper._se_measurements, wrapper._measured_at = measured, {}  # noqa: SLF001 - what run_se reads
     ss.SE.config.flat_start = int(bool(options["flat_start"]))
     try:
         wrapper.run_se(
@@ -140,7 +140,7 @@ def _fit(network: _Network, rows: list[Measurement], options: Mapping[str, Any])
     except (SeNonConvergentError, SeUnderDeterminedError) as exc:
         raise NoEstimateError(str(exc)) from exc
     finally:
-        wrapper._se_measurements = held  # noqa: SLF001
+        wrapper._se_measurements, wrapper._measured_at = held  # noqa: SLF001
         ss.SE.config.flat_start = flat
     if not np.all(np.isfinite(found)):
         raise NoEstimateError("ANDES's state estimation ended without a finite voltage")
@@ -174,18 +174,13 @@ def _estimated(state: Any, options: dict[str, Any], method: str) -> Answer:
             status="the power flow of ANDES has no finite voltages"
             + (f"; {len(network.dark)} buses are joined to no reference ({dark})" if dark else ""),
         )
-    document = build_case_document(state)
+    document = state.case_document()
     rows = given_or_made(
         document, options, lambda asked: network.values(angle, magnitude, asked),
         network.supplied, engine="ANDES",
         quantities=(*BUS_QUANTITIES, "p_flow", "q_flow"), ends=("from",),
     )
     notes = []
-    if float(ss.dae.t) > 0.0:
-        notes.append(
-            "The case stands at the end of a time-domain run, and what is read from it is that "
-            "state and not the power flow."
-        )
     if network.dark:
         notes.append(f"{len(network.dark)} buses are not supplied and have no estimate.")
     return estimation_answer(

@@ -228,7 +228,7 @@ export interface DraftAttached {
  * What connecting a draft to the bus `bus` sets on it, or why it cannot be
  * connected there. `metas` are the fields of the model the draft is sent as
  * and `values` what its form shows (`draftStatus`); `label` is what the
- * kind is called (`PQ load`).
+ * kind is called (`Load`).
  */
 export function attachDraft(
   label: string,
@@ -266,7 +266,7 @@ export function attachDraft(
 
 /** The values a line or a transformer drawn from the bus `from` to the bus `to` starts with. */
 export function branchValues(from: string, to: string): Record<string, ParamValue> {
-  return { bus1: from, bus2: to };
+  return { from_bus: from, to_bus: to };
 }
 
 // ---- devices of the system ----------------------------------------------------

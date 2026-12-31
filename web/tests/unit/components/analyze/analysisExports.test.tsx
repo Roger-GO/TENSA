@@ -44,6 +44,7 @@ import { EIGDampingChart } from '@/components/analyze/EIGDampingChart';
 import { EIGParticipationTable } from '@/components/analyze/EIGParticipationTable';
 import { EIGScatter } from '@/components/analyze/EIGScatter';
 import { SEResidualChart } from '@/components/analyze/SEResidualChart';
+import { markShared } from '@/lib/sharedAnswers';
 import { DEFAULT_EIG_FILTER, useAnalyzeStore } from '@/store/analyze';
 import { useCaseStore } from '@/store/case';
 import { useSessionStore } from '@/store/session';
@@ -57,6 +58,7 @@ import {
 } from '../../helpers/downloads';
 
 const EIG: EigResult = {
+  engine: 'andes',
   eigenvalues: [
     { real: -0.1, imag: 2.0 }, // poorly damped: shown under the default filter
     { real: -0.5, imag: 0.0 }, // well damped: hidden by it
@@ -71,6 +73,7 @@ const EIG: EigResult = {
 };
 
 const CPF: CpfResult = {
+  engine: 'andes',
   lambdas: [0, 0.5, 1],
   voltages_per_bus: { '1': [1.06, 1.05, 1.0], '2': [1.04, 1.02, 0.9] },
   bus_idxes: ['1', '2'],
@@ -82,6 +85,7 @@ const CPF: CpfResult = {
 };
 
 const SE: SeResult = {
+  engine: 'andes',
   converged: true,
   iterations: 3,
   mismatch: 12.345,
@@ -172,8 +176,16 @@ describe('EIG scatter export', () => {
     fetchMatMock.mockResolvedValue(new Blob(['MATL'], { type: 'application/octet-stream' }));
     render(<EIGScatter result={EIG} />);
     await exportAs(user, 'mat');
-    expect(fetchMatMock).toHaveBeenCalledWith('sess-1');
+    expect(fetchMatMock).toHaveBeenCalledWith('sess-1', { engine: 'andes' });
     expect(downloads.filenames[0]).toMatch(/^ieee14_eig_.*\.mat$/);
+  });
+
+  it('offers no matrix for a result that came with those of other engines', async () => {
+    const user = userEvent.setup();
+    render(<EIGScatter result={markShared({ ...EIG })} />);
+    await user.click(screen.getByTestId('export-menu-trigger'));
+    expect(await screen.findByTestId('export-menu-csv')).toBeEnabled();
+    expect(screen.queryByTestId('export-menu-mat')).toBeNull();
   });
 
   it('exports nothing for MAT when no session is open', async () => {

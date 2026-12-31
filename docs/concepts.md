@@ -4,7 +4,7 @@ A few ideas explain most of how TENSA behaves: what a session is, where case fil
 
 ## Sessions
 
-A **session** is one open case, held by one engine in a process of its own. The server starts that process when a session is created and ends it when the session closes, so a simulation never blocks the server and a crash in one cannot take it down. A session's engine is ANDES or Sienna. An analysis on another engine gets a translated copy of the case in a process beside it, and leaves the session's case as it was ([Engines](engines.md#how-a-case-is-translated)).
+A **session** is one open case, held in TENSA's own form in a process of its own. The server starts that process when a session is created and ends it when the session closes, so a simulation never blocks the server and a crash in one cannot take it down. A session belongs to no engine. Any engine runs an analysis on the case as it stands at that moment, translated for it, and leaves the case as it was ([Engines](engines.md#how-a-case-is-translated)).
 
 - The web UI opens a session when you open the page, and holds it while the tab is open. Every tab has its own session, with its own case and results. A reload of the page ends that session and starts a new one, and the page opens the case again in it, with the edits you made since you opened it. What a run had computed is not in the new session: the results the browser kept are in the run history.
 - A script creates a session with `POST /api/sessions` and closes it with `DELETE /api/sessions/{id}`.
@@ -37,9 +37,11 @@ To add a case, use **Add files** in the UI, drop files on the window, copy them 
 
 A case can be changed at any time. Elements can be added, edited and deleted, an edit can be undone, and disturbances and PMUs can be added, before a run and after one. The next run is of the case as it then stands, with every edit and disturbance made up to there. The results of earlier runs are kept in the Results bar and the run history, and they are of the case as it was.
 
-ANDES takes no additions to a system it has set up for a run. TENSA holds the case itself, so it builds ANDES's system again when something changes. An eigenvalue analysis, a continuation power flow and a state estimation start from a solved power flow, and solve it first when a change has left it unsolved.
+TENSA holds the case itself, so it makes an engine's model of it again when something has changed. An answer depends on the case and on what the request asks, never on what ran before it. An eigenvalue analysis, a continuation power flow, a state estimation and a time-domain run each start from the power flow of the case with the settings in `pflow` of their own request, and what a power flow settles, such as the blocks of a switched shunt, stays in its result: the other engines get the position the case gives.
 
-`POST /api/sessions/{id}/reload` goes back to the case as its file has it and drops the edits and the disturbances. With `?keep_edits=true` the edits stay. A second time-domain run carries on from where the first one stopped, so a script that wants to begin at 0 s again sends this first; the page does it by itself.
+`POST /api/sessions/{id}/reload` goes back to the case as its file has it and drops the edits and the disturbances. With `?keep_edits=true` the edits stay. It is not needed before another run, which starts at 0 s.
+
+A run does not carry on from the one before it. For what comes after the end of a run, ask for a longer one: its first part is the run you had.
 
 ## Disturbances
 
@@ -60,7 +62,7 @@ A time-domain run has two forms:
 - **Batch**: `POST /api/sessions/{id}/tds` runs the whole simulation and answers with the result. It is simple, and it has a cap of 300 seconds of wall time.
 - **Streaming**: a WebSocket carries the results as the run goes, in Apache Arrow frames, which is what the UI uses. The solver never waits for a client. One that falls too far behind is told to fetch the result again instead of getting a stream with frames missing. The [API guide](api.md#websockets) has the protocol.
 
-The UI keeps its finished time-domain runs and the last power flows in the browser, so a reload does not lose them. The answers in the **Analyses** tab, from engines chosen beside the session's, last until the page is reloaded or the case is closed.
+The UI keeps its finished time-domain runs and the last power flows in the browser, so a reload does not lose them. The answers in the **Analyses** tab last until the page is reloaded or the case is closed.
 
 ## Editing a case
 

@@ -66,14 +66,14 @@ describe('RunReadinessNote', () => {
         <RunReadinessNote
           routine="se"
           testId="analyze-se-run"
-          extra={<strong data-testid="note-extra">Then click Run SE.</strong>}
+          extra={<strong data-testid="note-extra">Then click Run state estimation.</strong>}
         />,
       ),
     );
     const note = screen.getByTestId('analyze-se-run-hint');
     expect(note).toHaveTextContent('No case loaded.');
     expect(screen.getByTestId('note-extra')).toBeInTheDocument();
-    expect(note.textContent).toMatch(/No case loaded\. Then click Run SE\./);
+    expect(note.textContent).toMatch(/No case loaded\. Then click Run state estimation\./);
   });
 
   it('holds an analysis back while a time-domain run is under way, and no longer once it has ended', () => {

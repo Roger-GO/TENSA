@@ -88,7 +88,11 @@ def andes_kinds() -> dict[str, dict[str, Any]]:
     import andes
     from andes.core.param import ExtParam, IdxParam, NumParam
 
-    from tensa.core.edit_log import _NOT_REFERENCES, _PAIRED_REFERENCES, _UNTYPED_REFERENCES
+    from tensa.engines.andes.references import (
+        _NOT_REFERENCES,
+        _PAIRED_REFERENCES,
+        _UNTYPED_REFERENCES,
+    )
 
     system = andes.System(no_output=True, default_config=True)
     kinds: dict[str, dict[str, Any]] = {}

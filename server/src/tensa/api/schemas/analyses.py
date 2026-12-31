@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from tensa.api.schemas.compare import Tolerances
+from tensa.engines.in_step import OutOfStep
 from tensa.engines.ops import ENGINE_NAMES
 from tensa.engines.results_doc import ResultsDocument
 from tensa.engines.study_doc import Disturbance
@@ -68,6 +69,10 @@ class AnalysisOption(BaseModel):
     columns: tuple[AnalysisCell, ...] = Field(description="The columns of a rows option.")
     elements: tuple[str, ...] = Field(
         description="The kinds of element a key or keys option names, as elements of the listing has them."
+    )
+    step_minutes: int | None = Field(
+        description="For a list of numbers that is one day of steps this long: it takes that many "
+        "values. Null where any number of them fits.",
     )
     typical: Any = Field(
         description="A usual value to begin from. It is offered and never used where the option is left out.",
@@ -165,6 +170,10 @@ class AnalysisMissing(BaseModel):
         description="The engines that wait for it; empty when every engine of the analysis does."
     )
     when: str = Field(description="What has to be asked for it to matter; empty when it always does.")
+    settled_by: str = Field(
+        description="The option of its engines that lets them run all the same once it is turned on; "
+        "empty when there is none."
+    )
     count: int = Field(description="How many places there are to fill in.")
     places: list[FillPlace] = Field(
         description="The places, in the listing of one analysis (?routine=) and in a refused run; "
@@ -240,9 +249,9 @@ class AnalysisListResponse(BaseModel):
         description="The kinds of disturbance a time-domain run takes, with their fields."
     )
     can_fill: bool = Field(
-        description="Whether POST /sessions/{id}/analyses/fill can put values into this case."
+        description="Whether POST /sessions/{id}/analyses/fill can put values into the case, which it always can."
     )
-    can_fill_reason: str | None = Field(description="Why it cannot, when it cannot.")
+    can_fill_reason: str | None = Field(description="Always null.")
 
 
 class FillRequest(BaseModel):
@@ -279,9 +288,8 @@ class FillResponse(BaseModel):
 
     filled: list[FilledValueOut] = Field(description="Every value that was put in the case.")
     reset: bool = Field(
-        description="Whether a run had set the system up. It was built again with the values, so "
-        "what the runs before found is of the case as it was: run them again. The edits and the "
-        "disturbances stay."
+        description="Whether something had run on the case. What it found is of the case as it was "
+        "before the values: run it again. The edits and the disturbances stay."
     )
     readiness: AnalysisListResponse = Field(description="The listing of the analyses, as it is now.")
     job_id: str | None = Field(default=None, description="The job this ran as.")
@@ -384,15 +392,42 @@ class AnalysisOutcome(BaseModel):
 
     engine: str = Field(description="The engine's registry name.")
     ran: bool = Field(description="Whether the engine produced a results document.")
-    seconds: float = Field(description="Wall-clock seconds spent on this outcome.")
+    seconds: float = Field(
+        description="Wall-clock seconds the engine took to read the case and calculate."
+    )
+    start_seconds: float = Field(
+        default=0.0,
+        description="Seconds this run waited before that for the engine to start, which it does "
+        "once in a session. Zero where it had started.",
+    )
     document: ResultsDocument | None = Field(description="The results document, or null on failure.")
+    result: dict[str, Any] | None = Field(
+        default=None,
+        description="The same answer as the engine's own route gives it, by the idx of the elements: "
+        "what `POST /sessions/{id}/pflow` answers for a power flow and `POST /sessions/{id}/eig` for "
+        "an eigenvalue analysis. Null for the others.",
+    )
     problem: dict[str, Any] | None = Field(
         description="The failure's status, category, detail and recovery, or null on success."
     )
     notes: list[str] = Field(
         description="Everything the exchange or run could not represent. Where the status of the "
-        "document is not completed, the first says why the run ended."
+        "document is not completed, or out_of_step is given, the first says so in words."
     )
+    out_of_step: OutOfStep | None = Field(
+        default=None,
+        description="Where the rotors of two machines of one network were first half a turn apart "
+        "in a time-domain run, by one rule for every engine. Null where they stayed in step.",
+    )
+
+
+class EngineUnsolved(BaseModel):
+    """An engine that ran and found no solution."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    engine: str = Field(description="The engine's registry name.")
+    status: str = Field(description="What the engine says of it.")
 
 
 class AnalysisRunResponse(BaseModel):
@@ -402,8 +437,11 @@ class AnalysisRunResponse(BaseModel):
 
     routine: str = Field(description="The routine that ran.")
     outcomes: list[AnalysisOutcome] = Field(description="One outcome per requested engine, in request order.")
+    unsolved: list[EngineUnsolved] = Field(
+        description="The engines that ran and found no solution. They are in no comparison."
+    )
     comparisons: list[dict[str, Any]] = Field(
-        description="Each running outcome after the first compared with the first that ran."
+        description="Each solution after the first compared with the first."
     )
 
 
@@ -421,6 +459,7 @@ __all__ = [
     "AnalysisListEntry",
     "AnalysisListResponse",
     "AnalysisMissing",
+    "EngineUnsolved",
     "FillPlace",
     "FillRequest",
     "FillResponse",

@@ -6,11 +6,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
-from tensa.api.app import make_app
 from tensa.core.session import SessionExpiredError, WorkerError
 from tensa.engines.sienna.dispatch import NO_COST_DATA_MESSAGE
+from tests._manager import ScriptedManager, client_over
 
 pytestmark = pytest.mark.unit
 
@@ -66,33 +65,6 @@ def _payload() -> dict[str, Any]:
     }
 
 
-class _StubManager:
-    """Stands in for ``SessionManager.invoke`` with a recorded answer or error."""
-
-    def __init__(self, answer: Any = None, error: Exception | None = None) -> None:
-        self.answer = answer
-        self.error = error
-        self.calls: list[tuple[str, str, dict[str, Any]]] = []
-
-    async def invoke(self, session_id: str, op: str, args: dict[str, Any]) -> Any:
-        self.calls.append((session_id, op, args))
-        if self.error is not None:
-            raise self.error
-        return self.answer
-
-
-def _client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, manager: _StubManager) -> TestClient:
-    monkeypatch.setattr("tensa.api.routes.uc.SessionManager", _StubManager)
-    app = make_app(
-        workspace=tmp_path,
-        static_override=tmp_path,
-        extra_allowed_hosts=frozenset({"testserver"}),
-        extra_allowed_origins=frozenset({"http://testserver"}),
-    )
-    app.state.session_manager = manager
-    return TestClient(app, raise_server_exceptions=False)
-
-
 def _body() -> dict[str, Any]:
     return {
         "network_model": "copper_plate",
@@ -102,9 +74,9 @@ def _body() -> dict[str, Any]:
     }
 
 
-def test_ok(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    manager = _StubManager(answer=_payload())
-    client = _client(tmp_path, monkeypatch, manager)
+def test_ok(tmp_path: Path) -> None:
+    manager = ScriptedManager(answer=_payload())
+    client = client_over(manager, tmp_path)
     response = client.post("/api/sessions/s1/uc", json=_body())
     assert response.status_code == 200, response.text
     body = response.json()
@@ -137,53 +109,51 @@ def test_ok(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ]
 
 
-def test_no_case_is_409(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_no_case_is_409(tmp_path: Path) -> None:
     error = WorkerError("NoCaseLoadedError", "no case has been loaded")
-    client = _client(tmp_path, monkeypatch, _StubManager(error=error))
+    client = client_over(ScriptedManager(error=error), tmp_path)
     response = client.post("/api/sessions/s1/uc", json=_body())
     assert response.status_code == 409
 
 
-def test_request_error_is_422(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_request_error_is_422(tmp_path: Path) -> None:
     error = WorkerError("UcRequestError", "resolution_min must be 15, 30 or 60, got 45")
-    client = _client(tmp_path, monkeypatch, _StubManager(error=error))
+    client = client_over(ScriptedManager(error=error), tmp_path)
     response = client.post("/api/sessions/s1/uc", json=_body())
     assert response.status_code == 422
     assert response.json()["detail"] == "resolution_min must be 15, 30 or 60, got 45"
 
 
-def test_no_cost_data_is_422(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_no_cost_data_is_422(tmp_path: Path) -> None:
     """The verbatim-message contract the route and the Julia module share: a
     SiennaError whose detail is exactly NO_COST_DATA_MESSAGE is a 422 with
     that detail, pinning the Python and Julia copies of the string together."""
     error = WorkerError("SiennaError", NO_COST_DATA_MESSAGE)
-    client = _client(tmp_path, monkeypatch, _StubManager(error=error))
+    client = client_over(ScriptedManager(error=error), tmp_path)
     response = client.post("/api/sessions/s1/uc", json=_body())
     assert response.status_code == 422
     assert response.json()["detail"] == NO_COST_DATA_MESSAGE
 
 
-def test_other_sienna_error_is_502(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_other_sienna_error_is_502(tmp_path: Path) -> None:
     error = WorkerError("SiennaError", "unit commitment did not solve: kHighs")
-    client = _client(tmp_path, monkeypatch, _StubManager(error=error))
+    client = client_over(ScriptedManager(error=error), tmp_path)
     response = client.post("/api/sessions/s1/uc", json=_body())
     assert response.status_code == 502
     assert "did not solve" in response.json()["detail"]
 
 
-def test_extra_field_is_422(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    manager = _StubManager(answer=_payload())
-    client = _client(tmp_path, monkeypatch, manager)
+def test_extra_field_is_422(tmp_path: Path) -> None:
+    manager = ScriptedManager(answer=_payload())
+    client = client_over(manager, tmp_path)
     response = client.post("/api/sessions/s1/uc", json={**_body(), "solver": "HiGHS"})
     assert response.status_code == 422
     assert manager.calls == []
 
 
-def test_overrides_none_fields_dropped(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    manager = _StubManager(answer=_payload())
-    client = _client(tmp_path, monkeypatch, manager)
+def test_overrides_none_fields_dropped(tmp_path: Path) -> None:
+    manager = ScriptedManager(answer=_payload())
+    client = client_over(manager, tmp_path)
     body = {
         **_body(),
         "overrides": {"gen:1-1": {"startup_cost": 100.0, "min_up_h": None}},
@@ -193,11 +163,7 @@ def test_overrides_none_fields_dropped(
     assert manager.calls[0][2]["overrides"] == {"gen:1-1": {"startup_cost": 100.0}}
 
 
-def test_unknown_session_404(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    client = _client(
-        tmp_path,
-        monkeypatch,
-        _StubManager(error=SessionExpiredError("session s1 is not open")),
-    )
+def test_unknown_session_404(tmp_path: Path) -> None:
+    client = client_over(ScriptedManager(error=SessionExpiredError("session s1 is not open")), tmp_path)
     response = client.post("/api/sessions/s1/uc", json=_body())
     assert response.status_code == 404

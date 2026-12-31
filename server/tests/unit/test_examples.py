@@ -39,6 +39,7 @@ from tensa.core.examples import (
     format_citations,
     seed_example_cases,
 )
+from tensa.core.layout import layout_sidecar_path, read_layout_sidecar
 from tensa.security.paths import WorkspacePathError, list_workspace_files
 
 pytestmark = pytest.mark.unit
@@ -273,6 +274,44 @@ def test_added_files_are_private_to_the_user_as_an_upload_is(
     assert stat.S_IMODE((workspace / "one.xlsx").stat().st_mode) == 0o600
     assert stat.S_IMODE((workspace / SOURCES_FILE).stat().st_mode) == 0o600
     assert not [p for p in workspace.iterdir() if p.name.startswith(".example.")]
+
+
+def test_the_layout_of_an_entry_is_put_beside_its_case_and_never_over_another(
+    fake_cases_dir: Path, workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shipped = tmp_path / "layouts"
+    shipped.mkdir()
+    monkeypatch.setattr(examples, "layouts_dir", lambda: shipped)
+    drawn = {
+        "schema_version": "2",
+        "andes_version": "2.0.x",
+        "coordinates": {"7": {"x": 40.0, "y": 80.0}},
+        "last_modified": "2026-12-31T00:00:00Z",
+    }
+    (shipped / "any.layout.json").write_text(json.dumps(drawn), encoding="utf-8")
+    entry = _catalog(
+        _entry("two", "two/two.xlsx", layout="any.layout.json"), _entry("one", "one/one.xlsx")
+    )
+
+    added = add_example("two", workspace, catalog=entry)
+    assert [file.name for file in added.files] == ["two.xlsx"] and added.warnings == ()
+    placed = read_layout_sidecar(workspace / "two.xlsx")
+    assert placed is not None and (placed.coordinates["7"].x, placed.coordinates["7"].y) == (40.0, 80.0)
+    add_example("one", workspace, catalog=entry)
+    assert read_layout_sidecar(workspace / "one.xlsx") is None
+
+    # A diagram somebody arranged stays, also where the case is put back as it was.
+    own = layout_sidecar_path(workspace / "two.xlsx")
+    own.write_text("mine", encoding="utf-8")
+    add_example("two", workspace, overwrite=True, catalog=entry)
+    assert own.read_text(encoding="utf-8") == "mine"
+
+    # Without its layout the case is added all the same, and the answer says so.
+    own.unlink()
+    (shipped / "any.layout.json").unlink()
+    again = add_example("two", workspace, overwrite=True, catalog=entry)
+    assert [file.name for file in again.files] == ["two.xlsx"]
+    assert any("layout" in warning for warning in again.warnings)
 
 
 def test_add_never_overwrites_unless_asked(
@@ -831,7 +870,7 @@ def test_the_shipped_defaults_seed_an_empty_workspace_from_the_installed_andes(
         "npcc.xlsx",
     ]
     listed = [p.name for p in list_workspace_files(workspace, SUPPORTED_CASE_EXTENSIONS)]
-    assert listed == [
+    assert [name for name in listed if not name.endswith(".layout.json")] == [
         "ieee14_full.xlsx",
         "ieee39_full.xlsx",
         "kundur_full.xlsx",
@@ -839,6 +878,22 @@ def test_the_shipped_defaults_seed_an_empty_workspace_from_the_installed_andes(
         "wscc9.xlsx",
     ]
     assert "(`ieee14`)" in (workspace / SOURCES_FILE).read_text(encoding="utf-8")
+
+
+def test_every_shipped_layout_places_each_bus_of_its_case(workspace: Path) -> None:
+    """Whatever case it is of: a bus the layout lacks, or one the case lacks, is a fault."""
+    pytest.importorskip("andes")
+    openpyxl = pytest.importorskip("openpyxl")
+    placed = [entry for entry in load_catalog().examples if entry.layout is not None]
+    assert placed
+    for entry in placed:
+        added = add_example(entry.id, workspace)
+        case = workspace / added.files[0].name
+        layout = read_layout_sidecar(case)
+        assert layout is not None, added.warnings
+        rows = openpyxl.load_workbook(case, read_only=True)["Bus"].iter_rows(values_only=True)
+        at = next(rows).index("idx")
+        assert set(layout.coordinates) == {str(row[at]) for row in rows if row[at] is not None}
 
 
 def test_every_shipped_example_has_a_source_file_in_the_installed_andes(tmp_path: Path) -> None:

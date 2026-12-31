@@ -18,14 +18,28 @@ import { Button } from '@/components/ui/button';
 import { caseRevisionNow, useCaseRevision } from '@/lib/caseRevision';
 import { describeError } from '@/lib/describeError';
 import { engineLabel } from '@/lib/engines';
+import { midSentence } from '@/lib/midSentence';
 import { toast } from '@/lib/toast';
 import { UNDO } from '@/lib/undoWording';
 import { useElementsByKey } from '@/lib/useElementsByKey';
 import { whereEditIsKept } from '@/lib/announceEdit';
+import { useSaveOpenCase } from '@/lib/useSaveOpenCase';
+import { hasEditsNotInFile, useEditJournalStore } from '@/store/editJournal';
+import { __requestPaletteDialog } from '@/lib/commands';
 import { useAnalysesStore } from '@/store/analyses';
 import { NeedTableForm } from './NeedTableForm';
 import { needLabel } from './options';
-import { placeId, placesOnce, readFill, tablesOf, valueCount, type NeedTable } from './needs';
+import { ShortText } from './ShortText';
+import {
+  openSuggestions,
+  placeId,
+  placesOnce,
+  readFill,
+  tablesOf,
+  takeSuggestions,
+  valueCount,
+  type NeedTable,
+} from './needs';
 
 /** A value the server would not take, with the text it was refused for. */
 interface Refused {
@@ -82,8 +96,10 @@ export function AnalysisNeeds({
   // An analysis with nothing to show is not asked about again, and the last answer is of before.
   const entry = enabled ? query.data?.analyses[0] : undefined;
   const canFill = query.data?.can_fill ?? false;
+  // What an option settles is said with that option (`SettledNeeds`).
   const mine = (need: AnalysisMissing) =>
-    need.engines.length === 0 || need.engines.some((engine) => engines.includes(engine));
+    need.settled_by === '' &&
+    (need.engines.length === 0 || need.engines.some((engine) => engines.includes(engine)));
   const waits = (entry?.conditional ?? []).filter(mine);
   const always = [...(entry?.missing ?? []), ...waits.filter((need) => need.when === '')];
   const sometimes = waits.filter((need) => need.when !== '');
@@ -163,6 +179,7 @@ export function AnalysisNeeds({
       }}
     />
   );
+  const suggested = canFill ? openSuggestions(always, drafts) : [];
   const shown = always.length + sometimes.length + assumed.length > 0;
   const cells = Object.keys(errors).length;
 
@@ -180,6 +197,7 @@ export function AnalysisNeeds({
       <p role="status" className="text-foreground empty:hidden">
         {done ?? ''}
       </p>
+      {done !== null ? <WhereTheyAre /> : null}
       {query.isError ? (
         <p role="alert" className="text-danger">
           What the case needs could not be read: {describeError(query.error)}
@@ -205,6 +223,28 @@ export function AnalysisNeeds({
                   ),
                 ])} still needs`}
           </h3>
+          {suggested.length > 1 ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="self-start"
+              data-testid="analysis-use-suggested"
+              title="Each stays to be changed, and none is in the case before you fill them in."
+              onClick={() => {
+                setFilled(null);
+                setFills(takeSuggestions(suggested));
+                // This button goes with what it was for: the next step is to fill them in.
+                requestAnimationFrame(() =>
+                  rootRef.current
+                    ?.querySelector<HTMLElement>('[data-testid="analysis-fill-apply"]')
+                    ?.focus(),
+                );
+              }}
+            >
+              Use the {suggested.length} suggested values
+            </Button>
+          ) : null}
           {inTables(always).map(form)}
         </section>
       ) : null}
@@ -257,6 +297,30 @@ export function AnalysisNeeds({
           ) : null}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** That the values are not in the file of the case yet, and how to put them there. */
+function WhereTheyAre() {
+  const { target, save } = useSaveOpenCase();
+  const unsaved = useEditJournalStore((s) => s.replaced || hasEditsNotInFile());
+  const file = target.ok ? target.filename : 'a file';
+  if (!unsaved) return null;
+  return (
+    <div data-testid="analysis-filled-kept" className="flex flex-wrap items-center gap-2">
+      <p className="text-muted-foreground">
+        The values are in the open case and not yet in {file}.
+      </p>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        data-testid="analysis-filled-save"
+        onClick={() => (target.ok ? save() : __requestPaletteDialog('save-system'))}
+      >
+        {target.ok ? `Save ${file}` : 'Save system as…'}
+      </Button>
     </div>
   );
 }
@@ -314,10 +378,12 @@ function NeedForm({
           data-testid={`analysis-need-${need.id}`}
           className="flex min-w-0 flex-col gap-1"
         >
-          <p className="text-muted-foreground">
-            <span className="text-foreground">{needLabel(need.need)}: </span>
-            {need.detail}
-          </p>
+          <ShortText
+            className="text-muted-foreground"
+            lead={<span className="text-foreground">{needLabel(need.need)}: </span>}
+            text={need.detail}
+            moreLabel={`More about ${midSentence(needLabel(need.need))}`}
+          />
           {[...new Set(need.places.map((place) => place.why))].filter(Boolean).map((why) => (
             <p key={why} className="text-muted-foreground text-[11px]">
               {why}

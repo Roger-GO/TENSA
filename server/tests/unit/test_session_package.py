@@ -47,8 +47,9 @@ SURFACE: dict[str, str] = {
 }
 
 # The names the old module's ``__all__`` listed that it did not define itself, plus
-# its type alias for the manager's ``invoke`` and the record of a side session, which came later.
-ELSEWHERE = {"SessionManager", "SessionInvoke", "SideSession", "WorkerDiedError"}
+# its type alias for the manager's ``invoke``, the record of a side session and what a run
+# answers, which came later.
+ELSEWHERE = {"Calculated", "SessionManager", "SessionInvoke", "SideSession", "WorkerDiedError"}
 
 # Every method of the one-file ``SessionManager``, and the module that defines it
 # now. The private ones are what the routes and the tests reach for.
@@ -69,9 +70,6 @@ METHODS: dict[str, str] = {
     "_sweep_stale_scratch_dirs": "registry",
     "shutdown": "registry",
     "create_session": "registry",
-    # Added with the engine seam (design/multiengine/spec.md, section 9): which
-    # engine a live session runs.
-    "engine_of": "registry",
     "close_session": "registry",
     "_close_session": "registry",
     "_remove_scratch": "registry",
@@ -107,13 +105,30 @@ METHODS: dict[str, str] = {
     "side_session": "side",
     "stop_side_session": "side",
     "drop_side_session": "side",
-    "_make_side_room": "side",
+    "_take_side_slot": "side",
     "_drop_side_session_locked": "side",
     "_take_side_sessions": "side",
     "_close_side_sessions": "side",
     "_close_side_sessions_after_death": "side",
     "case_writing": "side",
     "forget_stop": "side",
+    # Added when the engine became a choice of each run (design/multiengine/hub.md, "A session
+    # is TENSA's").
+    "get_ready": "side",
+    "hand_over": "side",
+    "_running_worker": "base",
+    "calculate": "calculate",
+    "calculate_streaming": "calculate",
+    "engine_of_run": "calculate",
+    "_run_on": "calculate",
+    "_occupied": "calculate",
+    "_case_for": "calculate",
+    "_read_beside": "calculate",
+    "_run_beside": "calculate",
+    "_solve_first": "calculate",
+    "_goes_through": "calculate",
+    "_keep_solution": "calculate",
+    "_telling": "calculate",
 }
 
 
@@ -167,12 +182,13 @@ def test_the_manager_has_no_method_the_single_file_did_not() -> None:
 
 @pytest.mark.unit
 def test_the_parts_are_put_together_in_one_order() -> None:
-    # Side sessions, runs and sweeps build on the registry, which builds on the jobs surface, which
-    # builds on the shared state: the order the classes are listed in follows that.
+    # Runs build on the choice of an engine, that on the side sessions, those on the registry,
+    # which builds on the jobs surface, which builds on the shared state: the order the classes are listed in follows that.
     assert [klass.__module__.rsplit(".", 1)[-1] for klass in SessionManager.__mro__[:-1]] == [
         "session",
-        "side",
         "runs",
+        "calculate",
+        "side",
         "sweeps",
         "registry",
         "jobs",

@@ -11,12 +11,10 @@ from __future__ import annotations
 import json
 import os
 import shutil
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 from uuid import uuid4
 
-from tensa.api.analysis_runs import load_side_case
 from tensa.core.layout import carry_layout_sidecar
 from tensa.core.session import SessionManager
 from tensa.core.session_dirs import SESSIONS_DIRNAME, remove_tree, write_owner_marker
@@ -27,7 +25,6 @@ from tensa.engines.export_formats import EXPORT_PARTS, ExportFormat
 from tensa.engines.language.held import open_case
 from tensa.engines.language.psse import write_records
 from tensa.engines.left_out import dynamic_kinds
-from tensa.engines.study_doc import Disturbance
 
 #: Reading a large case into another engine and writing it can take minutes.
 EXPORT_TIMEOUT = 1800.0
@@ -35,17 +32,6 @@ _IDS_ANEW = (
     "The document names elements by their keys. The ids the tables of the app show are not in it, and "
     "{} elements get another id when the file is opened. The TENSA workbook keeps them."
 )
-
-
-@dataclass
-class _AsRead:
-    """A case read for its files alone: whole, with the engine's own options."""
-
-    routine: str = "tds"
-    options: dict[str, Any] = field(default_factory=dict)
-    engine_options: dict[str, dict[str, Any]] = field(default_factory=dict)
-    load_model: Literal["impedance", "power"] | None = None
-    disturbances: list[Disturbance] | None = None
 
 
 async def export_case(
@@ -141,16 +127,16 @@ async def _write(
             )
             parts = [path.with_name(path.name[: -len(".json")] + end) for end in fmt.extensions]
             return [file for file in parts if file.exists()], [str(note) for note in answer["notes"]]
-        notes = await load_side_case(manager, engine, _AsRead(), exchange, side)
+        await manager.hand_over(side, exchange)
+        notes = list(side.notes)
         if engine == "andes":
             arguments = {"format": fmt.extensions[0].removeprefix("."), "filename": str(path)}
             await manager.invoke(
                 side.session_id, "save_case", arguments, timeout=EXPORT_TIMEOUT
             )
             # What the session was given beside its case is input of a run, not of the case.
-            if manager.engine_of(session_id) == "andes" and await manager.invoke(
-                session_id, "list_disturbances", {}
-            ):
+            held = await manager.invoke(session_id, "list_disturbances", {})
+            if held["neutral"]:
                 notes.append(
                     "The disturbances added in the session are not in the file; Save system writes them."
                 )

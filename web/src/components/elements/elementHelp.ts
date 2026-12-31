@@ -16,7 +16,7 @@ import type { ParamValue, TopologyParamMeta } from '@/api/types';
  * server refuses the values a run cannot use, so the text here explains and
  * the server enforces.
  *
- * A PQ load and a line have lines under their numbers too: which base a
+ * A load and a line have lines under their numbers too: which base a
  * per-unit value is on, what one such value is in MW, and what order of
  * magnitude a line's impedance has (the lines of the bundled IEEE 14 case).
  * `systemBaseEquivalent` is the same answer for the value that is typed: the
@@ -80,9 +80,9 @@ function esd1Help(context: ElementHelpContext): ElementHelp {
   const base = baseText(context.baseMva);
   return {
     note: [
-      "A battery behind a converter (ANDES's ESD1). It takes over a static generator on its bus when a time-domain run starts, so add a PV generator there first. That generator's p0 is the power the battery starts at (negative to charge). Give it the voltage the bus already has in the power flow as v0: otherwise it asks for more reactive power than the converter's current limit lets the battery deliver, and the run starts with a jump.",
+      "A battery behind a converter (the model ESD1). It takes over a static generator on its bus when a time-domain run starts, so add a generator there first. That generator's p0 is the power the battery starts at (negative to charge). Give it the voltage the bus already has in the power flow as v0: otherwise it asks for more reactive power than the converter's current limit lets the battery deliver, and the run starts with a jump.",
       `Keep Sn equal to the system base${base}. The limits are per unit of Sn, but the set-point and the output are per unit of the system base, so with another Sn the same number is a different MW on each side.`,
-      'The state of charge is the variable pIG_y of the battery: to plot it, add it under "ANDES variables to record" in the time-domain setup of the Analysis tab. To change the power during a run, add an Alter disturbance on Pext0, which is added to the set-point in per unit of the system base.',
+      'The state of charge is the variable pIG_y of the battery: to plot it, add it under "Model variables to record" in the time-domain setup of the Analysis tab. To change the power during a run, add a parameter change of its Pext0 to the disturbances, which is added to the set-point in per unit of the system base.',
     ],
     fields: {
       ...ESD1_FIELDS,
@@ -118,11 +118,11 @@ function staticGeneratorHelp(model: 'PV' | 'Slack', context: ElementHelpContext)
  */
 const ZIP_HELP: ElementHelp = {
   note: [
-    "A ZIP load is not a load of its own: when a time-domain run starts it takes over the PQ load named in pq, on that load's bus and with its power, and makes each share of it follow the voltage differently. Add the PQ load first. A power flow still solves the PQ load as it is.",
+    "A ZIP load is not a load of its own: when a time-domain run starts it takes over the load named in pq, on that load's bus and with its power, and makes each share of it follow the voltage differently. Add the load first. A power flow still solves the load as it is.",
     'The three shares of the active power, and the three of the reactive power, are in percent and each three must add up to 100.',
   ],
   fields: {
-    pq: 'The idx of the PQ load it takes over, as the Loads table lists it.',
+    pq: 'The idx of the load it takes over, as the Loads table lists it.',
     kpp: 'Percent of the active power that stays constant.',
     kpi: 'Percent of the active power drawn as constant current: it follows the voltage.',
     kpz: 'Percent of the active power drawn as constant impedance: it follows the voltage squared.',
@@ -232,6 +232,12 @@ export function systemBaseEquivalent(
   return `= ${formatMva(pu * context.baseMva)} ${unit}`;
 }
 
+/** The starting time an inertia constant typed for a machine makes (`M = 2H = 8 s`). */
+export function startingTime(name: string, value: ParamValue | undefined): string | null {
+  const inertia = name === 'H' ? asNumber(value) : null;
+  return inertia === null ? null : `M = 2H = ${formatMva(2 * inertia)} s`;
+}
+
 /**
  * What the impedance or the charging typed for a branch comes to on the system
  * base (`= 0.0166667 pu on 100 MVA`), where the branch has a rating of its own:
@@ -269,6 +275,8 @@ const SAYS_ITSELF: ReadonlySet<string> = new Set(['idx', 'name', 'bus', 'bus1', 
  */
 export function fieldText(meta: TopologyParamMeta, own?: string): string | undefined {
   if (own !== undefined) return own;
+  // A field in TENSA's words says what an empty one means itself.
+  if (meta.param !== undefined) return meta.info ?? undefined;
   if (meta.name === 'u') return 'In service: 1. Set 0 to take it out without deleting it.';
   const info = SAYS_ITSELF.has(meta.name) ? null : (meta.info ?? null);
   const parts: string[] = [];

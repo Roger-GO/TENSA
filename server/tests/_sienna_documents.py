@@ -15,11 +15,10 @@ def whole_document(wrapper: Any) -> dict[str, Any]:
     A device the key book has no key for (a bus frequency meter, say) is given one here.
     """
     from tensa.engines.andes.build import NETWORK_KINDS, device_records, with_the_rest
-    from tensa.engines.andes.case_doc import build_case_document
     from tensa.engines.keys import engine_key
 
-    document = build_case_document(wrapper)
-    system = wrapper._build_system(wrapper._edit_log)
+    document = wrapper.case_document()
+    system = wrapper._build_system(wrapper.held)
     book = wrapper.keys()
     keys: dict[tuple[str, Any], str] = {}
     for name, model in system.models.items():

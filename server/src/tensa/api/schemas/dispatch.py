@@ -6,8 +6,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from tensa.api.schemas.engine_choice import RanInAnEngine, RunsInAnEngine
 
-class DispatchRequest(BaseModel):
+
+class DispatchRequest(RunsInAnEngine):
     """The body of ``POST /sessions/{id}/dispatch``."""
 
     model_config = ConfigDict(extra="forbid")
@@ -132,11 +134,10 @@ class DispatchSlackSchema(BaseModel):
     value: float = Field(description="The slack's value, in MW.")
 
 
-class DispatchResponse(BaseModel):
-    """The result of a one-period economic dispatch of a Sienna session."""
+class DispatchResponse(RanInAnEngine):
+    """The result of a one-period economic dispatch."""
 
     status: str = Field(description="completed when the dispatch solved.")
-    engine: str = Field(description="The engine that ran the dispatch: sienna.")
     network_model: str = Field(description="The network model the dispatch used.")
     objective_per_h: float = Field(
         description=(

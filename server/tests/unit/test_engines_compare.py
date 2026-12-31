@@ -871,6 +871,32 @@ def test_a_series_with_the_instant_twice_is_compared_right_up_to_it() -> None:
     assert (told.max_diff, told.max_diff_t) == (pytest.approx(0.2), 1.0)
 
 
+def test_a_unit_is_compared_until_it_trips() -> None:
+    """One engine holds the speed of a machine off the network and another lets it run up."""
+    t = [0.0, 0.5, 0.9, 1.1, 1.5, 2.0]
+    acting = [{"kind": "gen_trip", "target": "gen:8-1", "t": 1.0}]
+
+    def doc(after: list[float]) -> ComparisonInput:
+        both = [
+            Series(quantity="rotor_speed", of=key, unit="pu", t=t, y=[1.0, 1.0, 1.0, *after])
+            for key in ("gen:8-1", "gen:8-10")
+        ]
+        return ComparisonInput.from_document(ResultsDocument(
+            tensa_results=1,
+            engine=EngineBlock(name="andes", versions={"andes": "2.0.0"}),
+            study={"routine": "tds", "disturbances": acting},
+            status="completed",
+            series=both,
+            tables=ResultsTables(),
+        ))
+
+    result = compare_documents(doc([1.0, 1.0, 1.0]), doc([1.02, 1.1, 1.2]), tolerances={})
+    found = {row.key: row.max_diff for row in result.series}
+    assert found["gen:8-1"] == pytest.approx(0.0, abs=1e-12)
+    assert found["gen:8-10"] == pytest.approx(0.2)
+    assert result.tripped == {"gen:8-1": 1.0}
+
+
 def test_the_events_are_those_of_the_study() -> None:
     fine, coarse = _fault(0.01, 1e-4), _fault(0.01, 0.01)
 
@@ -893,3 +919,33 @@ def test_the_events_are_those_of_the_study() -> None:
     assert result.series[0].max_diff == 0.0
     plain = ComparisonInput.from_document(document("andes", fine).model_copy(update={"study": None}))
     assert compare_documents(plain, plain, tolerances={}).events == []
+
+
+def _run(engine: str, t_end: float, asked: float | None, value: float = 1.0) -> ComparisonInput:
+    times = [i / 10 for i in range(round(t_end * 10) + 1)]
+    return ComparisonInput.from_document(
+        ResultsDocument(
+            tensa_results=1,
+            engine=EngineBlock(name=engine),
+            study=None if asked is None else {"options": {"t_end": asked}},
+            status="completed",
+            series=[Series(quantity="voltage", of="bus:1", unit="pu", t=times, y=[value] * len(times))],
+        )
+    )
+
+
+def test_a_comparison_says_up_to_when_it_holds() -> None:
+    whole = compare_documents(_run("andes", 10.0, 10.0), _run("veragrid", 10.0, 10.0), tolerances={})
+    assert whole.covered is None
+    early = compare_documents(_run("andes", 10.0, 10.0), _run("veragrid", 3.2, 10.0), tolerances={}).covered
+    assert early is not None
+    assert (early.unit, early.until, early.asked) == ("s", 3.2, 10.0)
+    assert (early.reference_until, early.comparison_until) == (10.0, 3.2)
+    # Both ended early at one instant: they agree on all they have, which is not what was asked.
+    both = compare_documents(_run("andes", 3.0, 10.0), _run("veragrid", 3.0, 10.0), tolerances={}).covered
+    assert both is not None and (both.until, both.asked) == (3.0, 10.0)
+    # A document that does not say what was asked: the longer of the two tells.
+    unknown = compare_documents(_run("andes", 5.0, None), _run("veragrid", 3.0, None), tolerances={}).covered
+    assert unknown is not None and (unknown.until, unknown.asked) == (3.0, 5.0)
+    # The last sample of a run at another step is not an early end.
+    assert compare_documents(_run("andes", 10.0, 10.0), _run("veragrid", 9.9, 10.0), tolerances={}).covered is None

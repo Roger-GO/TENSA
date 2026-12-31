@@ -37,7 +37,7 @@ NO_RECORD_GROUPS = frozenset(
     {"Motor", "ACShort", "Interface", "StaticACDC", "DCTopology", "DCLink"}
 )
 #: How the note on the switched shunts begins, for an engine that has their steps.
-SWITCHED_SHUNT_FIXED = "a switched shunt (ShuntSw) is a fixed one here"
+SWITCHED_SHUNT_FIXED = "switched shunts are fixed ones here"
 SWITCHED_SHUNTS = ("ShuntTD", "ShuntSw")
 
 
@@ -101,12 +101,16 @@ def plain_document(
 ) -> CaseDocument:
     """``document`` with everything in the records that can be.
 
-    ``blocks`` is what each switched shunt has in by then, in MW and MVAr at 1 pu.
+    ``blocks`` is what each switched shunt has in, in MW and MVAr at 1 pu, for the solved state
+    of a case. Without it each stands where the case has it.
 
     A load the case says no shares of keeps none (``zip``). A power flow takes it as constant
     power, but a run takes it as a constant impedance and follows the shares of one that has
     them (:mod:`tensa.engines.load_shares`), so filling in constant power would make a
     statement of the case out of a gap in it.
+
+    A document that is plain already comes back as it is: what stands in a record is not put
+    there a second time, and what is said of it is said once.
     """
     notes = list(document.notes)
     records: dict[str, Any] = {unit.key: unit for unit in document.generators}
@@ -127,8 +131,9 @@ def plain_document(
     net = network_of(document)
     shunts = [*document.shunts]
     switched: list[str] = []
+    stood_for = {shunt.key for shunt in document.shunts}
     for device in document.devices:
-        if device.kind not in SWITCHED_SHUNTS:
+        if device.kind not in SWITCHED_SHUNTS or device.key in stood_for:
             continue
         bus = net_bus(device, document)
         if bus is None:
@@ -153,11 +158,12 @@ def plain_document(
             )
         )
     if switched:
-        held = "at the blocks the power flow left in" if blocks else "at its fixed part (g and b)"
-        notes.append(
-            f"{SWITCHED_SHUNT_FIXED}, {held}, and its blocks and its "
-            "voltage control are left out: " + ", ".join(switched)
+        held = (
+            "at the blocks the power flow left in"
+            if blocks
+            else "at the g and b of the case. ANDES switches their blocks in its own runs"
         )
+        notes.append(f"{SWITCHED_SHUNT_FIXED}, {held}: " + ", ".join(switched))
 
     lines = [_with_end_shunts(line, 1.0, net.vn, net.base_mva) for line in document.lines]
     transformers = [
@@ -179,7 +185,7 @@ def plain_document(
             "shunts": shunts,
             "dynamics": dynamics,
             "events": [event for event in document.events if event.get("in_service", True)],
-            "notes": notes,
+            "notes": list(dict.fromkeys(notes)),
         }
     )
 

@@ -36,7 +36,9 @@ from tensa.engines.case_doc import (
     system_base,
 )
 from tensa.engines.doc_raw import on_system_base
+from tensa.engines.language import kinds
 from tensa.engines.language.holding import holding
+from tensa.engines.left_out import starts_from_another_state
 from tensa.engines.veragrid.keymap import KeyMap
 
 #: What VeraGrid writes for a limit that is not given, in MW, MVAr and MVA.
@@ -563,7 +565,11 @@ class GridBuilder:
                     unit,
                 )
                 continue
-            given = {name: _number(devices[0].params.get(param)) for name, param in names.items()}
+            usual = kinds()["ESD1"]["params"]
+            given = {
+                name: _number(devices[0].params.get(param, usual[param]["default"]))
+                for name, param in names.items()
+            }
             answer[unit] = {name: v for name, v in given.items() if v is not None}
         return answer
 
@@ -738,9 +744,7 @@ class GridBuilder:
             (
                 "the output and the state a unit commitment starts from",
                 [
-                    unit.key for unit in document.generators
-                    if unit.op is not None
-                    and (unit.op.initial_p_mw is not None or unit.op.initial_status is not None)
+                    unit.key for unit in document.generators if starts_from_another_state(unit)
                 ],
             ),
             (

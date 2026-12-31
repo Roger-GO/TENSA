@@ -16,13 +16,18 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/cn';
+import { OutOfStepWarning } from '@/components/results/OutOfStepWarning';
 import { engineLabel } from '@/lib/engines';
+import { outOfStepText, withUnitNames } from '@/lib/outOfStep';
 import { openAnalysis } from '@/lib/selectRoutine';
 import { staleResultsText } from '@/lib/staleWording';
+import { KeptOfRun, useKept } from '@/lib/useKept';
 import { DifferencesSection } from './DifferencesSection';
-import { endOf, reasonOf, whyItEnded } from './outcomeText';
+import { endedApart, endOf, notesOf, reasonOf, whyItEnded } from './outcomeText';
 import { ResultsTables } from './ResultsTables';
+import { noSolutionLines, solvedOutcomes } from './noSolution';
 import { RESULTS_VIEW } from './plotStyle';
+import { ShortText } from './ShortText';
 import { ResultsTds } from './ResultsTds';
 import { StudyDifferences } from './StudyDifferences';
 import { StudyResults } from './StudyResults';
@@ -41,7 +46,7 @@ function didNotConverge(outcome: AnalysisOutcome): boolean {
   return (
     outcome.document?.tables?.pflow?.converged === false ||
     outcome.document?.tables?.study?.converged === false ||
-    outcome.document?.status === 'failed'
+    (outcome.document?.status === 'failed' && !outcome.out_of_step)
   );
 }
 
@@ -81,19 +86,19 @@ function OutcomeBody({
   const study = outcome.document?.tables?.study ?? null;
   // The notes of a study are among those of the run, where the engine sends both.
   const ended = whyItEnded(outcome);
-  const notes = [...new Set([...outcome.notes, ...(study?.notes ?? [])])].filter(
+  const notes = [...new Set([...notesOf(outcome), ...(study?.notes ?? [])])].filter(
     (note) => note !== ended,
   );
   return (
     <div className="flex flex-col gap-3">
       {alone && ended !== null ? (
-        <p
+        <div
           role="alert"
           data-testid={`analysis-ended-${outcome.engine}`}
           className="text-danger text-xs"
         >
-          {inFormWords(ended, analysis)}
-        </p>
+          <ShortText text={inFormWords(ended, analysis)} />
+        </div>
       ) : null}
       {!outcome.ran || outcome.problem !== null ? (
         <div
@@ -101,7 +106,7 @@ function OutcomeBody({
           data-testid={`analysis-failure-${outcome.engine}`}
           className="text-danger flex flex-col gap-1 text-xs"
         >
-          <p>{reasonOf(outcome, analysis)}</p>
+          <ShortText {...reasonOf(outcome, analysis)} />
           {command !== null ? (
             <code className="text-foreground bg-muted w-fit rounded px-1 py-0.5">{command}</code>
           ) : null}
@@ -131,42 +136,67 @@ function OutcomeBody({
 
 function EngineResults({ routine, run }: { routine: AnalysisRoutine; run: AnalysisRun }) {
   const outcomes = run.response.outcomes;
-  const [selected, setSelected] = useState<string | null>(null);
+  const [picked, setPicked] = useKept<string | null>('engine', null);
+  const [first, setFirst] = useState<string | null>(null);
+  const solved = useMemo(() => solvedOutcomes(run.response), [run.response]);
   const answers = useMemo(
     () =>
-      outcomes.flatMap((outcome) => {
-        const answer = outcome.ran ? (outcome.document?.tables?.study ?? null) : null;
-        return answer === null ? [] : [{ engine: outcome.engine, answer }];
+      solved.flatMap(({ engine, document }) => {
+        const answer = document?.tables?.study ?? null;
+        return answer === null ? [] : [{ engine, answer }];
       }),
-    [outcomes],
+    [solved],
   );
   // The first engine that has an answer, which stays as others answer: why one has none is
   // said above.
   const answered = outcomes.find((outcome) => outcome.ran && outcome.problem === null);
-  if (selected === null && answered !== undefined) setSelected(answered.engine);
+  if (first === null && answered !== undefined) setFirst(answered.engine);
+  const selected = picked ?? first;
   const active = outcomes.find((outcome) => outcome.engine === selected) ?? answered ?? outcomes[0];
   if (active === undefined) {
     return <p className="text-muted-foreground text-xs">The run returned no engine outcomes.</p>;
   }
+  const unsolved = noSolutionLines(run.response, run.analysis);
   const failed = outcomes.filter(
-    (outcome) => !outcome.ran || outcome.problem !== null || whyItEnded(outcome) !== null,
+    (outcome) =>
+      !unsolved.some(({ engine }) => engine === outcome.engine) &&
+      (!outcome.ran || outcome.problem !== null || whyItEnded(outcome) !== null),
   );
   return (
     <div className="flex flex-col gap-3">
-      {outcomes.length > 1 && failed.length > 0 ? (
+      <OutOfStepWarning
+        lines={outcomes.flatMap((outcome) =>
+          outcome.out_of_step
+            ? [
+                {
+                  id: outcome.engine,
+                  of: outcomes.length > 1 ? engineLabel(outcome.engine) : '',
+                  text: outOfStepText(withUnitNames(outcome.out_of_step), endedApart(outcome)),
+                },
+              ]
+            : [],
+        )}
+      />
+      {outcomes.length > 1 && failed.length + unsolved.length > 0 ? (
         <ul role="alert" data-testid="analysis-failures" className="text-danger text-xs">
+          {unsolved.map(({ engine, text }) => (
+            <li key={engine}>{text}</li>
+          ))}
           {failed.map((outcome) => (
             <li key={outcome.engine}>
-              {engineLabel(outcome.engine)}{' '}
-              {endOf(outcome) === 'stopped'
-                ? 'stopped'
-                : outcome.ran
-                  ? 'did not get through'
-                  : 'failed'}
-              :{' '}
-              {outcome.ran && outcome.problem === null
-                ? inFormWords(whyItEnded(outcome) ?? '', run.analysis)
-                : reasonOf(outcome, run.analysis)}
+              <ShortText
+                lead={`${engineLabel(outcome.engine)} ${
+                  endOf(outcome) === 'stopped'
+                    ? 'stopped'
+                    : outcome.ran
+                      ? 'did not get through'
+                      : 'failed'
+                }: `}
+                {...(outcome.ran && outcome.problem === null
+                  ? { text: inFormWords(whyItEnded(outcome) ?? '', run.analysis) }
+                  : reasonOf(outcome, run.analysis))}
+                moreLabel={`More about ${engineLabel(outcome.engine)}`}
+              />
             </li>
           ))}
         </ul>
@@ -180,7 +210,7 @@ function EngineResults({ routine, run }: { routine: AnalysisRoutine; run: Analys
       ) : (
         <DifferencesSection
           routine={routine}
-          outcomes={outcomes}
+          outcomes={solved}
           comparisons={run.response.comparisons.filter(isDocumentComparison)}
         />
       )}
@@ -200,14 +230,14 @@ function EngineResults({ routine, run }: { routine: AnalysisRoutine; run: Analys
           />
         </div>
       ) : (
-        <Tabs value={active.engine} onValueChange={setSelected}>
+        <Tabs value={active.engine} onValueChange={setPicked}>
           <TabsList aria-label="Engines" className="max-w-full overflow-x-auto">
             {outcomes.map((outcome) => (
               <TabsTrigger
                 key={outcome.engine}
                 value={outcome.engine}
                 data-testid={`analysis-engine-tab-${outcome.engine}`}
-                onClick={() => setSelected(outcome.engine)}
+                onClick={() => setPicked(outcome.engine)}
                 className="text-xs"
               >
                 {engineLabel(outcome.engine)} {outcome.seconds.toFixed(2)} s{' '}
@@ -231,6 +261,50 @@ function EngineResults({ routine, run }: { routine: AnalysisRoutine; run: Analys
   );
 }
 
+/** For an analysis that was asked for and has no result, with the way to those there are. */
+function WithoutResults({
+  routine,
+  others,
+}: {
+  routine: AnalysisRoutine;
+  others: readonly AnalysisRoutine[];
+}) {
+  const runs = useAnalysesStore((state) => state.runs);
+  const show = useAnalysesStore((state) => state.show);
+  const activity = useAnalysesStore((state) => state.activity[routine]);
+  const label = useAnalysesStore(
+    (state) =>
+      state.listed?.find((entry) => entry.routine === routine)?.label ??
+      runLabel(undefined, routine),
+  );
+  return (
+    <section
+      aria-label="Analysis results"
+      data-testid="analysis-without-results"
+      className="text-muted-foreground flex flex-col items-start gap-2 p-3 text-xs"
+    >
+      <p role="status">
+        {label}: {activity?.state === 'running' ? 'running, no results yet.' : 'no results.'}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <span>Results of other analyses:</span>
+        {others.map((other) => (
+          <Button
+            key={other}
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-6 px-2"
+            onClick={() => show(other)}
+          >
+            {runLabel(runs[other], other)}
+          </Button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function AnalysisResultsPanel() {
   const runs = useAnalysesStore((state) => state.runs);
   const shown = useAnalysesStore((state) => state.shown);
@@ -238,8 +312,11 @@ export function AnalysisResultsPanel() {
   const openSetup = useAnalysesStore((state) => state.openSetup);
   const changes = useStaleResultsStore((state) => state.changes);
   const routines = Object.keys(runs) as AnalysisRoutine[];
-  const routine = shown !== null && runs[shown] !== undefined ? shown : routines[0];
+  const routine = shown ?? routines[0];
   const run = routine === undefined ? undefined : runs[routine];
+  if (routine !== undefined && run === undefined && routines.length > 0) {
+    return <WithoutResults routine={routine} others={routines} />;
+  }
   if (routine === undefined || run === undefined) {
     return (
       <EmptyState
@@ -305,7 +382,9 @@ export function AnalysisResultsPanel() {
         )}
         {run.stale ? <RunAllAgain /> : null}
       </header>
-      <EngineResults key={`${routine}:${run.id}`} routine={routine} run={run} />
+      <KeptOfRun value={run.id}>
+        <EngineResults key={`${routine}:${run.id}`} routine={routine} run={run} />
+      </KeptOfRun>
     </section>
   );
 }

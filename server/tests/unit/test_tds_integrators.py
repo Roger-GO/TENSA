@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
-import numpy as np
 import pytest
 from pydantic import ValidationError
 
@@ -22,7 +21,7 @@ pytest.importorskip("andes")
 
 from tensa.api.schemas import TdsBatchResult, TdsRunRequest
 from tensa.core import worker
-from tensa.core.errors import SetupFailedError, TdsRequestError
+from tensa.core.errors import TdsRequestError
 from tensa.core.wrapper import Wrapper, tds_fixed_step, validate_tds_overrides
 from tensa.core.wrapper.tds import TDS_INTEGRATORS, validate_integrator
 
@@ -60,21 +59,6 @@ def _ss(w: Wrapper) -> Any:
     return w._require_loaded()  # noqa: SLF001
 
 
-def _live(w: Wrapper) -> str:
-    return type(_ss(w).TDS.method).__name__
-
-
-def _as_initialised_with(w: Wrapper, andes_method: str, *, stepped: bool) -> None:
-    """What ``TDS.init()`` leaves, with ``andes_method`` the object it built, and
-    what a run leaves when ``stepped``."""
-    ss = _ss(w)
-    ss.TDS.set_method(andes_method)
-    ss.TDS.initialized = True
-    ss.dae.t = np.array(0.4 if stepped else 0.0)
-    ss.dae.kcount = 12 if stepped else 0
-    ss.dae.n = max(int(ss.dae.n), 3)
-
-
 def _config(w: Wrapper) -> tuple[object, ...]:
     cfg = _ss(w).TDS.config
     return (cfg.method, int(cfg.fixt), float(cfg.tstep), float(cfg.tf), float(cfg.dtmin_adapt))
@@ -105,97 +89,11 @@ def test_the_default_is_the_trapezoidal_method_and_is_reported(loaded_wrapper: W
     assert _ss(loaded_wrapper).TDS.config.method == "trapezoid"
 
 
-@pytest.mark.parametrize("earlier", ["trap_adapt", "backeuler", "qndf"])
-def test_a_run_that_names_no_integrator_inherits_none_of_an_earlier_runs(
-    loaded_wrapper: Wrapper, earlier: Any
-) -> None:
-    """``method`` and ``fixt`` are written by every run, so a run that names
-    nothing is the trapezoidal method at ``h``, whatever ran before."""
-    loaded_wrapper.run_tds(tf=0.1, integrator=earlier)
-    _ss(loaded_wrapper).TDS.initialized = True  # as after the run
-    loaded_wrapper.run_tds(tf=0.2, h=0.005)
-    cfg = _ss(loaded_wrapper).TDS.config
-    assert (cfg.method, int(cfg.fixt), float(cfg.tstep)) == ("trapezoid", 1, 0.005)
-    assert _live(loaded_wrapper) == "Trapezoid"
-
-
-# ---- which object ANDES steps with ------------------------------------------------------
-
-
-@pytest.mark.parametrize("requested", ["trapezoidal", "backeuler", "trap_adapt"])
-@pytest.mark.parametrize("earlier", ["trapezoid", "backeuler", "trap_adapt", "qndf"])
-def test_any_integrator_but_qndf_replaces_any_other_on_a_system_that_has_stepped(
-    loaded_wrapper: Wrapper, earlier: str, requested: Any
-) -> None:
-    """ANDES reads ``config.method`` only in ``TDS.init()``; on a System that
-    already ran the wrapper swaps the object, or the run would step with the
-    earlier one under the new name."""
-    _as_initialised_with(loaded_wrapper, earlier, stepped=True)
-    loaded_wrapper.run_tds(tf=1.0, h=0.01, integrator=requested)
-    method, fixt, cls = ANDES[requested]
-    assert _live(loaded_wrapper) == cls
-    assert (_ss(loaded_wrapper).TDS.config.method, int(_ss(loaded_wrapper).TDS.config.fixt)) == (
-        method,
-        fixt,
-    )
-    _ss(loaded_wrapper).TDS.run.assert_called_once()
-
-
-@pytest.mark.parametrize("requested", ["backeuler", "trap_adapt"])
-def test_before_init_the_object_is_left_to_andes(
-    loaded_wrapper: Wrapper, requested: Any
-) -> None:
-    """``TDS.init()`` builds the object from ``config.method`` on the first run."""
-    assert not bool(_ss(loaded_wrapper).TDS.initialized)
-    loaded_wrapper.run_tds(tf=0.1, integrator=requested)
-    assert _live(loaded_wrapper) == "Trapezoid"
-    assert _ss(loaded_wrapper).TDS.config.method == ANDES[requested][0]
-
-
-@pytest.mark.parametrize("earlier", ["trap_adapt", "backeuler"])
-def test_qndf_is_refused_on_a_system_another_integrator_has_stepped(
-    loaded_wrapper: Wrapper, earlier: str
-) -> None:
-    """QNDF's history is built in ``TDS.init()``. Before this unit only the
-    trapezoidal object could be live without it; a System stepped with the
-    adaptive trapezoidal method, which is also variable-step, must be refused
-    too, not run with that object under a QNDF request."""
-    _as_initialised_with(loaded_wrapper, earlier, stepped=True)
-    before = _config(loaded_wrapper)
-    with pytest.raises(SetupFailedError, match=f"cannot replace the {earlier} integrator"):
-        loaded_wrapper.check_tds_request("qndf")
-    with pytest.raises(SetupFailedError, match=f"cannot replace the {earlier} integrator"):
-        loaded_wrapper.run_tds(tf=1.0, integrator="qndf")
-    assert _config(loaded_wrapper) == before
-    assert _live(loaded_wrapper) == ANDES[earlier][2]
-    _ss(loaded_wrapper).TDS.run.assert_not_called()
-
-
-@pytest.mark.parametrize("earlier", ["backeuler", "trap_adapt"])
-def test_qndf_builds_its_history_on_a_system_initialised_with_another_and_not_stepped(
-    loaded_wrapper: Wrapper, earlier: str
-) -> None:
-    _as_initialised_with(loaded_wrapper, earlier, stepped=False)
-    loaded_wrapper.run_tds(tf=1.0, integrator="qndf", tds_config_overrides={"rtol": 1e-4})
-    ss = _ss(loaded_wrapper)
-    assert _live(loaded_wrapper) == "QNDF"
-    assert ss.TDS.qndf_cache is not None
-    assert ss.TDS.qndf_cache.reltol == pytest.approx(1e-4)
-
-
 def test_check_tds_request_accepts_the_new_integrators_on_a_fresh_case(
     loaded_wrapper: Wrapper,
 ) -> None:
     for integrator in ("trap_adapt", "backeuler"):
         loaded_wrapper.check_tds_request(integrator)
-
-
-@pytest.mark.parametrize("requested", ["backeuler", "trap_adapt"])
-def test_check_tds_request_accepts_the_new_integrators_after_steps(
-    loaded_wrapper: Wrapper, requested: Any
-) -> None:
-    _as_initialised_with(loaded_wrapper, "qndf", stepped=True)
-    loaded_wrapper.check_tds_request(requested)
 
 
 # ---- refusals of the value itself ------------------------------------------------------
@@ -319,5 +217,5 @@ def test_the_result_s_integrator_is_optional_and_null_by_default() -> None:
     schema = TdsBatchResult.model_json_schema()
     assert "integrator" not in schema.get("required", [])
     assert schema["properties"]["integrator"]["default"] is None
-    result = TdsBatchResult(run_id="r", converged=True, final_t=1.0, callpert_count=3)
+    result = TdsBatchResult(engine="andes", run_id="r", converged=True, final_t=1.0, callpert_count=3)
     assert result.integrator is None

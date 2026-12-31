@@ -79,10 +79,8 @@ test('every analysis of the server is listed, with what the case and the engines
       await expect(page.getByTestId('analysis-run')).toBeDisabled();
     }
   }
-  // Of an engine that is not the open session's, which runs what it can by itself.
-  const without = analyses.find((entry) =>
-    entry.engines.every((engine) => !engine.available && engine.engine !== 'andes'),
-  );
+  // One whose engines cannot run here says why.
+  const without = analyses.find((entry) => entry.engines.every((engine) => !engine.available));
   if (without !== undefined) {
     await openAnalysis(page, without.routine);
     const { engine, reason } = without.engines[0]!;
@@ -90,7 +88,7 @@ test('every analysis of the server is listed, with what the case and the engines
     await expect(page.getByTestId('analysis-engines')).toContainText(reason!);
   }
 
-  // The search finds one by its name, and the open session's own form is there for it.
+  // The search finds one by its name, and its form is there.
   await page.getByTestId('analysis-search').fill('power flow');
   await openAnalysis(page, 'pflow');
   await expect(page.getByTestId('run-pflow-button')).toBeEnabled();

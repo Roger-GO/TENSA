@@ -277,7 +277,7 @@ def test_the_steps_come_in_order_and_the_run_calls_are_exact(
         setup.stamp_text(PACKAGED_MANIFEST) + "\n"
     )
     assert echoed[-1] == (
-        f"The Sienna environment is ready in {project}; a Sienna session can now be started."
+        f"The Sienna environment is ready in {project}; Sienna can run now."
     )
     assert "  PowerSystems 5.12.5" in echoed
     assert "  julia 1.13.4" in echoed

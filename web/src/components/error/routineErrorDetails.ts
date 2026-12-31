@@ -59,9 +59,9 @@ export function pflowConvergenceRows(data: PflowConvergenceDetailData): DetailRo
 
 // ---- TDS numerical instability ----------------------------------------------
 
-/** The one-line banner detail for a halted TDS run. */
-export function numericalErrorDetail(): string {
-  return 'Numerical instability.';
+/** The banner detail for a halted TDS run: what the engine says of it, where it knows. */
+export function numericalErrorDetail(run?: Pick<RunRecord, 'endMessage'>): string {
+  return run?.endMessage ?? 'Numerical instability.';
 }
 
 /**
@@ -74,7 +74,7 @@ export function numericalErrorRows(run: RunRecord): DetailRow[] {
     { key: 'final_t', value: `${run.tCurrent.toFixed(4)} s` },
     { key: 'tf (requested)', value: `${run.tf.toFixed(4)} s` },
     { key: 'rows decoded', value: String(run.seqCount) },
-    { key: 'last reason', value: run.errorReason ?? '—' },
+    { key: 'last reason', value: run.errorReason ?? run.endMessage ?? '—' },
     { key: 'run_id', value: run.runId, truncate: true },
   ];
 }
@@ -87,7 +87,7 @@ export function numericalErrorReport(run: RunRecord): string {
       final_t: run.tCurrent,
       tf: run.tf,
       seq_count: run.seqCount,
-      error_reason: run.errorReason ?? null,
+      error_reason: run.errorReason ?? run.endMessage ?? null,
       timestamp: new Date().toISOString(),
       user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : null,
     },

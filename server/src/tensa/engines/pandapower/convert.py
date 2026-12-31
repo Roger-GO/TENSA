@@ -291,15 +291,17 @@ def pflow_result(
     line_flows = {row.key: _branch_flow(net, row, dc=dc) for row in built.branches}
     generator_values = _generator_values(built, dc=dc, limits=limits)
     generator_outputs: dict[str, GeneratorOutput] = {}
+    records = {unit.key: unit for unit in built.document.generators if unit.in_service}
     for row in built.generators:
         p_mw, q_mvar = generator_values[row.key]
+        record = records.get(row.key)
         generator_outputs[row.key] = GeneratorOutput(
             p=p_mw,
             q=q_mvar,
             v=bus_voltages.get(f"bus:{row.bus}", 0.0),
             bus=row.bus,
-            q_min=None,
-            q_max=None,
+            q_min=None if record is None else record.q_min_mvar,
+            q_max=None if record is None else record.q_max_mvar,
         )
     load_consumption: dict[str, LoadConsumption] = {}
     document_loads = {load.key: load for load in built.document.loads}

@@ -14,6 +14,7 @@ import type { TdsInitResult } from '@/api/types';
 
 function makeResult(overrides: Partial<TdsInitResult> = {}): TdsInitResult {
   return {
+    engine: 'andes',
     initialized: true,
     test_ok: true,
     test_init: true,
@@ -44,7 +45,7 @@ function renderDialog(
   );
 }
 
-const STARTS_AFRESH = 'Run TDS initialises afresh and starts at 0 s.';
+const STARTS_AFRESH = 'The next run initialises afresh and starts at 0 s.';
 
 describe('<TdsInitResultDialog />', () => {
   it('test_ok true with empty lists: verdict, counts, no tables, session note', () => {

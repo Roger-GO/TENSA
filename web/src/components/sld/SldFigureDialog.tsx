@@ -598,7 +598,7 @@ export function SldFigureDialog({
               >
                 {hasPflow
                   ? 'From the power flow'
-                  : 'The five below come from a power flow, and none has run yet. Close this, press Run PF, and open the figure again to choose them.'}
+                  : 'The five below come from a power flow, and none has run yet. Close this, press Run power flow, and open the figure again to choose them.'}
               </p>
               <Show
                 testId="sld-figure-voltages"

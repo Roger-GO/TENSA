@@ -5,7 +5,6 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  ANDES_PFLOW_DEFAULTS,
   DEFAULT_PFLOW_OPTIONS,
   caseSettingsFromRun,
   dcIgnores,
@@ -18,12 +17,12 @@ import {
   parseMaxIterations,
   parseNFactorize,
   parseTolerance,
-  pflowRequestBody,
-  pflowRetries,
+  pflowRequestBody as requestBody,
+  pflowRetries as retriesOf,
   pflowSuccessMessage,
-  settingsOrAssumed,
   shownSwitch,
 } from '@/lib/pflowOptions';
+import type { PflowOptions } from '@/lib/pflowOptions';
 import type { PflowSettings } from '@/api/types';
 
 const PLAIN: PflowSettings = {
@@ -33,7 +32,40 @@ const PLAIN: PflowSettings = {
   enforce_q_limits: false,
 };
 
+/** An engine that takes every setting, and any solver. */
+const ALL = { methods: null, takes: () => true };
+const pflowRequestBody = (options: PflowOptions) => requestBody(options, ALL);
+const pflowRetries = (run: Parameters<typeof retriesOf>[0]) =>
+  retriesOf(run, DEFAULT_PFLOW_OPTIONS, () => true);
+
 describe('pflowRequestBody', () => {
+  it('leaves out what the engine of the run does not take, and a solver of another', () => {
+    const options = {
+      ...DEFAULT_PFLOW_OPTIONS,
+      flatStart: true,
+      enforceQLimits: true,
+      nFactorize: 3,
+      linesearch: false,
+      distributedSlack: true,
+      method: 'NK',
+      tolerance: 1e-5,
+    };
+    expect(
+      requestBody(options, {
+        methods: ['newton'],
+        takes: (field) => field === 'distributed_slack',
+      }),
+    ).toEqual({ tolerance: 1e-5, distributed_slack: true });
+    expect(requestBody(options, { methods: ['NK'], takes: () => false })).toEqual({
+      tolerance: 1e-5,
+      method: 'NK',
+    });
+    // A DC method that is not sent leaves the tolerance to the solver that runs.
+    expect(
+      requestBody({ ...options, method: 'dc' }, { methods: ['newton'], takes: () => false }),
+    ).toEqual({ tolerance: 1e-5 });
+  });
+
   it('is empty for the defaults, so the case keeps its own settings', () => {
     const body = pflowRequestBody(DEFAULT_PFLOW_OPTIONS);
     expect(body).toEqual({});
@@ -55,6 +87,7 @@ describe('pflowRequestBody', () => {
         method: 'dishonest',
         nFactorize: 10,
         linesearch: false,
+        distributedSlack: false,
       }),
     ).toEqual({
       tolerance: 1e-8,
@@ -64,6 +97,7 @@ describe('pflowRequestBody', () => {
       method: 'dishonest',
       n_factorize: 10,
       linesearch: false,
+      distributed_slack: false,
     });
   });
 
@@ -508,43 +542,6 @@ describe('iterationsPhrase', () => {
   });
 });
 
-describe('settingsOrAssumed', () => {
-  it('takes what the server reported', () => {
-    expect(settingsOrAssumed(PLAIN, { ...DEFAULT_PFLOW_OPTIONS, flatStart: true })).toBe(PLAIN);
-  });
-
-  it('falls back to the options form over ANDES’s defaults', () => {
-    expect(settingsOrAssumed(null, DEFAULT_PFLOW_OPTIONS)).toEqual({
-      tolerance: ANDES_PFLOW_DEFAULTS.tolerance,
-      max_iterations: ANDES_PFLOW_DEFAULTS.maxIterations,
-      flat_start: false,
-      enforce_q_limits: false,
-      method: 'NR',
-      n_factorize: 4,
-      linesearch: true,
-    });
-    expect(
-      settingsOrAssumed(undefined, {
-        tolerance: 1e-3,
-        maxIterations: 10,
-        flatStart: true,
-        enforceQLimits: true,
-        method: 'NK',
-        nFactorize: 20,
-        linesearch: false,
-      }),
-    ).toEqual({
-      tolerance: 1e-3,
-      max_iterations: 10,
-      flat_start: true,
-      enforce_q_limits: true,
-      method: 'NK',
-      n_factorize: 20,
-      linesearch: false,
-    });
-  });
-});
-
 describe('pflowRetries', () => {
   const ids = (run: Parameters<typeof pflowRetries>[0]) => pflowRetries(run).map((r) => r.id);
 
@@ -627,6 +624,25 @@ describe('pflowRetries', () => {
     expect(pflowRequestBody({ ...DEFAULT_PFLOW_OPTIONS, ...off?.changes })).toEqual({
       enforce_q_limits: false,
     });
+  });
+
+  it('goes by the form where the engine reports no settings, and offers only what it takes', () => {
+    const run = { iterations: 11, mismatch: 3e-5, settings: null };
+    const form = { ...DEFAULT_PFLOW_OPTIONS, maxIterations: 10, enforceQLimits: true };
+    expect(retriesOf(run, form, () => true).map((r) => r.id)).toEqual([
+      'more-iterations',
+      'flat-start',
+      'looser-tolerance',
+      'no-q-limits',
+    ]);
+    expect(retriesOf(run, form, () => false).map((r) => r.id)).toEqual([
+      'more-iterations',
+      'looser-tolerance',
+    ]);
+    // Nobody set a limit, so nothing says the solver stopped at one.
+    expect(retriesOf(run, DEFAULT_PFLOW_OPTIONS, () => false).map((r) => r.id)).toEqual([
+      'looser-tolerance',
+    ]);
   });
 
   it('every retry has a hint for its tooltip', () => {

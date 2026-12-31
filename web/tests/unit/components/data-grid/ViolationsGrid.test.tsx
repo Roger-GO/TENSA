@@ -110,6 +110,7 @@ describe('<ViolationsGrid />', () => {
   // The operating point read back after a time-domain run: converged, with the
   // bus voltages and nothing else (``GET /operating-point``).
   const operatingPoint: PflowResult = {
+    engine: 'andes',
     run_id: parseRunId('run-op'),
     converged: true,
     iterations: 0,

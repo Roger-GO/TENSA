@@ -9,12 +9,13 @@ import pytest
 from tensa.core.case_edits import add_op, edit_op
 from tensa.core.errors import ElementValidationError, FillError
 from tensa.engines.case_doc import CaseDocument, DeviceRecord
+from tensa.engines.lacking import refusal
 from tensa.engines.language import kinds
 from tensa.engines.language.fill import fill
 from tensa.engines.language.held import apply_op, open_case
 from tensa.engines.language.plain import plain_document
 from tensa.engines.needs import needs_of, view_of
-from tensa.engines.sienna.dyr_models import lacking_devices, refusal, unfinished_units
+from tensa.engines.sienna.dyr_models import lacking_devices, unfinished_units
 from tensa.engines.unit_models import overtaken, stands_for_unit
 from tensa.engines.veragrid.beside import incomplete_units
 from tests._bare_cases import whole_case, without_machine
@@ -91,7 +92,8 @@ def test_what_a_converter_lacks_is_said_alike_in_the_needs_and_in_the_refusal(
     assert (found.detail, found.engines, found.places) == (f"{said}.", ("sienna",), ())
     assert "models-lacking" not in needs
     assert {row["model"] for row in rows} == {kind for _key, kind, _refs in models}
-    assert refusal(rows).startswith(f"{said}. ") and "does not support" not in refusal(rows)
+    told = refusal("sienna", rows)
+    assert told.startswith(f"{said}. ") and "has no model for" not in told
 
 
 def test_a_converter_alone_is_enough_for_andes_and_veragrid() -> None:

@@ -10,7 +10,6 @@ import { parseRunId, parseWorkspacePath } from '@/api/types';
 import type { PflowResult, PflowSettings, PflowSummary as Summary } from '@/api/types';
 import { useCaseStore } from '@/store/case';
 import { usePflowStore } from '@/store/pflow';
-import { useSessionStore } from '@/store/session';
 import { usePflowHistoryStore } from '@/store/pflowHistory';
 import { DEFAULT_LAYOUT, useLayoutStore } from '@/store/layout';
 import { NO_ELEMENT_NAMES } from '@/lib/elementNames';
@@ -43,6 +42,7 @@ const SETTINGS: PflowSettings = {
 
 function result(overrides: Partial<PflowResult> = {}): PflowResult {
   return {
+    engine: 'andes',
     run_id: parseRunId('run-1'),
     converged: true,
     iterations: 3,
@@ -103,14 +103,6 @@ describe('<PflowSummary />', () => {
     expect(names.indexOf('of which slack')).toBe(names.indexOf('Generation') + 1);
   });
 
-  it('names the engine the values are of', () => {
-    useSessionStore.setState({ engine: 'andes' });
-    usePflowStore.setState({ lastRun: result({ settings: SETTINGS }) });
-    render(<PflowSummary />);
-    expect(screen.getByTestId('pflow-summary-settings')).toHaveTextContent('Ran in ANDES with');
-    useSessionStore.setState({ engine: null });
-  });
-
   it('says how the run went and what it ran with', () => {
     usePflowStore.setState({
       lastRun: result({
@@ -122,7 +114,7 @@ describe('<PflowSummary />', () => {
     const status = screen.getByTestId('pflow-summary-status');
     expect(status).toHaveTextContent('Converged in 5 iterations, final mismatch 6.96e-12.');
     expect(screen.getByTestId('pflow-summary-settings')).toHaveTextContent(
-      'Ran with tolerance 1e-6, up to 25 iterations, flat start, Q limits enforced.',
+      'Solved with tolerance 1e-6, up to 25 iterations, flat start, Q limits enforced.',
     );
   });
 
@@ -138,7 +130,7 @@ describe('<PflowSummary />', () => {
     expect(status).toHaveTextContent('Converged by Newton-Krylov, final mismatch 6.96e-12.');
     expect(status).not.toHaveTextContent(/0 iterations|tolerance/);
     expect(screen.getByTestId('pflow-summary-settings')).toHaveTextContent(
-      "Ran with Newton-Krylov (SciPy's own stopping rule).",
+      "Solved with Newton-Krylov (SciPy's own stopping rule).",
     );
   });
 
@@ -190,7 +182,7 @@ describe('<PflowSummary />', () => {
       'Converged by direct solve,',
     );
     expect(screen.getByTestId('pflow-summary-settings')).toHaveTextContent(
-      'Ran with DC power flow (direct solve).',
+      'Solved with DC power flow (direct solve).',
     );
     expect(screen.getByTestId('pflow-summary')).toHaveTextContent(
       /Reactive power is not computed by a DC power flow\./,

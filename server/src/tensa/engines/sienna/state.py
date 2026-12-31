@@ -1,4 +1,4 @@
-"""The analyses of a Sienna session.
+"""The analyses Sienna runs on a case.
 
 ``SiennaState`` is the counterpart of the ANDES ``Wrapper``. The case it works on, with its
 edits, its files and the System in Julia, is :class:`~tensa.engines.sienna.session_case.SiennaCase`;
@@ -44,9 +44,9 @@ from tensa.engines.angle_limits import angle_limit_notes
 from tensa.engines.costs import curve_in_pieces, output_before, running_before
 from tensa.engines.keys import named
 from tensa.engines.language.holding import holding
-from tensa.engines.language.running import dead_buses
 from tensa.engines.load_shares import load_notes
 from tensa.engines.matrix_answer import kinds_of
+from tensa.engines.one_reference import taken_out_at, with_one_reference
 from tensa.engines.series_names import build_name
 from tensa.engines.sienna.bridge import JuliaBridge
 from tensa.engines.sienna.convert import pflow_result
@@ -169,7 +169,7 @@ class SiennaState(SiennaCase):
 
         It holds the same case, with a System of its own on the same Julia. What a study does to
         that (a scaled load, a branch out of service, a power flow) leaves the session's
-        System, its pending disturbances and its solved power flow as they were.
+        System, what its next run goes through and its solved power flow as they were.
         """
         held = self.held
         copy = SiennaState(
@@ -178,9 +178,8 @@ class SiennaState(SiennaCase):
             owner_pid=self._owner_pid,
             bridge=self._require_bridge(),
         )
-        copy._open(held)
+        copy._held = held
         copy._key_book = self._key_book
-        copy._case_path = self._case_path
         # What the build has to say was said for the session.
         copy._said = set(self._said)
         copy._system()
@@ -191,14 +190,6 @@ class SiennaState(SiennaCase):
         document = self.held.document
         lines = {line.key: line.rate_a_mva or 0.0 for line in document.lines}
         return lines | {unit.key: unit.rate_a_mva or 0.0 for unit in document.transformers}
-
-    def _solved_pflow(self) -> PflowResult | None:
-        if not (self._pflow_json or {}).get("converged") or self._dc_pflow_last():
-            return None
-        return self._pflow_answer()
-
-    def _solve_again(self) -> None:
-        self.run_pflow()
 
     def _pflow_answer(self) -> PflowResult:
         """The last power flow, by the ids of the case."""
@@ -339,42 +330,6 @@ class SiennaState(SiennaCase):
         self._pflow_settings = result.settings
         return result
 
-    def operating_point(self) -> PflowResult:
-        """The last power flow's result when one converged; otherwise the
-        voltages and angles of the case as loaded, ``converged`` False.
-
-        As the ANDES wrapper's, this leaves ``settings`` and ``summary``
-        ``None``: only ``run_pflow`` sets them on its own result.
-        """
-        held = self.held
-        if self._pflow_json is not None and self._pflow_json.get("converged"):
-            result = self._pflow_answer()
-            result.settings = None
-            result.summary = None
-            return result
-        dead = dead_buses(held.document)
-        buses = [
-            (held.handles[bus.key][1], bus) for bus in held.document.buses if bus.number not in dead
-        ]
-        return PflowResult(
-            converged=False,
-            iterations=0,
-            mismatch=0.0,
-            bus_voltages={idx: 1.0 if bus.v_pu is None else bus.v_pu for idx, bus in buses},
-            bus_angles={idx: math.radians(bus.angle_deg or 0.0) for idx, bus in buses},
-            line_flows={},
-            generator_outputs={},
-            load_consumption={},
-            settings=None,
-            summary=None,
-            keys={
-                "bus": {str(idx): bus.key for idx, bus in buses},
-                "line": {},
-                "generator": {},
-                "load": {},
-            },
-        )
-
     def _beyond_limits(self) -> list[str]:
         """What is said of the units that give more or less than their limits in the last power
         flow, which has not to keep to them. A simulation starts there and reads no such limit."""
@@ -434,7 +389,7 @@ class SiennaState(SiennaCase):
                 f"{short_repr(load_model)}"
             )
 
-        workspace = self._require_workspace(self._case_file())
+        workspace = self._require_workspace()
         scratch = self._scratch_dir(workspace, "eig")
         sim_dir = scratch / "sim"
         sim_dir.mkdir(parents=True, exist_ok=True)
@@ -774,7 +729,7 @@ class SiennaState(SiennaCase):
         if kind not in NETWORK_MATRIX_KINDS:
             raise NetworkMatrixKindError(kind)
         system = self._system()
-        workspace = self._require_workspace(self._case_file())
+        workspace = self._require_workspace()
         scratch = self._scratch_dir(workspace, "network-matrix")
         file = scratch / f"{kind}.bin"
         descriptor = self._require_bridge().network_matrix(system, kind, file)
@@ -794,7 +749,10 @@ class SiennaState(SiennaCase):
             "rows": rows,
             "cols": cols,
             "distributed_slack": False,
-            "notes": matrix_notes(kind, rows),
+            "notes": [
+                *matrix_notes(kind, rows),
+                *(taken_out_at(with_one_reference(self.held.document)[1]) if kind == "ptdf" else []),
+            ],
         }
         if "ref_buses" in descriptor:
             answer["ref_buses"] = [
@@ -912,9 +870,8 @@ class SiennaState(SiennaCase):
 
     def _disturbances_until(self, tf: float) -> list[dict[str, Any]]:
         """What a run that ends at ``tf`` goes through, as Julia takes it."""
-        acting = [*self._case_acting(), *self._pending_disturbances]
-        done = self._switched(acting)
-        entries = run_json_entries(acting, self._names, done, self._topology_json)
+        self._refuse_islands()
+        entries = run_json_entries(self._acting, self._names, self._topology_json)
         reached = [entry for entry in entries if float(entry.get("t", entry.get("t_on", 0.0))) < tf]
         if len(reached) < len(entries):
             log.info(

@@ -13,6 +13,7 @@ import {
   PLAYBACK_RATES,
   chartKeyOf,
   chartTitle,
+  columnLabel,
   findClosestFrameIdx,
   groupLabel,
   parseColumnName,
@@ -459,8 +460,8 @@ describe('chartTitle', () => {
     );
   });
 
-  it('names the chart of an ANDES variable for the variable', () => {
-    expect(chartTitle('dae', fields('omega'))).toBe('omega · ANDES variable');
+  it('names the chart of a model variable for the variable', () => {
+    expect(chartTitle('dae', fields('omega'))).toBe('omega · model variable');
   });
 
   it('leaves the groups that hold one kind of quantity with their group label', () => {
@@ -470,8 +471,8 @@ describe('chartTitle', () => {
   });
 });
 
-describe('parseColumnName: neutral names (a Sienna run)', () => {
-  it('reads a quantity as the group and field of its ANDES column', () => {
+describe('parseColumnName: neutral names', () => {
+  it('reads a quantity as the group and field it is plotted in', () => {
     expect(parseColumnName('voltage|bus:7')).toEqual({
       name: 'voltage|bus:7',
       group: 'bus_v',
@@ -495,9 +496,23 @@ describe('parseColumnName: neutral names (a Sienna run)', () => {
     });
   });
 
-  it('lists no quantity it has no ANDES column for, and no malformed name', () => {
+  it('tells the power of a load from that of a unit, and reads a variable of a device', () => {
+    expect(parseColumnName('p|gen:2-1')).toMatchObject({ group: 'gen_power', field: 'Pe' });
+    expect(parseColumnName('p|load:4-1')).toMatchObject({ group: 'load_pq', field: 'p' });
+    expect(parseColumnName('q_from|branch:4-5-1')).toMatchObject({ group: 'line_flow' });
+    expect(parseColumnName('state|gen:1-1/machine#omega')).toMatchObject({
+      group: 'dae',
+      field: 'omega',
+      elementIdx: 'gen:1-1/machine',
+    });
+    expect(columnLabel('state|gen:1-1/machine#omega')).toBe('gen:1-1/machine omega');
+    expect(columnLabel('voltage|bus:7')).toBe('bus:7 voltage');
+    expect(columnLabel('omega GENROU 1')).toBe('omega GENROU 1');
+  });
+
+  it('lists no relative angle and no malformed name', () => {
     expect(parseColumnName('angle_rel|bus:7')).toBeNull();
-    expect(parseColumnName('state|gen:1-1/machine#omega')).toBeNull();
+    expect(parseColumnName('state|gen:1-1/machine')).toBeNull();
     expect(parseColumnName('voltage|bus:7|x')).toBeNull();
     expect(parseColumnName('voltage|')).toBeNull();
   });

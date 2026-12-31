@@ -25,6 +25,7 @@
  *   - "Wait for the time-domain run to finish, or stop it." — any other routine meanwhile
  *   - "Sweep <id> in progress (<n>/<total>); wait or
  *      abort."                                            — any routine while sweep is running
+ *   - "Leave out the models its engine lacks, or …"      — an engine lacks models of the case
  *   - "Generate measurements first."                      — SE without measurement set
  *
  * Plan-divergence: the plan also lists a "Case is dirty; commit edits
@@ -34,8 +35,12 @@
  * of the hook for now — when a future unit adds a real "uncommitted
  * topology edits" gate it can land here next to the other reasons.
  */
-import { engineLabel, engineRoutines } from '@/lib/engines';
+import { enginesWithRoutine } from '@/lib/chosenEngines';
+import { CHOICE_FIRST, useWaitsForChoice, waitsForChoiceNow } from '@/lib/leaveOutUnsupported';
+import { midSentence } from '@/lib/midSentence';
 import { isMachine, motorsOf } from '@/lib/modelGroups';
+import type { EngineList } from '@/api/types';
+import { useAnalysesStore } from '@/store/analyses';
 import { useAnalyzeStore } from '@/store/analyze';
 import { useCaseStore } from '@/store/case';
 import { useSessionStore } from '@/store/session';
@@ -106,7 +111,7 @@ export function hasDynamicModels(
   );
 }
 
-/** How a routine is named for the user in the engine-availability reason. */
+/** How a routine is named for the user where no engine here has it. */
 const ROUTINE_NAME: Partial<Record<RunRoutine, string>> = {
   pflow: 'Power flow',
   tds: 'Time-domain simulation',
@@ -115,7 +120,7 @@ const ROUTINE_NAME: Partial<Record<RunRoutine, string>> = {
   se: 'State estimation',
 };
 
-/** The routines an engine can lack; `sweep` is never gated by the engine. */
+/** The analyses that run on chosen engines. A sweep runs its own power flows. */
 const ENGINE_GATED: ReadonlySet<RunRoutine> = new Set(['pflow', 'tds', 'eig', 'cpf', 'se']);
 
 /**
@@ -132,14 +137,12 @@ interface ReadinessInputs {
   activeSweepId: string | null;
   sweeps: ReturnType<typeof useSweepStore.getState>['sweeps'];
   topology: ReturnType<typeof useCaseStore.getState>['topology'];
-  /** The engine of the live session, as the session store keeps it. */
-  engine: string | null;
-  /**
-   * The routines of that engine from the engines list the session store
-   * mirrors, or null when the list is not loaded yet or does not name the
-   * engine: the engine gate does not apply then.
-   */
-  engineRoutines: readonly string[] | null;
+  /** The engines list the session store mirrors, or null while it is not loaded. */
+  engines: EngineList | null;
+  /** The engines the user chose for the routine, or undefined before any was. */
+  chosen: readonly string[] | undefined;
+  /** One of its engines lacks models of the case, and nothing says yet to go without them. */
+  waitsForChoice: boolean;
   measuresFirst?: boolean;
 }
 
@@ -161,10 +164,12 @@ export function useRunReadiness(routine: RunRoutine): RunReadiness {
   // Store mirror of the topology query (kept in sync by `setTopology`), so the
   // readiness hook stays a pure store reader — no query side effects.
   const topology = useCaseStore((s) => s.topology);
-  const engine = useSessionStore((s) => s.engine);
+  const chosen = useAnalysesStore((s) => (routine === 'sweep' ? undefined : s.engines[routine]));
   // Store mirror of the engines query (kept in sync by `useEnginesSync`), so
   // the readiness hook stays a pure store reader — no query side effects.
   const engines = useSessionStore((s) => s.engines);
+  // A sweep runs its own power flows, and no power flow waits for a dynamic model.
+  const waitsForChoice = useWaitsForChoice(routine === 'sweep' ? 'pflow' : routine);
 
   return readinessFrom(routine, {
     selection,
@@ -175,8 +180,9 @@ export function useRunReadiness(routine: RunRoutine): RunReadiness {
     activeSweepId,
     sweeps,
     topology,
-    engine,
-    engineRoutines: engineRoutines(engines ?? undefined, engine),
+    engines,
+    chosen,
+    waitsForChoice,
   });
 }
 
@@ -190,10 +196,6 @@ export function runReadinessNow(routine: RunRoutine, measuresFirst = false): Run
   const caseState = useCaseStore.getState();
   const analyze = useAnalyzeStore.getState();
   const sweep = useSweepStore.getState();
-  const session = useSessionStore.getState();
-  const engine = session.engine;
-  // The store mirror of the engines list; a command must not start a fetch.
-  const engines = session.engines;
   return readinessFrom(routine, {
     selection: caseState.selection,
     loadingPath: caseState.loadingPath,
@@ -203,8 +205,10 @@ export function runReadinessNow(routine: RunRoutine, measuresFirst = false): Run
     activeSweepId: sweep.activeSweepId,
     sweeps: sweep.sweeps,
     topology: caseState.topology,
-    engine,
-    engineRoutines: engineRoutines(engines ?? undefined, engine),
+    // The store mirror of the engines list; a command must not start a fetch.
+    engines: useSessionStore.getState().engines,
+    chosen: routine === 'sweep' ? undefined : useAnalysesStore.getState().engines[routine],
+    waitsForChoice: waitsForChoiceNow(routine === 'sweep' ? 'pflow' : routine),
     measuresFirst,
   });
 }
@@ -219,8 +223,9 @@ function readinessFrom(routine: RunRoutine, inputs: ReadinessInputs): RunReadine
     activeSweepId,
     sweeps,
     topology,
-    engine,
-    engineRoutines: routinesOfEngine,
+    engines,
+    chosen,
+    waitsForChoice,
     measuresFirst = false,
   } = inputs;
 
@@ -254,22 +259,15 @@ function readinessFrom(routine: RunRoutine, inputs: ReadinessInputs): RunReadine
     return blocked(`Sweep ${activeSweepId} in progress${progress}; wait for it or stop it.`);
   }
 
-  // Engine gate: a routine the session's engine does not have cannot run.
-  // Placed after the gates that mean nothing can run at all and before the
-  // routine-specific prerequisites. When the engines list is not loaded yet
-  // or does not name the engine (`routinesOfEngine` null) the rule does not
-  // apply; `sweep` is never gated by it.
-  if (
-    routinesOfEngine !== null &&
-    engine !== null &&
-    ENGINE_GATED.has(routine) &&
-    !routinesOfEngine.includes(routine)
-  ) {
-    return blocked(
-      `${ROUTINE_NAME[routine] ?? routineLabel(routine)} is not available with the ${engineLabel(
-        engine,
-      )} engine.`,
-    );
+  // Engine gate: a routine needs an engine here that has it, and one chosen for it. It does
+  // not apply while the engines list is not loaded.
+  if (engines !== null && ENGINE_GATED.has(routine)) {
+    if (chosen === undefined && enginesWithRoutine(engines, routine).length === 0) {
+      return blocked(`No engine here runs ${midSentence(ROUTINE_NAME[routine] ?? '')}.`);
+    }
+    if (chosen !== undefined && chosen.length === 0) {
+      return blocked('Choose an engine for it first.');
+    }
   }
 
   // Dynamic-content prerequisite (R18): TDS/EIG need dynamic-model data
@@ -280,6 +278,8 @@ function readinessFrom(routine: RunRoutine, inputs: ReadinessInputs): RunReadine
       `${routineLabel(routine)} requires dynamic-model data. Load a .dyr addfile (or add a synchronous machine) to enable.`,
     );
   }
+
+  if (waitsForChoice) return blocked(CHOICE_FIRST);
 
   // A time-domain run holds the session while it streams. The run button itself is
   // the way to stop it, so it stays as it is.

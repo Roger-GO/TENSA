@@ -35,13 +35,14 @@
  * jsdom has no `Worker`, so the worker client is replaced by the same ELK
  * engine run in-thread, as in `layout.test.ts`.
  */
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import type { ElkNode } from 'elkjs/lib/elk-api';
 import type { TopologySummary } from '@/api/types';
-import { curatedLayoutFor } from '@/components/sld/curated';
 import { buildGraph, defaultBarLengths } from '@/components/sld/graph';
 import { countCrossings } from '@/components/sld/overlapCheck';
 import { drawnDiagram } from '@/components/sld/picture';
+import { parseSidecar } from '@/components/sld/sidecar';
 import { CASE118 } from '../../helpers/case118';
 import {
   alongDrag,
@@ -262,23 +263,30 @@ describe('nothing overlaps on the example cases', { timeout: 60_000 }, () => {
 });
 
 describe('nothing overlaps on a layout that places the buses and nothing else', () => {
-  it('IEEE 14 in the layout shipped with the app: as it is first drawn, and once its routes are kept', () => {
-    // The curated layout holds a coordinate for each bus: the devices stand
-    // where the diagram puts one that has no place, and every route is made
-    // as the diagram is drawn. Several of its buses stand level, a bar's
-    // length apart.
-    const layout = curatedLayoutFor('ieee14.raw')!;
-    const barLengths = defaultBarLengths(IEEE14);
-    const { nodes, edges } = buildGraph(IEEE14, layout.coordinates, { barLengths });
-    const first: Diagram = { topology: IEEE14, nodes, edges, barLengths };
-    expect(drawn(first).unrouted).toEqual([]);
-    expect(bothWays(first)).toEqual([]);
-    // Kept, the routes hold: the next picture makes none again.
-    const kept = settled(first);
-    expect(drawn(kept).changed.size).toBe(0);
-    expect(bothWays(kept)).toEqual([]);
-    expect(bothWays(tidied(kept, false))).toEqual([]);
-  });
+  // The layouts the example cases are given. One that is added needs its system here.
+  const SHIPPED = '../server/src/tensa/examples/layouts';
+  const SYSTEMS: Record<string, TopologySummary> = { 'ieee14.layout.json': IEEE14 };
+
+  it.each(readdirSync(SHIPPED).map((file) => [file, SYSTEMS[file]!] as const))(
+    '%s: as first drawn, and once its routes are kept',
+    (file, topology) => {
+      // The layout of the example holds a coordinate for each bus: the devices stand
+      // where the diagram puts one that has no place, and every route is made
+      // as the diagram is drawn. Several of its buses stand level, a bar's
+      // length apart.
+      const layout = parseSidecar(JSON.parse(readFileSync(`${SHIPPED}/${file}`, 'utf-8')));
+      const barLengths = defaultBarLengths(topology);
+      const { nodes, edges } = buildGraph(topology, layout.coordinates, { barLengths });
+      const first: Diagram = { topology, nodes, edges, barLengths };
+      expect(drawn(first).unrouted).toEqual([]);
+      expect(bothWays(first)).toEqual([]);
+      // Kept, the routes hold: the next picture makes none again.
+      const kept = settled(first);
+      expect(drawn(kept).changed.size).toBe(0);
+      expect(bothWays(kept)).toEqual([]);
+      expect(bothWays(tidied(kept, false))).toEqual([]);
+    },
+  );
 });
 
 describe('nothing overlaps on a case of a hundred buses', () => {

@@ -1,58 +1,46 @@
-"""Unit-level tests for ``Wrapper`` disturbance-replay infrastructure (Unit 6.5).
-
-These tests exercise the small surface around ``_disturbance_log``:
-
-- A fresh ``Wrapper`` exposes an empty disturbance log.
-- ``clear_disturbances`` zeroes the log.
-- ``replay_disturbances`` no-ops when there is no System loaded — well, it
-  raises ``NoCaseLoadedError`` (the documented contract) — and no-ops when
-  the log is empty on a fresh blank session.
-- ``list_disturbances`` returns a defensive copy (mutating the result must
-  not mutate internal state).
-
-These do not import ANDES — they construct a ``Wrapper`` and operate on
-``_disturbance_log`` / ``_ss`` directly. The integration-side tests
-(``tests/integration/test_disturbances_replay_api.py`` and the new
-wrapper-level ones in ``tests/integration/test_wrapper.py``) cover the
-ANDES-touching code paths.
-"""
+"""The disturbances a case holds: the list a client reads, and the element a spec names."""
 
 from __future__ import annotations
 
 import pytest
 
 from tensa.core.disturbance import AlterSpec, FaultSpec, ToggleSpec
-from tensa.core.wrapper import Wrapper
+from tensa.core.errors import DisturbanceValidationError, NoCaseLoadedError
+from tensa.core.open_case import OpenCase
+from tests._sienna import document_of
+
+pytestmark = pytest.mark.unit
 
 
-@pytest.mark.unit
-def test_fresh_wrapper_has_empty_disturbance_log() -> None:
-    """Sanity: ``Wrapper.__init__`` sets up the disturbance log slot."""
-    w = Wrapper()
-    assert w.list_disturbances() == []
-    # Hidden field is the same value (defensive copy semantics).
-    assert w._disturbance_log == []  # noqa: SLF001 — internal state check
+@pytest.fixture
+def case() -> OpenCase:
+    """Seven buses in a row, whose lines go by a name."""
+    from tensa.engines.case_doc import validate_case_document
+
+    case = OpenCase()
+    document = document_of("ref pq pq pq pq pq pq", [(n, n + 1) for n in range(1, 7)], [(1, {})])
+    handles = {f"branch:{n}-{n + 1}-1": ("Line", f"L{n}") for n in range(1, 7)}
+    case.load_document(validate_case_document(document), handles)
+    return case
 
 
-@pytest.mark.unit
-def test_list_disturbances_returns_defensive_copy() -> None:
-    """Mutating the returned list must not affect the wrapper's state."""
-    w = Wrapper()
-    # Hand-seed without touching ANDES — the list shape is what the test
-    # cares about. Use a synthesizable spec.
-    seeded = [
-        FaultSpec(bus_idx=4, tf=1.0, tc=1.1),
-        ToggleSpec(model="Line", dev_idx="L1", t=1.5),
-    ]
-    w._disturbance_log = list(seeded)  # noqa: SLF001
-    snapshot = w.list_disturbances()
-    snapshot.clear()
-    assert w.list_disturbances() == seeded
+def test_with_no_case_there_is_nothing_to_list_and_nothing_to_add_to() -> None:
+    case = OpenCase()
+    assert case.list_disturbances() == [] == case.told()
+    with pytest.raises(NoCaseLoadedError):
+        case.add_disturbance(FaultSpec(bus_idx=4, tf=1.0, tc=1.1))
 
 
+def test_the_list_is_the_reader_s_own(case: OpenCase) -> None:
+    added = [FaultSpec(bus_idx=4, tf=1.0, tc=1.1), ToggleSpec(model="Line", dev_idx="L1", t=1.5)]
+    for spec in added:
+        case.add_disturbance(spec)
+    case.list_disturbances().clear()
+    assert case.list_disturbances() == added
+    case.clear_disturbances()
+    assert case.list_disturbances() == []
 
 
-@pytest.mark.unit
 def test_disturbance_specs_are_json_round_trippable() -> None:
     """Snapshot metadata (Unit 7) will JSON-serialize specs via
     ``model_dump()`` and reconstruct them via the discriminated union.
@@ -72,44 +60,24 @@ def test_disturbance_specs_are_json_round_trippable() -> None:
         assert rebuilt == spec
 
 
-# ---- idx representation coercion (agent-facing robustness) ------------------
+def test_a_number_sent_as_text_is_the_bus_of_that_number(case: OpenCase) -> None:
+    """JSON clients send "7"; the case has the bus 7."""
+    case.add_disturbance(FaultSpec(bus_idx="7", tf=1.0, tc=1.1))
+    case.add_disturbance(ToggleSpec(model="Line", dev_idx="L6", t=1.0))
+    assert [row["target"] if "target" in row else row["bus"] for row in case.told()] == [
+        "bus:7", "branch:6-7-1",
+    ]  # fmt: skip
 
 
-class _FakeIdx:
-    def __init__(self, values: list[object]) -> None:
-        self.v = values
-
-
-class _FakeModel:
-    def __init__(self, values: list[object]) -> None:
-        self.idx = _FakeIdx(values)
-
-
-class _FakeSystem:
-    def __init__(self, **models: _FakeModel) -> None:
-        for name, model in models.items():
-            setattr(self, name, model)
-
-
-@pytest.mark.unit
-def test_coerce_existing_idx_matches_string_to_native_int() -> None:
-    """JSON clients send "7"; xlsx cases store 7 — resolve to the native int."""
-    ss = _FakeSystem(Bus=_FakeModel([1, 2, 7, 14]))
-    assert Wrapper._coerce_existing_idx(ss, "Bus", "7") == 7
-
-
-@pytest.mark.unit
-def test_coerce_existing_idx_keeps_exact_match_untouched() -> None:
-    ss = _FakeSystem(Bus=_FakeModel(["B1", "B2"]))
-    assert Wrapper._coerce_existing_idx(ss, "Bus", "B2") == "B2"
-    ss_int = _FakeSystem(Bus=_FakeModel([1, 2]))
-    assert Wrapper._coerce_existing_idx(ss_int, "Bus", 2) == 2
-
-
-@pytest.mark.unit
-def test_coerce_existing_idx_passes_unknown_through() -> None:
-    """Unknown idx stays as-is so ANDES raises its own descriptive error."""
-    ss = _FakeSystem(Bus=_FakeModel([1, 2]))
-    assert Wrapper._coerce_existing_idx(ss, "Bus", "99") == "99"
-    # Unknown model name → unchanged.
-    assert Wrapper._coerce_existing_idx(ss, "Line", "1") == "1"
+@pytest.mark.parametrize(
+    "spec",
+    [
+        FaultSpec(bus_idx="99", tf=1.0, tc=1.1),
+        ToggleSpec(model="Line", dev_idx="1", t=1.0),
+        ToggleSpec(model="Nothing", dev_idx="L1", t=1.0),
+    ],
+)
+def test_what_the_case_does_not_have_is_refused(case: OpenCase, spec: FaultSpec | ToggleSpec) -> None:
+    with pytest.raises(DisturbanceValidationError):
+        case.add_disturbance(spec)
+    assert case.list_disturbances() == []

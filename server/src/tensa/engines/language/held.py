@@ -425,7 +425,9 @@ def _add(held: HeldCase, op: AddOp) -> HeldCase:
         record = _record(after, "Bus", op.key, str(op.number), params, None)
         return _put(after, record)
     known = kinds()[op.model]["params"]
-    defaults = {name: known[name]["default"] for name in _BASES if name in known}
+    # A unit without a rating is one the case does not say it of, not one of 100 MVA.
+    unsaid = {"Sn"} if op.model in ("PV", "Slack") else set()
+    defaults = {name: known[name]["default"] for name in _BASES if name in known and name not in unsaid}
     params = defaults | {name: value for name, value in params.items() if value is not None}
     ident = _ident(after, op.model, op.key, params, None)
     record = _record(after, op.model, op.key, ident, params, None)

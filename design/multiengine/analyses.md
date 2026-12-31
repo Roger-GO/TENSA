@@ -13,36 +13,33 @@ analysis, the comparison is shown with the results. It is not a place of its own
 The case has one neutral form, the case document (`engines/case_doc.py`), in which every
 element has a key. An engine gets the case translated from that form and answers in keys.
 
-## 2. Home engines and analysis engines
+## 2. The engines
 
-- A **home engine** opens case files, holds the session's case and takes its edits:
-  `andes`, `sienna`. `HOME_ENGINES` in `engines/ops.py` lists them.
-- An **analysis engine** runs analyses on a translated case and opens no file for the user:
-  `pandapower`, `veragrid`. `POST /sessions` with one of these answers 422 and says so.
-
-`ENGINE_NAMES = ("andes", "sienna", "pandapower", "veragrid")`. No engine is a default, a
-reference or an add-on in anything a user reads.
+`ENGINE_NAMES = ("andes", "sienna", "pandapower", "veragrid")`. All four run analyses on a
+translated case. None opens a file for the user or holds the session's case: the session does
+(`hub.md`, "A session is TENSA's"). No engine is a default, a reference or an add-on in anything
+a user reads.
 
 ## 3. Side sessions
 
-An analysis asked for through `POST /sessions/{id}/analyses` never runs in the session that
+An analysis asked for through `POST /sessions/{id}/analyses` never runs in the worker that
 holds the case. It runs in a **side session**: a worker of its own for one engine, owned by
-the home session, loaded with a copy of the case as it stands with its edits. So an
-analysis neither changes nor locks the open case, and several engines run at once.
+the session, loaded with a copy of the case as it stands with its edits. So an analysis
+neither changes nor locks the open case, and several engines run at once.
 
-- A home session has at most one side session per engine. It is made on first use, kept,
-  loaded again when the case has changed, and closed with its home session.
+- A session has at most one side session per engine. It is made on first use, kept,
+  loaded again when the case has changed, and closed with its session.
 - Side sessions are not in `list_sessions` and do not count towards `max_sessions`. The
-  idle reaper leaves one alone while its home session lives.
+  idle reaper leaves one alone while its owner lives.
 - The case has changed when the fingerprint of the exchange (section 4) differs.
 
 ## 4. The exchange
 
-The home worker's op `export_exchange` answers the open case, with nothing written to a file:
+The op `export_exchange` of the worker of the case answers the open case, with nothing written to a file:
 
     {"document": <case document>, "held": <the case with the ids of its tables> | null,
      "fingerprint": "<sha256 hex>", "case_path": str | null, "folder": str | null,
-     "acting": [<disturbance>], "acting_notes": [str], "leave_out_unsupported": bool}
+     "acting": [<disturbance>], "acting_notes": [str], "case": "<mark of the case and its events>"}
 
 - `document` is the case the session holds, in the terms of an engine that has one record for
   each kind of element (`engines/language/plain.py`). Its keys are the keys of every answer.

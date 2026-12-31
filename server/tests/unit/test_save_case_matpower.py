@@ -18,7 +18,6 @@ from tensa.core.errors import CaseSaveError, ElementValidationError
 from tensa.core.own_sheets import PREFIX
 from tensa.core.wrapper import Wrapper
 from tensa.engines import doc_matpower
-from tensa.engines.andes.case_doc import build_case_document
 
 
 def _loaded(tmp_path: Path, case: str = "ieee14/ieee14_full.xlsx") -> Wrapper:
@@ -197,6 +196,6 @@ def test_a_save_keeps_the_angle_limits_of_the_branches(
 
     again = Wrapper()
     again.load_case(saved)
-    limits = [(b.angle_min_deg, b.angle_max_deg) for b in build_case_document(again).lines]
+    limits = [(b.angle_min_deg, b.angle_max_deg) for b in again.case_document().lines]
     assert limits == [(-30.0, 30.0), (None, 25.0), (None, None)]
     assert not any(f"<{PREFIX}" in r.getMessage() for r in caplog.records)

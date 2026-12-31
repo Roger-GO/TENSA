@@ -130,19 +130,17 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
     with TestClient(app) as client:
         sessions: dict[str, str] = {}
         flows: dict[str, dict[str, Any]] = {}
-        # A second ANDES session for the run with the raised damping. ANDES
-        # takes an element edit only before setup, which a power flow commits,
-        # so its machines are edited (with the operating point of the plain
-        # session, the same case) before its first power flow, in the test.
+        # A second session for the run with the raised damping: the test edits its
+        # machines, with the operating point of the plain session, the same case.
         for name, engine in (("andes", "andes"), ("andes_raised", "andes"), ("sienna", "sienna")):
-            created = client.post("/api/sessions", json={"engine": engine})
+            created = client.post("/api/sessions")
             assert created.status_code == 201, created.text
             sid = str(created.json()["session_id"])
             _ok(client.post(f"/api/sessions/{sid}/case", json=case))
             sessions[name] = sid
             if name == "andes_raised":
                 continue
-            flow = _ok(client.post(f"/api/sessions/{sid}/pflow", json={}))
+            flow = _ok(client.post(f"/api/sessions/{sid}/pflow", json={"engine": engine}))
             assert flow["converged"] is True
             flows[name] = flow
         yield {"client": client, "sessions": sessions, "flows": flows}
@@ -156,8 +154,7 @@ def _raise_d_by_pm0(client: TestClient, sid: str, flow: dict[str, Any]) -> int:
     with ``Sn``, the machine MVA base, and ``gen``, the static generator it
     stands on). P_m0 is the machine's mechanical power at the operating point:
     its static generator's output from the power flow, in MW, over ``Sn``.
-    ``flow`` is the power flow of another session on the same case: this one
-    must still be before setup for ANDES to take the edits.
+    ``flow`` is the power flow of the same case before the edits.
     """
     topology = _ok(client.get(f"/api/sessions/{sid}/topology"))
     outputs = flow["generator_outputs"]
@@ -174,7 +171,7 @@ def _raise_d_by_pm0(client: TestClient, sid: str, flow: dict[str, Any]) -> int:
         assert edited.status_code == 200, edited.text
         raised += 1
     # The edit leaves no solved power flow; solve again before the analysis.
-    assert _ok(client.post(f"/api/sessions/{sid}/pflow", json={}))["converged"] is True
+    assert _ok(client.post(f"/api/sessions/{sid}/pflow", json={"engine": "andes"}))["converged"] is True
     return raised
 
 
@@ -184,10 +181,10 @@ def test_tgov1_torque(world: dict[str, Any]) -> None:
 
     sienna_eig = _ok(
         client.post(
-            f"/api/sessions/{sessions['sienna']}/eig", json={"load_model": "impedance"}
+            f"/api/sessions/{sessions['sienna']}/eig", json={"engine": "sienna", "load_model": "impedance"}
         )
     )
-    andes_plain = _ok(client.post(f"/api/sessions/{sessions['andes']}/eig", json={}))
+    andes_plain = _ok(client.post(f"/api/sessions/{sessions['andes']}/eig", json={"engine": "andes"}))
 
     sienna_modes = _modes(sienna_eig)
     plain_modes = _modes(andes_plain)
@@ -199,7 +196,7 @@ def test_tgov1_torque(world: dict[str, Any]) -> None:
     assert _matches_four_digits(sienna_modes, plain_modes)
 
     assert _raise_d_by_pm0(client, sessions["andes_raised"], world["flows"]["andes"]) == 4
-    andes_raised = _ok(client.post(f"/api/sessions/{sessions['andes_raised']}/eig", json={}))
+    andes_raised = _ok(client.post(f"/api/sessions/{sessions['andes_raised']}/eig", json={"engine": "andes"}))
     raised_modes = _modes(andes_raised)
     assert len(raised_modes) == len(sienna_modes)
 
@@ -212,9 +209,8 @@ def test_tgov1_torque(world: dict[str, Any]) -> None:
         )
     )
 
-    # The fidelity endpoint reports the governors on the Sienna session and
-    # nothing on the ANDES one.
-    sienna_fidelity = _ok(client.get(f"/api/sessions/{sessions['sienna']}/fidelity"))
+    # The fidelity endpoint reports the governors for Sienna and nothing for ANDES.
+    sienna_fidelity = _ok(client.get(f"/api/sessions/{sessions['sienna']}/fidelity?engine=sienna"))
     assert sienna_fidelity["engine"] == "sienna"
     governors = {
         entry["key"]: entry["state"]
@@ -224,7 +220,7 @@ def test_tgov1_torque(world: dict[str, Any]) -> None:
     assert governors == {
         f"gen:{bus}-1/governor": "known-difference:tgov1-torque" for bus in (1, 2, 3, 4)
     }
-    andes_fidelity = _ok(client.get(f"/api/sessions/{sessions['andes']}/fidelity"))
+    andes_fidelity = _ok(client.get(f"/api/sessions/{sessions['andes']}/fidelity?engine=andes"))
     assert andes_fidelity["engine"] == "andes"
     assert andes_fidelity["entries"] == []
 
@@ -298,12 +294,12 @@ def esac1a_world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str,
         sessions: dict[str, str] = {}
         for name, (_, engines) in _ESAC1A_CASES.items():
             for engine in engines:
-                created = client.post("/api/sessions", json={"engine": engine})
+                created = client.post("/api/sessions")
                 assert created.status_code == 201, created.text
                 sid = str(created.json()["session_id"])
                 case = {"primary_path": "kundur.raw", "addfiles": [f"kundur_esac1a_{name}.dyr"]}
                 _ok(client.post(f"/api/sessions/{sid}/case", json=case))
-                assert _ok(client.post(f"/api/sessions/{sid}/pflow", json={}))["converged"] is True
+                assert _ok(client.post(f"/api/sessions/{sid}/pflow", json={"engine": engine}))["converged"] is True
                 sessions[f"{engine}_{name}"] = sid
         yield {"client": client, "sessions": sessions}
 
@@ -320,7 +316,7 @@ def test_esac1a_rate_feedback(esac1a_world: dict[str, Any]) -> None:
     def modes(name: str) -> list[complex]:
         engine = name.split("_", 1)[0]
         body = {} if engine == "andes" else {"load_model": "impedance"}
-        return _modes(_ok(client.post(f"/api/sessions/{sessions[name]}/eig", json=body)))
+        return _modes(_ok(client.post(f"/api/sessions/{sessions[name]}/eig", json={**body, "engine": name.split("_")[0]})))
 
     andes_kf = modes("andes_kf")
     andes_no_kf = modes("andes_no_kf")
@@ -344,8 +340,8 @@ def test_esac1a_rate_feedback(esac1a_world: dict[str, Any]) -> None:
             )
         )
 
-    # The fidelity endpoint reports the exciters on the Sienna session.
-    fidelity = _ok(client.get(f"/api/sessions/{sessions['sienna_kf']}/fidelity"))
+    # The fidelity endpoint reports the exciters for Sienna.
+    fidelity = _ok(client.get(f"/api/sessions/{sessions['sienna_kf']}/fidelity?engine=sienna"))
     exciters = {
         entry["key"]: entry["state"]
         for entry in fidelity["entries"]
@@ -374,7 +370,7 @@ def test_esac1a_regulator_limits(esac1a_world: dict[str, Any]) -> None:
         answer = _ok(
             client.post(
                 f"/api/sessions/{sessions[name]}/tds",
-                json={"tf": 0.5, "dae_vars": variables},
+                json={"engine": "andes", "tf": 0.5, "dae_vars": variables},
             )
         )
         assert answer["converged"] is True
@@ -422,7 +418,7 @@ def governor_world(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 ) -> Iterator[dict[str, Any]]:
     """Kundur's four GENROU machines, each with the benchmark's governor, in
-    both engines and in a second ANDES session left before setup for the
+    both engines and in a second session on ANDES for the
     raised damping, as ``world`` holds them for TGOV1."""
     governor = str(request.param)
     cases = _andes_cases_dir()
@@ -448,14 +444,14 @@ def governor_world(
         sessions: dict[str, str] = {}
         flows: dict[str, dict[str, Any]] = {}
         for name, engine in (("andes", "andes"), ("andes_raised", "andes"), ("sienna", "sienna")):
-            created = client.post("/api/sessions", json={"engine": engine})
+            created = client.post("/api/sessions")
             assert created.status_code == 201, created.text
             sid = str(created.json()["session_id"])
             _ok(client.post(f"/api/sessions/{sid}/case", json=case))
             sessions[name] = sid
             if name == "andes_raised":
                 continue
-            flow = _ok(client.post(f"/api/sessions/{sid}/pflow", json={}))
+            flow = _ok(client.post(f"/api/sessions/{sid}/pflow", json={"engine": engine}))
             assert flow["converged"] is True
             flows[name] = flow
         yield {"governor": governor, "client": client, "sessions": sessions, "flows": flows}
@@ -472,15 +468,15 @@ def test_governor_torque(governor_world: dict[str, Any]) -> None:
     governor = governor_world["governor"]
 
     sienna_modes = _modes(
-        _ok(client.post(f"/api/sessions/{sessions['sienna']}/eig", json={"load_model": "impedance"}))
+        _ok(client.post(f"/api/sessions/{sessions['sienna']}/eig", json={"engine": "sienna", "load_model": "impedance"}))
     )
-    plain_modes = _modes(_ok(client.post(f"/api/sessions/{sessions['andes']}/eig", json={})))
+    plain_modes = _modes(_ok(client.post(f"/api/sessions/{sessions['andes']}/eig", json={"engine": "andes"})))
     assert sienna_modes and len(sienna_modes) == len(plain_modes)
     assert _matches_four_digits(sienna_modes, plain_modes)
 
     assert _raise_d_by_pm0(client, sessions["andes_raised"], governor_world["flows"]["andes"]) == 4
     raised_modes = _modes(
-        _ok(client.post(f"/api/sessions/{sessions['andes_raised']}/eig", json={}))
+        _ok(client.post(f"/api/sessions/{sessions['andes_raised']}/eig", json={"engine": "andes"}))
     )
     assert len(raised_modes) == len(sienna_modes)
     failures = _matches_four_digits(sienna_modes, raised_modes)
@@ -507,7 +503,7 @@ def test_governor_torque(governor_world: dict[str, Any]) -> None:
         )
     )
 
-    fidelity = _ok(client.get(f"/api/sessions/{sessions['sienna']}/fidelity"))
+    fidelity = _ok(client.get(f"/api/sessions/{sessions['sienna']}/fidelity?engine=sienna"))
     governors = {
         entry["key"]: entry["state"]
         for entry in fidelity["entries"]
@@ -557,7 +553,7 @@ def _eigenvalues(payload: dict[str, Any]) -> list[complex]:
 def hygov_gain_world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
     """Kundur's four GENROU machines, each with the benchmark's HYGOV, with its
     Tr (12 s) and with Tr = 1/r, in both engines (a power flow solved), and a
-    third ANDES session with Tr = 1/r left before setup for the raised
+    third session on ANDES with Tr = 1/r for the raised
     damping."""
     cases = _andes_cases_dir()
     assert cases is not None
@@ -584,7 +580,7 @@ def hygov_gain_world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[
         sessions: dict[str, str] = {}
         flows: dict[str, dict[str, Any]] = {}
         for name, engine, tr in _HYGOV_GAIN_SESSIONS:
-            created = client.post("/api/sessions", json={"engine": engine})
+            created = client.post("/api/sessions")
             assert created.status_code == 201, created.text
             sid = str(created.json()["session_id"])
             case = {"primary_path": "kundur.raw", "addfiles": [f"kundur_hygov_{tr:.4f}.dyr"]}
@@ -592,7 +588,7 @@ def hygov_gain_world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[
             sessions[name] = sid
             if name.endswith("_raised"):
                 continue
-            flow = _ok(client.post(f"/api/sessions/{sid}/pflow", json={}))
+            flow = _ok(client.post(f"/api/sessions/{sid}/pflow", json={"engine": engine}))
             assert flow["converged"] is True
             flows[name] = flow
         yield {"client": client, "sessions": sessions, "flows": flows}
@@ -615,7 +611,7 @@ def test_hygov_integral_gain(hygov_gain_world: dict[str, Any]) -> None:
 
     def eig(name: str) -> dict[str, Any]:
         body = {"load_model": "impedance"} if name.startswith("sienna") else {}
-        return dict(_ok(client.post(f"/api/sessions/{sessions[name]}/eig", json=body)))
+        return dict(_ok(client.post(f"/api/sessions/{sessions[name]}/eig", json={**body, "engine": name.split("_")[0]})))
 
     # Tr moves nothing in ANDES, slow poles included: its integral gain does
     # not depend on it.
@@ -715,12 +711,12 @@ def exst1_world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, 
         sessions: dict[str, str] = {}
         for name, (_, engines) in _EXST1_CASES.items():
             for engine in engines:
-                created = client.post("/api/sessions", json={"engine": engine})
+                created = client.post("/api/sessions")
                 assert created.status_code == 201, created.text
                 sid = str(created.json()["session_id"])
                 case = {"primary_path": "kundur.raw", "addfiles": [f"kundur_exst1_{name}.dyr"]}
                 _ok(client.post(f"/api/sessions/{sid}/case", json=case))
-                assert _ok(client.post(f"/api/sessions/{sid}/pflow", json={}))["converged"] is True
+                assert _ok(client.post(f"/api/sessions/{sid}/pflow", json={"engine": engine}))["converged"] is True
                 sessions[f"{engine}_{name}"] = sid
         yield {"client": client, "sessions": sessions}
 
@@ -747,7 +743,7 @@ def test_exst1_output_limiter(exst1_world: dict[str, Any]) -> None:
         body: dict[str, Any] = {"tf": 0.1, **extra}
         if engine == "sienna":
             body["load_model"] = "impedance"
-        return _ok(client.post(f"/api/sessions/{sessions[name]}/tds", json=body))
+        return _ok(client.post(f"/api/sessions/{sessions[name]}/tds", json={**body, "engine": name.split("_")[0]}))
 
     def andes_limiter(name: str) -> tuple[bool, dict[str, list[float]]]:
         """The run's convergence and the first machine's EXST1 variables."""
@@ -765,7 +761,7 @@ def test_exst1_output_limiter(exst1_world: dict[str, Any]) -> None:
     def modes(name: str) -> list[complex]:
         engine = name.split("_", 1)[0]
         body = {} if engine == "andes" else {"load_model": "impedance"}
-        return _modes(_ok(client.post(f"/api/sessions/{sessions[name]}/eig", json=body)))
+        return _modes(_ok(client.post(f"/api/sessions/{sessions[name]}/eig", json={**body, "engine": name.split("_")[0]})))
 
     andes_low, sienna_low = modes("andes_vrmin_low"), modes("sienna_vrmin_low")
     assert andes_low and len(andes_low) == len(sienna_low)
@@ -842,12 +838,12 @@ def exac1_world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, 
         sessions: dict[str, str] = {}
         for engine in ("andes", "sienna"):
             for name in ("tr", "no_tr"):
-                created = client.post("/api/sessions", json={"engine": engine})
+                created = client.post("/api/sessions")
                 assert created.status_code == 201, created.text
                 sid = str(created.json()["session_id"])
                 case = {"primary_path": "kundur.raw", "addfiles": [f"kundur_exac1_{name}.dyr"]}
                 _ok(client.post(f"/api/sessions/{sid}/case", json=case))
-                assert _ok(client.post(f"/api/sessions/{sid}/pflow", json={}))["converged"] is True
+                assert _ok(client.post(f"/api/sessions/{sid}/pflow", json={"engine": engine}))["converged"] is True
                 sessions[f"{engine}_{name}"] = sid
         yield {"client": client, "sessions": sessions}
 
@@ -864,7 +860,7 @@ def test_exac1_transducer(exac1_world: dict[str, Any]) -> None:
     def modes(name: str) -> list[complex]:
         engine = name.split("_", 1)[0]
         body = {} if engine == "andes" else {"load_model": "impedance"}
-        return _modes(_ok(client.post(f"/api/sessions/{sessions[name]}/eig", json=body)))
+        return _modes(_ok(client.post(f"/api/sessions/{sessions[name]}/eig", json={**body, "engine": name.split("_")[0]})))
 
     andes_tr, andes_no_tr = modes("andes_tr"), modes("andes_no_tr")
     sienna_tr, sienna_no_tr = modes("sienna_tr"), modes("sienna_no_tr")
@@ -923,9 +919,9 @@ def esst1a_world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str,
         sessions: dict[str, str] = {}
         for name in _ESST1A_CASES:
             for engine in ("andes", "sienna"):
-                sid = str(client.post("/api/sessions", json={"engine": engine}).json()["session_id"])
+                sid = str(client.post("/api/sessions").json()["session_id"])
                 _ok(client.post(f"/api/sessions/{sid}/case", json={"primary_path": "kundur.raw", "addfiles": [f"{name}.dyr"]}))
-                assert _ok(client.post(f"/api/sessions/{sid}/pflow", json={}))["converged"] is True
+                assert _ok(client.post(f"/api/sessions/{sid}/pflow", json={"engine": engine}))["converged"] is True
                 sessions[f"{engine}_{name}"] = sid
         yield {"client": client, "sessions": sessions}
 
@@ -934,7 +930,7 @@ def _slow_modes(world: dict[str, Any], name: str) -> list[complex]:
     """The modes with an imaginary part under 60 rad/s, for the loads both engines take as impedances."""
     client: TestClient = world["client"]
     body = {} if name.startswith("andes") else {"load_model": "impedance"}
-    found = _modes(_ok(client.post(f"/api/sessions/{world['sessions'][name]}/eig", json=body)))
+    found = _modes(_ok(client.post(f"/api/sessions/{world['sessions'][name]}/eig", json={**body, "engine": name.split("_")[0]})))
     return [mode for mode in found if mode.imag > 0 and abs(mode) < 60.0]
 
 
@@ -945,7 +941,7 @@ def _between_areas(modes: list[complex]) -> complex:
 def _told(world: dict[str, Any], name: str) -> dict[str, str]:
     """The fidelity entries of a session, by key."""
     client: TestClient = world["client"]
-    entries = _ok(client.get(f"/api/sessions/{world['sessions'][name]}/fidelity"))["entries"]
+    entries = _ok(client.get(f"/api/sessions/{world['sessions'][name]}/fidelity?engine={name.split('_')[0]}"))["entries"]
     return {entry["key"]: entry["state"] for entry in entries}
 
 

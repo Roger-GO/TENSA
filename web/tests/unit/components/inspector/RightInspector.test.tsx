@@ -115,7 +115,7 @@ describe('<RightInspector /> with a draft picked', () => {
   it('shows the form of the draft in the place of everything else', () => {
     render(withQueryClient(<RightInspector />));
     expect(screen.getByTestId('draft-inspector')).toBeInTheDocument();
-    expect(screen.getByTestId('draft-inspector-header')).toHaveTextContent('PQ load');
+    expect(screen.getByTestId('draft-inspector-header')).toHaveTextContent('Load');
     expect(screen.queryByTestId('right-inspector')).toBeNull();
   });
 

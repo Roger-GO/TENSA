@@ -355,19 +355,3 @@ export function summariseResults(results: readonly TdsControllerResult[]): strin
   const acted = results.filter((result) => typeof result.first_action_t === 'number').length;
   return `${acted} of ${results.length} controllers acted.`;
 }
-
-/**
- * The `dae_vars` of a run: what the user picked, then what its controllers
- * record, each once, cut at the most a run records (the picks come first).
- */
-export function runDaeVars(
-  picked: readonly string[],
-  controllers: readonly TdsControllerEntry[],
-  max: number,
-): string[] {
-  const names = new Set<string>(picked);
-  for (const controller of controllers) {
-    for (const name of controller.record) names.add(name);
-  }
-  return [...names].slice(0, max);
-}

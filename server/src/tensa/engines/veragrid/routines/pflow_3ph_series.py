@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from tensa.engines.phase_shares import most_unbalanced
 from tensa.engines.routines import Answer
 from tensa.engines.veragrid.repeated import profile_scale
 from tensa.engines.veragrid.three_phase import (
@@ -37,7 +38,7 @@ def _row(phases: Phases, unbalance: dict[str, float | None]) -> dict[str, Any]:
         for key, voltages in phases.buses.items()
         if voltages is not None
     )
-    highest = max((value, key) for key, value in unbalance.items() if value is not None)
+    highest = most_unbalanced(unbalance)
     return {
         "solved": True,
         "loss_mw": phases.loss_mw,

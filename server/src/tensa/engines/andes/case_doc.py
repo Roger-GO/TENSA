@@ -4,8 +4,6 @@ This is how a file only ANDES's readers take becomes TENSA's own: ``tensa.engine
 loads it into a System and :func:`network_document` writes that down, once. From then on the
 document is the case and a System is made from it (``tensa.engines.andes.build``). What the case
 does not give is null, never an engine default (section 13 of ``design/multiengine/spec.md``).
-
-:func:`build_case_document` is the open case as the other engines and the clients are told it.
 """
 
 from __future__ import annotations
@@ -32,14 +30,11 @@ from tensa.engines.case_doc import (
     ShuntRecord,
     TransformerRecord,
     ZipFractions,
-    system_base,
 )
 from tensa.engines.case_facts import CaseFactsError, read_case_facts
 from tensa.engines.keys import branch_key, bus_key, generator_key, load_key, shunt_key
-from tensa.engines.language.plain import plain_document
 
 if TYPE_CHECKING:
-    from tensa.core.wrapper import Wrapper
     from tensa.core.wrapper.results import TopologyEntry, TopologySnapshot
     from tensa.engines.angle_limits import AngleLimit
     from tensa.engines.case_facts import GeneratorOpFact
@@ -783,24 +778,4 @@ def network_document(loaded: LoadedSystem) -> CaseDocument:
     )
 
 
-def build_case_document(wrapper: Wrapper) -> CaseDocument:
-    """The open case as the clients and the other engines are told it.
-
-    The case itself is the document the wrapper holds. A power flow that has converged settles
-    what the case leaves to it: which blocks of a switched shunt are in. Raises :class:`NoCaseLoadedError` when no case is open.
-    """
-    ss = wrapper._require_loaded()  # noqa: SLF001 - the adapter owns the wrapper
-    held = wrapper.held
-    if not at_power_flow(ss):
-        return plain_document(held.document)
-    base = system_base(held.document)
-    g, b = _model_column(ss, "ShuntSw", "geff"), _model_column(ss, "ShuntSw", "beff")
-    blocks = {
-        key: (g[str(idx)] * base, b[str(idx)] * base)
-        for key, (kind, idx) in held.handles.items()
-        if kind == "ShuntSw" and str(idx) in g and str(idx) in b
-    }
-    return plain_document(held.document, blocks=blocks)
-
-
-__all__ = ["LoadedSystem", "at_power_flow", "build_case_document", "cost_of", "network_document"]
+__all__ = ["LoadedSystem", "at_power_flow", "cost_of", "network_document"]

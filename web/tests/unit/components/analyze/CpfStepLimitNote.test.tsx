@@ -10,6 +10,7 @@ import type { CpfResult } from '@/api/types';
 
 // 500 steps up a custom direction of small increases, and no nose yet.
 const CUT_SHORT: CpfResult = {
+  engine: 'andes',
   lambdas: [0, 100, 247.2766],
   voltages_per_bus: { '1': [1.06, 1.04, 1.0] },
   bus_idxes: ['1'],
@@ -25,6 +26,7 @@ const CUT_SHORT: CpfResult = {
 
 // A full curve whose lower branch ran out of steps on the way back.
 const LOWER_BRANCH_CUT: CpfResult = {
+  engine: 'andes',
   lambdas: [0, 2, 3.25, 2.5, 1.2],
   voltages_per_bus: { '1': [1.06, 1.0, 0.9, 0.7, 0.5] },
   bus_idxes: ['1'],

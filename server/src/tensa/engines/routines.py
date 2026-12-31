@@ -21,6 +21,7 @@ from typing import Any, Literal
 
 from tensa.core.errors import AndesAppError, ElementValidationError
 from tensa.engines.case_doc import CaseDocument
+from tensa.engines.covered import Covered, covered_steps, covered_time
 from tensa.engines.zero_sequence import without_power_factor
 
 ColumnKind = Literal["key", "text", "number", "flag"]
@@ -31,12 +32,17 @@ ElementKind = Literal["bus", "line", "transformer", "generator", "load", "shunt"
 
 @dataclass(frozen=True)
 class Column:
-    """A column of an answer's table, or a value of its summary."""
+    """A column of an answer's table, or a value of its summary.
+
+    ``alarm`` marks what a reader has to see: a number above zero, a flag that is false.
+    ``none`` is what an empty value of the column says, where it says something."""
 
     name: str
     label: str
     kind: ColumnKind = "number"
     unit: str = ""
+    alarm: bool = field(default=False, kw_only=True)
+    none: str = field(default="", kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -60,7 +66,8 @@ class Table:
     """A table of an answer. ``by`` names the columns that tell its rows apart.
 
     An ``optional`` table is one that only some engines, or some methods, have rows for: an
-    answer that leaves it out has it empty.
+    answer that leaves it out has it empty. ``empty`` is what it means that a table which lists
+    what was found has no rows, which the page says in its place.
     """
 
     name: str
@@ -68,6 +75,7 @@ class Table:
     by: tuple[str, ...]
     columns: tuple[Column, ...]
     optional: bool = False
+    empty: str | None = None
 
 
 @dataclass(frozen=True)
@@ -95,6 +103,9 @@ class Option:
     the values of it that need this one, and ``required_for`` answers whether an open case
     does, being without what the engine would have taken from it. With both, both have to hold.
 
+    ``step_minutes`` is for a list of numbers that is one day of steps that long, neither more
+    nor fewer.
+
     ``case_help`` says what the open case means for the option, in a sentence that comes before
     ``help``, or nothing.
     """
@@ -116,6 +127,7 @@ class Option:
     required_with: tuple[str, tuple[str, ...]] | None = None
     required_for: Callable[[CaseDocument], bool] | None = None
     case_help: Callable[[CaseDocument], str] | None = None
+    step_minutes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -144,6 +156,10 @@ class Routine:
     def as_dict(self) -> dict[str, Any]:
         """The row as the API lists it."""
         return {**asdict(self), "comparable": self.comparable}
+
+
+#: With the one unit of a reference bus out, each engine lets another take over in its own way.
+_BALANCE_OUT = "depends on the engine"
 
 
 def _key(label: str = "Element") -> Column:
@@ -397,24 +413,25 @@ ROUTINES: tuple[Routine, ...] = (
         ),
         summary=(
             Column("studied", "Outages studied", unit="1"),
-            Column("with_violations", "Outages past a limit", unit="1"),
-            Column("not_solved", "Outages with no solution", unit="1"),
-            Column("with_load_lost", "Outages that leave load without supply", unit="1"),
+            Column("with_violations", "Outages past a limit", unit="1", alarm=True),
+            Column("not_solved", "Outages with no solution", unit="1", alarm=True),
+            Column("with_load_lost", "Outages that leave load without supply", unit="1", alarm=True),
         ),
         tables=(
             Table("outages", "Outages", ("key",), (
-                _key("Taken out"), Column("solved", "Solved", "flag"),
-                Column("load_lost_mw", "Load without supply", unit="MW"),
-                Column("buses_without_supply", "Buses without supply", unit="1"),
+                _key("Taken out"), Column("solved", "Solved", "flag", alarm=True),
+                Column("load_lost_mw", "Load without supply", unit="MW", alarm=True, none=_BALANCE_OUT),
+                Column("buses_without_supply", "Buses without supply", unit="1", alarm=True, none=_BALANCE_OUT),
                 Column("max_loading_pct", "Highest loading", unit="%"),
                 Column("max_loading_key", "On", "key"),
                 Column("v_min_pu", "Lowest voltage", unit="pu"), Column("v_min_key", "At", "key"),
                 Column("v_max_pu", "Highest voltage", unit="pu"), Column("v_max_key", "At", "key"),
-                Column("violations", "Violations", unit="1"))),
+                Column("violations", "Violations", unit="1", alarm=True))),
             Table("violations", "Violations", ("outage", "key", "quantity"), (
                 Column("outage", "Taken out", "key"), _key(),
                 Column("quantity", "Quantity (loading, v_min, v_max)", "text"),
-                Column("value", "Value"), Column("limit", "Limit"))),
+                Column("value", "Value"), Column("limit", "Limit")),
+                empty="None of the outages that were solved takes a branch past its loading limit or a bus out of its voltage limits."),
         ),
     ),
     Routine(
@@ -484,7 +501,7 @@ ROUTINES: tuple[Routine, ...] = (
             Option("network_model", "Network model", "choice", default="dc", choices=("copper_plate", "dc")),
             _UNITS_BEFORE,
         ),
-        summary=(Column("cost_usd", "Cost", unit="$"), Column("unserved_mwh", "Load not served", unit="MWh")),
+        summary=(Column("cost_usd", "Cost", unit="$"), Column("unserved_mwh", "Load not served", unit="MWh", alarm=True)),
         tables=(Table("units", "Units", ("key", "step"), (
             _key("Generator"), Column("step", "Step", unit="1"), Column("on", "On", "flag"),
             Column("p_mw", "Output", unit="MW"))),),
@@ -495,14 +512,14 @@ ROUTINES: tuple[Routine, ...] = (
         "A day-ahead unit commitment, then a dispatch every 15 minutes that is held to it.",
         options=(
             Option("load_profile", "Load profile", "numbers", "pu", required=True, minimum=0.0,
-                   help="96 values, one for each 15 minutes of the day."),
+                   help="96 values, one for each 15 minutes of the day.", step_minutes=15),
             Option("network_model", "Network model", "choice", default="copper_plate",
                    choices=("copper_plate", "dc", "ptdf")),
             _UNITS_BEFORE,
         ),
         summary=(Column("day_ahead_cost_usd", "Day-ahead cost", unit="$"),
                  Column("real_time_cost_usd", "Real-time cost", unit="$"),
-                 Column("unserved_mwh", "Load not served", unit="MWh")),
+                 Column("unserved_mwh", "Load not served", unit="MWh", alarm=True)),
         tables=(Table("commitment", "Day-ahead commitment", ("key", "hour"), (
             _key("Generator"), Column("hour", "Hour", unit="1"), Column("on", "On", "flag"),
             Column("p_mw", "Output", unit="MW"))),),
@@ -587,10 +604,11 @@ ROUTINES: tuple[Routine, ...] = (
             Option("outages", "First elements out", "keys", elements=UNIT_OR_BRANCH, required=True),
             Option("trip_loading_pct", "A branch trips at", "number", "%", default=100.0, minimum=1.0),
         ),
-        summary=(Column("stages", "Stages", unit="1"), Column("load_lost_mw", "Load lost", unit="MW"),
+        summary=(Column("stages", "Stages", unit="1"), Column("load_lost_mw", "Load lost", unit="MW", alarm=True),
                  Column("islands", "Islands at the end", unit="1")),
         tables=(Table("trips", "What tripped", ("key",), (
-            _key("Branch"), Column("stage", "Stage", unit="1"), Column("loading_pct", "Loading before", unit="%"))),),
+            _key("Branch"), Column("stage", "Stage", unit="1"), Column("loading_pct", "Loading before", unit="%")),
+            empty="The outage takes no branch to the loading it trips at."),),
     ),
     Routine(
         "nodal_capacity", "Hosting capacity", "Planning", ("veragrid",), ("network", "ratings"),
@@ -739,14 +757,16 @@ ROUTINES: tuple[Routine, ...] = (
                 _key("Bus"), Column("island", "Island", unit="1"), Column("supplied", "Has a reference", "flag"),
                 Column("branches", "Branches", unit="1"), Column("distance", "Branches to the reference", unit="1"))),
             Table("bridges", "Branches that split the network", ("key",), (
-                _key("Branch"), Column("buses_cut_off", "Buses cut off", unit="1"))),
+                _key("Branch"), Column("buses_cut_off", "Buses cut off", unit="1")),
+                empty="There is no branch whose outage alone would split the network."),
         ),
     ),
     Routine(
         "diagnostic", "Case diagnosis", "Data", ("pandapower",), (),
         "What in the data is likely to be wrong or to keep the power flow from solving.",
         tables=(Table("findings", "Findings", ("check", "key"), (
-            Column("check", "Check", "text"), _key(), Column("detail", "What was found", "text"))),),
+            Column("check", "Check", "text"), _key(), Column("detail", "What was found", "text")),
+            empty="No check of the data found anything that is likely to be wrong."),),
     ),
     Routine(
         "equivalent", "Network equivalent", "Data", ("pandapower", "veragrid"), ("network",),
@@ -791,14 +811,14 @@ ROUTINES: tuple[Routine, ...] = (
                    help="Off, the reference bus alone meets the change."),
         ),
         summary=(Column("steps", "Steps", unit="1"),
-                 Column("steps_with_violations", "Steps past a limit", unit="1"),
-                 Column("not_solved", "Outages with no solution, over all steps", unit="1")),
+                 Column("steps_with_violations", "Steps past a limit", unit="1", alarm=True),
+                 Column("not_solved", "Outages with no solution, over all steps", unit="1", alarm=True)),
         tables=(
             Table("steps", "Worst outage of each step", ("step",), (
                 Column("step", "Step", unit="1"), Column("outage", "Taken out", "key"),
                 Column("max_loading_pct", "Highest loading", unit="%"),
                 Column("max_loading_key", "On", "key"),
-                Column("violations", "Violations", unit="1"))),
+                Column("violations", "Violations", unit="1", alarm=True))),
             Table("branches", "Highest loading of each branch", ("key",), (
                 _key("Branch"), Column("max_loading_pct", "Highest loading", unit="%"),
                 Column("outage", "With this out", "key"), Column("step", "At step", unit="1"),
@@ -1044,13 +1064,15 @@ ROUTINES: tuple[Routine, ...] = (
         tables=(
             Table("overloads", "Overloads", ("key", "outage"), (
                 _key("Branch"), Column("outage", "With this out", "key"),
-                Column("loading_pct", "Loading", unit="%"))),
+                Column("loading_pct", "Loading", unit="%")),
+                empty="No branch is over its rating, with all in service or with one branch out."),
             Table("candidates", "Candidates", ("name",), (
                 Column("name", "Name", "text"), Column("kind", "What", "text"),
                 Column("bus", "At bus", "key"), Column("to_bus", "To bus", "key"),
                 Column("size", "Size (MW or MVA)"), Column("cost_usd", "Cost", unit="$"),
                 Column("relieves", "Relieves", "key"),
-                Column("overloads_left", "Overloads left", unit="1"))),
+                Column("overloads_left", "Overloads left", unit="1")),
+                empty="There is no new line, unit or battery that would relieve an overload."),
         ),
     ),
     Routine(
@@ -1510,6 +1532,12 @@ def check_values(
         elif option.kind == "numbers":
             if not isinstance(value, list):
                 raise ElementValidationError(f"{option.name} must be a list of numbers")
+            steps = 24 * 60 // option.step_minutes if option.step_minutes else None
+            if value and steps not in (None, len(value)):
+                raise ElementValidationError(
+                    f"{option.name} must hold {steps} values, one for each {option.step_minutes} "
+                    f"minutes of the day, got {len(value)}"
+                )
             for number in value:
                 _check_number(option, number)
             value = [float(number) for number in value]
@@ -1662,11 +1690,37 @@ def _place(mark: tuple[Any, ...]) -> str:
     return ", ".join(str(part) for part in mark if part not in (None, ""))
 
 
-def compare_answers(reference: Mapping[str, Any], other: Mapping[str, Any]) -> dict[str, Any]:
+def _covered(
+    item: Routine, reference: Mapping[str, Any], other: Mapping[str, Any], asked: float | None
+) -> dict[str, Any] | None:
+    """The least any curves over time cover of what was asked; ``None`` when all of it."""
+    found: list[Covered] = []
+    for declared in item.curves:
+        if declared.x != "Time":
+            continue
+        left, right = reference["curves"][declared.name], other["curves"][declared.name]
+        if declared.x_unit == "s":
+            pairs = [
+                ((left["x"], line), (right["x"], right["lines"][name]))
+                for name, line in left["lines"].items() if name in right["lines"]
+            ]
+            part = covered_time(pairs, asked, declared.x_unit)
+        else:
+            part = covered_steps(left, right, declared.x_unit)
+        if part is not None:
+            found.append(part)
+    return asdict(min(found, key=lambda part: part.until)) if found else None
+
+
+def compare_answers(
+    reference: Mapping[str, Any], other: Mapping[str, Any], asked_until: float | None = None
+) -> dict[str, Any]:
     """``other`` minus ``reference``, value by value, for two answers of one study.
 
     Rows are matched by the columns that tell them apart. A row only one of them has, and
-    a flag or a name the two give differently, is listed and never passed over.
+    a flag or a name the two give differently, is listed and never passed over. ``covered``
+    says over how much of the run or of the profile the two were compared, when that is not
+    all of it; ``asked_until`` is the end time that was asked for.
     """
     if reference["routine"] != other["routine"]:
         raise ElementValidationError("two answers of different studies cannot be compared")
@@ -1721,7 +1775,10 @@ def compare_answers(reference: Mapping[str, Any], other: Mapping[str, Any]) -> d
             for name, line in left["lines"].items() if name in right["lines"]
             for x, a, b in _on_common_axis(left["x"], line, right["x"], right["lines"][name])
         ])
-    return {"routine": item.routine, "quantities": quantities, "only": only, "disagreements": disagreements}
+    return {
+        "routine": item.routine, "quantities": quantities, "only": only, "disagreements": disagreements,
+        "covered": _covered(item, reference, other, asked_until),
+    }
 
 
 def _on_common_axis(

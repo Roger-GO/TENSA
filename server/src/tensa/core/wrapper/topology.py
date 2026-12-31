@@ -1,4 +1,4 @@
-"""Reading the loaded System as a topology: the snapshot and one device."""
+"""Reading the elements of a System of ANDES, which a file of its own is read into."""
 
 from __future__ import annotations
 
@@ -8,13 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from tensa.core.case_edits import entry_of, is_beyond
-from tensa.core.edit_log import step_of
-from tensa.core.errors import NoCaseLoadedError
 from tensa.core.rated_voltage import still_without_rated_voltage
-from tensa.core.unit_data import params_of
-from tensa.core.wrapper.base import WrapperBase
-from tensa.core.wrapper.beyond import add_beyond
 from tensa.core.wrapper.params import (
     _CONTROLLER_MODEL_NAMES,
     _GENERATOR_MODEL_NAMES,
@@ -25,117 +19,9 @@ from tensa.core.wrapper.params import (
     ParamMeta,
 )
 from tensa.core.wrapper.results import ParamValue, TopologyEntry, TopologySnapshot
-from tensa.engines.andes.loads import loads_as_given
 
 if TYPE_CHECKING:
     from andes.system import System
-
-
-class TopologyMixin(WrapperBase):
-    """Read the loaded System as a :class:`TopologySnapshot`, or one device of it."""
-
-    def topology_snapshot(self) -> TopologySnapshot:
-        """Return the current topology view. ``state`` reflects whether ``setup()``
-        has been called."""
-        if self._ss is None:
-            raise NoCaseLoadedError("no case has been loaded")
-        return self._topology_snapshot_locked()
-
-    def _topology_snapshot_locked(self) -> TopologySnapshot:
-        """Build the topology snapshot from the loaded System.
-
-        Lines and transformers are both backed by ANDES's ``Line`` model; the
-        substrate splits them at the boundary (see :func:`_split_lines_transformers`).
-        Pure transmission lines stay in ``lines``; branches that carry a transformer's
-        marks move to ``transformers``.
-        """
-        assert self._ss is not None
-        snapshot = snapshot_of(self._ss, self._buses_without_vn)
-        if self._held is not None:
-            if self._ss.is_setup:
-                # ANDES adds a device a model needs and the case lacks (the frequency
-                # measurement of a bus, for one) when it sets the System up.
-                known = self._held.keys
-                for entries in (snapshot.controllers, snapshot.others):
-                    entries[:] = [e for e in entries if (e.kind, str(e.idx)) in known]
-            add_beyond(snapshot, self._held, self._stand_ins())
-        snapshot.events = [*self._case_events, *self._restored_events]
-        snapshot.undo = step_of(self._edit_log[-1]) if self._edit_log else None
-        snapshot.redo = step_of(self._redo_log[-1]) if self._redo_log else None
-        units = self.units()
-        for entry in snapshot.generators:
-            unit = units.get((entry.kind, str(entry.idx)))
-            if unit is not None:
-                entry.params.update(params_of(unit))
-        given = loads_as_given(self._ss)
-        for entry in snapshot.loads:
-            entry.params.update(given.get((entry.kind, str(entry.idx)), {}))
-        book = self.keys()
-        for entry in (
-            *snapshot.buses,
-            *snapshot.lines,
-            *snapshot.transformers,
-            *snapshot.generators,
-            *snapshot.loads,
-            *snapshot.shunts,
-            *snapshot.controllers,
-            *snapshot.others,
-        ):
-            entry.key = book.key_of(entry.kind, entry.idx)
-        snapshot.has_dynamics = any(
-            entry.bucket == "dynamic" for entry in book.entries()
-        )
-        return snapshot
-
-    def _lookup_topology_entry(
-        self, model: str, idx: int | str
-    ) -> TopologyEntry | None:
-        """Build a single ``TopologyEntry`` for a given model/idx pair.
-
-        Returns ``None`` if the device isn't present on the System (e.g.,
-        ``ss.add`` failed silently, or the model class isn't surfaced).
-        """
-        ss = self._ss
-        if ss is None:
-            return None
-        if is_beyond(model):
-            key = self.held.keys.get((model, str(idx)))
-            return None if key is None else entry_of(self.held, key)
-        model_obj = getattr(ss, model, None)
-        if model_obj is None:
-            return None
-        idx_var = getattr(model_obj, "idx", None)
-        idx_values = list(getattr(idx_var, "v", []) if idx_var is not None else [])
-        idx_str = str(idx)
-        try:
-            i = next(
-                pos for pos, value in enumerate(idx_values) if str(value) == idx_str
-            )
-        except StopIteration:
-            return None
-        name_var = getattr(model_obj, "name", None)
-        name_values = list(
-            getattr(name_var, "v", []) if name_var is not None else []
-        )
-        name = (
-            str(name_values[i])
-            if i < len(name_values)
-            else str(idx_values[i])
-        )
-        params_metas = _PARAMS_BY_MODEL.get(model, ())
-        all_params = _extract_params(model_obj, params_metas) if params_metas else []
-        params = all_params[i] if i < len(all_params) else {}
-        unit = self.units().get((model, idx_str))
-        if unit is not None:
-            params.update(params_of(unit))
-        params.update(loads_as_given(ss).get((model, idx_str), {}))
-        return TopologyEntry(
-            idx=idx_values[i],
-            name=name,
-            kind=model,
-            params=params,
-            key=self.keys().key_of(model, idx_values[i]),
-        )
 
 
 def snapshot_of(ss: System, without_vn: frozenset[int | str]) -> TopologySnapshot:

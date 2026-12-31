@@ -666,80 +666,34 @@ async def test_a_file_replaced_on_disk_is_keyed_afresh(
         await _close(client, sid)
 
 
-# ---- 4. the engine of a session ----------------------------------------------
+# ---- 4. a session has no engine ----------------------------------------------
 
 
-async def test_the_engine_of_a_session(client: httpx.AsyncClient) -> None:
-    """``GET /engines`` lists ANDES with its routines; a session created with no
-    body or with ``{"engine": "andes"}`` reports ``andes``; an unknown engine or
-    field is a 422; Sienna, when the server says it is not available, is a 409
-    that carries that reason and creates nothing.
-    Fails if a session reports another engine than it was created for, if a
-    bad body is not refused, or if a refused engine answers anything but 409 or
-    takes a session slot."""
+async def test_a_session_has_no_engine(client: httpx.AsyncClient) -> None:
+    """``GET /engines`` lists ANDES with its routines; a session is created whatever
+    engine a body names and reports none; an unknown field is a 422 that creates nothing.
+    Fails if an answer about a session names an engine, or if a bad body is not refused
+    or takes a session slot."""
     resp = await client.get("/api/engines")
     assert resp.status_code == 200, resp.text
     engines = {entry["name"]: entry for entry in resp.json()["engines"]}
     assert engines["andes"]["available"] is True, "GET /engines must report andes available"
     assert engines["andes"]["routines"], "GET /engines must list the routines of andes"
 
-    for body in (None, {"engine": "andes"}):
+    for body in (None, {"engine": "andes"}, {"engine": "no-such-engine"}):
         created = await client.post("/api/sessions", json=body)
         assert created.status_code == 201, created.text
         sid = str(created.json()["session_id"])
         try:
-            assert created.json()["engine"] == "andes", (
-                f"a session created with {body} must report engine andes: {created.json()}"
-            )
             described = await client.get(f"/api/sessions/{sid}")
             assert described.status_code == 200, described.text
-            assert described.json()["engine"] == "andes", (
-                f"GET /sessions/{{id}} of a session created with {body} must report andes: "
-                f"{described.json()}"
-            )
+            assert "engine" not in created.json() and "engine" not in described.json()
         finally:
             await _close(client, sid)
 
-    for body in ({"engine": "no-such-engine"}, {"engine": "andes", "bogus": 1}):
-        refused = await client.post("/api/sessions", json=body)
-        assert refused.status_code == 422, (
-            f"creating a session with {body} must be refused with 422: {refused.status_code} {refused.text}"
-        )
-
-    assert (await client.get("/api/sessions")).json()["sessions"] == [], (
-        "no session may be left over before the sienna part"
-    )
-    sienna = engines.get("sienna")
-    assert sienna is not None, "GET /engines must list sienna"
-    if sienna["available"]:
-        pytest.skip("GET /engines reports sienna available here, so it is not refused")
-    reason = str(sienna["unavailable_reason"] or "")
-    assert reason, "GET /engines must give the reason sienna is not available"
-    refused = await client.post("/api/sessions", json={"engine": "sienna"})
-    assert refused.status_code == 409, (
-        f"a session for the unavailable sienna must be refused with 409: {refused.status_code} {refused.text}"
-    )
-    problem = refused.json()
-    assert problem["status"] == 409, f"the refusal must be a problem document of status 409: {problem}"
-    assert reason in str(problem["detail"]), (
-        f"the refusal must hold the reason GET /engines gives ({reason!r}): {problem}"
-    )
-    assert (await client.get("/api/sessions")).json()["sessions"] == [], (
-        "the refused sienna session must not be listed"
-    )
-    # Nor may it hold a slot: ANDES sessions up to the cap still start.
-    made: list[str] = []
-    try:
-        for _ in range(_MAX_SESSIONS):
-            created = await client.post("/api/sessions")
-            assert created.status_code == 201, (
-                f"after the refused sienna session, {_MAX_SESSIONS} ANDES sessions must start; "
-                f"number {len(made) + 1} answered {created.status_code} {created.text}"
-            )
-            made.append(str(created.json()["session_id"]))
-    finally:
-        for made_sid in made:
-            await _close(client, made_sid)
+    refused = await client.post("/api/sessions", json={"engine": "andes", "bogus": 1})
+    assert refused.status_code == 422, refused.text
+    assert (await client.get("/api/sessions")).json()["sessions"] == []
 
 
 # ---- 5. two sessions do not share keys ---------------------------------------

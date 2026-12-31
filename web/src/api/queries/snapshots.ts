@@ -20,7 +20,7 @@ import { useSessionStore } from '@/store/session';
 import { queryKeys, snapshotsKey } from './keys';
 import { useCaseReady } from './caseReady';
 import { failJob, reconcileJobSuccess, registerJob } from './jobGlue';
-import { adoptAfterTopologyRead } from './startAfresh';
+import { adoptAfterTopologyRead } from './heldDisturbances';
 
 /** Sidecar-JSON shape echoed in save/restore/list responses. */
 export interface SnapshotMetadata {

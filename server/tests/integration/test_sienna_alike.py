@@ -11,12 +11,14 @@ from typing import Any
 import pytest
 
 from tensa.core.errors import EngineUnavailableError
+from tensa.core.open_case import OpenCase
 from tensa.engines.language.held import open_case
 from tensa.engines.language.running import as_it_runs, dead_buses
 from tensa.engines.registry import engine_unavailable_reason
 from tensa.engines.routines import ROUTINES
 from tensa.engines.sienna.state import SiennaState
 from tests._alike import RUNTIMES, answers, apart, options_for, shares, states
+from tests._sienna import as_it_stands
 from tests._whole import whole_system
 
 pytestmark = [pytest.mark.sienna, pytest.mark.integration]
@@ -45,7 +47,7 @@ def _held(seed: int, folder: Path) -> tuple[Any, dict[str, Any]]:
     held = states(document, folder)
     sienna = SiennaState(workspace=str(folder), session_id=f"s{seed}", owner_pid=None)
     try:
-        sienna.load_document(as_it_runs(document), "drop")
+        sienna.load_document(as_it_runs(document))
     except EngineUnavailableError as exc:
         pytest.skip(str(exc))
     return document, {"sienna": sienna, **held}
@@ -89,7 +91,7 @@ def test_sienna_gives_the_answer_of_the_others(seed: int, routine: str, folder: 
         place = folder / f"{routine}{seed}"
         place.mkdir()
         sienna = SiennaState(workspace=str(folder), session_id=f"{routine}{seed}", owner_pid=None)
-        sienna.load_document(as_it_runs(document), "drop")
+        sienna.load_document(as_it_runs(document))
         held = {"sienna": sienna, **states(document, place)}
     told = answers(held, routine, options_for(document, routine))
     refused = {name: str(answer) for name, answer in told.items() if isinstance(answer, Exception)}
@@ -113,12 +115,13 @@ def test_the_dynamics_of_each_system_run(seed: int, ranges: str, folder: Path) -
             unit.q_min_mvar = unit.q_max_mvar = None
         elif ranges == "passed":
             unit.q_min_mvar, unit.q_max_mvar = -0.01, 0.01
-    state = SiennaState(workspace=str(folder), session_id=f"d{seed}{ranges[:4]}", owner_pid=None)
-    state.load_document(document, "drop")
+    case = OpenCase(workspace=folder)
+    case.load_document(document)
     without = [unit.key for unit in document.generators if unit.in_service and unit.key not in machines]
     if without:
-        state.fill_values({key: {"GENCLS.M": 6.0, "GENCLS.xd1": 0.3} for key in without})
-    solved = state.run_pflow()
+        case.fill_values({key: {"GENCLS.M": 6.0, "GENCLS.xd1": 0.3} for key in without})
+    state = SiennaState(workspace=str(folder), session_id=f"d{seed}{ranges[:4]}", owner_pid=None)
+    solved = as_it_stands(case, state).run_pflow()
     assert solved.converged
     assert state.run_eig().eigenvalues
     run = state.run_tds(tf=0.2)

@@ -11,6 +11,8 @@ from __future__ import annotations
 import math
 import re
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib import metadata
 from typing import Any
@@ -165,6 +167,49 @@ def _drop_apart(grid: Any, keys: KeyMap) -> list[str]:
     ]
 
 
+@contextmanager
+def _modes_as_they_are() -> Iterator[None]:
+    """Have VeraGrid's generalized eigenvalue problem solved without the shift it adds.
+
+    VeraGrid adds 1e-7 to the whole diagonal of a problem with a derivative of an algebraic
+    variable in it. That moves every mode, and the one of the angle reference, which is zero,
+    comes out at some 1e-6 to 1e-4 and is then taken for one that grows. Its own answer is kept
+    where the problem has no solution without the shift.
+    """
+    from VeraGridEngine.Simulations.SmallSignalStabilityRms import small_signal_driver as driver
+
+    own = driver.run_dense_small_signal_stability
+
+    def dense(problem: Any, x: Any, dx: Any, verbose: int = 0) -> Any:
+        from scipy import linalg, sparse  # type: ignore[import-untyped]
+
+        answer = own(problem, x, dx, verbose)
+        if problem.get_diff_var_number() == 0:
+            return answer
+        matrix, storage = (
+            sparse.csc_matrix(driver._to_scipy_csc(part)).toarray()
+            for part in (problem.get_static_state_matrix(x, dx), problem.get_E_matrix(x, dx))
+        )
+        values, left, right = linalg.eig(matrix, -storage, left=True, right=True)
+        # A problem that is singular with any value has modes that are 0 / 0.
+        if np.isnan(values).any():
+            return answer
+        right = right.astype(complex)
+        shares = driver.compute_participation_factors_generalized(
+            v=right, w=left.conj().astype(complex), E=storage
+        )
+        damping, frequencies = driver.compute_damping_ratios_and_frequencies(
+            values, driver.select_eigs_without_conjugates(values)
+        )
+        return values, right, shares, damping, frequencies, matrix, *answer[6:]
+
+    driver.run_dense_small_signal_stability = dense
+    try:
+        yield
+    finally:
+        driver.run_dense_small_signal_stability = own
+
+
 def _solved_power_flow(grid: Any, keys: KeyMap, document: CaseDocument) -> Any:
     """The operating point the dynamics start from, the one a power flow of the case shows."""
     import VeraGridEngine as vg
@@ -201,7 +246,7 @@ def run_eig(
     pf_results = _solved_power_flow(grid, keys, document)
     driver: Any = None
     try:
-        with shared_parts():
+        with shared_parts(), _modes_as_they_are():
             driver = SmallSignalStabilityRmsDriver(
                 grid,
                 rms_options=RmsOptions(),

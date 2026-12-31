@@ -36,8 +36,10 @@ from tensa.api.schemas import (
     AnalysisSoFarResponse,
     CaseChoice,
     CompareResponse,
+    CoveredOut,
     EnginesStartRequest,
     EnginesStartResponse,
+    EngineUnsolved,
     FillChoice,
     FillPlace,
     MatrixComparisonOut,
@@ -76,7 +78,6 @@ from tensa.engines.distributed_slack import island_of_each
 from tensa.engines.language.fill import FIELDS
 from tensa.engines.language.running import as_it_runs
 from tensa.engines.needs import Missing, Place
-from tensa.engines.ops import ENGINE_OPS
 from tensa.engines.results_doc import ResultsDocument
 from tensa.engines.routines import (
     AREA_OPTIONS,
@@ -89,6 +90,7 @@ from tensa.engines.routines import (
 )
 from tensa.engines.routines import routine as study_routine
 from tensa.engines.study_doc import DISTURBANCE_KINDS
+from tensa.engines.unsolved import why_unsolved
 
 router = APIRouter()
 
@@ -130,7 +132,9 @@ def _choice_labels(choices: tuple[str, ...]) -> dict[str, str]:
 
 
 def _cell_out(column: Cell) -> AnalysisCell:
-    return AnalysisCell(**vars(column), choice_labels=_choice_labels(column.choices))
+    # What a column says of a result (``alarm``, ``none``) is not for a value that is asked for.
+    asked = {name: value for name, value in vars(column).items() if name in AnalysisCell.model_fields}
+    return AnalysisCell(**asked, choice_labels=_choice_labels(column.choices))
 
 
 def _areas(document: CaseDocument) -> list[CaseChoice]:
@@ -187,6 +191,7 @@ def _option_out(option: Option, routine: str, document: CaseDocument) -> Analysi
         help=f"{of_the_case} {option.help}".strip(),
         columns=tuple(_cell_out(column) for column in option.columns),
         elements=option.elements,
+        step_minutes=option.step_minutes,
         typical=option.typical,
         choice_labels=_choice_labels(option.choices),
         case_choices=_case_choices(option, document),
@@ -233,6 +238,7 @@ def missing_out(row: Missing, engines: tuple[str, ...], *, places: bool) -> Anal
         values=row.values,
         engines=[engine for engine in engines if engine in row.engines],
         when=row.when,
+        settled_by=row.settled_by,
         count=len(row.places),
         places=[_place_out(place) for place in row.places] if places else [],
     )
@@ -240,7 +246,10 @@ def missing_out(row: Missing, engines: tuple[str, ...], *, places: bool) -> Anal
 
 def _place_out(place: Place) -> FillPlace:
     field = FIELDS[place.kind][place.field]
-    choice = FillChoice(value=field.choices[0], label=field.act) if field.choices else None
+    choice = None
+    if field.choices:
+        value, act = field.choice_for(place.suggestion.value if place.suggestion else None)
+        choice = FillChoice(value=value, label=act)
     return FillPlace.model_validate({**asdict(place), "choice": choice})
 
 
@@ -313,21 +322,15 @@ async def list_analyses(
         known_routine(routine)
     manager = _manager(request)
     document = await case_document_of(manager, session_id)
-    return await asyncio.to_thread(
-        listing_of, document, manager.engine_of(session_id), routine
-    )
+    return await asyncio.to_thread(listing_of, document, routine)
 
 
-def listing_of(document: CaseDocument, engine: str, routine: str | None) -> AnalysisListResponse:
-    """The listing of a case that is open in ``engine``: every analysis, or one with its places."""
+def listing_of(document: CaseDocument, routine: str | None) -> AnalysisListResponse:
+    """The listing of an open case: every analysis, or one with its places."""
     states = {row.routine: row for row in readiness(document)}
-    can_fill = "fill_values" in ENGINE_OPS[engine]
     return AnalysisListResponse(
-        can_fill=can_fill,
-        can_fill_reason=None
-        if can_fill
-        else "Values cannot be filled into a case that was opened in Sienna. Open its file in a "
-        "session of ANDES: every engine runs from there.",
+        can_fill=True,
+        can_fill_reason=None,
         analyses=[
             _listing(item, document, states[item.routine], places=routine is not None)
             for item in ANALYSES
@@ -553,11 +556,26 @@ def _comparison(
         unmatched_eigenvalues_comparison=result.unmatched_eigenvalues_comparison,
         errors=result.errors,
         events=result.events,
+        covered=None if result.covered is None else CoveredOut(**vars(result.covered)),
         opf=opf,
         short_circuit=short_circuit,
         matrix=matrix,
     )
     return response.model_dump(mode="json")
+
+
+def _unsolved(outcomes: list[AnalysisOutcome]) -> list[EngineUnsolved]:
+    """The engines that ran and found no solution, each with what it says of it."""
+    reasons = [
+        (outcome.engine, why_unsolved(outcome.document))
+        for outcome in outcomes
+        if outcome.ran and outcome.document is not None
+    ]
+    return [
+        EngineUnsolved(engine=engine, status=reason)
+        for engine, reason in reasons
+        if reason is not None
+    ]
 
 
 def _comparisons(
@@ -567,9 +585,14 @@ def _comparisons(
     islands: Mapping[str, int],
     model_notes: Mapping[str, list[str]],
 ) -> list[dict[str, Any]]:
-    """The answers after the first compared with it, each with what the two engines model
-    otherwise than each other as far as TENSA knows it."""
-    ran = [outcome for outcome in outcomes if outcome.ran and outcome.document is not None]
+    """The solutions after the first compared with it, each with what the two engines model
+    otherwise than each other as far as TENSA knows it. An engine that found no solution is
+    in no comparison: ``_unsolved`` names it."""
+    ran = [
+        outcome
+        for outcome in outcomes
+        if outcome.ran and outcome.document is not None and why_unsolved(outcome.document) is None
+    ]
     if len(ran) < 2 or not item.comparable:
         return []
     reference = ran[0]
@@ -584,7 +607,9 @@ def _comparisons(
                 {
                     "engine": outcome.engine,
                     "study": compare_answers(
-                        reference.document.tables.study, outcome.document.tables.study
+                        reference.document.tables.study,
+                        outcome.document.tables.study,
+                        body.options.get("t_end"),
                     ),
                 }
             )
@@ -676,18 +701,18 @@ STOP_GRACE_SECONDS: Final = 8.0
 
 
 async def _stop_sides(
-    manager: SessionManager, home_id: str, engines: Iterable[str], *, cooperative: bool
+    manager: SessionManager, owner_id: str, engines: Iterable[str], *, cooperative: bool
 ) -> None:
     """Stop what the side workers of ``engines`` are doing, and start none."""
     for engine in engines:
         with contextlib.suppress(Exception):
-            await manager.stop_side_session(home_id, engine, cooperative=cooperative)
+            await manager.stop_side_session(owner_id, engine, cooperative=cooperative)
 
 
 #: The folders of the runs that go now, by name.
 async def _run_engines(
     manager: SessionManager,
-    home_id: str,
+    owner_id: str,
     body: AnalysisRunRequest,
     exchange: dict[str, Any],
     request: Request,
@@ -701,13 +726,13 @@ async def _run_engines(
     """
 
     async def one(engine: str) -> EngineAnalysisOutcome:
-        outcome = await run_on_engine(manager, home_id, engine, body, exchange)
+        outcome = await run_on_engine(manager, owner_id, engine, body, exchange)
         going.done[engine] = outcome
-        registry = manager.session_job_registry(home_id)
+        registry = manager.session_job_registry(owner_id)
         registry.update_progress(job_id, len(going.done) / len(body.engines))
         record = registry.get_job(job_id)
         if record is not None and record.status == "running":
-            manager.broadcast_job_event(home_id, record)
+            manager.broadcast_job_event(owner_id, record)
         return outcome
 
     runs = asyncio.gather(*(one(engine) for engine in body.engines))
@@ -717,7 +742,7 @@ async def _run_engines(
 
     async def stop(*, ask: bool) -> None:
         going_on = [engine for engine in body.engines if engine not in going.done]
-        await _stop_sides(manager, home_id, going_on, cooperative=ask)
+        await _stop_sides(manager, owner_id, going_on, cooperative=ask)
 
     try:
         while not runs.done():
@@ -728,7 +753,7 @@ async def _run_engines(
                 if cooperative:
                     await stop(ask=time.monotonic() - stopped_at < STOP_GRACE_SECONDS)
                 continue
-            record = manager.session_job_registry(home_id).get_job(job_id)
+            record = manager.session_job_registry(owner_id).get_job(job_id)
             if (record is not None and record.status == "cancelled") or await request.is_disconnected():
                 stopped_at = time.monotonic()
                 # The outcomes still come: each engine says it was stopped, and a
@@ -750,7 +775,7 @@ async def _run_engines(
     response_model=AnalysisRunResponse,
     responses={
         404: {"model": ProblemDetails, "description": "Session not found or already closed."},
-        409: {"model": ProblemDetails, "description": "No case is loaded, or the home session is busy."},
+        409: {"model": ProblemDetails, "description": "No case is loaded, or the session is busy."},
         422: {
             "model": ProblemDetails,
             "description": "Unknown routine or engine, invalid options, or an unready case; missing lists its needs.",
@@ -760,7 +785,7 @@ async def _run_engines(
 async def run_analyses(
     session_id: str, body: AnalysisRunRequest, request: Request
 ) -> AnalysisRunResponse:
-    """Read the open case once on the home worker, then run all side engines on it at once."""
+    """Read the open case once, then run every engine on it at once."""
     manager = _manager(request)
     item, checked = _checked(body)
     document = await case_document_of(manager, session_id)
@@ -818,15 +843,19 @@ def _answer(
             engine=outcome.engine,
             ran=outcome.ran,
             seconds=outcome.seconds,
+            start_seconds=outcome.start_seconds,
             document=outcome.document,
+            result=outcome.result,
             problem=outcome.problem,
             notes=outcome.notes,
+            out_of_step=outcome.out_of_step,
         )
         for outcome in raw_outcomes
     ]
     answer = AnalysisRunResponse(
         routine=body.routine,
         outcomes=outcomes,
+        unsolved=_unsolved(outcomes),
         comparisons=_comparisons(
             item,
             outcomes,

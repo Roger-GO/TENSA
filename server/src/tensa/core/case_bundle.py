@@ -1,35 +1,22 @@
-"""Opening a reproducibility bundle, in a session on any engine."""
+"""Opening a reproducibility bundle in a session."""
 
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
 
-from tensa.core.case_events import CaseEvent, event_from_spec
 from tensa.core.case_snapshots import CaseSnapshots
-from tensa.core.disturbance import AlterSpec, DisturbanceSpec, FaultSpec, ToggleSpec
 from tensa.core.errors import DisturbanceValidationError, NoCaseLoadedError
 
 
 class CaseBundles(CaseSnapshots):
     """Import a reproducibility bundle: its case, then its disturbances."""
 
-    #: The disturbances a bundle or a snapshot brought, as the topology lists them.
-    _restored_events: list[CaseEvent]
-
     def load_case(self, path: Any, addfiles: Any = None) -> Any:
-        """Open a case file (the engine's session has it)."""
+        """Open a case file (``OpenCase`` has it)."""
         raise NotImplementedError
 
-    def _open_bundle_case(self, path: Path, addfiles: list[Path] | None) -> None:
-        """Open the case a bundle held, once its files are in the workspace."""
-        self.load_case(path, addfiles=addfiles)
-
-    def add_disturbance(self, spec: DisturbanceSpec) -> Any:
-        """Hold a disturbance for the next run (the engine's session has it)."""
-        raise NotImplementedError
-
-    def import_bundle(  # noqa: C901
+    def import_bundle(
         self,
         zip_bytes: bytes,
         *,
@@ -50,11 +37,8 @@ class CaseBundles(CaseSnapshots):
         2. When ``force_resolve=True`` (or no conflicts surfaced):
            :func:`extract_bundle` writes the case file(s) into the
            workspace honouring the resolution choices, then
-           :meth:`load_case` boots the new System and
-           :meth:`add_disturbance` replays the bundle's disturbance
-           list via the same path Unit 6.5's ``replay_disturbances``
-           uses (one ``ss.add(...)`` per spec on a fresh pre-setup
-           System).
+           :meth:`load_case` opens it, and the disturbances of the bundle are
+           those of the next run.
 
         Returns a dict with keys:
 
@@ -66,14 +50,13 @@ class CaseBundles(CaseSnapshots):
           replay steps. Populated on commit; empty on plan.
         - ``case_filename``, ``addfile_filenames``: post-commit only.
         - ``disturbances_replayed``: post-commit only; count of specs
-          successfully re-applied to the new System.
+          that act on something the case has.
         - ``layout_restored``: post-commit only; whether the bundle held a
           diagram layout that is now saved beside the case.
         """
         from tensa import andes_version
         from tensa.core.bundle import (
             BundleResolveChoices,
-            BundleValidationError,
             bundle_plan_to_dict,
             extract_bundle,
             read_bundle_disturbances,
@@ -91,14 +74,6 @@ class CaseBundles(CaseSnapshots):
             workspace=self._workspace,
             current_andes_version=andes_version(),
         )
-
-        if plan.engine != self.ENGINE:
-            raise BundleValidationError(
-                "engine-mismatch",
-                f"bundle was written by the {plan.engine} engine; this "
-                f"session runs {self.ENGINE}. Open the bundle's case file in a "
-                f"session of the {plan.engine} engine to import it there.",
-            )
 
         plan_dict = bundle_plan_to_dict(plan)
 
@@ -130,41 +105,19 @@ class CaseBundles(CaseSnapshots):
         addfile_paths = [Path(p) for p in extraction["addfile_paths"]]
         warnings = list(extraction.get("warnings") or [])
 
-        # Hand off to load_case — it resets disturbance log + replay
-        # buffer + se measurements (the contract documented at
-        # load_case's docstring), so we replay disturbances AFTER.
-        self._open_bundle_case(primary_path, addfile_paths or None)
+        # A load leaves nothing pending, so the disturbances come after it.
+        self.load_case(primary_path, addfiles=addfile_paths or None)
 
         replay_specs = read_bundle_disturbances(zip_bytes)
         replayed = 0
         for raw in replay_specs:
-            kind = raw.get("kind")
-            if kind == "fault":
-                spec: DisturbanceSpec = FaultSpec(**raw)
-            elif kind == "toggle":
-                spec = ToggleSpec(**raw)
-            elif kind == "alter":
-                spec = AlterSpec(**raw)
-            else:
-                # Should be unreachable — read_bundle_disturbances rejects
-                # unknown kinds at the validator boundary. Belt-and-braces.
-                warnings.append(
-                    f"skipped disturbance with unknown kind: {kind!r}"
-                )
-                continue
             try:
-                self.add_disturbance(spec)
+                self._take_disturbance(self._read_disturbance(raw))
                 replayed += 1
-                self._restored_events.append(event_from_spec(spec))
             except DisturbanceValidationError as exc:
-                # ANDES rejected the spec on the new System (e.g., bus
-                # idx no longer present after a case-level edit). We
-                # surface as a warning rather than aborting the import
-                # — the user has the case loaded and can review the
-                # disturbance list inline.
-                warnings.append(
-                    f"disturbance {raw} rejected on new System: {exc}"
-                )
+                # It names what the case has not, after an edit for instance. The case is open and
+                # the list can be looked at, so this is a warning.
+                warnings.append(f"disturbance {raw} rejected on new System: {exc}")
 
         return {
             "status": "committed",

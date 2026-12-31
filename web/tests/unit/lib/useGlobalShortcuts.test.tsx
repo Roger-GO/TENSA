@@ -51,6 +51,7 @@ vi.mock('@/api/queries', async () => {
 
 /** What the eigenvalue analysis leaves in the analyze store, for a test that needs a result. */
 const AN_EIG_RESULT: EigResult = {
+  engine: 'andes',
   eigenvalues: [],
   damping_ratios: [],
   frequencies_hz: [],

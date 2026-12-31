@@ -24,6 +24,7 @@ import { BundleExportButton, BundleExportDialog } from '@/components/bundle/Bund
 import { buildSidecarLayout } from '@/components/sld/sidecar';
 import { useSessionStore } from '@/store/session';
 import { useCaseStore } from '@/store/case';
+import { blankFault } from '@/lib/disturbances';
 import { useDisturbanceStore } from '@/store/disturbance';
 import { useRunsStore } from '@/store/runs';
 import { useBundleStore } from '@/store/bundle';
@@ -142,7 +143,7 @@ describe('<BundleExportDialog /> — preview list', () => {
       disturbances: [
         {
           id: 'd1',
-          spec: { kind: 'fault', bus_idx: 5, tf: 1.0, tc: 1.1, xf: 0.0001, rf: 0.0 },
+          spec: blankFault('bus:5'),
         },
       ],
       dirty: true,

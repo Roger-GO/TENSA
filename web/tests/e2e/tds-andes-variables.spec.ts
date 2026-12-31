@@ -84,7 +84,7 @@ test('ANDES variables: pick omega GENROU -> run TDS -> zoom -> cursors -> respon
   // four generators on it.
   const omega = page.getByTestId('time-series-plot-group-dae:omega');
   await expect(omega).toBeVisible();
-  await expect(omega).toContainText('omega · ANDES variable');
+  await expect(omega).toContainText('omega · model variable');
   await expect(omega).toContainText('omega GENROU 4');
   await expect(page.getByTestId('time-series-plot-group-bus_v')).toBeVisible();
 

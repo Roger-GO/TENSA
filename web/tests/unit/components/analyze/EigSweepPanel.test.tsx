@@ -17,6 +17,7 @@ import {
   valueOpacity,
 } from '@/components/analyze/EigSweepPanel';
 import { queryKeys } from '@/api/queries';
+import { chooseEngines, engineEntry } from '../../helpers/engines';
 import { useAnalyzeStore } from '@/store/analyze';
 import { useCaseStore } from '@/store/case';
 import { usePflowStore } from '@/store/pflow';
@@ -74,6 +75,7 @@ function withQueryClient(ui: ReactNode, topology: TopologySummary = TOPOLOGY) {
 }
 
 const FAKE_PFLOW_RESULT: PflowResult = {
+  engine: 'andes',
   run_id: 'pf-1',
   converged: true,
   iterations: 4,
@@ -92,6 +94,7 @@ const FAKE_PFLOW_RESULT: PflowResult = {
  * mode with a positive real part (and one exactly on the axis).
  */
 const SWEEP_RESULT: EigSweepResponse = {
+  engine: 'andes',
   model: 'GENROU',
   idx: '1',
   param: 'M',
@@ -250,8 +253,8 @@ describe('<Sweep />', () => {
     resetStores();
   });
 
-  it('does not sweep a model the engine of the session lacks, and says so', () => {
-    useSessionStore.setState({ engine: 'andes' });
+  it('does not sweep a model the engine of the run lacks, and says so', () => {
+    chooseEngines('eig', ['andes'], engineEntry('andes', { ops: ['run_eig_sweep'] }));
     const topology: TopologySummary = {
       ...TOPOLOGY,
       controllers: [
@@ -322,6 +325,7 @@ describe('<Sweep />', () => {
     await waitFor(() => expect(sweepCalls(fetchSpy)).toHaveLength(1));
     expect(String(sweepCalls(fetchSpy)[0]![0])).toBe('/api/sessions/sess-1/eig/sweep');
     expect(sentBody(fetchSpy)).toStrictEqual({
+      engine: 'andes',
       model: 'GENROU',
       idx: '2',
       param: 'M',

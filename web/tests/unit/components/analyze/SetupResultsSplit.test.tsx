@@ -84,6 +84,7 @@ vi.mock('@/components/tds/ControllersEditor', () => ({
 }));
 
 const PF: PflowResult = {
+  engine: 'andes',
   run_id: 'pf-1',
   converged: true,
   iterations: 3,

@@ -66,12 +66,13 @@ def _unprocessable(exc: ValidationError | ResultsDocError) -> HTTPException:
 def _pflow_result(data: dict[str, Any]) -> PflowResult:
     """The core ``PflowResult`` of the wire object the body carries.
 
-    The wire model asks for ``run_id``, which the builder does not read; a
-    body that leaves it out gets a placeholder. ``settings`` and ``summary``
+    The wire model asks for ``run_id`` and ``engine``, which the builder does not
+    read; a body that leaves them out gets a placeholder. ``settings`` and ``summary``
     are not reconstructed: the builder does not read them either.
     """
     if "run_id" not in data:
         data = {**data, "run_id": "convert"}
+    data = {"engine": "", **data}
     wire = PflowResultWire.model_validate(data)
     # The wire model keys the two bus dicts by string; the core dataclass
     # takes ``int | str`` keys, so the strings pass as they are once each
@@ -191,7 +192,7 @@ def _eig_result(data: dict[str, Any]) -> EigResult:
 async def convert_result(body: ConvertResultRequest) -> ConvertResultResponse:
     """Convert one engine result to the neutral document. Needs no session:
     send the result as the engine's API answered it, with the session's keys
-    lookup for a time-domain result of an ANDES session."""
+    lookup for a time-domain run whose columns are named as ANDES names them."""
     engine = EngineBlock(name=body.engine, versions=body.versions)
     try:
         if body.kind == "pflow":

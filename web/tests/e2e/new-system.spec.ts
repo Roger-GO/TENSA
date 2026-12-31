@@ -37,7 +37,7 @@ test('a new system asks for its frequency and its base, and a reload gives both 
   await page.getByTestId('add-element-button').click();
   await page.getByTestId('add-element-kind').selectOption('Bus');
   const form = page.getByTestId('element-form-Bus');
-  await form.getByTestId('field-Vn').locator('input').first().fill('110');
+  await form.getByTestId('field-vn_kv').locator('input').first().fill('110');
   await form.getByTestId('element-form-submit').click();
   await expect(page.getByTestId(/^bus-node-/)).toHaveCount(1);
 

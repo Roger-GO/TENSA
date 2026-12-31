@@ -13,18 +13,16 @@ from tensa.api.analysis_runs import (
     _sienna_opf_wire,
     _why_no_power_flow,
     _without_factors,
-    case_given,
     finite_json,
     operation_args,
     operation_for,
-    refuse_lacking_models,
     run_on_engine,
 )
 from tensa.core.errors import ElementValidationError
 from tensa.core.pflow_options import METHODS
 from tensa.core.session import WorkerError
+from tensa.core.session.calculate import refuse_unfit
 from tensa.engines.analyses import ANALYSES, ENGINE_OPTIONS
-from tensa.engines.case_doc import CaseDocument, DynamicRecord
 from tensa.engines.results_doc import EngineBlock, matrix_document
 from tensa.engines.routines import (
     ROUTINES,
@@ -169,39 +167,6 @@ def test_andes_gets_its_own_name_for_every_method_it_is_offered_with() -> None:
     assert set(sent.values()) == set(METHODS)
 
 
-_EXCHANGE = {
-    "document": {"name": "x"}, "held": {"handles": {}}, "folder": "cases", "fingerprint": "f",
-    "case_path": "case.xlsx", "acting": [{"kind": "branch_trip"}], "acting_notes": [],
-    "leave_out_unsupported": False,
-}
-
-
-def test_every_engine_is_given_the_case_of_tensa_and_no_file() -> None:
-    andes = case_given("andes", "eig", {}, _EXCHANGE)
-    assert andes.op == "load_document"
-    assert andes.arguments == {name: _EXCHANGE[name] for name in ("held", "document", "folder")}
-    sienna = case_given("sienna", "eig", {}, _EXCHANGE)
-    assert sienna.op == "load_document"
-    whole = CaseDocument.model_validate(_EXCHANGE["document"]).model_dump(mode="json", by_alias=True)
-    assert sienna.arguments == {"document": whole, "on_unsupported": "refuse"}
-    for engine in ("veragrid", "pandapower"):
-        given = case_given(engine, "pflow", {}, _EXCHANGE)
-        assert (given.op, given.arguments) == ("load_exchange", {"document": {"name": "x"}})
-
-
-def test_sienna_needs_its_dynamic_models_only_where_they_count() -> None:
-    def handling(routine: str, exchange: dict[str, object] = _EXCHANGE, **options: bool) -> object:
-        return case_given("sienna", routine, options, exchange).arguments["on_unsupported"]
-
-    assert handling("pflow") == handling("opf") == "drop"
-    assert handling("tds") == handling("eig") == "refuse"
-    assert handling("tds", leave_out_unsupported=True) == "drop"
-    # A case that was opened without them is run without them.
-    assert handling("tds", {**_EXCHANGE, "leave_out_unsupported": True}) == "drop"
-    marks = {case_given("sienna", routine, {}, _EXCHANGE).mark for routine in ("pflow", "opf", "tds")}
-    assert len(marks) == 2
-
-
 def test_a_model_sienna_lacks_is_refused_before_a_worker_is_asked() -> None:
     def case(*kinds_on: tuple[str, str]) -> dict[str, object]:
         machine = {"key": "gen:1-1/machine", "kind": "GENROU", "refs": {"bus": "bus:1", "gen": "gen:1-1"}}
@@ -212,13 +177,18 @@ def test_a_model_sienna_lacks_is_refused_before_a_worker_is_asked() -> None:
             "generators": [{"key": "gen:1-1", "bus": 1, "id": "1", "in_service": True}],
             "devices": [
                 machine,
-                *({"key": key, "kind": kind, "refs": on[key.split("/")[1]]} for key, kind in kinds_on),
+                *(
+                    {"key": key, "kind": kind, "refs": on[key.split("/")[1]],
+                     "params": {"MODE": 1, "MODE2": 0} if kind == "ST2CUT" else {}}
+                    for key, kind in kinds_on
+                ),
             ],
         }
 
-    def asked(document: dict[str, object], routine: str = "tds", engine: str = "sienna", **options: bool) -> None:
-        request = SimpleNamespace(routine=routine, engine_options={engine: options})
-        refuse_lacking_models(engine, request, {**_EXCHANGE, "document": document})  # type: ignore[arg-type]
+    def asked(
+        document: dict[str, object], routine: str = "tds", engine: str = "sienna", *, leave_out: bool = False
+    ) -> None:
+        refuse_unfit(engine, routine, document, leave_out=leave_out)
 
     lacking = case(("gen:1-1/exciter", "ESST3A"), ("gen:1-1/governor", "TGOV1N"), ("gen:1-1/pss", "ST2CUT"))
     with pytest.raises(WorkerError) as caught:
@@ -226,31 +196,16 @@ def test_a_model_sienna_lacks_is_refused_before_a_worker_is_asked() -> None:
     assert caught.value.category == "UnsupportedModelsError"
     # The way on is the option of the run, by the name the page has for it.
     assert ENGINE_OPTIONS[("sienna", "tds")][0].label in str(caught.value)
-    assert ENGINE_OPTIONS[("sienna", "tds")][0].name in str(caught.value)
+    # The words are for the page as well, which has no field of that name.
+    assert ENGINE_OPTIONS[("sienna", "tds")][0].name not in str(caught.value)
     # A TGOV1N is a TGOV1 to Sienna.
     assert caught.value.extra["unsupported"] == [
         {"model": "ESST3A", "bus": "1", "id": "1"},
         {"model": "ST2CUT", "bus": "1", "id": "1"},
     ]
-    asked(lacking, leave_out_unsupported=True)
-    asked(lacking, "pflow")
+    asked(lacking, leave_out=True)
     asked(lacking, engine="veragrid")
     asked(case(("gen:1-1/exciter", "SEXS")))
-
-
-def test_an_option_says_what_the_open_case_means_for_it() -> None:
-    option = ENGINE_OPTIONS[("sienna", "tds")][0]
-    assert option.case_help is not None
-
-    def says(*models: str) -> str:
-        records = [DynamicRecord(key=f"gen:{n}-1/x", unit=f"gen:{n}-1", role="exciter", model=m)
-                   for n, m in enumerate(models)]
-        return option.case_help(CaseDocument.model_construct(dynamics=records))  # type: ignore[misc]
-
-    assert says("GENROU", "TGOV1N") == ""
-    assert says("ST2CUT", "GENROU", "ESST3A", "ESST3A") == (
-        "Sienna does not have ESST3A, ST2CUT, which this case has."
-    )
 
 
 def test_sienna_dc_and_opf_mappings() -> None:

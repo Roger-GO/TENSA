@@ -126,45 +126,28 @@ async def test_list_engines(client: httpx.AsyncClient) -> None:
         assert sienna["editing"] is False
 
 
+async def test_a_session_is_made_whatever_engine_is_named_and_reports_none(
+    client: httpx.AsyncClient,
+) -> None:
+    for body in (None, {}, {"engine": "sienna"}, {"engine": "pandapower"}, {"engine": "nope"}):
+        resp = await client.post("/api/sessions", json=body)
+        assert resp.status_code == 201, resp.text
+        assert set(resp.json()) == {"session_id", "state", "workspace_id"}
+        path = f"/api/sessions/{resp.json()['session_id']}"
+        assert set((await client.get(path)).json()) == {"session_id", "state", "workspace_id"}
+        assert (await client.delete(path)).status_code == 204
+
+
 @pytest.mark.skipif(
     _SIENNA_REASON is None,
     reason="Sienna's Julia runtime is available on this machine",
 )
-async def test_create_session_with_sienna_is_409(client: httpx.AsyncClient) -> None:
-    resp = await client.post("/api/sessions", json={"engine": "sienna"})
+async def test_a_run_of_an_engine_that_cannot_start_is_refused_with_the_reason(
+    client: httpx.AsyncClient,
+) -> None:
+    sid = (await client.post("/api/sessions")).json()["session_id"]
+    made = await client.post(f"/api/sessions/{sid}/blank", json={})
+    assert made.status_code == 200, made.text
+    resp = await client.post(f"/api/sessions/{sid}/pflow", json={"engine": "sienna"})
     assert resp.status_code == 409, resp.text
-    body = resp.json()
-    assert body["detail"] == f"the sienna engine is not available: {_SIENNA_REASON}"
-
-
-@pytest.mark.skipif(
-    _SIENNA_REASON is not None,
-    reason="Sienna's Julia runtime is not available",
-)
-async def test_create_session_with_sienna_starts(client: httpx.AsyncClient) -> None:
-    resp = await client.post("/api/sessions", json={"engine": "sienna"})
-    assert resp.status_code == 201, resp.text
-    body = resp.json()
-    assert body["engine"] == "sienna"
-    assert body["state"] == "live"
-
-
-async def test_create_session_with_an_analysis_engine_is_422(
-    client: httpx.AsyncClient,
-) -> None:
-    resp = await client.post("/api/sessions", json={"engine": "pandapower"})
-    assert resp.status_code == 422, resp.text
-    assert "runs analyses on an open case" in resp.json()["detail"]
-
-
-async def test_create_session_with_an_unknown_engine_is_422(
-    client: httpx.AsyncClient,
-) -> None:
-    resp = await client.post("/api/sessions", json={"engine": "nope"})
-    assert resp.status_code == 422, resp.text
-
-
-async def test_create_session_defaults_to_andes(client: httpx.AsyncClient) -> None:
-    resp = await client.post("/api/sessions")
-    assert resp.status_code == 201, resp.text
-    assert resp.json()["engine"] == "andes"
+    assert resp.json()["detail"] == f"the sienna engine is not available: {_SIENNA_REASON}"

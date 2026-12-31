@@ -1,13 +1,12 @@
 /**
  * The time-domain run's lifecycle around the stream (commit the disturbances, check
- * the initialisation, abort, start afresh) and the two requests on a run's signals that hold no session.
+ * the initialisation, abort) and the two requests on a run's signals that hold no session.
  */
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { UseMutationResult } from '@tanstack/react-query';
 import { andesClient, TIMEOUTS } from '@/api/client';
 import type {
   AbortResponse,
-  AddDisturbancesRequest,
   AddDisturbancesResponse,
   ComtradeExportRequest,
   DisturbanceSpec,
@@ -17,54 +16,36 @@ import type {
   TdsInitRequest,
   TdsInitResult,
 } from '@/api/types';
-import { useDisturbanceStore } from '@/store/disturbance';
+import { engineField, engineForOpNow } from '@/lib/chosenEngines';
+import { startingPowerFlow } from '@/lib/startingPowerFlow';
 import { useRunsStore } from '@/store/runs';
 import { isBusyRefusal } from '@/api/replayJournal';
 import { queryKeys } from './keys';
 import { failJob, reconcileJobSuccess, registerJob } from './jobGlue';
-import { startAfresh } from './startAfresh';
+import { postDisturbances, takeOffDisturbances } from './heldDisturbances';
 
 export interface CommitDisturbancesVars {
   sessionId: SessionId;
-  /** Local disturbance specs to commit. Caller MUST ensure ``length >= 1`` —
-   *  the substrate's ``AddDisturbancesRequest`` has ``min_length=1`` and
-   *  rejects an empty list with 422. The Unit 7 RunButton path skips this
-   *  call entirely when the local list is empty. */
+  /** At least one: the server refuses an empty list. */
   disturbances: readonly DisturbanceSpec[];
 }
 
 /**
- * ``POST /sessions/{id}/disturbances``. Commits the local disturbance
- * editor list to the substrate ahead of a TDS run. On 201, the
- * disturbance slice's ``markCommitted`` flag is flipped so the UI
- * reflects "in sync". 422 surfaces as a thrown ``ProblemDetailsError`` —
- * the caller (Unit 7's RunButton) inspects the error and shows it on the
- * failing disturbance row rather than as a global toast.
+ * ``POST /sessions/{id}/disturbances`` ahead of a time-domain run, as a job of its own. A 422
+ * names the disturbance the case has no element for, which the caller shows.
  */
 export function useCommitDisturbances(): UseMutationResult<
-  AddDisturbancesResponse,
+  AddDisturbancesResponse | null,
   Error,
   CommitDisturbancesVars
 > {
   return useMutation({
-    mutationFn: async ({ sessionId, disturbances }: CommitDisturbancesVars) => {
-      const body: AddDisturbancesRequest = {
-        // Spread to convert ``readonly`` into a mutable array shape so the
-        // generated type's mutable ``disturbances`` field accepts it.
-        disturbances: [...disturbances],
-      };
-      return await andesClient.post<AddDisturbancesResponse>(
-        `/sessions/${encodeURIComponent(sessionId)}/disturbances`,
-        { body, timeoutMs: TIMEOUTS.workspace },
-      );
-    },
-    onMutate: ({ disturbances }) => {
-      // Posted or posted in part, the session holds them until they are taken back.
-      useDisturbanceStore.getState().setLeftovers(true);
-      return { jobId: registerJob('disturbance-commit', { count: disturbances.length }) };
-    },
+    mutationFn: ({ sessionId, disturbances }: CommitDisturbancesVars) =>
+      postDisturbances(sessionId, disturbances),
+    onMutate: ({ disturbances }) => ({
+      jobId: registerJob('disturbance-commit', { count: disturbances.length }),
+    }),
     onSuccess: (data, _vars, ctx) => {
-      useDisturbanceStore.getState().markCommitted();
       if (ctx) reconcileJobSuccess(ctx.jobId, data);
     },
     onError: (err, _vars, ctx) => {
@@ -103,8 +84,10 @@ export function useAbortRun(): UseMutationResult<AbortResponse, Error, SessionId
 
 export interface TdsInitVars {
   sessionId: SessionId;
-  /** ``false`` initialises without ANDES's residual check; omitted → the server checks. */
+  /** ``false`` initialises without the residual check; omitted → the server checks. */
   testInit?: boolean;
+  /** Whether it goes without the dynamic models the engine does not have. */
+  leaveOutUnsupported?: boolean;
 }
 
 /**
@@ -114,8 +97,7 @@ export interface TdsInitVars {
  *
  * A quick check rather than a run, so no job is recorded. The result is
  * returned to the caller (the RunButton keeps it in local state and opens
- * the results dialog). The route leaves the System initialised, which the
- * next run would carry on from: that run starts afresh (``leftovers``).
+ * the results dialog).
  *
  * Errors propagate as ``ProblemDetailsError``; the caller renders a 422's
  * detail in the dialog.
@@ -123,9 +105,14 @@ export interface TdsInitVars {
 export function useTdsInit(): UseMutationResult<TdsInitResult, Error, TdsInitVars> {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ sessionId, testInit }: TdsInitVars) => {
+    mutationFn: async ({ sessionId, testInit, leaveOutUnsupported }: TdsInitVars) => {
       // The server's default (the check on) is not sent: only what was asked.
-      const body: Partial<TdsInitRequest> = {};
+      const engine = engineForOpNow('tds', 'init_tds');
+      const body: Partial<TdsInitRequest> = {
+        ...engineField(engine),
+        ...startingPowerFlow('tds', engine),
+      };
+      if (leaveOutUnsupported === true) body.leave_out_unsupported = true;
       if (testInit !== undefined) body.test_init = testInit;
       return await andesClient.post<TdsInitResult>(
         `/sessions/${encodeURIComponent(sessionId)}/tds/init`,
@@ -135,21 +122,20 @@ export function useTdsInit(): UseMutationResult<TdsInitResult, Error, TdsInitVar
       );
     },
     onSuccess: (_data, { sessionId }) => {
-      useDisturbanceStore.getState().setLeftovers(true);
       void queryClient.invalidateQueries({ queryKey: queryKeys.topology(sessionId) });
     },
   });
 }
 
 /**
- * What a time-domain run asks for before it posts the list of disturbances: the case as it
- * stands, at 0 s, without what an earlier run left in the session (``startAfresh``). Does
- * nothing where no run left anything.
+ * What a time-domain run asks for before it posts the list of disturbances: the session
+ * without those it has of a run before (``takeOffDisturbances``). Does nothing where it has
+ * none.
  */
-export function useStartAfresh(): UseMutationResult<void, Error, SessionId> {
+export function useTakeOffDisturbances(): UseMutationResult<void, Error, SessionId> {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (sessionId: SessionId) => startAfresh(queryClient, sessionId),
+    mutationFn: (sessionId: SessionId) => takeOffDisturbances(queryClient, sessionId),
     // The reads that follow a run (the operating point, the topology) hold the session
     // for a moment, and a run asked for right after the last one ended meets them.
     retry: (failures, error) => isBusyRefusal(error) && failures < 5,

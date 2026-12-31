@@ -32,7 +32,7 @@ function renderNode(data: Partial<DraftNodeData> = {}, selected = false) {
   const whole: DraftNodeData = {
     draft: true,
     idx: 'draft-1',
-    name: 'PV generator 6',
+    name: 'Generator 6',
     kind: 'PV',
     modelGroup: 'StaticGen',
     caption: 'PV 6',
@@ -73,7 +73,7 @@ describe('<DraftNode />', () => {
     // What it lacks is in its title, for a pointer that rests on it.
     expect(node).toHaveAttribute(
       'title',
-      'Draft PV generator 6: Missing bus and Sn. Not in the system yet.',
+      'Draft Generator 6: Missing bus and Sn. Not in the system yet.',
     );
   });
 

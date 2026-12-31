@@ -34,7 +34,9 @@ it):
   transitions, cancelling a job, and the liveness sweeper.
 - ``registry``: spawning, closing and reaping sessions, and the requests to a
   session's worker.
-- ``side``: side sessions owned by a home session, one per analysis engine.
+- ``side``: the processes beside the one that holds the case, one per engine, and how
+  each is handed the case.
+- ``calculate``: running an operation of any engine on the case of a session.
 - ``runs``: streaming runs that outlive their client.
 - ``sweeps``: sensitivity sweeps.
 
@@ -60,6 +62,7 @@ from tensa.core.session.buffers import (
     _RunConsumer,
     _SweepBuffer,
 )
+from tensa.core.session.calculate import Calculated
 from tensa.core.session.errors import (
     WORKER_DIED_CATEGORY,
     SessionExpiredError,
@@ -74,7 +77,7 @@ from tensa.core.session.jobs import (
 )
 from tensa.core.session.registry import IDLE_REAP_TICK, _absorb_log, _current_inflight_job
 from tensa.core.session.runs import RunsMixin, _streaming_request_summary
-from tensa.core.session.side import SideMixin, SideSession
+from tensa.core.session.side import SideSession
 from tensa.core.session.sweeps import (
     SWEEP_WORKERS_LOST_CATEGORY,
     SweepsMixin,
@@ -82,7 +85,7 @@ from tensa.core.session.sweeps import (
 )
 
 
-class SessionManager(SideMixin, RunsMixin, SweepsMixin):
+class SessionManager(RunsMixin, SweepsMixin):
     """Owns the registry of live sessions and the reaper task.
 
     Public methods are async to integrate cleanly with FastAPI dependency
@@ -97,6 +100,7 @@ SessionInvoke = Callable[..., Awaitable[Any]]
 # Every name the single-file module defined, kept importable from here; the private
 # ones are what the routes and the tests reach for.
 __all__ = [
+    "Calculated",
     "IDLE_REAP_TICK",
     "JOB_LIVENESS_TICK",
     "RUN_BUFFER_RETENTION_SECONDS",

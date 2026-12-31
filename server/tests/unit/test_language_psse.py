@@ -166,3 +166,28 @@ def test_a_record_of_several_lines_with_quotes_and_commas() -> None:
     assert split_records(text) == [["1", "GENCLS", "1", "3.0D0", "0"]]
     (machine,) = read_records(text, _document(), _keys()).devices  # type: ignore[arg-type]
     assert machine.params["M"] == 6.0
+
+
+def test_constants_on_a_rating_the_record_cannot_give_are_converted_and_said() -> None:
+    """The unit has 100 MVA in the ``.raw``; its machine is given on 200 and its turbine on 50."""
+    from tensa.engines.language.psse import split_records
+
+    machine = _machine()
+    machine.params.update({"Sn": 200.0, "M": 6.0, "xd": 1.8})
+    governor = DeviceRecord(
+        key="gen:1-1/governor", kind="TGOV1", refs={"syn": machine.key},
+        params={"Tn": 50.0, "R": 0.05, "VMAX": 1.0},
+    )  # fmt: skip
+    document = _document(machine, governor)
+    document.generators[0].mbase_mva = 100.0
+    written = write_records(document)
+    genrou, tgov1 = split_records(written.text)
+    assert float(genrou[3 + 4]) == pytest.approx(6.0)  # H of 3 s on 200 MVA
+    assert float(genrou[3 + 6]) == pytest.approx(0.9)
+    assert float(tgov1[3 + 0]) == pytest.approx(0.1)
+    assert float(tgov1[3 + 2]) == pytest.approx(0.5)
+    assert any(note.startswith("gen:1-1/machine: ") and "MVA base" in note for note in written.notes)
+    assert any(note.startswith("gen:1-1/governor: ") and "MVA base" in note for note in written.notes)
+
+    machine.params["Sn"], governor.params["Tn"] = 200.0, 0.0
+    assert not [note for note in write_records(_document(machine, governor)).notes if "MVA base" in note]

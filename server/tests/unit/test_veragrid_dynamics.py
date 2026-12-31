@@ -130,6 +130,17 @@ def test_a_fast_exciter_gets_through_a_fault() -> None:
     assert float(series["voltage|bus:2"][-1]) > 0.9
 
 
+@pytest.mark.parametrize("kind", ["GENCLS", "SEXS", "EXDC2", "ESAC1A"])
+def test_the_modes_of_all_machines_together_are_zero(kind: str) -> None:
+    """Nothing in the case fixes the angle, and no governor and no damping holds the speed, so
+    the machines can turn, and run faster, all by the same amount."""
+    found = opened(network(kind)).run_eig(load_model="impedance")
+    sizes = [abs(complex(mode["real"], mode["imag"])) for mode in found["eigenvalues"]]
+    assert sizes.count(0.0) == 2
+    assert found["damping_ratios"][sizes.index(0.0)] == 1.0
+    assert len(found["participation_factors"]) == len(sizes)
+
+
 def test_a_motor_of_a_load_is_in_the_study() -> None:
     """Its bus sags more through a load step than with the load as an impedance."""
     document = network("CIM5BL")

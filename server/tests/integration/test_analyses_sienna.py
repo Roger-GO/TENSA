@@ -1,7 +1,6 @@
 """The analyses API with Sienna beside the other engines, on real workers.
 
-The case is open in an ANDES session, so Sienna reads it from the files the
-exchange writes and its answers come back in the open case's keys.
+Sienna is given the document of the open case, and its answers come back in the case's keys.
 """
 
 from __future__ import annotations
@@ -62,7 +61,7 @@ def client(tmp_path_factory: pytest.TempPathFactory) -> Iterator[TestClient]:
 @pytest.fixture(scope="module")
 def sid(client: TestClient) -> Iterator[str]:
     """One session that opens every case, so Julia starts once."""
-    created = client.post("/api/sessions", json={"engine": "andes"})
+    created = client.post("/api/sessions")
     assert created.status_code == 201, created.text
     held = str(created.json()["session_id"])
     yield held

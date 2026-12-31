@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  bestMatch,
   groupedAnalyses,
   installCommandIn,
   pastedRows,
@@ -7,7 +8,6 @@ import {
   readOptions,
   readinessText,
   shortNumber,
-  startingEngines,
 } from '@/components/analyses/options';
 import {
   ANALYSES,
@@ -46,6 +46,15 @@ describe('readOption', () => {
     const iterations = option('n', 'N', 'integer', { minimum: 1, maximum: 50 });
     expect(readOption(iterations, '2.5').error).toBe('Enter a whole number.');
     expect(readOption(iterations, '51').error).toBe('Must be 50 or less.');
+  });
+
+  it('holds a list that is one day of steps to that many values', () => {
+    const day = option('load', 'Load', 'numbers', { step_minutes: 360 });
+    expect(readOptions([day], { load: '1, 2, 3, 4' }).values).toEqual({ load: [1, 2, 3, 4] });
+    expect(readOptions([day], { load: '1, 2, 3' }).errors).toEqual({
+      load: 'This needs 4 values, one for each 360 minutes of the day, and has 3.',
+    });
+    expect(readOptions([day], {}).errors).toEqual({});
   });
 
   it('reads a list of numbers however it is separated, and names the one that is wrong', () => {
@@ -107,6 +116,9 @@ describe('the words of the form', () => {
     // What no value meets is named instead.
     const other = UNBALANCED.missing.map((entry) => ({ ...entry, values: 0 }));
     expect(readinessText({ ...UNBALANCED, missing: other })).toBe('Needs machine impedance');
+    expect(readinessText({ ...UNBALANCED, missing: [...other, ...other] })).toBe(
+      'Needs machine impedance',
+    );
     expect(readinessText({ ...PFLOW, engines: [engineOf('andes', { available: false })] })).toBe(
       'Not available',
     );
@@ -121,32 +133,29 @@ describe('the words of the form', () => {
   });
 });
 
-describe('startingEngines', () => {
-  it('starts on the open session, else on the first one there is', () => {
-    expect(startingEngines(PFLOW.engines, undefined, 'andes')).toEqual(['andes']);
-    expect(startingEngines(CONTINGENCY.engines, undefined, 'andes')).toEqual(['sienna']);
+describe('bestMatch', () => {
+  const named = (...labels: string[]) =>
+    labels.map((label) => ({ ...PFLOW, label, routine: label as never }));
+  const best = (search: string, ...labels: string[]) => bestMatch(named(...labels), search)?.label;
+
+  it('takes the name itself before one that begins with it, wherever they stand', () => {
+    expect(
+      best('power flow', 'Optimal power flow', 'Power flow over time', 'Three-phase', 'Power flow'),
+    ).toBe('Power flow');
+    expect(best('  Power  FLOW ', 'Optimal power flow', 'Power flow')).toBe('Power flow');
   });
 
-  it('takes one that has been started, and a slow one only where there is no other', () => {
-    const both = ['sienna', 'pandapower', 'veragrid'].map((engine) => engineOf(engine));
-    expect(startingEngines(both, undefined, 'andes', [], ['sienna'])).toEqual(['pandapower']);
-    expect(startingEngines(both, undefined, 'andes', ['veragrid'], ['sienna'])).toEqual([
-      'veragrid',
-    ]);
-    expect(startingEngines(both, undefined, 'andes', ['sienna'], ['sienna'])).toEqual(['sienna']);
-    expect(startingEngines(both, undefined, 'sienna', [], ['sienna'])).toEqual(['sienna']);
-    expect(startingEngines(both.slice(0, 1), undefined, 'andes', [], ['sienna'])).toEqual([
-      'sienna',
-    ]);
-    expect(startingEngines([], undefined, 'andes')).toEqual([]);
+  it('takes a name that begins with what is typed before one that has it inside', () => {
+    expect(best('fault', 'Unbalanced fault', 'Fault level')).toBe('Fault level');
+    // A word of the name before a part of a word.
+    expect(best('eig', 'Reweighing', 'Modes, eig')).toBe('Modes, eig');
+    expect(best('flow optimal', 'Something else', 'Optimal power flow')).toBe('Optimal power flow');
   });
 
-  it('keeps the last choice, without what is no longer installed, and an empty one', () => {
-    expect(startingEngines(PFLOW.engines, ['pandapower', 'veragrid'], 'andes')).toEqual([
-      'pandapower',
-    ]);
-    expect(startingEngines(PFLOW.engines, ['veragrid'], 'andes')).toEqual(['andes']);
-    expect(startingEngines(PFLOW.engines, [], 'andes')).toEqual([]);
+  it('is the first found where only the description has it, and none for no search', () => {
+    expect(best('losses', 'One', 'Two')).toBe('One');
+    expect(best(' ', 'One')).toBeUndefined();
+    expect(best('one')).toBeUndefined();
   });
 });
 

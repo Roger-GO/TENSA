@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 
 from tensa.core.wrapper import Wrapper
-from tensa.engines.andes.case_doc import build_case_document
 from tensa.engines.case_facts import SourceImpedanceFact, read_psse_raw_facts
 
 
@@ -50,7 +49,7 @@ def test_matpower_costs_limits_and_setup_invariance(tmp_path: Path) -> None:
     text = (tmp_path / "case14.m").read_text(encoding="utf-8")
     gen_rows = _matrix(text, "gen")
     cost_rows = _matrix(text, "gencost")
-    before = build_case_document(wrapper)
+    before = wrapper.case_document()
     assert len(before.generators) == len(gen_rows) == len(cost_rows)
     for record, gen, cost in zip(before.generators, gen_rows, cost_rows, strict=True):
         assert record.op is not None
@@ -62,7 +61,7 @@ def test_matpower_costs_limits_and_setup_invariance(tmp_path: Path) -> None:
         assert record.op.cost.startup_usd == cost[1]
         assert record.op.cost.shutdown_usd == cost[2]
     wrapper.run_pflow()
-    after = build_case_document(wrapper)
+    after = wrapper.case_document()
     for old, new in zip(before.generators, after.generators, strict=True):
         assert new.op == old.op
         assert new.r_source_pu == old.r_source_pu
@@ -74,7 +73,7 @@ def test_an_edited_limit_wins_over_the_matpower_file(tmp_path: Path) -> None:
     wrapper = _wrapper(tmp_path, "matpower/case14.m")
     wrapper.edit_element("PV", wrapper.held.handles["gen:2-1"][1], {"pmin": -0.37})
     record = next(
-        item for item in build_case_document(wrapper).generators if item.key == "gen:2-1"
+        item for item in wrapper.case_document().generators if item.key == "gen:2-1"
     )
     assert record.op is not None
     assert record.op.p_min_mw == pytest.approx(-37.0, abs=1e-12)
@@ -114,7 +113,7 @@ def test_raw_impedances_machine_reactances_limits_and_events(tmp_path: Path) -> 
     dyr_text = (tmp_path / "ieee14.dyr").read_text(encoding="utf-8")
     classical = _dyr_records(dyr_text, "GENCLS")
     round_rotor = _dyr_records(dyr_text, "GENROU")
-    before = build_case_document(wrapper)
+    before = wrapper.case_document()
     by_bus_id = {(record.bus, record.id): record for record in before.generators}
     for row in raw_rows:
         record = by_bus_id[(int(row[0]), row[1])]
@@ -143,7 +142,7 @@ def test_raw_impedances_machine_reactances_limits_and_events(tmp_path: Path) -> 
         assert event["r_pu"] == pytest.approx(float(row[4]), abs=1e-12)
         assert event["x_pu"] == pytest.approx(float(row[5]), abs=1e-12)
     wrapper.run_pflow()
-    after = build_case_document(wrapper)
+    after = wrapper.case_document()
     for old, new in zip(before.generators, after.generators, strict=True):
         assert new.op == old.op
         assert new.r_source_pu == old.r_source_pu

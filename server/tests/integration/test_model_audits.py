@@ -684,7 +684,7 @@ def _stream_andes(client: TestClient, sid: str, t_end: float) -> dict[str, Any]:
     test_engines_agree.py streams its run."""
     with websocket_session(client, f"/api/ws/{sid}") as ws:
         assert json.loads(ws.receive_text())["type"] == "ready"
-        ws.send_text(json.dumps({"type": "start_tds", "tf": t_end, "h": _ANDES_STEP}))
+        ws.send_text(json.dumps({"type": "start_tds", "engine": "andes", "tf": t_end, "h": _ANDES_STEP}))
         start = json.loads(ws.receive_text())
         assert start["type"] == "stream_start", start
         names = start["metadata"]["var_columns"]
@@ -792,26 +792,24 @@ def audit_run(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathF
         bind_port=8000,
         extra_allowed_hosts=frozenset({"testserver"}),
         extra_allowed_origins=frozenset({"http://testserver", "http://localhost"}),
-        # Each engine's session waits while the other runs (Sienna's Julia
+        # The first session waits while the other's engine runs (Sienna's Julia
         # starts and runs for minutes); the default 180 s could reap it.
         idle_timeout_seconds=3600.0,
     )
     with TestClient(app) as client:
         sessions: dict[str, str] = {}
         for engine in ("andes", "sienna"):
-            created = client.post("/api/sessions", json={"engine": engine})
+            created = client.post("/api/sessions")
             assert created.status_code == 201, created.text
             sid = str(created.json()["session_id"])
             _ok(client.post(f"/api/sessions/{sid}/case", json=case))
-            # Before the power flow: an ANDES System takes a disturbance only
-            # before setup, which the power flow commits.
             _ok(
                 client.post(
                     f"/api/sessions/{sid}/disturbances",
                     json={"disturbances": [_disturbance_for(client, sid, audit.disturbance)]},
                 )
             )
-            assert _ok(client.post(f"/api/sessions/{sid}/pflow", json={}))["converged"] is True
+            assert _ok(client.post(f"/api/sessions/{sid}/pflow", json={"engine": engine}))["converged"] is True
             sessions[engine] = sid
 
         # The eigenvalues come before the runs. ANDES linearises the System it
@@ -826,7 +824,7 @@ def audit_run(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathF
             eig = _ok(
                 client.post(
                     f"/api/sessions/{sessions[engine]}/eig",
-                    json={} if engine == "andes" else {"load_model": "impedance"},
+                    json={"engine": engine, **({} if engine == "andes" else {"load_model": "impedance"})},
                 )
             )
             eig_documents[engine] = _convert(client, sessions[engine], engine, "eig", eig)
@@ -835,7 +833,7 @@ def audit_run(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathF
         sienna_run = _ok(
             client.post(
                 f"/api/sessions/{sessions['sienna']}/tds",
-                json={"tf": audit.t_end, "load_model": "impedance", "h": _SIENNA_STEP},
+                json={"engine": "sienna", "tf": audit.t_end, "load_model": "impedance", "h": _SIENNA_STEP},
             )
         )
         assert sienna_run["converged"] is True

@@ -1,8 +1,8 @@
-"""Snapshots of the open case, for a session on any engine.
+"""Snapshots of the open case.
 
 A snapshot is a JSON file under the workspace with the case, the disturbances of the next run and
-the layout of the diagram (``tensa.core.snapshot``). What differs from one engine to another is how
-a disturbance is written, and what is done once the case is open again.
+the layout of the diagram (``tensa.core.snapshot``). It belongs to no engine, and one written when
+it did is read as any other.
 """
 
 from __future__ import annotations
@@ -14,40 +14,136 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
+from tensa.core.case_disturbances import spec_of, specs_of
 from tensa.core.case_files import CaseFiles
-from tensa.core.disturbance import AlterSpec, DisturbanceSpec, FaultSpec, ToggleSpec
+from tensa.core.disturbance import DisturbanceSpec
 from tensa.core.errors import NoCaseLoadedError, SetupFailedError
 
 if TYPE_CHECKING:
     from tensa.core.snapshot import SnapshotMetadata
+    from tensa.engines.keys import KeyBook
     from tensa.engines.language.held import HeldCase
-
-
-def spec_of(data: dict[str, Any]) -> DisturbanceSpec | None:
-    """A disturbance as the route takes it, from its JSON; ``None`` for another kind."""
-    known = {"fault": FaultSpec, "toggle": ToggleSpec, "alter": AlterSpec}
-    made = known.get(str(data.get("kind")))
-    return None if made is None else made(**data)
 
 
 class CaseSnapshots(CaseFiles):
     """Write, read, list and delete the snapshots of a session."""
 
-    #: The engine a snapshot of the session is marked with.
-    ENGINE: ClassVar[str] = "andes"
+    #: The keys of the open case (``OpenCase`` gives it).
+    _key_book: KeyBook
 
-    def _read_disturbance(self, data: dict[str, Any]) -> Any:
-        """One disturbance of a snapshot, as the session holds it."""
+    def _read_disturbance(self, data: dict[str, Any]) -> DisturbanceSpec | dict[str, Any]:
+        """One disturbance of a snapshot: as the disturbance route takes it, or that of a study
+        document."""
         from tensa.core.snapshot import SnapshotMetadataError
 
+        if isinstance(data.get("neutral"), dict):
+            return dict(data["neutral"])
         spec = spec_of(data)
         if spec is None:
             raise SnapshotMetadataError(
                 f"snapshot disturbance has unknown kind: {data.get('kind')!r}"
             )
         return spec
+
+    def _take_disturbance(self, one: DisturbanceSpec | dict[str, Any]) -> None:
+        """Hold a disturbance of a snapshot or a bundle, and list it as one that came with it."""
+        if isinstance(one, dict):
+            self.add_neutral_disturbance(one)
+        else:
+            self.add_disturbance(one)
+        self._restored_events = [*self._restored_events, self._event_of(self._pending[-1])]
+
+    # What a program of an engine keeps beside the snapshot, and what is solved again after it.
+
+    def _dill_writer(self) -> Callable[[str], None]:
+        """What writes the System of a run beside the snapshot."""
+        raise SetupFailedError("there is no System to keep in a dill file")
+
+    def _has_simulated(self) -> bool:
+        """Whether a run of the case as it stands was simulated in time."""
+        return False
+
+    def _solve_again(self) -> None:
+        """Solve the power flow of the case that was restored, which its snapshot had."""
+
+    def save_snapshot(
+        self,
+        name: str,
+        *,
+        force: bool = False,
+        include_dill: bool = False,
+        layout: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Write a snapshot of the session: the case with its edits, the disturbances of the next
+        run and the layout of the diagram, which is ``layout`` where the caller sends the one it
+        shows and else the one saved beside the case file.
+
+        ``include_dill`` writes the System of ANDES beside it as well (``andes.utils.snapshot``),
+        with the state its last run left it in. It is locked to the version of ANDES, and costs
+        a couple of seconds and a few MB. An existing snapshot of the name is replaced with
+        ``force`` alone, its dill file with it.
+        """
+        self.held  # noqa: B018 - no case is the first refusal
+        return self._write_snapshot(
+            name,
+            force=force,
+            layout=layout,
+            log=specs_of(self._pending),
+            has_pflow=self.solution() is not None,
+            has_tds=self._has_simulated(),
+            dill_writer=self._dill_writer() if include_dill else None,
+        )
+
+    def restore_snapshot(
+        self, name: str, *, use_dill_optimization: bool = False
+    ) -> dict[str, Any]:
+        """Open the case of a snapshot, with its disturbances pending again, and solve the power
+        flow where the snapshot was taken after one. Its layout is written back beside the case
+        file and answered as ``layout``.
+
+        Raises ``SnapshotNotFoundError`` for one that is not there and ``SnapshotMetadataError``
+        for one that cannot be read, before the open case is touched.
+        """
+        from tensa.core.snapshot import RestoreSnapshotResult
+
+        record = self._read_snapshot_record(name)
+        metadata = record.metadata
+        used_dill, fallback = False, None
+        if use_dill_optimization:
+            used_dill, fallback = self._restore_dill(record)
+        if not used_dill:
+            self._open_again(metadata)
+            for one in record.disturbances:
+                self._take_disturbance(one)
+            if metadata.has_pflow:
+                self._solve_again()
+        return RestoreSnapshotResult(
+            used_dill=used_dill,
+            metadata=metadata,
+            fallback_reason=fallback,
+            disturbances_replayed=len(record.disturbances),
+        ).__dict__ | {
+            "metadata": metadata.summary(),
+            "layout": self._restore_snapshot_layout(metadata),
+        }
+
+    def _restore_dill(self, record: SnapshotRecord) -> tuple[bool, str | None]:
+        """Take the System kept beside a snapshot as that of the case, or say why not."""
+        return False, "there is no System to keep in a dill file"
+
+    def _open_again(self, metadata: SnapshotMetadata) -> None:
+        """Make the case of a snapshot the open one, in its state before any run."""
+        if metadata.case is None:  # one of a TENSA that kept the edits of the file alone
+            self.reload_case()
+            return
+        self._open_snapshot_case(metadata.case)
+        self.reload_case(keep_edits=True)
+
+    def reload_case(self, *, keep_edits: bool = False) -> Any:
+        """The case again, before any run (``OpenCase`` has it)."""
+        raise NotImplementedError
 
     def _write_snapshot(
         self,
@@ -107,7 +203,6 @@ class CaseSnapshots(CaseFiles):
             metadata = SnapshotMetadata(
                 andes_version=andes_version(),
                 tensa_version=str(tensa_version),
-                engine=self.ENGINE,
                 case_filename=case_filename,
                 case_sha256=case_sha256,
                 disturbance_log=log,
@@ -211,17 +306,15 @@ class CaseSnapshots(CaseFiles):
         return layout.model_dump()
 
     def _read_snapshot_record(self, name: str) -> SnapshotRecord:
-        """Read a snapshot of this engine without touching the open case.
+        """Read a snapshot without touching the open case.
 
         Validates the name, locates the files under the loaded case's snapshot
         directory, bounds the disturbance log and reads each of it
         (:meth:`_read_disturbance`). Raises :class:`SnapshotNotFoundError` for one that is not
-        there, :class:`SnapshotMetadataError` for one that cannot be read and
-        :class:`SnapshotEngineMismatchError` for one another engine saved.
+        there and :class:`SnapshotMetadataError` for one that cannot be read.
         """
         from tensa.core.snapshot import (
             DISTURBANCE_LOG_CAP,
-            SnapshotEngineMismatchError,
             SnapshotMetadataError,
             read_snapshot_metadata,
             snapshot_paths,
@@ -252,12 +345,6 @@ class CaseSnapshots(CaseFiles):
                 f"snapshot {validated!r} has "
                 f"{len(metadata.disturbance_log)} disturbances; cap is "
                 f"{DISTURBANCE_LOG_CAP}"
-            )
-        if metadata.engine != self.ENGINE:
-            raise SnapshotEngineMismatchError(
-                f"snapshot {validated!r} was saved by the {metadata.engine} engine; this session "
-                f"runs {self.ENGINE}. Open the case file in a session of the {metadata.engine} "
-                "engine to restore it there."
             )
         return SnapshotRecord(
             name=validated,
@@ -296,7 +383,6 @@ class CaseSnapshots(CaseFiles):
                 "has_tds": e.has_tds,
                 "has_dill": e.has_dill,
                 "andes_version": e.andes_version,
-                "engine": e.engine,
                 "disturbance_count": e.disturbance_count,
             }
             for e in entries
@@ -324,12 +410,13 @@ class CaseSnapshots(CaseFiles):
         Where it is the open case as it stands, the session keeps its edits. The file is as it
         was, so the next reload reads it again.
         """
-        from tensa.engines.language.held import from_dict
+        from tensa.engines.language.held import follow_keys, from_dict
 
         held = from_dict(case)
         if self._held is not None and held.document == self._held.document:
             return self._held
         self._open(held)
+        follow_keys(self._key_book, held)
         self._read_from = None
         return held
 
@@ -342,4 +429,4 @@ class SnapshotRecord:
     name: str
     dill_path: Path
     metadata: SnapshotMetadata
-    disturbances: list[Any]
+    disturbances: list[DisturbanceSpec | dict[str, Any]]

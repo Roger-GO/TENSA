@@ -1,14 +1,14 @@
 /**
  * A component dragged onto the diagram is a draft until it is added.
  *
- *   open a copy of IEEE 14 -> Components -> drag PQ load onto free ground
+ *   open a copy of IEEE 14 -> Components -> drag Load onto free ground
  *   beside the diagram -> a dashed draft stands there, marked Incomplete; the
  *   Inspector shows its form with every required field marked, Add to system
  *   is off and says why; the Drafts button over the diagram counts it; and
  *   the server was sent nothing -> pick bus 12, which is across the diagram
  *   -> the draft goes beside bus 12 and is joined to its bar by a dashed
  *   connector from the middle of a face to a tap, with nothing on the diagram
- *   drawn over anything else -> drag PV generator onto the symbol of a load
+ *   drawn over anything else -> drag Generator onto the symbol of a load
  *   -> it stands in the nearest free place and a notice says so -> drag Line,
  *   pick buses 12 and 14 -> it is drawn as a dashed branch, in the place of
  *   its symbol -> the rule still holds
@@ -22,7 +22,7 @@
  *   which puts it back -> delete it from the Drafts list -> delete the line
  *   from its right-click menu -> no drafts are left and the button is gone
  *
- *   open a copy of IEEE 14 -> drag PQ load onto the lines that come down to
+ *   open a copy of IEEE 14 -> drag Load onto the lines that come down to
  *   bus 5 side by side -> the draft stands on free ground and every line runs
  *   as it ran -> drag the draft onto those lines by hand -> they go round it
  *   -> delete it -> every line runs as it ran before
@@ -141,17 +141,16 @@ test('a component dropped on the diagram is a draft: filled in the Inspector, ke
 
   // ---- A load, dropped on free ground left of the diagram --------------------
   await page.getByRole('tab', { name: 'Components' }).click();
-  await dropOnDiagram(page, 'Add PQ load', left - 160, first.nodes['1']!.y + 40);
+  await dropOnDiagram(page, 'Add Load', left - 160, first.nodes['1']!.y + 40);
   const load = draftNode(page, 'draft-1');
   await expect(load).toBeVisible();
-  // The name follows the idx, so it is not among what is missing.
-  await expect(load).toHaveAttribute('aria-label', /^Draft PQ load PQ_12: Missing bus, Vn/);
+  await expect(load).toHaveAttribute('aria-label', /^Draft Load PQ_12: Missing bus, active power/);
   await expect(page.getByTestId('draft-badge-draft-1')).toHaveText('Incomplete');
   // Its form is in the Inspector, not in a panel over it.
   const inspector = page.getByTestId('draft-inspector');
   await expect(inspector).toBeVisible();
   await expect(page.getByTestId('add-element-panel')).toBeHidden();
-  await expect(page.getByTestId('draft-inspector-header')).toContainText('PQ load PQ_12');
+  await expect(page.getByTestId('draft-inspector-header')).toContainText('Load PQ_12');
   await expect(inspector.getByTestId('field-error-bus')).toContainText('Required');
   const submit = inspector.getByRole('button', { name: 'Add to system' });
   await expect(submit).toBeDisabled();
@@ -181,28 +180,25 @@ test('a component dropped on the diagram is a draft: filled in the Inspector, ke
   // ---- A generator dropped on a symbol stands beside it ----------------------
   // (Dropped on the bar of a bus it would be connected to that bus:
   // `connect-by-drag.spec.ts`.)
-  await dropOnDiagram(
-    page,
-    'Add PV generator',
-    load8.x + load8.width / 2,
-    load8.y + load8.height - 4,
-  );
+  await dropOnDiagram(page, 'Add Generator', load8.x + load8.width / 2, load8.y + load8.height - 4);
   // It goes on a bus and was dropped on none: the notice says that, and where
   // it came to stand, with a button that leads to the bus field of its form.
   const onNoBus = page
     .locator('[data-sonner-toast]')
-    .filter({ hasText: /PV generator \d+ is not on a bus yet/ });
+    .filter({ hasText: /Generator \d+ is not on a bus yet/ });
   await expect(onNoBus).toContainText('It was placed in the nearest free place.');
   await expect(draftNode(page, 'draft-2')).toBeVisible();
   await onNoBus.getByRole('button', { name: 'Pick a bus' }).click();
-  await expect(page.getByTestId('draft-inspector').getByTestId('bus-idx-select')).toBeFocused();
+  await expect(
+    page.getByTestId('draft-inspector').getByTestId('field-bus').locator('select'),
+  ).toBeFocused();
 
   // ---- A line that names both its buses is drawn as a branch -----------------
   await dropOnDiagram(page, 'Add Line', left - 160, first.nodes['11']!.y);
   await expect(draftNode(page, 'draft-3')).toBeVisible();
-  await setField(page, 'bus1', '12');
+  await setField(page, 'from_bus', '12');
   await expect(draftNode(page, 'draft-3')).toBeVisible();
-  await setField(page, 'bus2', '14');
+  await setField(page, 'to_bus', '14');
   await expect(draftNode(page, 'draft-3')).toHaveCount(0);
   now = await settled(page);
   const branch = now.edges['draft-line-draft-3']!;
@@ -229,13 +225,12 @@ test('a component dropped on the diagram is a draft: filled in the Inspector, ke
   // ---- Filled in, the load is Ready, and is added ----------------------------
   await indicator(page).click();
   await page.getByTestId('sld-drafts-row-draft-1').click();
-  await expect(page.getByTestId('draft-inspector-header')).toContainText('PQ load PQ_12');
+  await expect(page.getByTestId('draft-inspector-header')).toContainText('Load PQ_12');
   await expect(inspector.getByTestId('field-bus').locator('select')).toHaveValue('12');
   await setField(page, 'name', 'Mill');
-  await setField(page, 'Vn', '138');
-  await setField(page, 'p0', '0.1');
+  await setField(page, 'p_mw', '10');
   await expect(submit).toBeDisabled();
-  await setField(page, 'q0', '0.02');
+  await setField(page, 'q_mvar', '2');
   await expect(page.getByTestId('draft-inspector-status')).toHaveText('Ready');
   await expect(page.getByTestId('draft-badge-draft-1')).toHaveText('Ready');
   await expect(submit).toBeEnabled();
@@ -245,7 +240,7 @@ test('a component dropped on the diagram is a draft: filled in the Inspector, ke
   expect(adds).toHaveLength(1);
   expect(JSON.parse(adds[0]!)).toMatchObject({
     model: 'PQ',
-    params: { idx: 'PQ_12', name: 'Mill', bus: '12', p0: 0.1, q0: 0.02 },
+    params: { idx: 'PQ_12', name: 'Mill', bus: '12', p_mw: 10, q_mvar: 2 },
   });
   // The load stands where its draft stood (their middles agree), selected.
   now = await settled(page);
@@ -269,7 +264,7 @@ test('a component dropped on the diagram is a draft: filled in the Inspector, ke
   await page.keyboard.press('Delete');
   await expect(draftNode(page, 'draft-2')).toHaveCount(0);
   const deleted = page.locator('[data-sonner-toast]').filter({ hasText: 'Draft deleted' });
-  await expect(deleted).toContainText('PV generator');
+  await expect(deleted).toContainText('Generator');
   await deleted.getByRole('button', { name: 'Undo' }).click();
   // Back under an id of its own, where it stood.
   await expect(indicator(page)).toHaveAttribute('data-draft-count', '2');
@@ -311,11 +306,11 @@ test('a draft leaves the lines of the system as they run: it is dropped beside t
 
   // ---- Dropped where the lines run close together: beside them ---------------
   await page.getByRole('tab', { name: 'Components' }).click();
-  await dropOnDiagram(page, 'Add PQ load', bus5.x + 54, bus5.y - 80);
+  await dropOnDiagram(page, 'Add Load', bus5.x + 54, bus5.y - 80);
   // A load goes on a bus and was dropped on none: the notice says that, and
   // then where it came to stand.
   await expect(
-    page.locator('[data-sonner-toast]').filter({ hasText: 'PQ load PQ_12 is not on a bus yet' }),
+    page.locator('[data-sonner-toast]').filter({ hasText: 'Load PQ_12 is not on a bus yet' }),
   ).toContainText('a draft leaves the lines as they are');
   const draft = draftNode(page, 'draft-1');
   await expect(draft).toBeVisible();
@@ -324,6 +319,10 @@ test('a draft leaves the lines of the system as they run: it is dropped beside t
   expect(await overlapsOnScreen(page)).toEqual([]);
 
   // ---- Dragged onto them by hand: they go round it while it stands there -----
+  // The notice of the drop may lie over it; it is read, and closed.
+  for (const close of await page.getByRole('button', { name: 'Close toast' }).all())
+    await close.click();
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
   const stands = now.nodes['draft-1']!;
   await dropInDiagram(page, 'draft-1', bus5.x + 6 - stands.x, bus5.y - 112 - stands.y);
   now = await settled(page);
@@ -358,7 +357,7 @@ test('with no case open, a row dropped on the empty page starts a blank system w
   const stood = (await settled(page)).nodes['draft-1']!;
 
   await setField(page, 'name', 'North');
-  await setField(page, 'Vn', '110');
+  await setField(page, 'vn_kv', '110');
   await inspector.getByRole('button', { name: 'Add to system' }).click();
   await expect(draft).toHaveCount(0);
   const now = await settled(page);

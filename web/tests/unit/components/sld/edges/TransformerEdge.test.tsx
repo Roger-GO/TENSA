@@ -235,6 +235,7 @@ describe('<TransformerEdge /> loading', () => {
   function setFlow(loading: number | null): void {
     usePflowStore.setState({
       lastRun: {
+        engine: 'andes',
         run_id: parseRunId('pf-1'),
         converged: true,
         iterations: 4,

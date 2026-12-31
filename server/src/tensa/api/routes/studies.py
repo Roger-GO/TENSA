@@ -1,26 +1,30 @@
-"""``POST /studies``: one study on several engines (section 10 of ``design/multiengine/spec.md``). A session per engine from the same case, the study run on each, the results documents back with each engine's document compared against the first's. Sessions made here are closed here, whatever happens."""
+"""``POST /studies``: one study on several engines (section 10 of ``design/multiengine/spec.md``).
+
+One session opens the case and is given the disturbances of the study, and each engine runs it
+from there. The results documents come back, each compared against the first engine's. The session
+is closed at the end, whatever happens.
+"""
 
 from __future__ import annotations
 
 import contextlib
 import time
+from collections.abc import AsyncIterator
+from functools import partial
 from typing import Any, Literal, cast
 
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import ValidationError
 
-from tensa.api.analysis_runs import (
-    _pflow_wire,
-    _streamed_tds,
-    _tds_args,
-    add_disturbances,
-)
+from tensa.api.analysis_runs import _tds_args, keys_of, pflow_wire, streamed_tds
 from tensa.api.body_limit import body_limited_route, json_number_bytes
+from tensa.api.calculation import session_manager
 from tensa.api.error_mapping import map_worker_error
 from tensa.api.routes.compare import _pair_out, _row_out, _series_out
 from tensa.api.routes.results_doc import _eig_result, _key_book, _pflow_result
 from tensa.api.schemas import (
     CompareResponse,
+    CoveredOut,
     NotComparableOut,
     PflowComparisonOut,
     ProblemDetails,
@@ -67,7 +71,7 @@ MAX_STUDY_BYTES = json_number_bytes(20_000)
 router = APIRouter(route_class=body_limited_route(MAX_STUDY_BYTES, "a study request"))
 
 # Per-op timeouts, backstops; the watchdog in SessionManager handles a wedged
-# session. A study runs each engine's session one op at a time, so these are
+# session. A study runs one op at a time, so these are
 # the per-call values of the routes the study maps to.
 LOAD_CASE_TIMEOUT = 120.0
 PFLOW_TIMEOUT = 120.0
@@ -85,30 +89,6 @@ _PFLOW_OPTION_ARGS: dict[str, str] = {
     "solver": "method",
     "enforce_q_limits": "enforce_q_limits",
 }
-
-
-def _manager(request: Request) -> SessionManager:
-    mgr = getattr(request.app.state, "session_manager", None)
-    if mgr is None:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="session manager is not configured",
-        )
-    assert isinstance(mgr, SessionManager)
-    return mgr
-
-
-async def _invoke(
-    mgr: SessionManager, sid: str, op: str, args: dict[str, Any], timeout: float
-) -> Any:
-    """One op on one session; ``SessionExpiredError`` becomes a 404 naming the
-    engine's session, ``WorkerError`` is re-raised for the caller to map."""
-    try:
-        return await mgr.invoke(sid, op, args, timeout=timeout)
-    except SessionExpiredError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
-        ) from exc
 
 
 def _refusal_problem(engine: str, study: StudyDocument) -> dict[str, Any]:
@@ -236,68 +216,51 @@ def _run_status(payload: Any) -> Literal["completed", "aborted", "failed"]:
 async def _run_study(
     mgr: SessionManager, sid: str, engine: str, study: StudyDocument
 ) -> tuple[ResultsDocument, dict[str, Any] | None]:
-    """Run the study on one session and build its results document. The second
+    """Run the study in one engine and build its results document. The second
     value is the engine's own answer for a routine with no document table."""
-    block = EngineBlock(name=engine, versions={})
+
+    async def run(op: str, args: dict[str, Any], timeout: float) -> Any:
+        return (await mgr.calculate(sid, op, args, engine=engine, timeout=timeout)).payload
+
+    def block(payload: Any) -> EngineBlock:
+        versions = payload.get("versions", {}) if isinstance(payload, dict) else {}
+        return EngineBlock(name=engine, versions=versions)
+
     study_dump = study.model_dump(mode="json")
     if study.routine == "pflow":
-        payload = await _invoke(mgr, sid, "run_pflow", _pflow_args(study), PFLOW_TIMEOUT)
-        versions = payload.get("versions", {}) if isinstance(payload, dict) else {}
-        block = EngineBlock(name=engine, versions=versions)
-        return (
-            pflow_document(_pflow_result(_pflow_wire(payload)), engine=block, study=study_dump),
-            None,
-        )
+        payload = await run("run_pflow", _pflow_args(study), PFLOW_TIMEOUT)
+        solved = _pflow_result(pflow_wire(payload))
+        return pflow_document(solved, engine=block(payload), study=study_dump), None
     if study.routine == "tds":
-        keys = await add_disturbances(
-            mgr, engine, sid, study.disturbances, alone=False
-        )
-        # Both engines start a dynamic run from a solved power flow; a Sienna
-        # session refuses one without it, and ANDES takes the disturbances
-        # only before the power flow commits its setup, so it comes after them.
-        await _invoke(mgr, sid, "run_pflow", {}, PFLOW_TIMEOUT)
+        book = None
         if engine == "andes":
-            # An ANDES batch run records only the variables it is named
-            # (dae_vars); its stream carries every bus and machine column,
-            # which is what tds_document maps to keys.
-            payload, traces = await _streamed_tds(mgr, sid, _tds_args(study, engine))
+            # A run of ANDES that answers once it has ended has only the variables it is
+            # named (dae_vars); its stream carries every bus and machine column.
+            keys = await keys_of(mgr, sid)
+            book = _key_book([KeyEntrySchema.model_validate(entry) for entry in keys])
+            stream = partial(mgr.calculate_streaming, engine=engine)
+            payload, traces = await streamed_tds(stream, sid, _tds_args(study, engine))
         else:
-            payload = await _invoke(mgr, sid, "run_tds", _tds_args(study, engine), TDS_TIMEOUT)
+            payload = await run("run_tds", _tds_args(study, engine), TDS_TIMEOUT)
             traces = TdsTraces.model_validate(payload["traces"])
-        versions = payload.get("versions", {}) if isinstance(payload, dict) else {}
-        block = EngineBlock(name=engine, versions=versions)
-        book = None if engine != "andes" else _key_book(
-            [KeyEntrySchema.model_validate(e) for e in keys]
-        )
         document, _skipped, _notes = tds_document(
             traces,
-            engine=block,
+            engine=block(payload),
             study=study_dump,
             status=_run_status(payload),
             key_book=book,
         )
         return _filter_record(document, study), None
     if study.routine == "eig":
-        args: dict[str, Any] = {}
-        if study.load_model is not None:
-            args["load_model"] = study.load_model
-        await _invoke(mgr, sid, "run_pflow", {}, PFLOW_TIMEOUT)
-        payload = await _invoke(mgr, sid, "run_eig", args, EIG_TIMEOUT)
-        versions = payload.get("versions", {}) if isinstance(payload, dict) else {}
-        block = EngineBlock(name=engine, versions=versions)
-        return (
-            eig_document(_eig_result(dict(payload)), engine=block, study=study_dump),
-            None,
-        )
+        args = {} if study.load_model is None else {"load_model": study.load_model}
+        payload = await run("run_eig", args, EIG_TIMEOUT)
+        modes = _eig_result(dict(payload))
+        return eig_document(modes, engine=block(payload), study=study_dump), None
     if study.routine == "matrices":
-        payload = await _invoke(
-            mgr, sid, "network_matrix", _matrix_args(study), MATRICES_TIMEOUT
-        )
-        return _empty_document(block, study), dict(payload)
-    payload = await _invoke(
-        mgr, sid, "run_dispatch", _dispatch_args(study), DISPATCH_TIMEOUT
-    )
-    return _empty_document(block, study), dict(payload)
+        payload = await run("network_matrix", _matrix_args(study), MATRICES_TIMEOUT)
+        return _empty_document(block(None), study), dict(payload)
+    payload = await run("run_dispatch", _dispatch_args(study), DISPATCH_TIMEOUT)
+    return _empty_document(block(None), study), dict(payload)
 
 
 def _case_paths(workspace: Any, case: StudyCaseRef) -> tuple[str, list[str]]:
@@ -315,28 +278,20 @@ def _case_paths(workspace: Any, case: StudyCaseRef) -> tuple[str, list[str]]:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
-async def _run_on_engine(
-    mgr: SessionManager,
-    engine: str,
-    paths: tuple[str, list[str]],
-    study: StudyDocument,
-) -> EngineStudyOutcome:
-    """Create a session for ``engine``, load the case, run the study, close the
-    session. The session is closed in a ``finally``, whatever happens."""
+@contextlib.asynccontextmanager
+async def _open_case(
+    mgr: SessionManager, paths: tuple[str, list[str]], study: StudyDocument
+) -> AsyncIterator[str]:
+    """A session with the case open and the disturbances of the study in it, closed at the end."""
     primary, addfiles = paths
-    sid = await mgr.create_session(engine)
+    sid = await mgr.create_session()
     try:
-        await _invoke(
-            mgr,
-            sid,
-            "load_case",
-            {"path": primary, "addfiles": addfiles or None},
-            LOAD_CASE_TIMEOUT,
-        )
-        document, raw = await _run_study(mgr, sid, engine, study)
-        return EngineStudyOutcome(
-            engine=engine, ran=True, document=document, problem=None, raw=raw
-        )
+        files = {"path": primary, "addfiles": addfiles or None}
+        await mgr.invoke(sid, "load_case", files, timeout=LOAD_CASE_TIMEOUT)
+        for item in study.disturbances:
+            neutral = item.model_dump(mode="json", exclude_none=True)
+            await mgr.invoke(sid, "add_disturbance", {"neutral": neutral})
+        yield sid
     finally:
         with contextlib.suppress(Exception):
             await mgr.close_session(sid)
@@ -396,6 +351,7 @@ def _comparison_entry(
         unmatched_eigenvalues_comparison=result.unmatched_eigenvalues_comparison,
         errors=result.errors,
         events=result.events,
+        covered=None if result.covered is None else CoveredOut(**vars(result.covered)),
     )
     return {"engine": outcome.engine, **response.model_dump(mode="json")}
 
@@ -415,7 +371,7 @@ def _comparison_entry(
     responses={
         404: {
             "model": ProblemDetails,
-            "description": "A session was closed under the study.",
+            "description": "The session of the study was closed under it.",
         },
         409: {
             "model": ProblemDetails,
@@ -441,43 +397,39 @@ def _comparison_entry(
 async def run_study(body: StudyRequest, request: Request) -> StudyResponse:
     """Run one study on each named engine, one after the other, and compare
     each engine's results document against the first engine's that ran. An
-    engine whose op table lacks the study's routine answers its refusal beside
-    the others' results, and no session is made for it."""
-    mgr = _manager(request)
+    engine that does not have the study's routine answers its refusal beside
+    the others' results."""
+    mgr = session_manager(request)
     paths = _case_paths(request.app.state.workspace, body.case)
     started = time.monotonic()
     refusing = engines_refusing(body.study)
     outcomes: list[EngineStudyOutcome] = []
-    for engine in body.engines:
-        if engine in refusing:
-            outcomes.append(
-                EngineStudyOutcome(
-                    engine=engine,
-                    ran=False,
-                    document=None,
-                    problem=_refusal_problem(engine, body.study),
-                    raw=None,
+    try:
+        async with _open_case(mgr, paths, body.study) as sid:
+            for engine in body.engines:
+                if engine in refusing:
+                    problem = _refusal_problem(engine, body.study)
+                    outcomes.append(EngineStudyOutcome(engine=engine, ran=False, problem=problem))
+                    continue
+                if time.monotonic() - started > STUDY_TOTAL_TIMEOUT:
+                    raise HTTPException(
+                        status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                        detail="the study did not finish in 1800 s over all engines",
+                    )
+                document, raw = await _run_study(mgr, sid, engine, body.study)
+                outcomes.append(
+                    EngineStudyOutcome(engine=engine, ran=True, document=document, raw=raw)
                 )
-            )
-            continue
-        if time.monotonic() - started > STUDY_TOTAL_TIMEOUT:
-            raise HTTPException(
-                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-                detail="the study did not finish in 1800 s over all engines",
-            )
-        try:
-            outcome = await _run_on_engine(mgr, engine, paths, body.study)
-        except EngineUnavailableError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT, detail=str(exc)
-            ) from exc
-        except WorkerError as exc:
-            raise map_worker_error(exc) from exc
-        except (ResultsDocError, StudyDocError, ValidationError) as exc:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
-            ) from exc
-        outcomes.append(outcome)
+    except SessionExpiredError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except EngineUnavailableError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except WorkerError as exc:
+        raise map_worker_error(exc) from exc
+    except (ResultsDocError, StudyDocError, ValidationError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        ) from exc
     ran = [o for o in outcomes if o.ran and o.document is not None]
     comparisons: list[dict[str, Any]] = []
     if len(ran) >= 2:

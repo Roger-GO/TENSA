@@ -145,6 +145,16 @@ export function suggestionGroups(table: NeedTable, drafts: FillDrafts): Suggesti
   return [...groups.values()];
 }
 
+/** The places of several needs that have a suggestion nobody took or typed over. */
+export function openSuggestions(
+  needs: readonly AnalysisMissing[],
+  drafts: FillDrafts,
+): FillPlace[] {
+  return placesOnce(needs).filter(
+    (place) => place.suggestion !== null && (drafts[placeId(place)] ?? '').trim() === '',
+  );
+}
+
 /** The drafts that take the suggestion of each of `places`. */
 export function takeSuggestions(places: readonly FillPlace[]): Record<string, string> {
   return Object.fromEntries(

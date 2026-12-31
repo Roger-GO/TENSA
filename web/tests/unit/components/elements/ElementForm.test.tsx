@@ -516,7 +516,7 @@ describe('<ElementForm /> for a model with help (the ESD1 battery)', () => {
     renderBatteryForm();
     const note = screen.getByRole('note');
     expect(note).toHaveTextContent('Keep Sn equal to the system base (100 MVA).');
-    expect(note).toHaveTextContent('add a PV generator there first');
+    expect(note).toHaveTextContent('add a generator there first');
     expect(note).toHaveTextContent('pIG_y');
   });
 
@@ -839,8 +839,8 @@ describe('<ElementForm /> ties the bus and the static generator of a device', ()
     await user.selectOptions(busSelect(), '5');
     expect(genSelect().value).toBe('');
     const warning = screen.getByTestId('field-warning-bus');
-    expect(warning).toHaveTextContent('Bus 5 has no PV or Slack generator.');
-    expect(warning).toHaveTextContent('Add one there first (Kind: PV generator)');
+    expect(warning).toHaveTextContent('Bus 5 has no generator.');
+    expect(warning).toHaveTextContent('Add one there first (Kind: Generator)');
     // The line about the earlier pick has gone with it.
     expect(screen.queryByTestId('field-note-bus')).toBeNull();
   });
@@ -1495,9 +1495,7 @@ describe('<ElementForm /> opened on a bus', () => {
     view.unmount();
     renderOn('ESD1', '5');
     expect(busSelect().value).toBe('5');
-    expect(screen.getByTestId('field-warning-bus')).toHaveTextContent(
-      'Bus 5 has no PV or Slack generator.',
-    );
+    expect(screen.getByTestId('field-warning-bus')).toHaveTextContent('Bus 5 has no generator.');
   });
 });
 
@@ -1529,7 +1527,7 @@ describe('<ElementForm /> offers the generator a device lacks', () => {
     expect(screen.queryByTestId('field-action-add-generator')).toBeNull();
 
     await user.selectOptions(busSelect(), '5');
-    const button = screen.getByRole('button', { name: 'Add a PV generator on bus 5' });
+    const button = screen.getByRole('button', { name: 'Add a generator on bus 5' });
     expect(button).toHaveAttribute('data-testid', 'field-action-add-generator');
     await user.click(button);
     expect(onAddGenerator).toHaveBeenCalledWith('5');

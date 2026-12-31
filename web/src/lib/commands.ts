@@ -92,7 +92,7 @@ import { openRunHistory } from '@/lib/runHistory';
 import { saveHtmlReport } from '@/lib/saveHtmlReport';
 import { useSaveOpenCase } from '@/lib/useSaveOpenCase';
 import { SHORTCUTS } from '@/lib/shortcuts';
-import { engineHasOp } from '@/lib/engines';
+import { enginesWithOp } from '@/lib/engines';
 import { hasDynamicModels, type RunRoutine } from '@/lib/useRunReadiness';
 import { EXPORT_CASE_COMMAND, EXPORT_CASE_WHAT } from '@/lib/exportWording';
 import { FIGURE_FOR_A_PAPER } from '@/lib/figureWording';
@@ -219,7 +219,6 @@ interface CommandSets {
 function useCommandSets(): CommandSets {
   // ---- subscriptions used by gates + actions -----------------------------
   const sessionId = useSessionStore((s) => s.sessionId);
-  const engine = useSessionStore((s) => s.engine);
   const engines = useSessionStore((s) => s.engines);
   const caseSelection = useCaseStore((s) => s.selection);
   const topology = useCurrentTopology();
@@ -335,9 +334,7 @@ function useCommandSets(): CommandSets {
   const diagramHeld = useSldStore((s) => s.diagramHeld);
   const diagramVisible =
     topology !== null && topology.buses.length > 0 && !resultsViewActive && !diagramHeld;
-  // The Sienna engine builds the network matrices of the loaded case; an ANDES
-  // session has the Ybus dialog instead.
-  const networkMatricesAvailable = engineHasOp(engines, engine, 'network_matrix');
+  const networkMatricesAvailable = enginesWithOp(engines, 'network_matrix').length > 0;
 
   // ---- the arrangement of the diagram -----------------------------------
   // Moves, Tidy diagram and alignments have a history of their own, kept by
@@ -404,9 +401,6 @@ function useCommandSets(): CommandSets {
           'gallery',
           'test case',
           'benchmark',
-          'ieee',
-          'kundur',
-          'wscc',
           'cite',
           'citation',
           'bibtex',
@@ -667,7 +661,7 @@ function useCommandSets(): CommandSets {
       // one that is greyed out instead, with the reason under its name
       // (`eigBlocked`): it needs a case with dynamic-model data.
       // Per-routine sequence shortcuts: `r p` (Run PFlow), `r t` (Run
-      // TDS), `r e` (Run EIG), `r c` (Run CPF), `r s` (Run SE),
+      // TDS), `r e` (Run eigenvalues), `r c` (Run continuation power flow), `r s` (Run state estimation),
       // `r w` (Run sWeep — `w` since `s` is already taken). Each one
       // starts its routine (`startRoutine`); the sweep and the QV curve
       // need something picked first, so theirs open the dialog and the
@@ -983,15 +977,14 @@ function useCommandSets(): CommandSets {
         action: openPflowComparePanel,
         when: () => hasPflowHistory,
       },
-      // The PTDF, LODF, Ybus or incidence matrix of the loaded case, built by
-      // the Sienna engine. Listed greyed out for an engine without the op:
-      // the matrices are a feature a user would look for, and the reason says
-      // where the ANDES equivalent is.
+      // The PTDF, LODF, Ybus or incidence matrix of the open case, built by an engine
+      // that has them. Listed greyed out where none here does: the matrices are a feature
+      // a user would look for, and the reason says what to install.
       {
         id: 'analysis.network-matrices',
         label: 'Network matrices…',
         description:
-          'The PTDF, LODF, Ybus or incidence matrix of the loaded case, built by the Sienna engine: a table labelled by element key, searchable, downloadable as CSV.',
+          'The PTDF, LODF, Ybus or incidence matrix of the open case: a table labelled by element key, searchable, downloadable as CSV.',
         group: 'view',
         keywords: [
           'matrix',
@@ -1009,7 +1002,7 @@ function useCommandSets(): CommandSets {
         unavailableReason: () => {
           if (sessionId === null) return null;
           if (!networkMatricesAvailable) {
-            return 'Network matrices are built by the Sienna engine; an ANDES session has the Ybus dialog.';
+            return 'No engine here builds them. Sienna does; the Ybus dialog has the bus admittance matrix.';
           }
           return 'Open a case first: the matrix is of the loaded case.';
         },
@@ -1591,8 +1584,8 @@ function runAgainNeedsARun(routine: RunRoutine): string {
 /** The hover text of each: what choosing it does, and where the result shows. */
 const ROUTINE_COMMAND_HINT: Record<RunRoutine, string> = {
   pflow:
-    'Solves the power flow of the open session now. The values show on the diagram and in the tables; the options are in the Analysis tab.',
-  tds: 'Starts a time-domain run of the open session now, with the settings and the disturbances of the Analysis tab. The plot opens in the Results bar.',
+    'Solves the power flow of the open case now, on the engines chosen for it. The values show on the diagram and in the tables; the options are in the Analysis tab.',
+  tds: 'Starts a time-domain run of the open case now, with the engines, the settings and the disturbances of the Analysis tab. The plot opens in the Results bar.',
   eig: 'Opens the Analysis tab and runs the eigenvalue analysis. The power flow it starts from is solved with it.',
   cpf: 'Opens the Analysis tab and runs the continuation power flow with the options it shows.',
   se: 'Opens the Analysis tab and runs the state estimation on the measurements generated there.',

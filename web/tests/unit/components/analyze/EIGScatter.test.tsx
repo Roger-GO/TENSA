@@ -67,6 +67,7 @@ function resetAnalyzeStore() {
 }
 
 const RESULT: EigResult = {
+  engine: 'andes',
   eigenvalues: [
     { real: -0.1, imag: 2.0 }, // visible (damping 0.05, |Re|=0.1)
     { real: -0.5, imag: 0.0 }, // hidden (damping 1.0)
@@ -120,6 +121,7 @@ describe('<EIGScatter />', () => {
 
   it('renders the no-dynamic-states empty state when mode_count=0', () => {
     const empty: EigResult = {
+      engine: 'andes',
       eigenvalues: [],
       damping_ratios: [],
       frequencies_hz: [],
@@ -313,6 +315,7 @@ describe('<EIGScatter />', () => {
 
     it('shows a warning chip when growing modes (Re > 0) are visible', async () => {
       const withGrowing: EigResult = {
+        engine: 'andes',
         eigenvalues: [
           { real: -0.1, imag: 2.0 }, // damped, visible
           { real: 0.2, imag: 1.5 }, // growing! Re > 0, damping < 0

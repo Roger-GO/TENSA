@@ -99,6 +99,8 @@ WORKER_ERROR_HTTP_MAP: dict[str, int] = {
     "no-case-loaded": status.HTTP_409_CONFLICT,
     "SystemAlreadyLoadedError": status.HTTP_409_CONFLICT,
     "EigPrerequisiteError": status.HTTP_409_CONFLICT,
+    "NoOperatingPointError": status.HTTP_409_CONFLICT,
+    "RunOutdatedError": status.HTTP_409_CONFLICT,
     "CpfPrerequisiteError": status.HTTP_409_CONFLICT,
     "SePrerequisiteError": status.HTTP_409_CONFLICT,
     "PflowNotConvergedError": status.HTTP_409_CONFLICT,

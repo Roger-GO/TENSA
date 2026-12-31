@@ -11,13 +11,15 @@ from __future__ import annotations
 import asyncio
 import math
 import time
-from collections.abc import Callable, Iterable, Mapping
+import uuid
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol, cast
+from typing import Any, Literal, NamedTuple, Protocol, cast
 
 from fastapi import HTTPException, status
 
 from tensa.api.error_mapping import map_worker_error
+from tensa.api.routes.eig import eig_answer
 from tensa.api.routes.pflow import _result_from_payload
 from tensa.api.routes.results_doc import _eig_result, _key_book, _pflow_result
 from tensa.api.schemas.keys import KeyEntrySchema
@@ -25,17 +27,18 @@ from tensa.api.schemas.tds import TdsTraces, TdsTraceSeries
 from tensa.core.errors import ElementValidationError, EngineUnavailableError
 from tensa.core.pflow_options import MAX_ITERATIONS_MAX
 from tensa.core.session import SessionExpiredError, SessionManager, WorkerError
+from tensa.core.session.calculate import by_the_ids_of_the_case, refuse_left_out, refuse_unfit
 from tensa.core.session.side import SideSessionsFullError
 from tensa.core.stream import decode_batch
 from tensa.engines import routine_unavailable
 from tensa.engines.analyses import analysis
-from tensa.engines.andes.events import CONVERTER_MODELS
 from tensa.engines.angle_limits import angle_limit_notes
 from tensa.engines.capabilities import engine_capabilities
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.fidelity import model_notes
-from tensa.engines.language.running import as_it_runs
-from tensa.engines.ops import ENGINE_LABELS, HOME_ENGINES, engines_with_op
+from tensa.engines.in_step import OutOfStep, out_of_step, what_to_say
+from tensa.engines.needs import too_little_power
+from tensa.engines.ops import ENGINE_LABELS, engines_with_op
 from tensa.engines.results_doc import (
     EngineBlock,
     ResultsDocError,
@@ -48,12 +51,14 @@ from tensa.engines.results_doc import (
     study_document,
     tds_document,
 )
-from tensa.engines.sienna.dyr_models import ASKED, lacking_devices, refusal
 from tensa.engines.study_doc import Disturbance, StudyDocError, StudyDocument
 
 #: A bound for a worker that never answers. A study of a large system is let run,
 #: since whoever asked for it can cancel it.
 ANALYSIS_TIMEOUT = 6 * 3600.0
+
+#: The engines that are told what a run goes through before it, and not with it.
+_TOLD_BEFORE = frozenset({"andes", "sienna"})
 
 
 class AnalysisRequestLike(Protocol):
@@ -72,12 +77,28 @@ class EngineAnalysisOutcome:
 
     engine: str
     ran: bool
+    #: What the case and the calculation took, without the start of the engine.
     seconds: float
     document: ResultsDocument | None
     problem: dict[str, Any] | None
     notes: list[str]
     #: What of the notes is about the engine's models of the case, for a comparison.
     model_notes: list[str] = field(default_factory=list)
+    #: The answer as the engine's own route gives it, where it has one the page shows.
+    result: dict[str, Any] | None = None
+    #: How long this run waited for its engine to start.
+    start_seconds: float = 0.0
+    #: Where the machines of a time-domain run fell out of step, whichever engine it is.
+    out_of_step: OutOfStep | None = None
+
+
+class _Answered(NamedTuple):
+    """What one engine answered: its document, what to say of it, and its own route's answer."""
+
+    document: ResultsDocument
+    notes: list[str]
+    result: dict[str, Any] | None = None
+    out_of_step: OutOfStep | None = None
 
 
 @dataclass(frozen=True)
@@ -138,7 +159,7 @@ def _eig_arguments(options: Mapping[str, Any], load_model: str | None) -> dict[s
     return {"load_model": load_model}
 
 
-def _home_tds_arguments(options: Mapping[str, Any], load_model: str | None) -> dict[str, Any]:
+def _tds_arguments(options: Mapping[str, Any], load_model: str | None) -> dict[str, Any]:
     return {
         "tf": options["t_end"],
         "h": options["step"],
@@ -202,8 +223,8 @@ _OPERATIONS: dict[tuple[str, str], _Operation] = {
     ("andes", "eig"): _Operation("run_eig", _eig_arguments),
     ("sienna", "eig"): _Operation("run_eig", _eig_arguments),
     ("veragrid", "eig"): _Operation("run_eig", _eig_arguments),
-    ("andes", "tds"): _Operation("run_tds", _home_tds_arguments),
-    ("sienna", "tds"): _Operation("run_tds", _home_tds_arguments),
+    ("andes", "tds"): _Operation("run_tds", _tds_arguments),
+    ("sienna", "tds"): _Operation("run_tds", _tds_arguments),
     ("veragrid", "tds"): _Operation("run_tds", _veragrid_tds),
     ("sienna", "opf"): _Operation("run_dispatch", _sienna_opf),
     ("pandapower", "opf"): _Operation("run_opf", _opf_arguments),
@@ -268,130 +289,6 @@ def finite_json(value: Any) -> Any:
     return value
 
 
-def _unit_member_entry(
-    keys: list[dict[str, Any]], unit_key: str, role: str
-) -> dict[str, Any] | None:
-    """Find a unit member, including the suffixed form used for shared roles."""
-    wanted = f"{unit_key}/{role}"
-    for entry in keys:
-        key = entry.get("key")
-        if key == wanted or (isinstance(key, str) and key.startswith(f"{wanted}:")):
-            return entry
-    return None
-
-
-def _andes_load_step(
-    disturbance: Disturbance,
-    model: str,
-    idx: Any,
-    voltages: Mapping[str, tuple[float, float]] | None,
-) -> list[dict[str, Any]]:
-    """The changes of a load's own constants that make it draw the powers asked for.
-
-    ANDES works a run's loads out from the solved power flow and reads ``p0`` and
-    ``q0`` no more, so the step goes to the powers a run starts from. The run takes
-    it to what the equations of each load read, by what the load is in it.
-    """
-    known = (voltages or {}).get(str(disturbance.target))
-    if known is None:
-        raise StudyDocError(
-            f"the voltage {disturbance.target!r} starts from is not known, so its step cannot be set"
-        )
-    _, base = known
-    assert disturbance.p_mw is not None and disturbance.q_mvar is not None
-    return [
-        {
-            "kind": "alter",
-            "model": model,
-            "dev_idx": idx,
-            "src": name,
-            "t": disturbance.t,
-            "method": "=",
-            "amount": power / base,
-        }
-        for name, power in zip(("Ppf", "Qpf"), (disturbance.p_mw, disturbance.q_mvar), strict=True)
-    ]
-
-
-def _andes_spec(
-    disturbance: Disturbance,
-    keys: list[dict[str, Any]],
-    voltages: Mapping[str, tuple[float, float]] | None = None,
-) -> list[dict[str, Any]]:
-    """One neutral disturbance as the specs ANDES takes.
-
-    ``voltages`` holds, by load, the voltage of its bus before the run and the
-    system base, which a load step is worked out from.
-    """
-    if disturbance.kind == "bus_fault":
-        assert disturbance.bus is not None
-        bus_entry = next((entry for entry in keys if entry.get("key") == disturbance.bus), None)
-        if bus_entry is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=f"disturbance bus {disturbance.bus!r} is not a bus of the case",
-            )
-        return [
-            {
-                "kind": "fault",
-                "bus_idx": bus_entry["idx"],
-                "tf": disturbance.t_on,
-                "tc": disturbance.t_clear,
-                "xf": disturbance.x_pu,
-                "rf": disturbance.r_pu,
-            }
-        ]
-    assert disturbance.target is not None
-    entry = next((item for item in keys if item.get("key") == disturbance.target), None)
-    if entry is None:
-        raise StudyDocError(
-            f"disturbance target {disturbance.target!r} is not an element of "
-            "the case as ANDES holds it"
-        )
-    model = str(entry["model"])
-    idx = entry["idx"]
-    if disturbance.kind in ("branch_trip", "branch_close"):
-        return [{"kind": "toggle", "model": model, "dev_idx": idx, "t": disturbance.t}]
-    if disturbance.kind == "gen_trip":
-        # The unit's machine goes, or the converter of a unit that has none: with a
-        # static generator that a dynamic model replaced, nothing would happen.
-        machine = _unit_member_entry(keys, disturbance.target, "machine") or next(
-            (
-                item
-                for item in keys
-                if item.get("model") in CONVERTER_MODELS
-                and str(item.get("key", "")).startswith(f"{disturbance.target}/")
-            ),
-            None,
-        )
-        if machine is not None:
-            return [
-                {
-                    "kind": "toggle",
-                    "model": str(machine["model"]),
-                    "dev_idx": machine["idx"],
-                    "t": disturbance.t,
-                }
-            ]
-        return [{"kind": "toggle", "model": model, "dev_idx": idx, "t": disturbance.t}]
-    if disturbance.kind == "load_step":
-        return _andes_load_step(disturbance, model, idx, voltages)
-    if disturbance.kind == "set" and disturbance.param in ("u", "in_service"):
-        # A status changes by the engine's own switch, which brings what hangs on it along.
-        return [{"kind": "toggle", "model": model, "dev_idx": idx, "t": disturbance.t}]
-    return [
-        {
-            "kind": "alter",
-            "model": model,
-            "dev_idx": idx,
-            "src": str(disturbance.param),
-            "t": disturbance.t,
-            "method": disturbance.method or "=",
-            "amount": disturbance.value,
-        }
-    ]
-
-
 def _tds_args(study: StudyDocument, engine: str) -> dict[str, Any]:
     """The run_tds args of a tds study's options, shared with ``POST /studies``."""
     options = study.options
@@ -410,10 +307,11 @@ def _tds_args(study: StudyDocument, engine: str) -> dict[str, Any]:
     return args
 
 
-async def _streamed_tds(
-    mgr: SessionManager, sid: str, args: dict[str, Any]
+async def streamed_tds(
+    stream: Callable[..., Awaitable[Any]], sid: str, args: dict[str, Any]
 ) -> tuple[Any, TdsTraces]:
-    """Collect an ANDES stream into traces, as the studies route has always done."""
+    """Collect a run of ANDES into traces. Its stream has every bus and machine, and a run
+    that answers once it has ended only the variables it is given by name."""
     names: list[str] = []
     times: list[float] = []
     rows: list[list[float]] = []
@@ -427,7 +325,7 @@ async def _streamed_tds(
         rows.extend(values.tolist())
 
     try:
-        payload = await mgr.invoke_streaming(
+        payload = await stream(
             sid,
             "run_tds",
             {**args, "stream": True},
@@ -448,9 +346,9 @@ async def _streamed_tds(
     return payload, traces
 
 
-def _pflow_wire(payload: Any) -> dict[str, Any]:
+def pflow_wire(payload: Any) -> dict[str, Any]:
     """Put a worker power-flow answer in the shape its result reader takes."""
-    return _result_from_payload(dict(payload), run_id="analysis").model_dump(mode="json")
+    return _result_from_payload(dict(payload), run_id="analysis", engine="").model_dump(mode="json")
 
 
 def _without_factors(document: ResultsDocument) -> list[str]:
@@ -597,85 +495,6 @@ def _sienna_opf_wire(payload: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-@dataclass(frozen=True)
-class _CaseGiven:
-    """What a side session loads for one analysis, and the mark it is known by."""
-
-    op: str
-    arguments: dict[str, Any]
-    mark: str
-
-
-def _leaves_out(engine_options: Mapping[str, Any], exchange: Mapping[str, Any]) -> bool:
-    """Whether Sienna runs without the dynamic models it does not have: asked for with the
-    analysis, or when the case was opened."""
-    return bool(engine_options.get("leave_out_unsupported") or exchange.get("leave_out_unsupported"))
-
-
-def case_given(
-    engine: str, routine: str, engine_options: Mapping[str, Any], exchange: Mapping[str, Any]
-) -> _CaseGiven:
-    """The open case as ``engine`` loads it for ``routine``.
-
-    Every engine builds its system from TENSA's case. Sienna refuses one with a dynamic model
-    it does not have, which matters only to an analysis that uses them.
-    """
-    mark = str(exchange["fingerprint"])
-    if engine == "andes":
-        given = {name: exchange.get(name) for name in ("held", "document", "folder")}
-        return _CaseGiven("load_document", given, mark)
-    if engine == "sienna":
-        without = "dynamics" not in analysis(routine).needs or _leaves_out(engine_options, exchange)
-        handling = "drop" if without else "refuse"
-        document = as_it_runs(CaseDocument.model_validate(exchange["document"]))
-        runs = document.model_dump(mode="json", by_alias=True)
-        given = {"document": runs, "on_unsupported": handling}
-        return _CaseGiven("load_document", given, f"{mark}|{handling}")
-    return _CaseGiven("load_exchange", {"document": exchange["document"]}, mark)
-
-
-def refuse_lacking_models(
-    engine: str, request: AnalysisRequestLike, exchange: Mapping[str, Any]
-) -> None:
-    """Refuse a case with dynamic models Sienna does not have before Julia is started for it.
-
-    Its own refusal is the same one, a minute or more later.
-    """
-    if engine != "sienna":
-        return
-    given = case_given(engine, request.routine, request.engine_options.get(engine, {}), exchange)
-    if given.arguments["on_unsupported"] != "refuse":
-        return
-    lacking = lacking_devices(CaseDocument.model_validate(exchange["document"]))
-    if lacking:
-        raise WorkerError("UnsupportedModelsError", refusal(lacking, ASKED), extra={"unsupported": lacking})
-
-
-async def load_side_case(
-    manager: SessionManager,
-    engine: str,
-    request: AnalysisRequestLike,
-    exchange: Mapping[str, Any],
-    side: Any,
-) -> list[str]:
-    """Load the case where it is not the one held, and answer what was said of it.
-
-    What an engine says of the dynamic models is kept for the analyses that use them.
-    """
-    given = case_given(engine, request.routine, request.engine_options.get(engine, {}), exchange)
-    if side.loaded != given.mark:
-        # Whatever happens to the load, the case held so far is gone.
-        side.loaded = None
-        answer = await manager.invoke(
-            side.session_id, given.op, given.arguments, timeout=ANALYSIS_TIMEOUT
-        )
-        said = answer if isinstance(answer, dict) else {}
-        side.notes = [str(note) for note in said.get("notes") or []]
-        side.dynamics_notes = [str(note) for note in said.get("dynamics_notes") or []]
-        side.loaded = given.mark
-    return [note for note in side.notes if note not in _unused_notes(request.routine, side)]
-
-
 def _acting(
     request: AnalysisRequestLike, exchange: Mapping[str, Any]
 ) -> tuple[list[Disturbance], list[str]]:
@@ -698,90 +517,13 @@ async def _solve_first(manager: SessionManager, session_id: str) -> dict[str, An
     return solved
 
 
-async def load_voltages(
-    manager: SessionManager, session_id: str, keys: list[dict[str, Any]]
-) -> dict[str, tuple[float, float]]:
-    """By load key, the voltage its bus settles at and the system base."""
-    wire = _pflow_result(_pflow_wire(await _solve_first(manager, session_id)))
-    table = pflow_document(wire, engine=EngineBlock(name="andes", versions={}), study=None).tables.pflow
-    assert table is not None
-    base_mva = float((await _invoke(manager, session_id, "topology", {}))["base_mva"])
-    by_bus = {row.key.removeprefix("bus:"): row.v_pu for row in table.buses}
-    found: dict[str, tuple[float, float]] = {}
-    for entry in keys:
-        key = str(entry.get("key"))
-        voltage = by_bus.get(key.removeprefix("load:").split("-", 1)[0])
-        if key.startswith("load:") and voltage is not None:
-            found[key] = (voltage, base_mva)
-    return found
-
-
-async def _home_keys(manager: SessionManager, session_id: str) -> list[dict[str, Any]]:
+async def keys_of(manager: SessionManager, session_id: str) -> list[dict[str, Any]]:
+    """The keys of the case a session holds, with the ids of each."""
     answer = await _invoke(manager, session_id, "list_keys", {})
     entries = answer.get("keys", answer) if isinstance(answer, dict) else answer
     if not isinstance(entries, list):
         raise ResultsDocError("the engine did not answer with its list of keys")
     return cast(list[dict[str, Any]], entries)
-
-
-async def add_disturbances(
-    manager: SessionManager,
-    engine: str,
-    session_id: str,
-    acting: list[Disturbance],
-    *,
-    alone: bool,
-) -> list[dict[str, Any]]:
-    """Give a home engine's session ``acting`` for its next run, and answer its keys.
-
-    With ``alone`` nothing else acts in the run; otherwise what the case's own files
-    schedule does too.
-    """
-    keys = await _home_keys(manager, session_id)
-    if engine != "andes":
-        if alone:
-            await _invoke(manager, session_id, "clear_disturbances", {})
-        for item in acting:
-            neutral = item.model_dump(mode="json", exclude_none=True)
-            await _invoke(manager, session_id, "add_disturbance", {"neutral": neutral})
-        return keys
-    voltages: dict[str, tuple[float, float]] = {}
-    if any(item.kind == "load_step" for item in acting):
-        voltages = await load_voltages(manager, session_id, keys)
-    if alone:
-        await _invoke(manager, session_id, "silence_events", {})
-    specs: list[dict[str, Any]]
-    # In the order they happen: what a switch does depends on those before it.
-    for item in sorted(acting, key=lambda item: item.t if item.t is not None else item.t_on or 0.0):
-        if item.kind == "setpoint":
-            found = await _invoke(
-                manager,
-                session_id,
-                "setpoint_target",
-                {"key": item.target, "signal": item.signal},
-            )
-            per_unit = found.pop("per_unit")
-            method, amount = item.method or "=", item.value
-            if per_unit is not None:
-                if method not in ("+", "-"):
-                    raise StudyDocError(
-                        f"the {item.signal} of {item.target} is a flow in {found['model']}, so only "
-                        "a step of it can be told (method + or -)"
-                    )
-                assert amount is not None
-                amount *= per_unit
-            change = {"t": item.t, "method": method, "amount": amount}
-            specs = [{"kind": "alter", **found, **change}]
-        else:
-            specs = _andes_spec(item, keys, voltages)
-        for one in specs:
-            if one["kind"] == "toggle":
-                where = {name: one[name] for name in ("model", "dev_idx", "t")}
-                wanted = item.kind == "branch_close" or (item.kind == "set" and bool(item.value))
-                if await _invoke(manager, session_id, "in_service_at", where) == wanted:
-                    continue
-            await _invoke(manager, session_id, "add_disturbance", {"spec": one})
-    return keys
 
 
 async def _invoke(
@@ -796,7 +538,7 @@ async def _document_for_run(
     request: AnalysisRequestLike,
     exchange: dict[str, Any],
     side: Any,
-) -> tuple[ResultsDocument, list[str]]:
+) -> _Answered:
     """Run the mapped op and turn its answer into the neutral document."""
     op, args = operation_args(
         engine,
@@ -817,20 +559,15 @@ async def _document_for_run(
         acting, notes = _acting(request, exchange)
         told = [item.model_dump(mode="json", exclude_none=True) for item in acting]
         study["disturbances"] = told
-        if engine in HOME_ENGINES:
-            keys = await add_disturbances(
-                manager,
-                engine,
-                side.session_id,
-                acting,
-                alone=True,
-            )
+        if engine in _TOLD_BEFORE:
+            await _invoke(manager, side.session_id, "go_through", {"disturbances": told})
+            keys = await keys_of(manager, side.session_id)
         else:
             args["disturbances"] = told
     if request.routine in ("eig", "tds"):
         await _solve_first(manager, side.session_id)
     if op == "run_tds" and engine == "andes":
-        payload, traces = await _streamed_tds(manager, side.session_id, args)
+        payload, traces = await streamed_tds(manager.invoke_streaming, side.session_id, args)
     else:
         payload = await _invoke(
             manager,
@@ -845,12 +582,19 @@ async def _document_for_run(
     if isinstance(payload, dict) and isinstance(payload.get("notes"), list):
         notes.extend(str(note) for note in payload["notes"])
     if request.routine in ("pflow", "dcpf"):
-        wire = _pflow_wire(payload)
+        wire = pflow_wire(payload)
         if not wire["converged"]:
             raise ResultsDocError(_why_no_power_flow(payload, wire))
-        return pflow_document(_pflow_result(wire), engine=block, study=study), notes
+        document = pflow_document(_pflow_result(wire), engine=block, study=study)
+        if request.routine != "pflow":
+            return _Answered(document, notes)
+        named = by_the_ids_of_the_case(dict(payload), exchange["held"]["handles"])
+        own = _result_from_payload(named, run_id=uuid.uuid4().hex, engine=engine)
+        return _Answered(document, notes, own.model_dump(mode="json"))
     if request.routine == "eig":
-        return eig_document(_eig_result(dict(payload)), engine=block, study=study), notes
+        document = eig_document(_eig_result(dict(payload)), engine=block, study=study)
+        result = eig_answer(dict(payload), engine)
+        return _Answered(document, notes, result.model_dump(mode="json"))
     if request.routine == "tds":
         book = None
         if engine == "andes":
@@ -867,19 +611,25 @@ async def _document_for_run(
         )
         notes.extend(document_notes)
         notes.extend(f"{item.name}: {item.reason}" for item in skipped)
-        return document, notes
+        case = CaseDocument.model_validate(exchange["document"])
+        apart = out_of_step(document, case, acting)
+        if apart is not None:
+            # An engine that ends its run there says so in words of its own, first of its notes.
+            ended = outcome == "failed" and "out of step" in str(payload.get("message"))
+            notes = [what_to_say(apart, case, ended=ended), *notes[1 if ended else 0 :]]
+        return _Answered(document, notes, out_of_step=apart)
     if request.routine == "opf":
         dispatch = _sienna_opf_wire(payload) if engine == "sienna" else payload
-        return opf_document(dispatch, engine=block, study=study), notes
+        return _Answered(opf_document(dispatch, engine=block, study=study), notes)
     if request.routine == "short_circuit":
-        return short_circuit_document(payload, engine=block, study=study), notes
+        return _Answered(short_circuit_document(payload, engine=block, study=study), notes)
     if request.routine == "matrices":
         document = matrix_document(payload, engine=block, study=study)
-        return document, [*notes, *_without_factors(document)]
+        return _Answered(document, [*notes, *_without_factors(document)])
     # A study keeps its notes in its table too.
     unused = _unused_notes(request.routine, side)
     payload = {**payload, "notes": notes_of_a_run(payload.get("notes") or [], unused)}
-    return study_document(payload, engine=block, study=study), notes
+    return _Answered(study_document(payload, engine=block, study=study), notes)
 
 
 def _limits_not_held(
@@ -966,47 +716,61 @@ def notes_of_a_run(notes: Iterable[str], unused: Iterable[str] = ()) -> list[str
 
 async def run_on_engine(
     manager: SessionManager,
-    home_id: str,
+    owner_id: str,
     engine: str,
     request: AnalysisRequestLike,
     exchange: dict[str, Any],
 ) -> EngineAnalysisOutcome:
     """Run one engine under its side session's lock and answer its outcome.
 
-    A dynamic analysis sets an ANDES System up for good and leaves it where the
-    run ended, so one starts from a System read afresh and leaves none behind. An
-    unchanged case is loaded once for everything else.
+    What the engine would refuse of the case is refused before it is started for it. An unchanged
+    case is loaded once for all of them: each analysis starts from the case, whatever the one
+    before left.
     """
     started = time.monotonic()
+    starting = 0.0
     notes: list[str] = []
     models: list[str] = []
     side: Any = None
-    spends_system = engine == "andes" and request.routine in ("eig", "tds")
     document: ResultsDocument | None = None
+    result: dict[str, Any] | None = None
+    apart: OutOfStep | None = None
     problem: dict[str, Any] | None = None
     try:
         unavailable = routine_unavailable(engine, request.routine)
         if unavailable is not None:
             raise unavailable
-        await asyncio.to_thread(refuse_lacking_models, engine, request, exchange)
-        side = await manager.side_session(home_id, engine)
+        leave_out = bool(request.engine_options.get(engine, {}).get("leave_out_unsupported"))
+        uses_models = "dynamics" in analysis(request.routine).needs
+        await asyncio.to_thread(
+            refuse_unfit,
+            engine,
+            request.routine,
+            exchange["document"],
+            leave_out=leave_out or not uses_models,
+        )
+        side = await manager.side_session(owner_id, engine)
         async with side.lock:
+            starting = await manager.get_ready(side)
             await manager.forget_stop(side.session_id)
-            if spends_system:
-                side.loaded = None
-            try:
-                notes.extend(await load_side_case(manager, engine, request, exchange, side))
-                document, said = await _document_for_run(manager, engine, request, exchange, side)
-                said.extend(_limits_not_held(engine, request, exchange))
-                models = await _model_notes(manager, engine, request, side)
-                ended_early = document.status != "completed"
-                notes = [*said, *notes, *models] if ended_early else [*notes, *said, *models]
-            finally:
-                if spends_system:
-                    side.loaded = None
+            # What the last run left is gone, so nothing of it can be read or started from.
+            side.solved = None
+            side.ran.clear()
+            await manager.hand_over(side, exchange)
+            notes.extend(
+                note for note in side.notes if note not in _unused_notes(request.routine, side)
+            )
+            if uses_models and not leave_out:
+                refuse_left_out(side)
+            answered = await _document_for_run(manager, engine, request, exchange, side)
+            document, said, result, apart = answered
+            said.extend(_limits_not_held(engine, request, exchange))
+            models = await _model_notes(manager, engine, request, side)
+            ended_early = document.status != "completed" or apart is not None
+            notes = [*said, *notes, *models] if ended_early else [*notes, *said, *models]
     except TimeoutError:
         # The worker is still at it and would keep the next analysis waiting.
-        await manager.drop_side_session(home_id, engine)
+        await manager.drop_side_session(owner_id, engine)
         problem = {
             "status": 504,
             "category": "Timeout",
@@ -1015,24 +779,30 @@ async def run_on_engine(
         }
     except Exception as exc:  # noqa: BLE001 - one engine's failure is an outcome beside the others
         problem = _problem(exc)
+        if request.routine == "opf":
+            # Each engine says that it found no solution in words of its own, and none says why.
+            asked = {**request.options, **request.engine_options.get(engine, {})}
+            alone = asked.get("network_model") != "copper_plate"
+            why = too_little_power(CaseDocument.model_validate(exchange["document"])) if alone else None
+            problem |= {"detail": f"{why} ({problem['detail']})"} if why else {}
     return EngineAnalysisOutcome(
         engine=engine,
         ran=document is not None,
-        seconds=time.monotonic() - started,
+        seconds=time.monotonic() - started - starting,
+        start_seconds=starting,
         document=document,
         problem=problem,
         notes=notes_of_a_run(notes, [] if side is None else _unused_notes(request.routine, side)),
         model_notes=models,
+        result=result,
+        out_of_step=apart,
     )
 
 
 __all__ = [
     "ANALYSIS_TIMEOUT",
     "EngineAnalysisOutcome",
-    "add_disturbances",
-    "case_given",
     "finite_json",
-    "load_side_case",
     "operation_args",
     "operation_for",
     "run_on_engine",

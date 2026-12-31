@@ -14,7 +14,10 @@ export interface paths {
         /** List currently-active sessions. */
         get: operations["listSessions"];
         put?: never;
-        /** Create a new session backed by a fresh worker subprocess for its engine. */
+        /**
+         * Create a new session, which holds one case for every engine.
+         * @description Create a session: a place for one case, on which any engine then runs.
+         */
         post: operations["createSession"];
         delete?: never;
         options?: never;
@@ -168,7 +171,8 @@ export interface paths {
          * @description The bus admittance matrix ANDES builds from the case's lines,
          *     transformers and shunts, in per unit on the system base, as the nonzero
          *     entries with ``bus_idx`` and ``bus_key`` naming the bus of each row and
-         *     column. It reflects the status of each device at the time of the call.
+         *     column. It is of the case as it stands: a branch that is out of service has no part in it,
+         *     and one that a disturbance opened during a run has.
          *
          *     ANDES builds the matrix only on a System that is set up, so the wrapper
          *     sets it up first when it is not, as the connectivity check does. No power
@@ -192,14 +196,13 @@ export interface paths {
         };
         /**
          * Get a network matrix (ptdf, lodf, ybus or incidence) of the loaded case.
-         * @description One network matrix of the loaded case of a Sienna session, built by
-         *     PowerNetworkMatrices: the PTDF, the LODF, the bus admittance matrix or the
-         *     incidence matrix, in per unit on the system base. The axes name each row
-         *     and column: arcs as ``from`` and ``to`` bus numbers with the keys of the
-         *     branches on the arc, buses with their keys. The dense kinds answer the
-         *     values inline, row by row; ``ybus`` answers its nonzero entries as sparse
-         *     triplets. A matrix with more entries than one answer carries is a 422
-         *     with the count.
+         * @description One network matrix of the loaded case, in per unit on the system base. Every engine
+         *     that makes them has the PTDF, the LODF, the bus admittance matrix and the incidence
+         *     matrix, and some have more: ``GET /engines`` lists the kinds of each. The axes name each
+         *     row and column: branches as ``from`` and ``to`` bus numbers with the keys of the branches
+         *     between the two, buses with their keys. The real kinds answer their values row by row,
+         *     the complex ones their nonzero entries as sparse triplets. A matrix with more entries
+         *     than one answer carries is a 422 with the count.
          */
         get: operations["getNetworkMatrix"];
         put?: never;
@@ -261,11 +264,10 @@ export interface paths {
         };
         /**
          * List the elements of the loaded case whose fidelity is not exact.
-         * @description The fidelity report of the loaded case (spec section 8): one entry per
-         *     dynamic model whose state is not ``exact`` for the session's engine, plus
-         *     one per record the engine dropped on load, sorted by key. The states are
-         *     found by comparison with ANDES, so an ANDES session whose dynamics are all
-         *     common models answers an empty list.
+         * @description How true the dynamic models of the open case are in an engine: one entry for each whose
+         *     state there is not ``exact``, those the engine has no model for among them, sorted by key.
+         *     The states are found by comparing the engines with each other, so a case whose models are
+         *     all common ones has an empty list.
          */
         get: operations["getSessionFidelity"];
         put?: never;
@@ -328,9 +330,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Solve the one-period economic dispatch of the loaded case (Sienna only).
-         * @description Solve the one-period economic dispatch of the loaded case of a Sienna
-         *     session, with PowerSimulations: on a deep copy of the system every load is
+         * Solve the one-period economic dispatch of the loaded case.
+         * @description Solve the one-period economic dispatch of the loaded case, with PowerSimulations: on a deep copy of the system every load is
          *     given a one-step forecast, the ramp limits are taken off (one period has
          *     nothing to ramp from), and the cost curves are labelled as natural units
          *     so the objective is the true cost in $/h of power in MW; the answer
@@ -362,8 +363,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Solve the unit commitment of the loaded case (Sienna only).
-         * @description Solve the unit commitment of the loaded case of a Sienna session, with
+         * Solve the unit commitment of the loaded case.
+         * @description Solve the unit commitment of the loaded case, with
          *     PowerSimulations: on a deep copy of the system every generator starts off
          *     (so a generator on in the first period pays its start-up), every load is
          *     given the request's profile as one forecast over the horizon, the cost
@@ -391,9 +392,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Run the day-ahead unit commitment and real-time dispatch of the loaded case (Sienna only).
-         * @description Run the two-stage simulation of the loaded case of a Sienna session,
-         *     with PowerSimulations: a day-ahead unit commitment at hourly resolution
+         * Run the day-ahead unit commitment and real-time dispatch of the loaded case.
+         * @description Run the two-stage simulation of the loaded case, with PowerSimulations: a day-ahead unit commitment at hourly resolution
          *     over the day (every generator starting off, so one on in the first hour
          *     pays its start-up), then a real-time economic dispatch at 15 minutes held
          *     to that commitment through a SemiContinuousFeedforward, one simulation
@@ -419,16 +419,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the disturbance specs currently recorded on the session.
-         * @description Return the wrapper's ``_disturbance_log`` for client sync.
+         * List the disturbances of the session.
+         * @description What the next run goes through beside the events of the case, whichever engine runs it.
          *
-         *     Use case: after the client calls ``POST /sessions/{id}/reload``, the
-         *     substrate's disturbance log is wiped (the new System has no
-         *     disturbances). The client can then call ``GET`` (now empty) to confirm,
-         *     re-POST the originals, and re-GET to verify they were re-accepted.
-         *
-         *     No 409 path — even on a freshly-created session with no case loaded the
-         *     answer is well-defined (empty list).
+         *     A reload of the case takes them off. With no case loaded the list is empty.
          */
         get: operations["listDisturbances"];
         put?: never;
@@ -617,11 +611,11 @@ export interface paths {
         /**
          * Initialise the time-domain simulation without running it, and report the initialisation diagnostics.
          * @description Runs ANDES's ``TDS.init()`` and stops before the first step: every
-         *     dynamic model is initialised from the power flow (which runs first if it
-         *     has not), and the answer says whether the initialisation test passed and,
+         *     dynamic model is initialised from the power flow (which is solved first, with
+         *     the settings in ``pflow``), and the answer says whether the initialisation test passed and,
          *     when the case did not start from a steady state, which variables were
          *     clamped at a limit and which equations kept a residual. The next run
-         *     carries on from this initialisation, unless something was changed before it. A quick check rather than a run, so no job is recorded.
+         *     initialises for itself. A quick check rather than a run, so no job is recorded.
          */
         post: operations["initTds"];
         delete?: never;
@@ -735,6 +729,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sessions/{session_id}/tds/in-step": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say when and which machines of a run fell out of step, from its rotor angles.
+         * @description The networks are those of the open case, with the branches and units its events and the
+         *     session's disturbances switch, so ask before either is changed.
+         */
+        post: operations["judgeInStep"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/results/convert": {
         parameters: {
             query?: never;
@@ -748,7 +763,7 @@ export interface paths {
          * Turn one engine result into a neutral results document (tensa_results: 1).
          * @description Convert one engine result to the neutral document. Needs no session:
          *     send the result as the engine's API answered it, with the session's keys
-         *     lookup for a time-domain result of an ANDES session.
+         *     lookup for a time-domain run whose columns are named as ANDES names them.
          */
         post: operations["convertResult"];
         delete?: never;
@@ -798,8 +813,8 @@ export interface paths {
          * Run one study on several engines and compare the results documents.
          * @description Run one study on each named engine, one after the other, and compare
          *     each engine's results document against the first engine's that ran. An
-         *     engine whose op table lacks the study's routine answers its refusal beside
-         *     the others' results, and no session is made for it.
+         *     engine that does not have the study's routine answers its refusal beside
+         *     the others' results.
          */
         post: operations["runStudy"];
         delete?: never;
@@ -828,7 +843,7 @@ export interface paths {
         put?: never;
         /**
          * Run one analysis on several side-session engines and compare their answers.
-         * @description Read the open case once on the home worker, then run all side engines on it at once.
+         * @description Read the open case once, then run every engine on it at once.
          */
         post: operations["runAnalyses"];
         delete?: never;
@@ -1227,7 +1242,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the engines the server can start a session for, with their capabilities.
+         * List the engines an analysis can run on, with what each can do.
          * @description Static endpoint: the capabilities are data and never change while the server runs.
          */
         get: operations["listEngines"];
@@ -1455,10 +1470,8 @@ export interface paths {
          * Run eigenvalue analysis (small-signal stability) on the session.
          * @description Synchronously run ``ss.EIG.run()`` and return the result.
          *
-         *     Side-effect note: ANDES mutates ``dae.t`` to 0 and sets
-         *     ``TDS.initialized=True`` as part of EIG's pre-check. The response's
-         *     ``tds_initialized`` field surfaces this so the UI can render an
-         *     info banner ("Running EIG initialised the dynamic state...").
+         *     The analysis starts from the power flow of the case, which is solved for it with the
+         *     settings in ``pflow``, and leaves nothing that a later run would start from.
          */
         post: operations["runEig"];
         delete?: never;
@@ -1955,9 +1968,9 @@ export interface components {
         AddDisturbancesRequest: {
             /**
              * Disturbances
-             * @description List of disturbance specifications. Discriminated by the ``kind`` field (``fault``, ``toggle``, ``alter``).
+             * @description What happens in the next run, told apart by ``kind``. ``fault``, ``toggle`` and ``alter`` name an element by its model and idx. The kinds of a study document (``bus_fault``, ``branch_trip``, ``branch_close``, ``gen_trip``, ``load_step``, ``setpoint``, ``set``) name it by its key, with powers in MW and MVAr.
              */
-            disturbances: (components["schemas"]["FaultSpec"] | components["schemas"]["ToggleSpec"] | components["schemas"]["AlterSpec"])[];
+            disturbances: (components["schemas"]["FaultSpec"] | components["schemas"]["ToggleSpec"] | components["schemas"]["AlterSpec"] | components["schemas"]["Disturbance"])[];
         };
         /**
          * AddDisturbancesResponse
@@ -1988,12 +2001,12 @@ export interface components {
         AddElementRequest: {
             /**
              * Model
-             * @description ANDES model class name. It must be one of the buildable models listed by ``GET /api/topology/schema`` (buses, lines, generators, loads, shunts, exciters, governors, the ``ESD1`` battery, and other controllers). Unknown models are rejected with 422.
+             * @description The kind of element: ``Bus``, ``Line``, ``Transformer``, ``Load``, ``Generator``, ``Grid`` (the reference generator) or ``Shunt``, or an ANDES model class name. It must be one of the buildable models listed by ``GET /api/topology/schema`` (buses, lines, generators, loads, shunts, exciters, governors, the ``ESD1`` battery, and other controllers). Unknown models are rejected with 422.
              */
             model: string;
             /**
              * Params
-             * @description Flat dict of model parameters. Keys are validated against the per-model whitelist; values pass through to ``ss.add()``. A reference to another device (``bus``, ``gen``, ``syn``) may be sent as text or as a number: it is matched to the idx the case holds. A request that leaves out a parameter ANDES has no default for is rejected with 422 and adds nothing. Required keys vary per model — query ``GET /api/topology/schema`` for the live form metadata.
+             * @description Flat dict of model parameters. An element of the network takes the fields of the case (``p_mw``, ``vn_kv``, ``length_km``: ``fields`` of the schema) as well as the names of its model (``p0``, ``Vn``). Keys are validated against the per-model whitelist; values pass through to ``ss.add()``. A reference to another device (``bus``, ``gen``, ``syn``) may be sent as text or as a number: it is matched to the idx the case holds. A request that leaves out a parameter ANDES has no default for is rejected with 422 and adds nothing. Required keys vary per model — query ``GET /api/topology/schema`` for the live form metadata.
              */
             params: {
                 [key: string]: number | string | boolean;
@@ -2158,10 +2171,8 @@ export interface components {
          */
         AlterSpec: {
             /**
-             * Kind
-             * @description Discriminator: this spec creates an ANDES Alter device.
-             * @default alter
-             * @constant
+             * @description Discriminator: this spec creates an ANDES Alter device. (enum property replaced by openapi-typescript)
+             * @enum {string}
              */
             kind: "alter";
             /**
@@ -2488,12 +2499,12 @@ export interface components {
             disturbances: components["schemas"]["AnalysisDisturbance"][];
             /**
              * Can Fill
-             * @description Whether POST /sessions/{id}/analyses/fill can put values into this case.
+             * @description Whether POST /sessions/{id}/analyses/fill can put values into the case, which it always can.
              */
             can_fill: boolean;
             /**
              * Can Fill Reason
-             * @description Why it cannot, when it cannot.
+             * @description Always null.
              */
             can_fill_reason: string | null;
         };
@@ -2538,6 +2549,11 @@ export interface components {
              * @description What has to be asked for it to matter; empty when it always does.
              */
             when: string;
+            /**
+             * Settled By
+             * @description The option of its engines that lets them run all the same once it is turned on; empty when there is none.
+             */
+            settled_by: string;
             /**
              * Count
              * @description How many places there are to fill in.
@@ -2617,6 +2633,11 @@ export interface components {
              */
             elements: string[];
             /**
+             * Step Minutes
+             * @description For a list of numbers that is one day of steps this long: it takes that many values. Null where any number of them fits.
+             */
+            step_minutes: number | null;
+            /**
              * Typical
              * @description A usual value to begin from. It is offered and never used where the option is left out.
              */
@@ -2661,11 +2682,24 @@ export interface components {
             ran: boolean;
             /**
              * Seconds
-             * @description Wall-clock seconds spent on this outcome.
+             * @description Wall-clock seconds the engine took to read the case and calculate.
              */
             seconds: number;
+            /**
+             * Start Seconds
+             * @description Seconds this run waited before that for the engine to start, which it does once in a session. Zero where it had started.
+             * @default 0
+             */
+            start_seconds: number;
             /** @description The results document, or null on failure. */
             document: components["schemas"]["ResultsDocument"] | null;
+            /**
+             * Result
+             * @description The same answer as the engine's own route gives it, by the idx of the elements: what `POST /sessions/{id}/pflow` answers for a power flow and `POST /sessions/{id}/eig` for an eigenvalue analysis. Null for the others.
+             */
+            result?: {
+                [key: string]: unknown;
+            } | null;
             /**
              * Problem
              * @description The failure's status, category, detail and recovery, or null on success.
@@ -2675,9 +2709,11 @@ export interface components {
             } | null;
             /**
              * Notes
-             * @description Everything the exchange or run could not represent. Where the status of the document is not completed, the first says why the run ended.
+             * @description Everything the exchange or run could not represent. Where the status of the document is not completed, or out_of_step is given, the first says so in words.
              */
             notes: string[];
+            /** @description Where the rotors of two machines of one network were first half a turn apart in a time-domain run, by one rule for every engine. Null where they stayed in step. */
+            out_of_step?: components["schemas"]["OutOfStep"] | null;
         };
         /**
          * AnalysisRowsRequest
@@ -2778,8 +2814,13 @@ export interface components {
              */
             outcomes: components["schemas"]["AnalysisOutcome"][];
             /**
+             * Unsolved
+             * @description The engines that ran and found no solution. They are in no comparison.
+             */
+            unsolved: components["schemas"]["EngineUnsolved"][];
+            /**
              * Comparisons
-             * @description Each running outcome after the first compared with the first that ran.
+             * @description Each solution after the first compared with the first.
              */
             comparisons: {
                 [key: string]: unknown;
@@ -2801,8 +2842,13 @@ export interface components {
              */
             outcomes: components["schemas"]["AnalysisOutcome"][];
             /**
+             * Unsolved
+             * @description The engines that ran and found no solution. They are in no comparison.
+             */
+            unsolved: components["schemas"]["EngineUnsolved"][];
+            /**
              * Comparisons
-             * @description Each running outcome after the first compared with the first that ran.
+             * @description Each solution after the first compared with the first.
              */
             comparisons: {
                 [key: string]: unknown;
@@ -2949,9 +2995,9 @@ export interface components {
         BundleExportRequest: {
             /**
              * Disturbances
-             * @description Disturbance specs (the discriminated union) the user composed in the timeline editor. Empty list when no disturbances were registered; ``disturbances.json`` is omitted from the bundle in that case.
+             * @description The disturbances to put in the bundle. Left out, they are those of the session. With an empty list ``disturbances.json`` is left out of the bundle.
              */
-            disturbances?: (components["schemas"]["FaultSpec"] | components["schemas"]["ToggleSpec"] | components["schemas"]["AlterSpec"])[];
+            disturbances?: (components["schemas"]["FaultSpec"] | components["schemas"]["ToggleSpec"] | components["schemas"]["AlterSpec"] | components["schemas"]["Disturbance"])[] | null;
             /** @description Last TDS run's sim params. ``null`` when no run has fired yet; ``sim_params.json`` is omitted from the bundle in that case. */
             sim_params?: components["schemas"]["BundleSimParams"] | null;
             /**
@@ -2984,12 +3030,6 @@ export interface components {
              * @description Case filenames contained in the bundle (workspace-relative).
              */
             case_files: string[];
-            /**
-             * Engine
-             * @description Engine that wrote the bundle. ``andes`` for a bundle written before the stamp existed.
-             * @default andes
-             */
-            engine: string;
             /**
              * Conflicts
              * @description Conflicts detected between the bundle and this server/workspace.
@@ -3359,6 +3399,13 @@ export interface components {
              * @description Alter only: the operand applied via ``method``.
              */
             amount?: number | null;
+            /**
+             * Disturbance
+             * @description The event in the form of a study document, which names its element by key and has powers in MW and MVAr. A change of both powers of a load is one of these and two events. ``null`` for a restored one: ``GET /sessions/{id}/disturbances`` has those.
+             */
+            disturbance?: {
+                [key: string]: unknown;
+            } | null;
         };
         /**
          * CaseSeries
@@ -3552,6 +3599,15 @@ export interface components {
              * @description When something is switched in the runs, in seconds, as the ``study`` of the documents says. The series are compared without the step each falls in, because what an engine has between two samples around a jump is not known.
              */
             events?: number[];
+            /**
+             * Tripped
+             * @description When each unit that trips in the runs goes, in seconds, by its key. Its series are compared until then: what a machine does off the network is not a result of the case, and each engine gives something else for it.
+             */
+            tripped?: {
+                [key: string]: number;
+            };
+            /** @description Set when the series were compared over less than the run that was asked for, as when one engine stopped early: every figure holds up to ``until`` only. */
+            covered?: components["schemas"]["CoveredOut"] | null;
         };
         /**
          * ComplexNumberModel
@@ -3650,6 +3706,11 @@ export interface components {
          *     when keying nodes, so the wire payload normalises here.
          */
         ConnectivityResponse: {
+            /**
+             * Engine
+             * @description The engine that ran.
+             */
+            engine: string;
             /**
              * Island Count
              * @description Total number of islands, including singleton 'islands' of one degree-zero bus. Equals ``len(Bus.islands)``. A fully-interconnected case yields 1; tripping a critical line yields >= 2.
@@ -3772,6 +3833,47 @@ export interface components {
              * @description The shut-down cost, in $ (the gencost row's third column).
              */
             shutdown_usd?: number | null;
+        };
+        /**
+         * CoveredOut
+         * @description The part of a run that both engines have, when it is less than what was asked.
+         */
+        CoveredOut: {
+            /**
+             * Unit
+             * @description The unit of the times: ``s`` or ``h``.
+             */
+            unit: string;
+            /**
+             * Until
+             * @description The last instant both have a value at.
+             */
+            until: number;
+            /**
+             * Asked
+             * @description When the run was asked to end; the longer of the two where it is not known.
+             */
+            asked: number;
+            /**
+             * Reference Until
+             * @description The last instant the reference has a value at.
+             */
+            reference_until: number;
+            /**
+             * Comparison Until
+             * @description The last instant the comparison has a value at.
+             */
+            comparison_until: number;
+            /**
+             * Steps
+             * @description How many steps of a profile both answered; ``null`` for a run in time.
+             */
+            steps?: number | null;
+            /**
+             * Of Steps
+             * @description How many steps the profile has.
+             */
+            of_steps?: number | null;
         };
         /**
          * CpfGeneratorIncrease
@@ -3906,6 +4008,13 @@ export interface components {
          */
         CpfQvRunRequest: {
             /**
+             * Engine
+             * @description The engine that is to do it. Left out, it is the first of ``andes``, ``sienna``, ``pandapower`` and ``veragrid`` that can and is installed, so it depends on what the server has; the answer names it. An engine that cannot is refused with 409 (category ``engine_unsupported``), and ``GET /engines`` lists what each can do.
+             */
+            engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
+            /** @description The settings of the power flow the analysis starts from, as ``POST /sessions/{id}/pflow`` takes them, for one that holds the generators to their reactive limits, say. Left out, it is the power flow without settings: those of a power flow that ran before are not remembered, so that the answer depends on the case and on this request alone. A DC method is refused, and so is any setting for an eigenvalue analysis or a time-domain run of VeraGrid, which solves its power flow by itself. */
+            pflow?: components["schemas"]["PflowOptions"] | null;
+            /**
              * Bus Idx
              * @description Bus idx to draw the QV-curve at. Must match an entry in the loaded case's ``Bus.idx``; ANDES requires at least one PQ device at this bus (raises ``ValueError`` otherwise, surfaced as 422 here).
              */
@@ -3930,6 +4039,11 @@ export interface components {
          *     1:1; see that class for prose.
          */
         CpfResultResponse: {
+            /**
+             * Engine
+             * @description The engine that ran.
+             */
+            engine: string;
             /**
              * Lambdas
              * @description Per-step continuation parameter values. For PV-curve runs this is ``CPF.lam`` (lambda); for QV-curve runs it is ``CPF.qv_q`` (reactive injection). The ``mode`` field tells the UI which axis label to use.
@@ -4064,6 +4178,13 @@ export interface components {
          */
         CpfRunRequest: {
             /**
+             * Engine
+             * @description The engine that is to do it. Left out, it is the first of ``andes``, ``sienna``, ``pandapower`` and ``veragrid`` that can and is installed, so it depends on what the server has; the answer names it. An engine that cannot is refused with 409 (category ``engine_unsupported``), and ``GET /engines`` lists what each can do.
+             */
+            engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
+            /** @description The settings of the power flow the analysis starts from, as ``POST /sessions/{id}/pflow`` takes them, for one that holds the generators to their reactive limits, say. Left out, it is the power flow without settings: those of a power flow that ran before are not remembered, so that the answer depends on the case and on this request alone. A DC method is refused, and so is any setting for an eigenvalue analysis or a time-domain run of VeraGrid, which solves its power flow by itself. */
+            pflow?: components["schemas"]["PflowOptions"] | null;
+            /**
              * Direction
              * @description What lambda increases. ``'load'`` (default) scales every load and every PV generator's output in proportion to its base value (``CPF.run(load_scale=2.0)``). ``'load-only'`` scales the loads and leaves the PV generators where they are, so the slack generator supplies the increase. ``'gen'`` scales the PV generators and leaves the loads. With these three, ``lambda = 1`` is twice the base value. ``'custom'`` moves the devices named in ``load_increase`` and ``generator_increase`` by the amounts given there, and ``lambda`` counts multiples of them. The slack generator is never part of a direction, and only PQ loads and PV generators move: ANDES's routine leaves every other load model as it is.
              * @default load
@@ -4082,7 +4203,7 @@ export interface components {
             generator_increase?: components["schemas"]["CpfGeneratorIncrease"][] | null;
             /**
              * Enforce Q Limits
-             * @description Switch a PV or slack generator to a PQ bus held at ``qmin`` or ``qmax`` when its reactive output reaches one along the path. Left out, the case's own setting stands (off unless the case file turns ``pv2pq`` on). The continuation starts from the power flow as solved, so run that with ``enforce_q_limits`` as well: the request is refused with 409 when the solved power flow leaves a generator past a limit. Without it, the generators the power flow holds at a limit stay held and no other switches. A generator held at a limit stays held for the rest of the path (ANDES's limiter does not let go); ``would_release_step`` of its entry in ``limit_events`` says from where a real exciter would have.
+             * @description Switch a PV or slack generator to a PQ bus held at ``qmin`` or ``qmax`` when its reactive output reaches one along the path. Left out, the case's own setting stands (off unless the case file turns ``pv2pq`` on). The power flow the continuation starts from then keeps the limits too, unless ``pflow`` turns that off: the request is refused with 409 when it leaves a generator past a limit. Without it, the generators the power flow holds at a limit stay held and no other switches. A generator held at a limit stays held for the rest of the path (ANDES's limiter does not let go); ``would_release_step`` of its entry in ``limit_events`` says from where a real exciter would have.
              */
             enforce_q_limits?: boolean | null;
             /**
@@ -4174,6 +4295,11 @@ export interface components {
          * @description A page of the ANDES variables of the loaded case.
          */
         DaeVariableList: {
+            /**
+             * Engine
+             * @description The engine that ran.
+             */
+            engine: string;
             /**
              * Total
              * @description How many variables match the filters, across all pages.
@@ -4581,6 +4707,11 @@ export interface components {
          */
         DispatchRequest: {
             /**
+             * Engine
+             * @description The engine that is to do it. Left out, it is the first of ``andes``, ``sienna``, ``pandapower`` and ``veragrid`` that can and is installed, so it depends on what the server has; the answer names it. An engine that cannot is refused with 409 (category ``engine_unsupported``), and ``GET /engines`` lists what each can do.
+             */
+            engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
+            /**
              * Network Model
              * @description The network model of the dispatch: copper_plate (no network), dc, ptdf or ac (the full AC power flow equations, solved with Ipopt).
              * @enum {string}
@@ -4605,19 +4736,19 @@ export interface components {
         };
         /**
          * DispatchResponse
-         * @description The result of a one-period economic dispatch of a Sienna session.
+         * @description The result of a one-period economic dispatch.
          */
         DispatchResponse: {
+            /**
+             * Engine
+             * @description The engine that ran.
+             */
+            engine: string;
             /**
              * Status
              * @description completed when the dispatch solved.
              */
             status: string;
-            /**
-             * Engine
-             * @description The engine that ran the dispatch: sienna.
-             */
-            engine: string;
             /**
              * Network Model
              * @description The network model the dispatch used.
@@ -4762,11 +4893,10 @@ export interface components {
          */
         Disturbance: {
             /**
-             * Kind
-             * @description What happens.
+             * @description What happens. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
-            kind: "branch_trip" | "branch_close" | "bus_fault" | "gen_trip" | "load_step" | "setpoint" | "set";
+            kind: "branch_close" | "branch_trip" | "bus_fault" | "gen_trip" | "load_step" | "set" | "setpoint";
             /**
              * Target
              * @description The key it acts on; ``bus_fault`` uses ``bus``.
@@ -4840,13 +4970,12 @@ export interface components {
         DisturbanceAck: {
             /**
              * Kind
-             * @description Discriminator from the original spec.
-             * @enum {string}
+             * @description The ``kind`` it was sent with.
              */
-            kind: "fault" | "toggle" | "alter";
+            kind: string;
             /**
              * Idx
-             * @description ANDES idx assigned to the created disturbance device. Use this to reference the disturbance in subsequent operations.
+             * @description The idx the disturbance goes by.
              */
             idx: number | string;
         };
@@ -4983,13 +5112,13 @@ export interface components {
          *
          *     Updates one or more parameters on an existing element. The same
          *     whitelist as for ``AddElementRequest`` applies. ``idx`` and
-         *     ``name`` cannot be edited (they would desync ANDES's internal indexes);
+         *     ``name`` cannot be edited (what names the element would be left with the old one);
          *     create a new element if you need to reassign topology references.
          */
         EditElementRequest: {
             /**
              * Params
-             * @description Subset of model parameters to overwrite. Each key must be in the per-model whitelist; ``idx`` / ``name`` are explicitly rejected (create a new element instead).
+             * @description Subset of model parameters to overwrite. An element of the network takes the fields of the case (``p_mw``) as an add does. Each key must be in the per-model whitelist; ``idx`` / ``name`` are explicitly rejected (create a new element instead).
              */
             params: {
                 [key: string]: number | string | boolean;
@@ -5036,6 +5165,11 @@ export interface components {
          */
         EigParticipationResponse: {
             /**
+             * Engine
+             * @description The engine that ran.
+             */
+            engine: string;
+            /**
              * Mode Idx
              * @description Echo of the requested mode index.
              */
@@ -5055,6 +5189,11 @@ export interface components {
          *     fetches the matrix on demand via ``GET /eig/state-matrix.mat``.
          */
         EigResultResponse: {
+            /**
+             * Engine
+             * @description The engine that ran.
+             */
+            engine: string;
             /**
              * Eigenvalues
              * @description Eigenvalues of ``EIG.As`` (the system's reduced state matrix). Length equals ``mode_count``. Each entry is ``{real, imag}`` so the JSON payload doesn't carry an out-of-band complex encoding. An eigenvalue ANDES counts as zero (magnitude within ``EIG.config.tol``, 1e-6 by default) is exactly ``{0, 0}``: what the solver returns for it is rounding noise whose sign differs between machines.
@@ -5092,7 +5231,7 @@ export interface components {
             tds_initialized: boolean;
             /**
              * Load Model
-             * @description The load model the analysis used (``impedance``, ``power`` or ``as-case``). Set by the Sienna engine; ``null`` for ANDES, whose loads behave as the case and its own defaults leave them.
+             * @description The load model the analysis used (``impedance``, ``power`` or ``as-case``), where the engine says it; ``null`` otherwise.
              */
             load_model?: string | null;
             /**
@@ -5117,8 +5256,21 @@ export interface components {
          */
         EigRunRequest: {
             /**
+             * Engine
+             * @description The engine that is to do it. Left out, it is the first of ``andes``, ``sienna``, ``pandapower`` and ``veragrid`` that can and is installed, so it depends on what the server has; the answer names it. An engine that cannot is refused with 409 (category ``engine_unsupported``), and ``GET /engines`` lists what each can do.
+             */
+            engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
+            /**
+             * Leave Out Unsupported
+             * @description Whether the run goes without the dynamic models of the case its engine does not have. Without it such a run is refused with 422, whose ``unsupported`` lists them.
+             * @default false
+             */
+            leave_out_unsupported: boolean;
+            /** @description The settings of the power flow the analysis starts from, as ``POST /sessions/{id}/pflow`` takes them, for one that holds the generators to their reactive limits, say. Left out, it is the power flow without settings: those of a power flow that ran before are not remembered, so that the answer depends on the case and on this request alone. A DC method is refused, and so is any setting for an eigenvalue analysis or a time-domain run of VeraGrid, which solves its power flow by itself. */
+            pflow?: components["schemas"]["PflowOptions"] | null;
+            /**
              * Load Model
-             * @description How loads behave in the analysis: ``impedance`` (the default), ``power`` or ``as-case``. A Sienna session takes all three; an ANDES session takes it left out or ``impedance``, which is what ANDES does, and refuses the other two with 422.
+             * @description How loads behave in the analysis: ``impedance`` (the default), ``power`` or ``as-case``, which Sienna alone has. The engine refuses one it has none for with 422.
              */
             load_model?: ("impedance" | "power" | "as-case") | null;
         };
@@ -5155,6 +5307,13 @@ export interface components {
          */
         EigSweepRequest: {
             /**
+             * Engine
+             * @description The engine that is to do it. Left out, it is the first of ``andes``, ``sienna``, ``pandapower`` and ``veragrid`` that can and is installed, so it depends on what the server has; the answer names it. An engine that cannot is refused with 409 (category ``engine_unsupported``), and ``GET /engines`` lists what each can do.
+             */
+            engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
+            /** @description The settings of the power flow the analysis starts from, as ``POST /sessions/{id}/pflow`` takes them, for one that holds the generators to their reactive limits, say. Left out, it is the power flow without settings: those of a power flow that ran before are not remembered, so that the answer depends on the case and on this request alone. A DC method is refused, and so is any setting for an eigenvalue analysis or a time-domain run of VeraGrid, which solves its power flow by itself. */
+            pflow?: components["schemas"]["PflowOptions"] | null;
+            /**
              * Model
              * @description ANDES model name, e.g. 'GENROU'.
              */
@@ -5180,6 +5339,11 @@ export interface components {
          * @description Wire shape of ``POST /sessions/{id}/eig/sweep``.
          */
         EigSweepResponse: {
+            /**
+             * Engine
+             * @description The engine that ran.
+             */
+            engine: string;
             /**
              * Model
              * @description The model of the swept parameter, as requested.
@@ -5207,7 +5371,7 @@ export interface components {
             mode_count: number;
             /**
              * Tds Initialized
-             * @description Whether the session's dynamic state is initialised, which the sweep does not change: ``false`` unless an eigenvalue analysis or a time-domain run of the session initialised it, so a power flow can still run after a sweep that followed one.
+             * @description ``false``: each point is computed on a system of its own and nothing of the session's is initialised by it.
              */
             tds_initialized: boolean;
             /**
@@ -5329,13 +5493,82 @@ export interface components {
          *     re-fetch resolves.
          */
         ElementCreated: {
-            /** @description The element that was just added, with its assigned idx + the parameters as ANDES read them back. */
+            /** @description The element that was just added, with its assigned idx + the parameters the case has of it. */
             element: components["schemas"]["TopologyEntry"];
             /**
              * Job Id
              * @description Job-registry id mirroring the element-add routine (kind ``element-add``). ``null`` on legacy responses.
              */
             job_id?: string | null;
+        };
+        /**
+         * ElementFieldMeta
+         * @description One field of an element of the network, in TENSA's own words and units.
+         */
+        ElementFieldMeta: {
+            /**
+             * Name
+             * @description The name the case has for it (``p_mw``).
+             */
+            name: string;
+            /**
+             * Kind
+             * @description Form-input kind. ``string`` and ``number`` map to text/number inputs; ``bus_idx`` renders as a dropdown of existing buses; ``gen_idx`` a dropdown of existing static generators; ``syn_idx`` a dropdown of existing synchronous machines (GENROU/GENCLS) for an exciter/governor's machine link; ``bool`` is a checkbox. A ``string`` with a ``refers_to`` names a device too, of the group or model given there.
+             * @enum {string}
+             */
+            kind: "string" | "number" | "bus_idx" | "gen_idx" | "syn_idx" | "bool";
+            /**
+             * Required
+             * @description Whether the field is required when adding a new element. Optional fields collapse under the form's ``More parameters`` disclosure.
+             * @default false
+             */
+            required: boolean;
+            /**
+             * Unit
+             * @description Display unit suffix (``kV``, ``pu``, ``MVA``, ``s, machine base``, ``rad``). Rendered inline next to numerical inputs.
+             */
+            unit?: string | null;
+            /**
+             * Label
+             * @description What it is, in plain words (``Active power``).
+             */
+            label: string;
+            /**
+             * Group
+             * @description ``operation`` for what a generator costs and how it may move, which the optimal power flow, the unit commitment and the planning studies read. A device without a value for one has none, and an empty text takes a value away.
+             */
+            group?: "operation" | null;
+            /**
+             * Info
+             * @description A line on what to give. Null where there is none.
+             */
+            info?: string | null;
+            /**
+             * Default
+             * @description What is taken where it is left out. Null where nothing is.
+             */
+            default?: number | string | null;
+            /**
+             * Refers To
+             * @description For a parameter that names another device: the group (``StaticGen``, ``Exciter``, ``RenGen``) or the model (``Node``, ``Area``) of ANDES the device has to belong to. ``kinds`` gives the group of every model. ``<model>`` is the ``dev`` of a ``TimeSeries``, whose model is the one its ``model`` names. Null for a parameter that names none.
+             */
+            refers_to?: string | null;
+            /**
+             * More
+             * @description ``true`` for a parameter that is seldom set, which a form or a table keeps out of sight until it is asked for.
+             * @default false
+             */
+            more: boolean;
+            /**
+             * Param
+             * @description The parameter of ``models`` it is kept in (``p0``). Null where it is none.
+             */
+            param?: string | null;
+            /**
+             * Given As
+             * @description For the impedance of a branch: the ways of giving it (``given_as`` of the schema) the field belongs to. It is asked for, and required, only with one of them.
+             */
+            given_as?: string[];
         };
         /**
          * EngineBlock
@@ -5366,18 +5599,13 @@ export interface components {
              */
             name: string;
             /**
-             * Home
-             * @description Whether the engine opens case files and holds a session's editable case.
-             */
-            home: boolean;
-            /**
              * Available
-             * @description Whether this build can start a session for the engine.
+             * @description Whether an analysis can run on the engine here.
              */
             available: boolean;
             /**
              * Unavailable Reason
-             * @description Why the engine cannot start a session, or null when it can.
+             * @description Why the engine cannot run, or null when it can.
              */
             unavailable_reason: string | null;
             /**
@@ -5393,7 +5621,7 @@ export interface components {
             versions: {
                 [key: string]: string;
             };
-            /** @description The case file formats the engine reads and writes. */
+            /** @description The case files the engine's own package writes. */
             formats: components["schemas"]["EngineFormats"];
             /**
              * Routines
@@ -5402,7 +5630,7 @@ export interface components {
             routines: string[];
             /**
              * Routine Options
-             * @description Per routine, what the engine takes where it differs from the ANDES engine, so a client offers only that: for ``tds``, whether runs stream (``streaming``) and can be aborted (``abort``), the disturbance kinds it takes (``disturbances``: ``branch_trip``, ``bus_fault``, ``gen_trip``) and its options with their values (``options``: ``load_model``). Empty for an engine that takes everything the routine has (ANDES) and for one that is not available.
+             * @description Per routine, what the engine takes where the engines differ, so a client offers only that: for ``tds``, whether runs stream (``streaming``) and can be aborted (``abort``), the disturbance kinds it takes (``disturbances``: ``branch_trip``, ``bus_fault``, ``gen_trip``) and its options with their values (``options``: ``load_model``). ``fields`` names the fields of the request that not every engine takes; ``pflow`` among those of an analysis is the settings of the power flow it starts from. Empty for an engine that is not available.
              */
             routine_options?: {
                 [key: string]: {
@@ -5411,28 +5639,23 @@ export interface components {
             };
             /**
              * Ops
-             * @description Every worker op the engine answers, sorted. Empty for an engine that is not available.
+             * @description Every calculation the engine has, by the name of its worker op, sorted. Empty for an engine that is not available.
              */
             ops: string[];
-            /**
-             * Editing
-             * @description Whether the engine edits a case (add, edit and delete elements).
-             */
-            editing: boolean;
         };
         /**
          * EngineFormats
-         * @description The case file formats an engine reads and writes.
+         * @description The case file formats an engine's own package has a part in.
          */
         EngineFormats: {
             /**
              * Read
-             * @description The formats the engine loads a case from (``xlsx``, ``json``, ``psse-raw``, ``psse-dyr``, ``matpower``). Empty for an engine that is not available.
+             * @description Always empty: a case file is read by TENSA, whatever engine runs on it. ``POST /sessions/{id}/case`` has the formats.
              */
             read: string[];
             /**
              * Write
-             * @description The formats the engine saves a case as. Empty for an engine that is not available.
+             * @description The formats of ``GET /export-formats`` that the engine's own package writes. Empty for an engine that is not available.
              */
             write: string[];
         };
@@ -5479,6 +5702,22 @@ export interface components {
             raw?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /**
+         * EngineUnsolved
+         * @description An engine that ran and found no solution.
+         */
+        EngineUnsolved: {
+            /**
+             * Engine
+             * @description The engine's registry name.
+             */
+            engine: string;
+            /**
+             * Status
+             * @description What the engine says of it.
+             */
+            status: string;
         };
         /**
          * EnginesStartRequest
@@ -5564,6 +5803,11 @@ export interface components {
              */
             holds?: ("network" | "dynamics" | "costs" | "limits" | "machine-impedance" | "every-machine" | "every-impedance" | "ratings" | "areas")[];
             /**
+             * Not Ready For
+             * @description Analyses (by routine) that wait although the case has that data, because the only engine that has them does not take the values of one of its models.
+             */
+            not_ready_for?: string[];
+            /**
              * Default
              * @description Whether the case is put in an empty workspace when the server starts.
              * @default false
@@ -5576,6 +5820,11 @@ export interface components {
              * @description Files the case is loaded with, besides the primary.
              */
             extra_files?: components["schemas"]["ExtraFile"][];
+            /**
+             * Layout
+             * @description The diagram layout TENSA has for the case, a file of ``examples/layouts``. It is written beside the case when that is added to a workspace, unless one is there.
+             */
+            layout?: string | null;
             /**
              * Citations
              * @description The publications of the system and of the dataset the file comes from.
@@ -5787,10 +6036,8 @@ export interface components {
          */
         FaultSpec: {
             /**
-             * Kind
-             * @description Discriminator: this spec creates an ANDES Fault device.
-             * @default fault
-             * @constant
+             * @description Discriminator: this spec creates an ANDES Fault device. (enum property replaced by openapi-typescript)
+             * @enum {string}
              */
             kind: "fault";
             /**
@@ -5910,7 +6157,7 @@ export interface components {
             state: string;
             /**
              * Handling
-             * @description Only on an unsupported entry: what the adapter did, dropped.
+             * @description Only on an unsupported entry: what becomes of it in a run, dropped.
              */
             handling?: string | null;
             /**
@@ -5920,7 +6167,7 @@ export interface components {
             reason?: string | null;
             /**
              * Detail
-             * @description Only on a known-difference entry: the register entry's summary.
+             * @description What the difference is: the register's summary of a known one, or the model a device is run as where the engine has none of its kind.
              */
             detail?: string | null;
         };
@@ -5936,7 +6183,7 @@ export interface components {
             session_id: string;
             /**
              * Engine
-             * @description The engine the session runs.
+             * @description The engine the states are of.
              */
             engine: string;
             /**
@@ -6061,7 +6308,7 @@ export interface components {
             filled: components["schemas"]["FilledValueOut"][];
             /**
              * Reset
-             * @description Whether a run had set the system up. It was built again with the values, so what the runs before found is of the case as it was: run them again. The edits and the disturbances stay.
+             * @description Whether something had run on the case. What it found is of the case as it was before the values: run it again. The edits and the disturbances stay.
              */
             reset: boolean;
             /** @description The listing of the analyses, as it is now. */
@@ -6282,6 +6529,22 @@ export interface components {
              */
             in_service: boolean;
         };
+        /**
+         * GivenAsMeta
+         * @description A way to give the impedance of a line or a transformer.
+         */
+        GivenAsMeta: {
+            /**
+             * Name
+             * @description Its name in ``given_as`` of a field.
+             */
+            name: string;
+            /**
+             * Label
+             * @description What a form calls it.
+             */
+            label: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -6350,6 +6613,27 @@ export interface components {
              * @description Cap on open sessions (``--max-sessions``). Creating one past it answers 429.
              */
             max: number;
+        };
+        /**
+         * InStepRequest
+         * @description The rotor angles of a run, as the engine that ran names them.
+         */
+        InStepRequest: {
+            /**
+             * Engine
+             * @description The engine that ran, which names the series.
+             */
+            engine: string;
+            /** @description The run's rotor angles, in radians. Other series are not read. */
+            traces: components["schemas"]["TdsTraces"];
+        };
+        /**
+         * InStepResponse
+         * @description Where the machines of a run fell out of step, if they did.
+         */
+        InStepResponse: {
+            /** @description Where the rotors of two machines of one network were first half a turn apart, by the rule of ``POST /sessions/{id}/analyses``. Null where they stayed in step, and where fewer than two angles were sent. */
+            out_of_step: components["schemas"]["OutOfStep"] | null;
         };
         /**
          * InverterSpec
@@ -6813,16 +7097,22 @@ export interface components {
          * ListDisturbancesResponse
          * @description Wire shape of ``GET /sessions/{id}/disturbances``.
          *
-         *     Mirrors the substrate's ``Wrapper.list_disturbances()`` — the
-         *     discriminated union over Fault / Toggle / Alter, in the order the
-         *     specs were accepted. Empty list when no disturbances are pending.
+         *     The disturbances of the system, which every engine's next run goes through. Both lists
+         *     are empty when there are none.
          */
         ListDisturbancesResponse: {
             /**
              * Disturbances
-             * @description Currently-recorded disturbance specs. Same shape as the ``POST /sessions/{id}/disturbances`` request body's ``disturbances`` field.
+             * @description The disturbances in the order they were added, each as it was sent.
              */
-            disturbances: (components["schemas"]["FaultSpec"] | components["schemas"]["ToggleSpec"] | components["schemas"]["AlterSpec"])[];
+            disturbances: (components["schemas"]["FaultSpec"] | components["schemas"]["ToggleSpec"] | components["schemas"]["AlterSpec"] | components["schemas"]["Disturbance"])[];
+            /**
+             * Neutral
+             * @description The same disturbances by the keys of the elements, in the order they happen, as a study document has them (``bus_fault``, ``branch_trip``, ``set``, ...). Every engine that runs a simulation is given this list, with the events of the case.
+             */
+            neutral: {
+                [key: string]: unknown;
+            }[];
         };
         /**
          * ListPmusResponse
@@ -7153,12 +7443,17 @@ export interface components {
         };
         /**
          * NetworkMatrixResponse
-         * @description One network matrix of the loaded case, built by PowerNetworkMatrices.
+         * @description One network matrix of the loaded case.
          */
         NetworkMatrixResponse: {
             /**
+             * Engine
+             * @description The engine that ran.
+             */
+            engine: string;
+            /**
              * Kind
-             * @description ptdf, lodf, ybus or incidence.
+             * @description ptdf, lodf, ybus, incidence, or another the engine has.
              */
             kind: string;
             /**
@@ -7173,12 +7468,12 @@ export interface components {
             n_cols: number;
             /**
              * N Entries
-             * @description n_rows times n_cols for a dense matrix; the nonzero count for ybus.
+             * @description n_rows times n_cols for a real matrix; the nonzero count for a complex one.
              */
             n_entries: number;
             /**
              * Complex
-             * @description True for ybus, which is complex.
+             * @description True for the complex kinds, such as ybus.
              */
             complex: boolean;
             /**
@@ -7188,17 +7483,17 @@ export interface components {
             base_mva: number;
             /**
              * Rows
-             * @description Row axis: bus entries for ybus, arc entries for ptdf, lodf, incidence.
+             * @description Row axis: a list of buses (ybus) or of branches (ptdf, lodf, incidence).
              */
             rows: components["schemas"]["NetworkMatrixBusSchema"][] | components["schemas"]["NetworkMatrixArcSchema"][];
             /**
              * Cols
-             * @description Column axis: bus entries for ptdf, ybus, incidence; arc entries for lodf.
+             * @description Column axis: a list of buses (ptdf, ybus, incidence) or of branches (lodf).
              */
             cols: components["schemas"]["NetworkMatrixBusSchema"][] | components["schemas"]["NetworkMatrixArcSchema"][];
             /**
              * Ref Buses
-             * @description Keys of the reference buses the matrix was built against; absent for ybus.
+             * @description Keys of the reference buses the matrix was built against; absent where it has none.
              */
             ref_buses?: string[] | null;
             /**
@@ -7208,12 +7503,12 @@ export interface components {
             distributed_slack: boolean;
             /**
              * Values
-             * @description The matrix, row by row, for ptdf, lodf and incidence; absent for ybus. Null where an outage has no factor.
+             * @description The matrix, row by row, for a real kind; absent for a complex one. Null where an outage has no factor.
              */
             values?: (number | null)[][] | null;
             /**
              * Entries
-             * @description The nonzero entries for ybus; absent for the dense kinds.
+             * @description The nonzero entries of a complex kind; absent for a real one.
              */
             entries?: components["schemas"]["NetworkMatrixEntrySchema"][] | null;
             /**
@@ -7558,6 +7853,27 @@ export interface components {
             rows?: components["schemas"]["OptimizationRow"][];
         };
         /**
+         * OutOfStep
+         * @description The first instant at which two machines of one network were half a turn apart.
+         */
+        OutOfStep: {
+            /**
+             * T
+             * @description When, in seconds of the run.
+             */
+            t: number;
+            /**
+             * Ahead
+             * @description The key of the unit whose rotor was ahead.
+             */
+            ahead: string;
+            /**
+             * Behind
+             * @description The key of the unit whose rotor was behind.
+             */
+            behind: string;
+        };
+        /**
          * ParticipationFactorModel
          * @description One per-state participation factor row entry.
          */
@@ -7696,10 +8012,64 @@ export interface components {
             q_mvar?: number | null;
         };
         /**
+         * PflowOptions
+         * @description The settings of one power flow. Every field is optional:
+         *     one that is left out keeps the case's own setting (the engine's default unless
+         *     the case file says otherwise). The settings apply to
+         *     this run only; the next request starts from the case's settings again.
+         */
+        PflowOptions: {
+            /**
+             * Tolerance
+             * @description Convergence tolerance: the solver stops once the largest residual (mismatch), in pu, is below it. From 1e-12 to 0.01. ANDES's default is 1e-6.
+             */
+            tolerance?: number | null;
+            /**
+             * Max Iterations
+             * @description Iteration limit. ANDES gives up once the count passes it. From 1 to 1000. ANDES's default is 25.
+             */
+            max_iterations?: number | null;
+            /**
+             * Flat Start
+             * @description Start from 1 pu at angle 0 on every bus instead of the voltages and angles in the case. A bus with a generator holding its voltage still starts at that setpoint. Helps when the case's own starting point is far from the solution. Left out, the case's own setting stands; ``false`` turns off a flat start the case file asks for.
+             */
+            flat_start?: boolean | null;
+            /**
+             * Enforce Q Limits
+             * @description Hold a PV or slack generator at ``qmin`` or ``qmax`` when its reactive power goes past one (PV to PQ switching). Without it the limits are reported and not enforced. Left out, the case's own setting stands; ``false`` turns off enforcement the case file asks for.
+             */
+            enforce_q_limits?: boolean | null;
+            /**
+             * Method
+             * @description The solver of the engine that runs. ANDES takes ``"NR"`` Newton-Raphson (the default), ``"dishonest"`` the same but reusing the Jacobian after the first ``n_factorize`` iterations, ``"NK"`` Newton-Krylov from SciPy; one of those three, case-sensitively. ``NK`` stops by SciPy's own rule, so ``tolerance``, ``max_iterations`` and ``linesearch`` do not apply to it, and its result reports ``iterations`` as 0. Sienna takes ``"ac"`` or ``"newton"`` (the default), ``"trust_region"``, ``"levenberg_marquardt"``, ``"robust_homotopy"``, ``"gradient_descent"``, ``"dc"`` or ``"ptdf-dc"``; a DC method takes neither ``tolerance`` nor ``max_iterations``. pandapower and VeraGrid take ``"newton"`` and the methods ``GET /engines`` lists under their ``routine_options``. ``"NR"`` and ``"newton"`` are one method in every engine. Left out, the case's own setting stands.
+             */
+            method?: string | null;
+            /**
+             * N Factorize
+             * @description The first N iterations of the dishonest method that refactorize the Jacobian; ignored by ``NR`` and ``NK``; ANDES's default is 4. Left out, the case's own setting stands.
+             */
+            n_factorize?: number | null;
+            /**
+             * Linesearch
+             * @description The nonmonotone backtracking line search on the Newton step, which shortens a step whose residual would grow and can pull a run that overshoots back to convergence; read only by the NR and dishonest solvers, so without effect under ``NK``; ANDES's default is on. Left out, the case's own setting stands.
+             */
+            linesearch?: boolean | null;
+            /**
+             * Distributed Slack
+             * @description Let every generator in service cover a part of the losses, not the one at the reference bus alone. pandapower and VeraGrid take it; ANDES and Sienna refuse ``true`` with 422.
+             */
+            distributed_slack?: boolean | null;
+        };
+        /**
          * PflowResult
          * @description Power-flow run result. Bus voltages and angles are keyed by ANDES idx.
          */
         PflowResult: {
+            /**
+             * Engine
+             * @description The engine that ran.
+             */
+            engine: string;
             /**
              * Run Id
              * @description Server-generated identifier for this PF run. Results are not stored under it: read the solved state again with GET /sessions/{id}/operating-point.
@@ -7776,12 +8146,14 @@ export interface components {
         };
         /**
          * PflowRunRequest
-         * @description Request body for ``POST /sessions/{id}/pflow``. Every field is optional:
-         *     one that is left out keeps the case's own setting (ANDES's default unless
-         *     the case file's ``_config`` section says otherwise). The settings apply to
-         *     this run only; the next request starts from the case's settings again.
+         * @description Request body for ``POST /sessions/{id}/pflow``: the settings, and the engine.
          */
         PflowRunRequest: {
+            /**
+             * Engine
+             * @description The engine that is to do it. Left out, it is the first of ``andes``, ``sienna``, ``pandapower`` and ``veragrid`` that can and is installed, so it depends on what the server has; the answer names it. An engine that cannot is refused with 409 (category ``engine_unsupported``), and ``GET /engines`` lists what each can do.
+             */
+            engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
             /**
              * Tolerance
              * @description Convergence tolerance: the solver stops once the largest residual (mismatch), in pu, is below it. From 1e-12 to 0.01. ANDES's default is 1e-6.
@@ -7804,7 +8176,7 @@ export interface components {
             enforce_q_limits?: boolean | null;
             /**
              * Method
-             * @description The solver the session's engine runs. An ANDES session takes ``"NR"`` Newton-Raphson (the default), ``"dishonest"`` the same but reusing the Jacobian after the first ``n_factorize`` iterations, ``"NK"`` Newton-Krylov from SciPy; one of those three, case-sensitively. ``NK`` stops by SciPy's own rule, so ``tolerance``, ``max_iterations`` and ``linesearch`` do not apply to it, and its result reports ``iterations`` as 0. A Sienna session takes ``"ac"`` or ``"newton"`` (the default), ``"trust_region"``, ``"levenberg_marquardt"``, ``"robust_homotopy"``, ``"gradient_descent"``, ``"dc"`` or ``"ptdf-dc"``; a DC method takes neither ``tolerance`` nor ``max_iterations``. Left out, the case's own setting stands.
+             * @description The solver of the engine that runs. ANDES takes ``"NR"`` Newton-Raphson (the default), ``"dishonest"`` the same but reusing the Jacobian after the first ``n_factorize`` iterations, ``"NK"`` Newton-Krylov from SciPy; one of those three, case-sensitively. ``NK`` stops by SciPy's own rule, so ``tolerance``, ``max_iterations`` and ``linesearch`` do not apply to it, and its result reports ``iterations`` as 0. Sienna takes ``"ac"`` or ``"newton"`` (the default), ``"trust_region"``, ``"levenberg_marquardt"``, ``"robust_homotopy"``, ``"gradient_descent"``, ``"dc"`` or ``"ptdf-dc"``; a DC method takes neither ``tolerance`` nor ``max_iterations``. pandapower and VeraGrid take ``"newton"`` and the methods ``GET /engines`` lists under their ``routine_options``. ``"NR"`` and ``"newton"`` are one method in every engine. Left out, the case's own setting stands.
              */
             method?: string | null;
             /**
@@ -7817,6 +8189,11 @@ export interface components {
              * @description The nonmonotone backtracking line search on the Newton step, which shortens a step whose residual would grow and can pull a run that overshoots back to convergence; read only by the NR and dishonest solvers, so without effect under ``NK``; ANDES's default is on. Left out, the case's own setting stands.
              */
             linesearch?: boolean | null;
+            /**
+             * Distributed Slack
+             * @description Let every generator in service cover a part of the losses, not the one at the reference bus alone. pandapower and VeraGrid take it; ANDES and Sienna refuse ``true`` with 422.
+             */
+            distributed_slack?: boolean | null;
         };
         /**
          * PflowSettings
@@ -7846,7 +8223,7 @@ export interface components {
             enforce_q_limits: boolean;
             /**
              * Method
-             * @description The solver the run used. For an ANDES session: ``NR`` (Newton-Raphson), ``dishonest`` (Newton-Raphson that reuses the Jacobian after the first ``n_factorize`` iterations) or ``NK`` (Newton-Krylov from SciPy, which stops by SciPy's own rule: it reads neither ``tolerance`` nor ``max_iterations`` and keeps no iteration count). For a Sienna session: ``NR``, ``trust_region``, ``levenberg_marquardt``, ``robust_homotopy`` or ``gradient_descent`` for the AC power flow, ``dc`` or ``ptdf-dc`` for a DC power flow.
+             * @description The solver the run used. For ANDES: ``NR`` (Newton-Raphson), ``dishonest`` (Newton-Raphson that reuses the Jacobian after the first ``n_factorize`` iterations) or ``NK`` (Newton-Krylov from SciPy, which stops by SciPy's own rule: it reads neither ``tolerance`` nor ``max_iterations`` and keeps no iteration count). For Sienna: ``NR``, ``trust_region``, ``levenberg_marquardt``, ``robust_homotopy`` or ``gradient_descent`` for the AC power flow, ``dc`` or ``ptdf-dc`` for a DC power flow.
              */
             method?: string | null;
             /**
@@ -8071,6 +8448,11 @@ export interface components {
          * @description Wire shape of ``GET /sessions/{id}/report``.
          */
         ReportResponse: {
+            /**
+             * Engine
+             * @description The engine that ran.
+             */
+            engine: string;
             /** @description Echo of the requested routine. */
             routine: components["schemas"]["ReportRoutineEnum"];
             /**
@@ -8348,6 +8730,12 @@ export interface components {
              */
             dyr_notes?: string[];
             /**
+             * Opened
+             * @description Whether the file is the open case from now on: true for the first save of a system that was built from scratch, in a format that holds all of it (``tensa``, or ``xlsx`` and ``json`` when nothing was left out). A reload then goes back to the file and its edits are no longer undone. False when the file is a copy beside the open case.
+             * @default false
+             */
+            opened: boolean;
+            /**
              * Job Id
              * @description Job-registry id mirroring the case-save routine (kind ``case-save``). ``null`` on legacy responses.
              */
@@ -8416,6 +8804,13 @@ export interface components {
          */
         SeGenerateMeasurementsRequest: {
             /**
+             * Engine
+             * @description The engine that is to do it. Left out, it is the first of ``andes``, ``sienna``, ``pandapower`` and ``veragrid`` that can and is installed, so it depends on what the server has; the answer names it. An engine that cannot is refused with 409 (category ``engine_unsupported``), and ``GET /engines`` lists what each can do.
+             */
+            engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
+            /** @description The settings of the power flow the analysis starts from, as ``POST /sessions/{id}/pflow`` takes them, for one that holds the generators to their reactive limits, say. Left out, it is the power flow without settings: those of a power flow that ran before are not remembered, so that the answer depends on the case and on this request alone. A DC method is refused, and so is any setting for an eigenvalue analysis or a time-domain run of VeraGrid, which solves its power flow by itself. */
+            pflow?: components["schemas"]["PflowOptions"] | null;
+            /**
              * Noise Seed
              * @description Optional non-negative integer seed for the Gaussian-noise draw inside ``Measurements.generate_from_pflow``. ``None`` (default) uses an unseeded ``np.random.default_rng``; pinning the seed lets the UI re-generate the same measurement set across page refreshes. ``ge=0`` because numpy's ``default_rng`` rejects negative seeds — a clean 422 here beats a misleading non-convergent error downstream.
              */
@@ -8426,6 +8821,11 @@ export interface components {
          * @description Wire shape of ``POST /sessions/{id}/se/measurements/generate``.
          */
         SeMeasurementsGeneratedResponse: {
+            /**
+             * Engine
+             * @description The engine that ran.
+             */
+            engine: string;
             /**
              * Count
              * @description Number of scalar measurements in the substrate's ``Measurements`` object. For IEEE 14: 14 bus voltage measurements + 28 bus injection (P+Q for each bus) = 42. Note: ``SE.init`` adds an angle-reference pseudo-measurement at the slack bus on the first ``run_se`` call, so the eventual ``SeResult.residuals`` length will be one greater per island.
@@ -8445,6 +8845,11 @@ export interface components {
          *     1:1; see that class for prose.
          */
         SeResultResponse: {
+            /**
+             * Engine
+             * @description The engine that ran.
+             */
+            engine: string;
             /**
              * Converged
              * @description ``True`` when ANDES's ``SE.run`` returned True (Gauss-Newton residual fell below ``config.tol`` within ``config.max_iter``). ``False`` cases are surfaced as 422 errors rather than ``converged=false`` payloads — the UI always sees a converged result on a 200.
@@ -8501,6 +8906,11 @@ export interface components {
          *     compatibly.
          */
         SeRunRequest: {
+            /**
+             * Engine
+             * @description The engine that is to do it. Left out, it is the first of ``andes``, ``sienna``, ``pandapower`` and ``veragrid`` that can and is installed, so it depends on what the server has; the answer names it. An engine that cannot is refused with 409 (category ``engine_unsupported``), and ``GET /engines`` lists what each can do.
+             */
+            engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
             /**
              * Algorithm
              * @description The estimator. ``"wls"`` (default) is weighted least squares (Gauss-Newton); ``"lav"`` is least absolute value via iteratively reweighted least squares, robust to gross measurement errors. LAV converges linearly and often needs more than the default 100 iterations when a measurement is bad, so raise ``max_iter`` with it (a run that runs out answers 422). The chi-squared test is only computed for WLS.
@@ -8749,11 +9159,6 @@ export interface components {
              * @default
              */
             workspace_id: string;
-            /**
-             * Engine
-             * @description The engine the session runs (``andes``, ``sienna``, ``pandapower``, ``veragrid``). A session is created for one engine and keeps it; the capabilities of the engine are listed by ``GET /engines``, not repeated here.
-             */
-            engine: string;
         };
         /**
          * SessionList
@@ -9091,6 +9496,11 @@ export interface components {
          */
         SimRequest: {
             /**
+             * Engine
+             * @description The engine that is to do it. Left out, it is the first of ``andes``, ``sienna``, ``pandapower`` and ``veragrid`` that can and is installed, so it depends on what the server has; the answer names it. An engine that cannot is refused with 409 (category ``engine_unsupported``), and ``GET /engines`` lists what each can do.
+             */
+            engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
+            /**
              * Load Profile
              * @description The load profile of the day: 96 fractions of each load's max active power, one per 15-minute step (1.0 is the case's load). The day-ahead stage aggregates four consecutive steps into one hourly value.
              */
@@ -9105,19 +9515,19 @@ export interface components {
         };
         /**
          * SimResponse
-         * @description The result of a two-stage simulation of a Sienna session.
+         * @description The result of a two-stage simulation.
          */
         SimResponse: {
+            /**
+             * Engine
+             * @description The engine that ran.
+             */
+            engine: string;
             /**
              * Status
              * @description completed when the simulation solved.
              */
             status: string;
-            /**
-             * Engine
-             * @description The engine that ran the simulation: sienna.
-             */
-            engine: string;
             /**
              * Network Model
              * @description The network model both stages used.
@@ -9293,12 +9703,6 @@ export interface components {
              */
             andes_version: string;
             /**
-             * Engine
-             * @description Engine that saved the snapshot. ``andes`` for a snapshot saved before the stamp existed. The UI marks a foreign one before a restore is attempted.
-             * @default andes
-             */
-            engine: string;
-            /**
              * Disturbance Count
              * @description Number of disturbance specs recorded in the snapshot metadata.
              */
@@ -9319,12 +9723,6 @@ export interface components {
              * @description tensa version that produced the snapshot.
              */
             tensa_version: string;
-            /**
-             * Engine
-             * @description Engine that saved the snapshot. ``andes`` for a snapshot saved before the stamp existed.
-             * @default andes
-             */
-            engine: string;
             /**
              * Case Filename
              * @description Workspace-relative case filename loaded when the snapshot was saved.
@@ -9372,6 +9770,11 @@ export interface components {
          */
         StartSweepResponse: {
             /**
+             * Engine
+             * @description The engine that ran.
+             */
+            engine: string;
+            /**
              * Sweep Id
              * @description Identifier the WS progress channel keys on. The UI uses this to subscribe via ``/api/ws/{session_id}/sweep/{sweep_id}``.
              */
@@ -9389,7 +9792,7 @@ export interface components {
         };
         /**
          * StudyCaseRef
-         * @description The case every engine's session is created from: the primary file and
+         * @description The case every engine runs: the primary file and
          *     its addfiles, as ``POST /sessions/{id}/case`` takes them.
          */
         StudyCaseRef: {
@@ -9457,7 +9860,7 @@ export interface components {
          * @description The body of ``POST /studies``.
          */
         StudyRequest: {
-            /** @description The case every engine's session is created from. */
+            /** @description The case every engine runs. */
             case: components["schemas"]["StudyCaseRef"];
             /**
              * Engines
@@ -9513,7 +9916,7 @@ export interface components {
             damping_ratio?: number;
             /**
              * Max Mode Distance
-             * @description The largest distance in 1/s at which two eigenvalues count as one mode.
+             * @description The largest distance in 1/s at which two eigenvalues count as one mode; a tenth of the size of the reference's where that is more.
              */
             max_mode_distance?: number;
         };
@@ -9614,6 +10017,11 @@ export interface components {
              * @description Name of a previously-saved snapshot. Each iteration restores this snapshot before applying the parameter override.
              */
             snapshot_name: string;
+            /**
+             * Engine
+             * @description The engine that is to run the sweep. Left out, it is the first that has one and is installed; the answer names it.
+             */
+            engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
         };
         /**
          * SweepSimParams
@@ -9695,6 +10103,11 @@ export interface components {
          */
         TdsBatchResult: {
             /**
+             * Engine
+             * @description The engine that ran.
+             */
+            engine: string;
+            /**
              * Run Id
              * @description Server-generated identifier for this TDS run.
              */
@@ -9710,13 +10123,18 @@ export interface components {
              */
             final_t: number;
             /**
+             * Message
+             * @description Why the run ended before its end time, where that is known: the machines of one network fell out of step, for one.
+             */
+            message?: string | null;
+            /**
              * Callpert Count
-             * @description Number of times the per-step ``TDS.callpert`` hook fired during the run. Useful as a sanity check that streaming is wired.
+             * @description Number of times the per-step ``TDS.callpert`` hook fired during the run. Useful as a sanity check that streaming is wired. 0 for an engine without such a hook.
              */
             callpert_count: number;
             /**
              * Integrator
-             * @description The integrator the run used. An ANDES session answers the one the request named (the default ``trapezoidal`` when it named none); a Sienna session answers ``ida``, Sundials' IDA on the residual model, which is the one it runs. ``null`` only on responses from before this field existed.
+             * @description The integrator the run used. ANDES answers the one the request named (the default ``trapezoidal`` when it named none), Sienna ``ida``, Sundials' IDA on the residual model, and VeraGrid ``trapezoidal``.
              */
             integrator?: ("trapezoidal" | "trap_adapt" | "backeuler" | "qndf") | "ida" | null;
             /**
@@ -9724,10 +10142,15 @@ export interface components {
              * @description Job-registry id mirroring this TDS run. Additive and IDENTICAL to ``run_id`` — the two fields alias the same value, with ``run_id`` preserved for backward compatibility. ``GET /sessions/{id}/jobs/{job_id}`` returns the matching ``JobRecord`` (kind ``tds-batch``). ``null`` only on legacy responses synthesised outside the job lifecycle.
              */
             job_id?: string | null;
-            /** @description The recorded series, every step of the run. An ANDES session answers the values of the request's ``dae_vars`` (``null`` when the request named none); a Sienna session answers its column plan under neutral names (``voltage|bus:7``, ``rotor_speed|gen:1-1``, ``angle_rel|bus:7``). */
+            /** @description The recorded series, every step of the run. ANDES answers the values of the request's ``dae_vars`` (``null`` when the request named none); Sienna and VeraGrid answer the buses and the machines under neutral names (``voltage|bus:7``, ``rotor_speed|gen:1-1``). */
             traces?: components["schemas"]["TdsTraces"] | null;
-            /** @description Series read from the engine's own results after the run, on their own time base, which can hold an instant twice at a disturbance: a Sienna session answers each generating unit's electrical power (``p|gen:1-1`` in MW, ``q|gen:1-1`` in MVAr). ``null`` for an ANDES session and when none could be read. */
+            /** @description Series read from the engine's own results after the run, on their own time base, which can hold an instant twice at a disturbance: Sienna answers each generating unit's electrical power (``p|gen:1-1`` in MW, ``q|gen:1-1`` in MVAr). ``null`` for the other engines and when none could be read. */
             post?: components["schemas"]["TdsTraces"] | null;
+            /**
+             * Notes
+             * @description What the engine has to say of the run, in sentences for a user.
+             */
+            notes?: string[];
             /**
              * Controllers
              * @description What each of the request's ``controllers`` did, in the order asked, with its samples. ``null`` when the request named none.
@@ -9739,6 +10162,11 @@ export interface components {
          * @description The controllers a TDS run takes, for the loaded case.
          */
         TdsControllerCatalogue: {
+            /**
+             * Engine
+             * @description The engine that ran.
+             */
+            engine: string;
             /**
              * Types
              * @description The kinds of controller: the values ``type`` takes.
@@ -9962,6 +10390,19 @@ export interface components {
          */
         TdsInitRequest: {
             /**
+             * Engine
+             * @description The engine that is to do it. Left out, it is the first of ``andes``, ``sienna``, ``pandapower`` and ``veragrid`` that can and is installed, so it depends on what the server has; the answer names it. An engine that cannot is refused with 409 (category ``engine_unsupported``), and ``GET /engines`` lists what each can do.
+             */
+            engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
+            /**
+             * Leave Out Unsupported
+             * @description Whether the run goes without the dynamic models of the case its engine does not have. Without it such a run is refused with 422, whose ``unsupported`` lists them.
+             * @default false
+             */
+            leave_out_unsupported: boolean;
+            /** @description The settings of the power flow the analysis starts from, as ``POST /sessions/{id}/pflow`` takes them, for one that holds the generators to their reactive limits, say. Left out, it is the power flow without settings: those of a power flow that ran before are not remembered, so that the answer depends on the case and on this request alone. A DC method is refused, and so is any setting for an eigenvalue analysis or a time-domain run of VeraGrid, which solves its power flow by itself. */
+            pflow?: components["schemas"]["PflowOptions"] | null;
+            /**
              * Test Init
              * @description Whether ANDES checks the initialisation residuals against ``TDS.config.tol``, gives its verdict in ``test_ok`` and logs the clamped limits and mismatched equations to the session messages when the check fails. ``false`` initialises without the check: ``test_ok`` is then ``null``, and ``clamped`` and ``residuals`` still list what the System shows. Applies to this call only; the case's own setting is put back.
              * @default true
@@ -9995,8 +10436,13 @@ export interface components {
          */
         TdsInitResult: {
             /**
+             * Engine
+             * @description The engine that ran.
+             */
+            engine: string;
+            /**
              * Initialized
-             * @description ``true`` means the System is ready for a time-domain run and a later ``POST /tds`` (or a streamed run) continues from this initialisation, with the integrator it names (QNDF included): its record starts at the first step rather than at 0 s, and it is reported as not converged when ``test_ok`` is ``false``. With a fixed step it solves the steps a run from scratch does; the two variable-step integrators choose other steps before the first event, and the same steps after it.
+             * @description ``true`` when the models were initialised. A later ``POST /tds`` (or a streamed run) initialises for itself, with the settings it is given, and is reported as not converged when its test fails.
              */
             initialized: boolean;
             /**
@@ -10054,6 +10500,19 @@ export interface components {
          */
         TdsRunRequest: {
             /**
+             * Engine
+             * @description The engine that is to do it. Left out, it is the first of ``andes``, ``sienna``, ``pandapower`` and ``veragrid`` that can and is installed, so it depends on what the server has; the answer names it. An engine that cannot is refused with 409 (category ``engine_unsupported``), and ``GET /engines`` lists what each can do.
+             */
+            engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
+            /**
+             * Leave Out Unsupported
+             * @description Whether the run goes without the dynamic models of the case its engine does not have. Without it such a run is refused with 422, whose ``unsupported`` lists them.
+             * @default false
+             */
+            leave_out_unsupported: boolean;
+            /** @description The settings of the power flow the analysis starts from, as ``POST /sessions/{id}/pflow`` takes them, for one that holds the generators to their reactive limits, say. Left out, it is the power flow without settings: those of a power flow that ran before are not remembered, so that the answer depends on the case and on this request alone. A DC method is refused, and so is any setting for an eigenvalue analysis or a time-domain run of VeraGrid, which solves its power flow by itself. */
+            pflow?: components["schemas"]["PflowOptions"] | null;
+            /**
              * Tf
              * @description Final simulation time, in seconds. Must be > 0.
              */
@@ -10065,7 +10524,7 @@ export interface components {
             h?: number | null;
             /**
              * Load Model
-             * @description How loads behave in the run: ``impedance`` (the default), ``power`` or ``as-case``. A Sienna session takes all three; an ANDES session takes it left out or ``impedance``, which is what ANDES does, and refuses the other two with 422.
+             * @description How loads behave in the run: ``impedance`` (the default), ``power`` or ``as-case``. ANDES does ``impedance`` and refuses the other two with 422.
              */
             load_model?: ("impedance" | "power" | "as-case") | null;
             /**
@@ -10080,7 +10539,7 @@ export interface components {
             dae_vars?: string[] | null;
             /**
              * Names
-             * @description How the series are named (spec section 6.5). ``engine`` (the default) is the names as the engine gives them, byte for byte what a request without the field answers. ``neutral`` names each series ``<quantity>|<key>`` (``voltage|bus:7``, ``rotor_speed|gen:1-1``, a ``dae_vars`` variable ``state|<key>#<variable>``), and a streamed run adds the relative quantities: ``angle_rel|<bus key>`` for every bus against the reference bus when ``bus_v`` is streamed, and ``rotor_angle_rel|<unit key>`` for every machine, against the inertia-weighted mean, when ``gen_state`` is. A series that has no neutral name is refused with 422 before anything runs. A Sienna session's names are already neutral; the field is accepted there and changes nothing. The streaming ``start_tds`` frame takes the same field.
+             * @description How the series are named (spec section 6.5). ``engine`` (the default) is the names as the engine gives them, byte for byte what a request without the field answers. ``neutral`` names each series ``<quantity>|<key>`` (``voltage|bus:7``, ``rotor_speed|gen:1-1``, a ``dae_vars`` variable ``state|<key>#<variable>``), and a streamed run adds the relative quantities: ``angle_rel|<bus key>`` for every bus against the reference bus when ``bus_v`` is streamed, and ``rotor_angle_rel|<unit key>`` for every machine, against the inertia-weighted mean, when ``gen_state`` is. A variable of a device the case has no key for keeps the name it was asked by. The names of Sienna and VeraGrid are neutral already, and the field changes nothing there. The streaming ``start_tds`` frame takes the same field.
              * @default engine
              * @enum {string}
              */
@@ -10094,10 +10553,10 @@ export interface components {
             integrator: "trapezoidal" | "trap_adapt" | "backeuler" | "qndf";
             /**
              * Controllers
-             * @description Controllers that act while the run goes: each reads the frequency once a sample ``period`` and sets the power of a battery or another distributed generation device, on top of the device's own set-point. Two kinds, picked by ``type``: ``droop`` (power in proportion to the frequency deviation beyond a dead band) and ``ffr`` (a fixed power, once, for a set time when the frequency leaves a threshold or moves too fast). Powers are in MW, positive discharging, and frequencies in Hz. ``GET /sessions/{id}/tds/controllers`` lists the devices that can be named. A controller that names a device the case does not have is refused with 422 before anything runs. What each did comes back in the result's ``controllers``; when the run ends the devices' inputs are as they were. A later run that names the same controllers and goes on from where this one stopped (a larger ``tf``) keeps their state, so an ``ffr`` that has fired does not fire again. After a reload or a restored snapshot they start afresh, and it can. The streaming ``start_tds`` frame takes the same field. Sweeps do not take controllers.
+             * @description Controllers that act while the run goes: each reads the frequency once a sample ``period`` and sets the power of a battery or another distributed generation device, on top of the device's own set-point. Two kinds, picked by ``type``: ``droop`` (power in proportion to the frequency deviation beyond a dead band) and ``ffr`` (a fixed power, once, for a set time when the frequency leaves a threshold or moves too fast). Powers are in MW, positive discharging, and frequencies in Hz. ``GET /sessions/{id}/tds/controllers`` lists the devices that can be named. A controller that names a device the case does not have is refused with 422 before anything runs. What each did comes back in the result's ``controllers``; when the run ends the devices' inputs are as they were. They start afresh in every run. The streaming ``start_tds`` frame takes the same field. Sweeps do not take controllers.
              */
             controllers?: (components["schemas"]["DroopController"] | components["schemas"]["FfrController"])[] | null;
-            /** @description Sienna-native dynamic components for this run (spec section 6.2): ``dynamic_branches`` marks branches to simulate dynamically (PSID's DynamicBranch) and ``inverters`` attaches a PSID inverter model from a published parameter set to a generator that has no dynamic record. An ANDES session refuses the field with 422, as does the streaming ``start_tds`` frame. ``GET /engines`` lists the parameter sets under the Sienna engine's tds routine options. */
+            /** @description Sienna-native dynamic components for this run (spec section 6.2): ``dynamic_branches`` marks branches to simulate dynamically (PSID's DynamicBranch) and ``inverters`` attaches a PSID inverter model from a published parameter set to a generator that has no dynamic record. A run in another engine refuses the field with 422, and the streaming ``start_tds`` frame has none. ``GET /engines`` lists the parameter sets under the Sienna engine's tds routine options. */
             ext_sienna?: components["schemas"]["SiennaExtSpec"] | null;
             /**
              * Tds Config Overrides
@@ -10154,10 +10613,8 @@ export interface components {
          */
         ToggleSpec: {
             /**
-             * Kind
-             * @description Discriminator: this spec creates an ANDES Toggle device.
-             * @default toggle
-             * @constant
+             * @description Discriminator: this spec creates an ANDES Toggle device. (enum property replaced by openapi-typescript)
+             * @enum {string}
              */
             kind: "toggle";
             /**
@@ -10202,7 +10659,7 @@ export interface components {
             damping_ratio?: number;
             /**
              * Max Mode Distance
-             * @description The largest distance in the complex plane, in 1/s, at which two eigenvalues still count as one mode.
+             * @description The largest distance in the complex plane, in 1/s, at which two eigenvalues still count as one mode; a tenth of the size of the reference's where that is more.
              */
             max_mode_distance?: number;
         };
@@ -10213,7 +10670,7 @@ export interface components {
         TopologyEntry: {
             /**
              * Idx
-             * @description ANDES idx of the element (its public identifier in ANDES). Used as the stable handle in subsequent operations (e.g., Fault.bus references this idx).
+             * @description What the element goes by in the case, beside its ``key``. Used as the stable handle in subsequent operations (e.g., Fault.bus references this idx).
              */
             idx: number | string;
             /**
@@ -10223,26 +10680,40 @@ export interface components {
             name: string;
             /**
              * Kind
-             * @description ANDES model class name (e.g., ``Bus``, ``Line``, ``GENROU``, ``PV``, ``Slack``, ``PQ``).
+             * @description The kind of the element in TENSA's catalogue (e.g., ``Bus``, ``Line``, ``GENROU``, ``PV``, ``Slack``, ``PQ``).
              */
             kind: string;
             /**
              * Group
-             * @description The ANDES group of the model (``Exciter``, ``TurbineGov``, ``RenGen``, ``Motor``), which says what the element is without a list of models. ``null`` for a model ANDES does not have.
+             * @description The group of the kind (``Exciter``, ``TurbineGov``, ``RenGen``, ``Motor``), which says what the element is without a list of models. ``null`` for a kind that is in no group.
              */
             group?: string | null;
             /**
              * Params
-             * @description Flat dict of model-input parameters for this element (e.g., for a Bus: ``Vn`` rated voltage in kV, ``vmax``/``vmin`` voltage limits, ``area``, ``zone``; for a Line: ``r``, ``x``, ``b``, ``g``, ``tap``, ``phi``; for a generator: ``Sn`` rated MVA, ``Vn``, ``bus``, plus model-specific params). The Inspector Properties tab in the v0.1 UI consumes this dict; absent params (None or unavailable on a given model) are omitted.
+             * @description Flat dict of model-input parameters for this element (e.g., for a Bus: ``Vn`` rated voltage in kV, ``vmax``/``vmin`` voltage limits, ``area``, ``zone``; for a Line: ``r``, ``x``, ``b``, ``g``, ``tap``, ``phi``; for a generator: ``Sn`` rated MVA, ``Vn``, ``bus``, plus model-specific params). The Inspector Properties tab in the v0.1 UI consumes this dict. Only what the case states is here; ``defaults`` has the rest.
              */
             params?: {
                 [key: string]: number | string | boolean;
             };
             /**
+             * Defaults
+             * @description What a run takes for each parameter the case does not give, by name: the value the case itself settles (its frequency, the rated voltage of the bus of a branch) or else the usual value of TENSA's catalogue. A parameter with no usual value is in neither dict.
+             */
+            defaults?: {
+                [key: string]: number | string | boolean;
+            };
+            /**
              * Key
-             * @description The element's key: a string that names it the same way in every engine that loads the case (``bus:7``, ``branch:7-8-1``, ``gen:1-1``, ``gen:1-1/exciter``), built from the case by the rule of section 4 of ``design/multiengine/spec.md``. ``idx`` stays the engine's own handle. ``null`` where the entry was built away from the key book.
+             * @description The element's key: a string that names it the same way in every engine that loads the case (``bus:7``, ``branch:7-8-1``, ``gen:1-1``, ``gen:1-1/exciter``), built from the case by the rule of section 4 of ``design/multiengine/spec.md``. ``idx`` stays the handle of the routes. ``null`` where the entry was built away from the key book.
              */
             key?: string | null;
+            /**
+             * Fields
+             * @description What the case gives of an element of the network, by the case's own names and units (``p_mw``, ``vn_kv``, ``r_pu``): ``fields`` of ``GET /topology/schema`` says what each is. A field the case does not give is not there. Empty for any other element.
+             */
+            fields?: {
+                [key: string]: number | string | boolean;
+            };
             /**
              * Job Id
              * @description Job-registry id mirroring the mutation that produced this entry. Populated only when this ``TopologyEntry`` is the top-level response of an edit / PMU-add / profile-add routine; ``null`` for nested entries inside a ``TopologySummary``.
@@ -10357,6 +10828,27 @@ export interface components {
              */
             kinds?: {
                 [key: string]: components["schemas"]["TopologyModelMeta"];
+            };
+            /**
+             * Fields
+             * @description The elements of the network in TENSA's own words, by kind (``Bus``, ``Line``, ``Transformer``, ``PQ`` a load, ``PV`` a generator, ``Slack`` the grid or reference generator, ``Shunt``), in the order a form asks for them. An add and an edit take these names as they take those of ``models``.
+             */
+            fields?: {
+                [key: string]: components["schemas"]["ElementFieldMeta"][];
+            };
+            /**
+             * Given As
+             * @description The ways of giving the impedance of a ``Line`` and of a ``Transformer``.
+             */
+            given_as?: {
+                [key: string]: components["schemas"]["GivenAsMeta"][];
+            };
+            /**
+             * Called
+             * @description What a person calls a kind of ``fields``, in lower case, to its name there (``load`` to ``PQ``). An add takes either.
+             */
+            called?: {
+                [key: string]: string;
             };
         };
         /**
@@ -10677,6 +11169,11 @@ export interface components {
          */
         UcRequest: {
             /**
+             * Engine
+             * @description The engine that is to do it. Left out, it is the first of ``andes``, ``sienna``, ``pandapower`` and ``veragrid`` that can and is installed, so it depends on what the server has; the answer names it. An engine that cannot is refused with 409 (category ``engine_unsupported``), and ``GET /engines`` lists what each can do.
+             */
+            engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
+            /**
              * Network Model
              * @description The network model of the commitment: copper_plate (no network), dc or ptdf.
              * @enum {string}
@@ -10708,19 +11205,19 @@ export interface components {
         };
         /**
          * UcResponse
-         * @description The result of a unit commitment of a Sienna session.
+         * @description The result of a unit commitment.
          */
         UcResponse: {
+            /**
+             * Engine
+             * @description The engine that ran.
+             */
+            engine: string;
             /**
              * Status
              * @description completed when the commitment solved.
              */
             status: string;
-            /**
-             * Engine
-             * @description The engine that ran the commitment: sienna.
-             */
-            engine: string;
             /**
              * Network Model
              * @description The network model the commitment used.
@@ -11049,6 +11546,11 @@ export interface components {
          */
         YbusResponse: {
             /**
+             * Engine
+             * @description The engine that ran.
+             */
+            engine: string;
+            /**
              * N Bus
              * @description Number of buses; the matrix is n_bus by n_bus.
              */
@@ -11060,7 +11562,7 @@ export interface components {
             base_mva: number | null;
             /**
              * Bus Idx
-             * @description bus_idx[i] is the ANDES idx of the bus of row and column i.
+             * @description bus_idx[i] is the idx of the bus of row and column i.
              */
             bus_idx: string[];
             /**
@@ -11137,16 +11639,7 @@ export interface operations {
                     "application/json": components["schemas"]["SessionDescriptor"];
                 };
             };
-            /** @description The named engine is not part of this build; the detail says why. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Body failed validation (an unknown engine, or a field other than engine). */
+            /** @description The body has a field a session is not given, such as session_id. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -11441,7 +11934,10 @@ export interface operations {
     };
     getConnectivity: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The engine that is to do it. Left out, it is the first of ``andes``, ``sienna``, ``pandapower`` and ``veragrid`` that can and is installed, so it depends on what the server has; the answer names it. An engine that cannot is refused with 409 (category ``engine_unsupported``), and ``GET /engines`` lists what each can do. */
+                engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
+            };
             header?: never;
             path: {
                 session_id: string;
@@ -11490,7 +11986,10 @@ export interface operations {
     };
     getBusAdmittanceMatrix: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The engine that is to do it. Left out, it is the first of ``andes``, ``sienna``, ``pandapower`` and ``veragrid`` that can and is installed, so it depends on what the server has; the answer names it. An engine that cannot is refused with 409 (category ``engine_unsupported``), and ``GET /engines`` lists what each can do. */
+                engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
+            };
             header?: never;
             path: {
                 session_id: string;
@@ -11517,7 +12016,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description No case has been loaded into this session yet. */
+            /** @description No case has been loaded into this session yet, or the engine has no such matrix or is not installed. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11541,6 +12040,8 @@ export interface operations {
         parameters: {
             query?: {
                 kind?: string;
+                /** @description The engine that is to do it. Left out, it is the first of ``andes``, ``sienna``, ``pandapower`` and ``veragrid`` that can and is installed, so it depends on what the server has; the answer names it. An engine that cannot is refused with 409 (category ``engine_unsupported``), and ``GET /engines`` lists what each can do. */
+                engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
             };
             header?: never;
             path: {
@@ -11568,7 +12069,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description No case has been loaded into this session yet, or the session's engine does not build network matrices (an ANDES session has GET /sessions/{id}/ybus instead). */
+            /** @description No case has been loaded into this session yet, or the engine does not make these matrices or is not installed. GET /sessions/{id}/ybus has the admittance matrix as ANDES builds it. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11577,7 +12078,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The kind is not one of ptdf, lodf, ybus, incidence, or the matrix has more than 500000 entries, the most one answer carries. */
+            /** @description The engine has no matrix of this kind, or the matrix has more entries than one answer carries (Sienna: 500000). */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -11679,7 +12180,10 @@ export interface operations {
     };
     getSessionFidelity: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The engine that is to do it. Left out, it is the first of ``andes``, ``sienna``, ``pandapower`` and ``veragrid`` that can and is installed, so it depends on what the server has; the answer names it. An engine that cannot is refused with 409 (category ``engine_unsupported``), and ``GET /engines`` lists what each can do. */
+                engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
+            };
             header?: never;
             path: {
                 session_id: string;
@@ -11706,7 +12210,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description No case has been loaded into this session yet. */
+            /** @description No case has been loaded into this session yet, or the engine cannot say: it has no dynamic models, or is not installed. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11781,7 +12285,10 @@ export interface operations {
     };
     getOperatingPoint: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The engine whose run is read. Left out, it is the one that did the last such run; the answer names it. After a change of the case it is refused with 409, since what the run found is of another system. */
+                engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
+            };
             header?: never;
             path: {
                 session_id: string;
@@ -11808,7 +12315,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description No case has been loaded into this session. */
+            /** @description No case is loaded, or it was changed since the last run. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11861,7 +12368,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description No case has been loaded into this session yet, or the session's engine does not run a dispatch (an ANDES session has none). */
+            /** @description No case has been loaded into this session yet, or the engine does not have it or is not installed. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11914,7 +12421,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description No case has been loaded into this session yet, or the session's engine does not run a unit commitment (an ANDES session has none). */
+            /** @description No case has been loaded into this session yet, or the engine does not have it or is not installed. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11967,7 +12474,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description No case has been loaded into this session yet, or the session's engine does not run a simulation (an ANDES session has none). */
+            /** @description No case has been loaded into this session yet, or the engine does not have it or is not installed. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12069,7 +12576,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description ANDES rejected one of the disturbance specs (e.g., bad bus idx). */
+            /** @description A disturbance names something the case does not have (a bus, a parameter), or its times are out of order. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -12659,6 +13166,8 @@ export interface operations {
                 limit?: number;
                 /** @description Matches to skip. */
                 offset?: number;
+                /** @description The engine that is to do it. Left out, it is the first of ``andes``, ``sienna``, ``pandapower`` and ``veragrid`` that can and is installed, so it depends on what the server has; the answer names it. An engine that cannot is refused with 409 (category ``engine_unsupported``), and ``GET /engines`` lists what each can do. */
+                engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
             };
             header?: never;
             path: {
@@ -12699,7 +13208,10 @@ export interface operations {
     };
     listTdsControllers: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The engine that is to do it. Left out, it is the first of ``andes``, ``sienna``, ``pandapower`` and ``veragrid`` that can and is installed, so it depends on what the server has; the answer names it. An engine that cannot is refused with 409 (category ``engine_unsupported``), and ``GET /engines`` lists what each can do. */
+                engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
+            };
             header?: never;
             path: {
                 session_id: string;
@@ -12819,6 +13331,68 @@ export interface operations {
             };
         };
     };
+    judgeInStep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InStepRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InStepResponse"];
+                };
+            };
+            /** @description Session not found or already closed. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No case has been loaded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is too large to be read. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The angles are not series of a run. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     convertResult: {
         parameters: {
             query?: never;
@@ -12925,7 +13499,7 @@ export interface operations {
                     "application/json": components["schemas"]["StudyResponse"];
                 };
             };
-            /** @description A session was closed under the study. */
+            /** @description The session of the study was closed under it. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -13057,7 +13631,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description No case is loaded, or the home session is busy. */
+            /** @description No case is loaded, or the session is busy. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13248,7 +13822,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description No case is loaded, the session is busy, or its case cannot be filled in. */
+            /** @description No case is loaded, or the session is busy. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13802,15 +14376,6 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The session's engine is not ANDES, and only ANDES documents its models. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -13845,15 +14410,6 @@ export interface operations {
             };
             /** @description Session not found or already closed, or no model ANDES ships has that name (GET /api/sessions/{id}/models lists them). */
             404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description The session's engine is not ANDES, and only ANDES documents its models. */
-            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14069,7 +14625,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description No case loaded — restore needs a case to scope the snapshot directory. OR the snapshot was written by another engine (the detail points at opening the case file under the engine that saved it). */
+            /** @description No case loaded — restore needs a case to scope the snapshot directory. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -14219,7 +14775,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Conflicts detected (sha mismatch / version mismatch / addfile missing). Body is a ``BundleImportResponse`` with ``status='plan'`` so the UI can render the conflict resolver. OR the bundle was written by another engine (a plain problem document; the detail points at opening the case file under the engine that wrote it). */
+            /** @description Conflicts detected (sha mismatch / version mismatch / addfile missing). Body is a ``BundleImportResponse`` with ``status='plan'`` so the UI can render the conflict resolver. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -14253,6 +14809,8 @@ export interface operations {
             query: {
                 /** @description Which routine to report on. ``pflow`` requires a converged power-flow result; ``tds`` requires a completed TDS run; ``eig`` requires ``EIG.run()`` to have populated the eigenvalue vector. */
                 routine: components["schemas"]["ReportRoutineEnum"];
+                /** @description The engine whose run is read. Left out, it is the one that did the last such run; the answer names it. After a change of the case it is refused with 409, since what the run found is of another system. */
+                engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
             };
             header?: never;
             path: {
@@ -14280,7 +14838,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The routine pre-condition is not met — for ``pflow``, no converged PFlow result; for ``tds``, no completed TDS run; for ``eig``, EIG has not been run yet on this session. */
+            /** @description There is no such run of the case as it stands to report on: no converged power flow, no completed time-domain run or no eigenvalue analysis since the case was opened or last changed. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -14342,7 +14900,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description No case loaded OR the session has no converged PFlow result. Run /pflow first; ``EIG._pre_check`` only warns and would otherwise crash with a non-actionable TypeError. */
+            /** @description No case loaded, or the power flow of the case, which is solved first, does not converge. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -14395,7 +14953,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description No case loaded OR the session has no converged power flow. Run /pflow first: the sweep solves each point's power flow with that run's settings. */
+            /** @description No case loaded, or the power flow of the case, which is solved first, does not converge. The power flow of each point has the settings of ``pflow``. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -14417,7 +14975,10 @@ export interface operations {
     };
     getEigParticipation: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The engine whose run is read. Left out, it is the one that did the last such run; the answer names it. After a change of the case it is refused with 409, since what the run found is of another system. */
+                engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
+            };
             header?: never;
             path: {
                 session_id: string;
@@ -14467,7 +15028,10 @@ export interface operations {
     };
     getEigStateMatrix: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The engine whose run is read. Left out, it is the one that did the last such run; the answer names it. After a change of the case it is refused with 409, since what the run found is of another system. */
+                engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
+            };
             header?: never;
             path: {
                 session_id: string;
@@ -14547,7 +15111,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description No case loaded OR the session has no converged PFlow result. Run /pflow first; ``CPF.init`` only warns and would otherwise fall through to a non-actionable internal error. Also when ``enforce_q_limits`` is on and the solved power flow leaves a generator past a reactive limit: run /pflow with ``enforce_q_limits`` first. */
+            /** @description No case loaded, or the power flow of the case, which is solved first, does not converge. Also when ``enforce_q_limits`` is on and ``pflow`` turns it off for the power flow the curve starts from, which leaves a generator past a reactive limit. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -14600,7 +15164,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description No case loaded OR the session has no converged PFlow result. Run /pflow first. */
+            /** @description No case loaded, or the power flow of the case, which is solved first, does not converge. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -14653,7 +15217,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description No case loaded OR the session has no converged PFlow result. Run /pflow first; ``SE.init`` only logs an error and would otherwise return False with no actionable detail. */
+            /** @description No case loaded, or the power flow of the case, which is solved first, does not converge. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -14706,7 +15270,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description No case loaded OR the session has no converged PFlow result OR the substrate has no cached measurement set yet (call /se/measurements/generate first). */
+            /** @description No case loaded, the power flow of the case does not converge, or there is no set of measurements of the case as it stands: call /se/measurements/generate first, and again after an edit. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -14878,7 +15442,10 @@ export interface operations {
     };
     exportPmuCsv: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The engine whose run is read. Left out, it is the one that did the last such run; the answer names it. After a change of the case it is refused with 409, since what the run found is of another system. */
+                engine?: ("andes" | "sienna" | "pandapower" | "veragrid") | null;
+            };
             header?: never;
             path: {
                 session_id: string;
@@ -15180,7 +15747,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description A sweep is already running on this session OR no snapshot was found by the requested name. */
+            /** @description A sweep is already running on this session, the engine has no sweep, OR no snapshot was found by the requested name. */
             409: {
                 headers: {
                     [name: string]: unknown;

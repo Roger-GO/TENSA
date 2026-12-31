@@ -9,6 +9,7 @@ from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument, GeneratorRecord
 from tensa.engines.costs import running_before
 from tensa.engines.routines import Answer
+from tensa.engines.unserved import where_and_when
 from tensa.engines.veragrid.cost_pieces import pieces_note
 from tensa.engines.veragrid.dispatch_series import (
     Series,
@@ -131,11 +132,14 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             status="no commitment meets the limits of the units at every step",
             notes=notes,
         )
-    unserved = math.fsum(mw for mw in series.unserved_mw if mw > _SLACK_MW) * step_h
+    unserved, lacks = where_and_when(
+        [(bus, step * step_h, mw) for bus, step, mw in series.unserved if series.unserved_mw[step] > _SLACK_MW],
+        step_h,
+    )
     if unserved:
         price = max(float(load.Cost) for load in keys.loads.values())
         notes.append(
-            f"{unserved:.4g} MWh of load are not served, at {price:g} $/MWh: to serve them is "
+            f"{unserved:.4g} MWh of load are not served{lacks}, at {price:g} $/MWh: to serve them is "
             "impossible or dearer. The cost does not have them in it."
         )
     worst = max(series.overload_mw, default=0.0)

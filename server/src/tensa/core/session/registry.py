@@ -14,7 +14,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from tensa.core.errors import EngineUnavailableError, SessionBusyError, WorkerDiedError
+from tensa.core.errors import SessionBusyError, WorkerDiedError
 from tensa.core.jobs import JobRecord, JobStatus
 from tensa.core.messages import MessageLog
 from tensa.core.session.base import _Session
@@ -29,7 +29,6 @@ from tensa.core.worker_spawn import (
     attach_kill_on_close_job,
     worker_spawn_env,
 )
-from tensa.engines import DEFAULT_ENGINE, engine_unavailable_reason, is_engine
 from tensa.engines.ops import READS
 
 log = logging.getLogger("tensa.session")
@@ -44,14 +43,18 @@ IDLE_REAP_TICK = 5.0
 READ_WAIT_SECONDS = 30.0
 
 
-def _take(sess: _Session) -> bool:
+def _take(sess: _Session, within_run: bool = False) -> bool:
     """Take the session, once the reads that hold it have been answered.
 
     The page reads the case in several requests of its own whenever it changes, and what
     the user or a script asks for meanwhile is not in conflict with them. False at once
-    when something else holds the session, and after ``READ_WAIT_SECONDS``.
+    when something else holds the session, and after ``READ_WAIT_SECONDS``. A run beside the
+    process of the case holds it as well (``occupied``), for all but its own requests, which come
+    ``within_run``.
     """
     asked = time.monotonic()
+    if sess.occupied is not None and not within_run:
+        return False
     while not sess.lock.acquire(timeout=0.05):
         waited = time.monotonic() - asked
         # A request that has only just taken the session has not said yet what it is; a
@@ -66,7 +69,7 @@ def _take(sess: _Session) -> bool:
 @contextlib.asynccontextmanager
 async def _held(sess: _Session) -> AsyncIterator[None]:
     """The session's lock, on the event loop, which goes on with the rest while it waits."""
-    while not sess.lock.acquire(blocking=False):
+    while sess.occupied is not None or not sess.lock.acquire(blocking=False):
         await asyncio.sleep(0.02)
     try:
         yield
@@ -128,9 +131,9 @@ class RegistryMixin(JobsMixin):
 
     if TYPE_CHECKING:
         # ``SideMixin`` has them; one definition each, so the order of the mixins settles nothing.
-        async def _close_side_sessions(self, home_id: str) -> None: ...
+        async def _close_side_sessions(self, owner_id: str) -> None: ...
 
-        def _close_side_sessions_after_death(self, home_id: str) -> None: ...
+        def _close_side_sessions_after_death(self, owner_id: str) -> None: ...
 
     async def start(self) -> None:
         """Clear abandoned scratch dirs, then start the background reaper +
@@ -234,37 +237,30 @@ class RegistryMixin(JobsMixin):
                     result,
                 )
 
-    async def create_session(self, engine: str = DEFAULT_ENGINE) -> str:
-        """Spawn a new worker subprocess for ``engine`` and register it. Returns the
-        session_id.
+    async def create_session(self) -> str:
+        """Spawn the worker that holds the case of a new session. Returns the session_id.
 
-        An unknown engine name raises ``ValueError``; an engine this build cannot
-        start raises :class:`EngineUnavailableError` before anything is spawned.
-        Raises ``RuntimeError`` if at the ``max_sessions`` cap (the API layer
+        A session has no engine: what runs on its case is said by each request
+        (:meth:`~tensa.core.session.calculate.CalculateMixin.calculate`). Raises ``RuntimeError`` if at the ``max_sessions`` cap (the API layer
         translates this to HTTP 429).
         """
         self._loop = asyncio.get_running_loop()
-        if not is_engine(engine):
-            raise ValueError(f"unknown engine: {engine!r}")
-        reason = engine_unavailable_reason(engine)
-        if reason is not None:
-            raise EngineUnavailableError(engine, reason)
         with self._registry_lock:
             home_count = sum(
-                1 for sess in self._sessions.values() if sess.home_id is None
+                1 for sess in self._sessions.values() if sess.owner_id is None
             )
             if home_count >= self._max_sessions:
                 raise RuntimeError(
                     f"max_sessions cap reached ({self._max_sessions} active)"
                 )
             session_id = uuid.uuid4().hex
-        sess = self._spawn_session(session_id, engine)
+        sess = self._spawn_session(session_id, "andes")
         with self._registry_lock:
             self._sessions[session_id] = sess
         return session_id
 
     def _spawn_session(self, session_id: str, engine: str) -> _Session:
-        """Spawn and wire one worker for either a home or a side session."""
+        """Spawn and wire one worker for a session or a side session."""
         # Allocate the IPC primitives outside the lock — Pipe creation can be
         # slow on macOS. ``duplex=True`` so each end can both read and write;
         # we still use ctrl for parent→worker commands and data for
@@ -310,11 +306,6 @@ class RegistryMixin(JobsMixin):
             engine=engine,
         )
 
-    def engine_of(self, session_id: str) -> str:
-        """The engine of a live session. Raises ``SessionExpiredError`` for an
-        unknown or closed one, as the other lookups do."""
-        return self._require_session(session_id).engine
-
     async def close_session(self, session_id: str) -> None:
         """Cleanly terminate a session. Idempotent — closing an unknown
         session is a no-op."""
@@ -327,11 +318,11 @@ class RegistryMixin(JobsMixin):
     async def _close_session(self, sess: _Session, *, reason: str) -> None:
         if sess.closed:
             return
-        # Finish the side workers before the home becomes observably closed. In
-        # particular, the reaper keeps the home registered until this returns, so
+        # Finish the side workers before the session becomes observably closed. In
+        # particular, the reaper keeps the session registered until this returns, so
         # a caller that sees it reaped can also rely on every side process having
         # ended.
-        if sess.home_id is None:
+        if sess.owner_id is None:
             await self._close_side_sessions(sess.session_id)
         sess.closed = True
         # Wake any /jobs/events subscribers parked on ``consumer.get()`` with a
@@ -424,18 +415,18 @@ class RegistryMixin(JobsMixin):
                 conn.close()
         # Clean up the session's scratch dir (mirrors _close_session).
         self._remove_scratch(sess.session_id)
-        if sess.home_id is None:
+        if sess.owner_id is None:
             self._close_side_sessions_after_death(sess.session_id)
         return err
 
     def _stamp_home_activity(self, sess: _Session) -> None:
-        """Count work in a side session as activity of its home session."""
-        if sess.home_id is None:
+        """Count work in a side session as activity of the session it is of."""
+        if sess.owner_id is None:
             return
         with self._registry_lock:
-            home = self._sessions.get(sess.home_id)
-        if home is not None and not home.closed:
-            home.last_active = time.monotonic()
+            owner = self._sessions.get(sess.owner_id)
+        if owner is not None and not owner.closed:
+            owner.last_active = time.monotonic()
 
     async def invoke(
         self,
@@ -446,6 +437,7 @@ class RegistryMixin(JobsMixin):
         timeout: float | None = None,
         bypass_sweep_gate: bool = False,
         bypass_session_gate: bool = False,
+        within_run: bool = False,
     ) -> Any:
         """Send an op to the session's worker and await the response.
 
@@ -464,7 +456,8 @@ class RegistryMixin(JobsMixin):
           maps this to 409. ``bypass_session_gate=True`` skips this fail-fast
           gate and acquires with a blocking wait instead (re-entrant on the
           same thread); it is reserved for future internal callers and is
-          unused in v3.1.
+          unused in v3.1. ``within_run`` marks a request of the run that has the
+          session occupied (``calculate``), which is not refused for that run.
         - ``WorkerError`` if the worker returned a structured error response.
         - ``asyncio.TimeoutError`` if ``timeout`` is set and exceeded.
         """
@@ -490,7 +483,7 @@ class RegistryMixin(JobsMixin):
             # bypass_session_gate (see the docstring) takes a blocking acquire.
             if bypass_session_gate:
                 sess.lock.acquire()
-            elif not _take(sess):
+            elif not _take(sess, within_run):
                 raise SessionBusyError(current_job=_current_inflight_job(sess))
             sess.requests_in_flight += 1
             sess.answering = op
@@ -656,13 +649,16 @@ class RegistryMixin(JobsMixin):
                 raise WorkerError("malformed", f"unexpected message type: {msg_type!r}")
 
     async def signal_abort(self, session_id: str) -> None:
-        """Set the worker's abort event. Cooperatively terminates an active
-        ``run_tds`` invocation. No-op if no TDS is running."""
-        with self._registry_lock:
-            sess = self._sessions.get(session_id)
-        if sess is None or sess.closed:
-            raise self._session_expired_error(session_id, sess)
+        """Set the abort event of the worker that runs something for the session, whichever
+        engine it is of. Cooperatively terminates an active ``run_tds`` invocation. No-op if no
+        TDS is running."""
+        owner = self._require_session(session_id)
+        sess = self._running_worker(owner)
         self._stamp_home_activity(sess)
+        if owner.occupied is not None and owner.running_beside is None:
+            # Its engine is being given the case, and takes the stop when it begins.
+            owner.stop_asked = True
+            return
         loop = asyncio.get_running_loop()
         await loop.run_in_executor(None, sess.abort_event.set)
 
@@ -674,12 +670,12 @@ class RegistryMixin(JobsMixin):
         return self._require_session(session_id).messages
 
     def list_sessions(self) -> list[str]:
-        """Return the active home session IDs, leaving side sessions out."""
+        """Return the active session IDs, leaving side sessions out."""
         with self._registry_lock:
             return [
                 session_id
                 for session_id, sess in self._sessions.items()
-                if sess.home_id is None and not sess.closed
+                if sess.owner_id is None and not sess.closed
             ]
 
     def is_alive(self, session_id: str) -> bool:
@@ -718,22 +714,22 @@ class RegistryMixin(JobsMixin):
                 for sid, sess in list(self._sessions.items()):
                     if sess.closed:
                         del self._sessions[sid]
-                # A side session whose home has gone is closed at once. One with
-                # a live home is never idle-reaped on its own.
+                # A side session whose session has gone is closed at once. One with
+                # a live session is never idle-reaped on its own.
                 for sid, sess in list(self._sessions.items()):
-                    if sess.home_id is None:
+                    if sess.owner_id is None:
                         continue
-                    home = self._sessions.get(sess.home_id)
-                    if home is None or home.closed:
+                    owner = self._sessions.get(sess.owner_id)
+                    if owner is None or owner.closed:
                         del self._sessions[sid]
                         stale.append(sess)
                 for sid, sess in list(self._sessions.items()):
-                    if sess.home_id is not None:
+                    if sess.owner_id is not None:
                         continue
                     sides = [
                         side
                         for side in self._sessions.values()
-                        if side.home_id == sid and not side.closed
+                        if side.owner_id == sid and not side.closed
                     ]
                     # A request waiting for either worker is not idleness.
                     if sess.requests_in_flight > 0 or any(
@@ -744,7 +740,7 @@ class RegistryMixin(JobsMixin):
                         [sess.last_active, *(side.last_active for side in sides)]
                     )
                     if now - last_active > self._idle_timeout:
-                        # Keep a home visible as live while its side workers close.
+                        # Keep a session visible as live while its side workers close.
                         # ``_close_session`` marks it closed only after they end.
                         stale.append(sess)
             for sess in stale:

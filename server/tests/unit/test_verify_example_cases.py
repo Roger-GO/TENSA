@@ -1012,7 +1012,7 @@ def test_a_check_with_power_flow_settings_reads_a_run_made_with_them(
     result, measured = harness.verify_case(fake, _static_example(), reference, replace_file=True)
     failed = [(c.name, c.result) for c in result.checks if not c.passed]
     assert result.passed, failed
-    assert fake.pflow_bodies == [{}, {"enforce_q_limits": True}]
+    assert fake.pflow_bodies == [{"engine": "andes"}, {"engine": "andes", "enforce_q_limits": True}]
     # Two checks name the same settings and ask for one run, in a session that is not the first.
     assert fake.log.count("POST /sessions/s2/pflow") == 1 and "DELETE /sessions/s2" in fake.log
     assert len(measured.pf_runs) == 1
@@ -1055,7 +1055,7 @@ def test_no_power_flow_is_run_again_for_a_reference_that_gives_no_settings(
 ) -> None:
     result, measured = _run(harness, fake)
     assert result.passed and measured.pf_runs == {}
-    assert all(body in ({}, None) for body in fake.pflow_bodies)
+    assert all(body == {"engine": "andes"} for body in fake.pflow_bodies)
 
 
 def test_the_settings_of_a_power_flow_are_a_key_and_words(harness: ModuleType) -> None:
@@ -1339,7 +1339,7 @@ def test_sienna_unavailable_adds_a_note_and_no_check(harness: ModuleType, fake: 
     # No cross-engine check was added, and the ANDES checks alone decide the outcome.
     assert not [c for c in result.checks if c.kind == "cross-engine"]
     assert result.passed, [(c.name, c.result) for c in result.checks if not c.passed]
-    # No Sienna session was opened: the fake answers every session as ANDES, and only s1 ran.
+    # Nothing was run in Sienna: one session was opened, and every run named ANDES.
     assert fake.log.count("POST /sessions") == 1
 
 
@@ -1347,7 +1347,7 @@ def test_a_sienna_refusal_is_checked_against_the_plan(harness: ModuleType, fake:
     original = fake.call
 
     def refuse_sienna(method: str, path: str, body: Any = None, **query: Any) -> Any:
-        if method == "POST" and path == "/sessions" and (body or {}).get("engine") == "sienna":
+        if method == "POST" and path.endswith("/pflow") and body["engine"] == "sienna":
             fake.log.append(f"{method} {path}")
             raise harness.ApiError(method, path, 409, "engine_unavailable: no Julia here")
         return original(method, path, body, **query)

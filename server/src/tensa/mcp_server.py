@@ -191,10 +191,11 @@ _INSTRUCTIONS = (
     "and compares their answers; it leaves the open case alone, so editing goes on after "
     "it. A run that takes long answers with its result_id while it goes on: "
     "wait_for_analysis waits for it and stop_analysis ends it. An answer too long to read "
-    "at once comes shortened: its 'cut' names what was left out and read_result reads it. A session is opened with ANDES or Sienna, which hold the case; the other engines "
-    "get it translated when they run an analysis. The tools run_pflow, run_tds, run_eig "
-    "and run_dispatch act on the session's own engine instead. The case can be changed before a run "
-    "and after one, and the next run is of the case as it then stands. Elements are named by keys (get_keys) in analyses, and by model "
+    "at once comes shortened: its 'cut' names what was left out and read_result reads it. A session belongs to no engine: it "
+    "holds the case, its edits and its disturbances in TENSA's own form, and an engine gets "
+    "them when it runs something. The tools run_pflow, run_tds, run_eig and run_dispatch take "
+    "the engine as an argument, and their answer names the one that ran. The case can be changed "
+    "before a run and after one, and the next run is of the case as it then stands. Elements are named by keys (get_keys) in analyses, and by model "
     "and idx (get_topology) in the tools that edit. list_api and call_api reach the rest of TENSA's HTTP API."
 )
 
@@ -474,18 +475,14 @@ def add_example(example_id: str, overwrite: bool = False) -> Any:
 
 @mcp.tool()
 @_sized
-def create_session(engine: str | None = None) -> Any:
-    """Create a simulation session (an isolated engine worker). Returns session_id.
+def create_session() -> Any:
+    """Create a session, which holds one case with its edits and disturbances. Returns session_id.
 
-    engine is 'andes' (what a session gets when it is left out) or 'sienna', the engines
-    that hold and edit a case; list_engines says whether each is available on this
-    server. A session stays open while you think, for up to an hour without a call; close it
-    with close_session when you are done. A session keeps its engine for its whole life, and run_analysis runs the
-    others on its case. An op the
-    session's engine lacks is refused with 409, and the message names the
-    engines that have it. Engines: andes, sienna.
+    A session has no engine: every engine list_engines gives as available can run on its
+    case, each when it is asked to. A session stays open while you think, for up to an hour
+    without a call; close it with close_session when you are done.
     """
-    created = _api("POST", "/sessions", {"engine": engine} if engine is not None else None)
+    created = _api("POST", "/sessions")
     _KEPT_OPEN.add(created.get("session_id"))
     return created
 
@@ -493,7 +490,7 @@ def create_session(engine: str | None = None) -> Any:
 @mcp.tool()
 @_sized
 def close_session(session_id: str) -> Any:
-    """Close a session and free its worker process. Engines: andes, sienna."""
+    """Close a session and free the processes its engines run in."""
     _KEPT_OPEN.drop(session_id)
     return _api("DELETE", f"/sessions/{session_id}")
 
@@ -504,22 +501,17 @@ def load_case(
     session_id: str,
     primary_path: str,
     addfiles: list[str] | None = None,
-    on_unsupported: str | None = None,
 ) -> Any:
     """Load a case file (path relative to the server workspace; e.g. 'ieee14_full.xlsx').
 
     Optional addfiles attach dynamic data (e.g. a .dyr next to a .raw).
     Returns the topology summary (buses, lines, generators, ...).
-    A Sienna session reads .raw (+ one .dyr) and .m; a .dyr with records
-    PowerSystems does not support is refused 422 unless on_unsupported is
-    'drop', which loads without them (an ANDES session ignores it).
-    Engines: andes, sienna.
+    Opening a case needs no engine, so a case that no engine can run opens too, and can be
+    edited and saved. list_analyses says what can be calculated from it, and on which engine.
     """
     body: dict[str, Any] = {"primary_path": primary_path}
     if addfiles:
         body["addfiles"] = addfiles
-    if on_unsupported is not None:
-        body["on_unsupported"] = on_unsupported
     return _api("POST", f"/sessions/{session_id}/case", body)
 
 
@@ -537,8 +529,7 @@ def start_blank_system(
     Add the buses first, then what stands on them: a Slack (the reference), PV generators,
     PQ loads, Line for lines and transformers, Shunt, and for a time-domain run the
     machines (GENROU or GENCLS, with gen naming their generator) and their controllers.
-    describe_element gives the parameters of each. export_case writes the case to a file
-    any engine reads. Engines: andes.
+    describe_element gives the parameters of each. export_case writes the case to a file.
     """
     return _api(
         "POST",
@@ -552,10 +543,8 @@ def start_blank_system(
 def reload_case(session_id: str, keep_edits: bool = False) -> Any:
     """Go back to the case as its file has it, dropping the edits and the disturbances of the session.
 
-    keep_edits=true keeps the edits and drops only the disturbances and the
-    state the last run left. Nothing needs a reload before a change or another
-    run; a new run_tds without one carries on from where the last run stopped.
-    Engines: andes, sienna.
+    keep_edits=true keeps the edits and drops only the disturbances. Nothing needs a
+    reload before a change or another run: every run starts from the case at 0 s.
     """
     query = "?keep_edits=true" if keep_edits else ""
     return _api("POST", f"/sessions/{session_id}/reload{query}", {})
@@ -564,7 +553,7 @@ def reload_case(session_id: str, keep_edits: bool = False) -> Any:
 @mcp.tool()
 @_sized
 def get_topology(session_id: str) -> Any:
-    """Get the current system topology: buses, lines, transformers, generators, loads, shunts, controllers. Engines: andes, sienna."""
+    """Get the current system topology: buses, lines, transformers, generators, loads, shunts, controllers."""
     return _api("GET", f"/sessions/{session_id}/topology")
 
 
@@ -575,8 +564,8 @@ def add_fault(
 ) -> Any:
     """Register a three-phase bus fault applied from t=tf to t=tc seconds.
 
-    xf/rf are the fault reactance/resistance in pu.
-    Under Sienna a Fault on a bus and a Toggle on a Line or a generator; anything else is 422. Engines: andes, sienna.
+    xf/rf are the fault reactance/resistance in pu. It belongs to the case, so a run_tds in
+    any engine applies it.
     """
     spec = {"kind": "fault", "bus_idx": bus_idx, "tf": tf, "tc": tc, "xf": xf, "rf": rf}
     return _api("POST", f"/sessions/{session_id}/disturbances", {"disturbances": [spec]})
@@ -587,7 +576,8 @@ def add_fault(
 def add_toggle(session_id: str, model: str, dev_idx: str, t: float) -> Any:
     """Register a connect/disconnect event for a device (e.g. model='Line', dev_idx='Line_6') at time t.
 
-    Under Sienna a Fault on a bus and a Toggle on a Line or a generator; anything else is 422. Engines: andes, sienna.
+    It belongs to the case, so a run_tds in any engine applies it. An engine that cannot
+    switch that kind of device refuses the run and says so.
     """
     spec = {"kind": "toggle", "model": model, "dev_idx": dev_idx, "t": t}
     return _api("POST", f"/sessions/{session_id}/disturbances", {"disturbances": [spec]})
@@ -602,7 +592,9 @@ def add_alter(
 
     method is one of '+', '-', '*', '/', '=' (e.g. model='PQ', dev_idx='PQ_1',
     src='p0', method='*', amount=1.2 raises that load 20% at t). Use
-    get_alterable_params to discover valid src names for a model. Engines: andes.
+    get_alterable_params to discover valid src names for a model. It belongs to the case, so
+    a run_tds in any engine applies it; an engine that has no such change refuses the run and
+    says so.
     """
     spec = {
         "kind": "alter", "model": model, "dev_idx": dev_idx,
@@ -614,7 +606,7 @@ def add_alter(
 @mcp.tool()
 @_sized
 def get_alterable_params(session_id: str, model: str) -> Any:
-    """List parameter names ANDES accepts for Alter disturbances on a model (e.g. 'PQ'). Engines: andes."""
+    """List the parameter names add_alter takes for a model (e.g. 'PQ')."""
     return _api("GET", f"/sessions/{session_id}/topology/models/{model}/alterable_params")
 
 
@@ -627,8 +619,11 @@ def run_pflow(
     flat_start: bool | None = None,
     enforce_q_limits: bool | None = None,
     method: str | None = None,
+    engine: str | None = None,
 ) -> Any:
     """Solve the power flow. Returns convergence flag and solution summary.
+
+    engine is the one to solve it with (list_engines); left out, the first that is available.
 
     Every setting is optional and applies to this run only. tolerance is the
     mismatch in pu below which the solver stops (1e-12 to 1e-2, default 1e-6);
@@ -638,13 +633,13 @@ def run_pflow(
     does not converge, retry with a higher max_iterations, flat_start, or a
     looser tolerance. A converged result has a summary of generation, load,
     losses and slack output.
-    method is the solver: an ANDES session takes NR (the default), dishonest
-    or NK; a Sienna session takes ac or newton (the default), trust_region,
+    method is the solver: ANDES takes NR (the default), dishonest
+    or NK; Sienna takes ac or newton (the default), trust_region,
     levenberg_marquardt, robust_homotopy, gradient_descent (slow, give it many
     iterations), or dc and ptdf-dc for a DC power flow, whose reactive power
-    fields are null. Under Sienna the AC power flow takes tolerance,
-    max_iterations and enforce_q_limits, and a DC one none of them; the others
-    are refused 422. Engines: andes, sienna.
+    fields are null. In Sienna the AC power flow takes tolerance,
+    max_iterations and enforce_q_limits, and a DC one none of them. A setting the engine
+    does not have is refused with 422. Engines: andes, sienna, pandapower, veragrid.
     """
     body = {
         key: value
@@ -654,6 +649,7 @@ def run_pflow(
             ("flat_start", flat_start),
             ("enforce_q_limits", enforce_q_limits),
             ("method", method),
+            ("engine", engine),
         )
         if value is not None
     }
@@ -668,8 +664,15 @@ def run_tds(
     dae_vars: list[str] | None = None,
     controllers: list[dict[str, Any]] | None = None,
     load_model: str | None = None,
+    engine: str | None = None,
+    leave_out_unsupported: bool = False,
+    pflow: dict[str, Any] | None = None,
 ) -> Any:
     """Run a time-domain simulation from t=0 to t=tf seconds (batch; registered disturbances apply).
+
+    engine is the one to run it in (list_engines); left out, the first that is available.
+    A case with dynamic models the engine does not have is refused with 422 and the list of
+    them; leave_out_unsupported=true runs without those.
 
     Synchronous — returns when the simulation finishes (server caps wall time at 300 s).
     dae_vars names ANDES variables to record, as list_dae_variables gives them
@@ -681,15 +684,15 @@ def run_tds(
     "trigger_deviation": Hz, "trigger_rocof": Hz/s, "hold": s}, both with optional
     "frequency" ("coi" or "bus"), "period" (s between samples, 0.1 by default),
     "t_start" (s) and "ramp" (MW/s). What each did, with its samples (t,
-    frequency, command, output, soc), comes back under "controllers". A later
-    run with the same controllers and a larger tf keeps their state (an ffr
-    that has fired does not fire again); after a reload or a restored snapshot
-    they start afresh.
+    frequency, command, output, soc), comes back under "controllers". They start
+    afresh in every run.
+    pflow has the settings of the power flow the run starts from, by the names run_pflow
+    has for them ({"enforce_q_limits": true}); an earlier run_pflow has no part in it.
     load_model ('impedance' or 'power') makes that of every load in the run.
     Left out, or 'as-case', a load follows the shares of constant impedance,
     current and power the case gives it, and one with none is a constant
-    impedance. Under Sienna dae_vars and controllers are
-    422, and traces are named quantity|key. Engines: andes, sienna.
+    impedance. dae_vars and controllers are of ANDES; the traces of the other
+    engines are named quantity|key. Engines: andes, sienna, veragrid.
     """
     body: dict[str, Any] = {"tf": tf}
     if dae_vars:
@@ -698,6 +701,12 @@ def run_tds(
         body["controllers"] = controllers
     if load_model is not None:
         body["load_model"] = load_model
+    if engine is not None:
+        body["engine"] = engine
+    if leave_out_unsupported:
+        body["leave_out_unsupported"] = True
+    if pflow:
+        body["pflow"] = pflow
     return _api("POST", f"/sessions/{session_id}/tds", body)
 
 
@@ -711,7 +720,7 @@ def list_tds_controllers(session_id: str) -> Any:
     limit in MW ("p_limit") and the ANDES variables that show a controller at work
     on it ("variables": pass them as dae_vars). "coi_available" says whether the
     case has the synchronous machines the default frequency reading needs.
-    Needs no run, and does not close the case to disturbances. Engines: andes.
+    Needs no run. Engines: andes.
     """
     return _api("GET", f"/sessions/{session_id}/tds/controllers")
 
@@ -730,8 +739,7 @@ def list_dae_variables(
     Names read '<variable> <Model> <idx>' ('omega GENROU 1', 'vf GENROU 2'); pass
     them as dae_vars. q is words that must all appear in the name, whatever
     their case; kind is 'x' (state) or 'y' (algebraic); model narrows to one
-    ANDES model ('GENROU'). Needs no run, and does not close the case to
-    disturbances. Engines: andes.
+    ANDES model ('GENROU'). Needs no run. Engines: andes.
     """
     params = {
         key: value
@@ -779,7 +787,11 @@ def get_response_metrics(
             f"dae_vars names {named} variables; the metrics describe at most "
             f"{MAX_METRIC_SERIES} in one call."
         )
-    run = _api("POST", f"/sessions/{session_id}/tds", {"tf": tf, "dae_vars": dae_vars})
+    run = _api(
+        "POST",
+        f"/sessions/{session_id}/tds",
+        {"tf": tf, "dae_vars": dae_vars, "engine": "andes"},
+    )
     traces = run.get("traces")
     if not traces or not traces.get("variables"):
         return {
@@ -827,28 +839,31 @@ def _thinned(samples: int, every: int) -> range | list[int]:
 
 @mcp.tool()
 @_sized
-def get_operating_point(session_id: str) -> Any:
-    """Read the current operating point: bus voltages/angles, line flows, generator outputs, load consumption.
+def get_operating_point(session_id: str, engine: str | None = None) -> Any:
+    """Read the operating point a run left: bus voltages/angles, line flows, generator outputs, load consumption.
 
-    After a TDS this reflects the final simulated state. Engines: andes, sienna.
+    engine is the one whose run is read; left out, the one that ran last. After a TDS in
+    ANDES this is the final simulated state. After an edit it is refused, since what
+    the run found is of another system. Engines: andes, sienna, pandapower, veragrid.
     """
-    return _api("GET", f"/sessions/{session_id}/operating-point")
+    query = f"?{urllib.parse.urlencode({'engine': engine})}" if engine is not None else ""
+    return _api("GET", f"/sessions/{session_id}/operating-point{query}")
 
 
 @mcp.tool()
 @_sized
 def get_messages(session_id: str, level: str = "warning", after: int = 0) -> Any:
-    """Read what ANDES said while this session's commands ran.
+    """Read what the engines said while this session's commands ran.
 
     A run that converged can still carry a warning (a device whose
     initialisation failed, a limit that was not adjusted), and a run that did
     not converge says why. level is the lowest to return: 'warning' (the default)
     gives warnings and errors, 'info' adds how each run went, 'error' only
     errors. Each message has its level, the command that was running (source),
-    the ANDES logger and the text. A message ANDES repeated is listed once, with
+    the logger and the text. A message that was repeated is listed once, with
     its repeat count; if the count grew after you read it, it comes back under a
     new number with the larger count. Pass next_after back as after to read only
-    what came since. Needs no run and does not wait for one in progress. Engines: andes, sienna.
+    what came since. Needs no run and does not wait for one in progress.
     """
     query = urllib.parse.urlencode({"level": level, "after": after})
     return _api("GET", f"/sessions/{session_id}/messages?{query}")
@@ -856,20 +871,39 @@ def get_messages(session_id: str, level: str = "warning", after: int = 0) -> Any
 
 @mcp.tool()
 @_sized
-def run_eig(session_id: str) -> Any:
-    """Run small-signal eigenvalue analysis. ANDES solves the power flow first
-    where the case has changed since the last one. Engines: andes, sienna."""
-    return _api("POST", f"/sessions/{session_id}/eig", {})
+def run_eig(
+    session_id: str,
+    engine: str | None = None,
+    leave_out_unsupported: bool = False,
+    pflow: dict[str, Any] | None = None,
+) -> Any:
+    """Run small-signal eigenvalue analysis; the power flow it stands on is solved first.
+
+    pflow has the settings of that power flow, by the names run_pflow has for them
+    ({"enforce_q_limits": true}); an earlier run_pflow has no part in it.
+
+    engine is the one to run it in (list_engines); left out, the first that is available.
+    A case with dynamic models the engine does not have is refused with 422 and the list of
+    them; leave_out_unsupported=true runs without those. Engines: andes, sienna, veragrid.
+    """
+    body: dict[str, Any] = {}
+    if engine is not None:
+        body["engine"] = engine
+    if leave_out_unsupported:
+        body["leave_out_unsupported"] = True
+    if pflow:
+        body["pflow"] = pflow
+    return _api("POST", f"/sessions/{session_id}/eig", body)
 
 
 @mcp.tool()
 @_sized
 def list_engines() -> Any:
-    """List the engines this server can start a session for, with what each can do.
+    """List the engines, with what each can do.
 
     Each entry has name, available (with unavailable_reason when false),
-    versions, the formats it reads and writes, its routines with their
-    options, its ops, and whether it edits. Needs no session.
+    versions, the formats it writes, its routines with their options, and the
+    operations it has. Needs no session.
     """
     return _api("GET", "/engines")
 
@@ -882,24 +916,25 @@ def get_keys(session_id: str) -> Any:
     A key names an element the same way in every engine (bus:7,
     branch:7-8-1, gen:1-1, gen:1-1/exciter); use it to match elements
     across engines and to read neutral results. Empty lists when no case
-    is loaded. Engines: andes, sienna.
+    is loaded.
     """
     return _api("GET", f"/sessions/{session_id}/keys")
 
 
 @mcp.tool()
 @_sized
-def network_matrix(session_id: str, kind: str = "ptdf") -> Any:
-    """Read a network matrix PowerNetworkMatrices builds from the loaded case (Sienna only).
+def network_matrix(session_id: str, kind: str = "ptdf", engine: str | None = None) -> Any:
+    """Read a network matrix of the open case.
 
-    kind is ptdf (the default), lodf, ybus or incidence. The answer is per
-    unit on the case's base_mva: rows and cols name each axis (an arc
-    {from, to, keys} or a bus {bus, key}), values holds a dense matrix row
-    by row, entries the nonzeros of a ybus. An ANDES session has no such
-    route; its ybus is part of get_topology's sibling routes and this tool
-    answers 409 naming sienna. Engines: sienna.
+    kind is ptdf (the default), lodf, ybus or incidence; an engine that does not make the one
+    asked for refuses it. The answer is per unit on the case's base_mva: rows and cols name
+    each axis (an arc {from, to, keys} or a bus {bus, key}), values holds a dense matrix row
+    by row, entries the nonzeros of a ybus. GET /sessions/<id>/ybus (call_api) has the
+    admittance matrix ANDES builds. engine left out is the first that is available. Engines:
+    sienna, pandapower, veragrid.
     """
-    query = urllib.parse.urlencode({"kind": kind})
+    asked = {"kind": kind} | ({"engine": engine} if engine is not None else {})
+    query = urllib.parse.urlencode(asked)
     return _api("GET", f"/sessions/{session_id}/network-matrix?{query}")
 
 
@@ -912,7 +947,7 @@ def run_dispatch(
     v_min_pu: float | None = None,
     v_max_pu: float | None = None,
 ) -> Any:
-    """Run the one-period economic dispatch of the loaded case (Sienna only).
+    """Run the one-period economic dispatch of the open case.
 
     network_model is copper_plate (the default), dc, ptdf or ac (the full
     AC equations, solved with Ipopt). With ac every bus is held to the case's
@@ -1006,14 +1041,22 @@ def compare_results(
 def add_element(session_id: str, model: str, params: dict[str, Any]) -> Any:
     """Add an element to the loaded case.
 
-    model is a TENSA kind (Bus, Line, PQ, PV, Slack, Shunt, GENROU, ...): any model
-    of ANDES, which describe_element lists by group. params are its parameters, which
-    describe_element lists too (a reference to another device, "bus", "gen",
-    "syn", may be sent as "5" or 5). The r, x and b of a Line are per unit of its Sn and
-    Vn1; left out, those are the system base and the voltage of bus1. Under Sienna the subset is: a PQ or a
-    Shunt on a bus. The answer names the element created (model and idx)
-    and the job that added it; read the topology for the case after it. Engines:
-    andes, sienna.
+    The network is given in the fields of the case, in MW, MVAr, kV and per unit:
+    {"model": "Bus", "params": {"idx": "1", "name": "North", "vn_kv": 12.47}}
+    {"model": "Grid", "params": {"bus": 1, "v_set_pu": 1.0}} (the reference generator)
+    {"model": "Generator", "params": {"bus": 2, "p_mw": 3, "v_set_pu": 1.0}}
+    {"model": "Load", "params": {"bus": 3, "p_mw": 2.4, "q_mvar": 0.8}}
+    {"model": "Line", "params": {"from_bus": 1, "to_bus": 2, "length_km": 3.2,
+    "r_ohm_per_km": 0.2, "x_ohm_per_km": 0.35, "c_uf_per_km": 0.01}}, or r_ohm and x_ohm for
+    the whole line, or r_pu, x_pu and b_pu.
+    {"model": "Transformer", "params": {"from_bus": 3, "to_bus": 4, "rate_mva": 5,
+    "vk_percent": 6, "pk_kw": 40}}, or r_pu and x_pu of its rating.
+    model can also be any model describe_element lists by group (GENROU, IEEET1, ...), with
+    its parameters, and the names of a model of the network work too (PQ with p0, per unit of
+    the system). A reference to another device ("bus", "gen", "syn") may be sent as "5" or 5.
+    The answer names the element created (model and idx) and the job that added it; read the
+    topology for the case after it. An element is added to the case and needs no engine;
+    list_analyses says where an engine has no model for it.
     """
     return _api("POST", f"/sessions/{session_id}/elements", {"model": model, "params": params})
 
@@ -1023,17 +1066,20 @@ def add_element(session_id: str, model: str, params: dict[str, Any]) -> Any:
 def describe_element(model: str | None = None) -> Any:
     """The models add_element takes, and the parameters of one.
 
-    Without model: every ANDES model by group (Exciter, TurbineGov, Motor, DCLink, ...),
+    Without model: every model by group (Exciter, TurbineGov, Motor, DCLink, ...),
     each with a line on what it is. With the name of a group: the models of that group.
-    With the name of a model (Bus, Line, PQ, GENROU, IEEET1, ...): its parameters,
-    the ones add_element cannot do without with "required" true. Each has what it is for
+    With the name of a model (GENROU, IEEET1, ...): its parameters,
+    the ones add_element cannot do without with "required" true. For the network (Bus, Line,
+    Transformer, Load, Generator, Grid, Shunt) also "fields": the same element in the case's
+    words and units, which add_element and edit_element take, with "given_as" the ways of
+    giving the impedance of a branch. Each has what it is for
     ("info"), its unit, the value it takes when it is left out ("default"), and for a
     reference the group or model it names ("refers_to"): send the idx of a device of it.
-    GET /sessions/<id>/models/<model>/doc (call_api) has the equations. Needs no session.
-    Engines: andes; under Sienna the subset add_element names.
+    GET /sessions/<id>/models/<model>/doc (call_api) has the equations ANDES gives it.
+    Needs no session.
     """
     schema = _api("GET", "/topology/schema")
-    models, kinds = schema["models"], schema["kinds"]
+    models, kinds, network = schema["models"], schema["kinds"], schema["fields"]
     groups: dict[str, dict[str, str]] = {}
     for name, kind in kinds.items():
         groups.setdefault(kind["group"], {})[name] = kind["info"] or ""
@@ -1041,7 +1087,10 @@ def describe_element(model: str | None = None) -> Any:
         return {"groups": groups}
     if model in groups and model not in models:
         return {"group": model, "models": groups[model]}
-    if model not in models:
+    called = schema["called"].get(model.strip().lower())
+    if model not in models and called is not None:
+        model = called
+    if model not in models and model not in network:
         raise _ToolError(
             f"no model {model!r} to add. The groups are: {', '.join(groups)}. "
             f"The models are: {', '.join(sorted(models))}"
@@ -1052,14 +1101,24 @@ def describe_element(model: str | None = None) -> Any:
         return {
             name: value
             for name, value in meta.items()
-            if name != "more" and value is not None
+            if name != "more" and value is not None and value != []
         }
 
+    in_its_words = {
+        name: value
+        for name, value in (
+            ("fields", [told(meta) for meta in network.get(model, [])]),
+            ("given_as", schema["given_as"].get(model)),
+        )
+        if value
+    }
+    of = model if model in kinds else "Line"
     return {
         "model": model,
-        "group": kinds[model]["group"],
-        "info": kinds[model]["info"],
-        "params": [told(meta) for meta in models[model]],
+        "group": kinds[of]["group"],
+        "info": kinds[of]["info"],
+        **in_its_words,
+        "params": [told(meta) for meta in models[of]],
     }
 
 
@@ -1068,9 +1127,11 @@ def describe_element(model: str | None = None) -> Any:
 def edit_element(session_id: str, model: str, idx: str, params: dict[str, Any]) -> Any:
     """Edit parameters of one element: params maps each name to its new value.
 
-    Under Sienna the editable set is: a load (PQ: p0, q0, u), a generator
-    (PV or Slack: p0, v0, u), a line or transformer (Line: u) and a shunt
-    (Shunt: g, b, u), one param per edit. Engines: andes, sienna.
+    An element of the network takes the fields of the case ({"p_mw": 2.4}, {"vk_percent": 6})
+    as add_element does, and the names of its model. model is the one the topology lists it
+    under (PQ for a load), or the word add_element takes.
+    The case can be edited before a run and after one; every engine's next run is of the case
+    as it then stands.
     """
     quoted_model = urllib.parse.quote(model, safe="")
     quoted_idx = urllib.parse.quote(idx, safe="")
@@ -1088,9 +1149,8 @@ def delete_element(session_id: str, model: str, idx: str, cascade: bool = False)
 
     422 with "dependents" and "disturbances" when other elements name it
     or disturbances act on it: delete those first, or send cascade=true to
-    delete them with it. Under Sienna only a load or a shunt can be
-    deleted and cascade is refused. The answer is the topology plus
-    "deleted" and "disturbances", what went. Engines: andes, sienna.
+    delete them with it. The answer is the topology plus "deleted" and
+    "disturbances", what went.
     """
     quoted_model = urllib.parse.quote(model, safe="")
     quoted_idx = urllib.parse.quote(idx, safe="")
@@ -1101,14 +1161,14 @@ def delete_element(session_id: str, model: str, idx: str, cascade: bool = False)
 @mcp.tool()
 @_sized
 def undo_last_edit(session_id: str) -> Any:
-    """Take back the last add, edit or delete. The topology's "undo" names the edit it acts on, null when there is none. Engines: andes, sienna."""
+    """Take back the last add, edit or delete. The topology's "undo" names the edit it acts on, null when there is none."""
     return _api("POST", f"/sessions/{session_id}/undo-last-edit", {})
 
 
 @mcp.tool()
 @_sized
 def redo_edit(session_id: str) -> Any:
-    """Put back the edit undo_last_edit took back. A delete put back is refused with 422 and the list if anything else has come to depend on the element. Engines: andes, sienna."""
+    """Put back the edit undo_last_edit took back. A delete put back is refused with 422 and the list if anything else has come to depend on the element."""
     return _api("POST", f"/sessions/{session_id}/redo-edit", {})
 
 
@@ -1317,22 +1377,18 @@ def analysis_needs(session_id: str, routine: str) -> Any:
     value of a place that is no number. A suggestion is a
     typical value or one read off another element: tell the user which you take and from
     where, or ask for the real ones. fill says whether one element is enough. Put the values
-    in with fill_values; can_fill says whether this session takes them.
+    in with fill_values.
     """
     listing = _api("GET", f"/sessions/{session_id}/analyses?{urllib.parse.urlencode({'routine': routine})}")
     (entry,) = listing["analyses"]
-    answer = {
+    return {
         "routine": entry["routine"],
         "label": entry["label"],
         "ready": entry["ready"],
         "missing": [_need_told(item) for item in entry["missing"]],
         "some_wait": [_need_told(item) for item in entry["conditional"]],
         "assumed": [_need_told(item) for item in entry["assumed"]],
-        "can_fill": listing["can_fill"],
     }
-    if listing["can_fill_reason"] is not None:
-        answer["can_fill_reason"] = listing["can_fill_reason"]
-    return answer
 
 
 @mcp.tool()
@@ -1347,8 +1403,7 @@ def fill_values(
     none; a refusal lists every value that will not do and why. One undo_last_edit takes them
     back. It works after a run too: reset true says that results found before are of the case
     as it was, so run them again. With routine, says whether that analysis is ready now and
-    what it still waits for. Every engine reads the new values. Engines: ANDES (the session
-    that holds the case; a Sienna session does not take them).
+    what it still waits for. Every engine reads the new values.
     """
     body: dict[str, Any] = {"values": values}
     if routine is not None:
@@ -1407,7 +1462,9 @@ def run_analysis(
     lists them. The case is taken as it stands, edits included, and the session is not
     changed. One engine's failure hides no other's answer: each outcome says whether it
     ran, with its results document or its problem, and notes that say what the engine
-    could not represent. comparisons hold every further engine against the first that ran.
+    could not represent. out_of_step of a 'tds' outcome says when and which machines lost
+    step, null where they kept it. unsolved names the engines that ran and found no solution, with the
+    reason; comparisons hold every other engine against the first that has a solution.
 
     For 'tds', disturbances replaces what acts in the open case; left out, the case's own
     events and the session's disturbances act, and [] is a run with nothing acting. Each

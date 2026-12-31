@@ -365,6 +365,27 @@ describe('CompareView', () => {
     ).toBe('—');
   });
 
+  it('says first up to when the series were compared, when one of the two ended early', () => {
+    mockMutation(
+      emptyResponse({
+        covered: {
+          unit: 's',
+          until: 3.2,
+          asked: 10,
+          reference_until: 10,
+          comparison_until: 3.2,
+          steps: null,
+          of_steps: null,
+        },
+      }),
+    );
+    render(<CompareView />);
+    expect(screen.getByTestId('compare-view-covered')).toHaveTextContent(
+      'Up to 3.2 s of the 10 s asked for, where B stopped: every figure below is of that part of the run.',
+    );
+    expect(screen.getByRole('heading', { name: 'Series, up to 3.2 s' })).toBeInTheDocument();
+  });
+
   it('lists unmatched keys, never ignores them', () => {
     mockMutation(emptyResponse({ unmatched_series_reference: ['Bus_9_v'] }));
     render(<CompareView />);

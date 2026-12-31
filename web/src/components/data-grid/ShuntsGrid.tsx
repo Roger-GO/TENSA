@@ -16,19 +16,20 @@
  */
 import { useMemo } from 'react';
 import { DataGrid, type ColumnConfig } from './DataGrid';
-import { formatParamValue } from './gridCells';
 import { useGridEditing, type GridEditTarget } from './useGridEditing';
-import { useCurrentTopology, useNotGiven } from '@/api/queries';
+import { useCurrentTopology } from '@/api/queries';
 import { useSldStore } from '@/store/sld';
 import { useCaseStore } from '@/store/case';
 import type { TopologyEntry } from '@/api/types';
 import { paramString } from './entryParams';
-import { isFiniteNumber } from '@/lib/finite';
+import { fieldNumber, lacksField, useFieldColumns, type FieldColumn } from './fieldColumns';
+import { finiteOrNull } from '@/lib/finite';
 
 interface ShuntRow {
   rowId: string;
   entry: TopologyEntry;
   idx: string;
+  name: string;
   /** The ANDES model (`Shunt`, `ShuntTD`, `ShuntSw`). */
   kind: string;
   bus: string | null;
@@ -36,38 +37,24 @@ interface ShuntRow {
   g: number | null;
 }
 
-/** A shunt's `b` or `g`, which unlike the other tables' numbers may come as text. */
-function numberOrNumeral(entry: TopologyEntry, key: string): number | null {
-  const v = entry.params?.[key];
-  if (isFiniteNumber(v)) return v;
-  if (typeof v === 'string') {
-    const n = Number(v);
-    return Number.isFinite(n) ? n : null;
-  }
-  return null;
+/**
+ * A shunt's `b` or `g` in MVAr or MW: what the case gives, or for a switched one, which the
+ * case keeps as a device of its own, its admittance on its rating.
+ */
+function atOnePu(entry: TopologyEntry, field: string, param: string): number | null {
+  const given = fieldNumber(entry, field);
+  if (given !== null || lacksField(entry, field)) return given;
+  const [own, rating] = [entry.params?.[param], entry.params?.Sn];
+  if (own === undefined || own === '' || rating === undefined) return null;
+  return finiteOrNull(Number(own) * Number(rating));
 }
 
-const COLUMNS: ColumnConfig<ShuntRow>[] = [
+const columnsFor = (field: FieldColumn): ColumnConfig<ShuntRow>[] => [
   { key: 'idx', label: 'idx', minWidth: 72, accessor: (r) => r.idx },
+  { key: 'name', label: 'name', minWidth: 96, accessor: (r) => r.name },
   { key: 'bus', label: 'bus', minWidth: 56, accessor: (r) => r.bus },
-  {
-    key: 'b',
-    label: 'B (pu)',
-    minWidth: 88,
-    numeric: true,
-    format: formatParamValue,
-    accessor: (r) => r.b,
-    edit: { param: 'b' },
-  },
-  {
-    key: 'g',
-    label: 'G (pu)',
-    minWidth: 88,
-    numeric: true,
-    format: formatParamValue,
-    accessor: (r) => r.g,
-    edit: { param: 'g' },
-  },
+  field('b_mvar', { accessor: (r) => r.b }),
+  field('g_mw', { accessor: (r) => r.g }),
 ];
 
 const EDIT_TARGET: GridEditTarget<ShuntRow> = { model: (r) => r.kind, idx: (r) => r.idx };
@@ -82,7 +69,8 @@ export function ShuntsGrid({ className }: ShuntsGridProps) {
   const selectedNodeId = useSldStore((s) => s.selectedNodeId);
   const setSelectedElement = useCaseStore((s) => s.setSelectedElement);
   const editing = useGridEditing(EDIT_TARGET);
-  const notGiven = useNotGiven();
+  const field = useFieldColumns('Shunt');
+  const columns = useMemo(() => columnsFor(field), [field]);
 
   const rows = useMemo<ShuntRow[]>(() => {
     if (!topology) return [];
@@ -93,10 +81,11 @@ export function ShuntsGrid({ className }: ShuntsGridProps) {
         rowId: `shunt-${idx}`,
         entry: sh,
         idx,
+        name: sh.name,
         kind: sh.kind,
         bus: paramString(sh, 'bus'),
-        b: numberOrNumeral(sh, 'b'),
-        g: numberOrNumeral(sh, 'g'),
+        b: atOnePu(sh, 'b_mvar', 'b'),
+        g: atOnePu(sh, 'g_mw', 'g'),
       };
     });
   }, [topology]);
@@ -109,7 +98,7 @@ export function ShuntsGrid({ className }: ShuntsGridProps) {
 
   return (
     <DataGrid
-      columns={COLUMNS}
+      columns={columns}
       rows={rows}
       rowIdAccessor={(r) => r.rowId}
       onRowClick={onRowClick}
@@ -121,7 +110,9 @@ export function ShuntsGrid({ className }: ShuntsGridProps) {
       filterable
       copyable
       editing={editing}
-      notGiven={(row, column) => notGiven(row.entry, column.edit?.param ?? column.key)}
+      notGiven={(row, column) =>
+        column.edit !== undefined && lacksField(row.entry, column.edit.param)
+      }
       className={className}
     />
   );

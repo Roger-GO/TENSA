@@ -79,11 +79,11 @@ def _by_step(values: np.ndarray, keys: list[str]) -> dict[str, float]:
 
 
 class _Sienna:
-    """The dispatch route, which is a Sienna session's own."""
+    """The dispatch route, which only Sienna has."""
 
     def __init__(self, bench: Bench) -> None:
         self.bench = bench
-        self.session = str(bench.request("POST", "/sessions", {"engine": "sienna"})["session_id"])
+        self.session = str(bench.request("POST", "/sessions")["session_id"])
 
     def load(self, file: str) -> None:
         (self.bench.workspace / file).write_bytes((CASES / file).read_bytes())

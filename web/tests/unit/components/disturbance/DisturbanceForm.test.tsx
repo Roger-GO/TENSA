@@ -1,170 +1,293 @@
 /**
- * DisturbanceForm — discriminated dispatcher swaps sub-forms by spec.kind.
+ * <DisturbanceForm />: what each kind asks for, and the disturbance it makes. The form is held
+ * by its state here, as the dialog holds it, so what a field shows after an edit is tested too.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { useState } from 'react';
 
 import { DisturbanceForm } from '@/components/disturbance/DisturbanceForm';
-import { allowedSpecKinds } from '@/lib/engines';
-import { blankAlterSpec, blankFaultSpec, blankToggleSpec } from '@/store/disturbance';
-import { useSessionStore } from '@/store/session';
-import type { DisturbanceSpec, EngineCapabilities, EngineList, TopologySummary } from '@/api/types';
+import { blankFault, blankTrip } from '@/lib/disturbances';
+import type { DisturbanceSpec, TopologySummary } from '@/api/types';
+import { DISTURBED_SYSTEM } from '../../helpers/disturbedSystem';
 
-let MOCK_TOPOLOGY: TopologySummary | null = null;
+let topology: TopologySummary | null;
+let alterable: { data?: { model: string; params: string[] }; isLoading: boolean };
+const askedFor = vi.fn((_model: string | null) => alterable);
 
-vi.mock('@/api/queries', async () => {
-  const actual = await vi.importActual<typeof import('@/api/queries')>('@/api/queries');
-  return {
-    ...actual,
-    useCurrentTopology: () => MOCK_TOPOLOGY,
-    useTopologySchema: () => ({ data: undefined }),
-    useAlterableParams: () => ({ data: { model: '', params: [] }, isLoading: false }),
-  };
-});
-
-function withQueryClient(ui: ReactNode) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
-  return <QueryClientProvider client={client}>{ui}</QueryClientProvider>;
-}
-
-/** The capabilities block of a Sienna engine, as `GET /engines` carries it. */
-function siennaEngines(): EngineList {
-  const sienna = {
-    name: 'sienna',
-    available: true,
-    unavailable_reason: null,
-    slow_start: false,
-    versions: {},
-    formats: { read: [], write: [] },
-    routines: ['matrices', 'pflow', 'eig', 'tds'],
-    ops: [],
-    editing: false,
-    routine_options: {
-      tds: {
-        streaming: true,
-        abort: true,
-        disturbances: ['branch_trip', 'bus_fault', 'gen_trip'],
-        options: { load_model: ['impedance', 'power', 'as-case'] },
-      },
+vi.mock('@/api/queries', async () => ({
+  ...(await vi.importActual<typeof import('@/api/queries')>('@/api/queries')),
+  useCurrentTopology: () => topology,
+  useTopologySchema: () => ({
+    data: {
+      models: { ESAC6A: [{ name: 'KA', info: 'Regulator gain', unit: 'p.u.', kind: 'number' }] },
     },
-  } as unknown as EngineCapabilities;
-  return { engines: [sienna] };
-}
+  }),
+  useAlterableParams: (model: string | null) => askedFor(model),
+}));
 
 beforeEach(() => {
-  MOCK_TOPOLOGY = {
-    state: 'pre-setup',
-    buses: [{ idx: '1', name: 'BUS1', kind: 'Bus', params: {} }],
-    lines: [{ idx: '7', name: 'LINE7', kind: 'Line', params: {} }],
-    transformers: [],
-    generators: [],
-    loads: [],
-    shunts: [],
-  };
-  useSessionStore.setState({ engine: null, engines: null });
+  topology = DISTURBED_SYSTEM;
+  alterable = { data: { model: 'ESAC6A', params: ['KA', 'TA', 'u'] }, isLoading: false };
+  askedFor.mockClear();
 });
 
-describe('<DisturbanceForm />', () => {
-  it('renders the FaultSpecForm when kind=fault', () => {
-    render(
-      withQueryClient(
-        <DisturbanceForm spec={{ ...blankFaultSpec(), bus_idx: '1' }} onChange={() => {}} />,
-      ),
+let spec: DisturbanceSpec;
+let errors: Record<string, string>;
+
+function open(initial: DisturbanceSpec) {
+  spec = initial;
+  errors = {};
+  function Held() {
+    const [held, setHeld] = useState(initial);
+    return (
+      <DisturbanceForm
+        spec={held}
+        onChange={(next) => {
+          spec = next;
+          setHeld(next);
+        }}
+        onValidityChange={(next) => {
+          errors = next;
+        }}
+      />
     );
-    expect(screen.getByTestId('fault-spec-form')).toBeInTheDocument();
-    expect(screen.queryByTestId('toggle-spec-form')).toBeNull();
-  });
+  }
+  render(<Held />);
+  return userEvent.setup();
+}
 
-  it('renders the ToggleSpecForm when kind=toggle', () => {
-    render(
-      withQueryClient(
-        <DisturbanceForm spec={{ ...blankToggleSpec(), dev_idx: '7' }} onChange={() => {}} />,
-      ),
-    );
-    expect(screen.getByTestId('toggle-spec-form')).toBeInTheDocument();
-    expect(screen.queryByTestId('fault-spec-form')).toBeNull();
-  });
+const options = (label: string) =>
+  within(screen.getByLabelText(label))
+    .getAllByRole('option')
+    .filter((option) => !(option as HTMLOptionElement).disabled)
+    .map((option) => option.textContent);
 
-  it('changing the kind picker swaps to a fresh blank spec for the new kind', async () => {
-    const user = userEvent.setup();
-    let current: DisturbanceSpec = { ...blankFaultSpec(), bus_idx: '1' };
-    const onChange = vi.fn((next: DisturbanceSpec) => {
-      current = next;
-    });
-    render(withQueryClient(<DisturbanceForm spec={current} onChange={onChange} />));
-    await user.selectOptions(screen.getByTestId('disturbance-kind'), 'toggle');
-    // The dispatcher fires onChange with a blank Toggle spec — the
-    // previous Fault spec data is discarded by design.
-    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ kind: 'toggle' }));
-  });
+async function retype(user: ReturnType<typeof userEvent.setup>, label: string, text: string) {
+  await user.clear(screen.getByLabelText(label));
+  await user.type(screen.getByLabelText(label), text);
+}
 
-  it('hides the kind picker when hideKindPicker=true', () => {
-    render(
-      withQueryClient(
-        <DisturbanceForm
-          spec={{ ...blankFaultSpec(), bus_idx: '1' }}
-          onChange={() => {}}
-          hideKindPicker
-        />,
-      ),
-    );
-    expect(screen.queryByTestId('disturbance-kind')).toBeNull();
-    expect(screen.getByTestId('fault-spec-form')).toBeInTheDocument();
-  });
-
-  it('an ANDES session offers Fault, Toggle and Alter', () => {
-    render(
-      withQueryClient(
-        <DisturbanceForm spec={{ ...blankFaultSpec(), bus_idx: '1' }} onChange={() => {}} />,
-      ),
-    );
-    const select = screen.getByTestId('disturbance-kind') as HTMLSelectElement;
-    const values = Array.from(select.querySelectorAll('option')).map((o) => o.value);
-    expect(values).toEqual(['fault', 'toggle', 'alter']);
-  });
-
-  it('a Sienna session offers Fault and Toggle only', () => {
-    useSessionStore.setState({ engine: 'sienna', engines: siennaEngines() });
-    render(
-      withQueryClient(
-        <DisturbanceForm spec={{ ...blankFaultSpec(), bus_idx: '1' }} onChange={() => {}} />,
-      ),
-    );
-    const select = screen.getByTestId('disturbance-kind') as HTMLSelectElement;
-    const values = Array.from(select.querySelectorAll('option')).map((o) => o.value);
-    expect(values).toEqual(['fault', 'toggle']);
-  });
-
-  it('a Sienna session with an alter draft says the kind is not available and renders no sub-form', () => {
-    useSessionStore.setState({ engine: 'sienna', engines: siennaEngines() });
-    render(withQueryClient(<DisturbanceForm spec={blankAlterSpec()} onChange={() => {}} />));
-    expect(screen.getByTestId('disturbance-kind-not-available')).toHaveTextContent(
-      'not available with the Sienna engine',
-    );
-    expect(screen.queryByTestId('alter-spec-form')).toBeNull();
-    expect(screen.queryByTestId('fault-spec-form')).toBeNull();
-    expect(screen.queryByTestId('toggle-spec-form')).toBeNull();
-  });
-});
-
-describe('allowedSpecKinds', () => {
-  it('null allows all three kinds', () => {
-    expect([...allowedSpecKinds(null)].sort()).toEqual(['alter', 'fault', 'toggle']);
-  });
-
-  it('the Sienna list allows fault and toggle', () => {
-    expect([...allowedSpecKinds(['branch_trip', 'bus_fault', 'gen_trip'])].sort()).toEqual([
-      'fault',
-      'toggle',
+describe('what happens', () => {
+  it('is offered in the words of the system, and no engine is named', () => {
+    open(blankFault());
+    expect(options('What happens')).toEqual([
+      'Fault at a bus',
+      'Trip or reconnection',
+      'Load change',
+      'Reference change of a generator',
+      'Parameter change',
     ]);
+    expect(screen.getByTestId('disturbance-form')).not.toHaveTextContent(
+      /ANDES|Sienna|VeraGrid|toggle|alter/i,
+    );
   });
 
-  it('a bus-fault-only list allows only fault', () => {
-    expect([...allowedSpecKinds(['bus_fault'])]).toEqual(['fault']);
+  it('starts afresh when another is chosen', async () => {
+    const user = open(blankFault('bus:7'));
+    await user.selectOptions(screen.getByLabelText('What happens'), 'Load change');
+    expect(spec).toMatchObject({ kind: 'load_step', target: '' });
+    expect(screen.getByTestId('load-form')).toBeInTheDocument();
+    expect(screen.queryByTestId('fault-form')).toBeNull();
+  });
+});
+
+describe('a fault', () => {
+  it('is on a bus, by its key', async () => {
+    const user = open(blankFault());
+    expect(errors.bus).toBe('Pick a bus');
+    await user.selectOptions(screen.getByLabelText('Bus'), '7');
+    expect(spec).toEqual({
+      kind: 'bus_fault',
+      bus: 'bus:7',
+      t_on: 1,
+      t_clear: 1.1,
+      r_pu: 0,
+      x_pu: 0.05,
+    });
+    expect(errors).toEqual({});
+  });
+
+  it('is cleared after it is applied', async () => {
+    const user = open(blankFault('bus:7'));
+    await retype(user, 'Fault cleared at (s)', '0.5');
+    expect(screen.getByTestId('error-fault-clear')).toHaveTextContent(
+      'Must be later than the time the fault is applied',
+    );
+    await retype(user, 'Fault cleared at (s)', '1.3');
+    expect(spec).toMatchObject({ t_clear: 1.3 });
+    expect(errors).toEqual({});
+  });
+
+  it('lets a number be cleared and typed again, and takes no negative impedance', async () => {
+    const user = open(blankFault('bus:7'));
+    await user.clear(screen.getByLabelText('Fault reactance (pu)'));
+    expect(screen.getByLabelText('Fault reactance (pu)')).toHaveValue('');
+    expect(errors.x_pu).toBe('Enter a number');
+    await user.type(screen.getByLabelText('Fault reactance (pu)'), '-1');
+    expect(errors.x_pu).toBe('Must be 0 or more');
+  });
+});
+
+describe('a trip', () => {
+  it('is of a line, a transformer, a unit or any device of the case', async () => {
+    const user = open(blankTrip());
+    expect(options('What')).toEqual([
+      'Line',
+      'Transformer',
+      'Generator',
+      'Shunt',
+      'CIM5BL (motor)',
+      'ESAC6A (exciter)',
+    ]);
+    expect(options('Line')).toEqual(['North (idx L4)', 'L5']);
+    await user.selectOptions(screen.getByLabelText('Line'), 'L5');
+    expect(spec).toEqual({ kind: 'branch_trip', target: 'branch:1-7-2', t: 1 });
+    await user.selectOptions(screen.getByLabelText('Action'), 'back');
+    expect(spec).toEqual({ kind: 'branch_close', target: 'branch:1-7-2', t: 1 });
+  });
+
+  it('takes a whole unit out, and offers no way back in', async () => {
+    const user = open(blankTrip());
+    await user.selectOptions(screen.getByLabelText('What'), 'Generator');
+    // The machine of unit 1-1 is that unit; the unit with no static generator goes by its own.
+    expect(options('Generator')).toEqual(['Hydro (idx 11)', 'M2']);
+    await user.selectOptions(screen.getByLabelText('Generator'), 'Hydro (idx 11)');
+    expect(spec).toEqual({ kind: 'gen_trip', target: 'gen:1-1', t: 1 });
+    expect(screen.queryByLabelText('Action')).toBeNull();
+  });
+
+  it('switches any other device by what it is to be', async () => {
+    const user = open(blankTrip());
+    await user.selectOptions(screen.getByLabelText('What'), 'CIM5BL (motor)');
+    await user.selectOptions(screen.getByLabelText('CIM5BL (motor)'), 'Pump (idx MO)');
+    expect(spec).toEqual({ kind: 'set', target: 'cim5bl:1', param: 'u', value: 0, t: 1 });
+    await user.selectOptions(screen.getByLabelText('Action'), 'back');
+    expect(spec).toMatchObject({ value: 1 });
+    expect(screen.getByTestId('trip-form')).toBeInTheDocument();
+  });
+
+  it('opens on the kind of element it has', () => {
+    open({ kind: 'set', target: 'shunt:7-1', param: 'u', value: 0, t: 1 });
+    expect(screen.getByLabelText('What')).toHaveValue('shunts');
+    expect(screen.getByLabelText('Shunt')).toHaveValue('shunt:7-1');
+  });
+});
+
+describe('a load change', () => {
+  const blank: DisturbanceSpec = {
+    kind: 'load_step',
+    target: '',
+    t: 1,
+    p_mw: Number.NaN,
+    q_mvar: Number.NaN,
+  };
+
+  it('starts from what the load draws, in MW and MVAr', async () => {
+    const user = open(blank);
+    expect(options('Load')).toEqual(['Town (idx PQ_1)']);
+    await user.selectOptions(screen.getByLabelText('Load'), 'Town (idx PQ_1)');
+    expect(screen.getByLabelText('New active power (MW)')).toHaveValue('80');
+    expect(screen.getByLabelText('New reactive power (MVAr)')).toHaveValue('20');
+    expect(screen.getByTestId('hint-load-element')).toHaveTextContent(
+      'The case has it at 80 MW and 20 MVAr. With 0 and 0 it is disconnected.',
+    );
+    await retype(user, 'New active power (MW)', '95');
+    expect(spec).toEqual({ kind: 'load_step', target: 'load:7-1', t: 1, p_mw: 95, q_mvar: 20 });
+    expect(errors).toEqual({});
+  });
+
+  it('is said to have no load where the case has none', () => {
+    topology = { ...DISTURBED_SYSTEM, loads: [] };
+    open(blank);
+    expect(screen.getByLabelText('Load')).toBeDisabled();
+    expect(screen.getByLabelText('Load')).toHaveTextContent('The case has no load');
+  });
+});
+
+describe('a reference change', () => {
+  const blank: DisturbanceSpec = {
+    kind: 'setpoint',
+    target: 'gen:1-1',
+    t: 1,
+    signal: 'p_ref',
+    method: '+',
+    value: Number.NaN,
+  };
+
+  it('is typed in MW and held per unit', async () => {
+    const user = open(blank);
+    await user.type(screen.getByLabelText('Amount (MW)'), '12.5');
+    expect(screen.getByLabelText('Amount (MW)')).toHaveValue('12.5');
+    expect(spec).toMatchObject({ value: 0.125 });
+  });
+
+  it('keeps the number typed where its unit changes', async () => {
+    const user = open({ ...blank, value: 0.02 });
+    await user.selectOptions(screen.getByLabelText('Reference'), 'Voltage reference');
+    expect(screen.getByLabelText('Amount (pu)')).toHaveValue('2');
+    expect(spec).toMatchObject({ signal: 'v_ref', value: 2 });
+    await user.selectOptions(screen.getByLabelText('Change'), 'Divide by');
+    expect(screen.getByLabelText('Factor')).toHaveValue('2');
+    await retype(user, 'Factor', '0');
+    expect(errors.value).toBe('Must not be 0');
+  });
+
+  it('says what a reference set to a value does in two engines', async () => {
+    const user = open(blank);
+    expect(screen.queryByTestId('hint-reference-method')).toBeNull();
+    await user.selectOptions(screen.getByLabelText('Change'), 'Set to');
+    expect(screen.getByTestId('hint-reference-method')).toHaveTextContent(/different offsets/);
+  });
+});
+
+describe('a parameter change', () => {
+  const blank: DisturbanceSpec = {
+    kind: 'set',
+    target: '',
+    t: 1,
+    param: '',
+    method: '=',
+    value: Number.NaN,
+  };
+
+  it('is of a parameter the element has, told by what it is', async () => {
+    const user = open(blank);
+    expect(options('What')).toEqual([
+      'Line',
+      'Transformer',
+      'Generator',
+      'Shunt',
+      'Bus',
+      'CIM5BL (motor)',
+      'ESAC6A (exciter)',
+      'GENCLS (synchronous machine)',
+      'GENSAL (synchronous machine)',
+    ]);
+    await user.selectOptions(screen.getByLabelText('What'), 'ESAC6A (exciter)');
+    expect(askedFor).toHaveBeenLastCalledWith('ESAC6A');
+    await user.selectOptions(screen.getByLabelText('ESAC6A (exciter)'), 'E1');
+    // The status is a trip, which has a form of its own.
+    expect(options('Parameter')).toEqual(['KA', 'TA']);
+    await user.selectOptions(screen.getByLabelText('Parameter'), 'KA');
+    expect(screen.getByTestId('hint-parameter-name')).toHaveTextContent('Regulator gain');
+    await user.type(screen.getByLabelText('Value (p.u.)'), '-0.2');
+    expect(spec).toEqual({
+      kind: 'set',
+      target: 'gen:1-1/exciter',
+      t: 1,
+      param: 'KA',
+      method: '=',
+      value: -0.2,
+    });
+    expect(errors).toEqual({});
+  });
+
+  it('waits for the parameters, and says where there are none', () => {
+    alterable = { isLoading: true };
+    open(blank);
+    expect(screen.getByLabelText('Parameter')).toBeDisabled();
+    expect(screen.getByLabelText('Parameter')).toHaveTextContent('Reading the parameters');
   });
 });

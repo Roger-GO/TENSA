@@ -6,7 +6,7 @@ import { create } from 'zustand';
 import type { AnalysisRoutine } from '@/api/analysisTypes';
 import type { ResultRoutine } from './staleResults';
 
-/** A routine of the open session, or an analysis on the engines its last run had. */
+/** A routine by its own route, or a study on the engines its last run had. */
 export type RerunItem =
   { on: 'session'; routine: ResultRoutine } | { on: 'engines'; routine: AnalysisRoutine };
 

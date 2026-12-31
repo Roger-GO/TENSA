@@ -3,9 +3,8 @@
 Two layers covered:
 
 1. Wrapper-level (in-process, no FastAPI / no subprocess) — confirms
-   ``add_disturbance`` populates ``_disturbance_log`` atomically,
-   ``reload_case`` clears it, ``replay_disturbances`` re-applies it,
-   and the post-setup / invalid-spec edge cases behave per spec.
+   ``add_disturbance`` lists a disturbance of the session, ``reload_case``
+   clears the list, and one the case refuses is not listed.
 
 2. HTTP-level — drives the FastAPI app over an httpx ASGITransport with
    the real SessionManager + worker subprocesses + IEEE 14 case files.
@@ -20,7 +19,6 @@ from __future__ import annotations
 import shutil
 from collections.abc import AsyncIterator
 from pathlib import Path
-from unittest.mock import patch
 
 import httpx
 import pytest
@@ -116,16 +114,7 @@ def test_reload_case_clears_then_replay_restores() -> None:
 
 @pytest.mark.integration
 def test_add_disturbance_invalid_spec_does_not_pollute_log() -> None:
-    """Edge: when ``ss.add`` rejects, the log must NOT grow — atomic from
-    the caller's perspective.
-
-    ANDES is lenient at pre-setup ``add()`` time — it defers invariant checks
-    (bus existence, valid src, etc.) to ``setup()`` — so no Pydantic-valid spec
-    reliably raises at add() anymore. We therefore force ``ss.add`` to raise and
-    assert the "append only on success" invariant holds independent of which
-    specs ANDES happens to reject. (Previously this test exploited the
-    now-fixed bug where every Alter raised "Mandatory parameter method missing".)
-    """
+    """A disturbance of an element the case does not have is refused when it is added."""
     raw, dyr = _ieee14_paths()
     w = Wrapper()
     w.load_case(raw, addfiles=[dyr])
@@ -133,17 +122,14 @@ def test_add_disturbance_invalid_spec_does_not_pollute_log() -> None:
     w.add_disturbance(FaultSpec(bus_idx=4, tf=1.0, tc=1.1))
     baseline = list(w.list_disturbances())
 
-    with (
-        patch.object(w._ss, "add", side_effect=ValueError("ANDES boom")),
-        pytest.raises(DisturbanceValidationError),
+    for spec in (
+        AlterSpec(model="PQ", dev_idx="PQ_99", src="Ppf", t=1.0, method="*", amount=1.2),
+        AlterSpec(model="PQ", dev_idx="PQ_1", src="nothing", t=1.0, method="*", amount=1.2),
+        FaultSpec(bus_idx=99, tf=1.0, tc=1.1),
     ):
-        w.add_disturbance(
-            AlterSpec(
-                model="PQ", dev_idx="PQ_0", src="Ppf", t=1.0, method="*", amount=1.2
-            )
-        )
+        with pytest.raises(DisturbanceValidationError):
+            w.add_disturbance(spec)
 
-    # Log is unchanged — no rollback needed because we only append on success.
     assert w.list_disturbances() == baseline
 
 
@@ -218,7 +204,7 @@ async def client(tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
         max_sessions=2,
         idle_timeout_seconds=180.0,
     )
-    mgr = SessionManager(max_sessions=2, idle_timeout=180.0)
+    mgr = SessionManager(max_sessions=2, idle_timeout=180.0, workspace=workspace)
     await mgr.start()
     app.state.session_manager = mgr
     app.state.workspace = workspace
@@ -259,7 +245,7 @@ async def test_get_disturbances_empty_on_fresh_session(
         f"/api/sessions/{sid}/disturbances",
     )
     assert resp.status_code == 200, resp.text
-    assert resp.json() == {"disturbances": []}
+    assert resp.json() == {"disturbances": [], "neutral": []}
 
 
 @pytest.mark.integration
@@ -292,6 +278,46 @@ async def test_post_then_get_returns_added_disturbances(
     assert payload["disturbances"][0]["kind"] == "fault"
     assert payload["disturbances"][0]["bus_idx"] == 4
     assert payload["disturbances"][1]["bus_idx"] == 5
+
+
+@pytest.mark.integration
+async def test_a_disturbance_of_a_study_is_taken_and_told_as_it_was_sent(
+    client: httpx.AsyncClient,
+) -> None:
+    sid = await _create_session_and_load(client, "ieee14.raw", "ieee14.dyr")
+    keys = (await client.get(f"/api/sessions/{sid}/keys")).json()["keys"]
+    load = next(row["key"] for row in keys if row["key"].startswith("load:"))
+    unit = next(row["key"] for row in keys if row["key"].startswith("gen:"))
+    url = f"/api/sessions/{sid}/disturbances"
+    sent = [
+        {"kind": "load_step", "target": load, "t": 1.0, "p_mw": 90.0, "q_mvar": 12.0},
+        {"kind": "toggle", "model": "Line", "dev_idx": "Line_1", "t": 0.5},
+        {"kind": "setpoint", "target": unit, "t": 2.0, "signal": "p_ref", "value": 0.1, "method": "+"},
+    ]
+    posted = await client.post(url, json={"disturbances": sent})
+    assert posted.status_code == 200, posted.text
+    assert [row["kind"] for row in posted.json()["accepted"]] == ["load_step", "toggle", "setpoint"]
+    held = (await client.get(url)).json()
+    told = [{name: value for name, value in one.items() if value is not None} for one in held["disturbances"]]
+    assert told == sent
+    assert [one["kind"] for one in held["neutral"]] == ["branch_trip", "load_step", "setpoint"]
+
+    # A snapshot of the session has them, and brings them back as they were sent.
+    saved = await client.post(f"/api/sessions/{sid}/snapshot", json={"name": "stepped"})
+    assert saved.status_code == 200, saved.text
+    assert (await client.delete(url)).status_code == 204
+    restored = await client.post(f"/api/sessions/{sid}/snapshot/restore", json={"name": "stepped"})
+    assert restored.status_code == 200, restored.text
+    assert (await client.get(url)).json() == held
+
+    for wrong in (
+        {"kind": "load_step", "target": load, "t": 1.0},
+        {"kind": "load_step", "target": unit, "t": 1.0, "p_mw": 1.0, "q_mvar": 0.0},
+        {"kind": "blackout", "t": 1.0},
+    ):
+        refused = await client.post(url, json={"disturbances": [wrong]})
+        assert refused.status_code == 422, refused.text
+    assert (await client.get(url)).json() == held
 
 
 @pytest.mark.integration

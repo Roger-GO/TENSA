@@ -120,6 +120,24 @@ def test_the_reference_bus_gets_a_generator_that_holds_the_angle() -> None:
     assert len(set(done.handles.values())) == len(done.handles)
 
 
+def test_one_of_two_reference_buses_is_made_to_hold_its_voltage_alone() -> None:
+    both = with_values(bare_case(), {"bus:1": {"type": "ref"}, "bus:2": {"type": "ref"},
+                                     "gen:2-1": {"in_service": True}})
+    held = open_case(both)
+    done = fill(held, {"bus:2": {"type": "pv"}})
+    assert [bus.type for bus in done.document.buses][:2] == ["ref", "pv"]
+    assert done.handles["gen:2-1"][0] == "PV" and done.handles["gen:1-1"][0] == "Slack"
+    assert len(set(done.handles.values())) == len(done.handles)
+    assert _problems(done.document, {"bus:1": {"type": "pv"}}) == [("bus:1", "type")]
+    # Two values that are right one at a time leave the network without a reference.
+    left = _problems(both, {"bus:1": {"type": "pv"}, "bus:2": {"type": "pv"}})
+    assert left == [("bus:1", "type"), ("bus:2", "type")]
+    # The reference is moved in one go.
+    moved = fill(done, {"bus:1": {"type": "pv"}, "bus:2": {"type": "ref"}})
+    assert [bus.type for bus in moved.document.buses][:2] == ["pv", "ref"]
+    assert moved.handles["gen:2-1"][0] == "Slack" and moved.handles["gen:1-1"][0] == "PV"
+
+
 @pytest.mark.parametrize(("rating", "expected"), [(80.0, 80.0), (None, BASE_MVA)])
 def test_a_machine_is_on_the_rating_of_its_unit_or_on_the_system_base(
     rating: float | None, expected: float

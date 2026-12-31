@@ -19,6 +19,7 @@ from tensa.core.errors import CaseSaveError
 from tensa.engines.case_doc import CaseDocument, LineRecord, TransformerRecord
 from tensa.engines.language.holding import holding
 from tensa.engines.language.plain import NO_RECORD_GROUPS, SWITCHED_SHUNTS
+from tensa.engines.one_reference import with_one_reference
 from tensa.engines.to_earth import branch_to_earth, line_scale, switched_blocks
 
 if TYPE_CHECKING:
@@ -48,9 +49,11 @@ def rules_json(document: CaseDocument) -> str:
     ``earth`` what each branch has to earth at its two ends behind its ratio: the conductance
     and the susceptance, per unit of the system base. ``switched`` is the fixed part of each
     switched shunt that no shunt of the document stands for, in the same terms, with its bus,
-    and ``network_groups`` the groups whose elements act on the network.
+    ``network_groups`` the groups whose elements act on the network, and ``other_references``
+    the reference buses beside the one a connected part keeps where it is only a reference.
     """
     held = holding(document)
+    one, _names = with_one_reference(document)
     base = document.base_mva or 0.0
     vn = {bus.number: bus.vn_kv for bus in document.buses}
     earth = {}
@@ -66,6 +69,11 @@ def rules_json(document: CaseDocument) -> str:
             "earth": earth,
             "switched": _switched(document, base, vn) if base else {},
             "network_groups": sorted(NO_RECORD_GROUPS),
+            "other_references": [
+                bus.number
+                for bus, kept in zip(document.buses, one.buses, strict=True)
+                if bus.type != kept.type
+            ],
         }
     )
 

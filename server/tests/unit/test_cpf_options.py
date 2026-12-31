@@ -348,6 +348,7 @@ def test_the_worker_forwards_every_setting_to_the_wrapper() -> None:
         "corrector_max_iter": None,
         "step_min": None,
         "step_max": None,
+        "pflow": {},
     }
 
     seen.clear()
@@ -372,7 +373,7 @@ def test_the_worker_forwards_every_setting_to_the_wrapper() -> None:
         _Wrapper(),  # type: ignore[arg-type]
         {"bus_idx": 5, "enforce_q_limits": True},
     )
-    assert seen == {"bus_idx": "5", "q_range": 5.0, "enforce_q_limits": True}
+    assert seen == {"bus_idx": "5", "q_range": 5.0, "enforce_q_limits": True, "pflow": {}}
 
 
 # ---- generators past a limit in the base case -------------------------------
@@ -550,7 +551,7 @@ def test_a_run_that_enforces_limits_is_refused_when_the_base_case_breaks_them() 
         cpf_run_applied(ss, enforce_q_limits=True, step=0.5),
     ):
         pytest.fail("the run must not start")
-    assert "reactive limits enforced first" in str(refused.value)
+    assert "leave enforce_q_limits out of pflow" in str(refused.value)
     # Refused before anything was written.
     assert ss.CPF.config.step == 0.1 and ss.PV.qlim.enable == 0
     assert ss.CPF.solver.cleared == 0

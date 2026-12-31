@@ -41,6 +41,7 @@ describe('App scaffold', () => {
     // never had a power flow. Importing ``App`` has to be enough to wire it.
     useCaseStore.getState().setCase({ primaryPath: parseWorkspacePath('a.xlsx'), addfiles: [] });
     usePflowStore.getState().setLastRun({
+      engine: 'andes',
       run_id: 'pf-1',
       converged: true,
       iterations: 3,

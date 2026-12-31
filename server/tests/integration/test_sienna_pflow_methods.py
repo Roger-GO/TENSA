@@ -16,10 +16,12 @@ from pathlib import Path
 import pytest
 
 from tensa.core.examples import _andes_cases_dir
+from tensa.core.open_case import OpenCase
 from tensa.core.wrapper.results import PflowResult
 from tensa.engines.sienna import environment
 from tensa.engines.sienna.bridge import JuliaBridge
 from tensa.engines.sienna.state import AC_PFLOW_METHODS, SiennaState
+from tests._sienna import as_it_stands
 
 pytestmark = [
     pytest.mark.integration,
@@ -44,9 +46,9 @@ def bridge() -> Iterator[JuliaBridge]:
 
 
 def _state(bridge: JuliaBridge, folder: Path, path: Path) -> SiennaState:
-    state = SiennaState(str(folder), "test", None, bridge)
-    state.load_case(path)
-    return state
+    case = OpenCase(workspace=folder)
+    case.load_case(path)
+    return as_it_stands(case, SiennaState(str(folder), "test", None, bridge))
 
 
 def _two_buses(folder: Path, load_mw: float, load_mvar: float, generator_at_2: bool = False) -> Path:

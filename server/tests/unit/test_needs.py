@@ -13,12 +13,22 @@ import openpyxl
 import pytest
 
 from tensa.api.routes.analyses import listing_of
-from tensa.engines.analyses import ANALYSES, readiness, workbook_readiness
-from tensa.engines.case_doc import CaseDocument, CostCurveRecord, DynamicRecord
+from tensa.engines.analyses import ANALYSES, ENGINE_OPTIONS, readiness, workbook_readiness
+from tensa.engines.case_doc import CaseDocument, CostCurveRecord, DeviceRecord
+from tensa.engines.lacking import lacking_in
 from tensa.engines.language.fill import FIELDS, field_text, fill
 from tensa.engines.language.held import open_case
 from tensa.engines.language.workbook import write_workbook
-from tensa.engines.needs import ASSUMED, KNOWN, RULES, Missing, needs_of, view_of
+from tensa.engines.needs import (
+    ASSUMED,
+    KNOWN,
+    RULES,
+    Missing,
+    needs_of,
+    too_little_power,
+    view_of,
+)
+from tensa.engines.ops import ENGINE_LABELS
 from tests._bare_cases import bare_case, whole_case, with_operation_of, with_values, without_machine
 
 _ENGINES = {item.routine: item.engines for item in ANALYSES}
@@ -126,6 +136,39 @@ def test_costs_in_pieces_beside_a_quadratic_one_stop_pandapower_alone() -> None:
     assert "mixed-costs" not in _needs(straight, "opf")
 
 
+def test_a_part_of_the_network_that_cannot_carry_its_loads_is_told_before_a_dispatch() -> None:
+    """The units of the whole give enough, and the ones of the part that stands alone do not."""
+    from tests._sienna import document_of
+
+    def case(most: float | None, joined: bool = False, zip_p: list[float] | None = None) -> CaseDocument:
+        load: dict[str, Any] = {"p_mw": 10.0, "q_mvar": 0.0}
+        if zip_p is not None:
+            load["zip"] = {"p": zip_p, "q": [0.0, 0.0, 1.0]}
+        given = document_of(
+            "ref pv ref pq", [(1, 2), (3, 4), (2, 3)],
+            [(1, {"p_mw": 5.0}), (2, {"p_mw": 5.0}), (3, {"p_mw": 5.0})],
+            [(2, {"p_mw": 20.0, "q_mvar": 0.0}), (4, load)],
+        )
+        given["lines"][2]["in_service"] = joined
+        for unit, limit in zip(given["generators"], (100.0, 100.0, most), strict=True):
+            unit["op"] = {"p_min_mw": 0.0, "p_max_mw": limit}
+        return CaseDocument.model_validate(given)
+
+    found = _needs(case(9.0), "opf")["too-little-power"]
+    assert "draw 10 MW and it gives 9 MW at most" in found.detail
+    assert [(place.key, place.field, place.now) for place in found.places] == [("gen:3-1", "p_max_mw", 9.0)]
+    assert found.when == "unless the network is left out (copper plate)"
+    assert too_little_power(case(9.0)) == found.detail
+    # One that is given the power, is joined to the rest or has a limit that is not known.
+    for enough in (case(10.0), case(9.0, joined=True), case(None)):
+        assert too_little_power(enough) is None
+    # A load that falls with the voltage can be carried by less than it draws at 1 pu.
+    assert too_little_power(case(9.0, zip_p=[0.5, 0.0, 0.5])) is None
+    assert too_little_power(case(4.0, zip_p=[0.5, 0.0, 0.5])) is not None
+    # A commitment and a series answer with what is not served, so they are not stopped.
+    assert "too-little-power" not in _needs(case(9.0), "uc")
+
+
 def test_crossed_reactive_limits_are_shown_with_what_they_are() -> None:
     document = with_values(whole_case(), {"gen:1-1": {"q_min_mvar": 50.0, "q_max_mvar": -10.0}})
     found = _needs(document, "opf")["crossed-limits"]
@@ -180,12 +223,20 @@ def test_a_transfer_moves_the_output_of_a_generator_in_each_area() -> None:
     assert "area-generation" not in _needs(leading, "transfer_capacity")
 
 
-def test_a_dynamic_model_sienna_lacks_is_named() -> None:
+@pytest.mark.parametrize(("engine", "kind"), [("sienna", "ESST3A"), ("andes", "WPIDHY")])
+def test_a_dynamic_model_an_engine_lacks_is_named_with_what_lets_it_run(engine: str, kind: str) -> None:
     case = whole_case(machines=True)
-    record = DynamicRecord(key="gen:1-1/exciter", unit="gen:1-1", role="exciter", model="IEEEX1")
-    found = _needs(case.model_copy(update={"dynamics": [*case.dynamics, record]}), "tds")
-    assert found["models-lacking"].engines == ("sienna",) and "IEEEX1" in found["models-lacking"].detail
-    assert "leave" in found["models-lacking"].when or "left out" in found["models-lacking"].when
+    more = [
+        DeviceRecord(key=f"{unit}/more", kind=kind, refs={"syn": f"{unit}/machine"}, params={})
+        for unit in ("gen:1-1", "gen:2-1")
+    ]
+    case = case.model_copy(update={"devices": [*case.devices, *more]})
+    assert [row["model"] for row in lacking_in(engine, case)] == [kind, kind]
+    found = _needs(case, "tds")["models-lacking"]
+    assert found.engines == (engine,)
+    assert found.detail == f"{ENGINE_LABELS[engine]} has no model for {kind} (2 devices)."
+    # The option it names is one the engine has for the analysis.
+    assert found.settled_by in {option.name for option in ENGINE_OPTIONS[engine, "tds"]}
 
 
 def test_what_is_assumed_is_told_with_the_places_to_say_otherwise() -> None:
@@ -210,12 +261,10 @@ def test_the_sheet_of_the_analyses_has_the_columns_to_fill_in() -> None:
     assert said[("Generator costs", "Upper active limit (MW)")] == {"gen:1-1", "gen:2-1"}
 
 
-def test_a_case_can_be_filled_in_and_read_alike_in_every_session() -> None:
-    here, there = (listing_of(bare_case(), engine, "opf") for engine in ("andes", "sienna"))
-    for listing in (here, there):
-        assert listing.can_fill and listing.can_fill_reason is None
-    assert there.analyses == here.analyses
+def test_every_case_can_be_filled_in_and_an_analysis_alone_comes_with_its_places() -> None:
+    here = listing_of(bare_case(), "opf")
+    assert here.can_fill and here.can_fill_reason is None
     # An analysis alone comes with its places, and the whole list with their number.
     assert here.analyses[0].missing[0].places
-    whole = {row.routine: row for row in listing_of(bare_case(), "andes", None).analyses}
+    whole = {row.routine: row for row in listing_of(bare_case(), None).analyses}
     assert not whole["opf"].missing[0].places and whole["opf"].missing[0].count == 2

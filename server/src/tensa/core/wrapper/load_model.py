@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from tensa.core.errors import TdsRequestError, short_repr
-from tensa.core.wrapper.base import WrapperBase
-from tensa.engines.andes.loads import give_one_law, give_shares_back
+from tensa.engines.andes.loads import give_one_law
 from tensa.engines.load_shares import load_notes
+
+if TYPE_CHECKING:
+    from tensa.engines.case_doc import CaseDocument
 
 #: The parts of ``PQ.config`` that weigh a load's power as constant power, current and
 #: impedance once a run starts (contract 16 in ``ANDES_VERSIONS.md``).
@@ -55,85 +57,44 @@ def aim_load_steps(ss: Any) -> None:
             bound.v[at] /= v0**2
 
 
-def hold_load_model(ss: Any) -> None:
-    """Make the loads of ``ss`` what was asked for them, or what the case says.
+def check_load_model(load_model: str | None) -> None:
+    """Refuse what is no load model."""
+    if load_model is not None and load_model not in LOAD_MODELS:
+        raise TdsRequestError(
+            f"unknown load_model {short_repr(load_model)}; expected "
+            + ", ".join(repr(name) for name in LOAD_MODELS)
+        )
 
-    A load the case gives shares of constant impedance, current and power has a ``ZIP``, which
-    follows them; any other is a ``PQ``, whose weights are here a constant impedance. Where
-    ``impedance`` or ``power`` was asked both kinds follow that. For a System that is set up,
-    whose power flow is solved and whose run has not started: the shares are of the power at
-    the voltage found, which the power flow writes.
+
+def set_load_model(ss: Any, load_model: str | None) -> None:
+    """Make the loads of ``ss`` what is asked for them from the start of a run, or what the case
+    says.
+
+    ``None`` and ``as-case`` are what the case says: a load it gives shares of constant
+    impedance, current and power has a ``ZIP``, which follows them, and any other is a ``PQ``,
+    whose weights are here a constant impedance. ``impedance`` and ``power`` make that of both
+    kinds. ``ss`` is at its power flow, which writes the shares for the voltage it finds, and
+    its run has not started.
     """
-    asked = getattr(ss, _ASKED, None)
-    if asked in _WEIGHTS:
-        give_one_law(ss, "z" if asked == "impedance" else "p")
-    else:
-        give_shares_back(ss)
-    for name, value in _WEIGHTS["power" if asked == "power" else "impedance"].items():
+    check_load_model(load_model)
+    setattr(ss, _ASKED, load_model)
+    if load_model in _WEIGHTS:
+        give_one_law(ss, "z" if load_model == "impedance" else "p")
+    for name, value in _WEIGHTS["power" if load_model == "power" else "impedance"].items():
         setattr(ss.PQ.config, name, value)
-    if bool(getattr(ss.TDS, "initialized", False)):
-        # An initialised System works on copies of the weights, on services made of the shares,
-        # and holds the Jacobian it made with them, which an eigenvalue analysis reads. At the
-        # start of a run the loads draw the same power by any model, so the state stands.
-        ss.PQ.refresh_inputs()
-        ss.PQ.refresh_inputs_arg()
-        if ss.ZIP.n:
-            ss.ZIP.s_update()
-        models = ss.exist.pflow_tds
-        ss.TDS.fg_update(models)
-        ss.j_update(models=models)
 
 
-class LoadModelMixin(WrapperBase):
-    """The load model of the runs of a session."""
-
-    def set_load_model(self, load_model: str | None) -> None:
-        """Say what the loads are from the start of a run.
-
-        ``None`` and ``as-case`` are what the case says: a load follows the shares it is given,
-        and one that is given none is a constant impedance. ``impedance`` and ``power`` make
-        that of every load. What an earlier analysis asked for does not stay. A run that
-        carries on from another keeps its loads with ``None``; one that asks to change them on
-        the way is refused, since the loads would jump at the voltages the run has reached.
-        """
-        if load_model is not None and load_model not in LOAD_MODELS:
-            raise TdsRequestError(
-                f"unknown load_model {short_repr(load_model)}; expected "
-                + ", ".join(repr(name) for name in LOAD_MODELS)
-            )
-        if self._setup_failed:
-            # Such a System is of no use, and the one a run builds in its place would not know.
-            self._rebuild()
-        ss = self._require_loaded()
-        if float(ss.dae.t) > 0.0:
-            # Without shares, what the case says is a constant impedance as well.
-            plain = "as-case" if ss.ZIP.n else "impedance"
-            now, wanted = (
-                plain if name in (None, "as-case") else name
-                for name in (getattr(ss, _ASKED, None), load_model)
-            )
-            if load_model is None or wanted == now:
-                return
-            raise TdsRequestError(
-                "the loads of a run cannot change their model on the way. Call reload with "
-                f"keep_edits=true and start the run again from 0 s with load_model {load_model!r}"
-            )
-        setattr(ss, _ASKED, load_model)
-        if ss.is_setup:
-            hold_load_model(ss)
-
-    def _load_notes(self) -> list[str]:
-        """What the loads are in the run or analysis of the System, by the keys of the case."""
-        document = self.held.document
-        loads = {load.key for load in document.loads}
-        own = {
-            str(ref)
-            for device in document.devices
-            if device.in_service
-            for ref in device.refs.values()
-            if ref in loads
-        }
-        return load_notes(document, getattr(self._require_loaded(), _ASKED, None), own)
+def notes_on_loads(ss: Any, document: CaseDocument) -> list[str]:
+    """What the loads were in the run or the analysis of ``ss``, by the keys of the case."""
+    loads = {load.key for load in document.loads}
+    own = {
+        str(ref)
+        for device in document.devices
+        if device.in_service
+        for ref in device.refs.values()
+        if ref in loads
+    }
+    return load_notes(document, getattr(ss, _ASKED, None), own)
 
 
-__all__ = ["LOAD_MODELS", "LoadModelMixin", "aim_load_steps", "hold_load_model"]
+__all__ = ["LOAD_MODELS", "aim_load_steps", "check_load_model", "notes_on_loads", "set_load_model"]

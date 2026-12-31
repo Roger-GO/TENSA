@@ -1,5 +1,5 @@
 /** One set of curves of a study: a plot with a line for each key, over one engine or several. */
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type uPlot from 'uplot';
 import type { StudyCurves } from '@/api/analysisTypes';
 import { UPlot } from '@/components/plots/UPlot';
@@ -8,6 +8,9 @@ import { Input } from '@/components/ui/Input';
 import { ExportMenu } from '@/components/export/ExportMenu';
 import { useExportCaseName } from '@/components/export/useExportCaseName';
 import { engineLabel } from '@/lib/engines';
+import { withNames } from '@/lib/keyNames';
+import { useElementsByKey } from '@/lib/useElementsByKey';
+import { useKept } from '@/lib/useKept';
 import { useTheme } from '@/lib/useTheme';
 import { DASHES, MAX_LINES, STUDY_PLOT_BOX } from './plotStyle';
 import { columnLabel } from './study';
@@ -23,8 +26,9 @@ export function StudyPlot({
   testId: string;
 }) {
   const names = useMemo(() => lineNames(answers, curves.name), [answers, curves.name]);
-  const [picked, setPicked] = useState<readonly string[] | null>(null);
-  const [filter, setFilter] = useState('');
+  const elements = useElementsByKey();
+  const [picked, setPicked] = useKept<readonly string[] | null>(`${testId}:lines`, null);
+  const [filter, setFilter] = useKept(`${testId}:filter`, '');
   const caseName = useExportCaseName();
   const shown = useMemo(() => picked ?? names.slice(0, MAX_LINES), [names, picked]);
   const { resolvedTheme } = useTheme();
@@ -43,7 +47,9 @@ export function StudyPlot({
       series: [
         { label: xLabel },
         ...data.pieces.map((piece): uPlot.Series => ({
-          label: several ? `${engineLabel(piece.engine)}: ${piece.line}` : piece.line,
+          label: several
+            ? `${engineLabel(piece.engine)}: ${withNames(piece.line, elements)}`
+            : withNames(piece.line, elements),
           stroke: palette[shown.indexOf(piece.line) % palette.length]!,
           width: 1.5,
           // A line of one point has nothing to draw between, so its points are drawn.
@@ -56,10 +62,10 @@ export function StudyPlot({
       axes: [{ label: xLabel }, { label: columnLabel(curves) }],
       legend: { show: true },
     };
-  }, [answers, curves, data, palette, several, shown]);
+  }, [answers, curves, data, elements, palette, several, shown]);
 
   const words = filter.trim().toLowerCase();
-  const visible = names.filter((name) => name.toLowerCase().includes(words));
+  const visible = names.filter((name) => withNames(name, elements).toLowerCase().includes(words));
   const toggle = (name: string) =>
     setPicked(shown.includes(name) ? shown.filter((entry) => entry !== name) : [...shown, name]);
 
@@ -72,7 +78,7 @@ export function StudyPlot({
           disabled={names.length === 0}
           panel={testId}
           caseName={caseName}
-          onExportCsv={() => curvesCsv(curves, answers)}
+          onExportCsv={() => curvesCsv(curves, answers, elements)}
           className="h-6 px-2"
         />
       </div>
@@ -107,7 +113,7 @@ export function StudyPlot({
                       disabled={!shown.includes(name) && shown.length >= MAX_LINES}
                       onChange={() => toggle(name)}
                     />
-                    {name}
+                    {withNames(name, elements)}
                   </label>
                 ))}
                 {visible.length === 0 ? (

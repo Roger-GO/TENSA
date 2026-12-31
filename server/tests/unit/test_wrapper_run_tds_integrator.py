@@ -12,7 +12,6 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock
 
-import numpy as np
 import pytest
 
 pytest.importorskip("andes")
@@ -150,22 +149,6 @@ def test_run_tds_trapezoidal_sets_fixed_step(loaded_wrapper: Wrapper) -> None:
     assert int(ss.TDS.config.fixt) == 1
 
 
-def test_run_tds_trapezoidal_restores_fixt_after_qndf(
-    loaded_wrapper: Wrapper,
-) -> None:
-    """QNDF leaves ``fixt = 0`` on the System's config. A later trapezoidal
-    run must put it back, or ANDES ignores ``h`` (``_calc_h_first`` only
-    reads ``tstep`` when ``fixt`` is set)."""
-    w = loaded_wrapper
-    ss = w._require_loaded()  # noqa: SLF001
-    w.run_tds(tf=0.1, integrator="qndf")
-    assert int(ss.TDS.config.fixt) == 0
-    w.run_tds(tf=0.1, h=0.005, integrator="trapezoidal")
-    assert int(ss.TDS.config.fixt) == 1
-    assert float(ss.TDS.config.tstep) == pytest.approx(0.005)
-    assert ss.TDS.config.method == "trapezoid"
-
-
 def test_run_tds_fixt_override_still_wins(loaded_wrapper: Wrapper) -> None:
     """Overrides are applied after the integrator, so an explicit ``fixt``
     from the free-form editor is not clobbered by the per-run default."""
@@ -179,73 +162,6 @@ def test_run_tds_fixt_override_still_wins(loaded_wrapper: Wrapper) -> None:
     assert int(ss.TDS.config.fixt) == 0
 
 
-def test_run_tds_trapezoidal_replaces_a_live_qndf_method(
-    loaded_wrapper: Wrapper,
-) -> None:
-    """ANDES builds its integrator object in ``TDS.init()`` only, so on a
-    System that has already run, ``config.method`` alone changes nothing and
-    a trapezoidal run after QNDF would keep stepping with QNDF. The wrapper
-    swaps the object itself."""
-    w = loaded_wrapper
-    ss = w._require_loaded()  # noqa: SLF001
-    ss.TDS.set_method("qndf")
-    ss.TDS.initialized = True  # as after a completed run
-    w.run_tds(tf=0.1, h=0.005, integrator="trapezoidal")
-    assert type(ss.TDS.method).__name__ == "Trapezoid"
-    assert bool(ss.TDS.method.requires_variable_step) is False
-
-
-def test_run_tds_leaves_the_method_object_to_init_before_the_first_run(
-    loaded_wrapper: Wrapper,
-) -> None:
-    """Before ``TDS.init()`` ANDES builds the integrator from
-    ``config.method``; the wrapper must not pre-empt that."""
-    w = loaded_wrapper
-    ss = w._require_loaded()  # noqa: SLF001
-    ss.TDS.set_method("qndf")
-    assert not bool(ss.TDS.initialized)
-    w.run_tds(tf=0.1, integrator="trapezoidal")
-    assert type(ss.TDS.method).__name__ == "QNDF"
-    assert ss.TDS.config.method == "trapezoid"
-
-
-def test_run_tds_qndf_refuses_a_system_that_already_ran_trapezoidally(
-    loaded_wrapper: Wrapper,
-) -> None:
-    """QNDF needs the history cache ``TDS.init()`` builds, and a System that has
-    already run skips ``init()``. Carrying the request out would step with the
-    trapezoidal object under a QNDF config, so the wrapper refuses, before any
-    config write."""
-    w = loaded_wrapper
-    ss = w._require_loaded()  # noqa: SLF001
-    ss.TDS.initialized = True  # as after a completed run; the object is Trapezoid
-    assert type(ss.TDS.method).__name__ == "Trapezoid"
-
-    def _config() -> tuple[object, ...]:
-        cfg = ss.TDS.config
-        return (cfg.method, int(cfg.fixt), float(cfg.tstep), float(cfg.tf))
-
-    before = _config()
-    with pytest.raises(SetupFailedError, match="cannot replace the trapezoidal integrator"):
-        w.run_tds(tf=0.3, h=0.005, integrator="qndf")
-    assert _config() == before
-    assert type(ss.TDS.method).__name__ == "Trapezoid"
-    ss.TDS.run.assert_not_called()  # type: ignore[attr-defined]
-
-
-def test_run_tds_qndf_continues_a_system_that_already_runs_qndf(
-    loaded_wrapper: Wrapper,
-) -> None:
-    """The refusal is about the integrator object, not about a second run."""
-    w = loaded_wrapper
-    ss = w._require_loaded()  # noqa: SLF001
-    ss.TDS.set_method("qndf")
-    ss.TDS.initialized = True
-    w.run_tds(tf=0.3, integrator="qndf")
-    assert type(ss.TDS.method).__name__ == "QNDF"
-    ss.TDS.run.assert_called_once()  # type: ignore[attr-defined]
-
-
 def _tds_config(w: Wrapper) -> tuple[object, ...]:
     cfg = w._require_loaded().TDS.config  # noqa: SLF001
     return (cfg.method, int(cfg.fixt), float(cfg.tstep), float(cfg.tf))
@@ -255,72 +171,6 @@ def _tds_config(w: Wrapper) -> tuple[object, ...]:
 #
 # The streaming handler sends its stream-start frame before ``run_tds`` runs, so
 # it asks the wrapper whether the run would be refused first.
-
-
-def test_check_tds_request_refuses_qndf_on_a_system_that_ran_trapezoidally(
-    loaded_wrapper: Wrapper,
-) -> None:
-    w = loaded_wrapper
-    ss = w._require_loaded()  # noqa: SLF001
-    ss.TDS.initialized = True  # as after a completed run; the object is Trapezoid
-    before = _tds_config(w)
-    with pytest.raises(SetupFailedError, match="cannot replace the trapezoidal integrator"):
-        w.check_tds_request("qndf")
-    assert _tds_config(w) == before
-
-
-def _as_after_init(w: Wrapper, *, t: float, kcount: int, n: int) -> None:
-    """Fake what ``TDS.init()`` leaves (``t`` and ``kcount`` as the run loop
-    keeps them, ``n`` differential equations) on a System with the Trapezoid
-    integrator."""
-    ss = w._require_loaded()  # noqa: SLF001
-    ss.TDS.initialized = True
-    ss.dae.t = np.array(t)
-    ss.dae.kcount = kcount
-    ss.dae.n = n
-
-
-def test_check_tds_request_accepts_qndf_on_a_system_that_has_not_stepped(
-    loaded_wrapper: Wrapper,
-) -> None:
-    """``init()`` ran (an eigenvalue analysis does that) but nothing stepped:
-    ``run_tds`` builds the QNDF history itself, so nothing is refused."""
-    _as_after_init(loaded_wrapper, t=0.0, kcount=0, n=3)
-    loaded_wrapper.check_tds_request("qndf")
-
-
-@pytest.mark.parametrize(
-    ("t", "kcount"),
-    [
-        (0.0, 4),  # steps counted
-        (0.25, 0),  # a run began and moved time off zero
-        (-1.0, 0),  # the power flow's time: ``init()`` did not leave this state
-    ],
-)
-def test_check_tds_request_refuses_qndf_on_a_system_that_has_stepped(
-    loaded_wrapper: Wrapper, t: float, kcount: int
-) -> None:
-    _as_after_init(loaded_wrapper, t=t, kcount=kcount, n=3)
-    with pytest.raises(SetupFailedError) as refused:
-        loaded_wrapper.check_tds_request("qndf")
-    message = str(refused.value)
-    assert "cannot replace the trapezoidal integrator" in message
-    assert "taken time-domain steps, in a run or in a snapshot taken after one" in message
-
-
-def test_check_tds_request_refuses_qndf_without_differential_equations(
-    loaded_wrapper: Wrapper,
-) -> None:
-    _as_after_init(loaded_wrapper, t=0.0, kcount=0, n=0)
-    with pytest.raises(SetupFailedError, match="at least one differential equation"):
-        loaded_wrapper.check_tds_request("qndf")
-
-
-def test_check_tds_request_lets_trapezoidal_follow_an_eigenvalue_analysis(
-    loaded_wrapper: Wrapper,
-) -> None:
-    _as_after_init(loaded_wrapper, t=0.0, kcount=0, n=3)
-    loaded_wrapper.check_tds_request("trapezoidal")
 
 
 def test_check_tds_request_refuses_an_unknown_override_key(
@@ -337,26 +187,15 @@ def test_check_tds_request_accepts_every_runnable_request(
     loaded_wrapper: Wrapper,
 ) -> None:
     """Nothing the wrapper would carry out is refused, and checking writes
-    nothing: the same request still runs afterwards."""
+    nothing."""
     w = loaded_wrapper
-    ss = w._require_loaded()  # noqa: SLF001
     overrides = {"rtol": 1e-3, "atol": 1e-6, "max_step": 0.05, "fixt": 0, "tol": 1e-5}
     before = _tds_config(w)
 
-    # A System that has not run yet takes either integrator.
     w.check_tds_request("trapezoidal")
+    w.check_tds_request("trapezoidal", overrides)
     w.check_tds_request("qndf", overrides)
     assert _tds_config(w) == before
-
-    # One that already runs QNDF keeps it, and can go back to trapezoidal.
-    ss.TDS.set_method("qndf")
-    ss.TDS.initialized = True
-    w.check_tds_request("qndf")
-    w.check_tds_request("trapezoidal", overrides)
-
-    # So does one that ran trapezoidally and stays on it.
-    ss.TDS.set_method("trapezoid")
-    w.check_tds_request("trapezoidal")
 
 
 def test_check_tds_request_needs_a_loaded_case() -> None:

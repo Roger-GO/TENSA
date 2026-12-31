@@ -27,6 +27,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/cn';
+import { useRunEngine } from '@/lib/chosenEngines';
 import { lackedText } from '@/lib/kindEngines';
 import { useEngineLacks } from '@/lib/useEngineLacks';
 import { Input } from '@/components/ui/Input';
@@ -141,8 +142,8 @@ export function EigSweepSetup({ className }: EigSweepProps) {
   const sessionId = useSessionStore((s) => s.sessionId);
   const sweepRun = useEigSweepRun();
   const topology = useCurrentTopology();
-  const engine = useSessionStore((s) => s.engine);
-  const engineLacks = useEngineLacks();
+  const engine = useRunEngine('eig');
+  const engineLacks = useEngineLacks(engine);
 
   const [model, setModel] = useState<string | null>(null);
   const [idx, setIdx] = useState<string | null>(null);

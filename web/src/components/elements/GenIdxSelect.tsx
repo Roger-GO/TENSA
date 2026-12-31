@@ -13,7 +13,7 @@ import { staticGenerators, usedBy } from './genLink';
  * has to be on that bus, and a generator is not shared by default (`genLink`).
  *
  * Empty state: when the system has no static generators yet, renders a
- * disabled select + an "Add a PV or Slack generator first" hint (a dynamic
+ * disabled select + an "Add a generator first" hint (a dynamic
  * machine cannot exist without a static generator to attach to). Mirrors
  * BusIdxSelect.
  */
@@ -56,7 +56,7 @@ export function GenIdxSelect({
         >
           <option>—</option>
         </select>
-        <p className="text-muted-foreground text-[10px]">Add a PV or Slack generator first.</p>
+        <p className="text-muted-foreground text-[10px]">Add a generator first.</p>
       </div>
     );
   }

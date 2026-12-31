@@ -4,10 +4,8 @@ import { Button } from '@/components/ui/button';
 import { ExportMenu } from '@/components/export/ExportMenu';
 import { recordsToCsv } from '@/components/export/exportToCsv';
 import { useExportCaseName } from '@/components/export/useExportCaseName';
-import { engineLabel } from '@/lib/engines';
 import { usePflowStore } from '@/store/pflow';
 import { usePflowHistoryStore } from '@/store/pflowHistory';
-import { useSessionStore } from '@/store/session';
 import { openPflowComparePanel } from '@/lib/openPflowPanel';
 import { describeSettings, iterationsPhrase } from '@/lib/pflowOptions';
 import { lossShare, summaryRows } from '@/lib/pflowSummary';
@@ -50,7 +48,6 @@ function mvar(value: number | null, dc: boolean): string {
 
 export function PflowSummary({ className }: PflowSummaryProps) {
   const lastRun = usePflowStore((s) => s.lastRun);
-  const engine = useSessionStore((s) => s.engine);
   const comparable = usePflowHistoryStore((s) => s.snapshots.length > 1);
   const caseName = useExportCaseName();
   const summary = lastRun?.summary ?? null;
@@ -118,11 +115,9 @@ export function PflowSummary({ className }: PflowSummaryProps) {
 
       <p data-testid="pflow-summary-status" className="text-muted-foreground text-xs leading-snug">
         {status}
-        {summary !== null && settings !== null ? (
+        {summary !== null && lastRun !== null ? (
           <span data-testid="pflow-summary-settings">
-            {' '}
-            Ran{engine === null ? '' : ` in ${engineLabel(engine)}`} with{' '}
-            {describeSettings(settings)}.
+            {settings === null ? '' : ` Solved with ${describeSettings(settings)}.`}
           </span>
         ) : null}
       </p>

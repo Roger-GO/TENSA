@@ -28,7 +28,7 @@
  *   Cleared on case change and when PFlow is cleared.
  * - ``seMeasurementsCount`` — measurement count returned by the
  *   ``/se/measurements/generate`` endpoint. ``null`` until the user
- *   clicks "Generate Measurements"; once populated, the "Run SE"
+ *   clicks "Generate Measurements"; once populated, the "Run state estimation"
  *   button is enabled. Cleared with ``seResult``.
  * - ``seForm`` — the options shared by the SE setup and its results.
  * - ``seRunStatus`` and ``seLastRunOptions`` — which run the bad-data
@@ -40,6 +40,7 @@
  */
 import { create } from 'zustand';
 import type { CpfResult, EigResult, EigSweepResponse, SeResult } from '@/api/types';
+import { useStaleResultsStore } from '@/store/staleResults';
 
 /** Sub-mode picker values for the Analyze panel. */
 export type AnalyzeSubMode = 'pflow' | 'tds' | 'eig' | 'cpf' | 'se';
@@ -120,6 +121,12 @@ export interface AnalyzeState {
 
   eigResult: EigResult | null;
   setEigResult: (result: EigResult | null) => void;
+  /** The last modes each engine found, all of the same case. */
+  eigByEngine: Readonly<Record<string, EigResult>>;
+  /** Keep the modes of an engine beside the ones that are shown. */
+  keepEig: (result: EigResult) => void;
+  /** Show the modes an engine found before. */
+  showEig: (engine: string) => void;
   clearEigResult: () => void;
 
   /**
@@ -171,14 +178,14 @@ export interface AnalyzeState {
   /**
    * Measurement count from the most recent
    * ``/se/measurements/generate`` call (Unit 13). ``null`` until the
-   * user clicks "Generate Measurements"; once populated, the "Run SE"
+   * user clicks "Generate Measurements"; once populated, the "Run state estimation"
    * button is enabled. Cleared alongside ``seResult``.
    */
   seMeasurementsCount: number | null;
   setSeMeasurementsCount: (count: number | null) => void;
   /** What took the last set of measurements away, until there is another. */
   seMeasurementsDropped: 'change' | 'run' | null;
-  /** The session holds no measurements any more: the case changed, or a run started it afresh. */
+  /** The session holds no measurements any more: the case changed, or the disturbances of a run did. */
   dropSeMeasurements: (by: 'change' | 'run') => void;
 
   seForm: SeFormState;
@@ -189,6 +196,12 @@ export interface AnalyzeState {
   seLastRunOptions: SeRunOptionsSnapshot | null;
   startSeRun: (options: SeRunOptionsSnapshot) => void;
   finishSeRun: (status: 'success' | 'error') => void;
+}
+
+/** `byEngine` with a new result: of the case as it stands, so none of another case stays. */
+function withEig(byEngine: AnalyzeState['eigByEngine'], result: EigResult) {
+  const kept = useStaleResultsStore.getState().stale.has('eig') ? {} : byEngine;
+  return { ...kept, [result.engine]: result };
 }
 
 export const useAnalyzeStore = create<AnalyzeState>((set) => ({
@@ -207,9 +220,21 @@ export const useAnalyzeStore = create<AnalyzeState>((set) => ({
       } else if (nextSelected !== null && nextSelected >= result.mode_count) {
         nextSelected = null;
       }
-      return { eigResult: result, selectedModeId: nextSelected };
+      return {
+        eigResult: result,
+        eigByEngine: result === null ? {} : withEig(s.eigByEngine, result),
+        selectedModeId: nextSelected,
+      };
     }),
-  clearEigResult: () => set({ eigResult: null, selectedModeId: null }),
+  eigByEngine: {},
+  keepEig: (result) => set((s) => ({ eigByEngine: withEig(s.eigByEngine, result) })),
+  // A mode of one engine is not the mode of that number in another.
+  showEig: (engine) =>
+    set((s) => {
+      const result = s.eigByEngine[engine];
+      return result === undefined ? s : { eigResult: result, selectedModeId: null };
+    }),
+  clearEigResult: () => set({ eigResult: null, eigByEngine: {}, selectedModeId: null }),
 
   eigSweepResult: null,
   setEigSweepResult: (result) => set({ eigSweepResult: result }),

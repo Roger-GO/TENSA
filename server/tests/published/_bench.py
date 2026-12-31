@@ -59,7 +59,7 @@ class Bench:
                 client.delete(f"/api/sessions/{bench.session}")
 
     def _new_session(self) -> None:
-        self.session = str(self.request("POST", "/sessions", {"engine": "andes"})["session_id"])
+        self.session = str(self.request("POST", "/sessions")["session_id"])
 
     def request(self, method: str, path: str, body: Any = None, *, status: int | None = None) -> Any:
         """One call of the API; ``path`` starts at ``/sessions`` or is relative to the session."""

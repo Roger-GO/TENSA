@@ -12,9 +12,9 @@ import {
   useAbortRun,
   useCommitDisturbances,
   useRefreshTopology,
-  useStartAfresh,
+  useTakeOffDisturbances,
   useTdsInit,
-  loadOperatingPointIntoStore,
+  loadRunEndIntoStore,
 } from '@/api/queries';
 import type { TdsInitResult } from '@/api/types';
 import { TopBarMenu, TopBarMenuItem } from '@/components/shell/TopBarMenu';
@@ -26,23 +26,26 @@ import { useCaseStore } from '@/store/case';
 import { useRunSlotStore } from '@/store/runSlot';
 import { useSessionStore } from '@/store/session';
 import { usePflowStore } from '@/store/pflow';
-import { disturbanceTime, useDisturbanceStore } from '@/store/disturbance';
+import { useDisturbanceStore } from '@/store/disturbance';
 import { useLayoutStore } from '@/store/layout';
 import { useRunsStore } from '@/store/runs';
-import { MAX_TDS_DAE_VARS, useUiStore } from '@/store/ui';
+import { useUiStore } from '@/store/ui';
 import { RunStream } from '@/streaming/RunStream';
-import type { RunStreamError, TdsIntegratorWire, VarGroup } from '@/streaming/RunStream';
+import type { DoneEvent, RunStreamError, VarGroup } from '@/streaming/RunStream';
+import { runBatch } from '@/streaming/batchRun';
 import { buildRunStreamWsUrl } from '@/streaming/wsUrl';
 import { useRunReadiness, type RunRoutine } from '@/lib/useRunReadiness';
 import { PFLOW_UNDER_WAY, TDS_UNDER_WAY } from '@/lib/runUnderWay';
+import { RUN_WORDS, RUNNING } from '@/lib/runWords';
 import { useRequestedRun } from '@/lib/useRequestedRun';
+import { engineForOpNow, runsAsStudy, useChosenEngines } from '@/lib/chosenEngines';
+import { leavesOutUnsupportedNow } from '@/lib/leaveOutUnsupported';
 import { reportAbortError } from '@/lib/abortRun';
 import { describeError } from '@/lib/describeError';
 import { toast } from '@/lib/toast';
-import { unitBasesOf } from '@/lib/units';
-import { describeScenario } from '@/lib/runLabel';
-import { runDaeVars, summariseResults } from '@/lib/tdsControllers';
-import { stemOf } from '@/lib/paths';
+import { engineStreams } from '@/lib/engines';
+import { runAboutNow } from '@/lib/runAbout';
+import { tdsArgsNow } from '@/lib/tdsRequest';
 import { cn } from '@/lib/cn';
 
 // The answer of Check initialisation is its own chunk, fetched the first time
@@ -72,7 +75,7 @@ const TdsInitResultDialog = lazyNamed(
  *
  * State machine:
  *
- * - **Idle**: button enabled, label is "Run TDS" / "Run PF". Disabled if
+ * - **Idle**: button enabled, label is "Run time domain" / "Run power flow". Disabled if
  *   no case is loaded or no session is active (mirrors v0.1's behaviour
  *   so the same disabled-tooltip cause story applies).
  * - **Running (TDS)**: label is "Streaming…" with a spinner; the button
@@ -80,7 +83,7 @@ const TdsInitResultDialog = lazyNamed(
  *   asks the substrate to halt, and the WS keeps streaming until the
  *   terminal ``done`` arrives. After the click the label becomes
  *   "Aborting…" + disabled until ``done``.
- * - **Running (PF)**: label is "Running PF…" + disabled (the PF wrapper
+ * - **Running (PF)**: label is "Running…" + disabled (the PF wrapper
  *   has no abort path; mirrors v0.1).
  * - **Done / Error / Aborted (TDS)**: back to Idle. The next run starts at
  *   0 s from the case as it stands, and the one that ended stays in History as
@@ -106,11 +109,9 @@ const TdsInitResultDialog = lazyNamed(
  * - HTTP commit-disturbances 422 → routed via ``DisturbancePanel`` per-row
  *   error (the disturbance slice carries the error keyed by index); the
  *   button surfaces a compact toast pointing the user at the panel.
- * - A run always starts at 0 s. What an earlier run left in the session (its
- *   disturbances, which posting the list again would double, and the state it
- *   ended in, which the next would carry on from) is taken back first with a
- *   reload that keeps the edits (``useStartAfresh``), and nothing is said of
- *   it: the case is the one the user sees.
+ * - A run always starts at 0 s from the case as it stands. The disturbances the
+ *   session has of a run before are taken off first (``useTakeOffDisturbances``),
+ *   which posting the list again would double.
  *
  * The component is intentionally chunky — it owns the start-flow
  * orchestration (commit → open WS → wire callbacks → cleanup on unmount)
@@ -211,22 +212,6 @@ export function RunButton({
   const sessionId = useSessionStore((s) => s.sessionId);
   const isPfRunning = usePflowStore((s) => s.isRunning);
   const hasDisturbances = useDisturbanceStore((s) => s.disturbances.length > 0);
-  // TDS args are owned by ``TdsConfigPanel`` (Unit 8) and live in
-  // ``useUiStore``. Props remain as test-only overrides.
-  const tdsConfig = useUiStore((s) => s.tdsConfig);
-  // Unit 16/17: integrator preset + adaptive tolerance overrides. The
-  // ``-auto`` / ``-manual`` suffix is a UI-side distinction; the wire
-  // value is the suffix-stripped name. Manual mode exposes the inputs in
-  // TdsConfigPanel; Auto uses the same defaults.
-  const tdsIntegrator = useUiStore((s) => s.tdsIntegrator);
-  const tdsToleranceOverrides = useUiStore((s) => s.tdsToleranceOverrides);
-  // Unit 14: free-form ``tds_config_overrides`` dict from the TDS
-  // Advanced key-value editor. Empty by default → no overrides forwarded.
-  const tdsConfigOverridesCustom = useUiStore((s) => s.tdsConfigOverrides);
-  // The load model an engine that takes one (Sienna) is asked for. Null sends
-  // no field, leaving the choice to the server.
-  const tdsLoadModel = useUiStore((s) => s.tdsLoadModel);
-
   // Active-run handle (if any) — drives the Run / Stop label switch.
   const activeRunId = useRunsStore((s) => s.activeRunId);
   const activeRun = useRunsStore((s) =>
@@ -234,7 +219,7 @@ export function RunButton({
   );
 
   const commitDisturbances = useCommitDisturbances();
-  const startAfresh = useStartAfresh();
+  const takeOffDisturbances = useTakeOffDisturbances();
   const refreshTopology = useRefreshTopology();
   const abortRun = useAbortRun();
   const tdsInit = useTdsInit();
@@ -256,7 +241,7 @@ export function RunButton({
   // it; cleaned up on unmount + on terminal events.
   const streamRef = useRef<RunStream | null>(null);
   // Track in-flight TDS attempts so the disabled state is correct between
-  // "user clicked Run TDS" and "stream_start landed". Without this, the
+  // "user clicked Run time domain" and "stream_start landed". Without this, the
   // button would briefly re-enable while the WS is still in handshake.
   const [tdsStarting, setTdsStarting] = useState(false);
   // Once the user clicks Abort we lock the button to "Aborting…" until
@@ -331,10 +316,9 @@ export function RunButton({
     if (!sessionId) return;
     setTdsStarting(true);
 
-    // Step 1: take back what an earlier run left in the session, so this one
-    // starts at 0 s from the case as it stands.
+    // Step 1: take off the disturbances the session has of a run before.
     try {
-      await startAfresh.mutateAsync(sessionId);
+      await takeOffDisturbances.mutateAsync(sessionId);
     } catch (err) {
       setTdsStarting(false);
       toast.error('TDS error', { description: `The run did not start: ${describeError(err)}` });
@@ -369,15 +353,15 @@ export function RunButton({
     // A run that schedules nothing and whose case defines no event of its own
     // (a line trip in the file, or one a bundle or snapshot replayed) has
     // nothing to disturb it. Say so before the user wonders what is wrong, and
-    // where the fault goes. With events from the case the run does move, and
+    // where one is added. With events from the case the run does move, and
     // the setup lists them, so there is nothing to warn about.
     if (
       disturbances.length === 0 &&
       (useCaseStore.getState().topology?.events ?? []).length === 0
     ) {
-      toast.info('No fault is set', {
+      toast.info('Nothing is scheduled', {
         description:
-          'Neither the list of disturbances nor the case schedules a fault, a trip or a parameter change, so nothing disturbs this run. Add a fault under Disturbances in the time-domain setup (Analysis tab) and run again.',
+          'Nothing disturbs this run, here or in the case. To see the system respond, add a fault, a trip or a load change under Disturbances in the time-domain setup (Analysis tab) and run again.',
         duration: 8000,
       });
     }
@@ -387,158 +371,87 @@ export function RunButton({
     streamRef.current?.dispose();
     streamRef.current = null;
 
-    const tf = defaultTf ?? tdsConfig.tf;
-    const vars = defaultVars ?? tdsConfig.vars;
-    // ``h`` is special: ``null`` from the store means "use the ANDES
-    // default step" → omit from the wire payload entirely. The
-    // ``defaultH`` prop overrides only when explicitly set.
-    const h = defaultH !== undefined ? defaultH : (tdsConfig.h ?? undefined);
-    // Unit 17: derive wire-side integrator + override payload from the
-    // UI-side preset. The two fixed-step integrators ship only the
-    // integrator key; the variable-step presets (Auto / Manual) ship the
-    // overrides too: the user's last-edited Manual values are preserved
-    // in the store and re-used in Auto mode (the inputs are hidden but
-    // the values stick). Manual mode adds ``min_step`` only when it is
-    // above 0: 0 means "not set" and lets the server keep the case's own
-    // floor. ``h`` goes as before whatever the integrator; the
-    // variable-step ones ignore it on the server.
-    const wireIntegrator: TdsIntegratorWire =
-      tdsIntegrator === 'trapezoidal' || tdsIntegrator === 'backeuler'
-        ? tdsIntegrator
-        : tdsIntegrator === 'trap_adapt-auto' || tdsIntegrator === 'trap_adapt-manual'
-          ? 'trap_adapt'
-          : 'qndf';
-    // Base overrides: the structured rtol/atol/max_step preset
-    // (variable-step modes only). Unit 14 then merges the free-form
-    // editor dict on top (the editor wins on key collisions). An empty
-    // editor + a fixed-step integrator → ``undefined`` so the wire stays
-    // minimal and behaviour is unchanged for the default path.
-    const isFixedStep = tdsIntegrator === 'trapezoidal' || tdsIntegrator === 'backeuler';
-    const isManualPreset = tdsIntegrator === 'trap_adapt-manual' || tdsIntegrator === 'qndf-manual';
-    const baseOverrides: Record<string, number> | undefined = isFixedStep
-      ? undefined
-      : {
-          rtol: tdsToleranceOverrides.rtol,
-          atol: tdsToleranceOverrides.atol,
-          max_step: tdsToleranceOverrides.maxStep,
-          ...(isManualPreset && tdsToleranceOverrides.minStep > 0
-            ? { min_step: tdsToleranceOverrides.minStep }
-            : {}),
-        };
-    const hasCustomOverrides = Object.keys(tdsConfigOverridesCustom).length > 0;
-    const tdsConfigOverrides =
-      baseOverrides === undefined && !hasCustomOverrides
-        ? undefined
-        : { ...(baseOverrides ?? {}), ...tdsConfigOverridesCustom };
-    // The frequency controllers set in the TDS tab go with the run, and so do
-    // the variables that show each one at work on its device (the command it
-    // received, its current, its state of charge), after the user's own picks.
-    const controllers = tdsConfig.controllers;
-    const daeVars = runDaeVars(tdsConfig.daeVars, controllers, MAX_TDS_DAE_VARS);
-    const tdsArgs = {
-      tf,
-      vars,
-      ...(daeVars.length === 0 ? {} : { daeVars }),
-      ...(controllers.length === 0 ? {} : { controllers: controllers.map((c) => c.spec) }),
-      ...(h === undefined ? {} : { h }),
-      integrator: wireIntegrator,
-      ...(tdsConfigOverrides === undefined ? {} : { tdsConfigOverrides }),
-      ...(tdsLoadModel === null ? {} : { loadModel: tdsLoadModel }),
-    };
+    const tdsArgs = tdsArgsNow({
+      ...(defaultTf === undefined ? {} : { tf: defaultTf }),
+      ...(defaultH === undefined ? {} : { h: defaultH }),
+      ...(defaultVars === undefined ? {} : { vars: defaultVars }),
+    });
+    const { controllers, maxRateHz } = useUiStore.getState().tdsConfig;
 
-    const scenario = describeScenario(disturbances.map((d) => d.spec));
-    // When the system is first disturbed, by what is scheduled here or by an
-    // event of the case's own: the response metrics offer to start there.
-    const eventTimes = [
-      ...disturbances.map((d) => disturbanceTime(d.spec)),
-      ...(useCaseStore.getState().topology?.events ?? []).map((e) => e.t),
-    ].filter((t) => Number.isFinite(t) && t >= 0);
-    const disturbedAt = eventTimes.length === 0 ? undefined : Math.min(...eventTimes);
-    const casePath = useCaseStore.getState().selection?.primaryPath ?? null;
-    const stream = new RunStream({
-      sessionId,
-      wsUrl: buildRunStreamWsUrl(),
-      tdsArgs,
-      // The run keeps the case's bases (rated kV, system frequency) so its
-      // values stay readable in kV and Hz after another case is loaded.
-      bases: unitBasesOf(useCaseStore.getState().topology),
-      // What the run does to the system, so the legend and the history can
-      // name it ("TDS #3 - fault bus 7") and not show its id.
-      ...(scenario === undefined ? {} : { scenario }),
-      ...(disturbedAt === undefined ? {} : { disturbedAt }),
-      // Which case the run is of, so an export of it says so after another
-      // case is opened. A system with no file behind it has no name to keep.
-      ...(casePath === null ? {} : { caseName: stemOf(casePath) }),
-      maxRateHz: tdsConfig.maxRateHz,
-      onStart: () => {
-        // ``RunStream`` already populated the runs slice via
-        // ``startRun``. What is left is to show the run where it is plotted,
-        // so the user does not have to find the Plot tab while it streams:
-        // the user asked for this run, so the Results bar opens on it.
-        setTdsStarting(false);
-        const layout = useLayoutStore.getState();
-        layout.showResultsTab('plot');
-      },
-      onDone: (event) => {
-        // RunStream marked the run done in the slice; cleanup the stream
-        // handle so a stale instance doesn't dangle.
-        streamRef.current?.dispose();
-        streamRef.current = null;
-        // What the run's controllers did: kept beside them in the TDS tab,
-        // and said once here, since the plot is what is on screen now. Only
-        // while the list is still the one the run was started with.
-        if (
-          event.controllers !== undefined &&
-          useUiStore.getState().tdsConfig.controllers === controllers
-        ) {
-          useUiStore.getState().setTdsControllerResults(event.controllers);
+    const engine = tdsArgs.engine ?? null;
+    const onStart = () => {
+      // The run is in the runs slice. What is left is to show it where it is
+      // plotted, so the user does not have to find the Plot tab: the user
+      // asked for this run, so the Results bar opens on it.
+      setTdsStarting(false);
+      useLayoutStore.getState().showResultsTab('plot');
+    };
+    const onDone = (event: DoneEvent) => {
+      // The run is marked done in the slice; drop the stream handle so a
+      // stale instance doesn't dangle.
+      streamRef.current?.dispose();
+      streamRef.current = null;
+      // What the run's controllers did: kept beside them in the TDS tab,
+      // and said once here, since the plot is what is on screen now. Only
+      // while the list is still the one the run was started with.
+      if (
+        event.controllers !== undefined &&
+        useUiStore.getState().tdsConfig.controllers === controllers
+      ) {
+        const acted = event.controllers;
+        useUiStore.getState().setTdsControllerResults(acted);
+        const say = (outcome: string) =>
           toast.info('Frequency control', {
-            description: `${summariseResults(event.controllers)} Under ANDES variables, the plot has each device's Pext (the power it was told to add, per unit) and current. The Messages tab says the same in words.`,
+            description: `${outcome}Under Model variables, the plot has each device's Pext (the power it was told to add, per unit) and current. The Messages tab says the same in words.`,
             duration: 10000,
           });
-        }
-        // Surface the post-TDS operating point in the data grid. TDS never
-        // writes usePflowStore.lastRun, so without this the Buses grid sits
-        // empty after a TDS-only run. Best-effort, read-only.
-        //
-        // A stream returns no topology, so the cached one is still that of
-        // before the run. Read it again, for its state. Not
-        // at stream_start: the run holds the session until it ends, and a
-        // read in the meantime is refused as busy. Nor beside the operating
-        // point: that read holds the session too, so the topology waits for it.
-        void loadOperatingPointIntoStore(sessionId).then(() => refreshTopology(sessionId));
-      },
-      onError: (err: RunStreamError) => {
-        setTdsStarting(false);
-        // No topology read here, unlike onDone: a dropped connection leaves
-        // the run holding the session.
-        if (err.code === 'run_not_found') {
-          toast.warning(
-            'Run no longer available on the server (it may have been restarted). Run it again.',
-          );
-        } else if (err.code === 'buffer_evicted') {
-          toast.warning(
-            'Connection dropped too long; part of the run is kept. Run it again for the whole of it.',
-          );
-        } else if (err.code === 'client_lagged') {
-          // The connection never dropped: this tab read the stream more slowly
-          // than the run produced it, and the server stopped sending.
-          toast.warning(
-            'This tab fell too far behind the run and missed frames, so the plot is incomplete. Run it again for the whole of it.',
-          );
-        } else {
-          // protocol_error / worker_error / max_retries — surface as a
-          // hard error toast. The runs slice was already marked errored
-          // by RunStream, so the NumericalErrorBanner ALSO surfaces.
-          toast.error('TDS error', { description: `${err.code}: ${err.reason}` });
-        }
-        streamRef.current?.dispose();
-        streamRef.current = null;
-      },
-    });
+        // Only a run with controllers needs the words for them.
+        void import('@/lib/tdsControllers').then(
+          ({ summariseResults }) => say(`${summariseResults(acted)} `),
+          () => say(''),
+        );
+      }
+      // The operating point the run ended at, for the tables. The cached
+      // topology is still that of before the run; read it again, for its
+      // state. Not when the run starts: it holds the session until it ends,
+      // and a read in the meantime is refused as busy. Nor beside the
+      // operating point, which may hold the session too.
+      void loadRunEndIntoStore(sessionId, event.runId).then(() => refreshTopology(sessionId));
+    };
+    const onError = (err: RunStreamError) => {
+      setTdsStarting(false);
+      // No topology read here, unlike onDone: a dropped connection leaves
+      // the run holding the session.
+      if (err.code === 'run_not_found') {
+        toast.warning(
+          'Run no longer available on the server (it may have been restarted). Run it again.',
+        );
+      } else if (err.code === 'buffer_evicted') {
+        toast.warning(
+          'Connection dropped too long; part of the run is kept. Run it again for the whole of it.',
+        );
+      } else if (err.code === 'client_lagged') {
+        // The connection never dropped: this tab read the stream more slowly
+        // than the run produced it, and the server stopped sending.
+        toast.warning(
+          'This tab fell too far behind the run and missed frames, so the plot is incomplete. Run it again for the whole of it.',
+        );
+      } else {
+        // protocol_error / worker_error / max_retries: surface as a
+        // hard error toast. The runs slice was already marked errored,
+        // so the NumericalErrorBanner ALSO surfaces.
+        toast.error('TDS error', { description: `${err.code}: ${err.reason}` });
+      }
+      streamRef.current?.dispose();
+      streamRef.current = null;
+    };
+    const run = { sessionId, tdsArgs, about: runAboutNow(), onStart, onDone, onError };
+    if (engine !== null && !engineStreams(useSessionStore.getState().engines, engine)) {
+      void runBatch(run);
+      return;
+    }
+    const stream = new RunStream({ ...run, wsUrl: buildRunStreamWsUrl(), maxRateHz });
     streamRef.current = stream;
-    // From here on the session is in the state this run leaves it in.
-    useDisturbanceStore.getState().setLeftovers(true);
     stream.start();
   };
 
@@ -549,7 +462,10 @@ export function RunButton({
     setTdsInitResult(null);
     setTdsInitError(null);
     tdsInit.mutate(
-      { sessionId },
+      {
+        sessionId,
+        leaveOutUnsupported: leavesOutUnsupportedNow('tds', engineForOpNow('tds', 'init_tds')),
+      },
       {
         onSuccess: (data) => {
           setTdsInitResult(data);
@@ -607,8 +523,16 @@ export function RunButton({
   // "Run power flow (PF)" and "Run time-domain simulation (TDS)" in the Run
   // menu and the palette: the button goes to that mode and the run starts as
   // by a click on it. The command has checked that the routine can run; what
-  // only this button knows (a run under way) is said here.
-  useRequestedRun(['pflow', 'tds'], (routine) => {
+  // only this button knows (a run under way) is said here. A routine that is set to run as a
+  // study is not this button's: the form on screen starts it.
+  const engines = useSessionStore((s) => s.engines);
+  const pflowEngines = useChosenEngines('pflow');
+  const tdsEngines = useChosenEngines('tds');
+  const ownRoutines: RunRoutine[] = [
+    ...(runsAsStudy('pflow', pflowEngines, engines) ? [] : (['pflow'] as const)),
+    ...(runsAsStudy('tds', tdsEngines, engines) ? [] : (['tds'] as const)),
+  ];
+  useRequestedRun(ownRoutines, (routine) => {
     if (isPfRunning || isTdsRunning || tdsStarting || tdsInit.isPending) {
       toast.info('A run is already in progress', {
         description: 'Wait for it to finish, or stop it with the Run button, and ask again.',
@@ -635,11 +559,11 @@ export function RunButton({
   if (mode === 'pf') {
     primaryTestId = 'run-pflow-button';
     if (isPfRunning) {
-      primaryLabel = 'Running PF…';
+      primaryLabel = RUNNING;
       primaryDisabled = true;
       primaryShowSpinner = true;
     } else {
-      primaryLabel = 'Run PF';
+      primaryLabel = RUN_WORDS.pflow;
     }
   } else {
     primaryTestId = 'run-tds-button';
@@ -660,7 +584,7 @@ export function RunButton({
       primaryDisabled = true;
       primaryShowSpinner = true;
     } else {
-      primaryLabel = 'Run TDS';
+      primaryLabel = RUN_WORDS.tds;
     }
   }
 

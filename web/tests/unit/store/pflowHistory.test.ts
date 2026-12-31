@@ -16,6 +16,7 @@ import {
 
 function result(id: string, overrides: Partial<PflowResult> = {}): PflowResult {
   return {
+    engine: 'andes',
     run_id: parseRunId(id),
     converged: true,
     iterations: 3,
@@ -119,7 +120,7 @@ describe('pflow history: rename and remove', () => {
 
     usePflowHistoryStore.getState().rename('pf-1', '   ');
     expect(usePflowHistoryStore.getState().snapshots[0]).not.toHaveProperty('name');
-    expect(snapshotLabel(usePflowHistoryStore.getState().snapshots[0]!)).toBe('PF #1');
+    expect(snapshotLabel(usePflowHistoryStore.getState().snapshots[0]!)).toBe('PF #1 (ANDES)');
   });
 
   it('leaves the list as it is when a rename changes nothing', () => {

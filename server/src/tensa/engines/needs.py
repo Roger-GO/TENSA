@@ -20,6 +20,7 @@ one, the reactance of a line whose length is not known) there is none.
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -39,10 +40,13 @@ from tensa.engines.case_doc import (
 )
 from tensa.engines.costs import convex_polynomial, convex_segments
 from tensa.engines.distributed_slack import islands
+from tensa.engines.lacking import LEAVE_OUT, lacking_in, without_values
 from tensa.engines.language import kinds
 from tensa.engines.language.fill import CLASSICAL, SYSTEM_KEY, FilledKind, field_text, value_of
+from tensa.engines.one_reference import with_one_reference
+from tensa.engines.ops import ENGINE_LABELS
 from tensa.engines.roles import IN_A_UNIT
-from tensa.engines.sienna.dyr_models import lacking_models, unfinished_units
+from tensa.engines.sienna.dyr_models import unfinished_units
 from tensa.engines.unit_models import overtaken, stands_for_unit, unit_name
 from tensa.engines.veragrid.beside import incomplete_units
 from tensa.engines.zero_sequence import case_power_factor, has_reactance
@@ -86,7 +90,8 @@ class Missing:
     its values does or all of them are needed, and ``values`` is the least number of values
     that meets it, 0 where it is not a value that is missing. ``engines`` are the ones that
     wait for it and ``when`` what has to be asked for it to matter; both are empty for what
-    stops the analysis altogether.
+    stops the analysis altogether. ``settled_by`` is the option of an engine that lets it run
+    all the same, once it is turned on.
     """
 
     need: str
@@ -97,6 +102,7 @@ class Missing:
     places: tuple[Place, ...] = ()
     engines: tuple[str, ...] = ()
     when: str = ""
+    settled_by: str = ""
 
 
 @dataclass(frozen=True)
@@ -110,6 +116,7 @@ class Rule:
     routines: frozenset[str]
     engines: frozenset[str] = frozenset()
     when: str = ""
+    settled_by: str = ""
 
 
 @dataclass(frozen=True)
@@ -419,6 +426,26 @@ def _reference(view: CaseView) -> Missing | None:
     )
 
 
+def _several_references(view: CaseView) -> Missing | None:
+    """Two reference buses of one network share its balance, by the angle each holds."""
+    one, kept = with_one_reference(view.document)
+    others = [
+        bus for bus, same in zip(view.document.buses, one.buses, strict=True) if bus.type != same.type
+    ]
+    if not others:
+        return None
+    why = "Its generator goes on holding the voltage, and gives the active power the case has for it."
+    return _all(
+        "several-references", "network",
+        "Reference buses that are joined share the balance of their network, and this engine solves "
+        f"a network with one. Keep {', '.join(kept)} and make these hold a voltage: {_named(others)}.",
+        [
+            view.place(bus, "bus", "type", why, Suggestion("pv", "it has a generator that holds the voltage"))
+            for bus in others
+        ],
+    )
+
+
 def _branch_reactance(view: CaseView) -> Missing | None:
     """A branch out of service is read with the others, so it needs its reactance as well."""
     without = [branch for branch in branches_of(view.document) if branch.x_pu is None]
@@ -512,18 +539,22 @@ def _every_machine(view: CaseView) -> Missing | None:
     )
 
 
-def _sienna_models(view: CaseView) -> Missing | None:
-    told = {key for one in unfinished_units(view.document) for key, _ in one.models}
-    lacking = lacking_models(
-        record.model for record in view.document.dynamics if record.key not in told
-    )
-    if not lacking:
-        return None
-    return Missing(
-        "dynamics",
-        f"Sienna does not have {', '.join(lacking)}, which this case has.",
-        "models-lacking",
-    )
+def _models_lacking(engine: str) -> Callable[[CaseView], Missing | None]:
+    """The kinds of dynamic model of the case ``engine`` has no equations for."""
+
+    def find(view: CaseView) -> Missing | None:
+        # A unit that is told of as a whole has its own sentence (``why``).
+        count = Counter(row["model"] for row in lacking_in(engine, view.document) if "why" not in row)
+        if not count:
+            return None
+        named = ", ".join(
+            f"{model} ({n} {'device' if n == 1 else 'devices'})" for model, n in sorted(count.items())
+        )
+        return Missing(
+            "dynamics", f"{ENGINE_LABELS[engine]} has no model for {named}.", "models-lacking"
+        )
+
+    return find
 
 
 def _in_sienna(document: CaseDocument) -> dict[str, str]:
@@ -543,6 +574,25 @@ def _unfinished(
         twice = overtaken(view.document)
         said = [why for unit, why in find_in(view.document).items() if unit not in twice]
         return Missing("dynamics", ". ".join(said) + ".", id_) if said else None
+
+    return find
+
+
+def _values_of_models(engine: str) -> Callable[[CaseView], Missing | None]:
+    """The values the dynamic models ``engine`` runs have to have, where a case leaves them out."""
+
+    def find(view: CaseView) -> Missing | None:
+        absent = without_values(engine, view.document)
+        if not absent:
+            return None
+        kind = {device.key: device.kind for device in view.document.devices}
+        said = "; ".join(f"{key} ({kind[key]}) has no {', '.join(names)}" for key, names in absent.items())
+        return Missing(
+            "dynamics",
+            f"Some dynamic models lack values that have no usual one to take in their place: {said}. "
+            "Give each its value.",
+            "model-values", "all", sum(len(names) for names in absent.values()),
+        )
 
     return find
 
@@ -654,6 +704,55 @@ def _limits(names: tuple[str, ...], why: str) -> Callable[[CaseView], Missing | 
         )
 
     return find
+
+
+def _too_little_power(view: CaseView) -> Missing | None:
+    """A part of the network whose units, all at their most, give less than its loads draw.
+
+    Only the part of a load that is a constant power is counted, since the rest can fall with
+    the voltage, and a part with a unit whose upper limit is not given is left out: what is
+    found has no solution whatever an engine does.
+    """
+    part = islands(view.document)
+    drawn: dict[int, float] = {}
+    for load in view.document.loads:
+        if load.in_service and load.p_mw is not None and load.bus in part:
+            steady = load.p_mw if load.zip is None else load.p_mw * load.zip.p[2]
+            drawn[part[load.bus]] = drawn.get(part[load.bus], 0.0) + steady
+    units: dict[int, list[GeneratorRecord]] = {}
+    for unit in view.units:
+        units.setdefault(part.get(unit.bus, unit.bus), []).append(unit)
+    short: list[tuple[float, float, list[GeneratorRecord]]] = []
+    for at, load_mw in drawn.items():
+        limits = [value_of(unit, "p_max_mw") for unit in units.get(at, [])]
+        if not limits or None in limits:
+            continue
+        most = math.fsum(limits)
+        if load_mw > most + 1e-6 * max(1.0, abs(most)):
+            short.append((load_mw, most, units[at]))
+    if not short:
+        return None
+    said = "; ".join(
+        f"the loads joined to {_named(found)} draw {load_mw:.4g} MW and it gives {most:.4g} MW at most"
+        if len(found) == 1
+        else f"the loads joined to {_named(found)} draw {load_mw:.4g} MW and they give {most:.4g} MW "
+        "at most together"
+        for load_mw, most, found in short
+    )
+    why = "The units of a part of the network that stands alone have to carry its loads."
+    return Missing(
+        "limits",
+        f"A part of the network cannot carry its loads: {said}. Raise a limit, put a unit in "
+        "service, join the part to the rest or lower its loads.",
+        "too-little-power", "one", 1,
+        tuple(view.place(unit, "generator", "p_max_mw", why) for _, _, found in short for unit in found),
+    )
+
+
+def too_little_power(document: CaseDocument) -> str | None:
+    """What :func:`_too_little_power` says of a case, for a run that found no solution."""
+    found = _too_little_power(view_of(document))
+    return found.detail if found is not None else None
 
 
 def _cost_shape(degree_only: bool) -> Callable[[CaseView], Missing | None]:
@@ -1087,9 +1186,13 @@ _CONVERTED = _SOLVED | _UNSOLVED | {"diagnostic"}
 #: Every routine these rules know. A test holds it to the table of the analyses.
 KNOWN = _CONVERTED
 
+#: What Sienna solves the case's own power flow for. The others need no more than a reference.
+_ONE_BALANCE = frozenset({"pflow", "dcpf", "eig", "tds", "pflow_series", "contingency"})
+
 _SIENNA, _PANDAPOWER, _VERAGRID = (frozenset({name}) for name in ("sienna", "pandapower", "veragrid"))
 _BOTH_LIMITS = _limits(("p_min_mw", "p_max_mw"), "A generator is moved between the two.")
 _AC = "with an AC network"
+_UNLESS_LEFT_OUT = "unless those models are left out"
 
 #: What stops an analysis, or some of its engines or options, in the order it is told.
 RULES: tuple[Rule, ...] = (
@@ -1097,13 +1200,19 @@ RULES: tuple[Rule, ...] = (
     Rule(_system_base, _CONVERTED),
     Rule(_branch_reactance, _CONVERTED),
     Rule(_reference, _SOLVED),
+    Rule(_several_references, _ONE_BALANCE, _SIENNA),
     Rule(_dynamics, _DYNAMIC - {"ring_down"}),
     Rule(_every_machine, _DYNAMIC, _SIENNA | _VERAGRID),
     Rule(_one_for_a_unit, _DYNAMIC),
-    Rule(_sienna_models, _DYNAMIC - {"ring_down"}, _SIENNA, "unless those models are left out"),
+    *(
+        Rule(_models_lacking(engine), _DYNAMIC - {"ring_down"}, frozenset({engine}),
+             _UNLESS_LEFT_OUT, LEAVE_OUT)
+        for engine in ("andes", "sienna")
+    ),
     Rule(_unfinished("sienna-unfinished", _in_sienna), _DYNAMIC - {"ring_down"}, _SIENNA,
-         "unless those models are left out"),
+         _UNLESS_LEFT_OUT, LEAVE_OUT),
     Rule(_unfinished("veragrid-unfinished", _in_veragrid), _DYNAMIC, _VERAGRID),
+    *(Rule(_values_of_models(engine), _DYNAMIC, frozenset({engine})) for engine in ("andes", "sienna", "veragrid")),
     Rule(_drawing_load, frozenset({"ring_down"})),
     Rule(_costs, _DISPATCH),
     Rule(_costs, frozenset({"opf_aims"}), when="for the least cost"),
@@ -1111,6 +1220,7 @@ RULES: tuple[Rule, ...] = (
     Rule(_BOTH_LIMITS, _BEST_TRANSFERS, when="for the generators of the two areas"),
     Rule(_limits(("p_max_mw",), "It is the load the unit can serve."), frozenset({"reliability"}),
          when="for the study of generation adequacy"),
+    Rule(_too_little_power, frozenset({"opf"}), when="unless the network is left out (copper plate)"),
     Rule(_cost_shape(False), _DISPATCH, _SIENNA | _PANDAPOWER),
     Rule(_cost_shape(True), _DISPATCH, _VERAGRID),
     Rule(_mixed_costs, frozenset({"opf", "opf_series"}), _PANDAPOWER),
@@ -1207,6 +1317,7 @@ def needs_of(view: CaseView, routine: str, engines: Sequence[str]) -> Needs:
     missing: list[Missing] = []
     conditional: list[Missing] = []
     assumed: list[Missing] = []
+    asked: dict[tuple[Missing, str, str], list[str]] = {}
     for rule in RULES:
         if routine not in rule.routines:
             continue
@@ -1214,12 +1325,17 @@ def needs_of(view: CaseView, routine: str, engines: Sequence[str]) -> Needs:
         found = _found(view, rule) if asking else None
         if found is None:
             continue
-        if len(asking) == len(engines) and not rule.when:
+        # What several engines have a rule of their own for is told once, with all of them.
+        who = asked.setdefault((found, rule.when, rule.settled_by), [])
+        who += (engine for engine in asking if engine not in who)
+    for (found, when, settled_by), who in asked.items():
+        everyone = len(who) == len(engines)
+        if everyone and not when:
             missing.append(found)
         else:
-            conditional.append(replace(
-                found, engines=asking if len(asking) < len(engines) else (), when=rule.when
-            ))
+            conditional.append(
+                replace(found, engines=() if everyone else tuple(who), when=when, settled_by=settled_by)
+            )
     for rule in ASSUMED:
         if routine not in rule.routines:
             continue
@@ -1228,6 +1344,20 @@ def needs_of(view: CaseView, routine: str, engines: Sequence[str]) -> Needs:
         if found is not None:
             assumed.append(replace(found, engines=asking if len(asking) < len(engines) else ()))
     return Needs(tuple(missing), tuple(conditional), tuple(assumed))
+
+
+def refused_by(view: CaseView, routine: str, engine: str) -> list[Missing]:
+    """What ``engine`` refuses ``routine`` for and another engine may not, whatever is asked.
+
+    Each is a refusal the engine has itself once it has started and read the case. What an
+    option can answer (``when``) is left to it, and so is what is assumed.
+    """
+    return [
+        found
+        for rule in RULES
+        if engine in rule.engines and routine in rule.routines and not rule.when
+        and (found := _found(view, rule)) is not None
+    ]
 
 
 def met(view: CaseView) -> dict[str, bool]:
@@ -1262,5 +1392,6 @@ __all__ = [
     "Suggestion",
     "met",
     "needs_of",
+    "too_little_power",
     "view_of",
 ]

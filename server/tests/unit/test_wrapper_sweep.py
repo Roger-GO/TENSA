@@ -85,11 +85,9 @@ def _stubbed_wrapper(
         assert keep_edits, "a value of a sweep runs on the case as it stands"
         rec.reloads += 1
         rec.added.append([])
-        w._disturbance_log = []  # noqa: SLF001
 
     def _add_disturbance(spec: DisturbanceSpec) -> int:
         rec.added[-1].append(spec)
-        w._disturbance_log.append(spec)  # noqa: SLF001
         return len(rec.added[-1])
 
     def _run_tds(**kwargs: Any) -> TdsBatchResult:
@@ -107,7 +105,7 @@ def _stubbed_wrapper(
         return real_read(json_path)
 
     monkeypatch.setattr(w, "reload_case", _reload_case)
-    monkeypatch.setattr(w, "add_disturbance", _add_disturbance)
+    monkeypatch.setattr(w, "_take_disturbance", _add_disturbance)
     monkeypatch.setattr(w, "run_tds", _run_tds)
     monkeypatch.setattr(w, "restore_snapshot", _restore_snapshot)
     monkeypatch.setattr(snapshot_module, "read_snapshot_metadata", _read_snapshot_metadata)
@@ -391,11 +389,13 @@ def test_adopting_a_source_reads_no_file(tmp_path: Path, monkeypatch: pytest.Mon
         raise AssertionError("a sub-worker must not read the case file")
 
     monkeypatch.setattr("tensa.engines.open_file.read_case_file", _read)
-    built: list[HeldCase] = []
-    monkeypatch.setattr(Wrapper, "_system_of", lambda self, held, *_a, **_k: built.append(held))
-    monkeypatch.setattr(Wrapper, "_start_from", lambda self, ss, base: None)
-    monkeypatch.setattr(Wrapper, "keys", lambda self: None)
-    monkeypatch.setattr(Wrapper, "_topology_snapshot_locked", lambda self: None)
+    built: list[Any] = []
+
+    def _system_of(_self: Wrapper, document: Any, _handles: Any, **_said: Any) -> MagicMock:
+        built.append(document)
+        return MagicMock()
+
+    monkeypatch.setattr(Wrapper, "_system_of", _system_of)
     file = tmp_path / "case.raw"
     file.write_text("a case", encoding="utf-8")
     original = Wrapper(workspace=tmp_path)
@@ -405,19 +405,23 @@ def test_adopting_a_source_reads_no_file(tmp_path: Path, monkeypatch: pytest.Mon
     sub = Wrapper(workspace=tmp_path)
     sub.adopt_sweep_source(original.sweep_source())
     sub.reload_case()
-
-    assert built == [_case()]
+    # A System is made of it when something runs, and not before.
+    assert built == []
+    sub._require_loaded()  # noqa: SLF001
+    assert built == [_case().document]
 
 
 def test_adopting_a_source_forgets_the_wrapper_s_previous_system(tmp_path: Path) -> None:
     sub = Wrapper(workspace=tmp_path)
+    sub._base = sub._held = _case(vn_kv=20.0)  # noqa: SLF001
+    sub.add_disturbance(FaultSpec(bus_idx=1, tf=1.0, tc=1.1))
     sub._ss = MagicMock()  # noqa: SLF001
     sub._setup_failed = True  # noqa: SLF001
-    sub._disturbance_log = [FaultSpec(bus_idx=1, tf=1.0, tc=1.1)]  # noqa: SLF001
 
     sub.adopt_sweep_source({"case_path": str(tmp_path / "case.raw"), "addfiles": None, "case": as_dict(_case())})
 
-    assert sub._ss is None  # noqa: SLF001
+    assert sub._has_system() is False  # noqa: SLF001
+    assert sub.held == _case()
     assert sub._setup_failed is False  # noqa: SLF001
     assert sub.list_disturbances() == []
     assert sub._case_path == tmp_path / "case.raw"  # noqa: SLF001

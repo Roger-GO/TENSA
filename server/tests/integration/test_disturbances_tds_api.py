@@ -83,7 +83,7 @@ async def test_list_disturbances_without_case_returns_200_empty(
     sid = str(resp.json()["session_id"])
     resp = await client.get(f"/api/sessions/{sid}/disturbances")
     assert resp.status_code == 200, resp.text
-    assert resp.json() == {"disturbances": []}
+    assert resp.json() == {"disturbances": [], "neutral": []}
 
 
 @pytest.mark.integration

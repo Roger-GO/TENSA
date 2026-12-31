@@ -16,8 +16,15 @@ from typing import Any
 import pytest
 
 from tensa.core.examples import _andes_cases_dir
+from tensa.engines.registry import engine_unavailable_reason
 
-pytestmark = [pytest.mark.sienna, pytest.mark.integration]
+_REASON = engine_unavailable_reason("sienna")
+
+pytestmark = [
+    pytest.mark.sienna,
+    pytest.mark.integration,
+    pytest.mark.skipif(_REASON is not None, reason=f"Sienna is not available: {_REASON}"),
+]
 
 # The hand-worked case of runtests_ops.jl: generator A (bus 1), 10 $/MWh,
 # PMIN 50 MW, PMAX 200 MW, start-up 500 $; generator B (bus 2), 30 $/MWh,
@@ -65,10 +72,8 @@ def client(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Any, Path
         yield test_client, workspace
 
 
-def _session(client: Any, case: str, engine: str = "sienna") -> str:
-    created = client.post("/api/sessions", json={"engine": engine})
-    if created.status_code == 409 and engine == "sienna":
-        pytest.skip(f"Sienna is not available: {created.json()['detail']}")
+def _session(client: Any, case: str) -> str:
+    created = client.post("/api/sessions")
     assert created.status_code == 201, created.text
     session = created.json()["session_id"]
     loaded = client.post(f"/api/sessions/{session}/case", json={"primary_path": case})
@@ -143,11 +148,11 @@ def test_sim_a_psse_case_is_422(client: tuple[Any, Path]) -> None:
     )
 
 
-def test_sim_andes_session_is_409(client: tuple[Any, Path]) -> None:
+def test_sim_in_andes_is_409(client: tuple[Any, Path]) -> None:
     test_client, _ = client
-    session = _session(test_client, "uc_case.m", engine="andes")
+    session = _session(test_client, "uc_case.m")
     response = test_client.post(
-        f"/api/sessions/{session}/sim", json={"load_profile": _profile()}
+        f"/api/sessions/{session}/sim", json={"load_profile": _profile(), "engine": "andes"}
     )
     assert response.status_code == 409, response.text
     detail = response.json()["detail"]
@@ -166,6 +171,6 @@ def test_sim_session_system_unchanged(client: tuple[Any, Path]) -> None:
     after = test_client.get(f"/api/sessions/{session}/topology").json()
     assert after == before
     # A power flow still solves afterwards: the time series went to the copy.
-    pflow = test_client.post(f"/api/sessions/{session}/pflow", json={})
+    pflow = test_client.post(f"/api/sessions/{session}/pflow", json={"engine": "sienna"})
     assert pflow.status_code == 200, pflow.text
     assert pflow.json()["converged"] is True
