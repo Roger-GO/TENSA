@@ -287,10 +287,13 @@ def case_of_system(
             + ", ".join(gone)
         )
     kept = {key: handle for key, handle in handles.items() if key not in gone}
-    document = document.model_copy(update={"events": events, "notes": notes})
+    held = open_case(document.model_copy(update={"events": events, "notes": notes}), kept | names)
     if case_path is not None and saved:
-        document = with_the_rest_of(document, case_path)
-    return ReadCase(open_case(document, kept | names), book, identity)
+        # The part beside the file says what the case reads as once it is opened.
+        whole = with_the_rest_of(held.document, case_path)
+        if whole is not held.document:
+            held = open_case(whole, kept | names)
+    return ReadCase(held, book, identity)
 
 
 def _voltages_found(

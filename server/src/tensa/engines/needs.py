@@ -186,7 +186,7 @@ class CaseView:
             record.unit
             for record in self.document.dynamics
             if record.unit is not None and record.model in kinds() and stands_for_unit(record.model)
-        }
+        } | set(standing(self.document))
         return converters - set(self.machines)
 
     @cached_property
@@ -234,10 +234,8 @@ def _kind(branch: Branch) -> FilledKind:
     return "line" if isinstance(branch, LineRecord) else "transformer"
 
 
-def _named(records: Iterable[Any], limit: int = 5) -> str:
-    keys = [record.key for record in records]
-    more = f" and {len(keys) - limit} more" if len(keys) > limit else ""
-    return ", ".join(keys[:limit]) + more
+def _named(records: Iterable[Any]) -> str:
+    return named([record.key for record in records])
 
 
 def _round(value: float) -> float:

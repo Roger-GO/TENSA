@@ -100,6 +100,7 @@ class OpenCase(CaseBundles):
         #: Where the data files the case names are, for a case that came without its file.
         self._folder: Path | None = None
         self.save_notes = []
+        self.file_differs = False
         self._open(None)
         self._key_book = KeyBook()
         self._start_disturbances()

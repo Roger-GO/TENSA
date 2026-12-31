@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -30,8 +30,10 @@ from tensa.core.pflow_options import fixed_q
 from tensa.engines.andes.bases import numbers_of_andes
 from tensa.engines.andes.keys import is_transformer_row
 from tensa.engines.andes.loads import VoltageLoads, voltage_loads
-from tensa.engines.keys import KeyEntry
-from tensa.engines.language.differences import SECTIONS, differences, same
+from tensa.engines.keys import KeyEntry, named
+from tensa.engines.language.differences import SECTIONS, Difference, differences, same
+from tensa.engines.language.workbook import SHEET_OF, column_text
+from tensa.engines.left_out import BOOKKEEPING
 
 #: The sheet, or the key of a JSON file, with the units that hold no voltage. ANDES skips it.
 SHEET = f"{PREFIX}FixedQ"
@@ -167,9 +169,9 @@ def write_andes_file(
     solved = _solved(document, handles) if loads is not None or fixed else None
     notes: list[str] = []
     if fixed:
-        named = ", ".join(str(idx) for _, idx in fixed)
+        listed = ", ".join(str(idx) for _, idx in fixed)
         notes.append(
-            f"ANDES has no unit that gives a set reactive power and holds no voltage ({named}): "
+            f"ANDES has no unit that gives a set reactive power and holds no voltage ({listed}): "
             + (
                 "the file has it at the voltage the power flow finds, which gives the same power flow"
                 if solved is not None
@@ -212,8 +214,56 @@ def _in_silence() -> Iterator[None]:
         logging.disable(before)
 
 
-def write_the_rest(path: Path, document: CaseDocument) -> None:
+def _names_in(found: Difference, kinds_of: Mapping[str, str]) -> Iterator[str]:
+    """What of ``found`` the case gives, in words: a field, or the values of one that has several."""
+    what = kinds_of.get(found.key) or found.section
+    if found.case is None:
+        return
+    if not isinstance(found.case, dict):
+        own = found.section == "devices"
+        yield f"{found.field if own else column_text(SHEET_OF[found.section], found.field).label.lower()} of {what}"
+        return
+    there = found.file if isinstance(found.file, dict) else {}
+    for name, value in found.case.items():
+        if found.field == "more" and name in BOOKKEEPING:
+            continue
+        if value is not None and not same(value, there.get(name)):
+            yield f"{name} of {what}"
+
+
+def _said_of_the_rest(
+    document: CaseDocument, found: Sequence[Difference], said: Sequence[str]
+) -> tuple[list[str], list[str]]:
+    """What an ANDES file has only in the part of TENSA's own, and what it has not at all and
+    ``said`` does not tell of."""
+    kinds_of = {device.key: device.kind for device in document.devices}
+    beside: dict[str, list[str]] = {}
+    absent: dict[str, list[str]] = {}
+    for one in found:
+        if one.field:
+            for name in _names_in(one, kinds_of):
+                beside.setdefault(name, []).append(one.key)
+        elif not any(one.key in note for note in said):
+            absent.setdefault(kinds_of.get(one.key) or one.section, []).append(one.key)
+    kept, lost = [], []
+    if beside:
+        listed = "; ".join(f"{name} ({named(keys)})" for name, keys in beside.items())
+        kept.append(
+            "ANDES has no place for these values of the case, or another value in it. The file keeps them "
+            f"in a part of TENSA's own, which TENSA reads back and ANDES does not: {listed}."
+        )
+    if absent:
+        listed = "; ".join(f"{name} ({named(keys)})" for name, keys in absent.items())
+        lost.append(f"ANDES has no element for these of the case, so they are not in the file: {listed}.")
+    return kept, lost
+
+
+def write_the_rest(
+    path: Path, document: CaseDocument, said: Sequence[str] = ()
+) -> tuple[list[str], list[str]]:
     """Read the file at ``path`` back and put beside it what it says otherwise than ``document``.
+    Answers what of the case only that part has, and what no part of the file has beside what
+    the notes in ``said`` tell already.
 
     To be called when everything else is in the file.
     """
@@ -221,6 +271,7 @@ def write_the_rest(path: Path, document: CaseDocument) -> None:
 
     with _in_silence():
         read = read_with_andes(path).held.document
+    otherwise = list(differences(document, read))
     write_sheet(
         path,
         REST_SHEET,
@@ -231,10 +282,11 @@ def write_the_rest(path: Path, document: CaseDocument) -> None:
                 "case": json.dumps(found.case),
                 "file": json.dumps(found.file),
             }
-            for found in differences(document, read)
+            for found in otherwise
             if found.field
         ],
     )
+    return _said_of_the_rest(document, otherwise, said)
 
 
 def with_the_rest_of(document: CaseDocument, path: Path) -> CaseDocument:

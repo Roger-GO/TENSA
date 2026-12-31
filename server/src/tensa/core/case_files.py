@@ -57,6 +57,8 @@ class CaseFiles(CaseDisturbances):
     _read_from: tuple[FileStamp, ...] | None
     #: What the file of the last ``save_case`` does not hold of the case, for the answer to the save.
     save_notes: list[str]
+    #: Whether the file last written says otherwise than the case when TENSA reads it back.
+    file_differs: bool
 
     #: The last power flow that converged, with the case it is of.
     _solved_case: tuple[HeldCase, Solution] | None = None
@@ -275,6 +277,7 @@ class CaseFiles(CaseDisturbances):
         notes: list[str] = [f"not in the file as it is in the case: {text}" for text in left_out]
         dyr_path: Path | None = None
         dyr_notes: list[str] = []
+        beside: list[str] = []
         try:
             # ANDES's writers call ``confirm_overwrite`` → ``input()`` when the
             # file exists; the temp always exists (mkstemp created it), so force
@@ -318,7 +321,8 @@ class CaseFiles(CaseDisturbances):
                 write_angle_limits(tmp_path, self.angle_limits())
                 from tensa.engines.andes.files import write_the_rest
 
-                write_the_rest(tmp_path, self.held.document)
+                beside, lost = write_the_rest(tmp_path, self.held.document, notes)
+                notes += lost
 
             # Validate the artifact BEFORE exposing it. A 0-byte or truncated
             # write must never become a "saved case".
@@ -371,7 +375,8 @@ class CaseFiles(CaseDisturbances):
 
             raise CaseSaveError(_sanitize_message(str(exc))) from exc
         notice = logging.getLogger("tensa.notice")
-        self.save_notes = [*notes, *dyr_notes]
+        self.save_notes = [*notes, *dyr_notes, *beside]
+        self.file_differs = bool(notes or dyr_notes)
         if dyr_path is not None:
             notice.warning(
                 "%s: the dynamic models were written beside it as %s",

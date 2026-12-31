@@ -351,7 +351,7 @@ def attach_dynamics(document: CaseDocument, grid: Any, keys: KeyMap) -> list[str
     taken = taken_as(with_raw_ids(document))
     document = taken.document
     written = write_records(document)
-    notes = written.said()
+    notes = written.said(for_a_run=True)
     on = carriers(document)
     devices = {record.key: record for record in document.devices}
     records: dict[int, _Record] = {}

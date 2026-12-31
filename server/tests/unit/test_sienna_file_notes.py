@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from tensa.engines.case_doc import CaseDocument
+from tensa.engines.sienna import case_builder
 from tensa.engines.sienna.case_builder import write_sienna_file
+from tests._dynamic_kinds import network
 
 
 class _Bridge:
@@ -34,3 +37,46 @@ def test_what_the_file_keeps_beside_the_system_is_said(
         ["area:1 is not in the System: PowerSystems has no model Area"] if kept else []
     )
     assert any("TENSA reads it back" in note for note in notes) is kept
+
+
+@pytest.mark.parametrize(
+    ("bucket", "update", "words"),
+    [
+        ("generators", {"x_subtransient_pu": 0.19}, "subtransient reactances of generators (gen:2-1)"),
+        ("generators", {"rated_power_factor": 0.85}, "rated power factors of generators (gen:2-1)"),
+        ("generators", {"x_source_pu": 0.21}, "source impedances of generators"),
+        ("buses", {"owner": 6}, "the owner of buses"),
+        ("buses", {"area_slack": True}, "interchange slack"),
+        ("loads", {"more": {"vmax": 1.3}}, "vmax of 1 loads"),
+    ],
+)
+def test_a_value_only_the_ext_of_a_component_has_is_named(
+    tmp_path: Path, bucket: str, update: dict[str, Any], words: str
+) -> None:
+    document = network("IEEEG1")
+    records = getattr(document, bucket)
+    changed = [*records[:-1], records[-1].model_copy(update=update)]
+    document = document.model_copy(update={bucket: changed})
+    notes = write_sienna_file(document, tmp_path / "case.json", bridge=_Bridge({}))  # type: ignore[arg-type]
+    assert any("another program does not look" in note and words in note for note in notes)
+
+
+def test_a_rating_other_than_that_of_the_unit_is_named(tmp_path: Path) -> None:
+    document = network("IEEEG1")
+    governor = next(device for device in document.devices if device.kind == "IEEEG1")
+    governor.params["Tn"] = 75.0
+    notes = write_sienna_file(document, tmp_path / "case.json", bridge=_Bridge({}))  # type: ignore[arg-type]
+    assert any(f"Tn of IEEEG1 ({governor.key})" in note for note in notes)
+    governor.params["Tn"] = 110.0
+    notes = write_sienna_file(document, tmp_path / "case.json", bridge=_Bridge({}))  # type: ignore[arg-type]
+    assert not any("Tn of IEEEG1" in note for note in notes)
+
+
+def test_every_field_the_module_keeps_without_a_word_is_named_here() -> None:
+    """The fields ``_keep!`` puts away with no sentence have one in the notes of the export."""
+    named = {"owner", "area_slack", "more", "x_subtransient_pu", "r_source_pu", "x_source_pu", "rated_power_factor"}
+    # An angle is held by the bus of a reference and by no other unit.
+    named |= {"angle_set_deg"}
+    text = (Path(case_builder.__file__).parent / "julia" / "TensaSiennaCase.jl").read_text(encoding="utf-8")
+    silent = re.findall(r"^\s*_keep!\(b, rest, \w+, \(([^)]*)\)\)$", text, re.MULTILINE)
+    assert {field for fields in silent for field in re.findall(r'"(\w+)"', fields)} == named

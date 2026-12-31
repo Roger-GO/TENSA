@@ -15,6 +15,7 @@ from tensa.engines.case_facts import read_case_facts
 from tensa.engines.doc_matpower import write_matpower_document
 from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.language.psse import write_records
+from tensa.engines.left_out import dynamic_kinds
 from tensa.engines.open_file import read_case_file
 
 
@@ -72,7 +73,7 @@ def test_the_areas_have_their_names_and_their_swing_bus(tmp_path: Path) -> None:
 
 def test_owners_and_the_area_of_a_load(tmp_path: Path) -> None:
     document = _case()
-    document.buses[0].more["owner"] = 5
+    document.buses[0].owner = 5
     document.lines[0].more["owner"] = 6
     document.loads[0].more["owner"] = 9
     path, notes = _written(document, tmp_path)
@@ -304,3 +305,37 @@ def test_a_raw_file_has_the_reactance_of_a_unit_in_a_fault(tmp_path: Path) -> No
     # 1 pu is what the format has for a unit nothing was given of.
     path, _notes = _written(_case(generators=[unit]), tmp_path)
     assert read_case_file(path).held.document.generators[0].x_subtransient_pu is None
+
+
+def test_an_owner_that_is_no_number_and_a_slack_of_no_area_are_named(tmp_path: Path) -> None:
+    document = _case()
+    document.buses[0].owner = "Avista"
+    document.buses[0].area_slack = True
+    document.buses[0].area = None
+    path, notes = _written(document, tmp_path)
+    assert any("owner" in note and "bus:1" in note for note in notes)
+    assert any("interchange slack" in note and "bus:1" in note for note in notes)
+    assert path.read_text(encoding="utf-8").splitlines()[3].split(", ")[6] == "1"
+
+
+def test_the_name_of_a_transformer_and_a_bus_held_from_afar_come_back(tmp_path: Path) -> None:
+    whole = _case().model_dump(mode="json", by_alias=True)
+    line = whole["lines"].pop()
+    whole["transformers"] = [line | {"name": "Oak T1", "vn_from_kv": 110.0, "vn_to_kv": 110.0}]
+    whole["generators"][0]["regulated_bus"] = 2
+    path, notes = _written(validate_case_document(whole), tmp_path)
+    read = read_case_file(path).held.document
+    assert [transformer.name for transformer in read.transformers] == ["Oak T1"]
+    assert [unit.regulated_bus for unit in read.generators] == [2]
+
+
+def test_the_models_of_a_case_that_is_held_count_whether_they_run_or_not(tmp_path: Path) -> None:
+    """The case itself has its models among the devices and none in ``dynamics``."""
+    machine = {
+        "key": "gen:1-1/machine", "kind": "GENCLS", "refs": {"bus": "bus:1", "gen": "gen:1-1"},
+        "params": {"M": 6.0, "D": 0.0, "xd1": 0.3}, "in_service": False,
+    }
+    document = _case(devices=[machine])
+    assert document.dynamics == []
+    assert dynamic_kinds(document) == {"GENCLS": 1}
+    assert any("GENCLS" in note for note in write_matpower_document(document, tmp_path / "case.m"))

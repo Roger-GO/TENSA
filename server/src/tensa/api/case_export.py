@@ -131,9 +131,10 @@ async def _write(
         notes = list(side.notes)
         if engine == "andes":
             arguments = {"format": fmt.extensions[0].removeprefix("."), "filename": str(path)}
-            await manager.invoke(
+            answer = await manager.invoke(
                 side.session_id, "save_case", arguments, timeout=EXPORT_TIMEOUT
             )
+            notes.extend(str(note) for note in answer.get("notes", []))
             # What the session was given beside its case is input of a run, not of the case.
             held = await manager.invoke(session_id, "list_disturbances", {})
             if held["neutral"]:

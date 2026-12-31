@@ -650,7 +650,7 @@ function _add_generators!(b::_Build, document, buses, volts, balance, unsimulate
             _say!(b.said, key, "the angle it is to hold differs from that of another unit of the " *
                   "reference bus, which is held at the first one given")
         end
-        _keep!(b, rest, unit, ("angle_set_deg", "more", "x_subtransient_pu", "r_source_pu", "x_source_pu"))
+        _keep!(b, rest, unit, ("angle_set_deg", "more", "x_subtransient_pu", "r_source_pu", "x_source_pu", "rated_power_factor"))
         other = unit["regulated_bus"]
         if other !== nothing
             rest.left["regulated_bus"] = other

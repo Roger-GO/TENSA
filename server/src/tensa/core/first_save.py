@@ -60,7 +60,7 @@ def open_what_was_saved(case: CaseFiles, file: Path, form: str) -> bool:
     if form not in ("tensa", "xlsx", "json"):
         return False
     # A new file of ANDES has the disturbances of the next run in it as events of the case.
-    if form != "tensa" and (case.save_notes or case._pending or case._restored_events):
+    if form != "tensa" and (case.file_differs or case._pending or case._restored_events):
         return False
     case._case_path = file
     case._addfiles = None

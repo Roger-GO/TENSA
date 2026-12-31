@@ -26,7 +26,7 @@ from tensa.engines.to_earth import TO_EARTH, has_more_than_charging
 
 #: Parameters of ``more`` that say how one program numbers or draws an element, or that say
 #: again what a field does.
-_BOOKKEEPING: Final = frozenset({"subidx", "trans", "xcoord", "ycoord"})
+BOOKKEEPING: Final = frozenset({"subidx", "trans", "xcoord", "ycoord"})
 #: The base the values of a branch are on.
 _BRANCH_BASE: Final = frozenset({"Sn", "Vn1", "Vn2", "fn"})
 _MODEL_OF: Final = {
@@ -97,6 +97,12 @@ PARTS: Final[tuple[tuple[str, str, Callable[[CaseDocument], list[str]]], ...]] =
     ),
     ("areas", "the areas of buses", lambda d: _keys(d.buses, lambda r: r.area is not None)),
     ("zones", "the zones of buses", lambda d: _keys(d.buses, lambda r: r.zone is not None)),
+    ("owners", "the owner of buses", lambda d: _keys(d.buses, lambda r: r.owner is not None)),
+    (
+        "area_slack",
+        "that buses are the interchange slack of their area",
+        lambda d: _keys(d.buses, lambda r: bool(r.area_slack)),
+    ),
     (
         "emergency_ratings",
         "the emergency ratings of branches (rates B and C)",
@@ -208,14 +214,14 @@ PARTS: Final[tuple[tuple[str, str, Callable[[CaseDocument], list[str]]], ...]] =
 )
 
 
-def _parameters(document: CaseDocument, holds: Collection[str]) -> str:
+def parameters_left_out(document: CaseDocument, holds: Collection[str] = ()) -> str:
     """The parameters of ``more`` a format leaves out, with how many elements have each."""
     counted: Counter[tuple[str, str]] = Counter()
     for bucket, model in _MODEL_OF.items():
         known = kinds()[model]["params"]
         for record in getattr(document, bucket):
             for name, value in record.more.items():
-                if name in _BOOKKEEPING or f"{bucket}.{name}" in holds or value is None:
+                if name in BOOKKEEPING or f"{bucket}.{name}" in holds or value is None:
                     continue
                 if model == "Line" and name in _BRANCH_BASE.union(TO_EARTH):
                     continue
@@ -225,16 +231,22 @@ def _parameters(document: CaseDocument, holds: Collection[str]) -> str:
     return ", ".join(f"{name} of {count} {bucket}" for (bucket, name), count in counted.items())
 
 
-def dynamic_kinds(document: CaseDocument) -> Counter[str]:
-    """How many models of each kind the units of the case have.
+def models_of_units(document: CaseDocument) -> dict[str, str]:
+    """The kind of each model of a unit of the case, by its key.
 
-    The view an engine gets lists them in ``dynamics``. The case itself has them as devices.
+    The view an engine gets lists in ``dynamics`` those that take part in a run. The case itself
+    has them all as devices, those out of service too, and its ``dynamics`` is empty.
     """
-    if document.dynamics:
-        return Counter(record.model for record in document.dynamics)
-    return Counter(
-        device.kind for device in document.devices if role_of_model(device.kind) != "other"
-    )
+    found = {record.key: record.model for record in document.dynamics}
+    for device in document.devices:
+        if role_of_model(device.kind) != "other":
+            found.setdefault(device.key, device.kind)
+    return found
+
+
+def dynamic_kinds(document: CaseDocument) -> Counter[str]:
+    """How many models of each kind the units of the case have."""
+    return Counter(models_of_units(document).values())
 
 
 def other_kinds(document: CaseDocument) -> Counter[str]:
@@ -276,7 +288,7 @@ def left_out(
         keys = [key for key in having(document) if key not in but]
         if keys:
             found.append(f"{form} has no place for {what}: {named(keys)}.")
-    if parameters := _parameters(document, holds):
+    if parameters := parameters_left_out(document, holds):
         found.append(f"{form} has no place for these values of the case: {parameters}.")
     devices = {
         kind: count
@@ -335,7 +347,9 @@ def as_programs_read_it(
         if load.in_service and load.zip is not None and (load.zip.p[2] != 1.0 or load.zip.q[2] != 1.0)
     ]
     units = {unit.key: unit for unit in document.generators}
-    running = [units[model.unit] for model in document.dynamics if model.unit in units]
+    on = {str(model.unit) for model in document.dynamics}
+    on |= {str(device.refs.get("gen")) for device in document.devices if device.in_service}
+    running = [unit for key, unit in units.items() if key in on]
     lettered = {u.key for u in running if not device_id(u.key, u.bus, u.id).strip().isdigit()}
     holds = [f"units that give a fixed reactive power hold a voltage ({named(fixed)})"] if fixed else []
     wrong = []
@@ -346,7 +360,7 @@ def as_programs_read_it(
     wrong += holds
     if raw and varying:
         wrong.append(f"loads that follow the voltage are constant power ({named(varying)})")
-    if raw and document.dynamics and document.freq_hz not in (None, 60.0):
+    if raw and models_of_units(document) and document.freq_hz not in (None, 60.0):
         wrong.append(f"machines are taken at 60 Hz and not at {document.freq_hz:g} Hz")
     return [
         f"{program} reads another system from this file when it opens it without TENSA: "
@@ -364,5 +378,7 @@ __all__ = [
     "dynamic_kinds",
     "left_out",
     "left_out_of_statics",
+    "models_of_units",
     "other_kinds",
+    "parameters_left_out",
 ]
