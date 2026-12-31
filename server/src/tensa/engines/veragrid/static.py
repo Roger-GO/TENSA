@@ -278,6 +278,36 @@ def _generator_outputs(
     return answer, totals
 
 
+def give_units_their_share(
+    grid: Any, keys: KeyMap, document: CaseDocument, solved: Any
+) -> None:
+    """Set the power of each unit in a solved power flow to what the answer of one says it is.
+
+    VeraGrid has a rule of its own for the reactive power of several units at a bus, and a
+    dynamic run starts each machine from the power it finds here: without this the machines
+    of such a bus started from another operating point than the power flow shows. The total of a
+    bus stays as it was solved.
+    """
+    units = grid.get_generators()
+    total: dict[int, complex] = {}
+    for i, unit in enumerate(units):
+        if unit.active:
+            total[id(unit.bus)] = total.get(id(unit.bus), 0j) + complex(
+                solved.gen_p[i], solved.gen_q[i]
+            )
+    ours = {id(unit) for unit in keys.generators.values() if unit.active}
+    held = {id(unit.bus) for unit in units if unit.active and id(unit) not in ours}
+    outputs, _ = _generator_outputs(
+        keys, document, total, dict.fromkeys(total, 1.0), dc=False, own_q=None
+    )
+    place = {id(unit): i for i, unit in enumerate(units)}
+    for key, unit in keys.generators.items():
+        # A bus that also holds a unit the case does not name keeps VeraGrid's own split.
+        if unit.active and id(unit.bus) not in held:
+            solved.gen_p[place[id(unit)]] = outputs[key]["p"]
+            solved.gen_q[place[id(unit)]] = outputs[key]["q"]
+
+
 def _loads(keys: KeyMap, magnitude: dict[int, float], *, dc: bool) -> dict[str, Any]:
     answer: dict[str, Any] = {}
     for key, load in keys.loads.items():
