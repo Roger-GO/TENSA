@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import re
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -22,16 +23,32 @@ from tensa.engines.routines import (
     OptionKind,
     check_options,
     check_values,
+    choice_name,
     compare_answers,
     finish,
     routine,
     run_routine,
 )
+from tests._repo import WEB_DIR
 
 
 def _fault(rows: dict[str, float], **over: Any) -> dict[str, Any]:
     table = [{"key": key, "ik_ka": value} for key, value in rows.items()]
     return finish(routine("unbalanced_fault"), Answer("by hand", tables={"buses": table}, **over))
+
+
+def test_a_load_model_is_called_the_same_in_every_form() -> None:
+    page = WEB_DIR / "src" / "lib" / "loadModel.ts"
+    if not page.is_file():
+        pytest.skip("the web package is not next to the tests")
+    said = re.findall(r"value: (null|'\w+'),\s+label: '([^']+)'", page.read_text(encoding="utf-8"))
+    assert {value.strip("'"): label for value, label in said} == {
+        "null" if choice == "as-case" else choice: choice_name(choice)
+        for item in ROUTINES
+        for option in item.options
+        if option.name == "load_model"
+        for choice in option.choices
+    }
 
 
 def test_every_row_is_well_formed() -> None:

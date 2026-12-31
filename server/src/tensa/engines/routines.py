@@ -222,6 +222,8 @@ _CHOICE_NAMES = {
     "yt": "To-end admittance (Yt)",
     "bbus": "Bus susceptance (Bbus)",
     "bf": "From-end susceptance (Bf)",
+    # The words of a load model are those of ``web/src/lib/loadModel.ts``.
+    "as-case": "As the case says",
     "impedance": "Constant impedance",
     "power": "Constant power",
     "level1": "Level 1",
