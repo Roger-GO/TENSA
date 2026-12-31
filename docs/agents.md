@@ -120,7 +120,7 @@ No answer is longer than about 40,000 characters. A longer one comes shortened: 
 
 An assistant can think, or wait for you, longer than the few minutes the server keeps an unused session. The MCP server therefore keeps the sessions it created open for an hour after their last use.
 
-The case can be changed after any of those runs, and the next run is of the changed case. A second time-domain run in ANDES carries on from the end of the first with its disturbances still there, so `reload_case` with `keep_edits=true` comes before one that is to start at 0 s. A run that converged can still carry a warning, so after an odd result an assistant should call `get_messages`. The private server that `--workspace` starts keeps the default limit of four sessions, so close the ones you no longer need.
+The case can be changed after any of those runs, and the next run is of the changed case. Every run starts from the case at 0 s and goes through all the disturbances added so far; `reload_case` with `keep_edits=true` drops those. A run that converged can still carry a warning, so after an odd result an assistant should call `get_messages`. The private server that `--workspace` starts keeps the default limit of four sessions, so close the ones you no longer need.
 
 A prompt only needs to name the case and the question, for example: "Load `ieee14_full.xlsx`, put a three-phase fault on bus 7 from 1 s to 1.1 s, run 5 seconds, and tell me the lowest generator speed and when it happens."
 
@@ -134,7 +134,8 @@ A prompt only needs to name the case and the question, for example: "Load `ieee1
 - Read what an analysis takes from `GET .../analyses`: the options, which of them are needed, their units and choices, the kinds of element each names, and the first keys of the case. A request that cannot run is refused before any engine starts, with what to send instead.
 - Prefer the batch `POST .../tds` to the WebSocket stream unless you need the data while the run goes. It returns everything in one response.
 - A converged run can carry warnings. `GET .../messages?level=warning` shows them.
-- Change the case at any time. Send `POST .../reload?keep_edits=true` before a time-domain run that is to start at 0 s again: it keeps the edits and drops the disturbances and what the last run left. Without the query the edits go too.
+- Change the case at any time. An answer depends on the case and on the request, and not on what ran before. An analysis that is to start from a power flow with settings of its own, such as the generators held to their reactive limits, gets them in `pflow`.
+- `POST .../reload?keep_edits=true` drops the disturbances and keeps the edits. Without the query the edits go too.
 
 ## What an agent can do to your machine
 

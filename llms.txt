@@ -243,10 +243,8 @@ TDS:             POST /sessions/{id}/tds  (batch; body: tf, optional engine, h, 
                  nan_residuals, clamped [{model, idx, var, limit_name, limit_val, unconstr}] and residuals [{name,
                  mismatch (null for NaN), equation}], both listed whether or not the test ran, each capped at 500 rows
                  with diagnostics_truncated. A failed test is 200 with test_ok false, and ANDES's tables are in the
-                 messages. Runs setup and the power flow first; the next POST /tds carries on from it, with the integrator it names (qndf
-                 included): with a fixed step the same steps as a run from scratch (trap_adapt and qndf choose other
-                 steps before the first event), its traces starting at the first step rather than at 0 s, and
-                 converged false when test_ok was false.
+                 messages. Runs setup and the power flow first ("pflow" in the body: its settings). The next POST /tds initialises
+                 for itself.
                  422 on a case with no dynamic models or a power flow that does not converge)
                  POST /sessions/{id}/abort  (cooperative abort of a running TDS)
 Results:         POST /results/convert  (no session; body {"kind": "pflow"|"tds"|"eig", "engine", "result", optional
@@ -328,17 +326,22 @@ Messages:        GET /sessions/{id}/messages[?after=&level=&limit=] · DELETE /s
 Eigenanalysis:   POST /sessions/{id}/eig (optional body {"engine", "load_model": "impedance" | "power" | "as-case",
                  "leave_out_unsupported"}: load_model is how loads behave in the analysis. sienna takes all three and its result
                  echoes "load_model" and carries "notes"; andes takes it left out or "impedance" and refuses the other two with 422.
-                 The power flow is solved first when it is not)
+                 The power flow it starts from is solved first)
+Where they start: an answer depends on the case and the request, never on what ran before. /eig, /eig/sweep, /tds, /tds/init, the
+                 start_tds frame, /cpf, /cpf/qv and /se/measurements/generate take "pflow": the settings of the power flow they
+                 start from, as the body of /pflow has them ({"pflow": {"enforce_q_limits": true}}). Left out, those of the case; the
+                 settings of an earlier /pflow are not remembered. A DC method is refused, and veragrid takes none on /eig and /tds.
+                 Every time-domain run starts at 0 s with every disturbance added so far.
                  GET .../eig/modes/{mode_idx}/participation (andes, sienna: of the last run of that engine, or of the last run; 409
                  after a change of the case, whose eigenvalues those are not) · GET .../eig/state-matrix.mat (ANDES only)
                  POST /sessions/{id}/eig/sweep {"model": "GENROU", "idx": "1", "param": "M", "values": [4, 6, 8]} (root loci data;
                  1 to 200 finite values, on the base the case file holds the param in) → "points", one per
                  value in order, each {value, eigenvalues: [{real, imag}], damping_ratios, frequencies_hz} (index-aligned), mode_count.
-                 Each point is the case with the session's edits and the param at that value, read, set up, solved with the last
-                 pflow's settings and analysed afresh: the session's own system is not changed (a pflow can still follow), and a
+                 Each point is the case with the session's edits and the param at that value, read, set up, solved with the
+                 settings in "pflow" and analysed afresh: the session's own system is not changed (a pflow can still follow), and a
                  point costs a case load. Eigenvalue order is not comparable across points (match modes yourself for root loci).
                  404 unknown model/idx/param; 422 bad values or a point that fails (the detail names the value)
-CPF:             POST /sessions/{id}/cpf · POST /sessions/{id}/cpf/qv  (needs a converged pflow; every setting is for that run only)
+CPF:             POST /sessions/{id}/cpf · POST /sessions/{id}/cpf/qv  (the power flow is solved first; every setting is for that run only)
                  cpf body, all optional: {"direction": "load", "enforce_q_limits": false, "stop_at": "nose", "step": 0.1, "max_iter": 500,
                  "parameterization": "pseudo_arclength", "tol": 1e-6, "corrector_max_iter": 20, "step_min": 1e-4, "step_max": 0.5}
                  (left out, each of the last five is the case's own; the values shown are ANDES's defaults)
@@ -349,8 +352,8 @@ CPF:             POST /sessions/{id}/cpf · POST /sessions/{id}/cpf/qv  (needs a
                  step is the first step only: ANDES sizes the rest itself, 0.5 in lambda at most. A custom direction of small increases
                  is therefore a long path (ten times the increases is the same curve at a tenth of the lambda); when done_msg reads
                  "Reached max steps (N)" the run stopped short, and a larger max_iter takes it further.
-                 enforce_q_limits true switches a PV or slack generator to PQ at qmin/qmax along the path; solve pflow with
-                 enforce_q_limits first, or the answer is 409 when a generator is already past a limit. A generator held at a limit
+                 enforce_q_limits true switches a PV or slack generator to PQ at qmin/qmax along the path; the power
+                 flow it starts from then keeps the limits too (409 when "pflow" turns that off and a generator is past one). A generator held at a limit
                  stays held. stop_at full also traces the lower branch back to lambda = 0 (the steps after nose_idx).
                  stop_at also takes a number above 0, a target lambda the run lands on when the curve crosses it (complete true,
                  truncated true: no nose); a target past the nose is never crossed and the run ends at the nose (complete false,
@@ -497,9 +500,7 @@ response and needs no Arrow decoding.
   Alter on the same device's "Pext0" is a 422 (an Alter on "pref0" is fine).
 - TDS controllers act on distributed generation devices only. A synchronous machine's governor is not a target.
   With a p_max left out a droop is limited to what the device can deliver ("p_limit" of the listing).
-- A TDS run that goes on from where the last one stopped (a larger tf) with the same "controllers" keeps their
-  state: an ffr that has fired does not fire again. A reload or a restored snapshot starts them afresh, so an ffr
-  that fired before the snapshot was taken can fire again in a run that goes on from it.
+- Every TDS run starts at 0 s from the case, and so do its "controllers": an ffr that fired in the last run can fire again.
 - Line/Transformer impedances are pu on (Sn, Vn1); the add-element endpoint derives
   Vn1/Vn2 from the connected buses automatically.
 - TDS batch endpoint is synchronous with a 300 s server-side cap; for long runs use the WS stream.
