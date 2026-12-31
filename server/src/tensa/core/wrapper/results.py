@@ -31,6 +31,9 @@ class TopologyEntry:
     # What the case gives of it by the case's own names and units
     # (``tensa.engines.language.element_fields``), for an element of the network.
     fields: dict[str, Any] = field(default_factory=dict)
+    # Whether a run has it: it is in service itself, and so is every bus it stands on
+    # (``tensa.engines.language.running``). ``u`` of ``params`` is its own state alone.
+    in_service: bool = True
 
 
 @dataclass

@@ -4,13 +4,15 @@
  * A case can have thousands of elements, so the list is a search: type part of a
  * key, a name or a kind (`buses`, `PQ`) and pick with the mouse or the arrow keys
  * and Enter. Keys that are typed or pasted whole, several at once with commas or
- * spaces between them, are taken by Enter too.
+ * spaces between them, are taken by Enter too. What is out of service comes last and is
+ * marked, since most runs refuse it.
  */
 import { useId, useMemo, useState, type KeyboardEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/Input';
 import { cn } from '@/lib/cn';
 import { elementsOfKinds, kindsInWords, type KeyedElement } from '@/lib/elementKeys';
+import { OUT_OF_SERVICE, inServiceFirst } from '@/lib/inService';
 import { namedKey, nameOfKey } from '@/lib/keyNames';
 
 /** How many matches the list draws, and how many picked keys are drawn as chips. */
@@ -61,10 +63,16 @@ export function KeyPicker({
   const picked = useMemo(() => new Set(value), [value]);
   const found = useMemo(() => {
     const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-    return [...elements.values()].filter(
-      (element) => !picked.has(element.key) && matches(element, words),
+    return inServiceFirst(
+      [...elements.values()].filter(
+        (element) => !picked.has(element.key) && matches(element, words),
+      ),
+      (element) => element.inService,
     );
   }, [elements, picked, text]);
+  // Adding all at once leaves out what a run would refuse, which can still be picked by itself.
+  const running = found.filter((element) => element.inService);
+  const together = running.length > 0 ? running : found;
   const shown = found.slice(0, SHOWN);
   const current = Math.min(active, shown.length - 1);
 
@@ -165,6 +173,9 @@ export function KeyPicker({
                 <span className="text-muted-foreground truncate">
                   {element.name === '' ? element.model : element.name}
                 </span>
+                {element.inService ? null : (
+                  <span className="text-muted-foreground ml-auto shrink-0">{OUT_OF_SERVICE}</span>
+                )}
               </div>
             ))
           : null}
@@ -183,15 +194,16 @@ export function KeyPicker({
           {found.length - SHOWN} more. Type to narrow the list.
         </p>
       ) : null}
-      {multiple && text.trim() !== '' && found.length > 1 ? (
+      {multiple && text.trim() !== '' && together.length > 1 ? (
         <Button
           type="button"
           variant="outline"
           size="sm"
           className="self-start"
-          onClick={() => pick(found.map((element) => element.key))}
+          onClick={() => pick(together.map((element) => element.key))}
         >
-          Add all {found.length} that match
+          Add all {together.length} that match
+          {together.length < found.length ? ' and are in service' : ''}
         </Button>
       ) : null}
       {/* Under the list: over it, each pick would push the next one from the pointer. */}
@@ -205,6 +217,9 @@ export function KeyPicker({
               <span className="truncate" title={namedKey(key, elements)}>
                 {nameOfKey(key, elements) === '' ? null : `${nameOfKey(key, elements)} `}
                 <span className="text-muted-foreground font-mono">{key}</span>
+                {elements.get(key)?.inService === false ? (
+                  <span className="text-muted-foreground"> {OUT_OF_SERVICE}</span>
+                ) : null}
               </span>
               <button
                 type="button"

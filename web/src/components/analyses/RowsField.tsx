@@ -333,7 +333,10 @@ function FromCase({
   // Where a row goes by its element, the elements that have none yet. Where it goes by a name,
   // what the last answer for the whole case had says whether all of it is there.
   const ofElement = !wholeCase && option.columns[0]?.kind === 'key';
-  const all = [...elementsOfKinds(elements, option.rows_of).keys()];
+  // The rows of the whole case are of what is in service.
+  const all = [...elementsOfKinds(elements, option.rows_of).values()]
+    .filter((element) => element.inService)
+    .map((element) => element.key);
   const count = ofElement ? all.filter((key) => !present.has(key)).length : all.length;
   const [whole, setWhole] = useState<{ of: number; subjects: string[] } | null>(null);
   const done = ofElement

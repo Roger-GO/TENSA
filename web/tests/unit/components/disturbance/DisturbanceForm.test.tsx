@@ -130,6 +130,21 @@ describe('a fault', () => {
   });
 });
 
+describe('what is out of service', () => {
+  it('comes after the rest and is marked, for a bus and for any other element', async () => {
+    const [first, ...others] = DISTURBED_SYSTEM.lines;
+    topology = {
+      ...DISTURBED_SYSTEM,
+      buses: DISTURBED_SYSTEM.buses.map((bus) => ({ ...bus, in_service: bus.idx !== 1 })),
+      lines: [{ ...first!, in_service: false }, ...others],
+    };
+    const user = open(blankFault());
+    expect(options('Bus')).toEqual(['7: 3', '1: 1 (out of service)']);
+    await user.selectOptions(screen.getByLabelText('What happens'), 'Trip or reconnection');
+    expect(options('Line')).toEqual(['L5', 'North (idx L4), out of service']);
+  });
+});
+
 describe('a trip', () => {
   it('is of a line, a transformer, a unit or any device of the case', async () => {
     const user = open(blankTrip());

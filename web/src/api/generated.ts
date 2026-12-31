@@ -10720,6 +10720,11 @@ export interface components {
                 [key: string]: number | string | boolean;
             };
             /**
+             * In Service
+             * @description Whether a run has the element: it is in service itself, and so is every bus it stands on. ``u`` of ``params`` is its own state alone, which it goes back to when the bus is put back in service. ``null`` for an entry made away from the case.
+             */
+            in_service?: boolean | null;
+            /**
              * Job Id
              * @description Job-registry id mirroring the mutation that produced this entry. Populated only when this ``TopologyEntry`` is the top-level response of an edit / PMU-add / profile-add routine; ``null`` for nested entries inside a ``TopologySummary``.
              */
