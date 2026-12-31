@@ -200,8 +200,12 @@ class _FindsNoSolution:
 
 
 @pytest.mark.parametrize("engine", ["sienna", "pandapower", "veragrid"])
-def test_a_dispatch_without_a_solution_says_which_units_give_too_little(engine: str) -> None:
+def test_a_dispatch_without_a_solution_says_which_units_give_too_little(
+    engine: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The reason is of the case, so it is the same whichever engine did not find one."""
+    # No engine is started, so it does not matter which are set up on this machine.
+    monkeypatch.setattr("tensa.api.analysis_runs.routine_unavailable", lambda *_: None)
     whole = whole_case(machines=True)
     small = [
         with_op.model_copy(update={"op": with_op.op.model_copy(update={"p_max_mw": 0.5})})
