@@ -10,7 +10,7 @@ reason is what a person is told. A reason that is there already stays as it is w
 
     python scripts/try_veragrid_kinds.py [--jobs 2] [KIND ...]
 
-It needs the environment VeraGrid is in and takes about half a minute a kind.
+It needs the environment VeraGrid is in and takes 5 to 60 seconds a kind.
 """
 
 from __future__ import annotations
