@@ -5195,7 +5195,7 @@ export interface components {
             tds_initialized: boolean;
             /**
              * Load Model
-             * @description The load model the analysis used (``impedance``, ``power`` or ``as-case``). Set by the Sienna engine; ``null`` for ANDES, whose loads behave as the case and its own defaults leave them.
+             * @description The load model the analysis used (``impedance``, ``power`` or ``as-case``), where the engine says it; ``null`` otherwise.
              */
             load_model?: string | null;
             /**
@@ -5234,7 +5234,7 @@ export interface components {
             pflow?: components["schemas"]["PflowOptions"] | null;
             /**
              * Load Model
-             * @description How loads behave in the analysis: ``impedance`` (the default), ``power`` or ``as-case``. ANDES does ``impedance`` and refuses the other two with 422.
+             * @description How loads behave in the analysis: ``impedance`` (the default), ``power`` or ``as-case``, which Sienna alone has. The engine refuses one it has none for with 422.
              */
             load_model?: ("impedance" | "power" | "as-case") | null;
         };
@@ -5594,7 +5594,7 @@ export interface components {
             routines: string[];
             /**
              * Routine Options
-             * @description Per routine, what the engine takes where the engines differ, so a client offers only that: for ``tds``, whether runs stream (``streaming``) and can be aborted (``abort``), the disturbance kinds it takes (``disturbances``: ``branch_trip``, ``bus_fault``, ``gen_trip``) and its options with their values (``options``: ``load_model``). Empty for an engine that is not available.
+             * @description Per routine, what the engine takes where the engines differ, so a client offers only that: for ``tds``, whether runs stream (``streaming``) and can be aborted (``abort``), the disturbance kinds it takes (``disturbances``: ``branch_trip``, ``bus_fault``, ``gen_trip``) and its options with their values (``options``: ``load_model``). ``fields`` names the fields of the request that not every engine takes; ``pflow`` among those of an analysis is the settings of the power flow it starts from. Empty for an engine that is not available.
              */
             routine_options?: {
                 [key: string]: {
