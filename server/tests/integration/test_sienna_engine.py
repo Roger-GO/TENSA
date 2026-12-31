@@ -485,6 +485,16 @@ _BODIES: dict[tuple[str, str], Any] = {
     ("POST", "/api/sessions/{session_id}/eig"): {**_WITHOUT},
     ("POST", "/api/sessions/{session_id}/tds"): {"tf": 0.1, **_WITHOUT},
     ("POST", "/api/sessions/{session_id}/tds/init"): {**_WITHOUT},
+    ("POST", "/api/sessions/{session_id}/tds/in-step"): {
+        **_SIENNA,
+        "traces": {
+            "t": [0.0, 0.1],
+            "variables": [
+                {"name": f"rotor_angle|gen:{bus}-1", "values": [0.0, 0.1 * bus]} for bus in (1, 2)
+            ],
+            "truncated": False,
+        },
+    },
     ("POST", "/api/sessions/{session_id}/disturbances"): {
         "disturbances": [{"kind": "fault", "bus_idx": 7, "tf": 0.02, "tc": 0.05, "xf": 0.0001, "rf": 0.0}]
     },
@@ -574,7 +584,9 @@ def _request_for(method: str, path: str, operation: dict[str, Any], sid: str, sp
 
 
 def _takes_engine(operation: dict[str, Any], spec: dict[str, Any]) -> str | None:
-    """Where the route takes the engine of the run: ``query``, ``json`` or nowhere."""
+    """Where the route takes the engine of the run: ``query``, ``json`` or nowhere. Without one
+    the session chooses, so a route that cannot do without is told what an earlier run ran in.
+    """
     if any(p["name"] == "engine" for p in operation.get("parameters", [])):
         return "query"
     content = operation.get("requestBody", {}).get("content", {})
@@ -582,7 +594,7 @@ def _takes_engine(operation: dict[str, Any], spec: dict[str, Any]) -> str | None
     while schemas:
         schema = _resolve(schemas.pop(), spec)
         if "engine" in schema.get("properties", {}):
-            return "json"
+            return None if "engine" in schema.get("required", []) else "json"
         schemas += [*schema.get("anyOf", []), *schema.get("allOf", []), *schema.get("oneOf", [])]
     return None
 
