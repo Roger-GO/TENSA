@@ -42,6 +42,8 @@ vi.mock('@xyflow/react', async () => {
 
 import { GeneratorNode } from '@/components/sld/nodes/GeneratorNode';
 import { LoadNode } from '@/components/sld/nodes/LoadNode';
+import { deviceBoxSize, unitBoxSize } from '@/components/sld/graph';
+import type { UnitMemberInfo } from '@/lib/generatingUnits';
 import type { SldNodeData } from '@/components/sld/nodes/BusNode';
 import {
   DEVICE_LABEL_DENSE_COUNT,
@@ -69,6 +71,37 @@ function props<T extends typeof GeneratorNode | typeof LoadNode>(
     positionAbsoluteY: 0,
   } as unknown as Parameters<T>[0];
 }
+
+describe('the box of a device', () => {
+  it('is as wide as the diagram places it, whatever the font of the computer makes of its name', () => {
+    const { getByTestId } = render(
+      <>
+        <LoadNode {...props<typeof LoadNode>({ idx: 'PQ_14', kind: 'PQ' })} />
+        <GeneratorNode {...props<typeof GeneratorNode>({ idx: '2', kind: 'PV' })} />
+      </>,
+    );
+    const width = (id: string) => getByTestId(id).style.width;
+    expect(width('load-node-PQ_14')).toBe(`${deviceBoxSize('name-PQ_14').width}px`);
+    expect(width('generator-node-2')).toBe(`${deviceBoxSize('name-2').width}px`);
+  });
+
+  it('holds the chips of a generating unit', () => {
+    const member = (role: UnitMemberInfo['role'], kind: string): UnitMemberInfo =>
+      ({ role, kind, idx: kind, nodeId: kind }) as UnitMemberInfo;
+    const members = [
+      member('generator', 'PV'),
+      member('machine', 'GENROU'),
+      member('exciter', 'EXST1'),
+    ];
+    const unit = { members, expanded: false, side: 'above' } as unknown as SldNodeData['unit'];
+    const { getByTestId } = render(
+      <GeneratorNode {...props<typeof GeneratorNode>({ idx: '2', kind: 'PV', unit })} />,
+    );
+    const { width } = unitBoxSize('name-2', members);
+    expect(width).toBeGreaterThan(deviceBoxSize('name-2').width);
+    expect(getByTestId('generator-node-2').style.width).toBe(`${width}px`);
+  });
+});
 
 function makePflow(overrides: Partial<PflowResult> = {}): PflowResult {
   return {

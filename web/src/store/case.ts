@@ -182,6 +182,12 @@ export interface CaseState {
   addPanelBus: string | null;
   /** Per-node coord overrides captured from user drags (Unit 13a). */
   dragOverrides: DragOverrides;
+  /**
+   * Where the user put each node by hand in this visit, by node id. A node still
+   * stands where a hand put it while its place in `dragOverrides`, which also
+   * holds what the diagram keeps in place by itself, is this one.
+   */
+  handPlaces: DragOverrides;
   /** The branch routes chosen in this visit; kept here like the drags, for the same reasons. */
   routeOverrides: RouteOverrides;
   /**
@@ -226,6 +232,8 @@ export interface CaseState {
   openSavedFile: (path: WorkspacePath) => void;
   setLoadingPath: (path: string | null) => void;
   setDragOverrides: (next: DragOverrides) => void;
+  /** Note that these nodes were put where they stand by hand. */
+  noteHandPlaces: (places: DragOverrides) => void;
   clearDragOverrides: () => void;
   setRouteOverrides: (next: RouteOverrides) => void;
   /**
@@ -277,6 +285,7 @@ export const useCaseStore = create<CaseState>((set) => ({
   addPanelDirty: false,
   addPanelBus: null,
   dragOverrides: {},
+  handPlaces: {},
   routeOverrides: {},
   connectorStyle: null,
   figureSettings: null,
@@ -304,6 +313,7 @@ export const useCaseStore = create<CaseState>((set) => ({
       addPanelDirty: false,
       addPanelBus: null,
       dragOverrides: {},
+      handPlaces: {},
       routeOverrides: {},
       connectorStyle: null,
       figureSettings: null,
@@ -313,6 +323,8 @@ export const useCaseStore = create<CaseState>((set) => ({
   setSavedCopy: (filename: string | null) => set({ savedCopy: filename }),
   setLoadingPath: (path: string | null) => set({ loadingPath: path }),
   setDragOverrides: (next: DragOverrides) => set({ dragOverrides: next }),
+  noteHandPlaces: (places: DragOverrides) =>
+    set((s) => ({ handPlaces: { ...s.handPlaces, ...places } })),
   clearDragOverrides: () => set({ dragOverrides: {} }),
   setRouteOverrides: (next: RouteOverrides) => set({ routeOverrides: next }),
   setArrangement: (next) =>
@@ -375,6 +387,7 @@ export const useCaseStore = create<CaseState>((set) => ({
       addPanelDirty: false,
       addPanelBus: null,
       dragOverrides: {},
+      handPlaces: {},
       routeOverrides: {},
       connectorStyle: null,
       figureSettings: null,

@@ -61,7 +61,7 @@ import {
 import type { SldCommand } from '@/store/sld';
 import { useHotkeys } from '@/lib/useHotkeys';
 import { SHORTCUTS } from '@/lib/shortcuts';
-import { toast } from '@/lib/toast';
+import { toast, type ToastOpts } from '@/lib/toast';
 import { describeError } from '@/lib/describeError';
 import { UNDO } from '@/lib/undoWording';
 import { useDepsChanged } from '@/lib/useDepsChanged';
@@ -217,6 +217,7 @@ import {
   type UnitNodeData,
 } from './graph';
 import { placesForNewBuses } from './busPlace';
+import { grownPlaces, resized, sameRooms, symbolRooms, type SymbolRoom } from './growth';
 import {
   BAR_LENGTH,
   BAR_THICKNESS,
@@ -331,6 +332,20 @@ interface HungDevices {
   on: ReadonlyMap<string, string>;
 }
 
+/** The room each symbol took when it was last looked at, and of which system. */
+interface SymbolsSeen {
+  caseKey: string | null;
+  topology: TopologySummary | null;
+  /** The edits that were made to the system by then. */
+  revision: number;
+  rooms: ReadonlyMap<string, SymbolRoom>;
+}
+const NO_SYMBOLS_SEEN: SymbolsSeen = {
+  caseKey: null,
+  topology: null,
+  revision: 0,
+  rooms: new Map(),
+};
 const NO_HUNG_DEVICES: HungDevices = { caseKey: null, topology: null, revision: 0, on: new Map() };
 
 /** No value of the power flow left off the diagram: one list, so that it is the same at every render. */
@@ -1429,7 +1444,7 @@ function SldCanvasInner({
           next = withPositions(next, stood);
           putBack = true;
           if (landed === null) {
-            toast.info('Put back where it was', {
+            sayPlaced('Put back where it was', {
               description: `${DROPPED_ON[shift.onto]} No place near there is clear either, and nothing on the diagram is drawn over anything else, so the move was not made.`,
               duration: 8_000,
             });
@@ -1444,7 +1459,7 @@ function SldCanvasInner({
             ),
           );
           if (landed === null) {
-            toast.info('Moved to the nearest free place', {
+            sayPlaced('Moved to the nearest free place', {
               description: `${DROPPED_ON[shift.onto]} Nothing on the diagram is drawn over anything else, so it stands as near as it can. ${UNDO} puts it back where it was before the move.`,
               duration: 8_000,
             });
@@ -1477,6 +1492,7 @@ function SldCanvasInner({
       // badge cannot be dragged: its place follows from what it is docked
       // to, and an override would pin it where that used to be.
       setDragOverrides(positionsOf(next));
+      useCaseStore.getState().noteHandPlaces(positionsOf(moved));
       // A draft keeps where it stands itself, for the next time the case is
       // opened: written here with the drag, so the diagram is built once.
       const draftsOf = draftCaseKey(useCaseStore.getState().selection);
@@ -1560,14 +1576,29 @@ function SldCanvasInner({
   // The same, for the render: set each time the devices were looked at, so
   // that `inTransit` is worked out again from it.
   const [hungSeen, setHungSeen] = useState<HungDevices>(NO_HUNG_DEVICES);
+  // The room each symbol took when it was last looked at (`grownPlaces`): a unit
+  // that takes more since is drawn for a moment over what stands beside it.
+  // The models of a unit change by an edit only, as the bus of a device does.
+  const roomsRef = useRef<SymbolsSeen>(NO_SYMBOLS_SEEN);
+  // The same, for the render, as `hungSeen` is.
+  const [roomsSeen, setRoomsSeen] = useState<SymbolsSeen>(NO_SYMBOLS_SEEN);
+  const roomsNow = useMemo(() => symbolRooms(nodes), [nodes]);
+  const editRevision = useEditJournalStore((s) => s.revision);
+  const grown = useMemo(() => {
+    const ours =
+      roomsSeen.caseKey === caseKey &&
+      (roomsSeen.topology === topology || editRevision > roomsSeen.revision);
+    return ours ? resized(roomsSeen.rooms, roomsNow) : [];
+  }, [roomsSeen, roomsNow, caseKey, topology, editRevision]);
   const inTransit = useMemo(() => {
+    if (grown.length > 0) return true;
     if (hungSeen.caseKey !== caseKey) return false;
     return nodes.some((n) => {
       if (!HUNG_TYPES.has(n.type ?? '')) return false;
       const before = hungSeen.on.get(n.id);
       return before !== undefined && before !== (n.data as { parentBus?: unknown }).parentBus;
     });
-  }, [nodes, caseKey, hungSeen]);
+  }, [nodes, caseKey, hungSeen, grown]);
   // React Flow measures a node a moment after it is first drawn, and the
   // picture until then is made with the size a node is taken to have. A box
   // taken too wide stands in the way of a line that is clear of the real one,
@@ -1736,6 +1767,9 @@ function SldCanvasInner({
       toSettleRef.current.add(id);
     }
     setDragOverrides(next);
+    useCaseStore
+      .getState()
+      .noteHandPlaces(Object.fromEntries(arrived.map((id) => [id, next[id]!])));
     useDraftsStore.getState().forgetPlacements(arrived);
   }, [baseGraph, placed, setDragOverrides]);
 
@@ -2063,6 +2097,62 @@ function SldCanvasInner({
     topology,
     setDragOverrides,
     rf,
+  ]);
+
+  // A unit that gained or lost models, or had its chain drawn out or folded, is
+  // drawn wider or narrower than it was when it was placed (`growth.ts`).
+  useEffect(() => {
+    if (dragging || !coordsAreCurrent || baseGraph === null || nodes !== baseGraph.nodes) return;
+    const last = roomsRef.current;
+    const looked = last.caseKey === caseKey && last.topology === topology;
+    if (looked && sameRooms(last.rooms, roomsNow)) return;
+    if (grown.length > 0) {
+      const { dragOverrides: held, handPlaces, noteHandPlaces } = useCaseStore.getState();
+      const at = new Map(nodes.map((n) => [n.id, n.position]));
+      const byHand = new Set(
+        Object.entries(handPlaces)
+          .filter(([id, { x, y }]) => at.get(id)?.x === x && at.get(id)?.y === y)
+          .map(([id]) => id),
+      );
+      const graphEdges = baseGraph.edges as ConnectionEdge[];
+      const moves = grownPlaces(nodes, graphEdges, grown, {
+        before: last.rooms,
+        byHand,
+        connections,
+        picture: drawnRef.current.options,
+        step: useLayoutStore.getState().sldSnapToGrid ? GRID_STEP : undefined,
+        pictures: graphEdges.length > DROP_PICTURES_UP_TO ? DROP_PICTURES_LARGE : DROP_PICTURES,
+      });
+      if (moves.size > 0) {
+        const places = Object.fromEntries(moves);
+        setDragOverrides({ ...held, ...places });
+        // One that only grew about its middle still stands where the hand put it.
+        noteHandPlaces(Object.fromEntries([...moves].filter(([id]) => byHand.has(id))));
+        // A chain that is drawn out is written, and what gave way to it with it.
+        if (looked) persistRequestedRef.current = true;
+      }
+    }
+    const seen: SymbolsSeen = {
+      caseKey,
+      topology,
+      // An edit counts from when its topology is drawn, not from when it is sent.
+      revision: looked ? last.revision : editRevision,
+      rooms: roomsNow,
+    };
+    roomsRef.current = seen;
+    setRoomsSeen(seen);
+  }, [
+    nodes,
+    baseGraph,
+    dragging,
+    coordsAreCurrent,
+    connections,
+    caseKey,
+    topology,
+    editRevision,
+    grown,
+    roomsNow,
+    setDragOverrides,
   ]);
 
   // The lines that are routed by hand, counted for the commands that reset
@@ -3014,8 +3104,13 @@ function SldCanvasInner({
   // legends (`fitPadding`), from the Fit View button of those controls as well.
   const legendsRef = useRef<HTMLDivElement | null>(null);
   // The last fit: until when the view moves for it, whether it was moved since, by the
-  // user or to an element, and how far down the legends came then.
-  const fitRef = useRef<{ until: number; moved: boolean; legend: number } | null>(null);
+  // user or to an element, how large the pane was and how far down the legends came then.
+  const fitRef = useRef<{
+    until: number;
+    moved: boolean;
+    legend: number;
+    pane: { width: number; height: number };
+  } | null>(null);
   const onViewMoved = useCallback((event: unknown) => {
     const fit = fitRef.current;
     if (fit !== null && (event !== null || Date.now() > fit.until)) fit.moved = true;
@@ -3035,6 +3130,7 @@ function SldCanvasInner({
         until: Date.now() + duration + FIT_SETTLES_MS,
         moved: false,
         legend: legend?.height ?? 0,
+        pane,
       };
       void rf.fitView({ duration, padding });
     },
@@ -3071,41 +3167,41 @@ function SldCanvasInner({
     const gained = (drawer?.clientHeight ?? 0) - DRAWER_STRIP_PX;
     if (!drawerKeepsTooSmall(pane, gained, rf.getNodesBounds(nodes))) return;
     layout.setDrawerLoweredForDiagram(true);
+    // The diagram is fitted again once the pane has the room (below).
     layout.setBottomDrawerCollapsed(true);
     toast.info('The System bar was lowered to its tabs', {
       description:
         'The diagram was too small to read in the room it had. Click a tab of the bar (Buses, Lines, Generators) to open it again; it stays as you leave it from now on.',
       duration: 10_000,
     });
-    // Fitted again once the pane has the room.
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
-      if (surface.clientHeight <= pane.height) return;
-      observer.disconnect();
-      fitWithin(0);
-    });
-    observer.observe(surface);
-    const giveUp = window.setTimeout(() => observer.disconnect(), 2000);
-    return () => {
-      window.clearTimeout(giveUp);
-      observer.disconnect();
-    };
   }, [nodes, sizes, fitWithin, rf]);
 
-  // The legends come with the first power flow, over a diagram that was fitted
-  // without them. It is fitted again when they come or grow, unless the view was
-  // moved since: then it is where the user wants it.
+  // The diagram was fitted to the pane as it was then. It is fitted again when the
+  // pane takes another size (a larger window, a drawer that is dragged, a sidebar
+  // that is folded) and when the legends come over it with the first power flow or
+  // grow, unless the view was moved since: then it is where the user wants it.
   const drawn = coords !== null;
   useEffect(() => {
     const [legends, surface] = [legendsRef.current, canvasRef.current];
-    if (legends === null || surface === null || typeof ResizeObserver === 'undefined') return;
+    if (surface === null || typeof ResizeObserver === 'undefined') return;
+    let frame = 0;
     const observer = new ResizeObserver(() => {
-      const fit = fitRef.current;
-      const height = cornerOf(legends, surface)?.height ?? 0;
-      if (fit !== null && !fit.moved && height > fit.legend) fitWithin(250);
+      // React Flow takes the new size of the pane in the same round.
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        const fit = fitRef.current;
+        const { clientWidth: width, clientHeight: height } = surface;
+        if (fit === null || fit.moved || width === 0 || height === 0) return;
+        if (width !== fit.pane.width || height !== fit.pane.height) fitWithin(0);
+        else if ((cornerOf(legends, surface)?.height ?? 0) > fit.legend) fitWithin(250);
+      });
     });
-    observer.observe(legends);
-    return () => observer.disconnect();
+    observer.observe(surface);
+    if (legends !== null) observer.observe(legends);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
     // The legends have their place once the diagram is drawn, and not before.
   }, [drawn, fitWithin]);
 
@@ -4702,6 +4798,15 @@ function isSelectedNode(
     (element !== null && element.idx === node.id && element.kind === (node.type ?? 'bus')) ||
     nodeId === node.id
   );
+}
+
+/** How many notices of where something came to stand were shown: each takes the place of the last. */
+let placedNotices = 0;
+function sayPlaced(title: string, opts: ToastOpts): void {
+  // Several moves in a row would else stack them over the diagram that is being arranged.
+  toast.dismiss(`sld-placed-${placedNotices}`);
+  placedNotices += 1;
+  toast.info(title, { ...opts, id: `sld-placed-${placedNotices}` });
 }
 
 /** How long after a fit was asked for, and has run, the view can still be on its way, in ms. */

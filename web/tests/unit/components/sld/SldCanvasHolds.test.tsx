@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import type { Edge, Node } from '@xyflow/react';
 
 interface DrawnNode {
   id: string;
@@ -15,9 +16,15 @@ interface DrawnNode {
 interface DrawnEdge {
   id: string;
 }
-type Change = { id: string; type: 'position'; position: { x: number; y: number } };
+type Change = {
+  id: string;
+  type: 'position';
+  position: { x: number; y: number };
+  dragging?: boolean;
+};
 
 const drawn: { nodes: DrawnNode[]; edges: DrawnEdge[] } = { nodes: [], edges: [] };
+let moveNodes: (changes: Change[]) => void = () => undefined;
 
 vi.mock('@xyflow/react', async () => {
   const { useMeasuredNodes } = await import('../../helpers/measuredNodes');
@@ -30,6 +37,7 @@ vi.mock('@xyflow/react', async () => {
     }) => {
       useMeasuredNodes(props.nodes, props.onNodesChange);
       Object.assign(drawn, { nodes: props.nodes, edges: props.edges });
+      moveNodes = props.onNodesChange;
       return props.children ?? null;
     },
     ReactFlowProvider: ({ children }: { children: ReactNode }) => children,
@@ -74,6 +82,8 @@ import { useLayoutHistoryStore } from '@/store/layoutHistory';
 import { __requestSldCommand } from '@/store/sld';
 import { parseWorkspacePath } from '@/api/types';
 import type { SidecarLayout, TopologyEntry, TopologySummary } from '@/api/types';
+import { defaultBarLengths } from '@/components/sld/graph';
+import { bothWays } from '../../helpers/diagramStates';
 import { TOPOLOGY_SCHEMA } from '../../helpers/topologySchema';
 
 let mockTopology: TopologySummary | null = null;
@@ -237,5 +247,98 @@ describe('the diagram while a system is edited', () => {
     expect(places()).toMatchObject(fresh);
     act(() => __requestSldCommand('reset-layout'));
     await waitFor(() => expect(places()).not.toMatchObject(fresh));
+  });
+});
+
+/** What is drawn over what on the diagram as it stands, without and with values. */
+const overlaps = (): string[] =>
+  bothWays({
+    topology: mockTopology!,
+    nodes: drawn.nodes as Node[],
+    edges: drawn.edges as Edge[],
+    barLengths: defaultBarLengths(mockTopology!),
+  });
+
+/** `units` generators on a bus with no line yet, of which each has the first `models[i]` of its dynamic models. */
+function plant(models: readonly number[]): TopologySummary {
+  const base = chain(3);
+  const generators = models.map((_, i) => entry(`Hydro ${i + 1}`, 'PV', { bus: '3' }));
+  const controllers: TopologyEntry[] = [];
+  models.forEach((held, i) => {
+    const machine = `GENROU_${i + 1}`;
+    if (held > 0) {
+      generators.push(entry(machine, 'GENROU', { bus: '3', gen: `Hydro ${i + 1}` }));
+    }
+    if (held > 1) controllers.push(entry(`EXST1_${i + 1}`, 'EXST1', { syn: machine }));
+    if (held > 2) controllers.push(entry(`TGOV1_${i + 1}`, 'TGOV1', { syn: machine }));
+    if (held > 3) controllers.push(entry(`IEEEST_${i + 1}`, 'IEEEST', { avr: `EXST1_${i + 1}` }));
+  });
+  return { ...base, lines: [], generators, controllers };
+}
+
+const ADD_MODEL: JournalOp = { op: 'add', model: 'GENROU', params: {} };
+/** `count` plain generators on the bus, added one after the other. */
+async function plainUnits(count: number): Promise<ReturnType<typeof render>> {
+  const view = await draw(plant([]));
+  for (let i = 1; i <= count; i += 1) {
+    await edit(view, { op: 'add', model: 'PV', params: {} }, plant(new Array<number>(i).fill(0)));
+  }
+  return view;
+}
+const middleOf = (id: string): number => {
+  const node = drawn.nodes.find((n) => n.id === id) as Node;
+  return node.position.x + node.initialWidth! / 2;
+};
+
+describe('a unit that gains models', () => {
+  for (const units of [2, 3]) {
+    it(`leaves no symbol on another with ${units} units on a bus, model by model`, async () => {
+      const models = Array.from({ length: units }, () => 0);
+      const view = await plainUnits(units);
+      expect(overlaps()).toEqual([]);
+      for (let unit = 0; unit < units; unit += 1) {
+        for (let held = 1; held <= 4; held += 1) {
+          models[unit] = held;
+          await edit(view, ADD_MODEL, plant(models));
+          expect(overlaps(), `unit ${unit + 1} with ${held} models`).toEqual([]);
+        }
+      }
+      // And with its chain drawn out.
+      for (let unit = 1; unit <= units; unit += 1) {
+        act(() => useCaseStore.getState().setUnitExpansion({ [`Hydro ${unit}`]: true }));
+        await settle();
+        expect(overlaps(), `the chain of unit ${unit}`).toEqual([]);
+      }
+    });
+  }
+
+  it('keeps a symbol the user placed where it is, and the one beside it gives way', async () => {
+    const view = await plainUnits(2);
+    const [one, two] = [middleOf('generator-Hydro 1'), middleOf('generator-Hydro 2')];
+    const at = places()['generator-Hydro 1']!;
+    // Put there by the arrow keys: a pixel to the side, and back.
+    for (const x of [at.x + 1, at.x]) {
+      act(() =>
+        moveNodes([
+          { id: 'generator-Hydro 1', type: 'position', position: { ...at, x }, dragging: false },
+        ]),
+      );
+    }
+    expect(middleOf('generator-Hydro 1')).toBe(one);
+    for (let held = 1; held <= 3; held += 1) await edit(view, ADD_MODEL, plant([held, 0]));
+    expect(middleOf('generator-Hydro 1')).toBeCloseTo(one, 6);
+    expect(places()['generator-Hydro 1']!.y).toBe(at.y);
+    expect(middleOf('generator-Hydro 2')).not.toBeCloseTo(two, 0);
+    expect(overlaps()).toEqual([]);
+  });
+
+  it('moves nothing that has room for it', async () => {
+    const view = await plainUnits(1);
+    const [middle, before] = [middleOf('generator-Hydro 1'), places()];
+    await edit(view, ADD_MODEL, plant([3]));
+    expect(middleOf('generator-Hydro 1')).toBeCloseTo(middle, 6);
+    const { 'generator-Hydro 1': own, ...others } = before;
+    expect(places()).toMatchObject(others);
+    expect(places()['generator-Hydro 1']!.y).toBe(own!.y);
   });
 });
