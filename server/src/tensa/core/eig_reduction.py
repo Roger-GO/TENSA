@@ -18,6 +18,14 @@ with the few unknowns ``z`` whose row or column is empty, takes from the constra
 they determine, differentiates the ones that hold states alone, and does so until every ``z`` is
 known. What is left is the state matrix on the states the constraints leave free, with no
 approximation. A System without such a row or column keeps ANDES's own reduction.
+
+``gy`` holds something else that is not in the equations. ANDES adds 1e-8 (``diag_eps``) to the
+diagonal of the outputs of its lead-lags and washouts, and of a few more unknowns, so that a row
+whose own coefficient is zero can be solved with. A Newton iteration only takes a direction from
+``gy`` and ends in the same place, but the state matrix is made of its numbers. A second-order
+block writes its output as ``T2 y = ...``, so with T2 = 1e-4 the sum makes the gain of the block
+1.0001, and with T2 = 1e-6 it is 1 % off. ``without_added_diagonal`` takes it off wherever the row
+has a coefficient of its own.
 """
 
 from __future__ import annotations
@@ -114,11 +122,48 @@ def _empty_rows_and_columns(gy: Any, tolerance: float) -> NDArray[np.intp]:
     return np.flatnonzero((np.sqrt(rows) < tolerance) | (np.sqrt(columns) < tolerance))
 
 
+def without_added_diagonal(system: Any) -> Any:
+    """A copy of the System's ``gy`` without what ANDES added to its diagonal.
+
+    What was added is read from the models' generated code (the constant entries of ``gy`` that
+    ``calls.need_diag_eps`` names). A diagonal that holds nothing else keeps it."""
+    spmatrix: Any = import_module("kvxopt").spmatrix
+    gy = system.dae.gy
+    added = np.zeros(gy.size[0])
+    for model in system.models.values():
+        calls = model.calls
+        if not model.n or not calls.need_diag_eps:
+            continue
+        rows, columns = list(model.cache.algebs_and_ext), list(model.cache.all_vars)
+        constants = zip(calls.ijac["gyc"], calls.jjac["gyc"], calls.vjac["gyc"], strict=True)
+        for row, column, value in constants:
+            name = rows[row]
+            if name == columns[column] and name in calls.need_diag_eps:
+                np.add.at(added, np.asarray(model.cache.all_vars[name].a, dtype=int), float(value))
+    where = np.flatnonzero(added)
+    own = np.array([gy[int(i), int(i)] for i in where]) - added[where]
+    taken = [(int(i), float(added[i])) for i, left in zip(where, own, strict=True) if left != 0.0]
+    if not taken:
+        return +gy
+    diagonal = [i for i, _ in taken]
+    return gy - spmatrix([value for _, value in taken], diagonal, diagonal, gy.size)
+
+
 def use_exact_reduction(eig: Any) -> None:
     """Have ``eig`` (a System's ``EIG`` routine) find its state matrix as above."""
-    own = type(eig).calc_As
 
     def calc_as(dense: bool = True) -> Any:
+        dae = eig.system.dae
+        with_added = dae.gy
+        dae.gy = without_added_diagonal(eig.system)
+        try:
+            return state_matrix(dense)
+        finally:
+            dae.gy = with_added
+
+    own = type(eig).calc_As
+
+    def state_matrix(dense: bool) -> Any:
         kvxopt: Any = import_module("kvxopt")
         matrix, spmatrix = kvxopt.matrix, kvxopt.spmatrix
         dae = eig.system.dae

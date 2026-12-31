@@ -104,6 +104,8 @@ class OpenCase(CaseBundles):
         self._key_book = KeyBook()
         self._start_disturbances()
         self._ran_on: Stand | None = None
+        #: The case an engine with a process of its own was handed for a run.
+        self._handed: Stand | None = None
 
     # ---- what an engine's system is made of -----
 
@@ -121,10 +123,19 @@ class OpenCase(CaseBundles):
         """Something has run on the case as it stands, in whatever engine."""
         self._ran_on = self._stand()
 
+    def hand_out(self) -> None:
+        """An engine takes the case as it stands for a run, which it may still refuse."""
+        self._handed = self._stand()
+
+    def note_run_of_handed(self) -> None:
+        """The run the case was handed out for begins. It is of the case as it stood then."""
+        self._ran_on = self._handed
+
     def _rename(self, held: HeldCase) -> None:
         """Have the open case be ``held``, the same system under another name, which takes
         nothing from what has run on it."""
         self._ran_on = of_the_same(self._ran_on, self._held, held)
+        self._handed = of_the_same(self._handed, self._held, held)
         super()._rename(held)
 
     @property

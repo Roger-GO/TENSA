@@ -9,7 +9,7 @@ from typing import Any
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.case_rows import case_rows
 from tensa.engines.pandapower.runtime import pandapower_runtime
-from tensa.engines.routines import ROUTINES, compare_answers, run_routine
+from tensa.engines.routines import AREA_OPTIONS, ROUTINES, compare_answers, run_routine
 from tensa.engines.routines import routine as find
 from tensa.engines.veragrid.runtime import veragrid_runtime
 
@@ -37,6 +37,9 @@ def options_for(document: CaseDocument, routine: str) -> dict[str, Any]:
             ]
         elif option.typical is not None:
             given[option.name] = option.typical
+        elif option.name in AREA_OPTIONS:
+            taken = {given.get(name) for name in AREA_OPTIONS}
+            given[option.name] = min({bus.area for bus in document.buses if bus.area is not None} - taken)
         elif option.kind == "numbers":
             given[option.name] = [0.6, 0.8, 1.0, 0.9]
         elif option.kind == "keys":

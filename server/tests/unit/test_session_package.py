@@ -127,6 +127,7 @@ METHODS: dict[str, str] = {
     "_run_beside": "calculate",
     "_solve_first": "calculate",
     "_goes_through": "calculate",
+    "_ask_case": "calculate",
     "_keep_solution": "calculate",
     "_telling": "calculate",
 }

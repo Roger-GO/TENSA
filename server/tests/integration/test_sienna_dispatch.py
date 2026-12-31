@@ -161,9 +161,13 @@ def client(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Any, Path
 
 
 def _session(client: Any, case: str) -> str:
-    created = client.post("/api/sessions")
-    assert created.status_code == 201, created.text
-    session = created.json()["session_id"]
+    """The one session of the module, with ``case`` opened in it, so that one Julia serves all."""
+    held = client.get("/api/sessions").json()["sessions"]
+    if not held:
+        created = client.post("/api/sessions")
+        assert created.status_code == 201, created.text
+        held = [created.json()]
+    session = str(held[0]["session_id"])
     loaded = client.post(f"/api/sessions/{session}/case", json={"primary_path": case})
     assert loaded.status_code == 200, loaded.text
     return session
@@ -269,14 +273,14 @@ def test_dc_and_ptdf_hold_the_line_limit(client: tuple[Any, Path]) -> None:
 
 def test_a_psse_case_is_422(client: tuple[Any, Path]) -> None:
     """A .raw case has no cost data, and PowerSystems gives its generators a
-    placeholder cost, so the dispatch is refused before it runs."""
+    placeholder cost, so the dispatch is refused before Sienna starts."""
     test_client, _ = client
     session = _session(test_client, "kundur.raw")
     response = _dispatch(test_client, session, {"network_model": "copper_plate"})
     assert response.status_code == 422, response.text
-    assert response.json()["detail"].startswith(
-        "the case has no generator cost data; economic dispatch needs gencost records, "
-        "which a PSS/E .raw case does not carry"
+    assert response.json()["detail"] == (
+        "this study needs a cost curve and both active-power limits of every generator in "
+        "service; missing on gen:1-1, gen:2-1, gen:3-1, gen:4-1"
     )
 
 
@@ -286,7 +290,8 @@ def test_no_cost_data_is_422(client: tuple[Any, Path]) -> None:
     response = _dispatch(test_client, session, {"network_model": "copper_plate"})
     assert response.status_code == 422
     assert response.json()["detail"] == (
-        "the case has no generator cost data; economic dispatch needs gencost records"
+        "this study needs a cost curve and both active-power limits of every generator in "
+        "service; missing on gen:1-1, gen:2-1"
     )
 
 
@@ -297,7 +302,8 @@ def test_the_session_system_is_unchanged(client: tuple[Any, Path]) -> None:
     response = _dispatch(test_client, session, {"network_model": "copper_plate"})
     assert response.status_code == 200, response.text
     after = test_client.get(f"/api/sessions/{session}/topology").json()
-    assert after == before
+    # Its state alone says that something has run on it.
+    assert after == before | {"state": "committed"}
     # A power flow still solves afterwards: the forecast went to the copy.
     pflow = test_client.post(f"/api/sessions/{session}/pflow", json={"engine": "sienna"})
     assert pflow.status_code == 200, pflow.text

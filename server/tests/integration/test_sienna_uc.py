@@ -99,27 +99,14 @@ def client(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Any, Path
         yield test_client, workspace
 
 
-@pytest.fixture(autouse=True)
-def _close_sessions(client: tuple[Any, Path]) -> Iterator[None]:
-    """Close every session a test opened: the app keeps at most four, and a Julia
-    runs beside each."""
-    yield
-    test_client, _ = client
-    listed = test_client.get("/api/sessions")
-    if listed.status_code != 200:
-        return
-    body = listed.json()
-    sessions = body.get("sessions", body) if isinstance(body, dict) else body
-    for entry in sessions:
-        session = entry.get("session_id") if isinstance(entry, dict) else entry
-        if session:
-            test_client.delete(f"/api/sessions/{session}")
-
-
 def _session(client: Any, case: str) -> str:
-    created = client.post("/api/sessions")
-    assert created.status_code == 201, created.text
-    session = created.json()["session_id"]
+    """The one session of the module, with ``case`` opened in it, so that one Julia serves all."""
+    held = client.get("/api/sessions").json()["sessions"]
+    if not held:
+        created = client.post("/api/sessions")
+        assert created.status_code == 201, created.text
+        held = [created.json()]
+    session = str(held[0]["session_id"])
     loaded = client.post(f"/api/sessions/{session}/case", json={"primary_path": case})
     assert loaded.status_code == 200, loaded.text
     return session
@@ -193,9 +180,9 @@ def test_uc_a_psse_case_is_422(client: tuple[Any, Path]) -> None:
     session = _session(test_client, "kundur.raw")
     response = _uc(test_client, session, _body())
     assert response.status_code == 422, response.text
-    assert response.json()["detail"].startswith(
-        "the case has no generator cost data; economic dispatch needs "
-        "gencost records, which a PSS/E .raw case does not carry"
+    assert response.json()["detail"] == (
+        "this study needs a cost curve and both active-power limits of every generator in "
+        "service; missing on gen:1-1, gen:2-1, gen:3-1, gen:4-1"
     )
 
 
@@ -214,7 +201,8 @@ def test_uc_session_system_unchanged(client: tuple[Any, Path]) -> None:
     response = _uc(test_client, session, _body())
     assert response.status_code == 200, response.text
     after = test_client.get(f"/api/sessions/{session}/topology").json()
-    assert after == before
+    # Its state alone says that something has run on it.
+    assert after == before | {"state": "committed"}
     # A power flow still solves afterwards: the forecast went to the copy.
     pflow = test_client.post(f"/api/sessions/{session}/pflow", json={"engine": "sienna"})
     assert pflow.status_code == 200, pflow.text

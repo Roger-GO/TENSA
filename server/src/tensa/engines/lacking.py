@@ -109,8 +109,8 @@ def lacking_in(engine: str, document: CaseDocument) -> list[dict[str, str]]:
     return []
 
 
-def refusal(engine: str, records: Iterable[Mapping[str, str]]) -> str:
-    """The sentence a run is refused with, and what to do about it."""
+def said_of(engine: str, records: Iterable[Mapping[str, str]]) -> str:
+    """What ``engine`` lacks of the dynamic models of a case, each of ``records`` named."""
     label = ENGINE_LABELS[engine]
     rows = list(records)
     told = list(dict.fromkeys(row["why"] for row in rows if "why" in row))
@@ -119,11 +119,18 @@ def refusal(engine: str, records: Iterable[Mapping[str, str]]) -> str:
     )
     if named:
         told.insert(0, f"{label} has no model for these dynamic records: {named}")
+    return f"{'. '.join(told)}."
+
+
+def refusal(engine: str, records: Iterable[Mapping[str, str]]) -> str:
+    """The sentence a run is refused with, and what to do about it."""
+    label = ENGINE_LABELS[engine]
     return (
-        f"{'. '.join(told)}. Turn on 'Leave out models {label} lacks' to run without them, where a "
-        "generator left without a model gives a constant power, or choose another engine."
+        f"{said_of(engine, records)} Turn on 'Leave out models {label} lacks' to run without them, "
+        "where a generator left without a model gives a constant power, or choose another engine."
     )
 
 
-__all__ = ["BYSTANDERS", "LEAVE_OUT", "devices_without", "has_model_of", "is_studied", "lacking_in", "refusal",
+__all__ = ["BYSTANDERS", "LEAVE_OUT", "devices_without", "has_model_of", "is_studied", "lacking_in",
+           "refusal", "said_of",
            "without_values"]

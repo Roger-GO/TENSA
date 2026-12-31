@@ -73,3 +73,20 @@ def test_a_filter_switched_off_with_zeros_is_the_limit_of_a_short_one(wrapper: W
     short = _modes(wrapper.run_eig())
     slow = short[np.abs(short) < 1e3]
     assert len(slow) == len(modes) and _farthest(modes, slow) < 1e-4
+
+
+def test_a_filter_gives_the_same_modes_in_either_place_of_a_stabiliser(wrapper: Wrapper) -> None:
+    """The two filters of an IEEEST stand one after the other, so which of them holds a filter is
+    the same to the system. ANDES writes the second one's output times its A4, with 1e-8 added on
+    the diagonal of the Jacobian: left in the state matrix that is 1 % of its gain at A4 = 1e-6."""
+    found = {}
+    for place in (("A1", "A2"), ("A3", "A4")):
+        wrapper.reload_case()
+        for param, value in zip(place, (1e-2, 1e-6), strict=True):
+            getattr(wrapper._ss.IEEEST, param).v[0] = value  # noqa: SLF001
+        wrapper.run_pflow()
+        modes = _modes(wrapper.run_eig())
+        found[place] = modes[np.abs(modes) < 60.0]
+    first, second = found.values()
+    assert len(first) == len(second) > 40
+    assert _farthest(first, second) < 1e-6 and _farthest(second, first) < 1e-6

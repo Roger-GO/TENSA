@@ -699,3 +699,16 @@ async def test_operating_point_before_load_returns_409(
         f"/api/sessions/{sid}/operating-point",
     )
     assert resp.status_code == 409, resp.text
+
+
+@pytest.mark.integration
+async def test_a_file_that_is_no_case_is_refused_by_its_name_alone(
+    app_workspace: tuple[httpx.AsyncClient, Path],
+) -> None:
+    client, workspace = app_workspace
+    (workspace / "junk.raw").write_text("this is not a PSS/E case\n1, 2, 3\n", encoding="utf-8")
+    sid = await _create_session(client)
+    resp = await client.post(f"/api/sessions/{sid}/case", json={"primary_path": "junk.raw"})
+    assert resp.status_code == 422, resp.text
+    detail = resp.json()["detail"]
+    assert "'junk.raw'" in detail and str(workspace) not in detail and workspace.name not in detail
