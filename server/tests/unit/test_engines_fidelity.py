@@ -185,7 +185,7 @@ def test_fidelity_entries_lists_only_non_exact(monkeypatch: pytest.MonkeyPatch) 
     assert governor["model"] == "TGOV1"
     assert governor["state"] == "known-difference:tgov1-torque"
     assert governor["detail"] == (
-        "Sienna hands the machine a torque of P_m / omega; ANDES hands it P_m."
+        "Sienna hands the machine a torque of P_m / omega; ANDES and VeraGrid hand it P_m."
     )
     assert "handling" not in governor
     assert machine["key"] == "gen:1-1/machine"

@@ -33,8 +33,8 @@ describe('the group of a model', () => {
   });
 
   it('is read from the schema for a name alone, and known before it only for the common kinds', () => {
-    expect(groupOfKind('GENSAL', TOPOLOGY_SCHEMA)).toBe('SynGen');
-    expect(groupOfKind('GENSAL')).toBeNull();
+    expect(groupOfKind('HYGOV2', TOPOLOGY_SCHEMA)).toBe('TurbineGov');
+    expect(groupOfKind('HYGOV2')).toBeNull();
     expect(groupOfKind('NoSuchModel', TOPOLOGY_SCHEMA)).toBeNull();
     for (const { submitModel } of ELEMENT_KINDS) {
       expect(groupOfKind(submitModel), submitModel).toBe(

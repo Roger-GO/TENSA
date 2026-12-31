@@ -7,6 +7,43 @@ export interface Short {
   rest: string[];
 }
 
+/** How many brackets are open where each character of `text` stands. */
+function depths(text: string): number[] {
+  let open = 0;
+  return [...text].map((letter) => {
+    if (letter === ')') open = Math.max(open - 1, 0);
+    const here = open;
+    if (letter === '(') open += 1;
+    return here;
+  });
+}
+
+/** `text` cut at each semicolon that stands in no bracket. */
+function accounts(text: string): string[] {
+  const depth = depths(text);
+  const cuts = [...text.matchAll(/; /g)]
+    .map((found) => found.index)
+    .filter((at) => depth[at] === 0);
+  return [...cuts, text.length].map((end, n) =>
+    text.slice(n === 0 ? 0 : (cuts[n - 1] ?? 0) + 2, end),
+  );
+}
+
+/**
+ * One account as what is said and what is listed after its colon. A colon in a bracket belongs
+ * to the bracket, which is then what is left for later, whole.
+ */
+function saidAndListed(whole: string): { whole: string; said: string; listed: string } {
+  const at = whole.search(/: /);
+  if (at < 0) return { whole, said: whole, listed: '' };
+  const depth = depths(whole);
+  if (depth[at] === 0) return { whole, said: whole.slice(0, at), listed: whole.slice(at + 2) };
+  const opens = [...whole.slice(0, at)].findLastIndex(
+    (letter, n) => letter === '(' && depth[n] === 0,
+  );
+  return { whole, said: whole.slice(0, opens).trimEnd(), listed: whole };
+}
+
 /**
  * A long account of what is in the way, as its first sentence and the rest of it.
  *
@@ -18,13 +55,8 @@ export function inShort(detail: string): Short {
   if (detail.length <= SHOWN_WHOLE) return { text: detail, rest: [] };
   const parts = detail
     .split(/(?<=[.!?]) (?=[A-Z"])/)
-    .flatMap((sentence) => sentence.replace(/\.$/, '').split('; '))
-    .map((whole) => {
-      const at = whole.search(/: /);
-      return at < 0
-        ? { whole, said: whole, listed: '' }
-        : { whole, said: whole.slice(0, at), listed: whole.slice(at + 2) };
-    });
+    .flatMap((sentence) => accounts(sentence.replace(/\.$/, '')))
+    .map(saidAndListed);
   const [first, ...others] = parts;
   if (first === undefined || (others.length === 0 && first.listed === '')) {
     return { text: detail, rest: [] };

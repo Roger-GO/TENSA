@@ -114,6 +114,14 @@ export const ELEMENT_KINDS: readonly ElementKind[] = [
     keywords: ['machine', 'dynamic', 'round rotor', 'syngen', 'tds'],
   },
   {
+    value: 'GENSAL',
+    label: 'GENSAL (salient pole)',
+    group: 'Generators',
+    submitModel: 'GENSAL',
+    description: 'Hydro machine for time-domain runs. Needs a generator on its bus.',
+    keywords: ['machine', 'dynamic', 'salient', 'hydro', 'synchronous', 'syngen', 'tds'],
+  },
+  {
     value: 'GENCLS',
     label: 'GENCLS (classic)',
     group: 'Generators',
@@ -172,6 +180,14 @@ export const ELEMENT_KINDS: readonly ElementKind[] = [
     submitModel: 'TGOV1',
     description: 'Steam turbine governor. Regulates the speed of a machine.',
     keywords: ['turbine', 'steam', 'speed', 'droop', 'frequency', 'controller', 'dynamic', 'tds'],
+  },
+  {
+    value: 'HYGOV',
+    label: 'HYGOV governor',
+    group: 'Governors',
+    submitModel: 'HYGOV',
+    description: 'Hydro turbine governor. Regulates the speed of a machine.',
+    keywords: ['turbine', 'hydro', 'water', 'speed', 'droop', 'controller', 'dynamic', 'tds'],
   },
   {
     value: 'IEEEG1',

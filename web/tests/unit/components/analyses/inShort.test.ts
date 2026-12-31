@@ -42,6 +42,20 @@ describe('inShort', () => {
     });
   });
 
+  it('does not cut an account in the middle of a bracket', () => {
+    const of = (unit: string) =>
+      `it could not take the models of ${unit} (GENSAL, HYGOV: the host is missing; ` +
+      'SEXS: a value of it is not a number that the reader of the file can take, so it left it)';
+    expect(inShort(of('gen:1-1'))).toEqual({
+      text: 'it could not take the models of gen:1-1.',
+      rest: [of('gen:1-1')],
+    });
+    expect(inShort(`${of('gen:1-1')}; ${of('gen:2-1')}`)).toEqual({
+      text: 'it could not take the models of gen:1-1, and 1 more.',
+      rest: [of('gen:1-1'), of('gen:2-1')],
+    });
+  });
+
   it('keeps an account of one long sentence whole', () => {
     const text = `One sentence ${'that goes on '.repeat(20)}and ends`;
     expect(inShort(text)).toEqual({ text, rest: [] });

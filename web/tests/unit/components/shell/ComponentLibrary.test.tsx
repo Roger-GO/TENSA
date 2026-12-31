@@ -242,7 +242,7 @@ describe('<ComponentLibrary /> search', () => {
     await user.clear(search());
     await user.type(search(), 'gen');
     // A name that begins with it before one that has it further on.
-    expect(shownKinds()).toEqual(['PV', 'GENROU', 'GENCLS', 'Slack']);
+    expect(shownKinds()).toEqual(['PV', 'GENROU', 'GENSAL', 'GENCLS', 'Slack']);
     await user.type(search(), ' classic');
     expect(shownKinds()).toEqual(['GENCLS']);
   });
@@ -702,8 +702,8 @@ describe('<ComponentLibrary /> with every model of the catalogue', () => {
     await user.click(generators);
     expect(generators).toHaveAttribute('aria-expanded', 'true');
     // The common ones first, then the rest.
-    expect(shownKinds().slice(0, 4)).toEqual(['PV', 'Slack', 'GENROU', 'GENCLS']);
-    expect(shownKinds()).toContain('GENSAL');
+    expect(shownKinds().slice(0, 5)).toEqual(['PV', 'Slack', 'GENROU', 'GENSAL', 'GENCLS']);
+    expect(shownKinds()).toContain('CSVGN1');
     expect(shownKinds()).not.toContain('ESAC6A');
     await user.click(generators);
     expect(shownKinds()).toEqual([]);
@@ -764,7 +764,7 @@ describe('<ComponentLibrary /> with every model of the catalogue', () => {
     expect(shownKinds()).toEqual(['Motor3', 'Motor5']);
     await user.clear(search());
     await user.type(search(), 'hydro');
-    expect(shownKinds()).toEqual(['HYGOV', 'HYGOV4', 'HYGOVDB']);
+    expect(shownKinds()).toEqual(['GENSAL', 'HYGOV', 'HYGOV4', 'HYGOVDB']);
     await user.clear(search());
     await user.type(search(), 'hvdc converter');
     expect(shownKinds()).toEqual(['VSCShunt']);

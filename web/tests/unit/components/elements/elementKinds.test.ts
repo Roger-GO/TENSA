@@ -24,12 +24,14 @@ describe('ELEMENT_KINDS', () => {
       'PV',
       'Slack',
       'GENROU',
+      'GENSAL',
       'GENCLS',
       'IEEEX1',
       'ESDC2A',
       'EXST1',
       'SEXS',
       'TGOV1',
+      'HYGOV',
       'IEEEG1',
       'ESD1',
       'PQ',
@@ -78,9 +80,9 @@ describe('groupElementKinds', () => {
     ).toEqual([
       ['Network', ['Bus', 'Line']],
       ['Transformers', ['Transformer2W']],
-      ['Generators', ['PV', 'Slack', 'GENROU', 'GENCLS']],
+      ['Generators', ['PV', 'Slack', 'GENROU', 'GENSAL', 'GENCLS']],
       ['Exciters', ['IEEEX1', 'ESDC2A', 'EXST1', 'SEXS']],
-      ['Governors', ['TGOV1', 'IEEEG1']],
+      ['Governors', ['TGOV1', 'HYGOV', 'IEEEG1']],
       ['Storage', ['ESD1']],
       ['Loads', ['PQ', 'ZIP']],
       ['Shunts', ['Shunt']],
@@ -111,7 +113,13 @@ describe('searchElementKinds', () => {
   });
 
   it('finds the kinds of a group by the name of the group', () => {
-    expect(values(searchElementKinds('generators'))).toEqual(['PV', 'Slack', 'GENROU', 'GENCLS']);
+    expect(values(searchElementKinds('generators'))).toEqual([
+      'PV',
+      'Slack',
+      'GENROU',
+      'GENSAL',
+      'GENCLS',
+    ]);
     expect(values(searchElementKinds('storage'))).toEqual(['ESD1']);
     expect(values(searchElementKinds('load'))).toEqual(['PQ', 'ZIP']);
   });
@@ -122,8 +130,8 @@ describe('searchElementKinds', () => {
     expect(values(searchElementKinds('bess'))).toEqual(['ESD1']);
     expect(values(searchElementKinds('swing'))).toEqual(['Slack']);
     expect(values(searchElementKinds('capacitor'))).toEqual(['Shunt']);
-    expect(values(searchElementKinds('machine'))).toEqual(['GENROU', 'GENCLS']);
-    expect(values(searchElementKinds('turbine'))).toEqual(['TGOV1', 'IEEEG1']);
+    expect(values(searchElementKinds('machine'))).toEqual(['GENROU', 'GENSAL', 'GENCLS']);
+    expect(values(searchElementKinds('turbine'))).toEqual(['TGOV1', 'HYGOV', 'IEEEG1']);
     expect(values(searchElementKinds('branch'))).toEqual(['Line', 'Transformer2W']);
   });
 
