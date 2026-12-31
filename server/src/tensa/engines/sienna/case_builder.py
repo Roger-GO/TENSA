@@ -26,6 +26,13 @@ if TYPE_CHECKING:
     from tensa.engines.sienna.bridge import JuliaBridge
 
 
+#: Said of a file of a case with models PowerSystems lacks, which ``_keep_document!`` keeps in it.
+_KEPT_BESIDE = (
+    "What is left out of the System is kept beside it in the file. TENSA reads it back, and "
+    "another program that opens the file does not see it."
+)
+
+
 def build_session(
     bridge: JuliaBridge, document: CaseDocument, scratch: Path, unsimulated: str = "leave_out"
 ) -> tuple[Any, dict[str, Any]]:
@@ -152,6 +159,8 @@ def write_sienna_file(
         for key, why in (answer.get("left_out") or {}).items()
         if key not in said
     ]
+    if answer.get("left_out"):
+        left_out.append(_KEPT_BESIDE)
     return [*map(str, answer["notes"]), *map(str, answer["dynamics_notes"]), *left_out]
 
 
