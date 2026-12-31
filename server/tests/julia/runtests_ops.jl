@@ -422,7 +422,8 @@ end
         # 0.98 moves the tap transformer's voltages, so only its limits are held.
         limits = JSON3.write([[1, 0.95, 1.03], [2, 0.9, 1.0]])
         for (tap, type) in ((0, PSY.Line), (1.0, PSY.Transformer2W), (0.98, PSY.TapTransformer))
-            path = two_bus_ac_case(dir; tap = tap, name = "no_limits_$(round(Int, 100 * tap))")
+            kv = type === PSY.Line ? 230.0 : 115.0
+            path = two_bus_ac_case(dir; tap = tap, kv_2 = kv, name = "no_limits_$(round(Int, 100 * tap))")
             text = replace(read(path, String), "1.1  0.9;" => "0  0;")
             write(path, text)
             s = open_case(path)

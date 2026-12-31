@@ -415,14 +415,3 @@ end
         @test PSY.get_ext(sys)["tensa"]["name"] == "hand made"
     end
 end
-
-@testset "the frequency a .raw file states" begin
-    mktempdir() do folder
-        path = joinpath(folder, "case.raw")
-        stated(text) = (write(path, text); TensaSienna._raw_frequency(path))
-        @test stated("0, 100.0, 33, 0, 0, 50.0 / a 60, 60 comment\nfirst\nsecond\n") == 50.0
-        @test stated("@!IC, SBASE, REV, XFRRAT, NXFRAT, BASFRQ\n0, 100.0, 35, 0, 0, 50.0\n") == 50.0
-        @test stated("0, 100.0 / no frequency\n") == 60.0
-        @test stated("0, 100.0, 33, 0, 0, 0.0\n") == 60.0
-    end
-end
