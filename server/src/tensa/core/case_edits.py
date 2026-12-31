@@ -247,7 +247,8 @@ def with_usual_values(held: HeldCase, kind: str, params: Mapping[str, Any]) -> d
 
     - An impedance is per unit of the branch's own ``Sn`` and ``Vn1``. One that is given
       without them is on the base of the system and of the bus it leaves, where the usual
-      110 kV and 100 MVA would make another of it. The same goes for the ``Sn`` of a shunt.
+      110 kV and 100 MVA would make another of it. The same goes for a shunt and its bus.
+    - What stands on a bus is rated for the voltage of that bus.
     - A device runs at the frequency of the case, where 60 Hz is the usual one.
     - A unit that is given an upper limit alone runs from zero: the usual lower limit is
       -1 pu, with which it could draw 100 MW.
@@ -257,11 +258,11 @@ def with_usual_values(held: HeldCase, kind: str, params: Mapping[str, Any]) -> d
     known = kinds()[kind]["params"]
     if kind in UNIT_MODELS and values.get("pmax") is not None and values.get("pmin") is None:
         values["pmin"] = min(0.0, float(edit_number(kind, "pmax", values["pmax"])))
-    if kind == "Line":
-        for end in ("1", "2"):
-            bus = held.records.get(held.key_of("Bus", values.get(f"bus{end}")) or "")
-            if values.get(f"Vn{end}") is None and isinstance(bus, BusRecord) and bus.vn_kv is not None:
-                values[f"Vn{end}"] = bus.vn_kv
+    ends = ("1", "2") if kind == "Line" else ("",) if kind in _ON_A_BUS else ()
+    for end in ends:
+        bus = held.records.get(held.key_of("Bus", values.get(f"bus{end}")) or "")
+        if values.get(f"Vn{end}") is None and isinstance(bus, BusRecord) and bus.vn_kv is not None:
+            values[f"Vn{end}"] = bus.vn_kv
     of_the_system = {"fn": held.document.freq_hz}
     if kind in ("Line", ESD1_MODEL) or _ON_A_BUS.get(kind) is shunt_key:
         of_the_system["Sn"] = held.document.base_mva
