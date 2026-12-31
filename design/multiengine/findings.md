@@ -133,6 +133,9 @@ Size: S is a day or less, M a few days, L a week or more.
 | E125 | The result of an optimal power flow does not say which units are at a limit, so a cost that is higher than expected has to be worked out by hand. | Optimal power flow, unit commitment | Mark the units at their lowest or highest output, and the branches at their ratings, in the table. | S |
 | E126 | The storage studies suggested a battery of 20 MW whatever the size of the system, and an area of 2.6 MW was called 3 MW. | Dispatch with storage, transfer capacities | Done: a tenth of the load for four hours; three figures under 100 MW. | S |
 | E127 | The loads in the form of the modes from a simulation are called "As-case", in the other forms "As the case says". | Modes from a simulation | One wording. | S |
+| E128 | A power flow of a network with no stored voltages behind a phase shift ended at a false low voltage in ANDES and Sienna, or found nothing. | Power flow, and every study that starts from one | Done: every engine starts at the voltages of the case, or at the angles of a linear flow where it has none, and tries once more from the network alone when that fails. | M |
+| E129 | ANDES adds 1e-8 pu to each line, and takes a load outside 0.8 to 1.2 pu as an impedance, which no other engine does and the case does not say. | Power flow and what follows it in ANDES | Done: both are taken out. A load has a voltage range where the case gives it one. | M |
+| E130 | Buses a closed switch joins in a pandapower file become one bus. The notes on opening say so, but the switch cannot be opened in TENSA and the names of the joined buses are only in the note. | Opening pandapower files | Keep the switch as an element (the catalogue has `Jumper`) that can be opened and closed. | L |
 
 ## Faster
 
