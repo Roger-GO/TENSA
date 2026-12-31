@@ -16,6 +16,7 @@ import numpy as np
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument
+from tensa.engines.phase_shares import shares_of_phases
 from tensa.engines.veragrid.grid import _logger_sentences
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.sequence import set_branches, set_machines
@@ -44,17 +45,7 @@ def phase_shares(rows: Any, keys: KeyMap) -> dict[str, tuple[float, float, float
             raise ElementValidationError(f"unknown load key {key!r} in load_shares")
         if key in shares:
             raise ElementValidationError(f"load_shares lists load {key!r} more than once")
-        try:
-            part = (float(row["a"]), float(row["b"]), float(row["c"]))
-        except (KeyError, TypeError, ValueError):
-            raise ElementValidationError(
-                f"load_shares for {key!r} must give a number for each of a, b and c"
-            ) from None
-        if not abs(sum(part) - 1.0) <= 1.0e-6:
-            raise ElementValidationError(
-                f"load_shares for {key!r} sum to {sum(part):.12g}, not 1 within 1e-6"
-            )
-        shares[key] = part
+        shares[key] = shares_of_phases(key, row)
     return shares
 
 

@@ -97,8 +97,8 @@ def _figures(value: float, digits: int = 3) -> float:
 
 
 def _load_shares(case: _Case, record: Any) -> Row:
-    # Shares that add up to 1 to the last digit, which thirds do not.
-    return {"key": record.key, "a": 0.334, "b": 0.333, "c": 0.333}
+    # Taken as parts of their sum (``phase_shares``), so this is a third each to the last digit.
+    return {"key": record.key, "a": 0.3333, "b": 0.3333, "c": 0.3333}
 
 
 def _named_only(case: _Case, record: Any) -> Row:

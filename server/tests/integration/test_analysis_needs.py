@@ -115,18 +115,18 @@ _TWO_AREAS = {**_each("bus:1", {"area": 1}), **_each("bus:2 bus:3 bus:4", {"area
 
 SCENARIOS: tuple[Scenario, ...] = (
     # The network.
-    Scenario("reference", "pflow", _no_reference, {"bus:2": {"type": "ref"}}, guess=("sienna", "veragrid")),
+    Scenario("reference", "pflow", _no_reference, {"bus:2": {"type": "ref"}}, guess=("veragrid",)),
     Scenario("reference", "dcpf", _no_reference, {"bus:1": {"type": "ref"}}, guess=("sienna", "veragrid")),
     Scenario("branch-reactance", "dcpf", _values({"branch:1-3-1": {"x_pu": None}}), {"branch:1-3-1": {"x_pu": 0.09}}),
     # Dispatch. The MATPOWER file two engines read has no way to leave a limit out, so they are
     # given 0 and 9999 MW, and VeraGrid has a cost of its own for a unit that has none.
-    Scenario("cost", "opf", _no_cost, _TWO_COSTS, guess=("veragrid",)),
-    Scenario("active-limits", "opf", _no_limits, _TWO_LIMITS, guess=("sienna", "veragrid")),
+    Scenario("cost", "opf", _no_cost, _TWO_COSTS),
+    Scenario("active-limits", "opf", _no_limits, _TWO_LIMITS, guess=("veragrid",)),
     Scenario("voltage-limits", "opf", _values(_each("bus:3 bus:4", {"v_min_pu": None})),
              _each("bus:3 bus:4", {"v_min_pu": 0.9}), {"network_model": "ac"}, when="with an AC network"),
     Scenario("cost", "opf_series", _no_cost, _TWO_LINEAR, _PROFILE),
     Scenario("cost", "uc", _no_cost, _TWO_LINEAR, _DAY),
-    Scenario("active-limits", "uc", _no_limits, _TWO_LIMITS, _DAY, guess=("sienna",)),
+    Scenario("active-limits", "uc", _no_limits, _TWO_LIMITS, _DAY),
     Scenario("cost", "sddp", _no_cost, _TWO_LINEAR, _DAY, ("storage",)),
     Scenario("cost", "switching", _no_cost, _TWO_LINEAR),
     Scenario("nonzero-reactance", "switching", _values({"branch:1-3-1": {"x_pu": 0.0}}),
@@ -158,9 +158,9 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario("machine", "eig", _no_machine("gen:1-1", "gen:2-1"),
              _each(_UNITS, _MACHINE), machines=True, beside=("every-machine",), guess=("andes",)),
     Scenario("every-machine", "eig", _no_machine("gen:2-1"), {"gen:2-1": _MACHINE},
-             machines=True, waits=("veragrid",)),
+             machines=True, waits=("sienna", "veragrid")),
     Scenario("every-machine", "tds", _no_machine("gen:2-1"), {"gen:2-1": _MACHINE},
-             {"t_end": 0.5}, machines=True, waits=("veragrid",)),
+             {"t_end": 0.5}, machines=True, waits=("sienna", "veragrid")),
     Scenario("every-machine", "ring_down", lambda d: without_machine(d, "gen:2-1"), {"gen:2-1": _MACHINE},
              {"load": "load:3-1"}, machines=True),
     Scenario("load", "ring_down", _values(_each("load:3-1 load:4-1", {"p_mw": 0.0, "q_mvar": 0.0})),

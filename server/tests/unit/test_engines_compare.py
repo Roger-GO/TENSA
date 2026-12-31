@@ -426,9 +426,21 @@ def test_match_eigenvalues_recovers_a_shuffled_spectrum_of_a_large_case_quickly(
     assert elapsed < 2.0
 
 
+def test_a_swing_mode_that_two_engines_place_a_little_apart_is_one_that_differs() -> None:
+    # A machine with a governor and a wind plant beside it, in ANDES and in Sienna, whose TGOV1
+    # gives a torque where that of ANDES gives a power.
+    andes = [-1.665203 + 11.583799j, -1.665203 - 11.583799j, -0.423842 + 0.249647j, -0.070111]
+    sienna = [-1.727417 + 11.581431j, -1.727417 - 11.581431j, -0.423751 + 0.249714j, -0.073436]
+    pairs, only_andes, only_sienna = match_eigenvalues(andes, sienna)
+    assert (only_andes, only_sienna) == ([], [])
+    swing = max(pairs, key=lambda pair: pair.frequency_hz_ref)
+    assert (swing.index_ref, swing.index_new, swing.within_tolerance) == (0, 0, False)
+
+
+@pytest.mark.unit
 def test_match_eigenvalues_distance_cap_leaves_both_sides_unmatched() -> None:
     pairs, unmatched_ref, unmatched_new = match_eigenvalues(
-        [4.0j], [4.2j], max_distance=0.05
+        [4.0j], [4.5j], max_distance=0.05
     )
 
     assert pairs == []

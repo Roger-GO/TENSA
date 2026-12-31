@@ -13,6 +13,7 @@ import numpy as np
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.pandapower.network import BuiltNetwork, GeneratorRow, follow_the_case
+from tensa.engines.phase_shares import shares_of_phases
 from tensa.engines.routines import Answer
 from tensa.engines.zero_sequence import OPEN_PU, has_reactance, open_sequences
 
@@ -112,16 +113,7 @@ def _apply_load_shares(net: Any, built: BuiltNetwork, rows: Any) -> None:
         if key in seen:
             raise ElementValidationError(f"load_shares lists load {key!r} more than once")
         seen.add(key)
-        try:
-            shares = tuple(float(row[phase]) for phase in ("a", "b", "c"))
-        except (KeyError, TypeError, ValueError):
-            raise ElementValidationError(
-                f"load_shares for {key!r} must give a number for each of a, b and c"
-            ) from None
-        if abs(sum(shares) - 1.0) > 1.0e-6:
-            raise ElementValidationError(
-                f"load_shares for {key!r} sum to {sum(shares):.12g}, not 1 within 1e-6"
-            )
+        shares = shares_of_phases(key, row)
         index = built.loads[key]
         p_mw = float(net.load.at[index, "p_mw"])
         q_mvar = float(net.load.at[index, "q_mvar"])

@@ -70,10 +70,13 @@ greedy pass can pair the two members of a close cluster the wrong way round and
 leave a third mode unmatched, and the modes of two engines on one case are
 exactly such clusters (the spike's three oscillatory modes sit at 0.64, 1.10 and
 1.13 Hz). Each conjugate pair is counted once, by its member with the
-non-negative imaginary part, because a conjugate pair is one mode. Before the
-assignment every cost past ``max_mode_distance`` is replaced by a value larger
-than it, so the assignment prefers every pair within the cap over one past it;
-pairs still past the cap afterwards are left unmatched on both sides. Zero
+non-negative imaginary part, because a conjugate pair is one mode. Two modes can
+be a pair up to ``max_mode_distance`` apart, or up to a tenth of the size of the
+reference's (``MODE_SHARE``) where that is more: two engines that model a machine
+or a governor a little differently move its swing mode by a few per cent, and such
+a mode is one that differs, not one that each engine has alone. The assignment
+weighs a distance by what its pair is allowed and prefers every pair within that
+over one past it; pairs still past it afterwards are left unmatched on both sides. Zero
 eigenvalues (both parts exactly zero, the angle-reference mode) are matched
 among themselves. Unmatched modes are listed, never ignored.
 
@@ -141,6 +144,8 @@ DEFAULT_DAMPING_TOLERANCE = 1e-3  # damping ratio; like-for-like modes agree to 
 # accounted, and the closest distinct modes are 0.033 Hz apart in frequency
 # alone (0.2 1/s); 0.05 sits between.
 DEFAULT_MAX_MODE_DISTANCE = 0.05
+#: How far apart two modes may be and still be one, as a share of the size of the reference's.
+MODE_SHARE = 0.1
 
 _ANGLES = ("angle", "rotor_angle")
 
@@ -549,6 +554,11 @@ def _is_zero(z: complex) -> bool:
     return z.real == 0.0 and z.imag == 0.0
 
 
+def _allowed_distance(reference: complex, max_distance: float) -> float:
+    """How far from ``reference`` a mode of another engine may be and still be the same one."""
+    return max(max_distance, MODE_SHARE * abs(reference), 1e-300)
+
+
 def _hungarian(cost: _Array) -> list[tuple[int, int]]:
     """The minimum-cost one-to-one assignment of rows to columns, sorted.
 
@@ -612,19 +622,20 @@ def match_eigenvalues(
             [[abs(ref[i] - new[j]) for j in osc_new] for i in osc_ref],
             dtype=np.float64,
         )
-        # Cap every cost at a value past max_distance: two pairs farther than
-        # the cap then cost the same, so the assignment prefers every pair
-        # within it, and the drop below still leaves the rest unmatched.
-        capped = np.minimum(cost, max_distance + 1.0)
-        for r, c in _hungarian(capped):
+        allowed = np.array([[_allowed_distance(ref[i], max_distance)] for i in osc_ref])
+        # A pair farther apart than it may be costs as much as any other such pair and
+        # more than all that are not, so none of those is given up for it; the drop below
+        # leaves it unmatched.
+        too_far = float(min(len(osc_ref), len(osc_new)) + 1)
+        for r, c in _hungarian(np.where(cost <= allowed, cost / allowed, too_far)):
             matched.append((osc_ref[r], osc_new[c]))
     pairs: list[EigenvaluePair] = []
     used_ref: set[int] = set()
     used_new: set[int] = set()
     for i, j in matched:
         distance = abs(ref[i] - new[j])
-        if distance > max_distance:
-            continue  # farther apart than the cap: unmatched on both sides
+        if distance > _allowed_distance(ref[i], max_distance):
+            continue  # unmatched on both sides
         used_ref.add(i)
         used_new.add(j)
         fr = freq(ref[i], frequency_hz_ref, i)

@@ -392,9 +392,15 @@ def needs_met(document: CaseDocument) -> list[str]:
     return [need for need, held in met(view_of(document)).items() if held]
 
 
-def ready_with(holds: Collection[str]) -> list[str]:
-    """The labels of the analyses a case with these needs met is ready for."""
-    return [item.label for item in ANALYSES if set(item.needs) <= set(holds)] if holds else []
+def ready_with(holds: Collection[str], but: Collection[str] = ()) -> list[str]:
+    """The labels of the analyses a case with these needs met is ready for, ``but`` some."""
+    if not holds:
+        return []
+    return [
+        item.label
+        for item in ANALYSES
+        if set(item.needs) <= set(holds) and item.routine not in but
+    ]
 
 
 def readiness(document: CaseDocument) -> list[Readiness]:

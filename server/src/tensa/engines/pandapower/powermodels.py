@@ -144,7 +144,7 @@ class Problem:
         }
 
     def generator_rows(self, solution: dict[str, Any]) -> list[dict[str, Any]]:
-        """Key, scheduled output and solved output of every unit of the case, in MW and MVAr."""
+        """Key and solved output of every unit of the case, in MW and MVAr."""
         rows = []
         for row in self.built.generators:
             index = self.generators.get(row.key)
@@ -152,7 +152,6 @@ class Problem:
             rows.append(
                 {
                     "key": row.key,
-                    "schedule_mw": row.p_mw if row.in_service else 0.0,
                     "p_mw": self._power(found.get("pg")) if found else 0.0,
                     "q_mvar": self._power(found.get("qg")) if found else 0.0,
                 }
