@@ -20,6 +20,7 @@ from tensa.engines.language.held import open_case
 from tensa.engines.language.saved import save_workbook
 from tensa.engines.registry import engine_unavailable_reason
 from tests._bare_cases import whole_case
+from tests._dynamic_constants import constants
 from tests._exchange import andes_case
 from tests._ws import websocket_session
 
@@ -97,8 +98,10 @@ def test_a_disturbance_added_once_acts_in_every_engine(client: TestClient, engin
     # The bus stands at 0.96 pu, and the fault on it takes it far down in both.
     assert lowest["andes"] < 0.7 and lowest[engine] == pytest.approx(lowest["andes"], abs=0.05)
 
-    jobs = _ok(client.get(f"{path}/jobs"))["jobs"]
-    assert {job["request_summary"]["engine"] for job in jobs} == {"andes", engine}
+    jobs = _ok(client.get(f"{path}/jobs"))
+    ran = {(job["kind"], job["request_summary"].get("engine")) for job in jobs}
+    assert {("pflow", "andes"), ("pflow", engine)} <= ran
+    assert {name for kind, name in ran if kind.startswith("tds")} == {"andes", engine}
 
 
 @pytest.mark.parametrize("engine", [_with("pandapower"), *BESIDE_ANDES])
@@ -132,7 +135,10 @@ def test_a_case_andes_has_no_models_for_opens_is_changed_kept_and_runs_elsewhere
     client: TestClient, tmp_path: Path, engine: str
 ) -> None:
     document = whole_case(machines=True)
-    exciter = DeviceRecord(key="gen:1-1/exciter", kind="AC7B", refs={"syn": "gen:1-1/machine"}, params={})
+    exciter = DeviceRecord(
+        key="gen:1-1/exciter", kind="AC7B", refs={"syn": "gen:1-1/machine"},
+        params={name: float(value) for name, value in constants("AC7B")},
+    )  # fmt: skip
     document = document.model_copy(update={"devices": [*document.devices, exciter]})
     machines = [
         d.model_copy(update={"kind": "GENROU", "params": {"Sn": d.params["Sn"], "Vn": 110.0, "M": 8.0, "D": 0.0}})
@@ -152,7 +158,7 @@ def test_a_case_andes_has_no_models_for_opens_is_changed_kept_and_runs_elsewhere
     assert [row["model"] for row in refused.json()["unsupported"]] == ["AC7B"]
     # Neither the refusal nor the engine it came from is in the way of an edit or a save.
     _ok(client.put(f"{path}/elements/PQ/{listed['loads'][0]['idx']}", json={"params": {"p0": 0.12}}))
-    _ok(client.post(f"{path}/save", json={"filename": "kept.xlsx", "format": "xlsx"}))
+    _ok(client.post(f"{path}/save", json={"filename": "kept.xlsx", "format": "tensa"}), 201)
     again = _session(client, "kept.xlsx")
     listed = _ok(client.get(f"{again}/topology"))
     assert [entry["key"] for entry in listed["controllers"] if entry["kind"] == "AC7B"] == [held["key"]]
