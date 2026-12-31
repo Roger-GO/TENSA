@@ -18,6 +18,7 @@ import type {
 } from '@/api/types';
 import { useAnalyzeStore } from '@/store/analyze';
 import { useConnectivityStore } from '@/store/connectivity';
+import { useDisturbanceStore } from '@/store/disturbance';
 import { usePflowOptionsStore } from '@/store/pflowOptions';
 import { useSessionStore } from '@/store/session';
 import { cpfRequestBody, type CpfRunOptions } from '@/lib/cpfOptions';
@@ -35,10 +36,9 @@ import { failJob, reconcileJobSuccess, registerJob } from './jobGlue';
  *
  * Errors:
  *
- * - 409 ``EigPrerequisiteError`` — substrate gates on
- *   ``ss.PFlow.converged`` independently (see Unit 1a spike). The
- *   AnalyzePanel catches this and shows a "Run the power flow first" empty
- *   state.
+ * - 409 ``EigPrerequisiteError`` — the engine has no operating point to start
+ *   from. ANDES solves the power flow itself; Sienna asks for one first. The
+ *   AnalyzePanel shows what the server says, with its way out.
  * - 422 ``EigComputationError`` — ANDES routine raised (singular
  *   Jacobian after regularization, etc.); surfaced as a banner.
  */
@@ -70,6 +70,8 @@ export function useEigRun(): UseMutationResult<EigResult, Error, SessionId | Eig
     onMutate: () => ({ jobId: registerJob('eig') }),
     onSuccess: (data, vars, ctx) => {
       useAnalyzeStore.getState().setEigResult(data);
+      // It leaves the dynamic state initialised: the next time-domain run starts afresh.
+      useDisturbanceStore.getState().setLeftovers(true);
       queryClient.setQueryData(queryKeys.eig(eigRunVars(vars).sessionId), data);
       if (ctx) reconcileJobSuccess(ctx.jobId, data);
     },
@@ -231,12 +233,9 @@ function sharedEnforceQLimits(): boolean | null {
  *
  * Errors:
  *
- * - 409 ``CpfPrerequisiteError`` — substrate gates on
- *   ``ss.PFlow.converged`` independently (per Unit 1a spike). The
- *   AnalyzePanel catches this and shows a "Run the power flow first" empty
- *   state with a CTA back to the PF view. Also when Q limits are to be
- *   enforced and the solved power flow leaves a generator past one: the
- *   same CTA runs the power flow with the shared switch on.
+ * - 409 ``CpfPrerequisiteError`` — Q limits are to be enforced and the solved
+ *   power flow leaves a generator past one. The AnalyzePanel shows what the
+ *   server says, with a button that runs the power flow with the shared switch on.
  * - 422 ``CpfRequestError`` — a custom direction the case cannot take.
  * - 422 ``CpfDivergedError`` — ANDES routine raised; surfaced as a
  *   banner.
@@ -327,10 +326,6 @@ export interface SeGenerateMeasurementsVars {
  *
  * Errors:
  *
- * - 409 ``SePrerequisiteError`` — substrate gates on
- *   ``ss.PFlow.converged`` independently (per Unit 1a spike). The
- *   AnalyzePanel catches this and shows a "Run the power flow first" empty
- *   state with a CTA back to the PF view.
  * - 422 — measurement-generation failure (rare; usually a model
  *   lookup raised inside ``add_bus_injection``).
  */

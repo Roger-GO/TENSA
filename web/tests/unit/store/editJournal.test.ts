@@ -106,33 +106,6 @@ describe('record', () => {
 });
 
 describe('compactJournal', () => {
-  it('drops a clone reset and everything before it on a file-backed case', () => {
-    const entries = [
-      entry(addBus(1), 1),
-      entry({ op: 'clone-init' }, 2),
-      entry({ op: 'clone-edit', model: 'EXST1', idx: '1', param: 'KA', value: 50 }, 3),
-      entry({ op: 'clone-reset' }, 4),
-    ];
-
-    expect(compactJournal(entries, true)).toEqual([]);
-  });
-
-  it('drops the non-clone entries before a reload on a file-backed case, keeping the clone ones', () => {
-    const entries = [
-      entry(addBus(1), 1),
-      entry({ op: 'clone-init' }, 2),
-      entry({ op: 'clone-edit', model: 'EXST1', idx: '1', param: 'KA', value: 50 }, 3),
-      entry({ op: 'edit', model: 'Bus', idx: '1', params: { Vn: 230 } }, 4),
-      entry({ op: 'reload' }, 5),
-    ];
-
-    expect(compactJournal(entries, true).map((e) => e.op)).toEqual([
-      'clone-init',
-      'clone-edit',
-      'reload',
-    ]);
-  });
-
   it('drops a reload that has nothing left before it, since a fresh load is that', () => {
     const entries = [entry(addBus(1), 1), entry({ op: 'reload' }, 2)];
 
@@ -180,18 +153,11 @@ describe('compactJournal', () => {
 });
 
 describe('unsaved work', () => {
-  it('is none for a journal that only holds bookkeeping', () => {
-    record({ op: 'clone-init' }, { op: 'reload' });
-
-    expect(hasUnsavedEdits()).toBe(false);
-  });
-
   it.each<[string, JournalOp]>([
     ['an add', addBus(1)],
     ['an edit', { op: 'edit', model: 'Bus', idx: '1', params: { Vn: 230 } }],
     ['a delete', { op: 'delete', model: 'Bus', idx: '1' }],
     ['an undo', { op: 'undo' }],
-    ['a clone edit', { op: 'clone-edit', model: 'EXST1', idx: '1', param: 'KA', value: 50 }],
   ])('counts %s', (_label, op) => {
     record(op);
 
@@ -251,16 +217,12 @@ describe('a save over the open case file', () => {
     expect(hasEditsNotInFile()).toBe(false);
   });
 
-  it('keeps what came after it, and the clone operations, which are not in the file', () => {
-    record(
-      addBus(1),
-      { op: 'clone-init' },
-      { op: 'clone-edit', model: 'EXST1', idx: '1', param: 'KA', value: 50 },
-    );
+  it('keeps what came after it', () => {
+    record(addBus(1));
     useEditJournalStore.getState().markSavedInPlace();
     record(addBus(2));
 
-    expect(ops()).toEqual(['clone-init', 'clone-edit', 'add']);
+    expect(ops()).toEqual(['add']);
     expect(hasEditsNotInFile()).toBe(true);
     expect(useEditJournalStore.getState().entries.at(-1)).toMatchObject({
       params: { idx: 2 },
@@ -298,10 +260,7 @@ describe('edits not in the open file', () => {
     expect(hasEditsNotInFile()).toBe(true);
   });
 
-  it('are none for a journal that only holds bookkeeping, or after a reload', () => {
-    record({ op: 'clone-init' });
-    expect(hasEditsNotInFile()).toBe(false);
-
+  it('are none after a reload', () => {
     record(addBus(1), { op: 'reload' });
     expect(hasEditsNotInFile()).toBe(false);
   });
@@ -402,7 +361,7 @@ describe('lifecycle', () => {
   it('survives a change that leaves the selection alone, which is what a recovery does', () => {
     record(addBus(1));
 
-    useCaseStore.setState({ topology: null, cloneInitialized: false });
+    useCaseStore.setState({ topology: null });
 
     expect(ops()).toEqual(['add']);
   });
@@ -503,6 +462,28 @@ describe('kept for a reload of the page', () => {
     ).toThrow('no');
     record(addBus(2));
     expect(readKeptJournal()?.entries).toHaveLength(2);
+  });
+
+  it('leaves out what an earlier version kept of a copy of the case, and says so', () => {
+    record(addBus(1), { op: 'edit', model: 'Bus', idx: '1', params: { Vn: 230 } });
+    const kept = JSON.parse(window.sessionStorage.getItem(JOURNAL_STORAGE_KEY)!) as {
+      entries: unknown[];
+    };
+    const clone = [
+      { op: 'clone-init', rev: 3 },
+      { op: 'clone-edit', model: 'EXST1', idx: 'EXST1_1', param: 'KA', value: 150, rev: 4 },
+      { op: 'clone-undo', rev: 5 },
+    ];
+    window.sessionStorage.setItem(
+      JOURNAL_STORAGE_KEY,
+      JSON.stringify({ ...kept, entries: [...kept.entries, ...clone], revision: 5 }),
+    );
+    const read = readKeptJournal();
+    expect(read?.entries.map((e) => e.op)).toEqual(['add', 'edit']);
+    expect(read?.incomplete).toBe(true);
+    // One of this version is read whole.
+    window.sessionStorage.setItem(JOURNAL_STORAGE_KEY, JSON.stringify(kept));
+    expect(readKeptJournal()?.incomplete).toBeUndefined();
   });
 
   it('is left as it was by a page that is going away', () => {

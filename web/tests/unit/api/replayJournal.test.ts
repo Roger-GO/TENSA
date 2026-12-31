@@ -90,7 +90,6 @@ describe('replayJournal', () => {
       { method: 'POST', path: '/api/sessions/sess-new/reload', body: {} },
     ]);
     expect(outcome).toMatchObject({ applied: 7, total: 7, error: null, appliedThroughRev: 7 });
-    expect(outcome.clone).toBeNull();
   });
 
   it('percent-encodes the parts of a path that came from the user', async () => {
@@ -100,54 +99,6 @@ describe('replayJournal', () => {
     );
 
     expect(sent[0]?.path).toBe('/api/sessions/sess-new/elements/Bus/a%2Fb%20c');
-  });
-
-  it('replays clone edits and reports the stack depths the last one returned', async () => {
-    respond = (call) =>
-      call.path.endsWith('/undo')
-        ? jsonResponse({ model: '', idx: '', param: '', undo_depth: 1, redo_depth: 1 })
-        : jsonResponse({
-            model: 'EXST1',
-            idx: '1',
-            param: 'KA',
-            new_value: 50,
-            undo_depth: 2,
-            redo_depth: 0,
-          });
-
-    const outcome = await replayJournal(
-      SESSION,
-      entries(
-        { op: 'clone-init' },
-        { op: 'clone-edit', model: 'EXST1', idx: '1', param: 'KA', value: 40 },
-        { op: 'clone-edit', model: 'EXST1', idx: '1', param: 'KA', value: 50 },
-        { op: 'clone-undo' },
-      ),
-    );
-
-    expect(sent.map((c) => `${c.method} ${c.path}`)).toEqual([
-      'POST /api/sessions/sess-new/case/clone',
-      'PUT /api/sessions/sess-new/case/clone/params/EXST1/1/KA',
-      'PUT /api/sessions/sess-new/case/clone/params/EXST1/1/KA',
-      'POST /api/sessions/sess-new/case/clone/undo',
-    ]);
-    expect(sent[1]?.body).toEqual({ value: 40 });
-    expect(outcome.clone).toEqual({ initialized: true, undoDepth: 1, redoDepth: 1 });
-  });
-
-  it('reports a clone that was only initialised as initialised with nothing to undo', async () => {
-    const outcome = await replayJournal(SESSION, entries({ op: 'clone-init' }));
-
-    expect(outcome.clone).toEqual({ initialized: true, undoDepth: 0, redoDepth: 0 });
-  });
-
-  it('reports a clone that was reset as gone', async () => {
-    const outcome = await replayJournal(
-      SESSION,
-      entries({ op: 'clone-init' }, { op: 'clone-reset' }),
-    );
-
-    expect(outcome.clone).toEqual({ initialized: false, undoDepth: 0, redoDepth: 0 });
   });
 
   it('stops at the first request the substrate refuses and says how far it got', async () => {

@@ -84,14 +84,8 @@ describe('announceEdit', () => {
   describe('whereEditIsKept', () => {
     it('says a system built here has no file yet', () => {
       useCaseStore.setState({ selection: { primaryPath: null, addfiles: [], blank: true } });
-      expect(whereEditIsKept('system')).toBe(
+      expect(whereEditIsKept()).toBe(
         'A reload of the page keeps it. The system has no file yet: Workspace > Save system as writes one.',
-      );
-    });
-
-    it('says a controller parameter of Edit mode is in the copy, not in the file', () => {
-      expect(whereEditIsKept('copy')).toBe(
-        'It is kept in a copy of the case, through a reload of the page too; the file you opened is not changed. Edit > Save parameter edits as case writes the copy out.',
       );
     });
 
@@ -99,11 +93,9 @@ describe('announceEdit', () => {
       // A snapshot restore, a bundle import, a PMU or a profile: the journal
       // gives up on replaying, and a reload opens the file as it is.
       useEditJournalStore.setState({ replayable: false });
-      for (const target of ['system', 'copy'] as const) {
-        expect(whereEditIsKept(target)).toBe(
-          'It is not saved: a reload of the page would lose it. Save the system (Workspace menu) to keep it.',
-        );
-      }
+      expect(whereEditIsKept()).toBe(
+        'It is not saved: a reload of the page would lose it. Save the system (Workspace menu) to keep it.',
+      );
     });
   });
 });

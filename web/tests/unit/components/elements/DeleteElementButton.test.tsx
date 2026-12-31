@@ -184,13 +184,13 @@ describe('DeleteElementButton', () => {
           model="Bus"
           idx="1"
           kind="bus"
-          disabledReason="Reset the run to delete this one."
+          disabledReason="Wait for the power flow to finish."
         />,
       ),
     );
     const btn = screen.getByTestId('delete-element-button');
     expect(btn).toHaveAttribute('aria-disabled', 'true');
-    expect(btn).toHaveAttribute('title', 'Reset the run to delete this one.');
+    expect(btn).toHaveAttribute('title', 'Wait for the power flow to finish.');
     // Not `disabled`: it can still be reached to read the reason.
     expect(btn).not.toBeDisabled();
     await user.click(btn);

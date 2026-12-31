@@ -31,10 +31,10 @@ import { parseSessionId, parseWorkspacePath } from '@/api/types';
 import type { TopologySchema, TopologySummary } from '@/api/types';
 import { ELEMENT_KINDS, groupElementKinds } from '@/components/elements/elementKinds';
 import { COMPONENT_DND_MIME, ComponentLibrary } from '@/components/shell/ComponentLibrary';
-import { provideResetRun } from '@/lib/resetRunRequest';
 import { useCaseStore } from '@/store/case';
 import { DEFAULT_LAYOUT, useLayoutStore } from '@/store/layout';
 import { usePflowStore } from '@/store/pflow';
+import { useRunsStore } from '@/store/runs';
 import { useSessionStore } from '@/store/session';
 import { useSldStore } from '@/store/sld';
 import { TOPOLOGY_SCHEMA } from '../../helpers/topologySchema';
@@ -76,7 +76,7 @@ function topology(state: TopologySummary['state']): TopologySummary {
   };
 }
 
-/** A case is open and no run has locked it: the state in which a row adds. */
+/** A case is open and no run is under way: the state in which a row adds. */
 function openCase() {
   MOCK_TOPOLOGY = topology('pre-setup');
   useCaseStore.setState({
@@ -360,7 +360,6 @@ describe('<ComponentLibrary /> click to add', () => {
       'A line or transformer dropped on a bus starts there: click the bus it goes to.',
     );
     // No way out of a lock is offered while nothing is locked.
-    expect(screen.queryByTestId('component-library-reset-run')).not.toBeInTheDocument();
   });
 
   it('says that a click starts a blank system while no case is open', () => {
@@ -569,7 +568,7 @@ describe('<ComponentLibrary /> Tab key', () => {
 
   it('keeps a row that cannot add as a stop: it still says why when it has the focus', () => {
     openCase();
-    MOCK_TOPOLOGY = topology('committed');
+    usePflowStore.setState({ isRunning: true });
     renderBeforeSomething();
     expect(row('Bus')).toHaveAttribute('aria-disabled', 'true');
     expect(tabStops()).toEqual(['Bus']);
@@ -590,36 +589,37 @@ describe('<ComponentLibrary /> when nothing can be added', () => {
     expect(bus).toHaveAccessibleDescription(/A node of the network/);
   }
 
-  it('says a run has locked the system, and what unlocks it, and does nothing on a click', async () => {
+  it('adds after a run as before it', async () => {
     MOCK_TOPOLOGY = topology('committed');
     useCaseStore.setState({
       selection: { primaryPath: parseWorkspacePath('cases/ieee14.raw'), addfiles: [] },
     });
     const user = userEvent.setup();
     render(<ComponentLibrary />);
-    expectBlocked(/A run has fixed the system\. Reset run lets you edit again/);
-    // The way out is a button in the message itself, not somewhere to go and find.
-    const reset = screen.getByTestId('component-library-reset-run');
-    expect(reset).toHaveTextContent('Reset run');
-    const resetRun = vi.fn();
-    provideResetRun(resetRun);
-    try {
-      await user.click(reset);
-      expect(resetRun).toHaveBeenCalledTimes(1);
-    } finally {
-      provideResetRun(null);
-    }
+    expect(row('Bus')).not.toHaveAttribute('aria-disabled');
     await user.click(row('Bus'));
-    await user.keyboard('{Enter}');
-    expect(useCaseStore.getState().addPanelOpen).toBe(false);
-    expect(blankMutate).not.toHaveBeenCalled();
+    expect(useCaseStore.getState().addPanelOpen).toBe(true);
+  });
+
+  it('does nothing on a click while a run is under way', async () => {
+    openCase();
+    useRunsStore.getState().startRun({ runId: 'r1', tf: 5, columnNames: ['Bus_1_v'] });
+    try {
+      const user = userEvent.setup();
+      render(<ComponentLibrary />);
+      expectBlocked(/Wait for the time-domain run to finish, or stop it/);
+      await user.click(row('Bus'));
+      await user.keyboard('{Enter}');
+      expect(useCaseStore.getState().addPanelOpen).toBe(false);
+      expect(blankMutate).not.toHaveBeenCalled();
+    } finally {
+      useRunsStore.getState().clearRuns();
+    }
   });
 
   it('blocks every row, and the search still works on them', async () => {
-    MOCK_TOPOLOGY = topology('committed');
-    useCaseStore.setState({
-      selection: { primaryPath: parseWorkspacePath('cases/ieee14.raw'), addfiles: [] },
-    });
+    openCase();
+    usePflowStore.setState({ isRunning: true });
     const user = userEvent.setup();
     render(<ComponentLibrary />);
     for (const kind of ELEMENT_KINDS) {
@@ -631,10 +631,8 @@ describe('<ComponentLibrary /> when nothing can be added', () => {
   });
 
   it('does not start a drag from a row while it is blocked', () => {
-    MOCK_TOPOLOGY = topology('committed');
-    useCaseStore.setState({
-      selection: { primaryPath: parseWorkspacePath('cases/ieee14.raw'), addfiles: [] },
-    });
+    openCase();
+    usePflowStore.setState({ isRunning: true });
     render(<ComponentLibrary />);
     const setData = vi.fn();
     fireEvent.dragStart(row('Bus'), {

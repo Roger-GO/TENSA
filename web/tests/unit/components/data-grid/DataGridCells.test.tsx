@@ -586,14 +586,12 @@ describe('<DataGrid /> cell editor', () => {
     expect(dismissError).toHaveBeenCalled();
   });
 
-  it("shows the hint of the editing and what it puts at the bar's right", () => {
+  it('shows the hint of the editing', () => {
     const { editing } = makeEditing({
       hint: 'Double-click a value to change it.',
-      barExtra: <button type="button">Unlock</button>,
     });
     renderGrid({ editing });
     expect(screen.getByTestId('dg-hint')).toHaveTextContent('Double-click a value to change it.');
-    expect(screen.getByRole('button', { name: 'Unlock' })).toBeInTheDocument();
   });
 
   it('says nothing about what to do with cells when there are no rows', () => {
@@ -714,14 +712,14 @@ describe('<DataGrid /> paste', () => {
     const user = userEvent.setup();
     const { editing, commit } = makeEditing({
       canEdit: () => false,
-      lockedReason: 'A run has locked this case.',
+      lockedReason: 'Wait for the power flow to finish.',
     });
     renderGrid({ editing });
     await user.click(cell('a', 'p'));
     paste('10');
     await vi.waitFor(() =>
       expect(toastMock.info).toHaveBeenCalledWith(
-        'Nothing was pasted. A run has locked this case.',
+        'Nothing was pasted. Wait for the power flow to finish.',
       ),
     );
     expect(commit).not.toHaveBeenCalled();

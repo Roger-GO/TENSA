@@ -27,9 +27,10 @@ const AddEventDialog = lazyNamed(() => import('./AddEventDialog'), 'AddEventDial
  * Inspector and ``RunButton`` read, so a disturbance added in either place
  * shows in both and is committed at the next TDS run; they can be edited and
  * deleted. The others are read-only: the events the case's own files define
- * (``kundur_full.xlsx`` trips a line at 2 s) and the ones a bundle import or
- * snapshot restore replayed, which the topology reports because the run
- * applies them though the user never scheduled them.
+ * (``kundur_full.xlsx`` trips a line at 2 s), which the topology reports because
+ * the run applies them though the user never scheduled them. The ones a bundle
+ * import or a snapshot restore replayed are put on the user's own list
+ * (``adopt`` of the store), and are drawn read-only only until they are.
  *
  * With neither, it says what that means: the run starts from the power flow
  * and nothing in the list or the case disturbs it.
@@ -119,7 +120,12 @@ export function ScheduledDisturbances({ className }: ScheduledDisturbancesProps)
     () => new Map((topology?.buses ?? []).map((b) => [String(b.idx), String(b.name)])),
     [topology],
   );
-  const events = topology?.events;
+  // What a snapshot or a bundle brought is on the list once it was adopted.
+  const adopted = useDisturbanceStore((s) => s.adopted);
+  const events = useMemo(
+    () => (topology?.events ?? []).filter((e) => !(adopted && e.source === 'restored')),
+    [topology, adopted],
+  );
   // Time order, the case's events first where one ties with the user's own.
   const rows = useMemo<Row[]>(() => {
     const own = sortedDisturbances(disturbances).map((d): Row => ({
@@ -127,7 +133,7 @@ export function ScheduledDisturbances({ className }: ScheduledDisturbancesProps)
       time: disturbanceTime(d.spec),
       disturbance: d,
     }));
-    const fromCase = (events ?? []).map((event, index): Row => ({
+    const fromCase = events.map((event, index): Row => ({
       kind: 'event',
       time: event.t,
       event,

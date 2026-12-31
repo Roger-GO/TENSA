@@ -9,7 +9,9 @@ import { useMessagesStore } from '@/store/messages';
 import { LazyGrid } from '@/components/data-grid/LazyGrid';
 import { LazyMount, LoadingPanel } from '@/components/ui/Lazy';
 import { lazyNamed } from '@/lib/lazyNamed';
+import type { ResultRoutine } from '@/store/staleResults';
 import { DrawerStrip } from './DrawerStrip';
+import { StaleResultsNote } from './StaleResultsNote';
 
 const PlotPanelContent = lazyNamed(
   () => import('@/components/plots/PlotPanelContent'),
@@ -146,19 +148,19 @@ export function ResultsDrawer({ className, alwaysOpen = false }: ResultsDrawerPr
       />
       {collapsed ? null : (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <ResultContent tab="plot" active={activeTab} testId="plot">
+          <ResultContent tab="plot" active={activeTab} testId="plot" routine="tds">
             <PlotPanelContent />
           </ResultContent>
-          <ResultContent tab="pf" active={activeTab} testId="pf" scrolls>
+          <ResultContent tab="pf" active={activeTab} testId="pf" routine="pflow" scrolls>
             <PflowResults className="p-3" />
           </ResultContent>
-          <ResultContent tab="eig" active={activeTab} testId="eig" scrolls>
+          <ResultContent tab="eig" active={activeTab} testId="eig" routine="eig" scrolls>
             <EigResults className="pt-3" />
           </ResultContent>
-          <ResultContent tab="cpf" active={activeTab} testId="cpf" scrolls>
+          <ResultContent tab="cpf" active={activeTab} testId="cpf" routine="cpf" scrolls>
             <CpfResults className="p-3" />
           </ResultContent>
-          <ResultContent tab="se" active={activeTab} testId="se" scrolls>
+          <ResultContent tab="se" active={activeTab} testId="se" routine="se" scrolls>
             <SeResults className="pt-3" />
           </ResultContent>
           <ResultContent tab="engines" active={activeTab} testId="engines">
@@ -192,6 +194,7 @@ function ResultContent({
   active,
   testId,
   scrolls = false,
+  routine,
   children,
 }: {
   tab: ResultsTab;
@@ -199,6 +202,8 @@ function ResultContent({
   testId: string;
   /** For a result laid out at its own height, taller than the bar. The others scroll inside. */
   scrolls?: boolean;
+  /** The routine the result is of, for the line that says the case has changed since. */
+  routine?: ResultRoutine;
   children: React.ReactNode;
 }) {
   return (
@@ -209,6 +214,7 @@ function ResultContent({
       data-testid={`results-drawer-tab-content-${testId}`}
       className={cn('flex min-h-0 flex-1 flex-col', scrolls && 'overflow-auto')}
     >
+      {routine === undefined || active !== tab ? null : <StaleResultsNote routine={routine} />}
       <LazyMount when={active === tab} fallback={<LoadingPanel />}>
         {children}
       </LazyMount>

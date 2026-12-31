@@ -7,7 +7,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 
-/** ReloadConfirmDialog: asked before a reload of the case takes its unsaved edits. */
+/** ReloadConfirmDialog: asked before going back to the file loses edits that are not in it. */
 export interface ReloadConfirmDialogProps {
   open: boolean;
   /** Why the reload that was asked for failed, or null. */
@@ -32,11 +32,10 @@ export function ReloadConfirmDialog({
       }}
     >
       <DialogContent>
-        <DialogTitle>Reload from file?</DialogTitle>
+        <DialogTitle>Go back to the file?</DialogTitle>
         <DialogDescription className="mt-2">
-          Reloading will re-parse the case from disk and discard every change made since loading:
-          the elements you&apos;ve added, edited or deleted. Any PF results will be cleared. This
-          cannot be undone.
+          What you added, changed or deleted since the case was opened and did not save to its file
+          is lost, and Undo does not bring it back. Results and the list of disturbances stay.
         </DialogDescription>
         {error ? (
           <p role="alert" className="text-danger mt-2 text-xs" data-testid="edit-menu-reload-error">
@@ -55,7 +54,7 @@ export function ReloadConfirmDialog({
             disabled={isReloading}
             data-testid="reload-confirm"
           >
-            {isReloading ? 'Reloading…' : 'Discard edits & reload'}
+            {isReloading ? 'Reading the file…' : 'Discard changes'}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -40,10 +40,6 @@ const SOURCE_LABELS: Record<string, string> = {
   edit_element: 'Edit element',
   delete_element: 'Delete element',
   add_disturbance: 'Add disturbance',
-  init_clone: 'Start parameter edits',
-  apply_clone_edit: 'Edit parameter',
-  reset_clone: 'Discard parameter edits',
-  save_clone_as: 'Save parameter edits',
   compute_connectivity: 'Connectivity',
 };
 

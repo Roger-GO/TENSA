@@ -741,7 +741,7 @@ export class RunStream {
       // 4404 BEFORE stream_start = unknown session; AFTER stream_start (so
       // we have a runId and were resuming) = run no longer exists on the
       // server. Both surface as ``run_not_found``; the UI message is
-      // identical ("Reset and re-run").
+      // identical ("Run it again").
       this.emitError({ code: 'run_not_found', reason: ev.reason || 'session/run not found' });
       this.phase = 'closed';
       this.disposed = true;

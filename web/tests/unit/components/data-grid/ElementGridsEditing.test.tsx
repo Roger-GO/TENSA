@@ -1,7 +1,7 @@
 /**
  * The five element tables (Buses, Lines, Generators, Loads, Shunts) as tables
  * whose values can be changed: which cells, which request each sends and in which
- * unit, what a locked table says, the filter and a paste.
+ * unit, what a table says while a run is under way, the filter and a paste.
  *
  * The API client is stubbed, so each test reads the requests that went out.
  */
@@ -137,7 +137,6 @@ beforeEach(() => {
   useCaseStore.setState({
     selection: { primaryPath: parseWorkspacePath('ieee14.raw'), addfiles: [] },
     selectedElement: null,
-    editMode: 'run',
   });
   usePflowStore.setState({ lastRun: null, isRunning: false, error: null });
   useRunsStore.setState({ runs: {} });
@@ -280,45 +279,37 @@ describe('<BusesGrid /> editing', () => {
   });
 });
 
-describe('a table once a run has locked the case', () => {
+describe('a table after a run', () => {
   beforeEach(() => {
     mockTopology = { ...TOPOLOGY, state: 'committed' };
   });
 
-  it('opens no cell, says why, and resets the run from the bar', async () => {
+  it('is changed as before it, by a value typed and by a paste', async () => {
     const user = userEvent.setup();
     render(<BusesGrid />);
-    expect(cell('buses', '1', 'vmax')).not.toHaveAttribute('data-editable');
+    expect(screen.getByTestId('buses-grid-hint')).toHaveTextContent('Double-click a value');
     await user.dblClick(cell('buses', '1', 'vmax'));
-    expect(screen.queryByTestId('buses-grid-editor')).not.toBeInTheDocument();
-    expect(screen.getByTestId('buses-grid-hint')).toHaveTextContent('A run has fixed the system.');
-    client.post.mockResolvedValue({ ...TOPOLOGY, state: 'pre-setup' });
-    await user.click(screen.getByTestId('grid-reset-run'));
-    expect(client.post).toHaveBeenCalledWith('/sessions/s1/reload', expect.anything());
-    // The button goes with the lock, so the click is answered with a toast.
+    await user.keyboard('1.07{Enter}');
     await waitFor(() =>
-      expect(toastMock.info).toHaveBeenCalledWith(
-        'Run reset',
-        expect.objectContaining({
-          description: 'The results are cleared and the values can be changed again.',
-        }),
+      expect(client.put).toHaveBeenCalledWith(
+        '/sessions/s1/elements/Bus/1',
+        expect.objectContaining({ body: { params: { vmax: 1.07 } } }),
+      ),
+    );
+    await user.click(cell('buses', '1', 'vmin'));
+    fireEvent.paste(screen.getByTestId('buses-grid'), {
+      clipboardData: { getData: () => '0.92' },
+    });
+    await waitFor(() =>
+      expect(client.put).toHaveBeenCalledWith(
+        '/sessions/s1/elements/Bus/1',
+        expect.objectContaining({ body: { params: { vmin: 0.92 } } }),
       ),
     );
   });
 
-  it('says so when the reset from the bar fails', async () => {
-    const user = userEvent.setup();
-    client.post.mockRejectedValue(new Error('worker is gone'));
-    render(<BusesGrid />);
-    await user.click(screen.getByTestId('grid-reset-run'));
-    await waitFor(() =>
-      expect(toastMock.error).toHaveBeenCalledWith('Reset run', {
-        description: 'Could not reset: worker is gone',
-      }),
-    );
-  });
-
-  it('does not paste, and says why', async () => {
+  it('takes no paste while a run is under way, and says why', async () => {
+    usePflowStore.setState({ isRunning: true });
     const user = userEvent.setup();
     render(<BusesGrid />);
     await user.click(cell('buses', '1', 'vmin'));
@@ -327,7 +318,7 @@ describe('a table once a run has locked the case', () => {
     });
     await waitFor(() =>
       expect(toastMock.info).toHaveBeenCalledWith(
-        expect.stringMatching(/^Nothing was pasted\. A run has fixed the system\./),
+        'Nothing was pasted. Wait for the power flow to finish.',
       ),
     );
     expect(client.put).not.toHaveBeenCalled();

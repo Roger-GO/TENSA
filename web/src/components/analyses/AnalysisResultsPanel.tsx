@@ -16,6 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/cn';
 import { engineLabel } from '@/lib/engines';
 import { openAnalysis } from '@/lib/selectRoutine';
+import { STALE_RESULTS_TEXT } from '@/lib/staleWording';
 import { DifferencesSection } from './DifferencesSection';
 import { endOf, reasonOf, whyItEnded } from './outcomeText';
 import { ResultsTables } from './ResultsTables';
@@ -284,7 +285,7 @@ export function AnalysisResultsPanel() {
         )}
         {run.stale ? (
           <span className="text-danger" data-testid="analysis-stale">
-            The case was edited after this run
+            {STALE_RESULTS_TEXT}
           </span>
         ) : null}
         {run.waiting.length > 0 ? null : (

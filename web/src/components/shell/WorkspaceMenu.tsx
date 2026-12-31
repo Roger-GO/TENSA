@@ -92,7 +92,6 @@ const TESTID_BY_ID: Record<string, string> = {
   'workspace.load-snapshot': 'topbar-menu-workspace-load-snapshot',
   'workspace.import-bundle': 'topbar-menu-workspace-import-bundle',
   'workspace.report': 'topbar-menu-workspace-report',
-  'clone.save-as': 'topbar-menu-workspace-clone-save-as',
 };
 
 /** Items for opening the current case with another home engine. */
@@ -105,7 +104,6 @@ function useOpenCaseWithEngine(): { items: ReactNode[]; dialog: ReactNode } {
   );
   const awaiting = useSessionStore((s) => s.previousEngine !== null);
   const pflowRunning = usePflowStore((s) => s.isRunning);
-  const cloneEdits = useCaseStore((s) => s.cloneUndoDepth > 0 || s.cloneRedoDepth > 0);
   const journalEdits = useEditJournalStore(() => hasUnsavedEdits());
   const runStreaming = useRunsStore((s) =>
     Object.values(s.runs).some((r) => r.state === 'starting' || r.state === 'streaming'),
@@ -167,7 +165,7 @@ function useOpenCaseWithEngine(): { items: ReactNode[]; dialog: ReactNode } {
         <LazyMount when={pending !== null} onLoadFailed={() => setPending(null)}>
           <SwitchEngineConfirmDialog
             engine={pending}
-            unsavedEdits={cloneEdits || journalEdits}
+            unsavedEdits={journalEdits}
             runUnderWay={runStreaming || sweepRunning}
             onCancel={() => setPending(null)}
             onConfirm={() => {
@@ -191,19 +189,6 @@ export function WorkspaceMenu() {
   const commands = useMenuCommands();
   const openWith = useOpenCaseWithEngine();
   const workspaceCommands = commands.filter((c) => c.group === 'workspace');
-  // Save parameter edits as case is declared in the Edit group, because it follows the
-  // edits made in Edit mode, but it is a save, and the Workspace menu is where a
-  // first-time user looks for one. It is listed here too, after Save system as, greyed
-  // out with its reason until there are edits to save.
-  const saveEdits = commands.find((c) => c.id === 'clone.save-as');
-  if (saveEdits !== undefined) {
-    const exportCaseAt = workspaceCommands.findIndex((c) => c.id === 'workspace.export-case');
-    workspaceCommands.splice(
-      exportCaseAt >= 0 ? exportCaseAt + 1 : workspaceCommands.length,
-      0,
-      saveEdits,
-    );
-  }
 
   // Local dialog ownership for the Save-system / Bundle-import /
   // PMU / Profile flows. These dialogs were previously embedded as

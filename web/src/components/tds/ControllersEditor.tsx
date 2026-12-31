@@ -42,7 +42,7 @@ import { useUiStore } from '@/store/ui';
  * adds and the distributed generation models of a case file. A case with none
  * says so and has the button that opens the battery's form, since the tile and
  * the menu entry that do the same are a long way from this tab; while nothing
- * can be added (a run has locked the system) the button says why.
+ * can be added (a run is under way) the button says why.
  *
  * The list lives in ``useUiStore.tdsConfig.controllers``, which ``RunButton``
  * sends with the run together with the variables that show each controller at

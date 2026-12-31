@@ -44,9 +44,6 @@ vi.mock('@/api/client', async () => {
 });
 
 let mockTopology: TopologySummary | null = IEEE14;
-const resetSpy = vi.fn();
-// Whether a reset would lose edits that were not saved (`useReloadDiscardsEdits`).
-let discardsEdits = false;
 vi.mock('@/api/queries', async () => {
   const actual = await vi.importActual<typeof import('@/api/queries')>('@/api/queries');
   return {
@@ -55,11 +52,6 @@ vi.mock('@/api/queries', async () => {
     useCurrentTopology: () => mockTopology,
   };
 });
-vi.mock('@/lib/useResetRunAction', () => ({
-  useResetRunAction: () => ({ reset: resetSpy, isPending: false }),
-  useReloadDiscardsEdits: () => discardsEdits,
-}));
-
 import { DraftInspector } from '@/components/inspector/DraftInspector';
 
 const CASE = 'ieee14.raw';
@@ -93,7 +85,6 @@ const held = () => useDraftsStore.getState().byCase[CASE]?.[0]?.values;
 
 beforeEach(() => {
   postSpy.mockClear();
-  resetSpy.mockClear();
   postResult = () => Promise.resolve({ element: {} });
   mockTopology = IEEE14;
   useSessionStore.setState({ sessionId: parseSessionId('s-1') });
@@ -284,7 +275,7 @@ describe('<DraftInspector />', () => {
     expect(screen.queryByTestId('form-server-error')).toBeNull();
   });
 
-  it('cannot be added while a run has locked the system, says why, and offers the reset', async () => {
+  it('is added to a system that has been run like to any other', async () => {
     const user = userEvent.setup();
     mockTopology = { ...IEEE14, state: 'committed' };
     renderDraft([
@@ -295,27 +286,9 @@ describe('<DraftInspector />', () => {
         values: { bus: '4', Sn: '100', Vn: '69', p0: '0.4', v0: '1.02' },
       },
     ]);
-    // The sentence every place locked by a run has, and what becomes of the draft.
-    expect(screen.getByTestId('form-blocked')).toHaveTextContent(
-      'A run has fixed the system. Reset run lets you edit again; the result stays in the Results bar and in Run history. The draft is kept meanwhile.',
-    );
-    expect(screen.getByRole('button', { name: 'Add to system' })).toBeDisabled();
-    await user.click(screen.getByTestId('draft-inspector-reset-run'));
-    expect(resetSpy).toHaveBeenCalledTimes(1);
-    expect(postSpy).not.toHaveBeenCalled();
-  });
-
-  it('says what a reset would lose only while it would lose something', () => {
-    mockTopology = { ...IEEE14, state: 'committed' };
-    discardsEdits = true;
-    try {
-      renderDraft();
-      expect(screen.getByTestId('form-blocked')).toHaveTextContent(
-        /are not saved yet, and the reset reads the case from its file again: save the system first to keep them\. The draft is kept meanwhile\.$/,
-      );
-    } finally {
-      discardsEdits = false;
-    }
+    expect(screen.queryByTestId('form-blocked')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add to system' }));
+    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
   });
 
   it('waits for a power flow that is running, and for the session', () => {

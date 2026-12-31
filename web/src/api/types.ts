@@ -71,7 +71,7 @@ export type DeleteElementResponse = components['schemas']['DeleteElementResponse
 export type DeleteBlockedResponse = components['schemas']['DeleteBlockedResponse'];
 /** A disturbance a delete removes, or would remove, with the element it acts on. */
 export type DeletedDisturbance = components['schemas']['DeletedDisturbance'];
-/** One edit made before a run, as the topology's ``undo`` and ``redo`` name it. */
+/** One edit of the case, as the topology's ``undo`` and ``redo`` name it. */
 export type EditStep = components['schemas']['EditStep'];
 export interface TopologySchema {
   models: Record<string, TopologyParamMeta[]>;
@@ -118,7 +118,7 @@ export type ComtradeExportRequest = components['schemas']['ComtradeExportRequest
 /** ANDES param value types in API request/response payloads. */
 export type ParamValue = number | string | boolean;
 
-// ---- TDS run lifecycle (Unit 7 — abort + disturbance commit + reset) -----
+// ---- TDS run lifecycle (Unit 7 — abort + disturbance commit) -----
 
 /**
  * Request body for ``POST /sessions/{id}/disturbances``. Re-export of the
@@ -128,6 +128,8 @@ export type ParamValue = number | string | boolean;
 export type AddDisturbancesRequest = components['schemas']['AddDisturbancesRequest'];
 /** Response body for ``POST /sessions/{id}/disturbances``. */
 export type AddDisturbancesResponse = components['schemas']['AddDisturbancesResponse'];
+/** Response body for ``GET /sessions/{id}/disturbances``: every one the session holds. */
+export type ListDisturbancesResponse = components['schemas']['ListDisturbancesResponse'];
 /** One ack entry returned by the disturbance commit endpoint. */
 export type DisturbanceAck = components['schemas']['DisturbanceAck'];
 
@@ -506,25 +508,6 @@ export interface ConnectivityResult {
   islands: string[][];
   islanded_bus_idxes: string[];
 }
-
-// ---- clone-on-write edit (Units 21-23) ------------------------------------
-
-/** Request body for ``PUT /sessions/{id}/case/clone/params/{model}/{idx}/{param}``. */
-export type CloneEditRequest = components['schemas']['CloneEditRequest'];
-/** Response for the clone edit / undo / redo routes (carries undo/redo depths). */
-export type CloneEditResponse = components['schemas']['CloneEditResponse'];
-/** Response for ``POST /sessions/{id}/case/clone`` (clone init). */
-export type CloneInitResponse = components['schemas']['CloneInitResponse'];
-/** Request body for ``POST /sessions/{id}/case/clone/save-as``. */
-export type CloneSaveAsRequest = components['schemas']['CloneSaveAsRequest'];
-/** Response (201) for ``POST /sessions/{id}/case/clone/save-as``. */
-export type CloneSaveAsResponse = components['schemas']['CloneSaveAsResponse'];
-/** Response for ``POST /sessions/{id}/case/clone/reset``. */
-export type CloneResetResponse = components['schemas']['CloneResetResponse'];
-/** One changed param's ``{original, current}`` pair (Unit 23 diff). */
-export type CloneDiffPair = components['schemas']['CloneDiffPair'];
-/** Response for ``GET /sessions/{id}/case/clone/diff/{model}/{idx}`` (Unit 23). */
-export type CloneDiffResponse = components['schemas']['CloneDiffResponse'];
 
 // ---- branded types ---------------------------------------------------------
 

@@ -63,10 +63,7 @@ import { useHotkeys } from '@/lib/useHotkeys';
 import { SHORTCUTS } from '@/lib/shortcuts';
 import { toast } from '@/lib/toast';
 import { describeError } from '@/lib/describeError';
-import { runLockNotice } from '@/lib/runLock';
 import { UNDO } from '@/lib/undoWording';
-import { requestResetRun } from '@/lib/resetRunRequest';
-import { useReloadDiscardsEdits } from '@/lib/useResetRunAction';
 import { useDepsChanged } from '@/lib/useDepsChanged';
 import { useLatest } from '@/lib/useLatest';
 import { lazyNamed } from '@/lib/lazyNamed';
@@ -246,6 +243,7 @@ import {
 import { symbolBoxes } from './labels';
 import { DRAWER_STRIP_PX } from '@/components/shell/drawerSizes';
 import { cn } from '@/lib/cn';
+import { useRunUnderWay } from '@/lib/runUnderWay';
 
 // The figure of the diagram is fetched when it is first asked for: its
 // writers (SVG, PDF, PNG) are of no use to someone who never makes one.
@@ -2391,37 +2389,17 @@ function SldCanvasInner({
   // bus is then picked (`wiring`), by a click on it or by a drag that ends
   // on it (`SldWiring`).
   const sessionId = useSessionStore((s) => s.sessionId);
-  const pfRunning = usePflowStore((s) => s.isRunning);
+  const runUnderWay = useRunUnderWay();
   const editElements = useEditElements();
-  // Why no element of the system can be moved to another bus while a run has
-  // fixed it, and the way out: the words every such place has (`runLock.ts`).
-  const lockedByRun = topology.state === 'committed';
-  const runLocksMoves = runLockNotice(useReloadDiscardsEdits());
   // Why no element of the system can be moved to another bus now. A draft
   // can always: it is not in the system.
   const moveBlocked =
     sessionId === null
       ? 'The server session is not ready yet.'
-      : lockedByRun
-        ? runLocksMoves
-        : pfRunning
-          ? 'Wait for the power flow to finish.'
-          : editElements.isPending
-            ? 'The last move is still being made.'
-            : null;
-  const sayBlocked = useCallback(
-    (reason: string) => {
-      toast.info('Not moved to another bus', {
-        description: reason,
-        duration: 8_000,
-        // The way out of a run's lock, on the notice that says it.
-        ...(reason === runLocksMoves
-          ? { action: { label: 'Reset run', onClick: () => void requestResetRun() } }
-          : {}),
-      });
-    },
-    [runLocksMoves],
-  );
+      : (runUnderWay ?? (editElements.isPending ? 'The last move is still being made.' : null));
+  const sayBlocked = useCallback((reason: string) => {
+    toast.info('Not moved to another bus', { description: reason, duration: 8_000 });
+  }, []);
   const busCount = topology.buses.length;
   const startDraw = useCallback(
     (model: BranchKind, from: string | null = null) => {

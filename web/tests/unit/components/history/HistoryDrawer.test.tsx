@@ -275,14 +275,13 @@ describe('HistoryDrawer', () => {
     expect(useRunsStore.getState().runs.r1).toBeUndefined();
   });
 
-  it('says that a run can be renamed, and that Reset run keeps its run in the list', () => {
+  it('says that a run can be renamed, and that each run stays in the list when the next one starts', () => {
     seedRun('r1');
     useHistoryStore.getState().openDrawer();
     render(<HistoryDrawer />);
     const text = screen.getByText(/Rename a run with its pencil/).textContent ?? '';
     expect(text).toContain('plot legend');
-    expect(text).toContain('Reset run in the top bar reloads the case but keeps its run here');
-    expect(text).not.toContain('drops the active run');
+    expect(text).toContain('Each new run keeps the one before it here as an earlier run');
     // The cap is stated with its real value, and where to change it.
     expect(text).toContain(`up to ${DEFAULT_RETENTION_LIMIT} runs`);
     expect(text).toContain('Completed runs to keep, in the time-domain setup');
@@ -291,19 +290,18 @@ describe('HistoryDrawer', () => {
     expect(text).toContain('Clear runs deletes every finished run but the active one');
   });
 
-  it('explains in the empty list that a run stays after Reset run', () => {
+  it('explains in the empty list how long a run stays', () => {
     useHistoryStore.getState().openDrawer();
     render(<HistoryDrawer />);
     expect(screen.getByTestId('history-drawer-empty')).toHaveTextContent(
-      'A run stays here after Reset run in the top bar until you delete it.',
+      'A run stays here until you delete it.',
     );
   });
 
-  describe('a run Reset run has released', () => {
+  describe('a run cleared from view', () => {
     it('stays in the list, marked earlier, and a new run is the active one', () => {
       seedRun('r1');
       useRunsStore.getState().setRunDisplayName('r1', 'No fault');
-      // What Reset run does to the runs once the case is reloaded.
       useRunsStore.getState().clearActiveRun();
       useHistoryStore.getState().openDrawer();
       render(<HistoryDrawer />);
@@ -337,7 +335,7 @@ describe('HistoryDrawer', () => {
       await user.click(screen.getByTestId('history-drawer-clear-runs'));
       // Nothing is deleted by the first click.
       expect(Object.keys(useRunsStore.getState().runs)).toHaveLength(3);
-      // r3 is the active run, the one the top bar's Reset run is for.
+      // r3 is the active run, the one on the plot.
       expect(screen.getByTestId('history-drawer-clear-runs-prompt')).toHaveTextContent(
         'Delete 2 finished runs?',
       );
@@ -350,12 +348,11 @@ describe('HistoryDrawer', () => {
       expect(screen.getByTestId('history-run-row-active-badge-r3')).toBeInTheDocument();
     });
 
-    it('deletes the run Reset run released along with the rest', async () => {
+    it('deletes a run that was cleared from view along with the rest', async () => {
       const user = userEvent.setup();
       openWithRuns('r1', 'r2');
       expect(screen.getByTestId('history-drawer-clear-runs')).toBeEnabled();
 
-      // What Reset run does once the case is reloaded: r2 is no longer the active run.
       act(() => {
         useRunsStore.getState().clearActiveRun();
       });
@@ -374,7 +371,10 @@ describe('HistoryDrawer', () => {
       const button = screen.getByTestId('history-drawer-clear-runs');
       expect(button).toBeDisabled();
       expect(button).toHaveAttribute('title', expect.stringContaining('The active run stays'));
-      expect(button).toHaveAttribute('title', expect.stringContaining('Reset run'));
+      expect(button).toHaveAttribute(
+        'title',
+        expect.stringContaining('Clear run from view, in the Run menu'),
+      );
     });
 
     it('Keep leaves the runs alone and puts the button back', async () => {

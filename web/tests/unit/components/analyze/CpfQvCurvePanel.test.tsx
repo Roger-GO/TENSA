@@ -144,31 +144,12 @@ describe('<CpfQvCurvePanel />', () => {
     });
   });
 
-  it('disables Run with a "Run the power flow first" tooltip when PF has not converged', async () => {
-    // No converged PF → CPF (and QV) is gated; the user should see the
-    // prerequisite BEFORE clicking, not only as a post-click 409.
+  it('can be run with no power flow before it, which the server solves with it', async () => {
     usePflowStore.setState({ lastRun: null, isRunning: false, error: null });
     const user = userEvent.setup();
     render(withQueryClient(<CpfQvCurvePanel />));
-
     await user.selectOptions(screen.getByTestId('bus-idx-select'), '5');
-    const runButton = screen.getByTestId('cpf-qv-run');
-    expect(runButton).toBeDisabled();
-
-    await user.hover(runButton.parentElement!);
-    expect(await screen.findByTestId('cpf-qv-run-disabled-reason')).toHaveTextContent(
-      /Run the power flow first/i,
-    );
-  });
-
-  it('shows the PF reason as visible text under Run, without a hover', () => {
-    usePflowStore.setState({ lastRun: null, isRunning: false, error: null });
-    render(withQueryClient(<CpfQvCurvePanel />));
-    expect(screen.getByTestId('cpf-qv-run-hint')).toHaveTextContent(
-      'Run the power flow first; CPF requires a converged operating point.',
-    );
-    expect(screen.getByTestId('cpf-qv-run')).toHaveAttribute('aria-describedby', 'cpf-qv-run-hint');
-    expect(screen.getByRole('button', { name: 'Run power flow' })).toBeInTheDocument();
+    expect(screen.getByTestId('cpf-qv-run')).toBeEnabled();
   });
 
   it('tells the user to choose a bus while that is the only thing missing', async () => {

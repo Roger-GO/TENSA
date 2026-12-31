@@ -76,7 +76,6 @@ beforeEach(() => {
   useSessionStore.setState({ sessionId: parseSessionId('s1') });
   useCaseStore.setState({
     selection: { primaryPath: parseWorkspacePath('ieee14_full.xlsx'), addfiles: [] },
-    cloneInitialized: false,
     dragOverrides: {},
     diagramLayout: null,
   });
@@ -246,15 +245,6 @@ describe('useSaveOpenCase', () => {
     expect(postSpy).not.toHaveBeenCalled();
     expect(success).not.toHaveBeenCalled();
     expect(info).not.toHaveBeenCalled();
-  });
-
-  it('is off while the controller parameter edits live in a copy of the case', () => {
-    useCaseStore.setState({ cloneInitialized: true });
-    editSomething();
-    const { result } = renderHook(() => useSaveOpenCase(), { wrapper });
-    expect(result.current.target.ok).toBe(false);
-    act(() => result.current.save());
-    expect(postSpy).not.toHaveBeenCalled();
   });
 
   it('is off after a bundle import or snapshot restore replaced the system, until a reload', () => {

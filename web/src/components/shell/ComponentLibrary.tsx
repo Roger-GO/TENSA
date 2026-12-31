@@ -10,12 +10,10 @@ import {
   searchElementKinds,
   type ElementKind,
 } from '@/components/elements/elementKinds';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/Input';
 import { cn } from '@/lib/cn';
 import { enginesInShort, kindInfoOf } from '@/lib/kindEngines';
 import { groupOfKind } from '@/lib/modelGroups';
-import { requestResetRun } from '@/lib/resetRunRequest';
 import { useAddComponent } from '@/lib/useAddComponent';
 import { useCaseStore } from '@/store/case';
 import { useLayoutStore } from '@/store/layout';
@@ -60,8 +58,7 @@ import { COMPONENT_DND_MIME } from './componentDnd';
  * are one stop for the Tab key between them (the row the keyboard was last on,
  * or the first), so Tab leaves the list in one press. A line
  * under the search box says how to add, and says instead why nothing can be
- * added when that is so (``useAddComponent``), with a Reset run button in it
- * when the reason is a run that has fixed the system. With no case open, a click
+ * added when that is so (``useAddComponent``). With no case open, a click
  * starts a blank system as a drop on the empty canvas does, and the line says
  * that too. The saved cases are on the sidebar's other tab, which the palette
  * hides, so with no case open a line above the search box leads there.
@@ -87,7 +84,7 @@ export interface ComponentLibraryProps {
 }
 
 export function ComponentLibrary({ className }: ComponentLibraryProps) {
-  const { blockedReason, lockedByRun, add } = useAddComponent();
+  const { blockedReason, add } = useAddComponent();
   const caseOpen = useCaseStore((s) => s.selection !== null);
   const caseLoading = useCaseStore((s) => s.loadingPath !== null);
   const showLeftSidebarTab = useLayoutStore((s) => s.showLeftSidebarTab);
@@ -244,19 +241,6 @@ export function ComponentLibrary({ className }: ComponentLibraryProps) {
           <p id={hintId} data-testid="component-library-hint">
             {blockedReason ?? (caseOpen ? HINT : HINT_NO_CASE)}
           </p>
-          {/* The way out of a run's lock, where the lock is said. */}
-          {lockedByRun ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void requestResetRun()}
-              data-testid="component-library-reset-run"
-              className="h-6 px-2 text-[11px]"
-            >
-              Reset run
-            </Button>
-          ) : null}
         </div>
         {!searching && everyKind.length > ELEMENT_KINDS.length ? (
           <div role="group" aria-label="Components shown" className="flex gap-1">

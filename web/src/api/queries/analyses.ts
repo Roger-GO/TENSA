@@ -26,7 +26,6 @@ import { followAnalysis } from '@/api/followAnalysis';
 import { useAnalysesStore } from '@/store/analyses';
 import { isTerminalStatus } from '@/store/jobs';
 import { useEditJournalStore } from '@/store/editJournal';
-import { usePflowStore } from '@/store/pflow';
 import { useSessionStore } from '@/store/session';
 import { caseRevisionNow } from '@/lib/caseRevision';
 import { BUSY_READ } from './busyRead';
@@ -132,8 +131,6 @@ export function useFillValues(): UseMutationResult<
       if (sessionId !== null) {
         void client.invalidateQueries({ queryKey: queryKeys.topology(sessionId) });
       }
-      // The system a run had set up is another one now.
-      if (answer.reset) usePflowStore.getState().clearPflow();
       reconcileJobSuccess(ctx.jobId, answer);
     },
     onError: (error, _values, ctx) => {

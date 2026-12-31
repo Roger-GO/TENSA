@@ -68,8 +68,6 @@ export const queryKeys = {
    */
   tdsControllers: (id: SessionId, casePath: string, devices: number) =>
     ['tds-controllers', id, casePath, devices] as const,
-  /** Clone-vs-original param diff, scoped per (session, model, idx) (Unit 23). */
-  cloneDiff: (id: SessionId, model: string, idx: string) => ['clone-diff', id, model, idx] as const,
   /** The models ANDES ships, grouped as ANDES groups them, scoped per session. */
   models: (id: SessionId) => ['models', id] as const,
   /** ANDES's documentation of one model, scoped per (session, model). */

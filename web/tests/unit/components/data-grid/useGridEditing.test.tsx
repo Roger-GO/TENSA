@@ -1,14 +1,13 @@
 /**
- * Tests for ``useGridEditing``: which route a table's edits take, when they are
- * locked, how they are sent (one request per device, one after another), and what
+ * Tests for ``useGridEditing``: which route a table's edits take, when they have
+ * to wait, how they are sent (one request per device, one after another), and what
  * the table is told back.
  *
  * The API client is stubbed, so each test reads the requests that went out.
  */
 import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, cleanup } from '@testing-library/react';
 
 import { ProblemDetailsError } from '@/api/client';
 import { parseSessionId } from '@/api/types';
@@ -16,7 +15,6 @@ import type { TopologySummary } from '@/api/types';
 import type { CellEdit, ColumnConfig, GridEditing } from '@/components/data-grid/DataGrid';
 import { cellKey } from '@/components/data-grid/gridCells';
 import { useGridEditing, type GridEditTarget } from '@/components/data-grid/useGridEditing';
-import { useCaseStore } from '@/store/case';
 import { usePflowStore } from '@/store/pflow';
 import { useRunsStore } from '@/store/runs';
 import { useSessionStore } from '@/store/session';
@@ -56,7 +54,6 @@ interface Row {
 }
 
 const TARGET: GridEditTarget<Row> = { model: (r) => r.model, idx: (r) => r.id };
-const CONTROLLER_TARGET: GridEditTarget<Row> = { ...TARGET, controllers: true };
 
 let latest: GridEditing<Row>;
 
@@ -65,7 +62,7 @@ function Harness({ target }: { target: GridEditTarget<Row> }) {
   useLayoutEffect(() => {
     latest = editing;
   });
-  return <>{editing.barExtra}</>;
+  return null;
 }
 
 function column(param: string, withEdit = true): ColumnConfig<Row> {
@@ -106,29 +103,15 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockTopology = topology('pre-setup');
   useSessionStore.setState({ sessionId: parseSessionId('s1') });
-  useCaseStore.setState({ editMode: 'run' });
   usePflowStore.setState({ isRunning: false });
   useRunsStore.setState({ runs: {} });
-  client.put.mockImplementation(async (path: string) => {
-    if (path.includes('/case/clone/')) {
-      return {
-        model: 'IEEEX1',
-        idx: 'E1',
-        param: 'KA',
-        new_value: 1,
-        undo_depth: 1,
-        redo_depth: 0,
-      };
-    }
-    return { idx: '1', name: 'x', kind: 'Bus', params: {} };
-  });
+  client.put.mockResolvedValue({ idx: '1', name: 'x', kind: 'Bus', params: {} });
   client.post.mockResolvedValue(topology('pre-setup'));
 });
 
 afterEach(() => {
   cleanup();
   mockTopology = null;
-  useCaseStore.setState({ editMode: 'run' });
   useRunsStore.setState({ runs: {} });
 });
 
@@ -150,7 +133,6 @@ describe('useGridEditing: what can be edited', () => {
     mount();
     expect(latest.lockedReason).toBeNull();
     expect(latest.hint).toMatch(/Double-click a value to change it/);
-    expect(latest.barExtra).toBeUndefined();
   });
 });
 
@@ -442,23 +424,25 @@ describe('useGridEditing: after a run', () => {
     mockTopology = topology('committed');
   });
 
-  it('locks every cell, says why, and offers Reset run', async () => {
-    const user = userEvent.setup();
+  it('leaves every cell as it was, and writes a change', async () => {
     mount();
-    expect(latest.canEdit(BUS1, column('vmin'))).toBe(false);
-    // The sentence every place locked by a run has: why, the way out, what it keeps.
-    expect(latest.lockedReason).toBe(
-      'A run has fixed the system. Reset run lets you edit again; the result stays in the Results bar and in Run history.',
-    );
-    expect(latest.hint).toBe(latest.lockedReason);
-    const reset = screen.getByTestId('grid-reset-run');
-    expect(reset).toHaveTextContent('Reset run');
-    await user.click(reset);
-    expect(client.post).toHaveBeenCalledWith('/sessions/s1/reload', expect.anything());
+    expect(latest.canEdit(BUS1, column('vmin'))).toBe(true);
+    expect(latest.lockedReason).toBeNull();
+    expect(latest.hint).toMatch(/Double-click a value to change it/);
+    let result;
+    await act(async () => {
+      result = await latest.commit([edit(BUS1, 'vmin', 0.9)]);
+    });
+    expect(puts()).toEqual([['/sessions/s1/elements/Bus/1', { params: { vmin: 0.9 } }]]);
+    expect(result).toEqual({ applied: 1, failed: false });
   });
 
-  it('writes nothing, and says so', async () => {
-    mount();
+  it('waits for a run that is under way, and says so', async () => {
+    usePflowStore.setState({ isRunning: true });
+    const { unmount } = mount();
+    expect(latest.canEdit(BUS1, column('vmin'))).toBe(false);
+    expect(latest.lockedReason).toBe('Wait for the power flow to finish.');
+    expect(latest.hint).toBe(latest.lockedReason);
     let result;
     await act(async () => {
       result = await latest.commit([edit(BUS1, 'vmin', 0.9)]);
@@ -466,22 +450,13 @@ describe('useGridEditing: after a run', () => {
     expect(client.put).not.toHaveBeenCalled();
     expect(result).toEqual({ applied: 0, failed: true });
     expect(latest.error).toMatch(/cannot be changed now/);
-  });
-
-  it('is locked while a power flow runs or a run streams, whatever the state', () => {
-    mockTopology = topology('pre-setup');
-    usePflowStore.setState({ isRunning: true });
-    const { unmount } = mount();
-    expect(latest.canEdit(BUS1, column('vmin'))).toBe(false);
-    expect(latest.lockedReason).toMatch(/power flow is running/);
-    expect(screen.queryByTestId('grid-reset-run')).not.toBeInTheDocument();
     unmount();
 
     usePflowStore.setState({ isRunning: false });
     useRunsStore.setState({ runs: { r1: { state: 'streaming' } } as never });
     mount();
     expect(latest.canEdit(BUS1, column('vmin'))).toBe(false);
-    expect(latest.lockedReason).toMatch(/run is streaming/);
+    expect(latest.lockedReason).toBe('Wait for the time-domain run to finish, or stop it.');
   });
 
   it('has nothing to say before a case is loaded', () => {
@@ -494,53 +469,14 @@ describe('useGridEditing: after a run', () => {
 });
 
 describe('useGridEditing: controllers', () => {
-  it('writes to the System in memory before a run, as any other device, with the Edit mode switch in the bar', async () => {
-    mount(CONTROLLER_TARGET);
-    expect(screen.getByTestId('edit-mode-toggle')).toBeInTheDocument();
-    expect(latest.hint).toMatch(/Edit mode keeps controller changes through a run/);
-    await act(async () => {
-      await latest.commit([edit(EXCITER, 'KA', 50)]);
-    });
-    expect(puts()).toEqual([['/sessions/s1/elements/IEEEX1/E1', { params: { KA: 50 } }]]);
-  });
-
-  it('writes to a copy of the case file in Edit mode, one request per value, run or not', async () => {
+  it('writes a controller to the case itself, several values as one request, after a run too', async () => {
     mockTopology = topology('committed');
-    useCaseStore.setState({ editMode: 'edit' });
-    mount(CONTROLLER_TARGET);
-    expect(latest.canEdit(EXCITER, column('KA'))).toBe(true);
-    expect(latest.lockedReason).toBeNull();
-    expect(latest.hint).toMatch(/Edit mode: double-click a value/);
+    mount();
     let result;
     await act(async () => {
       result = await latest.commit([edit(EXCITER, 'KA', 50), edit(EXCITER, 'TA', 0.1)]);
     });
-    expect(puts()).toEqual([
-      ['/sessions/s1/case/clone/params/IEEEX1/E1/KA', { value: 50 }],
-      ['/sessions/s1/case/clone/params/IEEEX1/E1/TA', { value: 0.1 }],
-    ]);
+    expect(puts()).toEqual([['/sessions/s1/elements/IEEEX1/E1', { params: { KA: 50, TA: 0.1 } }]]);
     expect(result).toEqual({ applied: 2, failed: false });
-    // The reset button is for a locked table, and this one is not.
-    expect(screen.queryByTestId('grid-reset-run')).not.toBeInTheDocument();
-  });
-
-  it('is locked after a run outside Edit mode, and says how to unlock it both ways', () => {
-    mockTopology = topology('committed');
-    mount(CONTROLLER_TARGET);
-    expect(latest.canEdit(EXCITER, column('KA'))).toBe(false);
-    expect(latest.lockedReason).toMatch(
-      /^A run has fixed the system\. Edit mode changes controller values without a reset\. Reset run lets you edit again/,
-    );
-    expect(screen.getByTestId('edit-mode-toggle')).toBeInTheDocument();
-    expect(screen.getByTestId('grid-reset-run')).toBeInTheDocument();
-  });
-
-  it('never writes anything but a controller to a copy of the file', async () => {
-    useCaseStore.setState({ editMode: 'edit' });
-    mount(TARGET);
-    await act(async () => {
-      await latest.commit([edit(BUS1, 'vmin', 0.9)]);
-    });
-    expect(puts()).toEqual([['/sessions/s1/elements/Bus/1', { params: { vmin: 0.9 } }]]);
   });
 });

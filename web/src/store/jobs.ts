@@ -74,14 +74,7 @@ export type JobKind =
   | 'pmu-delete'
   | 'profile-upload'
   | 'profile-add'
-  | 'profile-delete'
-  // clone-on-write (Phase 6)
-  | 'clone-init'
-  | 'clone-edit'
-  | 'clone-undo'
-  | 'clone-redo'
-  | 'clone-save-as'
-  | 'clone-reset';
+  | 'profile-delete';
 
 /** Lifecycle state. Mirrors ``tensa.core.jobs.JobStatus``. */
 export type JobStatus = 'pending' | 'running' | 'done' | 'failed' | 'cancelled';

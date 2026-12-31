@@ -8,7 +8,7 @@ import type { SaveInPlaceState } from '@/lib/saveInPlace';
 import type { CaseSelection } from '@/store/case';
 import { parseWorkspacePath } from '@/api/types';
 
-const CLEAN: SaveInPlaceState = { cloneInitialized: false, replaced: false };
+const CLEAN: SaveInPlaceState = { replaced: false };
 
 function file(path: string, addfiles: string[] = []): CaseSelection {
   return { primaryPath: parseWorkspacePath(path), addfiles: addfiles.map(parseWorkspacePath) };
@@ -75,17 +75,6 @@ describe('saveInPlaceTarget: where Save asks for a name instead', () => {
     expect(target).toEqual({
       ok: false,
       reason: expect.stringMatching(/wscc9\.xlsx comes with wscc9\.dyr, extra\.json/),
-    });
-  });
-
-  it('does not replace a case whose parameter edits live in a copy of it', () => {
-    const target = saveInPlaceTarget(file('kundur_full.xlsx'), {
-      ...CLEAN,
-      cloneInitialized: true,
-    });
-    expect(target).toEqual({
-      ok: false,
-      reason: expect.stringContaining('Save parameter edits as case'),
     });
   });
 

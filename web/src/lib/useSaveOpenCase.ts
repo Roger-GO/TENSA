@@ -37,21 +37,15 @@ import { describeError } from '@/lib/describeError';
  * A `.raw` file the PSS/E writer wrote keeps no idx: the system read back from it
  * has its devices and branches numbered afresh. The layout written beside one is
  * therefore cut down to what can still be matched then (`layoutForRenumberedCopy`),
- * and that is what a `.raw` name gets unless the caller says otherwise. A copy of the
- * open case's own files (Save parameter edits as case) reads back with the idx values
- * the session has, whatever its format, and passes `renumbered: false` to keep the
- * whole layout, as the server does for the copy it makes.
+ * and that is what a `.raw` name gets.
  */
-export function useWriteLayoutSidecar(): (
-  caseFilename: string,
-  options?: { renumbered?: boolean },
-) => void {
+export function useWriteLayoutSidecar(): (caseFilename: string) => void {
   const { mutate: putSidecar } = usePutSidecar();
   return useCallback(
-    (caseFilename: string, options: { renumbered?: boolean } = {}) => {
+    (caseFilename: string) => {
       const drawn = diagramLayoutForSave();
       if (drawn === null) return;
-      const renumbered = options.renumbered ?? extensionOf(caseFilename).toLowerCase() === '.raw';
+      const renumbered = extensionOf(caseFilename).toLowerCase() === '.raw';
       const layout = renumbered ? layoutForRenumberedCopy(drawn) : drawn;
       try {
         putSidecar({ casePath: parseWorkspacePath(caseFilename), layout });
@@ -78,16 +72,12 @@ export interface SaveOpenCase {
 export function useSaveOpenCase(): SaveOpenCase {
   const sessionId = useSessionStore((s) => s.sessionId);
   const selection = useCaseStore((s) => s.selection);
-  const cloneInitialized = useCaseStore((s) => s.cloneInitialized);
   const replaced = useEditJournalStore((s) => s.replaced);
   const queryClient = useQueryClient();
   const { mutateAsync: saveCase } = useSaveCase();
   const writeSidecar = useWriteLayoutSidecar();
 
-  const target = useMemo(
-    () => saveInPlaceTarget(selection, { cloneInitialized, replaced }),
-    [selection, cloneInitialized, replaced],
-  );
+  const target = useMemo(() => saveInPlaceTarget(selection, { replaced }), [selection, replaced]);
 
   const save = useCallback(() => {
     if (!target.ok || sessionId === null) return;

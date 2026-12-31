@@ -174,7 +174,7 @@ const AFTER_RUN_NOTE =
 
 /** What to do when a time-domain run was made with no power flow to report on. */
 const NO_PFLOW_AFTER_RUN =
-  'A time-domain run is not checked against the limits. Reset the run and run a power flow to check the bus voltages, line loading and generator reactive limits.';
+  'A time-domain run is not checked against the limits. Run a power flow to check the bus voltages, line loading and generator reactive limits.';
 
 /** The headline and what was checked, as one sentence pair. */
 function summaryLine(report: ViolationReport, afterRun: boolean): string {

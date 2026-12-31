@@ -651,16 +651,9 @@ export function useSessionRecovery(): void {
       return;
     }
 
-    // File-backed case: re-load the file into the new session. Any
-    // clone-on-write state lived in the old session's scratch dir and is gone
-    // regardless of whether the re-load succeeds, so capture it now.
-    const cloneSnapshot = useCaseStore.getState();
-    const cloneWasInitialized = cloneSnapshot.cloneInitialized;
-    // "Edits lost" only when there were ACTUAL edits — merely toggling Edit
-    // mode initialises a clone (depth 0) with nothing to lose; warning then
-    // would be a false alarm.
-    const hadPendingEdits =
-      cloneSnapshot.cloneUndoDepth > 0 || cloneSnapshot.cloneRedoDepth > 0 || hasUnsavedEdits();
+    // File-backed case: re-load the file into the new session. Read before that
+    // can touch any store.
+    const hadPendingEdits = hasUnsavedEdits();
     const primaryPath = caseSelection.primaryPath;
     const addfiles = caseSelection.addfiles;
     void (async () => {
@@ -694,17 +687,6 @@ export function useSessionRecovery(): void {
           const outcome = await replayEditsInto(sessionId, queryClient, replayEntries);
           reportReplay(outcome, replayEntries, 'a fresh copy of the case');
           return;
-        }
-        // The old clone is gone whether the re-load succeeded or failed, so
-        // drop ALL clone state (incl. depths) here — a stale Undo must not
-        // act on a clone that no longer exists. Done whether or not the
-        // re-load succeeded so a failed re-load doesn't leave dangling clone state.
-        if (cloneWasInitialized) {
-          useCaseStore.setState({
-            cloneInitialized: false,
-            cloneUndoDepth: 0,
-            cloneRedoDepth: 0,
-          });
         }
         // The journal's edits did not come back with the file (it could not replay
         // them, or the re-load failed), so it starts over.

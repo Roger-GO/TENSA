@@ -15,17 +15,10 @@ import {
   useAddElement,
   useAddPmu,
   useAddProfile,
-  useCloneEdit,
-  useCloneRedo,
-  useCloneReset,
-  useCloneSaveAs,
-  useCloneUndo,
   useDeleteElement,
   useEditElement,
-  useInitClone,
   useRedoEdit,
   useReloadCase,
-  useResetRun,
   useRestoreSnapshot,
   useSaveCase,
   useUndoLastEdit,
@@ -48,14 +41,6 @@ const TOPOLOGY = {
   loads: [],
   shunts: [],
   controllers: [],
-};
-const CLONE_EDIT = {
-  model: 'EXST1',
-  idx: '1',
-  param: 'KA',
-  new_value: 50,
-  undo_depth: 1,
-  redo_depth: 0,
 };
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -301,46 +286,6 @@ describe('edit journal recording', () => {
     useDisturbanceStore.getState().clearDisturbances();
   });
 
-  it('records the Reset run reload the same way as a reload', async () => {
-    fetchSpy.mockImplementation(async () => jsonResponse(TOPOLOGY));
-    useEditJournalStore.getState().record({ op: 'clone-init' });
-
-    await run(useResetRun, SESSION);
-
-    expect(journalOps()).toEqual([{ op: 'clone-init' }, { op: 'reload' }]);
-  });
-
-  it('records the clone operations', async () => {
-    fetchSpy.mockImplementation(async (input) =>
-      String(input).endsWith('/case/clone')
-        ? jsonResponse({ clone_dir: '/x', clone_files: [], already_initialized: false })
-        : jsonResponse(CLONE_EDIT),
-    );
-
-    await run(useInitClone, SESSION);
-    await run(useCloneEdit, {
-      sessionId: SESSION,
-      model: 'EXST1',
-      idx: '1',
-      param: 'KA',
-      value: 50,
-    });
-    await run(useCloneUndo, SESSION);
-    await run(useCloneRedo, SESSION);
-
-    expect(journalOps()).toEqual([
-      { op: 'clone-init' },
-      { op: 'clone-edit', model: 'EXST1', idx: '1', param: 'KA', value: 50 },
-      { op: 'clone-undo' },
-      { op: 'clone-redo' },
-    ]);
-
-    fetchSpy.mockImplementation(async () => jsonResponse({ reset: true }));
-    await run(useCloneReset, SESSION);
-    // Resetting the clone on a file-backed case leaves a pristine case.
-    expect(journalOps()).toEqual([]);
-  });
-
   it('records nothing for an edit the substrate refused', async () => {
     fetchSpy.mockImplementation(async () =>
       jsonResponse({ type: 'about:blank', title: 'Unprocessable', status: 422, detail: 'no' }, 422),
@@ -349,19 +294,11 @@ describe('edit journal recording', () => {
     await run(useAddElement, { sessionId: SESSION, body: { model: 'Bus', params: { idx: 1 } } });
     await run(useEditElement, { sessionId: SESSION, model: 'Bus', idx: '1', params: { Vn: 1 } });
     await run(useDeleteElement, { sessionId: SESSION, model: 'Bus', idx: '1' });
-    await run(useCloneEdit, {
-      sessionId: SESSION,
-      model: 'EXST1',
-      idx: '1',
-      param: 'KA',
-      value: 1,
-    });
-
     expect(journalOps()).toEqual([]);
     expect(hasUnsavedEdits()).toBe(false);
   });
 
-  it('counts the work as saved once the system or the clone is written out', async () => {
+  it('counts the work as saved once the system is written out', async () => {
     useEditJournalStore.getState().record({
       op: 'add',
       model: 'Bus',
@@ -376,15 +313,6 @@ describe('edit journal recording', () => {
       sessionId: SESSION,
       body: { filename: 'x.xlsx', format: 'xlsx' as const, overwrite: false },
     });
-    expect(hasUnsavedEdits()).toBe(false);
-
-    useEditJournalStore.getState().record({ op: 'edit', model: 'Bus', idx: '1', params: { a: 1 } });
-    expect(hasUnsavedEdits()).toBe(true);
-
-    fetchSpy.mockImplementation(async () =>
-      jsonResponse({ name: 'mine', files: [], job_id: 'j' }, 201),
-    );
-    await run(useCloneSaveAs, { sessionId: SESSION, name: 'mine' });
     expect(hasUnsavedEdits()).toBe(false);
   });
 

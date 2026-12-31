@@ -23,7 +23,6 @@ import React from 'react';
 import {
   COMMAND_GROUP_ORDER,
   EIG_NEEDS_A_CASE,
-  EIG_NEEDS_A_POWER_FLOW,
   EIG_NEEDS_DYNAMIC_DATA,
   EIG_VIEW_NEEDS_A_RESULT,
   useCommandRegistry,
@@ -64,15 +63,13 @@ vi.mock('@/lib/saveHtmlReport', () => ({
 }));
 
 // `useCurrentTopology` is a TanStack-Query wrapper; mock it to feed
-// deterministic topology states without a network round-trip. The four
-// mutations Undo and Redo choose between are stand-ins, so a test can see
-// which one a command sent.
+// deterministic topology states without a network round-trip. The two
+// mutations Undo and Redo send are stand-ins, so a test can see which one a
+// command sent.
 let MOCK_TOPOLOGY: TopologySummary | null = null;
 let MOCK_REFETCHING = false;
 const undoMutate = vi.hoisted(() => vi.fn());
 const redoMutate = vi.hoisted(() => vi.fn());
-const cloneUndoMutate = vi.hoisted(() => vi.fn());
-const cloneRedoMutate = vi.hoisted(() => vi.fn());
 vi.mock('@/api/queries', async () => {
   const actual = await vi.importActual<typeof import('@/api/queries')>('@/api/queries');
   return {
@@ -81,8 +78,6 @@ vi.mock('@/api/queries', async () => {
     useTopologyRefetching: () => MOCK_REFETCHING,
     useUndoLastEdit: () => ({ mutateAsync: undoMutate, isPending: false }),
     useRedoEdit: () => ({ mutateAsync: redoMutate, isPending: false }),
-    useCloneUndo: () => ({ mutate: cloneUndoMutate, isPending: false }),
-    useCloneRedo: () => ({ mutate: cloneRedoMutate, isPending: false }),
   };
 });
 
@@ -116,7 +111,7 @@ function wrapper({ children }: { children: ReactNode }) {
 beforeEach(() => {
   MOCK_TOPOLOGY = emptyTopology();
   MOCK_REFETCHING = false;
-  for (const mutate of [undoMutate, redoMutate, cloneUndoMutate, cloneRedoMutate]) {
+  for (const mutate of [undoMutate, redoMutate]) {
     mutate.mockReset();
   }
   // The element history's two answer with the topology after the undo or redo.
@@ -142,9 +137,6 @@ beforeEach(() => {
     addPanelDirty: false,
     dragOverrides: {},
     pendingDependents: [],
-    cloneInitialized: false,
-    cloneUndoDepth: 0,
-    cloneRedoDepth: 0,
   });
   usePflowStore.setState({ lastRun: null, isRunning: false, error: null });
   window.localStorage.clear();
@@ -187,25 +179,6 @@ describe('useCommandRegistry — shape', () => {
   });
 });
 
-describe('useCommandRegistry — edit mode command', () => {
-  it('says the mode is for controller parameters, and how to leave it', () => {
-    const { result } = renderHook(() => useCommandRegistry(), { wrapper });
-    const toggle = result.current.find((c) => c.id === 'inspector.toggle-edit-mode');
-    expect(toggle?.label).toBe('Switch to Edit mode (controller parameters)');
-
-    act(() => {
-      useCaseStore.setState({ editMode: 'edit' });
-    });
-    const { result: editing } = renderHook(() => useCommandRegistry(), { wrapper });
-    expect(editing.current.find((c) => c.id === 'inspector.toggle-edit-mode')?.label).toBe(
-      'Switch to Run mode',
-    );
-    act(() => {
-      useCaseStore.setState({ editMode: 'run' });
-    });
-  });
-});
-
 describe('useCommandRegistry: one Undo and one Redo', () => {
   const byId = (list: readonly { id: string }[], id: string) => list.find((c) => c.id === id);
   const DELETE: EditStep = { op: 'delete', model: 'Line', idx: 'Line_3', params: [], also: 2 };
@@ -221,65 +194,22 @@ describe('useCommandRegistry: one Undo and one Redo', () => {
     expect(undo?.shortcut).toBe('ctrl+z, meta+z');
     expect(redo?.shortcut).toBe('ctrl+shift+z, meta+shift+z, ctrl+y');
     expect(undo?.description).toMatch(/added, changed or deleted/);
-    // There is no second pair of commands for the parameter edits any more.
-    expect(byId(result.current, 'clone.undo')).toBeUndefined();
-    expect(byId(result.current, 'clone.redo')).toBeUndefined();
 
     undo?.action();
     redo?.action();
     expect(undoMutate).toHaveBeenCalledWith('test-session');
     expect(redoMutate).toHaveBeenCalledWith('test-session');
-    expect(cloneUndoMutate).not.toHaveBeenCalled();
-    expect(cloneRedoMutate).not.toHaveBeenCalled();
   });
 
-  it('acts on the controller parameter edits after a run, when those are the history there is', () => {
-    // The element edits made before the run are still named by the topology, but
-    // a system that is set up cannot take them back.
+  it('takes an edit back after a run as before it', () => {
     MOCK_TOPOLOGY = { ...emptyTopology('committed'), undo: DELETE, redo: ADD };
-    act(() => {
-      useCaseStore.setState({ cloneInitialized: true, cloneUndoDepth: 2, cloneRedoDepth: 1 });
-    });
     const { result } = renderHook(() => useCommandRegistry(), { wrapper });
     const undo = result.current.find((c) => c.id === 'edit.undo');
-    const redo = result.current.find((c) => c.id === 'edit.redo');
-    expect(undo?.label).toBe('Undo: parameter edit');
-    expect(redo?.label).toBe('Redo: parameter edit');
-
+    expect(undo?.label).toBe('Undo: delete Line Line_3 and 2 more');
     undo?.action();
-    redo?.action();
-    expect(cloneUndoMutate).toHaveBeenCalledWith('test-session');
-    expect(cloneRedoMutate).toHaveBeenCalledWith('test-session');
-    expect(undoMutate).not.toHaveBeenCalled();
-    expect(redoMutate).not.toHaveBeenCalled();
-  });
-
-  it('takes the element edit first when both histories hold one, since it is the newer', () => {
-    MOCK_TOPOLOGY = { ...emptyTopology(), undo: ADD };
-    act(() => {
-      useCaseStore.setState({ cloneInitialized: true, cloneUndoDepth: 1, cloneRedoDepth: 1 });
-    });
-    const { result } = renderHook(() => useCommandRegistry(), { wrapper });
-    const undo = result.current.find((c) => c.id === 'edit.undo');
-    expect(undo?.label).toBe('Undo: add Bus 15');
-    undo?.action();
-    expect(undoMutate).toHaveBeenCalledTimes(1);
-    expect(cloneUndoMutate).not.toHaveBeenCalled();
-    // The element edit came after the parameter edit was undone, so there is
-    // nothing to redo: putting the parameter edit back would drop the element edit.
-    expect(byId(result.current, 'edit.redo')).toBeUndefined();
-  });
-
-  it('redoes a parameter edit before a run when no element has been edited since', () => {
-    act(() => {
-      useCaseStore.setState({ cloneInitialized: true, cloneUndoDepth: 0, cloneRedoDepth: 1 });
-    });
-    const { result } = renderHook(() => useCommandRegistry(), { wrapper });
-    const redo = result.current.find((c) => c.id === 'edit.redo');
-    expect(redo?.label).toBe('Redo: parameter edit');
-    redo?.action();
-    expect(cloneRedoMutate).toHaveBeenCalledTimes(1);
-    expect(redoMutate).not.toHaveBeenCalled();
+    expect(undoMutate).toHaveBeenCalledExactlyOnceWith('test-session');
+    result.current.find((c) => c.id === 'edit.redo')?.action();
+    expect(redoMutate).toHaveBeenCalledExactlyOnceWith('test-session');
   });
 
   it('says what was taken back or put back, and why when the substrate refuses', async () => {
@@ -310,19 +240,15 @@ describe('useCommandRegistry: one Undo and one Redo', () => {
   });
 
   it('waits while the topology is read again, since what it names is the edit before', () => {
-    // Right after an add the cached topology still names the edit before it (or
-    // none, leaving the parameter history to act on by mistake).
+    // Right after an add the cached topology still names the edit before it.
     MOCK_TOPOLOGY = { ...emptyTopology(), undo: ADD };
     MOCK_REFETCHING = true;
-    act(() => {
-      useCaseStore.setState({ cloneInitialized: true, cloneUndoDepth: 1, cloneRedoDepth: 1 });
-    });
     const { result } = renderHook(() => useCommandRegistry(), { wrapper });
     expect(byId(result.current, 'edit.undo')).toBeUndefined();
     expect(byId(result.current, 'edit.redo')).toBeUndefined();
   });
 
-  it('is not there to run when neither history holds anything', () => {
+  it('is not there to run when there is no edit', () => {
     const { result } = renderHook(() => useCommandRegistry(), { wrapper });
     expect(byId(result.current, 'edit.undo')).toBeUndefined();
     expect(byId(result.current, 'edit.redo')).toBeUndefined();
@@ -332,46 +258,17 @@ describe('useCommandRegistry: one Undo and one Redo', () => {
 describe('useMenuCommands: commands kept in view while they cannot run', () => {
   const ids = (list: readonly { id: string }[]) => list.map((c) => c.id);
 
-  it('keeps Undo and Save parameter edits, with what to do first, where the palette hides them', () => {
+  it('keeps Undo, with what to do first, where the registry leaves it out', () => {
     const { result: registry } = renderHook(() => useCommandRegistry(), { wrapper });
     const { result: menu } = renderHook(() => useMenuCommands(), { wrapper });
-    expect(ids(registry.current)).not.toContain('clone.save-as');
     expect(ids(registry.current)).not.toContain('edit.undo');
-    const save = menu.current.find((c) => c.id === 'clone.save-as');
     const undo = menu.current.find((c) => c.id === 'edit.undo');
-    expect(save?.unavailable).toMatch(/Nothing to save yet.*Switch to Edit mode/);
     expect(undo?.label).toBe('Undo');
     expect(undo?.unavailable).toBe(
       'Nothing to undo yet. Move something on the diagram, or add, change or delete an element first.',
     );
     // The command still runs nothing by itself: its gate is the same one.
-    expect(save?.when?.()).toBe(false);
     expect(undo?.when?.()).toBe(false);
-  });
-
-  it('after a run, says that Undo is then for a controller parameter and how to change one', () => {
-    MOCK_TOPOLOGY = emptyTopology('committed');
-    const { result } = renderHook(() => useMenuCommands(), { wrapper });
-    expect(result.current.find((c) => c.id === 'edit.undo')?.unavailable).toBe(
-      'Nothing to undo since the run. Switch to Edit mode to change a controller parameter.',
-    );
-  });
-
-  it('does not say to switch to Edit mode when it is already on', () => {
-    MOCK_TOPOLOGY = emptyTopology('committed');
-    act(() => {
-      useCaseStore.setState({ editMode: 'edit' });
-    });
-    const { result } = renderHook(() => useMenuCommands(), { wrapper });
-    const save = result.current.find((c) => c.id === 'clone.save-as');
-    const undo = result.current.find((c) => c.id === 'edit.undo');
-    expect(save?.unavailable).toMatch(/Change a controller parameter in the Properties tab first/);
-    expect(save?.unavailable).not.toMatch(/Switch to Edit mode/);
-    expect(undo?.unavailable).toMatch(/Change a controller parameter in the Properties tab first/);
-    expect(undo?.unavailable).not.toMatch(/Switch to Edit mode/);
-    act(() => {
-      useCaseStore.setState({ editMode: 'run' });
-    });
   });
 
   it('lists the runnable commands first-hand, in the order the registry has them', () => {
@@ -379,49 +276,37 @@ describe('useMenuCommands: commands kept in view while they cannot run', () => {
     const { result: menu } = renderHook(() => useMenuCommands(), { wrapper });
     const runnable = menu.current.filter((c) => c.unavailable === null);
     expect(ids(runnable)).toEqual(ids(registry.current));
-    // The greyed ones are in the place they are declared in: Undo at the head of
-    // the edits, Save parameter edits after Edit mode's switch.
+    // A greyed one is in the place it is declared in: Undo at the head of the edits.
     const order = ids(menu.current);
     expect(order.indexOf('edit.undo')).toBeLessThan(order.indexOf('edit.reload'));
-    expect(order.indexOf('edit.reload')).toBeLessThan(order.indexOf('inspector.toggle-edit-mode'));
-    expect(order.indexOf('inspector.toggle-edit-mode')).toBeLessThan(
-      order.indexOf('clone.save-as'),
-    );
-  });
-
-  it('says there is nothing to undo, not to switch modes, once the copy exists without edits', () => {
-    MOCK_TOPOLOGY = emptyTopology('committed');
-    act(() => {
-      useCaseStore.setState({ cloneInitialized: true, cloneUndoDepth: 0, cloneRedoDepth: 0 });
-    });
-    const { result } = renderHook(() => useMenuCommands(), { wrapper });
-    expect(result.current.find((c) => c.id === 'edit.undo')?.unavailable).toMatch(
-      /No controller parameter has been changed yet/,
-    );
-    // Save parameter edits as case is usable once the copy exists.
-    expect(result.current.find((c) => c.id === 'clone.save-as')?.unavailable).toBeNull();
   });
 
   it('lists a command that is usable with no reason, and leaves out the ones with no reason to give', () => {
-    act(() => {
-      useCaseStore.setState({ cloneInitialized: true, cloneUndoDepth: 1, cloneRedoDepth: 0 });
-    });
+    MOCK_TOPOLOGY = {
+      ...emptyTopology('committed'),
+      undo: { op: 'add', model: 'Bus', idx: 15, params: [], also: 0 },
+    };
     const { result } = renderHook(() => useMenuCommands(), { wrapper });
     expect(result.current.find((c) => c.id === 'edit.undo')?.unavailable).toBeNull();
-    // Redo and Discard are shown when they apply and are otherwise not listed.
+    // Redo is shown when it applies and is otherwise not listed.
     expect(ids(result.current)).not.toContain('edit.redo');
-    act(() => {
-      useCaseStore.setState({ cloneRedoDepth: 1 });
-    });
-    const { result: after } = renderHook(() => useMenuCommands(), { wrapper });
-    expect(after.current.find((c) => c.id === 'edit.redo')?.unavailable).toBeNull();
+  });
+
+  it('holds the changes of the case while a run is under way, and says until when', () => {
+    act(() => usePflowStore.setState({ isRunning: true }));
+    const { result } = renderHook(() => useMenuCommands(), { wrapper });
+    for (const id of ['edit.undo', 'workspace.add-element', 'workspace.add-pmu']) {
+      expect(result.current.find((c) => c.id === id)?.unavailable, id).toBe(
+        'Wait for the power flow to finish.',
+      );
+    }
+    act(() => usePflowStore.setState({ isRunning: false }));
   });
 
   it('lists none of them when no case is open, since there is nothing to edit or save', () => {
     MOCK_TOPOLOGY = null;
     const { result } = renderHook(() => useMenuCommands(), { wrapper });
     expect(ids(result.current)).not.toContain('edit.undo');
-    expect(ids(result.current)).not.toContain('clone.save-as');
   });
 
   it('lists none of them without a session', () => {
@@ -430,7 +315,6 @@ describe('useMenuCommands: commands kept in view while they cannot run', () => {
     });
     const { result } = renderHook(() => useMenuCommands(), { wrapper });
     expect(ids(result.current)).not.toContain('edit.undo');
-    expect(ids(result.current)).not.toContain('clone.save-as');
   });
 });
 
@@ -466,29 +350,14 @@ describe('useCommandRegistry — when() filter', () => {
     expect(ids).not.toContain('export.snapshot');
   });
 
-  it('has no "Run EIG" to run until a power flow of a dynamic case has converged', () => {
+  it('has "Run EIG" to run on a dynamic case, with a power flow solved or not', () => {
     MOCK_TOPOLOGY = dynamicTopology();
-    // No PF result: nothing to run, so no shortcut either.
-    const first = renderHook(() => useCommandRegistry(), { wrapper });
-    expect(first.result.current.map((c) => c.id)).not.toContain('run.eig');
-    first.unmount();
-
-    // PF converged — EIG appears.
-    const convergedRun = {
-      converged: true,
-      iterations: 4,
-      max_mismatch: 1e-9,
-      buses: [],
-    } as unknown as PflowResult;
-    usePflowStore.setState({ lastRun: convergedRun, isRunning: false, error: null });
-    const second = renderHook(() => useCommandRegistry(), { wrapper });
-    expect(second.result.current.map((c) => c.id)).toContain('run.eig');
+    const { result } = renderHook(() => useCommandRegistry(), { wrapper });
+    expect(result.current.map((c) => c.id)).toContain('run.eig');
   });
 });
 
 describe('useMenuCommands: Run eigenvalue analysis is always listed', () => {
-  // The entry was left out of the Run menu and the palette until a power flow
-  // had converged, while the badge of the case said "TDS / EIG available".
   const eig = () => {
     const { result } = renderHook(() => useMenuCommands(), { wrapper });
     const cmd = result.current.find((c) => c.id === 'run.eig');
@@ -502,18 +371,11 @@ describe('useMenuCommands: Run eigenvalue analysis is always listed', () => {
       error: null,
     });
 
-  it('says to run a power flow first before one has converged', () => {
+  it('can run before a power flow and after one, since it solves its own', () => {
     MOCK_TOPOLOGY = dynamicTopology();
-    expect(eig().unavailable).toBe(EIG_NEEDS_A_POWER_FLOW);
-    expect(EIG_NEEDS_A_POWER_FLOW).toBe(
-      'Run a power flow first: eigenvalues are of the solved operating point.',
-    );
-    // One that did not converge solved no operating point.
+    expect(eig().unavailable).toBeNull();
     converge(false);
-    expect(eig().unavailable).toBe(EIG_NEEDS_A_POWER_FLOW);
-  });
-
-  it('can run once a power flow has converged', () => {
+    expect(eig().unavailable).toBeNull();
     MOCK_TOPOLOGY = dynamicTopology('committed');
     converge(true);
     const cmd = eig();
@@ -558,13 +420,6 @@ describe('useMenuCommands: Run eigenvalue analysis is always listed', () => {
     MOCK_TOPOLOGY = null;
     act(() => useCaseStore.setState({ selection: null }));
     expect(eig().unavailable).toBe(EIG_NEEDS_A_CASE);
-  });
-
-  it('says what the analysis leaves behind in its description', () => {
-    MOCK_TOPOLOGY = dynamicTopology();
-    expect(eig().description).toMatch(
-      /After it, a power flow cannot run again until Reload case\. A reload reads the case from its file again/,
-    );
   });
 
   it('lists the other routines as they were: runnable, with their reason on a press', () => {
@@ -1168,31 +1023,28 @@ describe('useCommandRegistry: the Run commands run', () => {
     expect(useRunModeStore.getState().runRequest).toEqual({ routine });
   });
 
+  it('starts a power flow after a time-domain run and an analysis with no power flow before it', () => {
+    useRunsStore.setState({ activeRunId: 'run-1' });
+    run('run.pflow');
+    expect(useRunModeStore.getState().runRequest).toEqual({ routine: 'pflow' });
+    run('run.cpf');
+    expect(useRunModeStore.getState().runRequest).toEqual({ routine: 'cpf' });
+  });
+
   it('does not start a routine that cannot run, and says why', () => {
-    // No converged power flow: CPF has no operating point to start from.
+    // A state estimation is of a set of measurements, and there is none.
     const warning = vi.spyOn(toast, 'warning').mockReturnValue('id');
     useLayoutStore.setState({ rightInspectorCollapsed: true, rightSidebarTab: 'properties' });
-    run('run.cpf');
+    run('run.se');
     expect(useRunModeStore.getState().runRequest).toBeNull();
-    expect(warning).toHaveBeenCalledWith('Continuation power flow (CPF) was not started', {
-      description: 'Run the power flow first; CPF requires a converged operating point.',
+    expect(warning).toHaveBeenCalledWith('State estimation (SE) was not started', {
+      description: 'Generate measurements first.',
       duration: 8000,
     });
     // Its tab is opened all the same: the reason and the way out of it are there.
     expect(useLayoutStore.getState().rightInspectorCollapsed).toBe(false);
     expect(useLayoutStore.getState().rightSidebarTab).toBe('analysis');
-    expect(useAnalyzeStore.getState().subMode).toBe('cpf');
-  });
-
-  it('says why a power flow cannot start after a time-domain run, and asks for none', () => {
-    const warning = vi.spyOn(toast, 'warning').mockReturnValue('id');
-    useRunsStore.setState({ activeRunId: 'run-1' });
-    run('run.pflow');
-    expect(useRunModeStore.getState().runRequest).toBeNull();
-    expect(warning).toHaveBeenCalledWith(
-      'Power flow (PF) was not started',
-      expect.objectContaining({ description: expect.stringMatching(/^Reset the run first/) }),
-    );
+    expect(useAnalyzeStore.getState().subMode).toBe('se');
   });
 
   it('opens the sweep dialog and the QV tab without asking for a run', () => {
@@ -1419,7 +1271,7 @@ describe('useCommandRegistry: Open case, Save and Stop run', () => {
     expect(keepers).toEqual(['workspace.open-case']);
   });
 
-  it('Save carries Ctrl/Cmd+S, and Save system as has no key of its own', () => {
+  it('Save carries Ctrl/Cmd+S, and Save system as the same with Shift', () => {
     const { result } = renderHook(() => useCommandRegistry(), { wrapper });
     const save = find(result.current, 'workspace.save');
     expect(save?.label).toBe('Save');
@@ -1427,18 +1279,7 @@ describe('useCommandRegistry: Open case, Save and Stop run', () => {
     expect(save?.shortcut).toBe('meta+s, ctrl+s');
     const saveAs = find(result.current, 'workspace.save-system');
     expect(saveAs?.label).toBe('Save system as…');
-    expect(saveAs?.shortcut).toBeUndefined();
-  });
-
-  it('names the controller parameter save for what it saves, and keeps its key', () => {
-    act(() => {
-      useCaseStore.setState({ cloneInitialized: true });
-    });
-    const { result } = renderHook(() => useCommandRegistry(), { wrapper });
-    const cmd = find(result.current, 'clone.save-as');
-    expect(cmd?.label).toBe('Save parameter edits as case…');
-    expect(cmd?.shortcut).toBe('ctrl+shift+s, meta+shift+s');
-    expect(cmd?.description).toMatch(/format of the case you opened/);
+    expect(saveAs?.shortcut).toBe('meta+shift+s, ctrl+shift+s');
   });
 
   it('Save and Save system as are offered together, and only with a case to save', () => {

@@ -122,7 +122,6 @@ export function SaveSystemDialog({
   const writeSidecarAlongside = useWriteLayoutSidecar();
   // Why Save did not write the open file, when this dialog is open because it could not.
   const selection = useCaseStore((s) => s.selection);
-  const cloneInitialized = useCaseStore((s) => s.cloneInitialized);
   const replaced = useEditJournalStore((s) => s.replaced);
   const savedCopy = useCaseStore((s) => s.savedCopy);
   const { openCase } = useOpenCase();
@@ -190,7 +189,7 @@ export function SaveSystemDialog({
 
   // A system built here has no file for Save to write, which needs no explaining; an
   // opened file that Save cannot write back does.
-  const saveTarget = saveInPlaceTarget(selection, { cloneInitialized, replaced });
+  const saveTarget = saveInPlaceTarget(selection, { replaced });
   const whySaveAsks =
     !saveTarget.ok && selection?.primaryPath != null && selection.blank !== true
       ? saveTarget.reason

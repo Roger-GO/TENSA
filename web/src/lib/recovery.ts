@@ -1,21 +1,10 @@
 /**
  * Shared recovery-action descriptor (v3.1 Phase 3, Unit 7).
  *
- * ONE shape, two producers:
- *
- * 1. **Readiness preconditions** (`useRunReadiness`) — the gate computes a
- *    proactive recovery a user can take *before* clicking a disabled Run
- *    button (e.g. "Reload case" when EIG mutated the dae state).
- * 2. **Post-error recoveries** (`ProblemDetailsError.recovery`) — the
- *    substrate attaches a typed `{kind, label}` descriptor to every 4xx/5xx
- *    ProblemDetails body so the client can offer the exact recovery CTA
- *    (`server/src/tensa/api/schemas/errors.py::RecoveryDescriptor`).
- *
- * Before Unit 7 these were two divergent local unions
- * (`useRunReadiness.RecoveryAction` vs the wire's `RecoveryKind`). Sharing
- * the type here means the SINGLE error primitive
- * (`<ProblemDetailsErrorSurface>` / `<RecoveryActionButton>`) routes both
- * sources through the same switch.
+ * The server attaches a typed `{kind, label}` descriptor to every 4xx/5xx ProblemDetails
+ * body (`ProblemDetailsError.recovery`), so the client can offer the exact way out
+ * (`server/src/tensa/api/schemas/errors.py::RecoveryDescriptor`). One primitive
+ * (`<ProblemDetailsErrorSurface>` / `<RecoveryActionButton>`) routes them all.
  *
  * `RecoveryKind` mirrors the substrate's `RecoveryKind` Literal 1:1. The
  * union is closed for exhaustiveness checks, but the client treats any
@@ -29,8 +18,7 @@
  * `tensa.api.schemas.RecoveryKind` exactly.
  *
  * - `load-case` — no case loaded; focus the case picker.
- * - `reload-case` — re-parse the case (clears EIG-induced dae mutation,
- *   `SetupFailed`, etc.) so the routine can re-run.
+ * - `reload-case` — the worker of the session died; read the case again in a new one.
  * - `run-pflow` — the routine needs a converged operating point first;
  *   select the PF run mode.
  * - `retry` — re-run the failed mutation (variables come from the
@@ -41,13 +29,8 @@
  * - `wait-for-sweep` — a sweep holds the session lock; focus the Activity
  *   panel.
  *
- * The first eight kinds mirror `tensa.api.schemas.RecoveryKind` 1:1
- * (the wire shape attached to post-error ProblemDetails bodies). `open-pf`
- * is a READINESS-ONLY kind the substrate never emits — `useRunReadiness`
- * surfaces it proactively for the "Run the power flow first" precondition; the
- * router treats it identically to the wire's `run-pflow` (both select the
- * PF run mode). Keeping it in the shared union lets readiness preconditions
- * and post-error recoveries flow through the SAME `RecoveryDescriptor`.
+ * The kinds mirror `tensa.api.schemas.RecoveryKind` 1:1 (the wire shape attached
+ * to post-error ProblemDetails bodies).
  */
 export type RecoveryKind =
   | 'load-case'
@@ -57,14 +40,11 @@ export type RecoveryKind =
   | 'add-measurements'
   | 'none'
   | 'wait-for-job'
-  | 'wait-for-sweep'
-  // readiness-only (never on the wire)
-  | 'open-pf';
+  | 'wait-for-sweep';
 
 /**
  * A recovery call-to-action. `kind` is the stable discriminator the UI keys
- * off; `label` is the human-facing button copy. Both readiness preconditions
- * and post-error recoveries produce this shape.
+ * off; `label` is the human-facing button copy.
  *
  * Forward-compat: the wire may carry a `kind` this build doesn't know. We
  * keep the field typed as the closed union for ergonomic switches, but the
@@ -86,7 +66,6 @@ const KNOWN_RECOVERY_KINDS: ReadonlySet<string> = new Set<RecoveryKind>([
   'none',
   'wait-for-job',
   'wait-for-sweep',
-  'open-pf',
 ]);
 
 /**

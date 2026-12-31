@@ -58,7 +58,6 @@ import {
   type ClipboardEvent,
   type CSSProperties,
   type KeyboardEvent,
-  type ReactNode,
 } from 'react';
 import { List, type RowComponentProps } from 'react-window';
 import { clamp } from '@/lib/clamp';
@@ -181,8 +180,6 @@ export interface GridEditing<Row = unknown> {
   lockedReason: string | null;
   /** What to say above the table, when the grid has no ``hint`` of its own. */
   hint?: string;
-  /** Goes at the bar's right: the way to unlock a locked table, or the switch that decides how it is written. */
-  barExtra?: ReactNode;
 }
 
 export interface DataGridProps<Row = unknown> {
@@ -938,7 +935,6 @@ export function DataGrid<Row>({
           ) : (
             <span className="flex-1" />
           )}
-          {editing?.barExtra}
           {copyable || editing !== undefined ? (
             <Button
               type="button"

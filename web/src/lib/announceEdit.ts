@@ -28,16 +28,10 @@ let sent = 0;
 const toastId = (n: number) => `value-changed-${n}`;
 
 /**
- * What a change was written to: the `system` of the session (an element edit),
- * or the `copy` of the case that Edit mode keeps a controller's parameters in.
- */
-export type EditTarget = 'system' | 'copy';
-
-/**
  * Whether the change outlives a reload of the page, and whether a file holds it.
  * Read at the moment of the edit, from what the tab keeps and what is open.
  */
-export function whereEditIsKept(target: EditTarget): string {
+export function whereEditIsKept(): string {
   const selection = useCaseStore.getState().selection;
   const file =
     selection === null || selection.blank === true || selection.primaryPath === null
@@ -48,25 +42,17 @@ export function whereEditIsKept(target: EditTarget): string {
     // tab cannot replay: a reload opens the file as it is.
     return 'It is not saved: a reload of the page would lose it. Save the system (Workspace menu) to keep it.';
   }
-  if (target === 'copy') {
-    return 'It is kept in a copy of the case, through a reload of the page too; the file you opened is not changed. Edit > Save parameter edits as case writes the copy out.';
-  }
   return file === null
     ? 'A reload of the page keeps it. The system has no file yet: Workspace > Save system as writes one.'
     : `A reload of the page keeps it, but it is not in ${file} until you save the system (Workspace menu).`;
 }
 
-export function announceEdit(
-  model: string,
-  idx: string,
-  params: readonly string[],
-  target: EditTarget = 'system',
-): void {
+export function announceEdit(model: string, idx: string, params: readonly string[]): void {
   if (sent > 0) toast.dismiss(toastId(sent));
   sent += 1;
   toast.success(`Changed ${describeChanged({ model, idx, params: [...params] })}`, {
     id: toastId(sent),
-    description: `${UNDO} takes it back. ${whereEditIsKept(target)}`,
+    description: `${UNDO} takes it back. ${whereEditIsKept()}`,
     // Three sentences: more than the default four seconds to read.
     duration: 9000,
   });

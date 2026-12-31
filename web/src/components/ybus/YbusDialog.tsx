@@ -1,8 +1,6 @@
 /**
  * The admittance matrix (Ybus) dialog. It asks nothing of the server until
- * the user presses Read matrix, because the read sets the system up when it
- * is not, after which no disturbance can be added until the case is reloaded;
- * the dialog says so first. Then it lists the nonzero entries in a filterable,
+ * the user presses Read matrix. Then it lists the nonzero entries in a filterable,
  * sortable table paged at 500 rows, and offers CSV and MATLAB downloads built
  * in the browser. Closing it forgets the matrix, so the next opening reads the
  * case as it is then.
@@ -148,20 +146,14 @@ export function YbusDialog() {
         </DialogHeader>
 
         {data === undefined && !fetching && err === null && (
-          <>
-            <p data-testid="ybus-setup-note" className="text-muted-foreground text-sm">
-              Reading the matrix sets the system up if it is not, as the connectivity check does:
-              after that no disturbance can be added until the case is reloaded.
-            </p>
-            <DialogFooter>
-              <Button variant="ghost" onClick={close}>
-                Cancel
-              </Button>
-              <Button data-testid="ybus-load" onClick={() => void query.refetch()}>
-                Read matrix
-              </Button>
-            </DialogFooter>
-          </>
+          <DialogFooter>
+            <Button variant="ghost" onClick={close}>
+              Cancel
+            </Button>
+            <Button data-testid="ybus-load" onClick={() => void query.refetch()}>
+              Read matrix
+            </Button>
+          </DialogFooter>
         )}
 
         {fetching && (

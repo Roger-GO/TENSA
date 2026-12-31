@@ -38,6 +38,16 @@
  *   written to the tab's ``sessionStorage``, and once the case is open again
  *   ``useReopenAfterReload`` puts it back (``restoreAfterReload``).
  *
+ * - ``leftovers``: the session holds something of a run before, so the next one
+ *   has to take it back first (``useStartAfresh``): the disturbances posted for
+ *   it, which posting the list again would double, or the state it ended in,
+ *   which the next would carry on from.
+ *
+ * - A snapshot restore and a bundle import bring disturbances of their own into
+ *   the session. They are put on the list (``adopt``), so the user sees, edits
+ *   and deletes them like the others, and a run that takes the leftovers back
+ *   posts them again with the rest.
+ *
  * NO commit happens in this slice. Unit 7 wires the actual
  * ``POST /sessions/{id}/disturbances`` call when "Run TDS" fires; this
  * slice exposes ``markCommitted`` so Unit 7 can report success back.
@@ -177,6 +187,17 @@ export function actsOn(spec: DisturbanceSpec, device: DeviceRef): boolean {
   return spec.model === device.model && String(spec.dev_idx) === String(device.idx);
 }
 
+/** Whether two specs are one disturbance: the fields they give, an idx by its text. */
+function sameSpec(a: DisturbanceSpec, b: DisturbanceSpec): boolean {
+  const fields = (spec: DisturbanceSpec) =>
+    Object.entries(spec)
+      .filter(([, value]) => value !== null && value !== undefined)
+      .map(([name, value]) => `${name}=${String(value)}`)
+      .sort()
+      .join('|');
+  return fields(a) === fields(b);
+}
+
 /** The disturbances of ``list`` that act on one of ``devices``, in list order. */
 export function disturbancesActingOn(
   list: readonly DisturbanceLocal[],
@@ -202,6 +223,10 @@ export interface DisturbanceState {
   dirty: boolean;
   /** True when the current list (or a superset thereof) was committed. */
   committed: boolean;
+  /** True when the session holds disturbances posted to it, or the state a run ended in. */
+  leftovers: boolean;
+  /** True once the disturbances a snapshot or a bundle brought are on the list. */
+  adopted: boolean;
 
   /**
    * Append a new disturbance (with a freshly-generated id). The newly-
@@ -216,6 +241,14 @@ export interface DisturbanceState {
    * dialog saves after a delete).
    */
   updateDisturbance: (id: string, spec: DisturbanceSpec) => void;
+
+  /**
+   * Put disturbances the session holds on the list, those that are not on it.
+   */
+  adopt: (specs: readonly DisturbanceSpec[]) => void;
+
+  /** Note what the session holds of a run before, or that it holds none any more. */
+  setLeftovers: (leftovers: boolean) => void;
 
   /** Drop one disturbance by id. */
   removeDisturbance: (id: string) => void;
@@ -310,6 +343,8 @@ export const useDisturbanceStore = create<DisturbanceState>((set, get) => ({
   removedWith: {},
   dirty: false,
   committed: false,
+  leftovers: false,
+  adopted: false,
 
   addDisturbance: (spec) => {
     const next: DisturbanceLocal = { id: generateId(), spec };
@@ -337,6 +372,24 @@ export const useDisturbanceStore = create<DisturbanceState>((set, get) => ({
     });
   },
 
+  adopt: (specs) => {
+    const list = get().disturbances;
+    const added = specs
+      .filter((spec) => !list.some((d) => sameSpec(d.spec, spec)))
+      .map((spec) => ({ id: generateId(), spec }));
+    set({
+      ...(added.length === 0 ? {} : { disturbances: [...list, ...added] }),
+      dirty: true,
+      committed: false,
+      leftovers: true,
+      adopted: true,
+    });
+  },
+
+  // What was adopted is the session's own until the leftovers are taken back,
+  // and from then on it is only on the list.
+  setLeftovers: (leftovers) => set(leftovers ? { leftovers } : { leftovers, adopted: false }),
+
   removeDisturbance: (id) => {
     const list = get().disturbances;
     const next = list.filter((d) => d.id !== id);
@@ -349,7 +402,14 @@ export const useDisturbanceStore = create<DisturbanceState>((set, get) => ({
   },
 
   clearDisturbances: () => {
-    set({ disturbances: [], removedWith: {}, dirty: false, committed: false });
+    set({
+      disturbances: [],
+      removedWith: {},
+      dirty: false,
+      committed: false,
+      leftovers: false,
+      adopted: false,
+    });
   },
 
   removeWith: (key, ids) => {
