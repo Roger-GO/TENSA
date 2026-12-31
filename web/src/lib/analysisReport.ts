@@ -14,7 +14,8 @@ import {
 } from '@/api/analysisTypes';
 import { sentence } from '@/components/analyses/differenceText';
 import { differenceSentences, outsideRows } from '@/components/analyses/differences';
-import { endOf, endText, reasonOf } from '@/components/analyses/outcomeText';
+import { endedApart, endOf, endText, notesOf, reasonOf } from '@/components/analyses/outcomeText';
+import { outOfStepText, withUnitNames } from '@/lib/outOfStep';
 import { noSolutionLines, solvedOutcomes } from '@/components/analyses/noSolution';
 import { MAX_LINES } from '@/components/analyses/plotStyle';
 import { columnLabel, studyShape, studyText } from '@/components/analyses/study';
@@ -279,8 +280,11 @@ function engineBlocks(
 ): ReportBlock[] {
   const { document } = outcome;
   const study = document?.tables?.study ?? null;
-  const notes = [...new Set([...outcome.notes, ...(study?.notes ?? [])])];
+  const notes = [...new Set([...notesOf(outcome), ...(study?.notes ?? [])])];
   const blocks: ReportBlock[] = [];
+  if (outcome.out_of_step) {
+    blocks.push(text(outOfStepText(withUnitNames(outcome.out_of_step), endedApart(outcome))));
+  }
   if (!outcome.ran || outcome.problem !== null) {
     const reason = reasonOf(outcome, analysis);
     blocks.push(text(`${reason.text} ${reason.after}`.trim()));

@@ -1,6 +1,7 @@
 import { useRunsStore } from '@/store/runs';
 import type { RunRecord } from '@/store/runs';
 import { cn } from '@/lib/cn';
+import { outOfStepText } from '@/lib/outOfStep';
 
 /**
  * RunStatusBadge — small pill in the top bar reporting the active TDS
@@ -89,6 +90,14 @@ function pickAppearance(run: RunRecord): BadgeAppearance {
       // early (e.g. numerical instability at t=6.34 of a 10 s run).
       // Telling the user "Done" there is a lie — call it out as halted
       // with a warning tone + the reason in the tooltip when we have it.
+      if (run.converged === false && typeof run.outOfStep === 'object' && run.outOfStep !== null) {
+        return {
+          label: `Lost step at t=${run.outOfStep.t.toFixed(2)}`,
+          tone: 'border-warning/40 bg-warning/10 text-foreground',
+          pulse: false,
+          title: outOfStepText(run.outOfStep, true),
+        };
+      }
       if (run.converged === false) {
         return {
           label: `Halted at t=${run.tCurrent.toFixed(2)}`,

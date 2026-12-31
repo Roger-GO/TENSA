@@ -59,6 +59,7 @@ from tensa.api.routes.external_results import router as external_results_router
 from tensa.api.routes.fidelity import router as fidelity_router
 from tensa.api.routes.fill import router as fill_router
 from tensa.api.routes.health import router as health_router
+from tensa.api.routes.in_step import router as in_step_router
 from tensa.api.routes.jobs import router as jobs_router
 from tensa.api.routes.keys import router as keys_router
 from tensa.api.routes.messages import router as messages_router
@@ -389,6 +390,7 @@ def make_app(
     app.include_router(elements_router, prefix="/api", tags=["elements"])
     app.include_router(tds_router, prefix="/api", tags=["tds"])
     app.include_router(metrics_router, prefix="/api", tags=["tds"])
+    app.include_router(in_step_router, prefix="/api", tags=["tds"])
     app.include_router(results_doc_router, prefix="/api", tags=["results"])
     app.include_router(compare_router, prefix="/api", tags=["results"])
     app.include_router(studies_router, prefix="/api", tags=["results"])

@@ -22,6 +22,7 @@ import { canRun } from './options';
 export function AnalysisPanel() {
   const selection = useCaseStore((s) => s.selection);
   const hasTopology = useCaseStore((s) => s.topology !== null);
+  const noBus = useCaseStore((s) => s.topology?.buses.length === 0);
   const engineList = useSessionStore((s) => s.engines);
   // The session answers nothing while it steps a run, so the list waits for it.
   const busy = useRunsStore((s) => {
@@ -65,11 +66,13 @@ export function AnalysisPanel() {
       <div className="border-border flex max-h-[max(40%,10rem)] shrink-0 flex-col gap-1 border-b p-2">
         <div className="flex items-center justify-between gap-2">
           <span className="text-muted-foreground text-[11px]">
-            {listed.length > 0
-              ? `${listed.filter(canRun).length} of ${listed.length} ready for this case`
-              : waiting
-                ? 'Checking what the case is ready for…'
-                : 'Some of the analyses'}
+            {listed.length > 0 && noBus
+              ? 'Add a bus first: every analysis needs one.'
+              : listed.length > 0
+                ? `${listed.filter(canRun).length} of ${listed.length} ready for this case`
+                : waiting
+                  ? 'Checking what the case is ready for…'
+                  : 'Some of the analyses'}
           </span>
           <Button
             type="button"
@@ -94,7 +97,13 @@ export function AnalysisPanel() {
           </div>
         ) : null}
         {listOpen && !waiting ? (
-          <AnalysisList analyses={analyses} picked={picked} onPick={pick} className="min-h-0" />
+          <AnalysisList
+            analyses={analyses}
+            picked={picked}
+            onPick={pick}
+            noBus={noBus}
+            className="min-h-0"
+          />
         ) : null}
       </div>
       <div className="min-h-0 flex-1">

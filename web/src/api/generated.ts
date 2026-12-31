@@ -729,6 +729,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sessions/{session_id}/tds/in-step": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say when and which machines of a run fell out of step, from its rotor angles.
+         * @description The networks are those of the open case, with the branches and units its events and the
+         *     session's disturbances switch, so ask before either is changed.
+         */
+        post: operations["judgeInStep"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/results/convert": {
         parameters: {
             query?: never;
@@ -6587,6 +6608,27 @@ export interface components {
              * @description Cap on open sessions (``--max-sessions``). Creating one past it answers 429.
              */
             max: number;
+        };
+        /**
+         * InStepRequest
+         * @description The rotor angles of a run, as the engine that ran names them.
+         */
+        InStepRequest: {
+            /**
+             * Engine
+             * @description The engine that ran, which names the series.
+             */
+            engine: string;
+            /** @description The run's rotor angles, in radians. Other series are not read. */
+            traces: components["schemas"]["TdsTraces"];
+        };
+        /**
+         * InStepResponse
+         * @description Where the machines of a run fell out of step, if they did.
+         */
+        InStepResponse: {
+            /** @description Where the rotors of two machines of one network were first half a turn apart, by the rule of ``POST /sessions/{id}/analyses``. Null where they stayed in step, and where fewer than two angles were sent. */
+            out_of_step: components["schemas"]["OutOfStep"] | null;
         };
         /**
          * InverterSpec
@@ -13274,6 +13316,68 @@ export interface operations {
                 };
             };
             /** @description The body is malformed, or a limit is exceeded: more than 64 series, more than 200000 samples in one, or a setting out of range. A series that is only too short to describe is not an error: it is answered with its own ``error``. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    judgeInStep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InStepRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InStepResponse"];
+                };
+            };
+            /** @description Session not found or already closed. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No case has been loaded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is too large to be read. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The angles are not series of a run. */
             422: {
                 headers: {
                     [name: string]: unknown;

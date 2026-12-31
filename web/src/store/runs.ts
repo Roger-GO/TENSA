@@ -80,6 +80,13 @@ export type RunConnectionStatus = 'connected' | 'reconnecting' | 'disconnected' 
  * growth) so callers MUST slice/use ``seq_count`` rather than reading
  * ``.length``.
  */
+/** When, and the two units by name, which is kept because the run outlives the case. */
+export interface RunOutOfStep {
+  t: number;
+  ahead: string;
+  behind: string;
+}
+
 export interface RunRecord {
   runId: string;
   startedAt: number;
@@ -150,6 +157,11 @@ export interface RunRecord {
   /** What the engine says of a run that ended before its end time, where it knows. */
   endMessage?: string;
   /**
+   * Where the machines fell out of step, or null where they did not (`lib/outOfStep.ts`).
+   * Absent while the run goes on and where it recorded no rotor angles.
+   */
+  outOfStep?: RunOutOfStep | 'asked' | null;
+  /**
    * Whether the run's ``done`` envelope reported ``converged: true``.
    * ``null``/``undefined`` until the run completes (or for legacy
    * records seeded without the field). ``false`` means the solver
@@ -180,7 +192,7 @@ export interface RunRecord {
   engine?: string;
   /**
    * The session's key listing as ``GET /sessions/{id}/keys`` answered it,
-   * recorded when the run started, so a later comparison can send it back
+   * recorded when the run ended, so a later comparison can send it back
    * with the run's traces. Absent on a run kept before keys were recorded.
    */
   keys?: KeyEntrySchema[];
@@ -245,6 +257,7 @@ export interface EndedRunPayload extends Omit<StartRunPayload, 'columnNames'> {
   converged: boolean;
   /** Why it ended before its end time, where the engine says. */
   message?: string;
+  outOfStep?: RunOutOfStep | null;
   /** Whether it becomes the run on the plot and the diagram; one that does not is overlaid. */
   shown: boolean;
 }
@@ -457,6 +470,7 @@ export interface RunsState {
    * comparison can build its results document. No-op when the run id is unknown.
    */
   setRunKeys: (runId: string, keys: KeyEntrySchema[]) => void;
+  setOutOfStep: (runId: string, outOfStep: RunOutOfStep | 'asked' | null) => void;
 }
 
 // ---- internal helpers -----------------------------------------------------
@@ -672,7 +686,7 @@ export const useRunsStore = create<RunsState>((set, get) => ({
     });
   },
 
-  addEndedRun: ({ samples, state, converged, message, shown, ...payload }) => {
+  addEndedRun: ({ samples, state, converged, message, outOfStep, shown, ...payload }) => {
     const { runId } = payload;
     const runCount = get().runCount + 1;
     const columnNames = Object.keys(samples.columns);
@@ -685,6 +699,7 @@ export const useRunsStore = create<RunsState>((set, get) => ({
       state,
       converged,
       ...(message === undefined ? {} : { endMessage: message }),
+      ...(outOfStep === undefined ? {} : { outOfStep }),
     };
     const activeRunId = shown ? runId : get().activeRunId;
     const overlay = shown ? get().overlayRunIds : new Set([...get().overlayRunIds, runId]);
@@ -1018,6 +1033,11 @@ export const useRunsStore = create<RunsState>((set, get) => ({
         [runId]: { ...cur, keys },
       },
     });
+  },
+
+  setOutOfStep: (runId, outOfStep) => {
+    const cur = get().runs[runId];
+    if (cur) set({ runs: { ...get().runs, [runId]: { ...cur, outOfStep } } });
   },
 }));
 

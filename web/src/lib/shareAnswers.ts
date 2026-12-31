@@ -10,6 +10,7 @@
 import type { AnalysisOutcome } from '@/api/analysisTypes';
 import { parseRunId, type EigResult, type PflowResult } from '@/api/types';
 import { elementNamesOf } from '@/lib/elementNames';
+import { withUnitNames } from '@/lib/outOfStep';
 import { aboutOf, recordKeys, runAboutNow } from '@/lib/runAbout';
 import { endOfRun } from '@/lib/runEnd';
 import { HAS_OWN_PLACE, markShared } from '@/lib/sharedAnswers';
@@ -60,6 +61,7 @@ function shareTds(outcome: AnalysisOutcome, run: AnalysisRun, first: boolean): b
   const runId = `analysis-${run.at.toString(36)}-${outcome.engine}`;
   const asked = run.request.options?.['t_end'];
   const completed = outcome.document.status === 'completed';
+  const apart = outcome.out_of_step ?? null;
   useRunsStore.getState().addEndedRun({
     ...aboutOf(run.id),
     runId,
@@ -68,8 +70,11 @@ function shareTds(outcome: AnalysisOutcome, run: AnalysisRun, first: boolean): b
     samples,
     state: 'done',
     converged: completed,
+    outOfStep: apart === null ? null : withUnitNames(apart),
     // An engine says first why it ended early.
-    ...(completed || outcome.notes[0] === undefined ? {} : { message: outcome.notes[0] }),
+    ...(completed || apart !== null || outcome.notes[0] === undefined
+      ? {}
+      : { message: outcome.notes[0] }),
     shown: first,
   });
   const { sessionId } = useSessionStore.getState();

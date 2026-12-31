@@ -141,6 +141,7 @@ from tensa.api.schemas.fidelity import (
     FidelityEntry,
     FidelityReport,
 )
+from tensa.api.schemas.in_step import InStepRequest, InStepResponse
 from tensa.api.schemas.jobs import (
     JobKindSchema,
     JobRecordSchema,
@@ -379,6 +380,8 @@ __all__ = [
     "GeneratorOutput",
     "GeneratorRecord",
     "GivenAsMeta",
+    "InStepRequest",
+    "InStepResponse",
     "JobKindSchema",
     "JobRecordSchema",
     "JobStatusSchema",

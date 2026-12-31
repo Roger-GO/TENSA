@@ -169,6 +169,7 @@ function GenericSetup({
   const form = useAnalysesStore((s) => s.forms[routine]) ?? EMPTY_FORM;
   const setForm = useAnalysesStore((s) => s.setForm);
   const activity = useAnalysesStore((s) => s.activity[routine]);
+  const show = useAnalysesStore((s) => s.show);
   const run = useRunAnalysis();
   const [tried, setTried] = useState(false);
 
@@ -202,10 +203,19 @@ function GenericSetup({
     ...readOptions(entry.options, entry.drafts),
   }));
   const tolerances = compares ? readTolerances(form.tolerances) : { values: {}, errors: {} };
-  const errorCount =
-    Object.keys(read.errors).length +
-    readOwn.reduce((sum, entry) => sum + Object.keys(entry.errors).length, 0) +
-    Object.keys(tolerances.errors).length;
+  // The fields that stop the run, by the names they have in the form.
+  const wrong = [
+    ...options.filter(({ name }) => name in read.errors).map(({ label }) => label),
+    ...own.flatMap(({ engine, options: fields }) => {
+      const errors = readOwn.find((entry) => entry.engine === engine)?.errors ?? {};
+      return fields
+        .filter(({ name }) => name in errors)
+        .map(({ label }) => `${label} (${engineLabel(engine)})`);
+    }),
+    ...TOLERANCE_FIELDS.filter(({ name }) => name in tolerances.errors).map(
+      ({ label }) => `the tolerance ${midSentence(label)}`,
+    ),
+  ];
 
   // How long a step is, which says how many of them make a day of a load profile.
   const stepMinutes = Number(
@@ -234,13 +244,17 @@ function GenericSetup({
 
   const onRun = () => {
     setTried(true);
-    if (errorCount > 0) {
+    // The results on screen are of this analysis from here on, or say that it has none.
+    show(routine);
+    if (wrong.length > 0) {
       // The field that stops the run is marked once this render is on screen.
-      requestAnimationFrame(() =>
-        formRef.current
-          ?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid="true"]')
-          ?.focus(),
-      );
+      requestAnimationFrame(() => {
+        const field = formRef.current?.querySelector<HTMLElement>(
+          '[aria-invalid="true"], [data-invalid="true"]',
+        );
+        field?.closest('details')?.setAttribute('open', '');
+        field?.focus();
+      });
       return;
     }
     const request: RunAnalysisRequest = {
@@ -418,10 +432,11 @@ function GenericSetup({
             {held}
           </p>
         ) : null}
-        {!running && tried && errorCount > 0 ? (
+        {!running && tried && wrong.length > 0 ? (
           <p role="status" className="text-muted-foreground text-xs">
-            Not started: {errorCount === 1 ? 'one field needs' : `${errorCount} fields need`} a
-            value that fits.
+            Not started.{' '}
+            {wrong.length === 1 ? 'This field needs a value' : 'These fields need values'} that{' '}
+            {wrong.length === 1 ? 'fits' : 'fit'}: {wrong.join(', ')}.
           </p>
         ) : (
           <RunStatus routine={routine} />

@@ -5,6 +5,7 @@
  */
 import { andesClient } from '@/api/client';
 import type { TdsBatchResult } from '@/api/types';
+import { readInStep } from '@/lib/outOfStep';
 import { recordKeys } from '@/lib/runAbout';
 import { describeError } from '@/lib/describeError';
 import { useRunsStore, type AppendFramePayload } from '@/store/runs';
@@ -47,6 +48,7 @@ export async function runBatch(opts: BatchRunOptions): Promise<void> {
     }
     runs.markRunDone(runId, answer.final_t, answer.converged, answer.message ?? undefined);
     recordKeys(sessionId, runId);
+    void readInStep(sessionId, runId);
     opts.onDone?.({
       runId,
       converged: answer.converged,

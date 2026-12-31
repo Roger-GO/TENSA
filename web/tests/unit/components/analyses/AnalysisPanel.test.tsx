@@ -147,6 +147,16 @@ describe('the list', () => {
     expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Power flow');
   });
 
+  it('says once of a system with no bus what comes first', async () => {
+    const network = need('network', []);
+    openCase({ ...RING, buses: [] });
+    serve(ANALYSES.map((entry) => ({ ...entry, ready: false, missing: [network] })));
+    renderPanel();
+    await screen.findByTestId('analysis-option-contingency');
+    expect(screen.getByText('Add a bus first: every analysis needs one.')).toBeInTheDocument();
+    for (const row of screen.getAllByRole('option')) expect(row).not.toHaveTextContent('Needs');
+  });
+
   it('is searched and picked from with the keyboard alone', async () => {
     const user = userEvent.setup();
     renderPanel();
@@ -470,6 +480,44 @@ describe('the options', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Generators follow the load' }));
     await user.click(runButton());
     expect(sent().options).toEqual({ load_scale: [1, 0.9, 0.8], generation_follows: false });
+  });
+
+  it('names the fields that stop a run, puts the cursor in the first, and shows no other result', async () => {
+    serve([
+      {
+        ...CONTINGENCY,
+        options: [
+          option('from_area', 'From area', 'integer', { required: true }),
+          option('to_area', 'To area', 'integer', { required: true }),
+        ],
+      },
+    ]);
+    const user = userEvent.setup();
+    renderPanel();
+    await pick('contingency');
+    await user.click(runButton());
+    expect(
+      screen.getByText('Not started. These fields need values that fit: From area, To area.'),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /From area/ })).toHaveFocus());
+    expect(useAnalysesStore.getState().shown).toBe('contingency');
+    await user.keyboard('1');
+    expect(
+      screen.getByText('Not started. This field needs a value that fits: To area.'),
+    ).toBeInTheDocument();
+  });
+
+  it('opens the tolerances where one of them stops the run', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await pick('contingency');
+    useAnalysesStore.getState().setEngines('pflow', ['andes', 'pandapower']);
+    await pick('pflow');
+    act(() => useAnalysesStore.getState().setForm('pflow', { tolerances: { damping_ratio: 'x' } }));
+    await user.click(runButton());
+    expect(screen.getByText(/that fits: the tolerance damping ratio\.$/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText('Damping ratio')).toHaveFocus());
+    expect(screen.getByTestId('analysis-tolerances')).toHaveAttribute('open');
   });
 
   it('takes rows one by one and pasted from a spreadsheet', async () => {

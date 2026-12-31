@@ -47,8 +47,11 @@ export function NumericalErrorBanner({ className }: NumericalErrorBannerProps) {
   // - ``state === "done"`` with ``final_t < tf`` AND no local abort →
   //   numerical-instability (the substrate's ``done`` has no aborted
   //   flag; the UI infers).
+  // Machines that lost step are an answer, said above the plot, and not a numerical error.
+  const inStep = run.outOfStep === undefined || run.outOfStep === null;
   const isNumericalError =
-    run.state === 'error' || (run.state === 'done' && !run.abortedLocally && run.tCurrent < run.tf);
+    run.state === 'error' ||
+    (run.state === 'done' && inStep && !run.abortedLocally && run.tCurrent < run.tf);
   if (!isNumericalError) return null;
   if (dismissedRunId === run.runId) return null;
 

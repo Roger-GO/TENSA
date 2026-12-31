@@ -34,6 +34,7 @@ import {
 import { baseName, stemOf } from '@/lib/paths';
 import { comparePflow } from '@/lib/pflowCompare';
 import { displayedSeries } from '@/lib/responseMetrics';
+import { endedOutOfStep, outOfStepText } from '@/lib/outOfStep';
 import { runLabel } from '@/lib/runLabel';
 import type { UnitMode } from '@/lib/units';
 import { collectViolations } from '@/lib/violations';
@@ -56,7 +57,10 @@ const ANDES_REPORT_TITLE: Record<ReportRoutine, string> = {
 };
 
 /** How a run ended, in a word or two. */
-export function runOutcome(run: Pick<RunRecord, 'state' | 'converged'>): string {
+export function runOutcome(run: Pick<RunRecord, 'state' | 'converged' | 'outOfStep'>): string {
+  if (typeof run.outOfStep === 'object' && run.outOfStep !== null) {
+    return outOfStepText(run.outOfStep, endedOutOfStep(run));
+  }
   if (run.state === 'starting' || run.state === 'streaming') return 'still running';
   if (run.state === 'aborted') return 'stopped';
   if (run.state === 'error') return 'error';

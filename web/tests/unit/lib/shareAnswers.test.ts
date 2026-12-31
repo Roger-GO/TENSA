@@ -112,6 +112,20 @@ describe('shareAnswers', () => {
     });
   });
 
+  it('keeps where the machines of a study lost step in place of a reason to have failed', () => {
+    answer('tds', [
+      outcome('andes', {
+        document: series('andes', 'failed'),
+        notes: ['The machines fell out of step.'],
+        out_of_step: { t: 1, ahead: 'gen:2-1', behind: 'gen:1-1' },
+      }),
+    ]);
+    shareAnswers();
+    const { runs, activeRunId } = useRunsStore.getState();
+    expect(runs[activeRunId!]!.outOfStep).toEqual({ t: 1, ahead: 'gen:2-1', behind: 'gen:1-1' });
+    expect(runs[activeRunId!]!.endMessage).toBeUndefined();
+  });
+
   it('opens the plot on a time-domain study', () => {
     useLayoutStore.getState().showResultsTab('pf');
     answer('tds', [outcome('andes', { document: series('andes') }), outcome('veragrid', {})]);

@@ -156,6 +156,26 @@ describe('reportAnalyses', () => {
     expect(page).toContain('The case was edited after this run.');
   });
 
+  it('says of machines out of step when and which, and not among the notes', () => {
+    ran(PFLOW, {
+      outcomes: [
+        outcome(
+          'andes',
+          { status: 'failed', tables: {} },
+          {
+            notes: ['The machines fell out of step.'],
+            out_of_step: { t: 2.5, ahead: 'gen:2-1', behind: 'gen:1-1' },
+          },
+        ),
+      ],
+    });
+    const page = html();
+    expect(page).toContain(
+      'The machines lost step at t = 2.5 s: the rotors of gen:2-1 and gen:1-1',
+    );
+    expect(page).not.toContain('fell out of step');
+  });
+
   it('draws the curves of a study over their own axis, and its summary and tables', () => {
     const [curves] = CPF.curves;
     const table: AnalysisReadiness['tables'][number] = {

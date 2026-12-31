@@ -61,6 +61,24 @@ describe('runBatch', () => {
     expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ runId: run.runId, finalT: 1 }));
   });
 
+  it('has the angles of the run judged', async () => {
+    const values = [0, 1];
+    const post = vi.spyOn(andesClient, 'post').mockResolvedValue({
+      engine: 'veragrid',
+      converged: true,
+      final_t: 1,
+      callpert_count: 0,
+      out_of_step: { t: 1, ahead: 'gen:1-1', behind: 'gen:2-1' },
+      traces: {
+        t: values,
+        variables: ['rotor_angle|gen:1-1', 'rotor_angle|gen:2-1'].map((name) => ({ name, values })),
+      },
+    });
+    await runBatch({ sessionId: 's1', tdsArgs: { engine: 'veragrid', tf: 1 } });
+    await vi.waitFor(() => expect(only().outOfStep).toMatchObject({ t: 1, ahead: 'gen:1-1' }));
+    expect(post.mock.calls.at(-1)![0]).toBe('/sessions/s1/tds/in-step');
+  });
+
   it('says why a run was refused', async () => {
     vi.spyOn(andesClient, 'post').mockRejectedValue(new Error('No such engine'));
     const onError = vi.fn();

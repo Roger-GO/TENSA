@@ -16,12 +16,14 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/cn';
+import { OutOfStepWarning } from '@/components/results/OutOfStepWarning';
 import { engineLabel } from '@/lib/engines';
+import { outOfStepText, withUnitNames } from '@/lib/outOfStep';
 import { openAnalysis } from '@/lib/selectRoutine';
 import { staleResultsText } from '@/lib/staleWording';
 import { KeptOfRun, useKept } from '@/lib/useKept';
 import { DifferencesSection } from './DifferencesSection';
-import { endOf, reasonOf, whyItEnded } from './outcomeText';
+import { endedApart, endOf, notesOf, reasonOf, whyItEnded } from './outcomeText';
 import { ResultsTables } from './ResultsTables';
 import { noSolutionLines, solvedOutcomes } from './noSolution';
 import { RESULTS_VIEW } from './plotStyle';
@@ -44,7 +46,7 @@ function didNotConverge(outcome: AnalysisOutcome): boolean {
   return (
     outcome.document?.tables?.pflow?.converged === false ||
     outcome.document?.tables?.study?.converged === false ||
-    outcome.document?.status === 'failed'
+    (outcome.document?.status === 'failed' && !outcome.out_of_step)
   );
 }
 
@@ -84,7 +86,7 @@ function OutcomeBody({
   const study = outcome.document?.tables?.study ?? null;
   // The notes of a study are among those of the run, where the engine sends both.
   const ended = whyItEnded(outcome);
-  const notes = [...new Set([...outcome.notes, ...(study?.notes ?? [])])].filter(
+  const notes = [...new Set([...notesOf(outcome), ...(study?.notes ?? [])])].filter(
     (note) => note !== ended,
   );
   return (
@@ -162,6 +164,19 @@ function EngineResults({ routine, run }: { routine: AnalysisRoutine; run: Analys
   );
   return (
     <div className="flex flex-col gap-3">
+      <OutOfStepWarning
+        lines={outcomes.flatMap((outcome) =>
+          outcome.out_of_step
+            ? [
+                {
+                  id: outcome.engine,
+                  of: outcomes.length > 1 ? engineLabel(outcome.engine) : '',
+                  text: outOfStepText(withUnitNames(outcome.out_of_step), endedApart(outcome)),
+                },
+              ]
+            : [],
+        )}
+      />
       {outcomes.length > 1 && failed.length + unsolved.length > 0 ? (
         <ul role="alert" data-testid="analysis-failures" className="text-danger text-xs">
           {unsolved.map(({ engine, text }) => (
@@ -246,6 +261,50 @@ function EngineResults({ routine, run }: { routine: AnalysisRoutine; run: Analys
   );
 }
 
+/** For an analysis that was asked for and has no result, with the way to those there are. */
+function WithoutResults({
+  routine,
+  others,
+}: {
+  routine: AnalysisRoutine;
+  others: readonly AnalysisRoutine[];
+}) {
+  const runs = useAnalysesStore((state) => state.runs);
+  const show = useAnalysesStore((state) => state.show);
+  const activity = useAnalysesStore((state) => state.activity[routine]);
+  const label = useAnalysesStore(
+    (state) =>
+      state.listed?.find((entry) => entry.routine === routine)?.label ??
+      runLabel(undefined, routine),
+  );
+  return (
+    <section
+      aria-label="Analysis results"
+      data-testid="analysis-without-results"
+      className="text-muted-foreground flex flex-col items-start gap-2 p-3 text-xs"
+    >
+      <p role="status">
+        {label}: {activity?.state === 'running' ? 'running, no results yet.' : 'no results.'}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <span>Results of other analyses:</span>
+        {others.map((other) => (
+          <Button
+            key={other}
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-6 px-2"
+            onClick={() => show(other)}
+          >
+            {runLabel(runs[other], other)}
+          </Button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function AnalysisResultsPanel() {
   const runs = useAnalysesStore((state) => state.runs);
   const shown = useAnalysesStore((state) => state.shown);
@@ -253,8 +312,11 @@ export function AnalysisResultsPanel() {
   const openSetup = useAnalysesStore((state) => state.openSetup);
   const changes = useStaleResultsStore((state) => state.changes);
   const routines = Object.keys(runs) as AnalysisRoutine[];
-  const routine = shown !== null && runs[shown] !== undefined ? shown : routines[0];
+  const routine = shown ?? routines[0];
   const run = routine === undefined ? undefined : runs[routine];
+  if (routine !== undefined && run === undefined && routines.length > 0) {
+    return <WithoutResults routine={routine} others={routines} />;
+  }
   if (routine === undefined || run === undefined) {
     return (
       <EmptyState

@@ -239,6 +239,9 @@ TDS:             POST /sessions/{id}/tds  (batch; body: tf, optional engine, h, 
                  GET /sessions/{id}/tds/controllers  (the devices of the loaded case a controller can command, each with
                  "p_limit" in MW and "variables": dae_vars names for its command "Pext", frequency "fHz", current and
                  state of charge; "coi_available" false means only "frequency":"bus" works; needs no run)
+                 POST /sessions/{id}/tds/in-step  (did the machines stay in step: {"engine", "traces": the rotor angles
+                 of a run on that engine, in the shape of the "traces" of a batch run}. Returns {"out_of_step": null or
+                 {t, ahead, behind}}, the rule and the shape of an outcome of /analyses)
                  POST /sessions/{id}/tds/init  (initialise the dynamic models and stop before the first step, to find
                  what does not start from a steady state; body optional {"test_init": true}, false skips ANDES's check
                  for this call only. Returns initialized, test_ok (null when not checked, which does not mean clean;

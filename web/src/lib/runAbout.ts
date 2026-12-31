@@ -46,7 +46,7 @@ export function aboutOf(run: number): RunAbout {
   return kept.get(run) ?? runAboutNow();
 }
 
-/** Read the keys of the case for a run that began, which a comparison sends back with it. */
+/** Read the keys of the case for a run that ended, which a comparison sends back with it. */
 export function recordKeys(sessionId: string, runId: string): void {
   fetchKeyListing(sessionId).then(
     (keys) => useRunsStore.getState().setRunKeys(runId, keys),

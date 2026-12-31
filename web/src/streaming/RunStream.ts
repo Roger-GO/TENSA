@@ -56,6 +56,7 @@ import {
   shouldGiveUp,
 } from './reconnect';
 import { useRunsStore } from '@/store/runs';
+import { readInStep } from '@/lib/outOfStep';
 import { recordKeys, type RunAbout } from '@/lib/runAbout';
 import type { PflowRunRequest, TdsControllerResult } from '@/api/types';
 import type { TdsControllerSpec } from '@/lib/tdsControllers';
@@ -616,7 +617,6 @@ export class RunStream {
         ...this.opts.about,
         ...(typeof msg.engine === 'string' ? { engine: msg.engine } : {}),
       });
-      recordKeys(this.opts.sessionId, runId);
       this.opts.onStart?.({ runId, metadata });
     } else {
       // Resume: clear "reconnecting" status now that we have a fresh
@@ -692,6 +692,9 @@ export class RunStream {
         event.converged,
         typeof msg.message === 'string' && msg.message !== '' ? msg.message : undefined,
       );
+    // The session answers nothing while it steps the run.
+    recordKeys(this.opts.sessionId, this.runId);
+    void readInStep(this.opts.sessionId, this.runId);
     this.opts.onDone?.(event);
     // The server closes the socket cleanly after ``done``; we mark phase
     // here so a subsequent close with code 1000 doesn't try to reconnect.

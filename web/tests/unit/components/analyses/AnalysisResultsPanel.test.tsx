@@ -497,6 +497,40 @@ describe('AnalysisResultsPanel', () => {
     expect(screen.getAllByText(/the run ended at 1 s/)).toHaveLength(1);
   });
 
+  it('warns of machines out of step above the results, as an answer and once', () => {
+    const lost = (engine: string, status: 'completed' | 'failed') => {
+      const of = outcome(engine, {
+        notes: ['The machines fell out of step.', 'a note'],
+        out_of_step: { t: 2.5, ahead: 'gen:2-1', behind: 'gen:1-1' },
+      });
+      return { ...of, document: { ...of.document!, status } };
+    };
+    seed(runWith([lost('andes', 'failed'), lost('veragrid', 'completed')]));
+    render(<AnalysisResultsPanel />);
+    const warning = screen.getByTestId('out-of-step-warning').textContent;
+    expect(warning).toMatch(/ANDES: The machines lost step at t = 2.5 s: .*The run ended there/);
+    expect(warning).toMatch(/VeraGrid: The machines lost step at t = 2.5 s: .*no longer run/);
+    expect(screen.queryByTestId('analysis-failures')).toBeNull();
+    expect(screen.queryByText(/did not converge/)).toBeNull();
+    expect(screen.queryByText('The machines fell out of step.')).toBeNull();
+    expect(screen.getByText('a note')).toBeDefined();
+    cleanup();
+    seed(runWith([lost('andes', 'failed')]));
+    render(<AnalysisResultsPanel />);
+    expect(screen.getByTestId('out-of-step-warning').textContent).toMatch(/^The machines lost/);
+    expect(screen.queryByTestId('analysis-ended-andes')).toBeNull();
+  });
+
+  it('says that an analysis has no results, and does not show those of another as its own', () => {
+    seed(runWith([outcome('andes')]));
+    act(() => useAnalysesStore.getState().show('contingency'));
+    render(<AnalysisResultsPanel />);
+    expect(screen.getByRole('status').textContent).toBe('contingency: no results.');
+    expect(screen.queryByTestId('analysis-results')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'pflow' }));
+    expect(screen.getByTestId('analysis-results')).toBeDefined();
+  });
+
   it('does not draw a differences section for one engine', () => {
     seed(runWith([outcome('andes')]));
     render(<AnalysisResultsPanel />);
