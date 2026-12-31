@@ -8,6 +8,7 @@ only and are put back afterwards, including when the run raises.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -91,6 +92,7 @@ class _FakeSystem:
     def __init__(self, se: _FakeSE) -> None:
         self.SE = se
         self.PFlow = _FakePFlow()
+        self.TDS = SimpleNamespace(initialized=False)
         self.Bus = _FakeBus()
 
 

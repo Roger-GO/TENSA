@@ -105,6 +105,11 @@ from tensa.api.schemas.elements import (
     TopologyParamMeta,
     TopologySchema,
 )
+from tensa.api.schemas.engine_choice import (
+    RanInAnEngine,
+    RunsInAnEngine,
+    RunsTheDynamics,
+)
 from tensa.api.schemas.engines import (
     EngineCapabilities,
     EngineFormats,
@@ -406,6 +411,9 @@ __all__ = [
     "PflowLoadRow",
     "PflowResult",
     "PflowRunRequest",
+    "RanInAnEngine",
+    "RunsInAnEngine",
+    "RunsTheDynamics",
     "PflowSettings",
     "PflowSummary",
     "PflowTable",
