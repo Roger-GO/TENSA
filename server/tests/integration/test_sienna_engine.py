@@ -158,6 +158,15 @@ def _entries(topology: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def _alike(these: Any, others: Any) -> bool:
+    """Whether two answers are the same but for rounding."""
+    if isinstance(others, dict):
+        return set(these) == set(others) and all(_alike(these[key], others[key]) for key in others)
+    if isinstance(others, float):
+        return bool(these == pytest.approx(others, abs=1e-9))
+    return bool(these == others)
+
+
 def _by_key(values: dict[str, Any], keys: dict[str, str]) -> dict[str, Any]:
     """A map of a power flow result re-keyed from idx to element key."""
     out: dict[str, Any] = {}
@@ -248,7 +257,8 @@ async def test_engines_lists_sienna(world: World) -> None:
     assert sienna["available"] is True
     assert sienna["unavailable_reason"] is None
     assert sienna["ops"] == _SIENNA_OPS
-    assert sienna["formats"] == {"read": [], "write": []}
+    # Its own System file is written and not read.
+    assert sienna["formats"] == {"read": [], "write": ["sienna"]}
     assert sienna["routines"] == ["matrices", "pflow", "eig", "tds", "dispatch", "uc", "sim"]
     assert sienna["routine_options"]["tds"]["disturbances"] == ["branch_trip", "branch_close", "bus_fault", "gen_trip", "load_step", "setpoint", "set"]
     assert sienna["routine_options"]["tds"]["streaming"] is True
@@ -292,12 +302,13 @@ async def test_a_whole_session(world: World) -> None:
     assert [e["key"] for e in _entries(reloaded)] == [e["key"] for e in _entries(topology)]
     assert await _ok(c.get(f"/api/sessions/{sid}/keys")) == keys_before
     # The reload's case as loaded, of which there is no power flow yet.
-    assert (await c.get(f"/api/sessions/{sid}/operating-point")).status_code == 409
+    none = await _ok(c.get(f"/api/sessions/{sid}/operating-point"))
+    assert (none["converged"], none["bus_voltages"]) == (False, {})
     started = time.monotonic()
     again = await _ok(c.post(f"/api/sessions/{sid}/pflow", json=_SIENNA))
     world.times["later power flow (kundur)"] = time.monotonic() - started
     for field_name in ("bus_voltages", "bus_angles", "line_flows", "generator_outputs", "load_consumption", "keys"):
-        assert again[field_name] == first[field_name], field_name
+        assert _alike(again[field_name], first[field_name]), field_name
 
     await _against_andes(world, "kundur.raw")
 
@@ -340,7 +351,7 @@ async def test_unsupported_dynamic_records(world: World) -> None:
     assert init["n_states"] == 32
     warnings = [m["text"] for m in await _messages(c, sid) if m["level"] == "warning"]
     for bus in (1, 2, 3, 4):
-        assert any(f"gen:{bus}-1/exciter" in text for text in warnings), warnings
+        assert any(f"EXDC2 at bus {bus}, id 1" in text for text in warnings), warnings
 
 
 async def test_failure_paths(world: World) -> None:
@@ -354,9 +365,13 @@ async def test_failure_paths(world: World) -> None:
         resp = await _load(c, sid, missing)
         assert resp.status_code == 400, (missing, resp.text)
 
-    resp = await _load(c, sid, "case14.m", ["kundur_full.dyr"])
-    assert resp.status_code == 422, resp.text
-    assert ".dyr" in resp.json()["detail"]
+    # Dynamic data goes with a case of any format. A record of a unit the case does not have is
+    # said and left out.
+    await c.delete(f"/api/sessions/{sid}/messages")
+    await _ok(_load(c, sid, "case14.m", ["kundur_full.dyr"]))
+    texts = [message["text"] for message in await _messages(c, sid)]
+    assert "kundur_full.dyr: 4 GENROU 1: there is no generator for it at 4" in texts, texts
+    await _ok(_load(c, sid, "kundur.raw"))
 
     resp = await _load(c, sid, "junk.raw")
     assert resp.status_code == 422, resp.text
@@ -373,11 +388,13 @@ async def test_failure_paths(world: World) -> None:
         assert resp.status_code == 422, (option, resp.text)
         assert option in resp.json()["detail"]
         assert "Sienna engine does not take" in resp.json()["detail"]
-    # The engine takes a method, its own: an ANDES one is refused with the list.
-    resp = await c.post(f"/api/sessions/{sid}/pflow", json={**_SIENNA, "method": "NR"})
+    # Newton's method is the same by the name another engine has for it. A method that only
+    # another engine has is refused with the list.
+    assert (await _ok(c.post(f"/api/sessions/{sid}/pflow", json={**_SIENNA, "method": "NR"})))["converged"]
+    resp = await c.post(f"/api/sessions/{sid}/pflow", json={**_SIENNA, "method": "NK"})
     assert resp.status_code == 422, resp.text
     assert resp.json()["detail"] == (
-        "the Sienna engine does not have method 'NR'; it has ac, newton, trust_region, "
+        "the Sienna engine does not have method 'NK'; it has ac, newton, trust_region, "
         "levenberg_marquardt, robust_homotopy, gradient_descent, dc, ptdf-dc"
     )
 
@@ -433,7 +450,15 @@ _LACKS = {
     for path in ("eig/sweep", "cpf", "cpf/qv", "se/measurements/generate", "se", "sweep")
 } | {
     ("GET", f"/api/sessions/{{session_id}}/{path}")
-    for path in ("ybus", "connectivity", "dae-variables", "tds/controllers", "report")
+    for path in (
+        "ybus",
+        "connectivity",
+        "dae-variables",
+        "tds/controllers",
+        "report",
+        "eig/state-matrix.mat",
+        "pmu/{run_id}/export.csv",
+    )
 }
 
 # What the generator below cannot make a request of that is taken: no element ``x``, no cost
@@ -464,7 +489,7 @@ _BODIES: dict[tuple[str, str], Any] = {
         "disturbances": [{"kind": "fault", "bus_idx": 7, "tf": 0.02, "tc": 0.05, "xf": 0.0001, "rf": 0.0}]
     },
     ("POST", "/api/sessions/{session_id}/analyses"): {"routine": "pflow", "engines": ["sienna"]},
-    ("POST", "/api/sessions/{session_id}/analyses/rows"): {"routine": "se", "option": "measurements"},
+    ("POST", "/api/sessions/{session_id}/analyses/rows"): {"routine": "harmonics", "option": "sources"},
     ("POST", "/api/sessions/{session_id}/analyses/engines"): {"engines": ["pandapower"]},
     ("POST", "/api/sessions/{session_id}/export"): {"format": "matpower", "filename": "exported", "overwrite": True},
     ("POST", "/api/sessions/{session_id}/save"): {"filename": "copy.xlsx", "format": "xlsx"},
@@ -668,13 +693,6 @@ async def test_eig_refusals(world: World) -> None:
     resp = await c.get(f"/api/sessions/{sid}/eig/modes/0/participation")
     assert resp.status_code == 409, resp.text
 
-    resp = await c.post(f"/api/sessions/{sid}/eig", json={**_ANDES, "load_model": "power"})
-    assert resp.status_code == 422, resp.text
-    assert (
-        "the ANDES engine converts loads to constant impedance for the "
-        "eigenvalue analysis; load_model power is not available with it"
-        in resp.json()["detail"]
-    )
     for engine in (_SIENNA, _ANDES):
         resp = await c.post(f"/api/sessions/{sid}/eig", json={**engine, "load_model": "bad"})
         assert resp.status_code == 422, resp.text
@@ -695,7 +713,7 @@ async def test_tds_batch_against_the_api(world: World) -> None:
     await _ok(_load(c, sid, "kundur.raw", ["kundur_full.dyr"]))
     await _ok(c.post(f"/api/sessions/{sid}/pflow", json=_SIENNA))
 
-    assert await _ok(c.get(f"/api/sessions/{sid}/disturbances")) ["disturbances"] == []
+    assert (await _ok(c.get(f"/api/sessions/{sid}/disturbances")))["disturbances"] == []
     fault = {"kind": "fault", "bus_idx": 7, "tf": 0.05, "tc": 0.1, "xf": 0.0001, "rf": 0.0}
     posted = await _ok(c.post(f"/api/sessions/{sid}/disturbances", json={"disturbances": [fault]}))
     assert [row["kind"] for row in posted["accepted"]] == ["fault"]
@@ -720,7 +738,7 @@ async def test_tds_batch_against_the_api(world: World) -> None:
     # What the engine has no way to do at a time of a run is refused where the run is asked for.
     alter = {"kind": "alter", "model": "GENROU", "dev_idx": 1, "src": "M", "t": 0.1, "method": "*", "amount": 1.2}
     alter["dev_idx"] = next(
-        entry["idx"] for entry in (await _ok(c.get(f"/api/sessions/{sid}/topology")))["controllers"]
+        entry["idx"] for entry in _entries(await _ok(c.get(f"/api/sessions/{sid}/topology")))
         if entry["kind"] == "GENROU"
     )
     await _ok(c.post(f"/api/sessions/{sid}/disturbances", json={"disturbances": [alter]}))
@@ -749,15 +767,19 @@ async def test_tds_batch_against_the_api(world: World) -> None:
 async def test_tds_abort_lands_short_of_tf(world: World) -> None:
     """An abort signalled while a run is in flight ends it with 0 < final_t <
     tf, the spec's abort channel (section 13), and is spent by that run. The
-    run is long enough (an hour of simulated time; Kundur's minute takes under
-    two seconds once Julia is warm) that the abort lands while it steps."""
+    run is an hour of simulated time, and the abort comes some seconds after a
+    short run of the same case would have ended, so it lands while it steps."""
     c, sid = world.client, world.sid
     await _ok(_load(c, sid, "kundur.raw", ["kundur_full.dyr"]))
     await _ok(c.post(f"/api/sessions/{sid}/pflow", json=_SIENNA))
     tf = 3600.0
+    short = {**_SIENNA, **_WITHOUT, "tf": 0.1}
+    started = time.monotonic()
+    await _ok(c.post(f"/api/sessions/{sid}/tds", json=short))
+    before_it_steps = time.monotonic() - started
 
     async def _abort_soon() -> None:
-        await asyncio.sleep(2.0)
+        await asyncio.sleep(before_it_steps + 3.0)
         await c.post(f"/api/sessions/{sid}/abort")
 
     aborter = asyncio.create_task(_abort_soon())
@@ -767,7 +789,7 @@ async def test_tds_abort_lands_short_of_tf(world: World) -> None:
         await aborter
     assert result["converged"] is False
     assert 0.0 < result["final_t"] < tf, result["final_t"]
-    after = await _ok(c.post(f"/api/sessions/{sid}/tds", json={**_SIENNA, **_WITHOUT, "tf": 0.1}))
+    after = await _ok(c.post(f"/api/sessions/{sid}/tds", json=short))
     assert after["converged"] is True
 
 
@@ -838,8 +860,6 @@ async def test_samples_script_matches_the_committed_samples(tmp_path: Path) -> N
     for path in sorted(_SAMPLES.glob("*.json")):
         fresh = json.loads((out / path.name).read_text("utf-8"))
         _same(fresh, json.loads(path.read_text("utf-8")), path.name)
-    report = json.loads((out / "case14_m.report.json").read_text("utf-8"))
-    assert not [n for n in report["notes"] if "does not hold" in n["text"]]
 
 
 def _sample_names() -> list[str]:

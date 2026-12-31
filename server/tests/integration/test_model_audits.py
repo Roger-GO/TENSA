@@ -33,8 +33,7 @@ becomes a machine of large inertia, a GENSAL the GENROU ANDES makes of it, the
 TVC system's transformer ratio is written on its first winding, an ESAC1A or
 a governor beside the audited model loses what makes it differ. Both runs are
 made at steps their own integration error does not show at
-(``_ANDES_STEP``, ``_SIENNA_STEP``), and both eigenvalue analyses before the
-runs (ANDES linearises the System at the end of a run).
+(``_ANDES_STEP``, ``_SIENNA_STEP``).
 
 Markers: ``integration`` and ``sienna``; skipped where the Sienna engine is
 not available.
@@ -792,58 +791,48 @@ def audit_run(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathF
         bind_port=8000,
         extra_allowed_hosts=frozenset({"testserver"}),
         extra_allowed_origins=frozenset({"http://testserver", "http://localhost"}),
-        # The first session waits while the other's engine runs (Sienna's Julia
-        # starts and runs for minutes); the default 180 s could reap it.
+        # Sienna's Julia starts and runs for minutes.
         idle_timeout_seconds=3600.0,
     )
     with TestClient(app) as client:
-        sessions: dict[str, str] = {}
-        for engine in ("andes", "sienna"):
-            created = client.post("/api/sessions")
-            assert created.status_code == 201, created.text
-            sid = str(created.json()["session_id"])
-            _ok(client.post(f"/api/sessions/{sid}/case", json=case))
-            _ok(
-                client.post(
-                    f"/api/sessions/{sid}/disturbances",
-                    json={"disturbances": [_disturbance_for(client, sid, audit.disturbance)]},
-                )
+        created = client.post("/api/sessions")
+        assert created.status_code == 201, created.text
+        sid = str(created.json()["session_id"])
+        _ok(client.post(f"/api/sessions/{sid}/case", json=case))
+        _ok(
+            client.post(
+                f"/api/sessions/{sid}/disturbances",
+                json={"disturbances": [_disturbance_for(client, sid, audit.disturbance)]},
             )
-            assert _ok(client.post(f"/api/sessions/{sid}/pflow", json={"engine": engine}))["converged"] is True
-            sessions[engine] = sid
+        )
 
-        # The eigenvalues come before the runs. ANDES linearises the System it
-        # holds, which after a run is the one at the run's end with the
-        # disturbance in effect (on the GENROU benchmark, the network with
-        # line 101-102 out: 1.1323 Hz, damping 0.0530, where the power-flow
-        # point gives 1.3725 Hz, 0.0799); Sienna linearises a copy at the
-        # power-flow point whatever ran before. Asked before the runs, both
-        # describe the same system.
         eig_documents: dict[str, Any] = {}
         for engine in ("andes", "sienna"):
             eig = _ok(
                 client.post(
-                    f"/api/sessions/{sessions[engine]}/eig",
+                    f"/api/sessions/{sid}/eig",
                     json={"engine": engine, **({} if engine == "andes" else {"load_model": "impedance"})},
                 )
             )
-            eig_documents[engine] = _convert(client, sessions[engine], engine, "eig", eig)
+            eig_documents[engine] = _convert(client, sid, engine, "eig", eig)
 
-        andes_traces = _stream_andes(client, sessions["andes"], audit.t_end)
+        andes_traces = _stream_andes(client, sid, audit.t_end)
         sienna_run = _ok(
             client.post(
-                f"/api/sessions/{sessions['sienna']}/tds",
+                f"/api/sessions/{sid}/tds",
                 json={"engine": "sienna", "tf": audit.t_end, "load_model": "impedance", "h": _SIENNA_STEP},
             )
         )
         assert sienna_run["converged"] is True
 
         documents = {
-            "andes": _convert(client, sessions["andes"], "andes", "tds", andes_traces),
-            "sienna": _convert(client, sessions["sienna"], "sienna", "tds", sienna_run["traces"]),
+            "andes": _convert(client, sid, "andes", "tds", andes_traces),
+            "sienna": _convert(client, sid, "sienna", "tds", sienna_run["traces"]),
         }
         compared = _compare(client, documents["andes"], documents["sienna"])
         compared_eig = _compare(client, eig_documents["andes"], eig_documents["sienna"])
+        # Its engines end with it, before the next audit starts its own.
+        assert client.delete(f"/api/sessions/{sid}").status_code == 204
         yield {
             "audit": audit,
             "documents": documents,
