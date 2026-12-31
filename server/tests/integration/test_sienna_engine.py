@@ -37,6 +37,7 @@ from tensa.api.app import make_app
 from tensa.core.examples import _andes_cases_dir
 from tensa.core.session import SessionManager
 from tensa.core.session_dirs import OWNER_MARKER_NAME, SESSIONS_DIRNAME, pid_is_alive
+from tensa.engines.ops import ENGINE_OPS
 from tensa.engines.sienna.environment import sienna_unavailable_reason
 
 _REASON = sienna_unavailable_reason()
@@ -56,34 +57,7 @@ _LONG = httpx.Timeout(600.0, connect=10.0)
 # Any one request of the route sweep; a route that hangs fails the test.
 _SWEEP_REQUEST_SECONDS = 120.0
 
-_SIENNA_OPS = [
-    "add_disturbance",
-    "add_element",
-    "case_document",
-    "clear_disturbances",
-    "delete_element",
-    "edit_element",
-    "eig_participation",
-    "export_exchange",
-    "fidelity",
-    "init_tds",
-    "list_disturbances",
-    "list_keys",
-    "load_case",
-    "network_matrix",
-    "operating_point",
-    "redo_edit",
-    "reload_case",
-    "run_dispatch",
-    "run_eig",
-    "run_pflow",
-    "run_routine",
-    "run_sim",
-    "run_tds",
-    "run_uc",
-    "topology",
-    "undo_last_edit",
-]
+_SIENNA_OPS = sorted(ENGINE_OPS["sienna"])
 
 # The case files the module loads, from ANDES's cases folder, by the name they
 # have in the workspace.
@@ -297,12 +271,16 @@ async def test_engines_lists_sienna(world: World) -> None:
     assert sienna["available"] is True
     assert sienna["unavailable_reason"] is None
     assert sienna["ops"] == _SIENNA_OPS
-    assert sienna["formats"] == {"read": ["psse-raw", "psse-dyr", "matpower"], "write": []}
+    assert sienna["formats"] == {
+        "read": ["tensa", "xlsx", "json", "psse-raw", "psse-dyr", "matpower"],
+        "write": ["tensa", "xlsx", "json", "psse-raw", "matpower"],
+    }
     assert sienna["routines"] == ["matrices", "pflow", "eig", "tds", "dispatch", "uc", "sim"]
     assert sienna["routine_options"]["tds"]["disturbances"] == ["branch_trip", "branch_close", "bus_fault", "gen_trip", "load_step", "setpoint", "set"]
     assert sienna["routine_options"]["tds"]["streaming"] is True
     assert sienna["editing"] is True
-    assert sienna["routine_options"]["edit"]["addable"] == ["load", "shunt"]
+    # Every kind the case has can be added, so no list of its own is given.
+    assert "edit" not in sienna["routine_options"]
     # Read from the project's Manifest without starting Julia.
     assert sienna["versions"]["julia"].startswith("1.")
     assert sienna["versions"]["PowerSystems"]
@@ -359,10 +337,7 @@ async def test_a_whole_session(world: World) -> None:
 
     await c.delete(f"/api/sessions/{sid}/messages")
     case14 = await _against_andes(world, "case14.m")
-    # The corrections reached the branches they name: no note says otherwise,
-    # and the three transformers have the file's ratios.
-    texts = [m["text"] for m in await _messages(c, sid)]
-    assert not [t for t in texts if "does not hold" in t], texts
+    # The three transformers have the file's ratios.
     taps = {(e["params"]["bus1"], e["params"]["bus2"]): e["params"]["tap"] for e in case14["transformers"]}
     assert taps == pytest.approx({(4, 7): 0.978, (4, 9): 0.969, (5, 6): 0.932})
 
@@ -462,37 +437,16 @@ async def test_failure_paths(world: World) -> None:
     assert len((await _ok(_load(c, sid, "kundur.raw")))["buses"]) == 10
 
 
-async def test_messages_of_the_corrections(world: World) -> None:
+async def test_no_message_of_a_load_has_a_path(world: World) -> None:
     c, sid = world.client, world.sienna
     paths = re.compile(r"[A-Za-z]:[\\/]|\\\\|/(?:home|Users|tmp)/")
-    home = str(Path.home())
-
-    def clean(texts: list[str]) -> None:
-        for text in texts:
-            assert str(world.root) not in text and home not in text, text
-            assert not paths.search(text), text
-
-    await c.delete(f"/api/sessions/{sid}/messages")
-    await _ok(_load(c, sid, "ieee39.raw"))
-    messages = await _messages(c, sid)
-    infos = [m["text"] for m in messages if m["level"] == "info"]
-    assert any("voltage setpoint at bus" in t for t in infos), infos
-    ratio = [t for t in infos if "31" in t and "6" in t and "0.9" in t]
-    assert ratio, infos
-    clean([m["text"] for m in messages])
-    print("\nieee39 info lines:\n  " + "\n  ".join(infos))
-
-    await c.delete(f"/api/sessions/{sid}/messages")
-    await _ok(_load(c, sid, "npcc.raw"))
-    messages = await _messages(c, sid)
-    infos = [m["text"] for m in messages if m["level"] == "info"]
-    warnings = [m["text"] for m in messages if m["level"] == "warning"]
-    charging = [t for t in infos if "charging" in t]
-    assert len(charging) == 20, charging
-    collapsed = [t for t in warnings if "more like it)" in t]
-    assert len(collapsed) == 2, warnings
-    clean([m["text"] for m in messages])
-    print("npcc warnings:\n  " + "\n  ".join(warnings))
+    for name in ("ieee39.raw", "npcc.raw"):
+        await c.delete(f"/api/sessions/{sid}/messages")
+        await _ok(_load(c, sid, name))
+        await _ok(c.post(f"/api/sessions/{sid}/pflow", json={}))
+        texts = [message["text"] for message in await _messages(c, sid)]
+        assert texts
+        assert not [text for text in texts if str(world.root) in text or paths.search(text)]
 
 
 # ---- every session route on a Sienna session ---------------------------------

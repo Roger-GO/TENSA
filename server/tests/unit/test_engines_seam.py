@@ -81,6 +81,7 @@ def test_sienna_ops_are_the_literal_set() -> None:
             "clear_disturbances",
             "init_tds",
             "case_document",
+            "export_case",
             "export_exchange",
             "add_element",
             "edit_element",

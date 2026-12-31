@@ -68,6 +68,7 @@ def test_the_handler_table_is_exactly_the_literal_set() -> None:
         "list_keys",
         "network_matrix",
         "case_document",
+        "export_case",
         "export_exchange",
         "run_eig",
         "eig_participation",
