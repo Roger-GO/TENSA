@@ -233,8 +233,6 @@ def _with_costs(seed: int) -> CaseDocument:
             branch.rate_a_mva = branch.rate_b_mva = branch.rate_c_mva = None
             if field == "lines":
                 branch.angle_min_deg = branch.angle_max_deg = None
-            else:  # PowerSimulations has no phase shifter, and says so.
-                branch.shift_deg = None
     for load in document.loads:
         load.zip = None
     for unit in document.generators:
@@ -287,6 +285,6 @@ def test_a_dc_dispatch_is_of_the_same_network(seed: int, session: Any) -> None:
         unit.p_mw = output.p_mw
     angles = _dc_angles(document)
     for branch in _running(document):
-        x, _ = _reactance(document, branch)
-        p = (angles[branch.from_bus] - angles[branch.to_bus]) / x * document.base_mva
+        x, shift = _reactance(document, branch)
+        p = (angles[branch.from_bus] - angles[branch.to_bus] - shift) / x * document.base_mva
         assert found.flows_mw[branch.key] == pytest.approx(p, abs=1e-4 * document.base_mva), branch.key

@@ -8,7 +8,6 @@ the engine's own conversion. Those marked ``sienna`` run Julia on a case worked 
 from __future__ import annotations
 
 import copy
-import json
 from collections.abc import Iterator
 from typing import Any
 
@@ -19,6 +18,7 @@ from tensa.engines.case_doc import validate_case_document
 from tensa.engines.keys import KeyBook, KeyEntry
 from tensa.engines.routines import run_routine
 from tensa.engines.sienna.dispatch import dispatch_result
+from tensa.engines.sienna.operations import check_case
 from tensa.engines.sienna.sim import sim_result
 from tensa.engines.sienna.uc import uc_result
 
@@ -116,15 +116,8 @@ class _Recorded:
     def keys(self) -> KeyBook:
         return _book()
 
-    def _require_session(self) -> None:
-        return None
-
-    def _require_bridge(self) -> _Recorded:
-        return self
-
-    def apply_edits(self, _session: None, edits: Any) -> dict[str, Any]:
-        self.edits.append(json.loads(edits) if isinstance(edits, str) else edits)
-        return {"refused": []}
+    def set_in_system(self, changes: Any) -> None:
+        self.edits.append(list(changes))
 
     def run_dispatch(self, _network_model: str, duals: bool = False) -> Any:
         assert duals
@@ -188,8 +181,15 @@ def test_an_engine_failure_that_is_no_infeasibility_is_not_hidden(
 ) -> None:
     for routine, options in (("opf_series", {"load_profile": [1.0]}), ("uc", {"load_profile": [1.0]}),
                              ("sim", {"load_profile": [1.0] * 96})):
-        with pytest.raises(SiennaError, match="MethodError"):
-            _study(monkeypatch, routine, ["MethodError: no method matching f"], **options)
+        for start in ("", "unit commitment did not build: DecisionModel Build Failed: "):
+            with pytest.raises(SiennaError, match="MethodError"):
+                _study(monkeypatch, routine, [start + "MethodError: no method matching f"], **options)
+
+
+@pytest.mark.parametrize("network_model", ["copper_plate", "dc", "ac"])
+def test_a_phase_shifter_is_refused_by_the_network_model_without_one_alone(network_model: str) -> None:
+    document = validate_case_document(_with(_shifter))
+    check_case(document, network_model, commits=False)
 
 
 def test_a_day_is_read_by_stage(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -243,7 +243,7 @@ def test_load_that_is_not_served_is_counted(monkeypatch: pytest.MonkeyPatch) -> 
         "The case gives gen:1-1, gen:2-1 no ramp rate up and no ramp rate down and no minimum "
         "time on and no minimum time off, so none holds there.",
     ]
-    failed = _study(monkeypatch, "uc", ["unit commitment did not build: FAILED"], load_profile=[9.0])
+    failed = _study(monkeypatch, "uc", ["unit commitment did not solve: RunStatus.FAILED = 2"], load_profile=[9.0])
     assert failed["converged"] is False
 
 
@@ -276,8 +276,7 @@ def _shifter(document: dict[str, Any]) -> None:
         ("uc", lambda d: d["generators"][1]["op"].update(cost=None), {}, "missing on gen:2-1"),
         ("sim", lambda d: d["generators"][1]["op"].update(p_max_mw=None), {}, "missing on gen:2-1"),
         ("opf_series", lambda d: d["generators"][1].update(op=None), {}, "missing on gen:2-1"),
-        ("opf_series", _shifter, {}, "phase-shifting.*branch:2-3-1"),
-        ("sim", _shifter, {"network_model": "ptdf"}, "phase-shifting.*branch:2-3-1"),
+        ("sim", _shifter, {"network_model": "ptdf"}, "phase-shifting.*branch:2-3-1.*dc model"),
         ("uc", lambda d: [u.update(in_service=False) for u in d["generators"]], {}, "no generator"),
         ("opf_series", lambda d: d["buses"][0].update(v_max_pu=None), {"network_model": "ac"},
          "voltage limits for bus:1, .*not from the request"),

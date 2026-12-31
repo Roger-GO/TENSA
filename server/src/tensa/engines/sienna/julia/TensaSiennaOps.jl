@@ -228,57 +228,12 @@ function _copy_without_series(s::TS.Session)
     return sys
 end
 
-# The operations rows of the case facts (the Python side's `generator_ops`,
-# one per mpc.gen row in file order), keyed by the name PowerSystems gives the
-# generator of each row: its own `name` for a case built from a document, and otherwise
-# gen-<row of mpc.gen>, from the row's own `row` field
-# or, for a row without one, its place in the list. A row whose name no
-# component of the system has is left out.
-function _ops_by_name(sys, ops)
-    out = Dict{String, Any}()
-    ops === nothing && return out
-    for (i, row) in enumerate(ops)
-        name = get(row, "name", nothing)
-        if name === nothing
-            number = get(row, "row", nothing)
-            name = "gen-$(number === nothing ? i : Int(number))"
-        end
-        PSY.get_component(PSY.ThermalStandard, sys, name) === nothing && continue
-        out[name] = row
-    end
-    return out
-end
-
-# A ramp field of an operations row as a number, or nothing.
-function _ramp_field(row, field::AbstractString)
-    row === nothing && return nothing
-    value = get(row, field, nothing)
-    value === nothing && return nothing
-    return Float64(value)
-end
-
-# Set every thermal generator's ramp limit on the copy to the rate the case
-# facts' operations row publishes in its `op` block (RAMP_AGC where the file
-# gives it, else RAMP_10 / 10, in MW per minute; see
-# tensa.engines.case_facts.matpower_ramp_mw_per_min), and no limit where the
-# row gives none or there is no row. PowerSystems' own reading is not used: it
-# takes the RAMP_AGC column whenever the column exists, so a RAMP_AGC of 0 (no
-# data) becomes a limit of 0, and without the column it takes RAMP_10, in MW
-# per 10 minutes, as MW per minute (calculate_ramp_limit in its common.jl).
-function _ramps_as_published!(sys, ops)
-    by_name = _ops_by_name(sys, ops)
-    PSY.with_units_base(sys, PSY.UnitSystem.NATURAL_UNITS) do
-        for g in PSY.get_components(PSY.ThermalStandard, sys)
-            row = get(by_name, PSY.get_name(g), nothing)
-            up = _ramp_field(row, "ramp_up_mw_per_min")
-            down = _ramp_field(row, "ramp_down_mw_per_min")
-            down === nothing && (down = up)
-            if up === nothing || up <= 0.0 || down <= 0.0
-                PSY.set_ramp_limits!(g, nothing)
-            else
-                PSY.set_ramp_limits!(g, (up = up, down = down))
-            end
-        end
+# Take off the ramp limit of every unit whose rate is zero: a unit that could not move at all
+# would be held at its output of the period before, and a rate of zero is a rate not known.
+function _no_ramp_of_zero!(sys)
+    for g in PSY.get_components(PSY.ThermalStandard, sys)
+        limits = PSY.get_ramp_limits(g)
+        limits === nothing || min(limits.up, limits.down) > 0.0 || PSY.set_ramp_limits!(g, nothing)
     end
     return nothing
 end
@@ -694,6 +649,29 @@ end
 # range, and so is a large case with small coefficients, so the look is left out.
 const CHECK_NUMERICAL_BOUNDS = false
 
+# PowerSystems' check of each component reads the nominal voltage of the buses, and a case can be
+# without it: it stops there. It also puts a rating worked out of the impedance in the place of
+# one it takes to be too high. What a study needs of a case is checked in Python.
+const CHECK_COMPONENTS = false
+
+# The first error PowerSimulations wrote in the logs of a run that failed, with the exception it
+# gives for it, or `status` where it wrote none. It keeps its errors to those files.
+function _first_error(dir::AbstractString, status)::String
+    for (folder, _, files) in walkdir(dir), file in sort(files)
+        endswith(file, ".log") || continue
+        lines = [strip(line, ['┌', '│', '└', '[', ' ']) for line in eachline(joinpath(folder, file))]
+        at = findfirst(startswith("Error: "), lines)
+        at === nothing && continue
+        told = chopprefix(lines[at], "Error: ")
+        cause = findnext(startswith("exception ="), lines, at)
+        cause === nothing && return told
+        rest = strip(chopprefix(lines[cause], "exception ="))
+        why = isempty(rest) && cause < length(lines) ? lines[cause + 1] : rest
+        return TS._scrub("$(told): $(why)", (joinpath(dir, "x"),))
+    end
+    return string(status)
+end
+
 """
     dispatch_json(s::TS.Session; network_model, duals = false, voltage_limits_json = nothing) -> String
 
@@ -842,11 +820,12 @@ function _dispatch_json(
             name = "tensa_ed",
             store_variable_names = true,
             check_numerical_bounds = CHECK_NUMERICAL_BOUNDS,
+            check_components = CHECK_COMPONENTS,
         )
         # Spec section 12: simulation files only under the session's scratch.
         built = PSI.build!(model; output_dir = dir)
         built == PSI.ModelBuildStatus.BUILT || throw(
-            ErrorException("economic dispatch did not build: $(built)"),
+            ErrorException("economic dispatch did not build: $(_first_error(dir, built))"),
         )
         solved = PSI.solve!(model)
         solved == PSI.RunStatus.SUCCESSFULLY_FINALIZED || throw(
@@ -855,7 +834,7 @@ function _dispatch_json(
         PSI.OptimizationProblemResults(model)
     end
     notes = [
-        Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (s.raw, s.dyr))) for
+        Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (joinpath(s.scratch, "x"),))) for
         (l, t) in logger.records
     ]
 
@@ -1135,7 +1114,7 @@ function _commitment_cost_parts(g, coefficients, on::Vector{Float64}, p_mw::Vect
 end
 
 """
-    uc_json(s::TS.Session; network_model, horizon_h, resolution_min, series_json, overrides_json, ops_json) -> String
+    uc_json(s::TS.Session; network_model, horizon_h, resolution_min, series_json, overrides_json) -> String
 
 Solve the unit commitment of the loaded case: `template_unit_commitment` over
 `horizon_h` hours at a resolution of `resolution_min` minutes, with HiGHS at
@@ -1144,12 +1123,8 @@ array of one positive factor per period; the Python side lists every load of
 the case with those factors in the series payload. `overrides_json` is a
 JSON object of per-generator additions (start-up cost, minimum up and down
 times, must-run) keyed by component name. `curves_json` is the cost of the units whose own is
-not one straight line, in pieces (`_costs_in_pieces!`). `ops_json` carries the case facts'
-operations rows (`generator_ops`, one per mpc.gen row), whose ramp rate is
-set on the copy (`_ramps_as_published!`), so the commitment enforces the
-ramp the `op` block publishes. The start-up cost is the gencost row's
-STARTUP column, which PowerSystems carries into
-ThermalGenerationCost.start_up, unless an override replaces it. The generators that
+not one straight line, in pieces (`_costs_in_pieces!`). The ramp rates and
+the start-up cost are those of the case, unless an override replaces the second. The generators that
 run before the first period are those of `before_json` (`_initial_state!`); any other
 that is committed in the first period pays a start-up.
 
@@ -1173,7 +1148,6 @@ function uc_json(
     resolution_min::Int,
     series_json::AbstractString,
     overrides_json::AbstractString,
-    ops_json::AbstractString = "null",
     curves_json::AbstractString = "null",
     before_json::AbstractString = "null",
 )::String
@@ -1181,7 +1155,7 @@ function uc_json(
     return _in_run_dir(s, "uc") do dir
         _uc_json(
             s, dir, network, network_model, horizon_h, resolution_min,
-            series_json, overrides_json, ops_json, curves_json, before_json,
+            series_json, overrides_json, curves_json, before_json,
         )
     end
 end
@@ -1195,11 +1169,11 @@ function _uc_json(
     resolution_min::Int,
     series_json::AbstractString,
     overrides_json::AbstractString,
-    ops_json::AbstractString,
     curves_json::AbstractString,
     before_json::AbstractString,
 )::String
     sys = _copy_without_series(s)
+    network = _with_shifters(sys, network)
     _network_as_modelled!(sys, network)
     base_mva = PSY.get_base_power(sys)
     costs = _costs_by_name(sys)
@@ -1226,9 +1200,7 @@ function _uc_json(
     _fixed_cost_per_step!(sys, step_h)
     _costs_in_pieces!(sys, costs, curves_json)
 
-    # The ramp the op block publishes, in MW per minute; no limit where it
-    # publishes none.
-    _ramps_as_published!(sys, JSON3.read(ops_json))
+    _no_ramp_of_zero!(sys)
 
     running_before = _initial_state!(sys, before_json)
 
@@ -1267,6 +1239,8 @@ function _uc_json(
         # The template models PowerLoad alone; a case read from PSS/E holds
         # StandardLoad, which would otherwise be left out of the balance.
         PSI.set_device_model!(template, PSY.StandardLoad, PSI.StaticPowerLoad)
+        # Nor has it a phase shifter, which it would leave out of the network.
+        PSI.set_device_model!(template, PSY.PhaseShiftingTransformer, PSI.StaticBranch)
         model = PSI.DecisionModel(
             template,
             sys;
@@ -1282,11 +1256,12 @@ function _uc_json(
             initialize_model = false,
             store_variable_names = true,
             check_numerical_bounds = CHECK_NUMERICAL_BOUNDS,
+            check_components = CHECK_COMPONENTS,
         )
         # Spec section 12: simulation files only under the session's scratch.
         built = PSI.build!(model; output_dir = dir)
         built == PSI.ModelBuildStatus.BUILT || throw(
-            ErrorException("unit commitment did not build: $(built)"),
+            ErrorException("unit commitment did not build: $(_first_error(dir, built))"),
         )
         solved = PSI.solve!(model)
         solved == PSI.RunStatus.SUCCESSFULLY_FINALIZED || throw(
@@ -1295,7 +1270,7 @@ function _uc_json(
         PSI.OptimizationProblemResults(model)
     end
     notes = [
-        Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (s.raw, s.dyr))) for
+        Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (joinpath(s.scratch, "x"),))) for
         (l, t) in logger.records
     ]
     append!(notes, _shunts_left_out(s.sys))
@@ -1506,7 +1481,7 @@ end
 Run the two-stage simulation of the loaded case: a day-ahead unit commitment
 at hourly resolution over the day (the `uc_json` model:
 `template_unit_commitment` with `ThermalStandardUnitCommitment`, the ramp
-rates the `op` block publishes and the constant cost term per committed step
+rates of the case and the constant cost term per committed step
 set on the copy, every unit starting off), then a real-time economic
 dispatch at 15 minutes (the `dispatch_json` model:
 `template_economic_dispatch`) held to that commitment through a
@@ -1517,8 +1492,7 @@ hourly value at hour h is the mean of the four quarter-hours, which is what
 `transform_single_time_series!` makes of the 15-minute series at hourly
 resolution. The system is deep-copied first: the time series, the relabelled
 cost curves, the ramp rates and the initial state go to the copy, never to
-the session's system. `ops_json` is the case facts' operations rows, as for
-`uc_json`.
+the session's system.
 
 The answer lists, per stage and per period, each generator's on/off
 (day-ahead) and MW, the cost of each stage recomputed from its dispatch and
@@ -1540,7 +1514,6 @@ function sim_json(
     s::TS.Session;
     load_profile::AbstractVector,
     network_model::AbstractString = "copper_plate",
-    ops_json::AbstractString = "null",
     curves_json::AbstractString = "null",
     before_json::AbstractString = "null",
 )::String
@@ -1554,7 +1527,7 @@ function sim_json(
     )
     network = _network_model(network_model)
     return _in_run_dir(s, "sim") do out_dir
-        _sim_json(s, out_dir, load_profile, network, network_model, ops_json, curves_json, before_json)
+        _sim_json(s, out_dir, load_profile, network, network_model, curves_json, before_json)
     end
 end
 
@@ -1564,11 +1537,11 @@ function _sim_json(
     load_profile::Vector{Float64},
     network,
     network_model::AbstractString,
-    ops_json::AbstractString,
     curves_json::AbstractString,
     before_json::AbstractString,
 )::String
     sys = _copy_without_series(s)
+    network = _with_shifters(sys, network)
     _network_as_modelled!(sys, network)
     base_mva = PSY.get_base_power(sys)
     costs = _costs_by_name(sys)
@@ -1585,9 +1558,7 @@ function _sim_json(
     _fixed_cost_per_step!(sys, 1.0)
     _costs_in_pieces!(sys, costs, curves_json)
 
-    # The ramp the op block publishes, in MW per minute; no limit where it
-    # publishes none.
-    _ramps_as_published!(sys, JSON3.read(ops_json))
+    _no_ramp_of_zero!(sys)
 
     running_before = _initial_state!(sys, before_json)
 
@@ -1647,6 +1618,10 @@ function _sim_json(
             ErrorException("economic dispatch was built without the $(network_model) network model"),
         )
         PSI.set_device_model!(template_rt, PSY.StandardLoad, PSI.StaticPowerLoad)
+        # Nor has either template a phase shifter, which it would leave out of the network.
+        for template in (template_uc, template_rt)
+            PSI.set_device_model!(template, PSY.PhaseShiftingTransformer, PSI.StaticBranch)
+        end
 
         models = PSI.SimulationModels(;
             decision_models = [
@@ -1664,6 +1639,7 @@ function _sim_json(
                     initialize_model = false,  # as in `uc_json`
                     store_variable_names = true,
                     check_numerical_bounds = CHECK_NUMERICAL_BOUNDS,
+                    check_components = CHECK_COMPONENTS,
                 ),
                 PSI.DecisionModel(
                     template_rt,
@@ -1675,6 +1651,7 @@ function _sim_json(
                     resolution = Minute(15),
                     store_variable_names = true,
                     check_numerical_bounds = CHECK_NUMERICAL_BOUNDS,
+                    check_components = CHECK_COMPONENTS,
                 ),
             ],
         )
@@ -1702,16 +1679,16 @@ function _sim_json(
         )
         built = PSI.build!(sim)
         built == PSI.SimulationBuildStatus.BUILT || throw(
-            ErrorException("the simulation did not build: $(built)"),
+            ErrorException("the simulation did not build: $(_first_error(out_dir, built))"),
         )
         executed = PSI.execute!(sim; enable_progress_bar = false)
         executed == PSI.RunStatus.SUCCESSFULLY_FINALIZED || throw(
-            ErrorException("the simulation did not solve: $(executed)"),
+            ErrorException("the simulation did not solve: $(_first_error(out_dir, executed))"),
         )
         PSI.SimulationResults(sim)
     end
     notes = [
-        Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (s.raw, s.dyr))) for
+        Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (joinpath(s.scratch, "x"),))) for
         (l, t) in logger.records
     ]
     append!(notes, _shunts_left_out(s.sys))

@@ -9,9 +9,10 @@ from tensa.core.errors import ElementValidationError, SiennaError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.costs import convex_polynomial, convex_segments
 
-# How PowerSimulations ends when no operation keeps the limits: it can say so while it
-# builds the model, when the solver takes it up, or after the solve.
-_NO_SOLUTION = ("did not build", "did not solve", "failed to initialize")
+# How PowerSimulations ends when no operation keeps the limits: after the solve, or while it
+# builds a model that starts from the solution of another. A build that fails for any other
+# reason says nothing of the limits.
+_NO_SOLUTION = ("did not solve", "failed to initialize")
 
 _FIELDS = {
     "ramp_up_mw_per_min": "ramp rate up",
@@ -54,14 +55,15 @@ def check_case(document: CaseDocument, network_model: str, *, commits: bool) -> 
             "this study needs a cost curve and both active-power limits of every generator in "
             f"service; missing on {named(missing)}"
         )
-    if network_model != "copper_plate":
+    if network_model == "ptdf":
         shifters = [
             branch.key for branch in document.transformers if branch.in_service and branch.shift_deg
         ]
         if shifters:
             raise ElementValidationError(
-                "PowerSimulations' network model has no phase-shifting transformer, which the "
-                f"case has in service: {named(shifters)}"
+                "PowerSimulations' ptdf network model has no angle of a phase-shifting transformer, "
+                f"which the case has in service: {named(shifters)}. Its "
+                + ("dc model has it" if commits else "dc and ac models have it")
             )
     if not commits:
         return []
