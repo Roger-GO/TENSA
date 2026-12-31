@@ -149,7 +149,7 @@ def _run(state: SiennaState, document: CaseDocument) -> tuple[list[str], int]:
 def test_a_converter_with_its_controls_runs(engine: Engine) -> None:
     whole = network("REECB1", ("REGCA1", "REECB1", "REPCA1"))
     notes, states_of_all = _run(engine(), whole)
-    assert not any("constant power" in note for note in notes)
+    assert not any("Without a dynamic model" in note for note in notes)
     _notes, states_of_machine = _run(engine(), network("REGCA1", ("REGCA1",)))
     assert states_of_all > states_of_machine
 
@@ -163,8 +163,9 @@ def test_a_unit_that_lacks_a_model_gives_a_constant_power_and_is_named(
     state = engine()
     notes, _states = _run(state, document)
     assert unit.said in [left.get("why") for left in state.left_out]
-    said = [note for note in notes if "source of constant power" in note]
-    assert len(said) == 2 and all("bus 2, id 1" in note and "80.0 MW" in note for note in said)
+    said = [note for note in notes if note.startswith("Without a dynamic model in this run: ")]
+    # Once of the run and once of the modes.
+    assert len(said) == 2 and all("gen:2-1" in note for note in said)
     # What the builder leaves out is what is refused before Julia starts.
     told = " ".join(state.dynamics_notes)
     keys = {device.key for device in document.devices if device.refs.get("gen") != "gen:1-1"}

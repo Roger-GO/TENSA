@@ -42,7 +42,10 @@ def has_reactance(unit: GeneratorRecord) -> bool:
 
 
 def case_power_factor(unit: GeneratorRecord) -> float | None:
-    """The largest active power of a unit over its rating, when it is a usable power factor."""
+    """The rated power factor the case gives a unit, or its largest active power over its rating
+    where that is a usable one."""
+    if unit.rated_power_factor is not None:
+        return unit.rated_power_factor
     if unit.op is None or unit.op.p_max_mw is None or unit.mbase_mva is None:
         return None
     if unit.mbase_mva <= 0.0:

@@ -128,7 +128,8 @@ def _carried(document: CaseDocument, branch: Any, voltage: Any) -> tuple[complex
 
 def _phasors(document: CaseDocument, answer: dict[str, dict[str, float]]) -> Any:
     volts, angles = answer["bus_voltages"], answer["bus_angles"]
-    return np.array([cmath.rect(volts[bus.key], angles[bus.key]) for bus in document.buses])
+    # A bus that is off is not in the answer.
+    return np.array([cmath.rect(volts.get(bus.key, 0.0), angles.get(bus.key, 0.0)) for bus in document.buses])
 
 
 @pytest.mark.parametrize("seed", SEEDS)

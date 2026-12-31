@@ -34,7 +34,7 @@ from tensa.core.wrapper.results import (
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.keys import KeyBook, KeyEntry
 from tensa.engines.language.held import Handle, HeldCase, book_of, open_case
-from tensa.engines.language.plain import plain_document
+from tensa.engines.language.plain import idle_devices, plain_document
 from tensa.engines.language.running import as_it_runs
 from tensa.engines.sienna.bridge import JuliaBridge
 from tensa.engines.sienna.case_builder import build_session
@@ -174,11 +174,13 @@ class SiennaCase:
         self.dynamics_notes = [str(note) for note in answer["dynamics_notes"]]
         # What is known without Julia, and what the build could not take beside that.
         known = {(row["bus"], row["id"], row["model"]) for row in lacking}
+        idle = idle_devices(document)
         self.left_out = lacking + [
             {field: str(row.get(field)) for field in ("model", "bus", "id")}
             | {"why": f"{row['key']} ({row['model']}): {row['reason']}"}
             for row in answer.get("unsupported") or []
-            if (str(row.get("bus")), str(row.get("id")), str(row.get("model"))) not in known
+            if row.get("key") not in idle
+            and (str(row.get("bus")), str(row.get("id")), str(row.get("model"))) not in known
         ]
         self._forget_solution()
         new = [note for note in report["notes"] if note["text"] not in self._said]

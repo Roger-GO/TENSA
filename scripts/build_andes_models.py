@@ -163,8 +163,12 @@ def _param(model: str, name: str, param: Any, target: str | None) -> dict[str, A
         # A NumParam with a converter takes a list as text: "[0.2, 0.2]".
         entry["kind"] = "string"
 
+    # ``idx`` is the name of the device itself, which the catalogue has no parameter for.
+    told = kinds()[model]["params"].get(name, {})
     default = _default(param.default)
     number_without_default = entry["kind"] == "number" and default is None and not label
+    if "default" in told and told["default"] is None:
+        default = None  # ANDES fills in a value that TENSA does not take for the case's
     if (
         name in ("idx", "name")
         or param.get_property("mandatory")
@@ -172,8 +176,6 @@ def _param(model: str, name: str, param: Any, target: str | None) -> dict[str, A
         or number_without_default
     ):
         entry["required"] = True
-    # ``idx`` is the name of the device itself, which the catalogue has no parameter for.
-    told = kinds()[model]["params"].get(name, {})
     if unit := unit_text(told, pu="pu"):
         entry["unit"] = unit
     if default is not None:

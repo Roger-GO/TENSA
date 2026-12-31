@@ -6518,6 +6518,11 @@ export interface components {
              * @description The machine's direct-axis subtransient reactance (the transient one of a classical machine), per unit on mbase_mva; null for a generator with no machine.
              */
             x_subtransient_pu?: number | null;
+            /**
+             * Rated Power Factor
+             * @description The power factor on the machine's nameplate, by which IEC 60909 corrects its impedance; 1 for a unit that stands for the network behind its bus, which takes no correction.
+             */
+            rated_power_factor?: number | null;
             /** @description The operations data (limits, ramps, cost, initial state); null for a case that has none, which is every PSS/E .raw case. */
             op?: components["schemas"]["GeneratorOp"] | null;
             /**

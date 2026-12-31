@@ -28,6 +28,8 @@ from dataclasses import dataclass, replace
 from functools import cache
 
 from tensa.engines.case_doc import CaseDocument, DeviceRecord
+from tensa.engines.keys import named
+from tensa.engines.lacking import devices_without
 from tensa.engines.language import kinds, references
 from tensa.engines.language.psse import write_records
 from tensa.engines.veragrid.stand_ins import STAND_INS, as_reeca1, without_idle
@@ -462,6 +464,38 @@ def incomplete_units(document: CaseDocument) -> dict[str, IncompleteUnit]:
     return dict(taken_as(document).incomplete)
 
 
+def not_run(kind: str) -> str | None:
+    """Why VeraGrid runs no study with a model of ``kind`` it has, where that is known."""
+    reason: str | None = kinds()[kind].get("not_run", {}).get("veragrid")
+    return reason
+
+
+def why_lacking(document: CaseDocument) -> dict[str, str]:
+    """What there is to say, by device, of a model VeraGrid is known not to run, beyond that it
+    has none of its kind: the models of a unit it cannot put together, and a kind whose equations
+    in it are not to be relied on."""
+    on = carriers(document)
+    incomplete = incomplete_units(document)
+    found: dict[str, str] = {}
+    for device in document.devices:
+        if "veragrid" in kinds()[device.kind]["engines"]:
+            unit = incomplete.get(on.get(device.key, ""))
+            if unit is not None and device.kind in roles():
+                found[device.key] = unit.detail
+        elif (reason := not_run(device.kind)) is not None:
+            alike = [other.key for other in document.devices if other.kind == device.kind]
+            found[device.key] = f"VeraGrid does not run {device.kind} ({named(alike)}): {reason}"
+    return found
+
+
+def devices_lacking(document: CaseDocument) -> list[dict[str, str]]:
+    """The devices of ``document`` VeraGrid runs no study with: ``model``, ``bus`` and ``id``, and
+    ``why`` where there is more to say than that it has no such model."""
+    return devices_without(
+        document, lambda kind: "veragrid" in kinds()[kind]["engines"], why_lacking(document)
+    )
+
+
 def refused_units(
     document: CaseDocument, called: Mapping[str, str] | None = None
 ) -> dict[str, IncompleteUnit]:
@@ -542,6 +576,6 @@ def needed_beside(kind: str) -> Mapping[str, tuple[str, ...]]:
 
 __all__ = [
     "CONVERTERS", "VALUES", "Beside", "IncompleteUnit", "Taken", "Takes", "Unfit", "carriers",
-    "constants_of", "incomplete_units", "lacking", "needed_beside", "refused_units", "roles", "rules",
-    "taken_as", "unfit", "with_own_values",
+    "constants_of", "devices_lacking", "incomplete_units", "lacking", "needed_beside", "not_run",
+    "refused_units", "roles", "rules", "taken_as", "unfit", "why_lacking", "with_own_values",
 ]

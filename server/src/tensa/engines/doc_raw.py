@@ -29,6 +29,7 @@ from tensa.engines.file_numbers import device_id, numbered_for_files, numbering_
 from tensa.engines.keys import named
 from tensa.engines.language.holding import fixed_beside
 from tensa.engines.left_out import absent_as_zero, as_programs_read_it, left_out
+from tensa.engines.starting import starting_voltages
 from tensa.engines.to_earth import (
     Step,
     branch_to_earth,
@@ -611,8 +612,10 @@ def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
         " ".join(document.name.splitlines())[:60],
         "",
     ]
+    starts = starting_voltages(document)
     for bus in document.buses:
         highest, lowest = voltage_limits(bus)
+        magnitude, angle = starts[bus.number]
         lines.append(
             ", ".join(
                 [
@@ -623,8 +626,8 @@ def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
                     str(bus.area if bus.area is not None else 1),
                     str(bus.zone if bus.zone is not None else 1),
                     _owner(bus),
-                    _number(bus.v_pu, 1.0),
-                    _number(bus.angle_deg),
+                    _number(magnitude),
+                    _number(angle),
                     _number(highest),
                     _number(lowest),
                     _number(highest),

@@ -29,7 +29,7 @@ from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.series_names import build_name
 from tensa.engines.veragrid.keymap import KeyMap
-from tensa.engines.veragrid.rms_loads import attach_loads
+from tensa.engines.veragrid.rms_loads import attach_loads, attach_powers
 from tensa.engines.veragrid.rms_solver import prepared, shared_parts
 from tensa.engines.veragrid.rotor import rotor_of
 from tensa.engines.veragrid.static import case_angles, give_units_their_share, newton_options
@@ -46,7 +46,8 @@ _INFINITE = 1.0e9
 def attach_rms(
     grid: Any, keys: KeyMap, document: CaseDocument, load_model: str | None
 ) -> list[str]:
-    """Attach every RMS model VeraGrid needs and return what the loads are.
+    """Attach every RMS model VeraGrid needs and return what the loads are, and the units that
+    run without a model of their own.
 
     Buses without models are initialised before
     the branch, load and shunt templates are attached; omitting any of these
@@ -71,7 +72,7 @@ def attach_rms(
     notes = attach_loads(grid, keys, document, load_model)
     for shunt in grid.get_shunts():
         set_rms_model(shunt, ShuntLoadBuild(factory).block, factory)
-    return notes
+    return notes + attach_powers(grid, keys)
 
 
 def _machine_model(generator: Any) -> str:
@@ -84,30 +85,25 @@ def _machine_model(generator: Any) -> str:
 
 
 def _check_machines(keys: KeyMap) -> None:
-    """Refuse a case with a dynamic model VeraGrid did not take, or a unit that has none.
+    """Refuse a unit in service that the case gives no dynamic model.
 
-    VeraGrid itself would run without it: a unit as a source of constant power, a load without
-    its motor.
+    VeraGrid itself would log an error for it and leave its bus without what it gives. The models
+    it did not take of the case are in ``keys.lacking``: whoever asks for the run is refused for
+    them, or has the run go without them, and :func:`attach_rms` gives a unit that keeps none the
+    power it starts from.
     """
-    devices = {**keys.generators, **keys.loads}
-    reasons = [
-        said
-        for key, said in keys.left_out.items()
-        if key not in devices or devices[key].active
-    ]
+    without = {unit.key for unit in keys.powers}
     static = [
         key
         for key, generator in keys.generators.items()
         if generator.active
-        and key not in keys.left_out
+        and key not in without
         and _machine_model(generator) == "no dynamic model"
     ]
     if static:
-        reasons.append(f"the case has no machine model for {_listed(static)}")
-    if reasons:
         raise AndesAppError(
-            "VeraGrid needs the dynamic models of the case, and a machine model on every "
-            "generator in service: " + "; ".join(reasons)
+            "VeraGrid needs a dynamic model on every generator in service, and the case gives none "
+            f"to {_listed(static)}"
         )
 
 
@@ -679,6 +675,7 @@ def _add_disturbances(
     breakers: dict[str, Any] = {}
     changes: list[_Change] = []
     acting = _without_what_changes_nothing(keys, disturbances, notes)
+    powers = {unit.key for unit in keys.powers}
     for number, disturbance in enumerate(acting, start=1):
         kind = str(disturbance["kind"])
         if kind == "bus_fault":
@@ -700,6 +697,10 @@ def _add_disturbances(
                     "status parameter and VeraGrid's event system cannot switch it"
                 )
             changes.append(_Change(when, device, parameter, float(kind == "branch_close")))
+        elif kind == "gen_trip" and target in powers:
+            # A source of power cannot run on behind an open breaker. It gives nothing instead.
+            for name in ("P0", "Q0"):
+                changes.append(_Change(when, device, _event_parameter(device, name), 0.0))
         elif kind == "gen_trip":
             breaker = breakers[target] = _move_behind_breaker(grid, device, target)
             share = _event_parameter(breaker, "share")

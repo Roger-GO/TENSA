@@ -56,9 +56,9 @@ _METHODS = {
 def _fault_network(built: BuiltNetwork, options: dict[str, Any]) -> BuiltNetwork:
     """A network of its own with the machines behind their subtransient reactances."""
     if options["method"] == "power_flow":
-        # At a power factor of 1 the correction of IEC 60909 is the voltage factor alone,
-        # which _set_machines takes out.
-        network = build_network(built.document, short_circuit=True, rated_power_factor=1.0)
+        # What is left of the correction of IEC 60909 is the voltage factor, which
+        # _set_machines takes out.
+        network = build_network(built.document, short_circuit=True, corrected=False)
         network.notes = [note for note in network.notes if "IEC" not in note]
     else:
         network = build_network(

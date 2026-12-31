@@ -28,6 +28,7 @@ import numpy
 import pytest
 
 from tensa.core.errors import EngineUnavailableError, JuliaUnavailableError, SiennaError
+from tensa.engines.left_without import KEEPS_DOWN_TO
 from tensa.engines.sienna import compiled, environment
 from tensa.engines.sienna.bridge import JuliaBridge, JuliaHost
 
@@ -77,6 +78,7 @@ class _Main:
                 eig_json=stand_in.fn("eig_json"),
                 tds_init_json=stand_in.fn("tds_init_json"),
                 tds_run_json=stand_in.fn("tds_run_json"),
+                keep_power_down_to=stand_in.power_down_to.append,
             )
             return (stand_in.dyn_include_printed, None)
         stand_in.includes.append(code)
@@ -109,6 +111,7 @@ class _StandIn:
         self.dyn_include_failure: str | None = None
         self.dyn_guard_answer = False
         self.dyn_includes: list[str] = []
+        self.power_down_to: list[float] = []
         self.calls: dict[str, list[tuple[tuple[Any, ...], dict[str, Any]]]] = {}
         self.answers: dict[str, Any] = {
             "report_json": '{"buses": 10}',
@@ -527,6 +530,8 @@ def test_start_dynamics_includes_the_second_module_after_the_first(
     assert len(stand_in.dyn_includes) == 1
     assert f'include(raw"{tmp_path / "TensaSienna.jl"}")' in stand_in.includes[0]
     assert f'include(raw"{tmp_path / "TensaSiennaDyn.jl"}")' in stand_in.dyn_includes[0]
+    # The rule for a unit without its models has its number from the one place that states it.
+    assert stand_in.power_down_to == [KEEPS_DOWN_TO]
 
 
 def test_start_dynamics_starts_julia_when_not_started(stand_in: _StandIn) -> None:

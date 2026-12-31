@@ -171,7 +171,7 @@ def _with_a_plant(**values: float) -> dict[str, Any]:
 
 def _said_by_the_needs(document: dict[str, Any], routine: str, engine: str) -> list[str]:
     needs = needs_of(view_of(CaseDocument.model_validate(document)), routine, (engine,))
-    return [one.detail for one in needs.missing]
+    return [one.detail for one in (*needs.missing, *needs.conditional)]
 
 
 class _NoEngineMayStart:
@@ -182,13 +182,13 @@ class _NoEngineMayStart:
 def test_values_an_engine_does_not_take_are_refused_before_it_starts() -> None:
     document = _with_a_plant(PFFLAG=1, VFLAG=0, QFLAG=1)
     said = _said_by_the_needs(document, "eig", "veragrid")
-    assert said and "REECB1" in " ".join(said)
+    assert len(said) == 1 and "REECB1" in said[0]
     request = SimpleNamespace(routine="eig", engine_options={}, options={})
     outcome = asyncio.run(
         run_on_engine(_NoEngineMayStart(), "one", "veragrid", request, {"document": document})  # type: ignore[arg-type]
     )
     assert not outcome.ran and outcome.problem is not None
-    assert outcome.problem["detail"] == " ".join(said)
+    assert outcome.problem["detail"].startswith(said[0])
     assert outcome.problem["status"] == 422
     with pytest.raises(WorkerError, match="REECB1"):
         refuse_unfit("veragrid", "eig", document, leave_out=False)

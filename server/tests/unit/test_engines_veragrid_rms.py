@@ -16,6 +16,7 @@ import pytest
 from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import CaseDocument, validate_case_document
 from tensa.engines.doc_raw import write_raw_document
+from tensa.engines.lacking import refusal
 from tensa.engines.open_file import read_case_file
 from tensa.engines.registry import load_runtime
 from tensa.engines.veragrid.grid import build_grid
@@ -716,13 +717,15 @@ def test_a_unit_veragrid_cannot_take_is_refused_with_its_reason(tmp_path: Path) 
     grid, keys, notes = build_grid(exchange)
     assert list(keys.left_out) == ["gen:3-1"]
     assert not any(str(tmp_path) in note for note in notes)
-    document = CaseDocument.model_validate(exchange["document"])
-    with pytest.raises(AndesAppError) as refused:
-        run_eig(grid, keys, document=document, load_model="impedance")
-    said = str(refused.value)
+    said = refusal("veragrid", keys.lacking)
     assert "gen:3-1 (GENROU, TGOV1, EXDC2: " in said
     assert "saturation" in said
     assert "gen:1-1" not in said
+    # What refuses the run is the switch that is off. With it on, the unit gives its power.
+    document = CaseDocument.model_validate(exchange["document"])
+    answer = run_eig(grid, keys, document=document, load_model="impedance")
+    assert any("Without a dynamic model in this run: " in note and "gen:3-1" in note for note in answer["notes"])
+    assert not any("gen:3-1" in name for name in answer["state_names"])
 
 
 class _SetWhileRunning:

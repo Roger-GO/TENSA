@@ -269,6 +269,7 @@ _LABELS: Final[tuple[tuple[str, str, str, str | None], ...]] = (
     (GENERATORS, "r_source_pu", "Source resistance", "p.u."),
     (GENERATORS, "x_source_pu", "Source reactance", "p.u."),
     (GENERATORS, "x_subtransient_pu", "Subtransient reactance", "p.u."),
+    (GENERATORS, "rated_power_factor", "Rated power factor", None),
     (GENERATORS, "in_service", "In service", None),
     (LOADS, "key", "Key", None),
     (LOADS, "bus", "Bus", None),

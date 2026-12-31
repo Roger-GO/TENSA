@@ -12,6 +12,7 @@ from typing import Any, Final
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.language import kinds
 from tensa.engines.language.plain import SWITCHED_SHUNTS, idle_devices, unit_of
+from tensa.engines.left_without import RULE
 from tensa.engines.ops import ENGINE_LABELS
 
 #: The groups whose kinds no study of a unit or a network needs, as ``TensaSiennaCase.jl`` has them.
@@ -81,15 +82,17 @@ def devices_without(
     """The devices of ``document`` of a kind that ``has`` says no of: ``model``, ``bus``, ``id``.
 
     So are those of ``unfinished``, by key, which has the sentence on each: it is their ``why``.
-    A switched shunt is none of them, since its fixed part runs.
+    A switched shunt is none of them, since its fixed part runs, and neither is a device that
+    takes no part in a run.
     """
     said = unfinished or {}
+    idle = idle_devices(document)
     records: dict[str, Any] = {unit.key: unit for unit in document.generators}
     records |= {device.key: device for device in document.devices}
     found = []
     for device in document.devices:
         why = said.get(device.key)
-        if why is None and has(device.kind) or not is_studied(device.kind):
+        if why is None and has(device.kind) or not is_studied(device.kind) or device.key in idle:
             continue
         unit = records.get(unit_of(device.key, records) or "")
         bus = unit.bus if unit is not None else str(device.refs.get("bus") or "").removeprefix("bus:")
@@ -99,13 +102,17 @@ def devices_without(
 
 
 def lacking_in(engine: str, document: CaseDocument) -> list[dict[str, str]]:
-    """The devices of ``document`` that ``engine`` is known to lack. VeraGrid says so itself."""
+    """The devices of ``document`` that ``engine`` is known to lack before it is started."""
     if engine == "andes":
         return devices_without(document, lambda kind: has_model_of(engine, kind))
     if engine == "sienna":
         from tensa.engines.sienna.dyr_models import lacking_devices
 
         return lacking_devices(document)
+    if engine == "veragrid":
+        from tensa.engines.veragrid.beside import devices_lacking
+
+        return devices_lacking(document)
     return []
 
 
@@ -115,7 +122,9 @@ def said_of(engine: str, records: Iterable[Mapping[str, str]]) -> str:
     rows = list(records)
     told = list(dict.fromkeys(row["why"] for row in rows if "why" in row))
     named = "; ".join(
-        f"{row['model']} at bus {row['bus']}, id {row['id']}" for row in rows if "why" not in row
+        f"{row['model']} at bus {row['bus']}" + (f", id {row['id']}" if row["id"] else "")
+        for row in rows
+        if "why" not in row
     )
     if named:
         told.insert(0, f"{label} has no model for these dynamic records: {named}")
@@ -127,7 +136,7 @@ def refusal(engine: str, records: Iterable[Mapping[str, str]]) -> str:
     label = ENGINE_LABELS[engine]
     return (
         f"{said_of(engine, records)} Turn on 'Leave out models {label} lacks' to run without them, "
-        "where a generator left without a model gives a constant power, or choose another engine."
+        f"or choose another engine. {RULE}"
     )
 
 

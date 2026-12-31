@@ -74,7 +74,9 @@ function document(; given...)
 end
 
 # What case_builder.py answers of the rules every engine shares: here every unit with a set point
-# holds it, and a branch has to earth its charging and what `earth` gives.
+# holds it, the units of a reference bus with no stated output meet its balance, or all of them
+# where each has one, no document has a second reference bus, and a branch has to earth its
+# charging and what `earth` gives.
 function rules(made; notes = String[], earth = Dict(), switched = Dict())
     halves = Dict{String, Any}()
     vn = Dict(b["number"] => b["vn_kv"] for b in made["buses"])
@@ -89,8 +91,15 @@ function rules(made; notes = String[], earth = Dict(), switched = Dict())
         halves[br["key"]] = [[0.0, charging], [0.0, charging]]
     end
     volts = Dict(u["key"] => u["v_set_pu"] for u in made["generators"] if u["v_set_pu"] !== nothing)
-    return JSON3.write(Dict("volts" => volts, "notes" => notes, "earth" => merge(halves, earth),
-        "switched" => switched, "network_groups" => ["DCLink"]))
+    balance = String[]
+    for b in made["buses"]
+        b["type"] == "ref" || continue
+        units = [u for u in made["generators"] if u["bus"] == b["number"] && u["in_service"]]
+        open = [u for u in units if u["p_mw"] === nothing]
+        append!(balance, [u["key"] for u in (isempty(open) ? units : open)])
+    end
+    return JSON3.write(Dict("volts" => volts, "balance" => balance, "notes" => notes, "earth" => merge(halves, earth),
+        "switched" => switched, "network_groups" => ["DCLink"], "other_references" => Int[]))
 end
 session_of(; notes = String[], earth = Dict(), switched = Dict(), given...) = (made = document(; given...);
     build_case(JSON3.write(made), rules(made; notes = notes, earth = earth, switched = switched)))

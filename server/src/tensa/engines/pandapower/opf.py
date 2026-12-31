@@ -5,7 +5,8 @@ What pandapower's own functions would answer otherwise:
 - ``runopp`` holds the current of a branch, at 1 pu voltage, to its rating. The rating is in
   MVA, and so is the loading this program reports, so the apparent power is limited here. That
   way of pandapower 3.5 stops at an attribute scipy no longer has, and on a case with no rated
-  branch; ``_power_limits`` mends both.
+  branch; ``_power_limits`` mends both. What a branch has to earth and pandapower's branch has no
+  place for stands beside it as shunts, and is part of the power that is limited all the same.
 - It has no curve that mixes a quadratic unit with a piecewise one, and leaves the cost at the
   first point of a piecewise curve out. The first is refused, and the cost is worked out from
   the curves of the case at the dispatch.
@@ -24,7 +25,7 @@ import numpy as np
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.costs import convex_polynomial, convex_segments, dispatch_cost
-from tensa.engines.pandapower.network import BuiltNetwork, follow_the_case
+from tensa.engines.pandapower.network import BuiltNetwork, branch_places, follow_the_case
 from tensa.engines.voltage_limits import opf_voltage_limits
 
 
@@ -99,17 +100,54 @@ def _put_costs(built: BuiltNetwork) -> None:
             )
 
 
+class _ToEarth:
+    """What the shunts that belong to branches add to the matrices of the flows at their ends."""
+
+    def __init__(self, built: BuiltNetwork) -> None:
+        self.built = built
+        self.found: tuple[Any, Any] | None = None
+
+    def _matrices(self, columns: int) -> tuple[Any, Any]:
+        from pandapower.pypower.idx_brch import F_BUS, T_BUS
+        from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
+
+        net = self.built.net
+        arrays = net["_ppc_opf"]
+        places = branch_places(self.built, net, arrays)
+        rows = [row for row in self.built.branches if row.shunts and row.key in places]
+        at = [places[row.key] for row in rows]
+        branch = np.real(arrays["branch"])
+        return tuple(
+            csr_matrix(
+                (
+                    [complex(row.loss_mw[side], row.charging_mvar[side]) / arrays["baseMVA"] for row in rows],
+                    (at, branch[at, end].astype(int)),
+                ),
+                shape=(len(branch), columns),
+                dtype=complex,
+            )
+            for side, end in enumerate((F_BUS, T_BUS))
+        )
+
+    def add(self, y_from: Any, y_to: Any, limited: Any) -> tuple[Any, Any]:
+        if self.found is None:
+            self.found = self._matrices(y_from.shape[1])
+        first, second = self.found
+        return y_from + first[limited, :], y_to + second[limited, :]
+
+
 @contextmanager
-def _power_limits() -> Iterator[None]:
+def _power_limits(built: BuiltNetwork) -> Iterator[None]:
     """Mend pandapower's limit on the apparent power of a branch, for one solve.
 
     The branch matrix of the second derivatives gets its ``H``. With no branch to limit, the
     second derivatives come from the way that limits the current, which takes an empty list
-    of branches; there is no limit then for the two ways to differ in.
+    of branches; there is no limit then for the two ways to differ in. The constraint and its
+    derivatives have what belongs to a branch and stands beside it.
     """
     from pandapower.pypower import d2ASbr_dV2 as module
     from pandapower.pypower import pipsopf_solver as solver
-    from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
+    from scipy.sparse import csr_matrix
 
     class WithHermitian(csr_matrix):  # type: ignore[misc]
         @property
@@ -120,21 +158,31 @@ def _power_limits() -> Iterator[None]:
     module.d2Sbr_dV2 = lambda ends, matrix, voltage, weight: own(
         ends, WithHermitian(matrix), voltage, weight
     )
-    second_derivatives = solver.opf_hessfcn
+    second_derivatives, constraints = solver.opf_hessfcn, solver.opf_consfcn
+    to_earth = _ToEarth(built)
 
     def for_the_limited(
         x: Any, duals: Any, model: Any, y: Any, y_from: Any, y_to: Any, options: Any, limited: Any, scale: Any
     ) -> Any:
         if len(limited) == 0:
             options = {**options, "OPF_FLOW_LIM": 2}
+        else:
+            y_from, y_to = to_earth.add(y_from, y_to, limited)
         return second_derivatives(x, duals, model, y, y_from, y_to, options, limited, scale)
 
-    solver.opf_hessfcn = for_the_limited
+    def with_what_is_beside(
+        x: Any, model: Any, y: Any, y_from: Any, y_to: Any, options: Any, limited: Any, *rest: Any
+    ) -> Any:
+        if len(limited):
+            y_from, y_to = to_earth.add(y_from, y_to, limited)
+        return constraints(x, model, y, y_from, y_to, options, limited, *rest)
+
+    solver.opf_hessfcn, solver.opf_consfcn = for_the_limited, with_what_is_beside
     try:
         yield
     finally:
         module.d2Sbr_dV2 = own
-        solver.opf_hessfcn = second_derivatives
+        solver.opf_hessfcn, solver.opf_consfcn = second_derivatives, constraints
 
 
 class OptimalPowerFlow:
@@ -188,7 +236,7 @@ class OptimalPowerFlow:
             if self.dc:
                 pp.rundcopp(net, numba=False)
             else:
-                with _power_limits():
+                with _power_limits(self.built):
                     pp.runopp(net, calculate_voltage_angles=True, numba=False, OPF_FLOW_LIM=0)
         except (OPFNotConverged, np.linalg.LinAlgError, RuntimeError) as exc:
             return str(exc)

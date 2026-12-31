@@ -269,7 +269,7 @@ def test_a_run_that_does_not_get_through_says_why_first(client: TestClient) -> N
     (outcome,) = answer["outcomes"]
     assert outcome["ran"]
     assert outcome["document"]["status"] == "failed"
-    assert outcome["notes"][0].startswith("The solver did not converge: the run ended at t = "), outcome["notes"]
+    assert outcome["notes"][0].startswith("The machines fell out of step: at t = "), outcome["notes"]
 
 
 def _series(outcome: dict[str, Any], quantity: str, of: str) -> tuple[list[float], list[float]]:
@@ -356,7 +356,7 @@ def test_one_failure_does_not_hide_another_engine(client: TestClient) -> None:
             args: dict[str, Any] | None = None,
             **kwargs: Any,
         ) -> Any:
-            if op == "run_pflow" and manager.engine_of(sid) == "pandapower":
+            if op == "run_pflow" and manager._sessions[sid].engine == "pandapower":
                 raise WorkerError(category="AndesAppError", detail="deliberate test failure")
             return await original_invoke(sid, op, args, **kwargs)
 

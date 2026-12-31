@@ -14758,14 +14758,14 @@
     "vmax": {
      "type": "number",
      "unit": "p.u.",
-     "default": 1.2,
-     "help": "Voltage above which the load is treated as a constant impedance."
+     "default": null,
+     "help": "Voltage above which the power flow of ANDES takes the load as a constant impedance. Empty for a load of constant power at any voltage."
     },
     "vmin": {
      "type": "number",
      "unit": "p.u.",
-     "default": 0.8,
-     "help": "Voltage below which the load is treated as a constant impedance."
+     "default": null,
+     "help": "Voltage below which the power flow of ANDES takes the load as a constant impedance. Empty for a load of constant power at any voltage."
     },
     "owner": {
      "type": "text",

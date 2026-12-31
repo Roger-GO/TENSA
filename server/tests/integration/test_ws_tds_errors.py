@@ -110,17 +110,15 @@ def test_ws_start_tds_refuses_an_unknown_override_key_without_a_reload_hint(
 
 
 @pytest.mark.integration
-def test_ws_setup_failure_says_what_to_do_about_it(live: tuple[TestClient, str]) -> None:
-    """The page shows this reason in a toast, so it names the way on and no Python call."""
+def test_ws_start_tds_takes_another_integrator_after_a_run(live: tuple[TestClient, str]) -> None:
+    """A run needs no reset before the next one, whatever integrator each asks for."""
     client, sid = live
     first = client.post(f"/api/sessions/{sid}/tds", json={"tf": 0.3, "h": 0.01})
     assert first.status_code == 200, first.text
-
-    # The System has stepped, so QNDF cannot take over from the trapezoidal run.
-    reason = _refused(client, sid, {"tf": 0.6, "integrator": "qndf"})["reason"]
-    assert "QNDF cannot replace" in reason
-    assert "reload_case()" not in reason
-    assert "Reset the run" in reason and "/reload?keep_edits=true" in reason
+    with websocket_session(client, f"/api/ws/{sid}") as ws:
+        assert json.loads(ws.receive_text())["type"] == "ready"
+        ws.send_text(json.dumps({"type": "start_tds", "tf": 0.3, "integrator": "qndf"}))
+        assert json.loads(ws.receive_text())["type"] == "stream_start"
 
 
 @pytest.mark.integration

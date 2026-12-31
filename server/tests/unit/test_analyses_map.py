@@ -204,7 +204,10 @@ def test_a_model_sienna_lacks_is_refused_before_a_worker_is_asked() -> None:
         {"model": "ST2CUT", "bus": "1", "id": "1"},
     ]
     asked(lacking, leave_out=True)
-    asked(lacking, engine="veragrid")
+    with pytest.raises(WorkerError, match="Leave out models VeraGrid lacks") as caught:
+        asked(lacking, engine="veragrid")
+    assert [row["model"] for row in caught.value.extra["unsupported"]] == ["TGOV1N"]
+    asked(lacking, engine="veragrid", leave_out=True)
     asked(case(("gen:1-1/exciter", "SEXS")))
 
 

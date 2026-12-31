@@ -106,10 +106,13 @@ def test_a_disturbance_added_once_acts_in_every_engine(client: TestClient, engin
 
 @pytest.mark.parametrize("engine", [_with("andes"), _with("sienna")])
 def test_an_analysis_starts_from_the_power_flow_its_request_describes(client: TestClient, engine: str) -> None:
-    """And not from the one that ran last. A unit of this case is far past its reactive limit."""
+    """And not from the one that ran last. A unit of this case is far past its reactive limit,
+    one away from the reference bus, which not every engine holds."""
     path = _session(client, "kundur.raw", "machines.dyr")
-    unit = _ok(client.get(f"{path}/topology"))["generators"][0]
-    _ok(client.put(f"{path}/elements/{unit['kind']}/{unit['idx']}", json={"params": {"qmax": 0.5, "qmin": -0.5}}))
+    units = _ok(client.get(f"{path}/topology"))["generators"]
+    unit = next(one for one in units if one["kind"] == "PV")
+    at = unit["params"]["bus"]
+    _ok(client.put(f"{path}/elements/PV/{unit['idx']}", json={"params": {"qmax": 0.5, "qmin": -0.5}}))
     limits = {"enforce_q_limits": True}
 
     def real(**body: Any) -> list[float]:
@@ -117,9 +120,9 @@ def test_an_analysis_starts_from_the_power_flow_its_request_describes(client: Te
         return sorted(one["real"] for one in found["eigenvalues"])
 
     def start(**body: Any) -> float:
-        more = {"dae_vars": ["v Bus 1"]} if engine == "andes" else {}
+        more = {"dae_vars": [f"v Bus {at}"]} if engine == "andes" else {}
         run = _ok(client.post(f"{path}/tds", json={"engine": engine, "tf": 0.05, **more, **body}))
-        name = "v Bus 1" if engine == "andes" else "voltage|bus:1"
+        name = f"v Bus {at}" if engine == "andes" else f"voltage|bus:{at}"
         (bus,) = (v["values"] for v in run["traces"]["variables"] if v["name"] == name)
         return float(bus[0])
 
@@ -127,12 +130,23 @@ def test_an_analysis_starts_from_the_power_flow_its_request_describes(client: Te
     v_free, v_held = start(), start(pflow=limits)
     assert abs(v_free - v_held) > 1e-3 and held != pytest.approx(free, abs=1e-6)
     solved = _ok(client.post(f"{path}/pflow", json={"engine": engine, **limits}))
-    assert solved["bus_voltages"]["1"] == pytest.approx(v_held, abs=1e-6)
+    # An engine balances the machines anew at the start of a run, to a tolerance of its own.
+    assert solved["bus_voltages"][str(at)] == pytest.approx(v_held, abs=1e-5)
     assert (real(), start()) == (pytest.approx(free, abs=1e-6), pytest.approx(v_free, abs=1e-6))
     _ok(client.post(f"{path}/pflow", json={"engine": engine}))
     assert real(pflow=limits) == pytest.approx(held, abs=1e-6)
     refused = client.post(f"{path}/eig", json={"engine": engine, "pflow": {"method": "dc"}})
     assert refused.status_code == 422, refused.text
+
+
+@pytest.mark.parametrize("engine", BESIDE_ANDES)
+def test_a_run_an_engine_refuses_has_not_run_on_the_case(client: TestClient, engine: str) -> None:
+    path = _session(client, "kundur.raw")  # no machine models
+    refused = client.post(f"{path}/eig", json={"engine": engine})
+    assert refused.status_code == 422, refused.text
+    assert _ok(client.get(f"{path}/topology"))["state"] == "pre-setup"
+    _ok(client.post(f"{path}/pflow", json={"engine": engine}))
+    assert _ok(client.get(f"{path}/topology"))["state"] == "committed"
 
 
 @pytest.mark.parametrize("engine", [_with("pandapower"), *BESIDE_ANDES])
