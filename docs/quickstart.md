@@ -36,7 +36,7 @@ In the **Analysis** tab on the right, **Power flow** is already picked, with a b
 - The **Buses**, **Lines**, **Generators**, **Loads** and **Shunts** tabs of the **System** bar at the bottom hold the numbers.
 - The **Results** bar above it has a **Power flow** tab with the totals of the system, and a **Violations** tab that counts the limits the solution breaks and lists them. The bar starts out closed: click a tab to open it.
 
-You can change the case now or at any later point: double-click a value in a table, or select an element and edit it in the **Properties** tab. The result stays, with a line over it that says it is of the case before your last change, and the next run is of the case as you left it. [Concepts](concepts.md#changing-a-case-after-a-run) has the details.
+You can change the case now or at any later point: double-click a value in a table, or select an element and edit it in the **Properties** tab. The result stays, with a line over it that says which change it was made before, and the next run is of the case as you left it. [Concepts](concepts.md#changing-a-case-after-a-run) has the details.
 
 To check the solution against another engine, tick **pandapower** or **VeraGrid** as well and click **Run power flow**. The differences open in the **Analyses** tab of the Results bar. An engine that is marked **not available** has to be installed first, as [Engines](engines.md#installing-an-engine) describes.
 
@@ -52,7 +52,7 @@ The **Results** bar opens on its **Plot** tab: the bus voltages dip when the fau
 
 ## 5. Keep what you did
 
-The **Export** menu in the top bar saves a self-contained HTML report of the runs, a reproducibility bundle, or a snapshot. It also has **Export for another engine**, which writes the case in the format of any engine. **Workspace** has **Save system as** to write the case back to a file. The [UI tour](ui-tour.md) covers each of them.
+The **Export** menu in the top bar saves a self-contained HTML report of the runs, a reproducibility bundle, or a snapshot. It also has **Export the case**, which writes the case as TENSA's own workbook or in a format other programs read. **Workspace** has **Save system as** to write the case back to a file. The [UI tour](ui-tour.md) covers each of them.
 
 ## The same from a script
 

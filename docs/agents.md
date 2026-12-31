@@ -111,7 +111,7 @@ The server tells the client the usual order itself:
 1. `list_workspace_files` (or `list_examples` and `add_example` to put an [example case](examples.md) in the workspace), then `create_session`, then `load_case`.
 2. `list_analyses` for what the case can be used for and which engines run it, then `run_analysis` on one engine or several. With several, the answer holds each engine's result and the comparison. The open case stays as it is, so the assistant can edit it and run again. A run that takes longer than 45 seconds is answered while it goes on, and `wait_for_analysis` or `stop_analysis` follows.
    For an analysis that is not ready, `analysis_needs` names the values it waits for and `fill_values` puts them in.
-3. `export_case` if the case is wanted in another engine's format.
+3. `export_case` if the case is wanted as a file, TENSA's own workbook or a format other programs read.
 4. `close_session` when done.
 
 The tools `run_pflow`, `run_tds`, `run_eig` and `run_dispatch` run in the engine that holds the case instead. Disturbances for them come from `add_fault`, `add_toggle` or `add_alter`. Each of these tools says which engines have it, and one the session's engine lacks is refused with a message that names those that do ([Engines](engines.md)).

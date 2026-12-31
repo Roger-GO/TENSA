@@ -23,7 +23,7 @@ To give the diagram room, `Ctrl+B` hides the left sidebar, `Ctrl+\` the right si
 
 ## Top bar
 
-**Workspace** holds what concerns the files and the saved state of the case: **Open case**, **Example cases**, **Save**, **Save system as** (writes the system to an `.xlsx`, `.raw`, `.m` or `.json` file), **Export for another engine** (see [Exporting a case for another engine](#exporting-a-case-for-another-engine)), **Save snapshot** and **Load snapshot**, **Import bundle** and **Reports**. It also has **Add element**, **Add PMU** and **Import profile**. Its last entry, **Open this case with Sienna**, moves the case to a session of that engine, and in a Sienna session it names ANDES. You need it only for editing and for the routines that engine alone has. Every other analysis is run on another engine from the Analysis tab, with the case left open where it is. A switch starts a new session and clears the run history and the kept power flows, and a dialog asks first.
+**Workspace** holds what concerns the files and the saved state of the case: **Open case**, **Example cases**, **Save**, **Save system as** (writes the system to an `.xlsx`, `.raw`, `.m` or `.json` file), **Export the case** (see [Exporting the case](#exporting-the-case)), **Save snapshot** and **Load snapshot**, **Import bundle** and **Reports**. It also has **Add element**, **Add PMU** and **Import profile**. Its last entry, **Open this case with Sienna**, moves the case to a session of that engine, and in a Sienna session it names ANDES. You need it only for editing and for the routines that engine alone has. Every other analysis is run on another engine from the Analysis tab, with the case left open where it is. A switch starts a new session and clears the run history and the kept power flows, and a dialog asks first.
 
 **Edit** has **Undo** and **Redo** for the changes of the case and for the arrangement of the diagram, and **Go back to the file**, which reads the case from its file again. That drops what you changed since it was opened, and it asks first when there is something to lose.
 
@@ -144,6 +144,10 @@ A pencil beside a value changes it, and the bin in the header deletes the elemen
 
 The System bar has a table for each kind of element: **Buses**, **Lines**, **Generators**, **Loads**, **Shunts**, the dynamic models **Machines**, **Exciters** and **Governors**, and **Other models** for everything else the case has: stabilizers, converters, motors, measurements, areas and DC devices. The diagram draws no motor, area or DC device, so that table is where you find one. They hold the case's own values, and a double-click on a value changes it. Paste a block copied from a spreadsheet, filter the rows, or copy the table out. After a run the tables also show the results (voltage, angle, P and Q for buses, flows and loading for lines). The values can be changed then too. The results in the table stay those of the last run until the next one, and the Results bar says so. While a run is under way the bar of the table says to wait for it.
 
+A value the case does not give reads **not given**. An engine puts a value of its own in its place, and pointing at the cell shows which: a bus without voltage limits is judged on 0.9 and 1.1 pu, for one. A double-click on such a cell gives the case a value. A reactive limit that reads **not given** means the case sets no limit.
+
+A load whose power depends on its voltage has one row in the **Loads** table. The column **voltage dependence** reads **constant power**, **mixed** or **constant impedance**, and a dash where the case has no record of it. Select the row to open the load in the Inspector, where **Voltage dependence** lists the records that say so and opens each.
+
 ## The Analysis tab
 
 An analysis is chosen, set up and run in the **Analysis** tab of the right sidebar. The sidebar opens on it, and **Analysis: choose the analysis and the engines** in the command palette leads to it.
@@ -185,7 +189,9 @@ The **Results** bar has a tab for each kind of answer:
 
 ### After a change of the case
 
-A change of the case takes no result away. The tabs of the Results bar show what they showed, with one line over it: **Results of the case before your last change**. The button beside the line (**Run PF**, **Run TDS**, **Run EIG**) runs that analysis on the case as it is now, and the line goes with the new result.
+A change of the case takes no result away. The tabs of the Results bar show what they showed, with one line over it that names the change: **Results of the case before you changed p0 of PQ_1**, or **before your last 3 changes** when there were several. The button beside the line (**Run PF**, **Run TDS**, **Run EIG**) runs that analysis on the case as it is now, and the line goes with the new result. It goes as well when **Undo** has brought back the case the result was made from.
+
+When more than one result is of an earlier case, **Run all again** runs those analyses one after the other, the power flow first, and says how far it is. **Stop** ends it after the one that is running. A run that fails is said as always, and the next one starts.
 
 ### Answers from chosen engines
 
@@ -223,7 +229,7 @@ The results stream into the **Plot** tab while the run goes: bus voltage, bus an
 
 ![Continuation power flow curve of IEEE 14](img/ui-cpf.jpg)
 
-**State estimation** has two steps: **Generate Measurements** builds a measurement set from the power flow, solving it first if need be, and **Run SE** estimates the state from it and plots the residuals.
+**State estimation** has two steps: **Generate Measurements** builds a measurement set from the power flow, solving it first if need be, and **Run SE** estimates the state from it and plots the residuals. The measurements are of the case they were made from, so a change of the case drops them. While there are some, the form, the tables and the Inspector say so, and the form says afterwards what took them away.
 
 A parameter sweep of time-domain runs is started from the **Run** menu and is shown with its progress.
 
@@ -237,9 +243,9 @@ A parameter sweep of time-domain runs is started from the **Run** menu and is sh
 
 Finished runs of the open session and the kept power flows are stored in the browser, so a reload does not lose them. They are back in the run history and in the Power flow tab the next time the page opens. The case itself is opened again by a reload, with the edits made to it (see [Left sidebar](#left-sidebar)).
 
-### Exporting a case for another engine
+### Exporting the case
 
-**Export for another engine**, in the Export and Workspace menus and in the **Save system as** dialog, writes the case as it is now into the workspace, in a format you pick: the TENSA workbook, which holds everything, the ANDES workbook or JSON, PSS/E RAW and DYR, MATPOWER, a pandapower network, a VeraGrid grid, or TENSA's own case document. Each says which engines open it. The one that is picked also lists **What it keeps** and **What it leaves out**; a MATPOWER file, for one, has no dynamic models.
+**Export the case**, in the Export and Workspace menus and in the **Save system as** dialog, writes the case as it is now into the workspace, in a format you pick: the TENSA workbook, which holds everything, the ANDES workbook or JSON, PSS/E RAW and DYR, MATPOWER, a pandapower network, a VeraGrid grid, or TENSA's own case document. Each says which engines open it. The one that is picked also lists **What it keeps** and **What it leaves out**; a MATPOWER file, for one, has no dynamic models.
 
 The dialog proposes a name from the open case (`ieee14_full-copy`), says which files it will write, and asks before it replaces one. After **Export** it stays open and lists where the file differs from the case, with the elements concerned. The case you have open does not change. You do not need an export to run an analysis on another engine: the Analysis tab translates the case for you.
 
