@@ -70,8 +70,8 @@ class LoadModelMixin(WrapperBase):
             return
         if float(ss.dae.t) > 0.0:
             raise TdsRequestError(
-                "the loads of a run cannot change their model on the way; reload the case "
-                f"to start one with load_model {load_model!r}"
+                "the loads of a run cannot change their model on the way. Call reload with "
+                f"keep_edits=true and start the run again from 0 s with load_model {load_model!r}"
             )
         for name, value in wanted.items():
             setattr(config, name, value)

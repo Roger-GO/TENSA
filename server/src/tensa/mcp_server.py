@@ -856,7 +856,8 @@ def get_messages(session_id: str, level: str = "warning", after: int = 0) -> Any
 @mcp.tool()
 @_sized
 def run_eig(session_id: str) -> Any:
-    """Run small-signal eigenvalue analysis (requires a converged power flow). Engines: andes, sienna."""
+    """Run small-signal eigenvalue analysis. ANDES solves the power flow first
+    where the case has changed since the last one. Engines: andes, sienna."""
     return _api("POST", f"/sessions/{session_id}/eig", {})
 
 
