@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import subprocess
 import tomllib
 from collections.abc import Callable
@@ -67,7 +68,7 @@ def test_without_a_stamp_or_with_another_one_no_package_is_used(tmp_path: Path) 
     assert compiled.package_of("TensaSienna", tmp_path)[0] is None
     _stamped(tmp_path, *NAMES, sources="other files")
     package, why = compiled.package_of("TensaSienna", tmp_path)
-    assert package is None and "another version of TENSA" in why
+    assert package is None and "another version or copy of TENSA" in why
     assert "tensa warm-cache --engine sienna" in str(compiled.slow_reason(tmp_path))
 
 
@@ -208,6 +209,22 @@ def _julia(
         return subprocess.CompletedProcess(command, 0, "\n".join(lines), stderr)
 
     return run
+
+
+def test_the_same_files_in_another_folder_are_another_image(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Julia takes no image whose files are in another place, however alike they are."""
+    monkeypatch.undo()
+    compiled.sources_digest.cache_clear()
+    here = compiled.sources_digest()
+    copy = tmp_path / "compiled"
+    shutil.copytree(compiled.folder(), copy)
+    monkeypatch.setattr(compiled, "folder", lambda: copy)
+    compiled.sources_digest.cache_clear()
+    there = compiled.sources_digest()
+    compiled.sources_digest.cache_clear()
+    assert here != there
 
 
 def test_the_setup_compiles_every_package_and_stamps_what_was_made(tmp_path: Path) -> None:

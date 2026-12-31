@@ -96,10 +96,11 @@ def _digest(paths: list[Path]) -> str:
 
 @cache
 def sources_digest() -> str:
-    """What the image is made of: the modules, the packages around them and the Manifest."""
+    """What the image is made of: the modules, the packages around them and the Manifest, and
+    the folder they are in, since Julia takes no image of the same files in another place."""
     from tensa.engines.sienna import setup
 
-    return _digest(
+    found = _digest(
         [
             setup.packaged_project() / "Manifest.toml",
             *sorted(environment.module_path().parent.glob("*.jl")),
@@ -108,6 +109,7 @@ def sources_digest() -> str:
             *sorted(folder().rglob("*.jl")),
         ]
     )
+    return hashlib.sha256(f"{found} {folder().resolve()}".encode()).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -150,7 +152,7 @@ def package_of(module: str, project: Path) -> tuple[Package | None, str]:
     if stamp is None:
         return None, "the engine's Julia modules were not compiled here"
     if stamp.sources != sources_digest():
-        return None, "the engine's Julia modules were compiled by another version of TENSA"
+        return None, "the engine's Julia modules were compiled by another version or copy of TENSA"
     if any(name not in stamp.packages for name in (package.name, *package.needs)):
         return None, f"{package.name} could not be compiled when Sienna was set up"
     return package, ""
