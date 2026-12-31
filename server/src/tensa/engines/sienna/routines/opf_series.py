@@ -8,6 +8,7 @@ from typing import Any
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument, LineRecord, TransformerRecord
 from tensa.engines.costs import dispatch_cost
+from tensa.engines.keys import named
 from tensa.engines.loading import loading_pct
 from tensa.engines.routines import Answer
 from tensa.engines.sienna.dispatch import DispatchResult
@@ -15,7 +16,6 @@ from tensa.engines.sienna.operations import (
     attempt,
     check_case,
     every_unit,
-    named,
     running_case,
     said,
 )

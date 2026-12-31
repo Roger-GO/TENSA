@@ -634,6 +634,7 @@ __all__ = [
     "CaseSource",
     "CostCurveRecord",
     "DYNAMICS_NOTE",
+    "DeviceRecord",
     "DynamicRecord",
     "GeneratorOp",
     "GeneratorRecord",

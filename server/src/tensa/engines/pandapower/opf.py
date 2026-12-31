@@ -25,6 +25,7 @@ import numpy as np
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.costs import convex_polynomial, convex_segments, dispatch_cost
+from tensa.engines.keys import named
 from tensa.engines.pandapower.network import BuiltNetwork, branch_places, follow_the_case
 from tensa.engines.voltage_limits import opf_voltage_limits
 
@@ -49,26 +50,21 @@ def _check(built: BuiltNetwork) -> None:
     if missing:
         raise ElementValidationError(
             "an OPF needs active-power limits and a cost on every generator in service; "
-            "missing on " + _named(missing)
+            "missing on " + named(missing)
         )
     if crossed:
         raise ElementValidationError(
-            f"the lower reactive limit of these generators is above the upper one: {_named(crossed)}"
+            f"the lower reactive limit of these generators is above the upper one: {named(crossed)}"
         )
     if curved and piecewise:
         raise ElementValidationError(
             "pandapower's OPF does not take piecewise linear costs together with quadratic ones; "
-            f"piecewise: {_named(piecewise)}; quadratic: {_named(curved)}"
+            f"piecewise: {named(piecewise)}; quadratic: {named(curved)}"
         )
     if not any(row.table == "ext_grid" and row.in_service for row in built.generators):
         raise ElementValidationError(
             "an OPF needs a reference bus with a generator in service; the case has none"
         )
-
-
-def _named(keys: list[str]) -> str:
-    more = f" and {len(keys) - 5} more" if len(keys) > 5 else ""
-    return ", ".join(keys[:5]) + more
 
 
 def _put_costs(built: BuiltNetwork) -> None:
