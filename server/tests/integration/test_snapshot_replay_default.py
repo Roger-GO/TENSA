@@ -108,12 +108,12 @@ def test_default_restore_replays_and_never_calls_load_ss(
     assert [d.bus_idx for d in w.list_disturbances() if isinstance(d, FaultSpec)] == [5]
 
 
-def test_opt_in_dill_restore_skips_the_reload_and_the_replay(
+def test_opt_in_dill_restore_brings_back_the_solved_system_and_its_case(
     static_wrapper: tuple[Wrapper, Path],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The dill path used to reload the case and re-add every disturbance before
-    ``load_ss`` replaced that System, so the opt-in saved nothing."""
+    """The file holds the System as it was solved, so nothing is solved again. The case it is of is
+    opened beside it, since the case is what the next analysis starts from."""
     w, _ = static_wrapper
     w.add_disturbance(_fault(5))
     w.run_pflow()
@@ -123,9 +123,7 @@ def test_opt_in_dill_restore_skips_the_reload_and_the_replay(
     w._setup_failed = True
     ss_before = w._ss
 
-    monkeypatch.setattr(Wrapper, "reload_case", _forbid("reload_case"))
-    monkeypatch.setattr(Wrapper, "load_case", _forbid("load_case"))
-    monkeypatch.setattr(Wrapper, "add_disturbance", _forbid("add_disturbance"))
+    monkeypatch.setattr(Wrapper, "run_pflow", _forbid("run_pflow"))
 
     result = w.restore_snapshot("snap", use_dill_optimization=True)
 

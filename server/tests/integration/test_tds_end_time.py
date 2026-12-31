@@ -110,17 +110,14 @@ def test_andes_itself_still_ends_these_runs_short_of_tf(case: str, tf: float) ->
 
 
 def test_a_run_is_not_failed_by_the_exit_code_an_earlier_routine_left() -> None:
-    """ANDES adds to ``exit_code`` when a continuation power flow or an eigenvalue pre-check
-    fails and only a power flow sets it back, so a time-domain run that reached its end time
-    cleanly in such a session was reported as not converged."""
+    """ANDES adds to ``exit_code`` when a routine fails and only a power flow sets it back. A run
+    begins on a System of its own, so what an earlier one left does not count against it."""
     w = _wrapper(IEEE39)
-    ss = w._require_loaded()  # noqa: SLF001
-    w.run_pflow()
-    ss.exit_code = 1  # what a failed CPF left behind
+    w.run_tds(tf=0.1)
+    w._require_loaded().exit_code = 1  # noqa: SLF001
     result = w.run_tds(tf=1.0)
 
     assert result.converged is True and result.final_t == 1.0
-    assert ss.exit_code == 0
 
 
 def test_a_run_that_leaves_its_stability_criteria_is_still_reported_as_failed() -> None:
